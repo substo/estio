@@ -10,7 +10,9 @@ import type { SummaryView } from "@/lib/studio/source-highlights";
 import { useStudioCommand } from "./use-studio-command";
 import { useBackoffRefresh } from "./auto-refresh";
 import { VideoKnowledgeMap, VideoSavedSummary } from "./video-knowledge-reading";
-import type { VideoTakeawaysView } from "./video-takeaways-view";
+import { videoReadComplete, videoReuseScope, videoSynthesisReady, type VideoTakeawaysView } from "./video-takeaways-view";
+import type { ReuseFields } from "./video-reuse";
+import { VideoSynthesisReader } from "./video-synthesis-reader";
 
 type Input = ExtractionInputs["inputs"][number];
 const inputKey = (input: Pick<Input, "mode" | "inputId">) => `${input.mode}:${input.inputId}`;
@@ -60,35 +62,50 @@ function readStatus(view: VideoTakeawaysView | null) {
 
 type AcknowledgedRead = { outlineId: string; reviewId?: string };
 
-export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, videoId, summary }: {
+export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, canCreate = false, personalScope, videoId, summary }: {
   evidence: ExtractionInputs | null; view: VideoTakeawaysView | null; readError?: boolean;
-  canStart: boolean; canShare?: boolean; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
+  canStart: boolean; canShare?: boolean; canCreate?: boolean; personalScope?: string; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
 }) {
   const router = useRouter();
   const headingId = useId();
   const consentId = useId();
+  const organizeConsentId = useId();
+  const briefDrafts = useRef(new Map<string, ReuseFields>());
+  const posting = useRef(false);
   const actionRef = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState<string>();
   const [acknowledged, setAcknowledged] = useState<AcknowledgedRead | null>(null);
   const [slow, setSlow] = useState(false);
   const [submittedFrom, setSubmittedFrom] = useState<string>();
   const { run, pending, retry, error, reset } = useStudioCommand("/studio/knowledge/extractions/api");
+  const organize = useStudioCommand("/studio/knowledge/extractions/api");
+  const [organizeSubmitted, setOrganizeSubmitted] = useState<{ scope: string; status?: string }>();
+  const [organizeAck, setOrganizeAck] = useState<{ scope: string; status?: string }>();
+  const [organizeSlow, setOrganizeSlow] = useState(false);
+  const [blockedScope, setBlockedScope] = useState<string>();
 
   // Keep the last readable view through a refresh error. Keep its points when a replacement starts.
   const [last, setLast] = useState(view);
   const [earlier, setEarlier] = useState<VideoTakeawaysView | null>(null);
   if (!readError && view !== last) {
-    if (view?.id !== last?.id && last?.pointCount) setEarlier(last);
+    if (!view) setEarlier(null);
+    else if (view.id !== last?.id && last?.pointCount) setEarlier(last);
     setLast(view);
   }
   const current = readError ? last : view;
   const reading = Boolean(current?.reading);
   const active = reading || Boolean(current?.queued);
-  const waiting = acknowledged !== null && (acknowledged.outlineId !== current?.id ||
+  const waiting = canStart && acknowledged !== null && (acknowledged.outlineId !== current?.id ||
     Boolean(acknowledged.reviewId && !current?.reviewIds.includes(acknowledged.reviewId)));
+  const scope = `${current?.id ?? ""}:${current?.reviewIds.join(",") ?? ""}`;
+  const synthesisStatus = current?.synthesis?.status;
+  const organizing = !readError && videoReadComplete(current) && (synthesisStatus === "queued" || synthesisStatus === "running");
+  const organizeWaiting = canStart && organizeAck?.scope === scope && organizeAck?.status === synthesisStatus;
   const busy = pending || waiting || active;
+  const working = busy || organizing || organize.pending || organizeWaiting;
   const fast = reading || (active && Boolean(current?.saved) && !current?.waitReason);
-  useBackoffRefresh(active || waiting, fast || waiting ? 3000 : 5000,
+  useBackoffRefresh(active || waiting || organizing || (organizeWaiting && !organizeSlow),
+    fast || waiting || organizeWaiting || synthesisStatus === "running" ? 3000 : 5000,
     fast || (waiting && !slow) ? 5000 : 30_000);
 
   useEffect(() => {
@@ -102,7 +119,25 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     return () => clearTimeout(timer);
   }, [acknowledged, waiting]);
 
-  const scope = `${current?.id ?? ""}:${current?.reviewIds.join(",") ?? ""}`;
+  useEffect(() => {
+    if (!organizeWaiting) {
+      setOrganizeAck(undefined);
+      setOrganizeSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setOrganizeSlow(true), 15_000);
+    return () => clearTimeout(timer);
+  }, [organizeWaiting, organizeAck]);
+
+  const resetOrganize = organize.reset;
+  useEffect(() => {
+    if (organize.pending || !organizeSubmitted) return;
+    if (!canStart || organizeSubmitted.scope !== scope || organizeSubmitted.status !== synthesisStatus) {
+      resetOrganize();
+      setOrganizeSubmitted(undefined);
+    }
+  }, [canStart, organize.pending, organizeSubmitted, resetOrganize, scope, synthesisStatus]);
+
   useEffect(() => {
     if (!pending && submittedFrom !== undefined && (submittedFrom !== scope || active)) {
       reset();
@@ -117,16 +152,44 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   const sameRequest = retry && error !== null && submittedFrom === scope;
   const action = sameRequest ? "Retry request" : retryPart ? `Retry part ${retryPart.part}`
     : current ? "Find key points again" : "Find key points";
-  const requestError = !busy && submittedFrom === scope ? error : null;
+  const requestError = canStart && !busy && submittedFrom === scope ? error : null;
   const status = pending ? "Sending request…"
     : waiting ? slow ? "Still checking for your request" : "Request received. Checking progress…"
     : readError ? "Studio could not check the latest progress" : readStatus(current);
   const showEarlier = Boolean(earlier?.pointCount && current && !current.pointCount
     && (busy || current.stopped || !current.total));
   const map = current?.pointCount ? current : showEarlier ? earlier : null;
+  const result = videoSynthesisReady(current);
+  const reuseScope = videoReuseScope(current);
+  const allowAction = canStart && blockedScope !== scope && !readError;
+  const organizeError = allowAction && organizeSubmitted?.scope === scope && organizeSubmitted.status === synthesisStatus
+    ? organize.error : null;
+  const offerOrganize = allowAction && videoReadComplete(current)
+    && (synthesisStatus === undefined || synthesisStatus === "failed" || synthesisStatus === "stale");
+  const synthesisNotice = organize.pending ? "Sending request…"
+    : organizeWaiting ? organizeSlow ? "Studio did not see the new status yet." : "Request received. Checking progress…"
+    : organizing ? synthesisStatus === "running" ? "Organizing key points" : "Waiting to organize key points"
+    : synthesisStatus === "failed" ? "Studio could not organize the saved points."
+    : synthesisStatus === "stale" ? "The organized overview is out of date."
+    : synthesisStatus === "unavailable" ? "An organized overview is unavailable for this read." : null;
+
+  async function organizePoints() {
+    if (!offerOrganize || !current || working || posting.current) return;
+    posting.current = true;
+    const submitted = { scope, status: synthesisStatus };
+    setOrganizeSubmitted(submitted);
+    setOrganizeSlow(false);
+    const response = await organize.run({
+      action: "synthesizeVideo", outlineId: current.id, requestId: crypto.randomUUID(), ...studioTextConsent("subscription", true),
+    }).finally(() => { posting.current = false; });
+    if (response?.ok) setOrganizeAck(submitted);
+    else if (response?.status === 403 || response?.status === 404) setBlockedScope(scope);
+    if (response?.ok || response?.status === 403 || response?.status === 404 || response?.status === 409) router.refresh();
+  }
 
   async function findPoints(restart = false) {
-    if (!canStart || !evidence || !input || busy || readError) return;
+    if (!allowAction || !evidence || !input || working || posting.current) return;
+    posting.current = true;
     setSubmittedFrom(scope);
     const consent = studioTextConsent("subscription", true);
     const requestId = crypto.randomUUID();
@@ -135,7 +198,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     } : {
       action: "enqueueOutline", requestId, sourceId: evidence.source.id, expectedVersion: Number(evidence.source.version),
       inputId: input.inputId, mode: input.mode, ...consent,
-    });
+    }).finally(() => { posting.current = false; });
     if (result?.ok) {
       const { outlineId, reviewId } = result.data ?? {};
       if (typeof outlineId === "string" && recordLinkId(outlineId)) {
@@ -174,11 +237,33 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   const attention = busy || readError || Boolean(current?.stale || current?.stopped);
   return <section aria-labelledby={headingId} className="min-w-0 space-y-3">
     <h3 id={headingId} className="sr-only">Video takeaways</h3>
-    {summary ? <VideoSavedSummary summary={summary} /> : null}
-    {attention ? progress : null}
-    {showEarlier ? <h4 className="text-sm font-medium">Key points from the previous read</h4> : null}
-    {map ? <VideoKnowledgeMap key={map.id} view={map} videoId={videoId} /> : null}
-    {attention ? null : progress}
+    {readError ? progress : null}
+    {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope}
+      citations={current!.citations} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current} />
+      : summary ? <VideoSavedSummary summary={summary} /> : null}
+    {attention && !readError ? progress : null}
+    {synthesisNotice ? <div role="status" className="space-y-1 rounded-form-field bg-form-soft p-3 text-sm">
+      <p className="font-medium">{synthesisNotice}</p>
+      {organizing && current?.synthesis?.total && typeof current.synthesis.completed === "number"
+        ? <p className="text-form-muted">{current.synthesis.completed} of {current.synthesis.total} parts organized</p> : null}
+    </div> : null}
+    {blockedScope === scope ? <p role="alert" className="text-sm text-destructive">This read is no longer available to organize. Check the latest access and results.</p> : null}
+    {offerOrganize ? <div className="space-y-1">
+      <Button type="button" variant={result ? "outline" : "default"} size="sm" className="min-h-11 aria-disabled:opacity-60"
+        aria-disabled={working} aria-describedby={organizeConsentId} onClick={() => void organizePoints()}>
+        {organizeError && organize.retry ? "Retry organize request" : synthesisStatus === "failed" ? "Try organizing again" : "Organize saved points"}
+      </Button>
+      <p id={organizeConsentId} className="text-xs text-form-muted">Uses the saved points and the AI subscription on your paired Mac.</p>
+      {organizeError ? <p role="alert" className="break-words text-sm text-destructive">{organize.retry
+        ? "Studio could not confirm the request. Retry to check the same request." : organizeError}</p> : null}
+    </div> : null}
+    {map ? <details key={map.id} className="min-w-0 rounded-form-block border border-form-line p-3">
+      <summary className="min-h-10 cursor-pointer content-center rounded-form-field font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
+        {showEarlier ? "Key points from the previous read" : "All saved points"} ({map.pointCount})
+      </summary>
+      <div className="pt-2"><VideoKnowledgeMap view={map} videoId={videoId} /></div>
+    </details> : null}
+    {attention || result ? null : progress}
     {requestError ? <p role="alert" className="break-words text-sm text-destructive">
       {sameRequest ? "Studio could not confirm the request. Retry to check the same request." : requestError}
     </p> : null}
@@ -186,7 +271,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
       <div className="flex flex-wrap items-center gap-2">
         {inputs.length > 1 ? <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm sm:w-auto">
           <span>Read from</span>
-          <select value={inputKey(input)} disabled={busy || sameRequest || readError}
+          <select value={inputKey(input)} disabled={working || sameRequest || !allowAction}
             onChange={event => setChoice(event.target.value)} className="fm-field !min-h-11 sm:!w-auto sm:max-w-64">
             {inputs.map((item, index) => <option key={inputKey(item)} value={inputKey(item)}>
               {item.mode === "upload_transcript" ? item.label
@@ -197,7 +282,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
           </select>
         </label> : null}
         <Button ref={actionRef} type="button" className="min-h-11 aria-disabled:opacity-60" size="sm"
-          aria-disabled={busy || readError} aria-describedby={consentId} onClick={() => void findPoints()}>{action}</Button>
+          aria-disabled={working || !allowAction} aria-describedby={consentId} onClick={() => void findPoints()}>{action}</Button>
         {requestError && retryPart && !sameRequest ? <Button type="button" variant="outline" size="sm" className="min-h-11"
           aria-describedby={consentId} onClick={() => { actionRef.current?.focus(); void findPoints(true); }}>Read all parts again</Button> : null}
       </div>
@@ -205,7 +290,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
         {readDescription(input)} Uses the AI subscription on your paired Mac.
       </p>
     </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
-    {readError || (waiting && slow) ? <Button type="button" variant="outline" size="sm" className="min-h-11"
+    {readError || (waiting && slow) || (organizeWaiting && organizeSlow) || blockedScope === scope ? <Button type="button" variant="outline" size="sm" className="min-h-11"
       onClick={() => router.refresh()}>Check progress</Button> : null}
     {canShare ? <button type="button" className="fm-btn fm-btn--link !min-h-10"
       onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Go to sharing options</button> : null}

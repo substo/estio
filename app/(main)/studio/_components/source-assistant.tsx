@@ -46,7 +46,7 @@ export function SourceAssistant({ locationId, sourceId, sourceTitle, version, ca
   }));
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
-  const { setNoteProposal, setIdeaProposal, findingSelection, setFindingSelection, provider, setProvider, creating, setCreating } = useSourceWorkspace();
+  const { setNoteProposal, setIdeaProposal, findingSelection, setFindingSelection, provider, setProvider, creating, setCreating, changeCreating } = useSourceWorkspace();
   const showIn = (tab: string, line: string) => {
     reveal(() => {
       window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: tab }));
@@ -245,12 +245,8 @@ Source quote: “${quote}”` : ""}`;
   }
 
   function changeWorkspace(next: boolean) {
-    setCreating(next);
+    changeCreating(next);
     requestAnimationFrame(() => show());
-    const url = new URL(window.location.href);
-    if (next) url.searchParams.set("mode", "create");
-    else url.searchParams.delete("mode");
-    window.history.replaceState(null, "", url);
   }
 
   const createToggle = canCreate && <Button type="button" variant={creating ? "outline" : "secondary"} className="min-h-11"

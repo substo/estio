@@ -434,6 +434,15 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="max-w-2xl p-5"></div><script src="/fixture.js"></script>' });
     });
     const show = (state: object) => page.evaluate(snapshot => (globalThis as any).show(snapshot), state);
+    const allPoints = (panelName: RegExp) => page.locator("summary").filter({ hasText: panelName });
+    async function openPoints(label = /^All saved points/) {
+      const control = allPoints(label);
+      await control.waitFor();
+      if (!await control.evaluate(el => (el.parentElement as HTMLDetailsElement).open)) {
+        await control.focus();
+        await page.keyboard.press("Enter");
+      }
+    }
     await page.goto(origin);
     const panel = page.getByRole("region", { name: "Video takeaways" });
     const status = panel.getByRole("status");
@@ -496,6 +505,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await status.getByText("1 of 16 parts read", { exact: false }).waitFor();
     assert.equal(await progress.getAttribute("aria-valuenow"), "1");
     await status.getByText("1 key point found so far").waitFor();
+    await openPoints();
     await panel.getByRole("list", { name: "Source points" }).getByText("Point found in part 10", { exact: true }).waitFor();
     assert.equal(await panel.getByText("Uncited draft").count(), 0);
     await panel.getByText("Example from the source").waitFor();
@@ -547,7 +557,8 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ id: secondOutline, statuses: ["queued"], input: "description" });
     await status.getByText("Video description · 0 of 1 part read · 1 waiting").waitFor();
-    await panel.getByText("Key points from the previous read").waitFor();
+    await panel.getByText("Key points from the previous read", { exact: false }).waitFor();
+    await openPoints(/^Key points from the previous read/);
     await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ id: secondOutline, statuses: ["failed"], input: "description" });
     await status.getByText("Reading stopped").waitFor();
@@ -560,6 +571,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await show({ noInput: true });
     await panel.getByText("Save a transcript or video description to find key points.").waitFor();
     await show({ id: firstOutline, statuses: failed, readOnly: true });
+    await openPoints();
     await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     assert.equal(await panel.getByRole("button", { name: /Retry|Find key points|sharing/ }).count(), 0);
     await page.clock.resume();
@@ -572,12 +584,13 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await outcome.waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     const summaryBottom = (await summary.boundingBox())!;
-    const mapTop = (await map.boundingBox())!.y;
+    const mapTop = (await allPoints(/^All saved points/).boundingBox())!.y;
     assert.ok(summaryBottom.y < mapTop && mapTop < viewport.height);
     assert.equal(await summary.getByText(/later questions/).isVisible(), false);
     await summary.getByText("Full summary", { exact: true }).focus();
     await page.keyboard.press("Enter");
     await summary.getByText(/later questions/).waitFor();
+    await openPoints();
     const topics = map.getByRole("navigation", { name: "Video topics" });
     assert.deepEqual(await topics.getByRole("button").allTextContents(), ["Plan an exhibit", "Visitor questions", "Storage"]);
     assert.equal(await map.locator("details").count() > 5, true);
@@ -700,6 +713,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
 
     await show({ id: firstOutline, sample: "discussion", readOnly: true });
+    await openPoints();
     await map.getByRole("heading", { name: "Use of the square" }).waitFor();
     await map.locator("summary").click();
     await map.getByRole("list", { name: "Source points" }).getByText(/Ren says later hours/).waitFor();
@@ -716,6 +730,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await dialog.waitFor({ state: "hidden" });
 
     await show({ id: secondOutline, sample: "ordered" });
+    await openPoints();
     const useWorkflow = map.getByRole("button", { name: "Use this workflow" });
     await useWorkflow.waitFor();
     const steps = map.getByRole("list", { name: "Workflow steps" });
@@ -748,6 +763,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     const knowledgeTab = page.getByRole("tab", { name: "Knowledge", exact: true });
     await knowledgeTab.waitFor();
     await page.reload();
+    await openPoints();
     await map.getByRole("heading", { name: "Plan an exhibit" }).waitFor();
     assert.equal(new URL(page.url()).hash, "#knowledge");
     assert.equal(await knowledgeTab.getAttribute("aria-selected"), "true");
