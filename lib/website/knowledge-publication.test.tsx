@@ -63,6 +63,11 @@ function fixture() {
   const selectFields = (row: Record<string, unknown>, select: Record<string, boolean>) =>
     Object.fromEntries(Object.keys(select).map(key => [key, row[key]]));
   const readLocation = async ({ where, select }: { where: Record<string, unknown>; select: Record<string, boolean> }) => {
+    if (select.authRealm) {
+      assert.deepEqual(where, { id: "brand" });
+      assert.deepEqual(select, { authRealm: true });
+      return { authRealm: "substo" };
+    }
     assert.deepEqual(select, "websiteSlug" in where ? { id: true, name: true } : { id: true, name: true, domain: true });
     const rows = [
       { ...locations[0], domain: activeDomain },
@@ -85,7 +90,13 @@ function fixture() {
       if (where.locationId === current.locationId || where.hostname === current.hostname) return current;
       return null;
     } },
-    user: { async findUnique({ where }: any) {
+    user: { async findUnique({ where, select }: any) {
+      if (select.platformRole) {
+        assert.deepEqual(where, { authRealm_clerkId: { authRealm: "estio", clerkId: "clerk-substo-admin" } });
+        assert.deepEqual(select, { platformRole: true });
+        return null;
+      }
+      assert.deepEqual(select, { id: true });
       assert.deepEqual(where, { authRealm_clerkId: { authRealm: "substo", clerkId: "clerk-substo-admin" } });
       return { id: "local-substo-admin" };
     } },
