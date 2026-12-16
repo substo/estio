@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { Field } from "@/components/form/content";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger,
@@ -9,7 +10,8 @@ import {
 import { splitParagraphs, type SummaryView } from "@/lib/studio/source-highlights";
 import { VideoQuotePreview } from "./video-quote-preview";
 import {
-  videoAdaptationDraft, type VideoChapter, type VideoStage, type VideoTakeaway, type VideoTakeawaysView,
+  videoAdaptationDraft, videoAdaptationGoal,
+  type VideoChapter, type VideoDraftScope, type VideoStage, type VideoTakeaway, type VideoTakeawaysView,
 } from "./video-takeaways-view";
 
 const disclosure = "cursor-pointer rounded-form-field focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]";
@@ -93,27 +95,46 @@ function Stage({ stage, workflow, initialOpen, stepStart, videoId }: {
   </details>;
 }
 
-function AdaptChapter({ chapter, note }: { chapter: VideoChapter; note?: string }) {
-  const draftId = useId();
+function AdaptChapter({ chapter, note, videoId }: { chapter: VideoChapter; note?: string; videoId?: string }) {
+  const goalField = useRef<HTMLTextAreaElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState("");
-  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
+  const manualCopy = useRef<HTMLTextAreaElement>(null);
+  const [opened, setOpened] = useState<{ chapter: VideoChapter; note?: string }>();
+  const [scope, setScope] = useState<VideoDraftScope>("all");
+  const [goal, setGoal] = useState(videoAdaptationGoal);
+  const [edits, setEdits] = useState<Partial<Record<VideoDraftScope, string>>>({});
+  const [copyResult, setCopyResult] = useState<{ text: string; ok: boolean }>();
+  const source = opened?.chapter ?? chapter;
+  const sourceNote = opened ? opened.note : note;
+  const scoped = source.stages.length > 1;
+  const savedDraft = opened ? videoAdaptationDraft(source, { scope, note: sourceNote, videoId }) : "";
+  const draft = edits[scope] ?? (scoped ? savedDraft : `${videoAdaptationGoal}\n\n${savedDraft}`);
+  const prompt = scoped ? [goal, draft].filter(Boolean).join("\n\n") : draft;
+  const copied = copyResult?.text === prompt ? copyResult.ok : undefined;
+
+  useEffect(() => {
+    if (copied !== false) return;
+    const target = scoped ? manualCopy.current : field.current;
+    target?.focus();
+    target?.select();
+  }, [copied, copyResult, scoped]);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(draft);
-      setCopied("copied");
+      await navigator.clipboard.writeText(prompt);
+      setCopyResult({ text: prompt, ok: true });
     } catch {
-      field.current?.focus();
-      field.current?.select();
-      setCopied("failed");
+      setCopyResult({ text: prompt, ok: false });
     }
   }
 
   return <Dialog onOpenChange={open => {
     if (open) {
-      setDraft(videoAdaptationDraft(chapter, note));
-      setCopied(null);
+      setOpened({ chapter, note });
+      setScope(chapter.stages.length > 1 && !chapter.workflow ? "outline" : "all");
+      setGoal(videoAdaptationGoal);
+      setEdits({});
+      setCopyResult(undefined);
     }
   }}>
     <DialogTrigger asChild>
@@ -124,21 +145,52 @@ function AdaptChapter({ chapter, note }: { chapter: VideoChapter; note?: string 
     <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] overflow-auto rounded-form-dialog"
       onOpenAutoFocus={event => {
         event.preventDefault();
-        field.current?.focus();
-        field.current?.setSelectionRange(0, 0);
+        const target = goalField.current ?? field.current;
+        target?.focus();
+        target?.setSelectionRange(0, 0);
       }}>
       <DialogHeader>
-        <DialogTitle>{chapter.workflow ? "Adapt this workflow" : "Draft a brief from this video"}</DialogTitle>
-        <DialogDescription>Enter your goal and tool in the draft. Copy it to use or edit elsewhere.</DialogDescription>
+        <DialogTitle>{source.workflow ? "Adapt this workflow" : "Draft a brief from this video"}</DialogTitle>
+        <DialogDescription>Enter your goal and tool. Copy the prompt to use or edit elsewhere.</DialogDescription>
       </DialogHeader>
-      {note ? <p className="text-sm text-form-muted">{note}</p> : null}
-      <label htmlFor={draftId} className="text-sm font-medium">Editable prompt</label>
-      <textarea id={draftId} ref={field} value={draft} className="fm-field !min-h-32 !resize-y"
-        rows={8} spellCheck={false} onChange={event => { setDraft(event.target.value); setCopied(null); }} />
+      {sourceNote ? <p className="text-sm text-form-muted">{sourceNote}</p> : null}
+      {scoped ? <>
+        <Field label="Goal and constraints">
+          <textarea ref={goalField} className="fm-field !min-h-0" rows={3} value={goal}
+            onChange={event => { setGoal(event.target.value); setCopyResult(undefined); }} />
+        </Field>
+        <Field label="Source scope" className="min-w-0">
+          <select className="fm-field !w-full truncate" value={scope} onChange={event => {
+            const value = event.target.value;
+            setScope(value === "all" || value === "outline" ? value : Number(value));
+            setCopyResult(undefined);
+          }}>
+            <option value="outline">Topic outline (partial)</option>
+            <optgroup label="Focus on a section">
+              {source.stages.map((stage, index) => <option key={index} value={index}>
+                {stage.title}{stage.time ? ` · ${stage.time}` : ""}
+              </option>)}
+            </optgroup>
+            <option value="all">All saved points</option>
+          </select>
+        </Field>
+      </> : null}
+      <Field label={scoped ? "Editable source prompt" : "Editable prompt"}
+        hint={scoped ? "Copy includes your goal and constraints. Each scope keeps its own edits." : undefined}>
+        <textarea ref={field} value={draft} className="fm-field !min-h-32 !resize-y"
+          rows={scoped ? 5 : 8} spellCheck={false} onChange={event => {
+            const value = event.target.value;
+            setEdits(current => ({ ...current, [scope]: value }));
+            setCopyResult(undefined);
+          }} />
+      </Field>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" disabled={!draft.trim()} onClick={() => void copy()}>Copy prompt</Button>
-        <p role="status" className="text-sm text-form-muted">{copied === "copied" ? "Copied." : copied === "failed" ? "Copy is unavailable. Use your device’s copy command." : ""}</p>
+        <Button type="button" disabled={!prompt.trim()} onClick={() => void copy()}>Copy prompt</Button>
+        <p role="status" className="text-sm text-form-muted">{copied === true ? "Copied." : copied === false ? "Copy is unavailable. Use your device’s copy command." : ""}</p>
       </div>
+      {scoped && copied === false ? <Field label="Prompt for manual copy">
+        <textarea ref={manualCopy} className="fm-field" rows={4} readOnly value={prompt} />
+      </Field> : null}
     </DialogContent>
   </Dialog>;
 }
@@ -168,7 +220,7 @@ export function VideoKnowledgeMap({ view, videoId }: { view: VideoTakeawaysView;
           <p className="text-xs text-form-muted">{chapter.workflow ? "Workflow from the video" : "Points in source order"}
             {" · "}{chapter.count} {chapter.count === 1 ? "point" : "points"}</p>
         </div>
-        <AdaptChapter chapter={chapter} note={note} />
+        <AdaptChapter key={chapter.key} chapter={chapter} note={note} videoId={videoId} />
       </header>
       <div className="space-y-2" key={chapter.key}>
         {chapter.stages.map((stage, index) => {

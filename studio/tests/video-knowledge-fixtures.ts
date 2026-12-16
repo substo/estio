@@ -64,13 +64,21 @@ export function discussionVideoOutline(id: string) {
   ]]);
 }
 
-export function orderedVideoOutline(id: string) {
+export function orderedVideoOutline(id: string, withDiscussion = false) {
   const path = ["Preparar la muestra", "Asignar secciones"];
+  const discussionPath = [path[0], "Debate sobre el acceso"];
   return fixtureOutline(id, [
     [
       { kind: "method", statement: "Cuenta las piezas disponibles.", path, quote: "１． Cuenta las piezas disponibles." },
       { kind: "example", statement: "La autora utiliza tres piezas.", path },
     ],
+    ...(withDiscussion ? [[
+      { kind: "claim" as const, statement: "Luz propone abrir el patio.", path: discussionPath },
+      { kind: "claim" as const, statement: "Sol prefiere cerrar el patio.", path: discussionPath },
+      ...Array.from({ length: 7 }, (_, index): Seed => ({
+        kind: "objection", statement: `Luz añade la condición ${index + 1}.`, path: discussionPath,
+      })),
+    ]] : []),
     [
       { kind: "method", statement: "Asigna una sección a cada pieza.", path, quote: "２． Asigna una sección a cada pieza." },
       { kind: "objection", statement: "Reserva espacio para el acceso.", path },

@@ -365,7 +365,8 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
             };
           }) } : null;
         const sample = state.sample === "skew" ? skewedVideoOutline(id) : state.sample === "discussion" ? discussionVideoOutline(id)
-          : state.sample === "ordered" ? orderedVideoOutline(id) : outline;
+          : state.sample === "ordered" || state.sample === "mixed" ? orderedVideoOutline(id, state.sample === "mixed") : outline;
+        if (state.sample === "skew") sample.batches[0].result.findings[1].statement += " <fixture-card> & [label].";
         const knowledge = <><SourceKnowledgeActions evidence={state.noInput ? null : { source, inputs }}
           view={sample ? videoTakeawaysView(sample) : null} readError={readError} canStart={!state.readOnly}
           videoId="fixture0001" canShare={!state.readOnly}
@@ -388,6 +389,10 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     plugins: [{
       name: "takeaways-router",
       setup(plugin) {
+        plugin.onResolve({ filter: /^next\/(image|link)$/ }, () => ({ path: "unused-form-media", namespace: "fixture" }));
+        plugin.onLoad({ filter: /^unused-form-media$/, namespace: "fixture" }, () => ({
+          contents: "export default () => null;",
+        }));
         plugin.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "fixture" }));
         plugin.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
           contents: `globalThis.refreshes = 0;
@@ -406,10 +411,12 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
     const errors: string[] = [];
     const requests: Record<string, unknown>[] = [];
+    const posts: string[] = [];
     let summaryRequests = 0;
     let response: { status?: number; json: object } = { status: 409, json: { error: "Open Studio Companion on your Mac." } };
     let releaseResponse: (() => void) | undefined;
     page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => { if (request.method() === "POST") posts.push(request.url()); });
     await page.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
@@ -558,6 +565,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await page.clock.resume();
 
     const beforeReading = requests.length;
+    const postsBeforeReading = posts.length;
     await show({ id: secondOutline, sample: "skew", dark: phone });
     const summary = panel.getByRole("region", { name: "Video summary" });
     const outcome = summary.getByText("The video explains how to set up a community exhibit with limited space. It covers selection, layout and labels.", { exact: true });
@@ -631,15 +639,46 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await draftButton.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Draft a brief from this video" });
-    const draft = dialog.getByLabel("Editable prompt");
+    const goal = dialog.getByRole("textbox", { name: "Goal and constraints", exact: true });
+    const scope = dialog.getByRole("combobox", { name: "Source scope" });
+    const draft = dialog.getByRole("textbox", { name: /^Editable source prompt/ });
     await draft.waitFor();
-    assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+    assert.equal(await goal.evaluate(el => el === document.activeElement), true);
+    assert.equal(await scope.inputValue(), "outline");
     const prefill = await draft.inputValue();
-    assert.match(prefill, /My tool and constraints:[\s\S]*Saved source material — Plan an exhibit/);
-    assert.match(prefill, /Source example: Saved exhibit point 2\./);
+    assert.match(prefill, /Saved source material — Plan an exhibit\nPartial topic outline/);
+    assert.match(prefill, /0:00–0:06.*https:\/\/www\.youtube\.com\/watch\?v=fixture0001&t=0/);
+    assert.doesNotMatch(prefill, /Source example: Saved exhibit point 2\./);
+    const goalEdit = 'My goal: Teach visitors about the exhibit.\nMy tool and constraints: Use <slides> & fixed templates.';
+    const outlineEdit = prefill + '\nUse the label "<topic> & context".';
+    await goal.fill(goalEdit);
+    await draft.fill(outlineEdit);
+    await scope.focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+    await scope.selectOption("0");
+    assert.equal(await scope.inputValue(), "0");
+    const firstSection = await draft.inputValue();
+    assert.match(firstSection, /Selected section[\s\S]*Source example: Saved exhibit point 2\. <fixture-card> & \[label\]\./);
+    assert.doesNotMatch(firstSection, /The organiser reports result 56\./);
+    const sectionEdit = firstSection + '\nKeep the diagram in <figure>.';
+    await draft.fill(sectionEdit);
+    await scope.selectOption("all");
+    const all = await draft.inputValue();
+    assert.match(all, /Source example: Saved exhibit point 2\.[\s\S]*The organiser reports result 56\./);
+    assert.ok(prefill.length < all.length * 0.6);
+    await draft.fill("");
+    await scope.selectOption("outline");
+    assert.equal(await draft.inputValue(), outlineEdit);
+    await scope.selectOption("all");
+    assert.equal(await draft.inputValue(), "");
+    await scope.selectOption("0");
+    assert.equal(await draft.inputValue(), sectionEdit);
+    assert.equal(await goal.inputValue(), goalEdit);
+    assert.equal(await page.locator("fixture-card, slides, topic, figure").count(), 0);
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
     assert.equal(await dialog.getByRole("button", { name: "Copy prompt" }).isEnabled(), true);
-    const edited = prefill.replace("[Enter your app, inputs and limits.]", "Use a slide editor with fixed templates.");
-    await draft.fill(edited);
+    const edited = goalEdit + "\n\n" + sectionEdit;
     await dialog.getByRole("button", { name: "Copy prompt" }).click();
     await dialog.getByText("Copied.", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), edited);
@@ -650,7 +689,9 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       })`);
     await dialog.getByRole("button", { name: "Copy prompt" }).click();
     await dialog.getByText("Copy is unavailable.", { exact: false }).waitFor();
-    assert.equal(await draft.evaluate(el => el instanceof HTMLTextAreaElement && el === document.activeElement
+    const manualCopy = dialog.getByLabel("Prompt for manual copy");
+    assert.equal(await manualCopy.inputValue(), edited);
+    assert.equal(await manualCopy.evaluate(el => el instanceof HTMLTextAreaElement && el === document.activeElement
       && el.selectionStart === 0 && el.selectionEnd === el.value.length), true);
     await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, "writeText"));
     await page.keyboard.press("Escape");
@@ -667,7 +708,12 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     assert.equal(await map.getByText("Claim from the source. It needs checking.").count(), 2);
     assert.equal(await map.getByRole("list", { name: "Workflow steps" }).count(), 0);
     assert.equal(await panel.getByRole("button", { name: /Find key points|sharing/ }).count(), 0);
-    assert.equal(await map.getByRole("button", { name: "Draft a brief" }).isEnabled(), true);
+    await map.getByRole("button", { name: "Draft a brief" }).click();
+    await dialog.getByLabel("Editable prompt").waitFor();
+    assert.equal(await dialog.getByLabel("Source scope").count(), 0);
+    assert.match(await dialog.getByLabel("Editable prompt").inputValue(), /Alba says[\s\S]*Ren says later hours[\s\S]*estimate excludes weekday events/);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
 
     await show({ id: secondOutline, sample: "ordered" });
     const useWorkflow = map.getByRole("button", { name: "Use this workflow" });
@@ -678,11 +724,24 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await useWorkflow.click();
     const workflow = page.getByRole("dialog", { name: "Adapt this workflow" });
     await workflow.getByLabel("Editable prompt").waitFor();
+    assert.equal(await workflow.getByLabel("Source scope").count(), 0);
     assert.match(await workflow.getByLabel("Editable prompt").inputValue(), /1\. Cuenta[\s\S]*2\. Asigna/);
+    await page.keyboard.press("Escape");
+    await workflow.waitFor({ state: "hidden" });
+    await show({ id: secondOutline, sample: "mixed" });
+    await map.getByText("13 points", { exact: false }).first().waitFor();
+    await useWorkflow.click();
+    const mixedScope = workflow.getByLabel("Source scope");
+    const mixedDraft = workflow.getByLabel("Editable source prompt");
+    assert.equal(await mixedScope.inputValue(), "all");
+    assert.match(await mixedDraft.inputValue(), /1\. Cuenta[\s\S]*Luz propone[\s\S]*Sol prefiere[\s\S]*2\. Asigna/);
+    await mixedScope.selectOption("outline");
+    assert.match(await mixedDraft.inputValue(), /Partial topic outline/);
     await page.keyboard.press("Escape");
     await workflow.waitFor({ state: "hidden" });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     assert.equal(requests.length, beforeReading);
+    assert.equal(posts.length, postsBeforeReading);
 
     await page.evaluate(() => history.replaceState(null, "", "#knowledge"));
     await show({ id: secondOutline, sample: "skew", shell: true });

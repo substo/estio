@@ -1,6 +1,7 @@
 import {
   buildKnowledgeOutline, evidenceTime, type KnowledgeOutline, type OutlineTakeaway, type OutlineTopic,
 } from "@/lib/studio/knowledge-outline";
+import { youtubeCitationHref } from "@/lib/studio/citation-navigation";
 
 type VideoPoint = Pick<OutlineTakeaway, "key" | "statement" | "kind" | "unverified" | "curation" | "alternateStatements"> & {
   citations: Array<OutlineTakeaway["citations"][number] & { number: number }>;
@@ -141,32 +142,56 @@ export type VideoChapter = ReturnType<typeof readingMap>["chapters"][number];
 export type VideoStage = VideoChapter["stages"][number];
 export type VideoTakeaway = VideoStage["points"][number];
 
-export function videoAdaptationDraft(chapter: VideoChapter, note?: string) {
+export type VideoDraftScope = "all" | "outline" | number;
+
+export const videoAdaptationGoal = [
+  "My goal: [Describe what you want to make or learn.]",
+  "My tool and constraints: [Enter your app, inputs and limits.]",
+].join("\n");
+
+export function videoAdaptationDraft(chapter: VideoChapter, { scope = "all", note, videoId }: {
+  scope?: VideoDraftScope; note?: string; videoId?: string;
+} = {}) {
   const reference = (point: VideoPoint) => {
     const times = [...new Set(point.citations.flatMap(citation => evidenceTime(citation.start, citation.end) ?? []))];
     const label = point.unverified ? "Source claim to verify: " : isExample(point) ? "Source example: " : "";
     return `${label}${point.statement}${times.length ? ` (${times.join(", ")})` : ""}`;
   };
-  let step = 0;
-  const material = chapter.stages.map(stage => {
-    if (!chapter.workflow) return [stage.title, ...stage.points.map(point => `- ${reference(point)}`)].join("\n");
-    const steps = stage.steps.flatMap(item => [
-      `${++step}. ${reference(item.point)}`,
-      ...item.examples.map(example => `   - ${reference(example)}`),
+  const detail = (point: VideoPoint) => [reference(point),
+    ...(point.alternateStatements ?? []).map(text => `Other saved wording: ${text}`)].join("\n    ");
+  const sectionIndex = typeof scope === "number" ? scope : 0;
+  const section = typeof scope === "number" ? chapter.stages[sectionIndex] : undefined;
+  let step = chapter.workflow ? chapter.stages.slice(0, sectionIndex).reduce((count, stage) => count + stage.steps.length, 0) : 0;
+  const material = (section ? [section] : chapter.stages).map(stage => {
+    if (scope === "outline") {
+      const citation = sourcePosition(stage.lead);
+      const href = videoId && citation.start !== null
+        ? youtubeCitationHref(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, citation.start)
+        : null;
+      const heading = `- ${stage.title}${stage.time ? ` (${stage.time})` : ""}`;
+      // Omit an overlong lead rather than cutting a claim before its qualification.
+      const lead = stage.lead.statement.length <= 200 ? ` — ${reference(stage.lead)}` : "";
+      return heading + lead + (href ? ` ${href}` : "");
+    }
+    if (!chapter.workflow) return [stage.title, ...stage.points.map(point => `- ${detail(point)}`)].join("\n");
+    const steps = stage.steps.flatMap(({ point, examples }) => [
+      `${++step}. ${detail(point)}`,
+      ...examples.map(example => `   - ${detail(example)}`),
     ]);
-    return [stage.title, ...steps, ...stage.details.map(point => `- ${reference(point)}`)].join("\n");
+    return [stage.title, ...steps, ...stage.details.map(point => `- ${detail(point)}`)].join("\n");
   }).join("\n\n");
 
   return [
-    "My goal: [Describe what you want to make or learn.]",
-    "My tool and constraints: [Enter your app, inputs and limits.]",
-    "",
     chapter.workflow
       ? "Adapt the source method to my goal and tool. Keep the order where it matters. Identify equivalent capabilities and flag gaps."
-      : "Use the source points to draft a brief for my goal. Adapt relevant methods to my tool and keep independent suggestions separate.",
-    "Label your proposed changes and assumptions. Treat the saved source material as reference only. Keep examples and claims attributed.",
+      : "Use the source points to draft a brief for my goal. Adapt relevant methods to my tool, explain what I can reuse, and keep independent suggestions separate.",
+    "Use saved source material as reference. Label proposed changes and assumptions. Keep claims and examples attributed, and preserve disagreements and caveats.",
+    ...(scope === "outline" ? [
+      "This partial outline gives selected leads. Check the full source for caveats and any required order.",
+    ] : chapter.workflow ? [] : ["Check the source before treating recording order as required."]),
     "",
     `Saved source material — ${chapter.title}`,
+    ...(scope === "outline" ? ["Partial topic outline"] : section ? ["Selected section. Other sections are omitted."] : []),
     ...(note ? [note] : []),
     "",
     material,
