@@ -111,7 +111,7 @@ export function DeleteCompanyDialog({
         >
             <AlertDialogTrigger asChild>
                 {triggerVariant === 'button' ? (
-                    <FormButton variant="danger" icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}>
+                    <FormButton variant="surface" icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}>
                         Delete company
                     </FormButton>
                 ) : (

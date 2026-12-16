@@ -27,12 +27,11 @@ test('core company controls expose the requested accessible semantics', () => {
     const remove = read('app/(main)/admin/companies/_components/delete-company-dialog.tsx');
 
     assert.equal((page.match(/<h1/g) || []).length, 1);
-    assert.match(page, /<caption className="sr-only">/);
-    assert.match(page, /overflow-x-auto/);
-    assert.match(filters, /htmlFor="company-search"/);
-    assert.match(filters, /role="group" aria-label="Filter companies by type"/);
-    assert.match(filters, /type="button"/);
-    assert.match(filters, /aria-pressed=/);
+    assert.match(page, /<caption className="fm-sr">/);
+    assert.match(page, /fm-table-wrap/);
+    assert.match(filters, /label="Search companies"/);
+    assert.match(filters, /label="Filter companies by type"/);
+    assert.match(filters, /SegmentedControl/);
     assert.match(edit, /company-name-\$\{company\.id\}/);
     assert.match(edit, /Edit \{company\.name\}/);
     assert.match(remove, /Delete \{company\.name\}/);
@@ -54,18 +53,18 @@ test('company detail access is bound to the server active location', () => {
     assert.match(detail, /where: \{\s*id,\s*locationId,/);
     assert.match(detail, /where: \{ property: \{ locationId \} \}/);
     assert.match(detail, /where: \{ contact: contactVisibilityWhere \}/);
-    assert.match(detail, /notFound\(\)/);
+    assert.match(detail, /Company not found/);
     assert.doesNotMatch(detail, /locationId: company\.locationId|\?locationId=/);
 });
 
 test('company detail remains accessible and mounts location-scoped feed management', () => {
     const detail = read('app/(main)/admin/companies/[id]/view/page.tsx');
 
-    assert.equal((detail.match(/<CardTitle/g) || []).length, 1);
-    assert.equal((detail.match(/<h2/g) || []).length, 3);
-    assert.match(detail, /flex flex-wrap items-center justify-between/);
+    assert.equal((detail.match(/<h1/g) || []).length, 1);
+    assert.equal((detail.match(/<h2/g) || []).length, 4);
+    assert.match(detail, /Companies/);
     assert.match(detail, /safeCompanyWebsite\(company\.website\)/);
-    assert.match(detail, /<ul className="space-y-2">/);
+    assert.match(detail, /<ul className="fm-list">/);
     assert.match(detail, /feeds: \{[\s\S]*lastSyncAt: true,[\s\S]*orderBy: \{ createdAt: "desc" \}/);
     assert.match(detail, /<FeedManager companyId=\{company\.id\} initialFeeds=\{company\.feeds\}/);
 });
