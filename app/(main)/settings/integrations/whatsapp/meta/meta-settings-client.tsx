@@ -29,6 +29,7 @@ import { FacebookSDKScript } from "@/components/integrations/facebook-sdk-script
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { WhatsAppNav } from "../whatsapp-nav";
+import { SettingsPage } from "../../../_components/settings-ui";
 
 type WhatsAppChannelRow = {
     id: string;
@@ -215,6 +216,7 @@ export default function MetaSettingsClient() {
         accessToken: "",
         hasAccessToken: false,
         webhookSecret: "",
+        hasWebhookSecret: false,
         locationId: "",
         // Twilio
         twilioAccountSid: "",
@@ -282,7 +284,8 @@ export default function MetaSettingsClient() {
             phoneNumberId: data.phoneNumberId || "",
             accessToken: data.accessToken || "",
             hasAccessToken: Boolean(data.hasAccessToken),
-            webhookSecret: data.webhookSecret || crypto.randomUUID(),
+            webhookSecret: "",
+            hasWebhookSecret: Boolean(data.hasWebhookSecret),
             locationId: data.locationId || "",
             twilioAccountSid: data.twilioAccountSid || "",
             twilioAuthToken: data.twilioAuthToken || "",
@@ -731,26 +734,21 @@ export default function MetaSettingsClient() {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const webhookUrl = `${origin}/api/webhooks/whatsapp`;
     return (
-        <div className="space-y-6 max-w-4xl">
+        <SettingsPage title="Meta business connection" lead="Set up the WhatsApp Business Cloud API for this Location." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Meta business" }]}>
             <FacebookSDKScript appId={process.env.NEXT_PUBLIC_META_APP_ID || ""} onReady={() => setFbSdkReady(true)} />
-
-            <div>
-                <h1 className="text-2xl font-bold tracking-tight">Meta business connection</h1>
-                <p className="text-muted-foreground">Configure the WhatsApp Business Cloud API for this location.</p>
-            </div>
             <WhatsAppNav />
-            <Alert className="border-amber-300 bg-amber-50 dark:bg-amber-950/20">
-                <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" />
+            <Alert className="border-form-line bg-form-notice-bg">
+                <AlertTriangle className="h-4 w-4 text-form-notice" aria-hidden="true" />
                 <AlertTitle>Advanced setup</AlertTitle>
                 <AlertDescription>Use this only when you need Meta-approved templates or official business features. For normal conversations, use the recommended linked-phone connection.</AlertDescription>
             </Alert>
 
             {/* Connection Status Banner */}
             {connectionStatus.type === 'success' && (
-                <Alert className="border-green-200 bg-green-50 dark:bg-green-950/20">
-                    <CheckCircle2 className="h-5 w-5 text-green-600" />
-                    <AlertTitle className="text-green-800 dark:text-green-200">WhatsApp Connected!</AlertTitle>
-                    <AlertDescription className="text-green-700 dark:text-green-300">
+                <Alert className="border-form-line bg-form-added-bg">
+                    <CheckCircle2 className="h-5 w-5 text-form-added-text" />
+                    <AlertTitle className="text-form-added-text">WhatsApp Connected!</AlertTitle>
+                    <AlertDescription className="text-form-added-text">
                         {connectionStatus.message}
                     </AlertDescription>
                 </Alert>
@@ -768,10 +766,10 @@ export default function MetaSettingsClient() {
 
             {/* Already Connected Status */}
             {settings.phoneNumberId && connectionStatus.type === 'idle' && (
-                <Alert className="border-blue-200 bg-blue-50 dark:bg-blue-950/20">
-                    <AlertCircle className="h-5 w-5 text-blue-600" />
-                    <AlertTitle className="text-blue-800 dark:text-blue-200">WhatsApp Already Connected</AlertTitle>
-                    <AlertDescription className="text-blue-700 dark:text-blue-300">
+                <Alert className="border-form-line bg-form-soft">
+                    <AlertCircle className="h-5 w-5 text-form-accent" />
+                    <AlertTitle className="text-form-accent">WhatsApp Already Connected</AlertTitle>
+                    <AlertDescription className="text-form-accent">
                         Phone Number ID: {settings.phoneNumberId}
                     </AlertDescription>
                 </Alert>
@@ -839,7 +837,7 @@ export default function MetaSettingsClient() {
                                         </div>
                                         <span className="truncate">{channel.status || "unknown"}</span>
                                         <span className="truncate">{channel.qualityRating || "unknown"}</span>
-                                        <span className={channel.coexistenceEnabled ? "text-green-700" : "text-muted-foreground"}>
+                                        <span className={channel.coexistenceEnabled ? "text-form-added-text" : "text-muted-foreground"}>
                                             {channel.coexistenceEnabled ? "Enabled" : "Not detected"}
                                         </span>
                                         <div className="flex justify-end gap-2">
@@ -865,7 +863,7 @@ export default function MetaSettingsClient() {
                             <div className="grid gap-2 sm:grid-cols-2">
                                 {Object.entries(cloudHealth.checks).map(([key, check]: any) => (
                                     <div key={key} className="flex items-start gap-2 rounded-md border p-3 text-sm">
-                                        {check.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-green-600" /> : <XCircle className="mt-0.5 h-4 w-4 text-red-600" />}
+                                        {check.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-form-added-text" /> : <XCircle className="mt-0.5 h-4 w-4 text-form-danger" />}
                                         <div>
                                             <div className="font-medium">{key.replace(/([A-Z])/g, " $1")}</div>
                                             {check.message && <div className="text-muted-foreground">{check.message}</div>}
@@ -985,7 +983,7 @@ export default function MetaSettingsClient() {
                                                             <Badge variant="outline">{variant.category}</Badge>
                                                         </div>
                                                         <div className="mt-2 whitespace-pre-wrap text-muted-foreground">{variant.previewText || variant.bodyText}</div>
-                                                        {variant.riskNotes?.length > 0 && <div className="mt-2 text-xs text-amber-700">{variant.riskNotes.join(" ")}</div>}
+                                                        {variant.riskNotes?.length > 0 && <div className="mt-2 text-xs text-form-notice">{variant.riskNotes.join(" ")}</div>}
                                                     </button>
                                                 ))}
                                             </div>
@@ -1094,12 +1092,12 @@ export default function MetaSettingsClient() {
                                         </div>
                                         <div className="space-y-2 text-sm">
                                             {validateTemplateDraft(templateBuilder).errors.length === 0 ? (
-                                                <div className="flex items-center gap-2 text-green-700"><CheckCircle2 className="h-4 w-4" /> Ready for human review</div>
+                                                <div className="flex items-center gap-2 text-form-added-text"><CheckCircle2 className="h-4 w-4" /> Ready for human review</div>
                                             ) : validateTemplateDraft(templateBuilder).errors.map((error) => (
-                                                <div key={error} className="flex items-center gap-2 text-red-700"><XCircle className="h-4 w-4" /> {error}</div>
+                                                <div key={error} className="flex items-center gap-2 text-form-danger"><XCircle className="h-4 w-4" /> {error}</div>
                                             ))}
                                             {validateTemplateDraft(templateBuilder).warnings.map((warning) => (
-                                                <div key={warning} className="flex items-center gap-2 text-amber-700"><AlertTriangle className="h-4 w-4" /> {warning}</div>
+                                                <div key={warning} className="flex items-center gap-2 text-form-notice"><AlertTriangle className="h-4 w-4" /> {warning}</div>
                                             ))}
                                             {templateBuilder.aiRiskNotes?.map((note, index) => (
                                                 <div key={`${note}-${index}`} className="flex items-center gap-2 text-muted-foreground"><AlertCircle className="h-4 w-4" /> {String(note)}</div>
@@ -1143,7 +1141,7 @@ export default function MetaSettingsClient() {
                                 </Alert>
                             )}
 
-                            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                            <div className="rounded-md border border-form-line bg-form-notice-bg px-3 py-2 text-sm text-form-notice">
                                 Same-number support is not assumed. If the current app number is not coexistence-enabled and cannot be migrated, configure a separate WABA calling-enabled number.
                             </div>
 
@@ -1260,7 +1258,7 @@ export default function MetaSettingsClient() {
                                         : "Never"}
                                 </div>
                                 {(callingReadiness?.errorMessage || settings.whatsappCallingConfig.lastError) && (
-                                    <div className="md:col-span-3 text-amber-700">
+                                    <div className="md:col-span-3 text-form-notice">
                                         {callingReadiness?.errorMessage || settings.whatsappCallingConfig.lastError}
                                     </div>
                                 )}
@@ -1283,10 +1281,10 @@ export default function MetaSettingsClient() {
                 </Card>
 
                 {/* Embedded Signup Card */}
-                <Card className="border-blue-200 dark:border-blue-900 bg-blue-50/20">
+                <Card className="border-form-line bg-form-soft">
                     <CardHeader>
                         <CardTitle className="flex items-center space-x-2">
-                            <Facebook className="h-5 w-5 text-blue-600" />
+                            <Facebook className="h-5 w-5 text-form-accent" />
                             <span>Embedded signup</span>
                         </CardTitle>
                         <CardDescription>
@@ -1398,7 +1396,7 @@ export default function MetaSettingsClient() {
                                                     type="checkbox"
                                                     checked={clearWhatsAppAccessToken}
                                                     onChange={(e) => setClearWhatsAppAccessToken(e.target.checked)}
-                                                    className="h-3.5 w-3.5 rounded border-gray-300"
+                                                    className="h-3.5 w-3.5 rounded border-form-line"
                                                 />
                                                 Clear saved WhatsApp Access Token
                                             </label>
@@ -1437,9 +1435,16 @@ export default function MetaSettingsClient() {
                                     <div className="space-y-2">
                                         <Label>Verify Token</Label>
                                         <div className="flex items-center space-x-2">
-                                            <code className="flex-1 rounded bg-muted p-2 font-mono text-sm">{settings.webhookSecret}</code>
-                                            <Button variant="outline" size="icon" onClick={() => copyToClipboard(settings.webhookSecret)}>
-                                                <Copy className="h-4 w-4" />
+                                            {settings.webhookSecret
+                                                ? <>
+                                                    <code className="flex-1 rounded bg-form-soft p-2 font-mono text-sm">{settings.webhookSecret}</code>
+                                                    <Button variant="outline" size="icon" aria-label="Copy verify token" onClick={() => copyToClipboard(settings.webhookSecret)}>
+                                                        <Copy className="h-4 w-4" />
+                                                    </Button>
+                                                </>
+                                                : <span className="flex-1 text-sm text-form-muted">{settings.hasWebhookSecret ? "Saved. It is never shown again." : "Not set yet."}</span>}
+                                            <Button type="button" variant="outline" onClick={() => setSettings(prev => ({ ...prev, webhookSecret: crypto.randomUUID() }))}>
+                                                {settings.hasWebhookSecret || settings.webhookSecret ? "Replace" : "Generate"}
                                             </Button>
                                         </div>
                                     </div>
@@ -1449,6 +1454,6 @@ export default function MetaSettingsClient() {
                     </CollapsibleContent>
                 </Collapsible>
             </div>
-        </div>
+        </SettingsPage>
     );
 }

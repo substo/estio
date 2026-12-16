@@ -184,7 +184,8 @@ export async function updateWhatsAppSettings(formData: FormData) {
     });
 
     // Webhook verify token: encrypted settings secret.
-    await setLocationWhatsAppWebhookSecret(resolvedLocationId, webhookSecret || null, localUserId);
+    // An empty field keeps the saved token. Only a newly generated token replaces it.
+    if (webhookSecret && webhookSecret.trim()) await setLocationWhatsAppWebhookSecret(resolvedLocationId, webhookSecret.trim(), localUserId);
 
     const shouldUpdateAccessToken = accessTokenInput.length > 0 && accessTokenInput !== MASKED_SECRET;
     const shouldUpdateTwilioAuthToken = twilioAuthTokenInput.length > 0 && twilioAuthTokenInput !== MASKED_SECRET;
@@ -318,7 +319,9 @@ export async function getWhatsAppSettings(locationId?: string | null) {
         phoneNumberId: payload.whatsappPhoneNumberId || location.whatsappPhoneNumberId || "",
         accessToken: "",
         hasAccessToken: hasAccessToken || Boolean(location.whatsappAccessToken),
-        webhookSecret: webhookSecret || "",
+        // The saved verify token is never sent to the browser. The page shows "Saved" and can generate a replacement.
+        webhookSecret: "",
+        hasWebhookSecret: Boolean(webhookSecret),
         whatsappProviderMode: providerMode,
         whatsappChannels,
         whatsappCallingConfig: serializeWhatsAppCallingConfig(callingConfig),

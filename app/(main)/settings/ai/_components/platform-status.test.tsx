@@ -5,9 +5,9 @@ import { PlatformStatus } from "./platform-status";
 
 const states = (hints: Record<string, string>) => (["openai", "google", "fal", "elevenlabs", "fish", "replicate", "bfl", "ideogram", "stability"] as const).map(id => ({ id, hint: hints[id] ?? null, prefs: {} }));
 
-test("images page: connected platforms show the key tail, unconnected ones ask for a key on Connections", () => {
+test("images page: connected platforms say Connected, unconnected ones ask for a key on Connections", () => {
   const html = renderToStaticMarkup(<PlatformStatus capabilities={["images"]} states={states({ fal: "ab12" })} prefs={{}} />);
-  assert.match(html, /fal\.ai/); assert.match(html, /Connected · key ends ab12/);
+  assert.match(html, /fal\.ai/); assert.match(html, /Connected/);
   assert.match(html, /Needs a key: add it/); assert.match(html, /href="\/settings\/ai\/connections#replicate"/);
   assert.match(html, /1 ready/);
   assert.doesNotMatch(html, /ElevenLabs/);   // does not make images

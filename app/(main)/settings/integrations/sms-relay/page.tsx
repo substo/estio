@@ -175,7 +175,7 @@ function PairingModal({
                 const url = await QRCode.toDataURL(data.qrPayload, {
                     width: 240,
                     margin: 2,
-                    color: { dark: "#0f172a", light: "#ffffff" },
+                    color: { dark: "var(--form-ink)", light: "var(--form-surface)" },
                 });
                 setQrDataUrl(url);
             } catch (err: any) {
@@ -234,9 +234,9 @@ function PairingModal({
     return (
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
             <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[640px] gap-0 overflow-x-hidden overflow-y-auto rounded-2xl p-0 sm:w-full">
-                <DialogHeader className="border-b border-slate-100 px-5 pb-4 pr-14 pt-5 text-left sm:px-7 sm:pt-6">
-                    <DialogTitle className="text-xl font-bold text-slate-900">Pair Mobile Device</DialogTitle>
-                    <DialogDescription className="text-sm text-slate-500">
+                <DialogHeader className="border-b border-form-line px-5 pb-4 pr-14 pt-5 text-left sm:px-7 sm:pt-6">
+                    <DialogTitle className="text-xl font-bold text-form-muted">Pair Mobile Device</DialogTitle>
+                    <DialogDescription className="text-sm text-form-muted">
                         Android can relay unattended SMS and STO traffic. iPhone requires approval for every SMS and cannot provide STO network relay.
                     </DialogDescription>
                 </DialogHeader>
@@ -295,15 +295,15 @@ function PairingModal({
                                 <img
                                     src={qrDataUrl}
                                     alt="Scan this QR code with the Estio SIM Relay app"
-                                    className="block h-44 w-44 max-w-full rounded-xl border border-slate-200 sm:h-[180px] sm:w-[180px]"
+                                    className="block h-44 w-44 max-w-full rounded-xl border border-form-line sm:h-[180px] sm:w-[180px]"
                                 />
                             ) : (
-                                <div className="flex h-44 w-44 max-w-full items-center justify-center rounded-xl bg-slate-100 text-sm text-slate-400 sm:h-[180px] sm:w-[180px]">
+                                <div className="flex h-44 w-44 max-w-full items-center justify-center rounded-xl bg-form-soft text-sm text-form-muted sm:h-[180px] sm:w-[180px]">
                                     Generating QR…
                                 </div>
                             )}
                             <div className="min-w-0 w-full text-center">
-                                <p className="mb-2.5 text-xs text-slate-400">or enter code manually</p>
+                                <p className="mb-2.5 text-xs text-form-muted">or enter code manually</p>
                                 <div
                                     className="mx-auto grid w-full max-w-[246px] grid-cols-6 gap-1.5"
                                     aria-label={`Pairing code ${pairData.pairCode.split("").join(" ")}`}
@@ -312,13 +312,13 @@ function PairingModal({
                                         <span
                                             key={i}
                                             aria-hidden="true"
-                                            className="flex h-10 min-w-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 font-mono text-lg font-bold text-slate-800 sm:h-[42px] sm:text-xl"
+                                            className="flex h-10 min-w-0 items-center justify-center rounded-lg border border-form-line bg-form-soft font-mono text-lg font-bold text-form-muted sm:h-[42px] sm:text-xl"
                                         >
                                             {ch}
                                         </span>
                                     ))}
                                 </div>
-                                <p className={`mt-2.5 text-xs ${countdown > 0 ? "text-slate-400" : "font-medium text-amber-600"}`} aria-live="polite">
+                                <p className={`mt-2.5 text-xs ${countdown > 0 ? "text-form-muted" : "font-medium text-form-notice"}`} aria-live="polite">
                                     {countdown > 0
                                         ? `Expires in ${mins}:${secs}`
                                         : "⚠️ Code expired — close and try again"}
@@ -349,9 +349,9 @@ function PairingModal({
                             if (!isPending && phoneNumber.trim()) handlePhoneNumberSave();
                         }}
                     >
-                        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                            <p className="m-0 text-sm font-semibold text-amber-950">Phone connected — one detail is missing</p>
-                            <p className="mb-0 mt-1.5 text-sm leading-5 text-amber-900">
+                        <div className="mb-5 rounded-xl border border-form-line bg-form-notice-bg p-4">
+                            <p className="m-0 text-sm font-semibold text-form-notice">Phone connected — one detail is missing</p>
+                            <p className="mb-0 mt-1.5 text-sm leading-5 text-form-notice">
                                 {deviceKind === "ios"
                                     ? "Apple does not expose the SIM phone number to this app, so enter it manually."
                                     : "Android could not read the number from the SIM. Some carriers do not store it on the SIM, even when phone permissions are granted."}
@@ -487,7 +487,7 @@ function DeviceCard({
                                 <div style={styles.phoneBadgeContainer} onClick={copyPhone} title="Copy phone number">
                                     <span style={styles.phoneBadge}>{device.phoneNumber || "No number set"}</span>
                                     {device.phoneNumber && (
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "#94a3b8" }}>
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--form-muted)" }}>
                                             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                                             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                                         </svg>
@@ -512,7 +512,7 @@ function DeviceCard({
                         </div>
                         <div style={styles.healthStatItem}>
                             <span style={styles.healthStatLabel}>Control service</span>
-                            <span style={{ ...styles.healthStatValue, color: isOnline ? (isServiceActive ? "#16a34a" : isUnreachable ? "#ef4444" : "#d97706") : "#94a3b8" }}>
+                            <span style={{ ...styles.healthStatValue, color: isOnline ? (isServiceActive ? "var(--form-added-text)" : isUnreachable ? "var(--form-danger)" : "var(--form-notice)") : "var(--form-muted)" }}>
                                 {serviceState}
                             </span>
                         </div>
@@ -521,7 +521,7 @@ function DeviceCard({
                                 <span style={styles.healthStatLabel}>STO relay</span>
                                 <span style={{
                                     ...styles.healthStatValue,
-                                    color: stoTunnelStatus === "online" ? "#16a34a" : "#ef4444",
+                                    color: stoTunnelStatus === "online" ? "var(--form-added-text)" : "var(--form-danger)",
                                 }}>
                                     {stoTunnelStatus === "online" ? "Connected" : "Offline"}
                                 </span>
@@ -544,7 +544,7 @@ function DeviceCard({
                             </button>
                             <AlertDialog>
                                 <AlertDialogTrigger asChild>
-                                    <button style={{ ...styles.btnIcon, color: "#ef4444", borderColor: "#fecaca" }} title="Unlink device">
+                                    <button style={{ ...styles.btnIcon, color: "var(--form-danger)", borderColor: "var(--form-removed-bg)" }} title="Unlink device">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                                     </button>
                                 </AlertDialogTrigger>
@@ -557,7 +557,7 @@ function DeviceCard({
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>
                                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                        <AlertDialogAction onClick={() => onUnlink(device.id)} style={{ background: "#ef4444" }}>
+                                        <AlertDialogAction onClick={() => onUnlink(device.id)} style={{ background: "var(--form-danger)" }}>
                                             Unlink Device
                                         </AlertDialogAction>
                                     </AlertDialogFooter>
@@ -576,19 +576,19 @@ function DeviceCard({
                         <span>{activityStats.sentToday} sent today</span>
                     </div>
                     {activityStats.failedToday > 0 && (
-                        <div style={{ ...styles.activityStat, color: "#ef4444" }}>
+                        <div style={{ ...styles.activityStat, color: "var(--form-danger)" }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
                             <span>{activityStats.failedToday} failed today</span>
                         </div>
                     )}
                     {activityStats.queuedNow > 0 && (
-                        <div style={{ ...styles.activityStat, color: "#f59e0b" }}>
+                        <div style={{ ...styles.activityStat, color: "var(--form-notice)" }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                             <span>{activityStats.queuedNow} queued</span>
                         </div>
                     )}
                     {activityStats.lastMessageAt && (
-                        <div style={{ ...styles.activityStat, marginLeft: "auto", color: "#94a3b8" }}>
+                        <div style={{ ...styles.activityStat, marginLeft: "auto", color: "var(--form-muted)" }}>
                             <span>Last msg: {formatLastSeen(activityStats.lastMessageAt)}</span>
                         </div>
                     )}
@@ -607,29 +607,29 @@ function StatsCard({ stats }: { stats: SmsRelayStats }) {
         {
             label: "Sent (7d)",
             value: stats.sent7d,
-            color: "#22c55e",
-            bg: "#f0fdf4",
+            color: "var(--form-added-text)",
+            bg: "var(--form-added-bg)",
             icon: <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
         },
         {
             label: "Received (7d)",
             value: stats.received7d,
-            color: "#3b82f6",
-            bg: "#eff6ff",
+            color: "var(--form-accent)",
+            bg: "var(--form-soft)",
             icon: <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
         },
         {
             label: "Failed (7d)",
             value: stats.failed7d,
-            color: "#ef4444",
-            bg: "#fef2f2",
+            color: "var(--form-danger)",
+            bg: "var(--form-removed-bg)",
             icon: <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
         },
         {
             label: "Queued",
             value: stats.pending,
-            color: "#f59e0b",
-            bg: "#fffbeb",
+            color: "var(--form-notice)",
+            bg: "var(--form-notice-bg)",
             icon: <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
         },
     ];
@@ -644,7 +644,7 @@ function StatsCard({ stats }: { stats: SmsRelayStats }) {
                                 {item.icon}
                             </div>
                             <div>
-                                <p style={{ ...styles.statValue, color: isZero ? "#94a3b8" : item.color }}>{item.value}</p>
+                                <p style={{ ...styles.statValue, color: isZero ? "var(--form-muted)" : item.color }}>{item.value}</p>
                                 <p style={styles.statLabel}>{item.label}</p>
                             </div>
                         </div>
@@ -805,7 +805,6 @@ export default function SmsRelaySettingsPage() {
             {/* Header */}
             <div style={styles.pageHeader}>
                 <div style={styles.pageHeaderLeft}>
-                    <div style={styles.logoIcon}>📡</div>
                     <div>
                         <h1 style={styles.pageTitle}>
                             Connected Devices
@@ -846,8 +845,8 @@ export default function SmsRelaySettingsPage() {
                             style={{
                                 ...styles.toggleTrack,
                                 background: enabled
-                                    ? "linear-gradient(135deg, #22c55e 0%, #16a34a 100%)"
-                                    : "#cbd5e1",
+                                    ? "var(--form-soft)"
+                                    : "var(--form-line)",
                                 opacity: togglingEnabled ? 0.6 : 1,
                                 cursor: togglingEnabled ? "not-allowed" : "pointer",
                             }}
@@ -891,8 +890,8 @@ export default function SmsRelaySettingsPage() {
                     <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
                         <span style={styles.egressIcon}>🔐</span>
                         <div>
-                            <p style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>STO Secure Delivery</p>
-                            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#64748b" }}>
+                            <p style={{ margin: 0, fontWeight: 700, color: "var(--form-ink)" }}>STO Secure Delivery</p>
+                            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--form-muted)" }}>
                                 {egressStatus?.egressMode === "device_tunnel"
                                     ? `Connected to ${egressStatus.binding?.device.label || "your STO device"}`
                                     : "Connect a device to protect and route this WhatsApp session through STO."}
@@ -948,29 +947,29 @@ export default function SmsRelaySettingsPage() {
                                 && egressStatus.browserStatus === "ready"
                                 && egressStatus.protectedSession.ready
                                 ? {}
-                                : { background: "#fffbeb", borderColor: "#fde68a" }),
+                                : { background: "var(--form-notice-bg)", borderColor: "var(--form-notice-bg)" }),
                         }}>
                             <span style={{
                                 fontWeight: 700,
                                 color: egressStatus.tunnelStatus === "online"
                                     && egressStatus.browserStatus === "ready"
                                     && egressStatus.protectedSession.ready
-                                    ? "#166534"
-                                    : "#92400e",
+                                    ? "var(--form-added-text)"
+                                    : "var(--form-notice)",
                             }}>
                                 {egressStatus.tunnelStatus === "online" && egressStatus.browserStatus === "ready"
                                     && egressStatus.protectedSession.ready
                                     ? "STO Ready"
                                     : "STO not ready"}
                             </span>
-                            <span style={{ color: "#475569" }}>
+                            <span style={{ color: "var(--form-muted)" }}>
                                 {egressStatus.tunnelStatus === "online"
                                     ? "Messages use your connected STO device's network and protected WhatsApp session. There is no server-internet fallback."
                                     : `Estio cannot currently reach the STO relay. The phone may still be powered on. Last relay heartbeat: ${formatLastSeen(egressStatus.binding?.lastSeenAt || null)}.`}
                             </span>
                         </div>
                         {reconnectFeedback && (
-                            <div role="status" style={{ fontSize: 13, color: "#475569" }}>
+                            <div role="status" style={{ fontSize: 13, color: "var(--form-muted)" }}>
                                 {reconnectFeedback}
                             </div>
                         )}
@@ -991,7 +990,7 @@ export default function SmsRelaySettingsPage() {
                             </div>
                             <div style={styles.proofItem}>
                                 <span style={styles.proofLabel}>Protected session</span>
-                                <span style={{ ...styles.proofValue, color: egressStatus.protectedSession.ready ? "#15803d" : "#b45309" }}>
+                                <span style={{ ...styles.proofValue, color: egressStatus.protectedSession.ready ? "var(--form-added-text)" : "var(--form-notice)" }}>
                                     {egressStatus.protectedSession.ready ? "Encrypted and verified" : "Not verified"}
                                 </span>
                                 <span style={styles.proofHint}>
@@ -1002,7 +1001,7 @@ export default function SmsRelaySettingsPage() {
                             </div>
                             <div style={styles.proofItem}>
                                 <span style={styles.proofLabel}>Last route verification</span>
-                                <span style={{ ...styles.proofValue, color: egressStatus.proof ? "#15803d" : "#b45309" }}>
+                                <span style={{ ...styles.proofValue, color: egressStatus.proof ? "var(--form-added-text)" : "var(--form-notice)" }}>
                                     {egressStatus.proof ? formatLastSeen(egressStatus.proof.verifiedAt) : "No verified send yet"}
                                 </span>
                                 <span style={styles.proofHint}>Confirmed traffic through the connected device</span>
@@ -1011,7 +1010,7 @@ export default function SmsRelaySettingsPage() {
                                 <span style={styles.proofLabel}>Android background access</span>
                                 <span style={{
                                     ...styles.proofValue,
-                                    color: egressStatus.binding?.batteryOptimizationIgnored ? "#15803d" : "#b45309",
+                                    color: egressStatus.binding?.batteryOptimizationIgnored ? "var(--form-added-text)" : "var(--form-notice)",
                                 }}>
                                     {egressStatus.binding?.batteryOptimizationIgnored ? "Unrestricted" : "Not confirmed"}
                                 </span>
@@ -1035,7 +1034,7 @@ export default function SmsRelaySettingsPage() {
                         role={unlinkFeedback.tone === "error" ? "alert" : "status"}
                         style={{
                             marginBottom: 12,
-                            color: unlinkFeedback.tone === "error" ? "#b91c1c" : "#166534",
+                            color: unlinkFeedback.tone === "error" ? "var(--form-danger)" : "var(--form-added-text)",
                             fontSize: 14,
                         }}
                     >
@@ -1095,10 +1094,10 @@ export default function SmsRelaySettingsPage() {
 
 const styles = {
     page: {
-        maxWidth: 860,
-        margin: "0 auto",
-        padding: "32px 24px",
-        fontFamily: "Inter, system-ui, sans-serif",
+        maxWidth: "100%",
+        margin: 0,
+        padding: 0,
+        fontFamily: "inherit",
     },
     pageHeader: {
         display: "flex",
@@ -1109,22 +1108,22 @@ const styles = {
     } as React.CSSProperties,
     pageHeaderLeft: { display: "flex", alignItems: "flex-start", gap: 16 } as React.CSSProperties,
     logoIcon: { fontSize: 40, lineHeight: 1 },
-    pageTitle: { display: "flex", alignItems: "center", gap: 12, fontSize: 24, fontWeight: 700, color: "#0f172a", margin: 0 },
+    pageTitle: { display: "flex", alignItems: "center", gap: 12, fontSize: 24, fontWeight: 700, color: "var(--form-ink)", margin: 0 },
     liveIndicator: {
         display: "inline-flex",
         alignItems: "center",
         gap: 6,
-        background: "#f0fdf4",
+        background: "var(--form-added-bg)",
         padding: "4px 8px",
         borderRadius: 12,
-        border: "1px solid #bbf7d0",
+        border: "1px solid var(--form-line)",
         position: "relative" as const,
     },
-    pageSubtitle: { fontSize: 14, color: "#64748b", marginTop: 4, maxWidth: 500 },
+    pageSubtitle: { fontSize: 14, color: "var(--form-muted)", marginTop: 4, maxWidth: 500 },
 
     infoCard: {
-        background: "linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%)",
-        border: "1px solid #bfdbfe",
+        background: "var(--form-soft)",
+        border: "1px solid var(--form-line)",
         borderRadius: 12,
         padding: "16px 24px",
         marginBottom: 24,
@@ -1140,8 +1139,8 @@ const styles = {
         width: 28,
         height: 28,
         borderRadius: "50%",
-        background: "#3b82f6",
-        color: "#fff",
+        background: "var(--form-accent)",
+        color: "var(--form-surface)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -1149,12 +1148,12 @@ const styles = {
         fontSize: 13,
         flexShrink: 0,
     } as React.CSSProperties,
-    infoText: { fontSize: 13, color: "#1e40af", margin: 0, maxWidth: 200 },
-    infoArrow: { color: "#93c5fd", fontWeight: 700, fontSize: 18 },
+    infoText: { fontSize: 13, color: "var(--form-accent)", margin: 0, maxWidth: 200 },
+    infoArrow: { color: "var(--form-line)", fontWeight: 700, fontSize: 18 },
 
     egressCard: {
-        background: "#fff",
-        border: "1px solid #cbd5e1",
+        background: "var(--form-surface)",
+        border: "1px solid var(--form-line)",
         borderRadius: 12,
         marginBottom: 24,
         overflow: "hidden",
@@ -1175,12 +1174,12 @@ const styles = {
         alignItems: "center",
         justifyContent: "center",
         borderRadius: 10,
-        background: "#ecfdf5",
+        background: "var(--form-added-bg)",
         fontSize: 18,
     } as React.CSSProperties,
     egressBody: {
         padding: "0 18px 18px",
-        borderTop: "1px solid #e2e8f0",
+        borderTop: "1px solid var(--form-line)",
     } as React.CSSProperties,
     routeBanner: {
         display: "flex",
@@ -1190,8 +1189,8 @@ const styles = {
         margin: "16px 0",
         padding: "10px 12px",
         borderRadius: 8,
-        background: "#f0fdf4",
-        border: "1px solid #bbf7d0",
+        background: "var(--form-added-bg)",
+        border: "1px solid var(--form-line)",
         fontSize: 12,
     } as React.CSSProperties,
     proofGrid: {
@@ -1205,13 +1204,13 @@ const styles = {
         gap: 3,
         padding: 12,
         borderRadius: 8,
-        background: "#f8fafc",
-        border: "1px solid #e2e8f0",
+        background: "var(--form-soft)",
+        border: "1px solid var(--form-line)",
         minWidth: 0,
     } as React.CSSProperties,
-    proofLabel: { fontSize: 11, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" } as React.CSSProperties,
-    proofValue: { fontSize: 13, color: "#0f172a", fontWeight: 650, overflowWrap: "anywhere" } as React.CSSProperties,
-    proofHint: { fontSize: 11, color: "#94a3b8" } as React.CSSProperties,
+    proofLabel: { fontSize: 11, color: "var(--form-muted)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" } as React.CSSProperties,
+    proofValue: { fontSize: 13, color: "var(--form-ink)", fontWeight: 650, overflowWrap: "anywhere" } as React.CSSProperties,
+    proofHint: { fontSize: 11, color: "var(--form-muted)" } as React.CSSProperties,
 
     statsGrid: {
         display: "grid",
@@ -1220,8 +1219,8 @@ const styles = {
         marginBottom: 32,
     } as React.CSSProperties,
     statCard: {
-        background: "#fff",
-        border: "1px solid #e2e8f0",
+        background: "var(--form-surface)",
+        border: "1px solid var(--form-line)",
         borderRadius: 12,
         padding: "16px",
         boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
@@ -1241,15 +1240,15 @@ const styles = {
         flexShrink: 0,
     } as React.CSSProperties,
     statValue: { fontSize: 24, fontWeight: 700, margin: "0 0 2px", lineHeight: 1 },
-    statLabel: { fontSize: 12, color: "#64748b", margin: 0, fontWeight: 500 },
+    statLabel: { fontSize: 12, color: "var(--form-muted)", margin: 0, fontWeight: 500 },
 
     section: { marginBottom: 32 },
-    sectionTitle: { fontSize: 16, fontWeight: 600, color: "#0f172a", marginBottom: 16 },
+    sectionTitle: { fontSize: 16, fontWeight: 600, color: "var(--form-ink)", marginBottom: 16 },
 
     deviceList: { display: "flex", flexDirection: "column", gap: 16 } as React.CSSProperties,
     deviceCard: {
-        background: "#fff",
-        border: "1px solid #e2e8f0",
+        background: "var(--form-surface)",
+        border: "1px solid var(--form-line)",
         borderRadius: 12,
         boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
         overflow: "hidden",
@@ -1271,8 +1270,8 @@ const styles = {
         width: 48,
         height: 48,
         borderRadius: 12,
-        background: "#f1f5f9",
-        color: "#64748b",
+        background: "var(--form-soft)",
+        color: "var(--form-muted)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -1284,13 +1283,13 @@ const styles = {
         gap: 6,
         minWidth: 0,
     } as React.CSSProperties,
-    deviceLabelLg: { fontSize: 16, fontWeight: 600, color: "#0f172a", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+    deviceLabelLg: { fontSize: 16, fontWeight: 600, color: "var(--form-ink)", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
     platformBadge: {
         display: "inline-flex",
         alignItems: "center",
         gap: 4,
-        background: "#f1f5f9",
-        color: "#475569",
+        background: "var(--form-soft)",
+        color: "var(--form-muted)",
         padding: "2px 6px",
         borderRadius: 6,
         fontSize: 11,
@@ -1306,12 +1305,12 @@ const styles = {
     } as React.CSSProperties,
     phoneBadge: {
         fontSize: 13,
-        color: "#64748b",
+        color: "var(--form-muted)",
         fontFamily: "monospace",
-        background: "#f8fafc",
+        background: "var(--form-soft)",
         padding: "2px 8px",
         borderRadius: 4,
-        border: "1px solid #e2e8f0",
+        border: "1px solid var(--form-line)",
     } as React.CSSProperties,
 
     deviceHealth: {
@@ -1332,8 +1331,8 @@ const styles = {
         alignItems: "center",
         fontSize: 12,
     } as React.CSSProperties,
-    healthStatLabel: { color: "#64748b" },
-    healthStatValue: { color: "#0f172a", fontWeight: 500 },
+    healthStatLabel: { color: "var(--form-muted)" },
+    healthStatValue: { color: "var(--form-ink)", fontWeight: 500 },
 
     deviceActionsCol: {
         display: "flex",
@@ -1345,8 +1344,8 @@ const styles = {
     } as React.CSSProperties,
 
     deviceCardBottom: {
-        background: "#f8fafc",
-        borderTop: "1px solid #e2e8f0",
+        background: "var(--form-soft)",
+        borderTop: "1px solid var(--form-line)",
         padding: "10px 20px",
         display: "flex",
         alignItems: "center",
@@ -1358,13 +1357,13 @@ const styles = {
         gap: 6,
         fontSize: 12,
         fontWeight: 500,
-        color: "#475569",
+        color: "var(--form-muted)",
     } as React.CSSProperties,
 
     btnIcon: {
-        background: "#fff",
-        border: "1px solid #e2e8f0",
-        color: "#64748b",
+        background: "var(--form-surface)",
+        border: "1px solid var(--form-line)",
+        color: "var(--form-muted)",
         width: 32,
         height: 32,
         borderRadius: 8,
@@ -1380,33 +1379,33 @@ const styles = {
     emptyState: {
         textAlign: "center",
         padding: "48px 24px",
-        background: "#f8fafc",
+        background: "var(--form-soft)",
         borderRadius: 12,
-        border: "1px dashed #cbd5e1",
+        border: "1px dashed var(--form-line)",
     } as React.CSSProperties,
     emptyIcon: { fontSize: 48, margin: "0 0 12px" },
-    emptyTitle: { fontSize: 16, fontWeight: 600, color: "#0f172a", margin: "0 0 6px" },
-    emptyBody: { fontSize: 14, color: "#64748b", margin: "0 0 20px" },
+    emptyTitle: { fontSize: 16, fontWeight: 600, color: "var(--form-ink)", margin: "0 0 6px" },
+    emptyBody: { fontSize: 14, color: "var(--form-muted)", margin: "0 0 20px" },
 
     badge: {
         online: {
             display: "inline-flex", alignItems: "center", gap: 6,
-            background: "#f0fdf4", color: "#16a34a",
-            border: "1px solid #bbf7d0", borderRadius: 20,
+            background: "var(--form-added-bg)", color: "var(--form-added-text)",
+            border: "1px solid var(--form-line)", borderRadius: 20,
             fontSize: 12, fontWeight: 600, padding: "3px 10px",
             width: "fit-content",
         } as React.CSSProperties,
         offline: {
             display: "inline-flex", alignItems: "center", gap: 6,
-            background: "#f8fafc", color: "#94a3b8",
-            border: "1px solid #e2e8f0", borderRadius: 20,
+            background: "var(--form-soft)", color: "var(--form-muted)",
+            border: "1px solid var(--form-line)", borderRadius: 20,
             fontSize: 12, fontWeight: 600, padding: "3px 10px",
             width: "fit-content",
         } as React.CSSProperties,
         pending: {
             display: "inline-flex", alignItems: "center", gap: 6,
-            background: "#fffbeb", color: "#d97706",
-            border: "1px solid #fde68a", borderRadius: 20,
+            background: "var(--form-notice-bg)", color: "var(--form-notice)",
+            border: "1px solid var(--form-notice-bg)", borderRadius: 20,
             fontSize: 12, fontWeight: 600, padding: "3px 10px",
             width: "fit-content",
         } as React.CSSProperties,
@@ -1421,19 +1420,19 @@ const styles = {
         position: "absolute" as const,
         top: 0, left: 0, right: 0, bottom: 0,
         borderRadius: "50%",
-        background: "#16a34a",
+        background: "var(--form-added-text)",
         animation: "pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite",
     },
     dot: {
-        online: { width: 7, height: 7, borderRadius: "50%", background: "#22c55e", position: "relative" as const } as React.CSSProperties,
-        offline: { width: 7, height: 7, borderRadius: "50%", background: "#cbd5e1" } as React.CSSProperties,
-        pending: { width: 7, height: 7, borderRadius: "50%", background: "#f59e0b" } as React.CSSProperties,
+        online: { width: 7, height: 7, borderRadius: "50%", background: "var(--form-added-text)", position: "relative" as const } as React.CSSProperties,
+        offline: { width: 7, height: 7, borderRadius: "50%", background: "var(--form-line)" } as React.CSSProperties,
+        pending: { width: 7, height: 7, borderRadius: "50%", background: "var(--form-notice)" } as React.CSSProperties,
     },
 
     btnPrimary: {
         default: {
-            background: "linear-gradient(135deg, #3b82f6 0%, #6366f1 100%)",
-            color: "#fff",
+            background: "var(--form-soft)",
+            color: "var(--form-surface)",
             border: "none",
             borderRadius: 8,
             padding: "10px 20px",
@@ -1444,8 +1443,8 @@ const styles = {
             boxShadow: "0 2px 4px rgba(59, 130, 246, 0.2)",
         } as React.CSSProperties,
         loading: {
-            background: "#93c5fd",
-            color: "#fff",
+            background: "var(--form-line)",
+            color: "var(--form-surface)",
             border: "none",
             borderRadius: 8,
             padding: "10px 20px",
@@ -1457,47 +1456,47 @@ const styles = {
     },
     btnSm: {
         primary: {
-            background: "#3b82f6", color: "#fff", border: "none",
+            background: "var(--form-accent)", color: "var(--form-surface)", border: "none",
             borderRadius: 6, padding: "6px 12px", fontSize: 12,
             fontWeight: 600, cursor: "pointer",
         } as React.CSSProperties,
         ghost: {
-            background: "#fff", color: "#64748b",
-            border: "1px solid #e2e8f0", borderRadius: 6,
+            background: "var(--form-surface)", color: "var(--form-muted)",
+            border: "1px solid var(--form-line)", borderRadius: 6,
             padding: "6px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer",
         } as React.CSSProperties,
         danger: {
-            background: "transparent", color: "#ef4444",
-            border: "1px solid #fecaca", borderRadius: 6,
+            background: "transparent", color: "var(--form-danger)",
+            border: "1px solid var(--form-removed-bg)", borderRadius: 6,
             padding: "6px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer",
         } as React.CSSProperties,
     },
 
     field: { marginBottom: 16 },
-    label: { display: "block", fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 6 },
+    label: { display: "block", fontSize: 13, fontWeight: 600, color: "var(--form-ink)", marginBottom: 6 },
     input: {
         width: "100%", boxSizing: "border-box" as const,
-        border: "1px solid #d1d5db", borderRadius: 8,
-        padding: "10px 14px", fontSize: 14, color: "#0f172a",
-        outline: "none", background: "#f9fafb",
+        border: "1px solid var(--form-line)", borderRadius: 8,
+        padding: "10px 14px", fontSize: 14, color: "var(--form-ink)",
+        outline: "none", background: "var(--form-soft)",
     },
-    hint: { fontSize: 12, color: "#94a3b8", marginTop: 4 },
-    errorText: { fontSize: 13, color: "#ef4444", marginBottom: 12 },
+    hint: { fontSize: 12, color: "var(--form-muted)", marginTop: 4 },
+    errorText: { fontSize: 13, color: "var(--form-danger)", marginBottom: 12 },
 
     stepsList: {
-        background: "#f8fafc", borderRadius: 10,
+        background: "var(--form-soft)", borderRadius: 10,
         padding: "14px 18px", marginBottom: 20,
     },
-    stepsTitle: { fontSize: 13, fontWeight: 600, color: "#374151", margin: "0 0 8px" },
-    olList: { margin: 0, paddingLeft: 20, fontSize: 13, color: "#64748b", lineHeight: 1.8 },
+    stepsTitle: { fontSize: 13, fontWeight: 600, color: "var(--form-ink)", margin: "0 0 8px" },
+    olList: { margin: 0, paddingLeft: 20, fontSize: 13, color: "var(--form-muted)", lineHeight: 1.8 },
 
     spinner: {
         width: 18, height: 18, borderRadius: "50%",
-        border: "2px solid #e2e8f0",
-        borderTopColor: "#3b82f6",
+        border: "2px solid var(--form-line)",
+        borderTopColor: "var(--form-accent)",
         animation: "spin 0.8s linear infinite",
     },
-    waitingText: { fontSize: 13, color: "#64748b" },
+    waitingText: { fontSize: 13, color: "var(--form-muted)" },
 
     // Toggle switch
     toggleContainer: {
@@ -1508,7 +1507,7 @@ const styles = {
     toggleLabel: {
         fontSize: 13,
         fontWeight: 600,
-        color: "#475569",
+        color: "var(--form-muted)",
         userSelect: "none",
     } as React.CSSProperties,
     toggleTrack: {
@@ -1527,7 +1526,7 @@ const styles = {
         width: 20,
         height: 20,
         borderRadius: "50%",
-        background: "#fff",
+        background: "var(--form-surface)",
         boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
         transition: "transform 0.2s ease",
     } as React.CSSProperties,

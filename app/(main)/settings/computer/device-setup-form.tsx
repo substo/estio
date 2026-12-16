@@ -28,7 +28,7 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
   const hours = config.resources.workingHours;
   const report = device.config.report as { unsupported?: Record<string, string>; error?: string };
   const unsupported = Object.entries(report.unsupported ?? {});
-  return <form className="space-y-4 rounded-md border p-3" onSubmit={async event => {
+  return <form className="space-y-4 rounded-md p-3" onSubmit={async event => {
     event.preventDefault(); setFormError("");
     if (hours && !isIanaTimeZone(hours.timeZone)) { setFormError("Enter a time zone like Europe/London."); return; }
     const next = { ...config, languages: list(languages), translationTargets: list(targets) };
@@ -38,20 +38,20 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
   }}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-medium">Setup</h4>
-      <p className="text-muted-foreground">{configStatus[device.config.status]}{device.config.version ? ` (version ${device.config.version})` : ""}</p>
+      <p className="text-form-muted">{configStatus[device.config.status]}{device.config.version ? ` (version ${device.config.version})` : ""}</p>
     </div>
-    {report.error ? <p role="alert" className="text-destructive">{report.error}</p> : null}
-    {unsupported.length ? <ul className="list-disc space-y-1 pl-5 text-muted-foreground">{unsupported.map(([key, reason]) => <li key={key}><code>{key}</code>: {reason}</li>)}</ul> : null}
+    {report.error ? <p role="alert" className="text-form-danger">{report.error}</p> : null}
+    {unsupported.length ? <ul className="list-disc space-y-1 pl-5 text-form-muted">{unsupported.map(([key, reason]) => <li key={key}><code>{key}</code>: {reason}</li>)}</ul> : null}
     <fieldset disabled={!canManage || command.pending} className="space-y-4">
       <fieldset className="space-y-1">
         <legend className="font-medium">Features</legend>
         <label className="flex items-center gap-2"><input type="checkbox" checked={config.features.transcription} onChange={event => set({ features: { ...config.features, transcription: event.target.checked } })} />Video transcription (YouTube audio, captions fallback, slides)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={config.features.text} onChange={event => set({ features: { ...config.features, text: event.target.checked } })} />Text work (summaries, reviews)</label>
-        <p className="text-muted-foreground">{laterReason}.</p>
+        <p className="text-form-muted">{laterReason}.</p>
       </fieldset>
       <label className="block">Languages<input className={inputClass} value={languages} onChange={event => setLanguages(event.target.value)} placeholder="en, el" autoComplete="off" /></label>
       <label className="block">Translate into (optional)<input className={inputClass} value={targets} onChange={event => setTargets(event.target.value)} placeholder="en-GB" autoComplete="off" /></label>
-      <p className="text-muted-foreground">Language codes, separated by commas (for example en, el, en-GB).</p>
+      <p className="text-form-muted">Language codes, separated by commas (for example en, el, en-GB).</p>
       <label className="block">Prefer<select className={inputClass} value={config.preference} onChange={event => set({ preference: event.target.value as StudioDeviceConfig["preference"] })}>
         <option value="quality">Quality</option><option value="balanced">Balanced</option><option value="speed">Speed</option></select></label>
       <label className="block">Text provider<select className={inputClass} value={config.textProvider ?? ""} onChange={event => set({ textProvider: (event.target.value || null) as StudioDeviceConfig["textProvider"], textModel: null })}>
@@ -64,8 +64,8 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
         <label className="block">Model storage budget (GB)<input className={inputClass} type="number" min={1} max={500} step={1} value={config.resources.modelBudgetGb} onChange={event => setResources({ modelBudgetGb: Number(event.target.value) })} required /></label>
         <label className="block">Keep at least this much disk free (GB)<input className={inputClass} type="number" min={5} max={500} step={1} value={config.resources.minFreeDiskGb} onChange={event => setResources({ minFreeDiskGb: Number(event.target.value) })} required /></label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={config.resources.allowOnBattery} onChange={event => setResources({ allowOnBattery: event.target.checked })} />Allow work on battery</label>
-        <p className="text-muted-foreground">One job at a time.</p>
-        <label className="flex items-center gap-2 text-muted-foreground"><input type="checkbox" checked={config.resources.launchAtLogin} disabled />Start at login — {launchReason}</label>
+        <p className="text-form-muted">One job at a time.</p>
+        <label className="flex items-center gap-2 text-form-muted"><input type="checkbox" checked={config.resources.launchAtLogin} disabled />Start at login — {launchReason}</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(hours)} onChange={event => setResources({
           workingHours: event.target.checked ? { start: "09:00", end: "18:00", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })} />Only during working hours</label>
         {hours ? <div className="grid gap-2 sm:grid-cols-3">
@@ -75,8 +75,8 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
         </div> : null}
       </fieldset>
     </fieldset>
-    {canManage ? <button className={buttonClass} disabled={command.pending}>{command.pending ? "Saving…" : command.retry ? "Retry save" : "Save setup"}</button> : <p className="text-muted-foreground">Ask a Business admin to change this setup.</p>}
-    {formError ? <p role="alert" className="text-destructive">{formError}</p> : null}
-    {command.error ? <p role="alert" className="text-destructive">{command.error}</p> : null}
+    {canManage ? <button className={buttonClass} disabled={command.pending}>{command.pending ? "Saving…" : command.retry ? "Retry save" : "Save setup"}</button> : <p className="text-form-muted">Ask a Business admin to change this setup.</p>}
+    {formError ? <p role="alert" className="text-form-danger">{formError}</p> : null}
+    {command.error ? <p role="alert" className="text-form-danger">{command.error}</p> : null}
   </form>;
 }

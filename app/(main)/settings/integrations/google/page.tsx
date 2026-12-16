@@ -19,6 +19,7 @@ import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
 import { resolveGoogleConnectionState } from "@/lib/google/connection-state";
 import { DisconnectGoogleButton } from "./disconnect-google-button";
+import { SettingsPage } from "../../_components/settings-ui";
 
 type GoogleTasklistOption = {
     id: string;
@@ -161,16 +162,10 @@ export default async function GoogleIntegrationPage({
     }
 
     return (
-        <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold tracking-tight">Google Workspace Sync</h1>
-                <p className="text-muted-foreground">
-                    Connect your Google account to sync Contacts, Gmail, and Tasks.
-                </p>
-            </div>
+        <SettingsPage title="Google Workspace" lead="Connect your Google account to sync Contacts, Gmail and Tasks." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Google Workspace" }]}>
 
             {isNewConnection && (
-                <div className="rounded-md bg-green-50 p-4 text-green-700 dark:bg-green-900/10 dark:text-green-400">
+                <div className="rounded-md bg-form-added-bg p-4 text-form-added-text">
                     <div className="flex items-center">
                         <CheckCircle2 className="mr-2 h-5 w-5" />
                         <p>Successfully connected to Google!</p>
@@ -181,8 +176,8 @@ export default async function GoogleIntegrationPage({
                 <div
                     role={hasRevocationWarning ? "alert" : "status"}
                     className={hasRevocationWarning
-                        ? "rounded-md bg-amber-50 p-4 text-amber-700 dark:bg-amber-900/10 dark:text-amber-400"
-                        : "rounded-md bg-green-50 p-4 text-green-700 dark:bg-green-900/10 dark:text-green-400"}
+                        ? "rounded-md bg-form-notice-bg p-4 text-form-notice"
+                        : "rounded-md bg-form-added-bg p-4 text-form-added-text"}
                 >
                     <div className="flex items-center">
                         {hasRevocationWarning
@@ -197,7 +192,7 @@ export default async function GoogleIntegrationPage({
                 </div>
             )}
             {googleErrorMessage && (
-                <div className="rounded-md bg-red-50 p-4 text-red-700 dark:bg-red-900/10 dark:text-red-400">
+                <div className="rounded-md bg-form-removed-bg p-4 text-form-danger">
                     <div className="flex items-center">
                         <AlertCircle className="mr-2 h-5 w-5" />
                         <p>
@@ -221,11 +216,11 @@ export default async function GoogleIntegrationPage({
                         <div className="flex items-center justify-between rounded-lg border p-4">
                             <div className="flex items-center space-x-3">
                                 {isConnected ? (
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/20">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-form-added-bg text-form-added-text">
                                         <CheckCircle2 className="h-6 w-6" />
                                     </div>
                                 ) : (
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-form-soft text-form-muted">
                                         <XCircle className="h-6 w-6" />
                                     </div>
                                 )}
@@ -316,11 +311,11 @@ export default async function GoogleIntegrationPage({
                         </ul>
                     </div>
 
-                    <div className="rounded-md bg-amber-50 p-3 text-amber-700 text-sm dark:bg-amber-900/10 dark:text-amber-400">
+                    <div className="rounded-md bg-form-notice-bg p-3 text-form-notice text-sm">
                         <strong>Note:</strong> Incoming calls will show the generated "Company" name as the Caller ID context.
                     </div>
                 </CardContent>
             </Card>
-        </div>
+        </SettingsPage>
     );
 }

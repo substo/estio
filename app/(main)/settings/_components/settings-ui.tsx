@@ -11,7 +11,7 @@ export function SettingsPage({ title, lead, actions, crumbs, width = "form", chi
   actions?: ReactNode;
   crumbs?: readonly { label: ReactNode; href?: string }[];
   width?: "form" | "page" | "narrow";
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return <FormPage width={width}>
     {crumbs && crumbs.length > 0 ? <Crumbs items={crumbs} /> : null}

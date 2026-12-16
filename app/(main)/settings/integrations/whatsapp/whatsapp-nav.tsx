@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const links = [
     { href: "/settings/integrations/whatsapp", label: "Connections" },
@@ -7,16 +10,11 @@ const links = [
 ];
 
 export function WhatsAppNav() {
+    const current = usePathname();
     return (
-        <nav aria-label="WhatsApp settings" className="flex flex-wrap gap-2">
+        <nav aria-label="WhatsApp settings" className="fm-tabs">
             {links.map((link) => (
-                <Link
-                    key={link.href}
-                    href={link.href}
-                    className="inline-flex min-h-10 items-center rounded-md border bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                    {link.label}
-                </Link>
+                <Link key={link.href} href={link.href} className="fm-tab" aria-current={current === link.href ? "page" : undefined}>{link.label}</Link>
             ))}
         </nav>
     );

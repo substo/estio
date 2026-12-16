@@ -1,10 +1,10 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Button } from "@/components/ui/button";
 import { getPlatformProfile } from "@/lib/platform/profile";
 import { getStudioDevices } from "@/lib/studio/devices";
 import { requireSettingsContext } from "../_components/context";
+import { SettingsPage } from "../_components/settings-ui";
 import { CompanionSettings } from "./companion-settings";
 import { MobileDevices } from "./mobile-devices";
 
@@ -35,13 +35,12 @@ export default async function DevicesPage({ searchParams }: {
   }
 
   return (
-    <main className="max-w-3xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Devices</h1>
-      <nav aria-label="Device type" className="flex flex-wrap gap-2">
-        <Button asChild variant={mobile ? "outline" : "secondary"}><Link href={computersHref} aria-current={mobile ? undefined : "page"}>Computers</Link></Button>
-        <Button asChild variant={mobile ? "secondary" : "outline"}><Link href={mobileHref} aria-current={mobile ? "page" : undefined}>Mobile</Link></Button>
+    <SettingsPage title="Devices" lead="Your Mac and phones that run work for this Location. Each device shows its state once, with one action to change it.">
+      <nav aria-label="Device type" className="fm-tabs">
+        <Link href={computersHref} className="fm-tab" aria-current={mobile ? undefined : "page"}>Computers</Link>
+        <Link href={mobileHref} className="fm-tab" aria-current={mobile ? "page" : undefined}>Mobile</Link>
       </nav>
       {content}
-    </main>
+    </SettingsPage>
   );
 }

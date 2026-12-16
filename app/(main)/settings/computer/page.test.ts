@@ -73,7 +73,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "react/jsx-runtime": jsx,
     "next/link": Link,
     "@/lib/sms-relay/device-capabilities": { normalizeSmsRelayPlatform },
-    "@/components/ui/button": { Button: ({ children }: { children: ReactNode }) => children },
+    "@/components/form/button": { FormButtonLink: ({ children }: { children: ReactNode }) => children },
     "./device-status": { DeviceStatus: ({ state }: { state: string }) => state },
     "../integrations/sms-relay/actions": { getSmsRelayDevices: async () => {
       mobileReads++;
@@ -89,7 +89,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "next/navigation": { notFound: () => assert.fail("Unexpected notFound") },
     "next/link": Link,
     "@clerk/nextjs/server": { auth: async () => ({ actor: impersonating ? {} : undefined }) },
-    "@/components/ui/button": { Button: ({ children }: { children: ReactNode }) => children },
+    "../_components/settings-ui": { SettingsPage: ({ title, children }: { title: string; children: ReactNode }) => createElement(Fragment, null, createElement("h1", null, title), children) },
     "./mobile-devices": { MobileDevices },
     "@/lib/platform/profile": { getPlatformProfile: async () => ({ origin: `https://${app}.example` }) },
     "@/lib/studio/devices": {

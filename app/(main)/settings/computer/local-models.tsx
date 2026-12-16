@@ -32,15 +32,15 @@ export function LocalModels({ device, canManage }: { device: StudioDeviceSummary
   return <section aria-labelledby={`local-models-${device.id}`} className="space-y-3 rounded-md border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 id={`local-models-${device.id}`} className="font-medium">Local models</h4>
-      <p className="text-muted-foreground">{hardware.memoryGb ? `${hardware.memoryGb} GB memory` : "Memory not reported"}{hardware.freeDiskGb !== undefined ? ` · ${hardware.freeDiskGb} GB free` : ""}</p>
+      <p className="text-form-muted">{hardware.memoryGb ? `${hardware.memoryGb} GB memory` : "Memory not reported"}{hardware.freeDiskGb !== undefined ? ` · ${hardware.freeDiskGb} GB free` : ""}</p>
     </div>
-    <p className="text-muted-foreground">Run tasks on this Mac instead of paying a provider. Models download from Hugging Face to this Mac only; nothing is sent to us, and a model that is already here is detected, not downloaded again.</p>
-    {!reported ? <p className="text-muted-foreground">{device.online ? "Waiting for this Mac to report its models (update the companion if this stays empty)." : "Start the companion on this Mac to see and install models."}</p> : null}
-    {firstRun ? <fieldset disabled={command.pending} className="space-y-2 rounded-md bg-muted/40 p-3">
+    <p className="text-form-muted">Run tasks on this Mac instead of paying a provider. Models download from Hugging Face to this Mac only; nothing is sent to us, and a model that is already here is detected, not downloaded again.</p>
+    {!reported ? <p className="text-form-muted">{device.online ? "Waiting for this Mac to report its models (update the companion if this stays empty)." : "Start the companion on this Mac to see and install models."}</p> : null}
+    {firstRun ? <fieldset disabled={command.pending} className="space-y-2 rounded-md bg-form-soft/40 p-3">
       <legend className="font-medium">Which tasks should this Mac run itself?</legend>
       {tasks.map(task => <label key={task} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={picked.includes(task)}
         onChange={event => setPicked(list => event.target.checked ? [...list, task] : list.filter(t => t !== task))} />{modelTaskLabel[task]}</label>)}
-      <p className="text-muted-foreground">{recommended.length ? `Recommended for this Mac: ${recommended.map(id => MODEL_CATALOG.find(m => m.id === id)?.title).join(", ")}.` : "Nothing in the catalog fits this Mac for those tasks."}</p>
+      <p className="text-form-muted">{recommended.length ? `Recommended for this Mac: ${recommended.map(id => MODEL_CATALOG.find(m => m.id === id)?.title).join(", ")}.` : "Nothing in the catalog fits this Mac for those tasks."}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={primaryButtonClass} disabled={!recommended.length} onClick={() => save(recommended)}>Install recommended</button>
         <button type="button" className={buttonClass} onClick={() => save([])}>Not now</button>
@@ -54,15 +54,15 @@ export function LocalModels({ device, canManage }: { device: StudioDeviceSummary
         const installed = state?.state === "installed";
         return <li key={model.id} className="space-y-1 rounded-md border p-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p><span className="font-medium">{model.title}</span> <span className="text-muted-foreground">· {modelTaskLabel[model.task]} · {model.sizeGb} GB · {model.licence}</span></p>
-            <p role="status" className="text-muted-foreground">{installed ? (state?.source === "found" ? "Already on this Mac" : "Installed")
+            <p><span className="font-medium">{model.title}</span> <span className="text-form-muted">· {modelTaskLabel[model.task]} · {model.sizeGb} GB · {model.licence}</span></p>
+            <p role="status" className="text-form-muted">{installed ? (state?.source === "found" ? "Already on this Mac" : "Installed")
               : state?.state === "installing" ? `Installing ${state.progress ?? 0}%` : state?.state === "error" ? "Could not install"
               : wanted ? (device.online ? "Queued on the Mac" : "Waiting for the Mac to come online") : "Not installed"}</p>
           </div>
-          <p className="text-muted-foreground">{model.summary}</p>
-          {fit.level !== "ok" && !installed ? <p className={fit.level === "no" ? "text-destructive" : "text-amber-600"}>{fit.level === "no" ? "Cannot install: " : "Heads up: "}{fit.reason}</p> : null}
-          {installed && fit.level === "tight" ? <p className="text-amber-600">{fit.reason}</p> : null}
-          {state?.state === "error" && state.error ? <p role="alert" className="text-destructive">{state.error}</p> : null}
+          <p className="text-form-muted">{model.summary}</p>
+          {fit.level !== "ok" && !installed ? <p className={fit.level === "no" ? "text-form-danger" : "text-form-notice"}>{fit.level === "no" ? "Cannot install: " : "Heads up: "}{fit.reason}</p> : null}
+          {installed && fit.level === "tight" ? <p className="text-form-notice">{fit.reason}</p> : null}
+          {state?.state === "error" && state.error ? <p role="alert" className="text-form-danger">{state.error}</p> : null}
           {model.terms && !installed && !wanted && canManage ? <label className="flex min-h-11 items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1 size-4" checked={accepted.has(model.id)} onChange={e => setAccepted(prev => { const next = new Set(prev); if (e.target.checked) next.add(model.id); else next.delete(model.id); return next; })} />
             <span>I have read and accept {model.terms.map((t, i) => <span key={t.url}>{i ? " and the " : "the "}<a className="text-primary underline" href={t.url} target="_blank" rel="noreferrer">{t.label}</a></span>)} for this model, for my own use.</span>
@@ -70,12 +70,12 @@ export function LocalModels({ device, canManage }: { device: StudioDeviceSummary
           {canManage ? <div className="flex flex-wrap gap-2">
             {!installed && !wanted && fit.level !== "no" ? <button type="button" className={buttonClass} disabled={command.pending || Boolean(model.terms && !accepted.has(model.id))} onClick={() => save([...(desired ?? []), model.id])}>Install</button> : null}
             {wanted && !installed ? <button type="button" className={buttonClass} disabled={command.pending} onClick={() => save((desired ?? []).filter(id => id !== model.id))}>{state?.state === "installing" ? "Cancel" : "Remove from list"}</button> : null}
-            {installed && state?.source === "managed" ? <button type="button" className={`${buttonClass} text-destructive`} disabled={command.pending} onClick={() => save((desired ?? []).filter(id => id !== model.id))}>Remove from this Mac</button> : null}
+            {installed && state?.source === "managed" ? <button type="button" className={`${buttonClass} text-form-danger`} disabled={command.pending} onClick={() => save((desired ?? []).filter(id => id !== model.id))}>Remove from this Mac</button> : null}
           </div> : null}
         </li>;
       })}
     </ul> : null}
-    {!canManage ? <p className="text-muted-foreground">Ask a Business admin to install or remove models.</p> : null}
-    {command.error ? <p role="alert" className="text-destructive">{command.error}</p> : null}
+    {!canManage ? <p className="text-form-muted">Ask a Business admin to install or remove models.</p> : null}
+    {command.error ? <p role="alert" className="text-form-danger">{command.error}</p> : null}
   </section>;
 }

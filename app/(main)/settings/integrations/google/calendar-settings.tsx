@@ -133,18 +133,18 @@ export function GoogleCalendarSettings({
                 </div>
 
                 {loadError ? (
-                    <div className="rounded-md bg-amber-50 p-3 text-amber-700 text-sm dark:bg-amber-900/10 dark:text-amber-400">
+                    <div className="rounded-md bg-form-notice-bg p-3 text-form-notice text-sm">
                         <strong>Calendars not loaded:</strong> {loadError}
                     </div>
                 ) : null}
 
                 {saveError ? (
-                    <div className="rounded-md bg-red-50 p-3 text-red-700 text-sm dark:bg-red-900/10 dark:text-red-400">
+                    <div className="rounded-md bg-form-removed-bg p-3 text-form-danger text-sm">
                         <strong>Save failed:</strong> {saveError}
                     </div>
                 ) : null}
 
-                <div className="rounded-md bg-blue-50 p-3 text-blue-700 text-sm dark:bg-blue-900/10 dark:text-blue-400">
+                <div className="rounded-md bg-form-soft p-3 text-form-accent text-sm">
                     Existing Google-synced viewings stay on their original calendar. New viewings use the selected calendar.
                 </div>
             </CardContent>

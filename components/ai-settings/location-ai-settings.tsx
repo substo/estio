@@ -11,7 +11,7 @@ export type { AiSettingsLinks, LocationAiSettingsProps } from "./location-ai-set
  */
 /** API keys are entered on the Connections tab for every platform and type; this page only shows their state and how they are used. */
 function KeysOnConnections({ name, anchor }: { name: string; anchor: string }) {
-  return <p className="text-sm text-muted-foreground">Add, replace or remove the {name} key on <Link href={`/settings/ai/connections#${anchor}`} className="text-primary hover:underline">Connections</Link>.</p>;
+  return <p className="fm-meta">Add, replace or remove the {name} key on <Link href={`/settings/ai/connections#${anchor}`} className="fm-link">Connections</Link>.</p>;
 }
 export function LocationAiSettings(props: LocationAiSettingsProps) {
   return <LocationAiSettingsView key={props.locationId} {...props}

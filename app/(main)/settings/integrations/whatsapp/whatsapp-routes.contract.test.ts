@@ -10,15 +10,15 @@ const twilio = readFileSync(new URL("./twilio/page.tsx", import.meta.url), "utf8
 const actions = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
 
 test("overview presents the linked phone first and makes it the only recommended connection", () => {
-    const linkedIndex = overview.indexOf("Connect your WhatsApp phone");
+    const linkedIndex = overview.indexOf("Linked phone");
     const metaIndex = overview.indexOf("Meta business connection");
-    const twilioIndex = overview.indexOf("<CardTitle>Twilio</CardTitle>");
+    const twilioIndex = overview.indexOf('title="Twilio"');
 
     assert.ok(linkedIndex >= 0 && linkedIndex < metaIndex && metaIndex < twilioIndex);
-    assert.match(overview, /Connect your WhatsApp phone[\s\S]*Recommended/);
-    assert.doesNotMatch(overview.slice(metaIndex), /Meta business connection[\s\S]{0,500}Recommended/);
-    assert.match(overview, /Advanced · Beta/);
-    assert.match(overview, /<CardTitle>Twilio<\/CardTitle>/);
+    assert.match(overview, /Linked phone[\s\S]*we recommend/);
+    assert.doesNotMatch(overview.slice(metaIndex), /Meta business connection[\s\S]{0,500}recommend/);
+    assert.match(overview, /Advanced and in beta/);
+    assert.match(overview, /title="Twilio"/);
     assert.match(overview, /Not available/);
 });
 

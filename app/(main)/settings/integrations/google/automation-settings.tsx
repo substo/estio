@@ -170,7 +170,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
                 </div>
 
                 {!settings.googleAutoSyncEnabled && (
-                    <div className="rounded-md bg-blue-50 p-3 text-blue-700 text-sm dark:bg-blue-900/10 dark:text-blue-400">
+                    <div className="rounded-md bg-form-soft p-3 text-form-accent text-sm">
                         <strong>Manual Sync Only:</strong> Contacts are synced only when you use the Google Sync Manager.
                     </div>
                 )}

@@ -19,7 +19,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | done (see Task 7 log) |
 | 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | done (see Task 8 log) |
 | 9 | Settings general | `settings` (overview), general, team, notifications, contacts, conversations, location-data, media, property-media, voices, live-assist, `prospecting/**` | done (see Task 9 log) |
-| 10 | Settings AI, integrations, computer | `settings/ai/**`, `settings/integrations/**`, `settings/computer`, `account/connections` | todo |
+| 10 | Settings AI, integrations, computer | `settings/ai/**`, `settings/integrations/**`, `settings/computer`, `account/connections` | done (see Task 10 log) |
 | 11 | Platform, auth, legal | `admin/platform` and `admin/platform/build/**`, `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/user-profile`, `admin/user-profile`, `privacy-policy`, `terms-of-service`, `support-access-invalid`, `whatsapp-bridge` | todo |
 
 Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread), `widget/*` (tenant themes), `sso/*` and `oauth/authorize` (plumbing), `admin/contacts/@modal` slots are part of group 5.
@@ -87,6 +87,13 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | Stored secrets never reach the browser. The credential edit page passed the whole `ScrapingCredential` row (encrypted password and Playwright session cookies) to a client component. It now passes `{ id, authUsername, status, hasPassword }`. The password field shows "Saved" with a Replace button. | Principle: never show stored secrets. The cookies and ciphertext were in the page payload. |
 | 2026-12-16 | `settings/prospecting/layout.tsx` returns 404 for the Substo realm. Estio-only CRM pages (contacts, conversations, live-assist, property-media) already did. Their lead lines say "Estio CRM only". The GoHighLevel entry on Location data and the GoHighLevel calendar and email warning on Team show only when `isGhlIntegrationEnabled()` and the location is linked. | A generic Substo business must not see real-estate or GoHighLevel controls. |
 | 2026-12-16 | Prospecting forms validate on the client (name, addresses must be `http(s)`, whole-number delays, cap of 1 or more) and show failures inline. They no longer use `alert()`. Connection, account and task each have a delete in a danger zone, with a dialog naming the cascade. Stored codes read as words through `prospecting/_components/labels.ts`. | The old forms sent `NaN` for blank delays and failed silently. The delete actions existed with no UI. |
+
+| 2026-12-16 | AI settings: one frame (`ai/_components/ai-page.tsx`: title, one line, AI tabs, cards). The text page keeps its existing ordered list (move up, move down, remove, restore default). Its lead says connected subscriptions and on-device models come first, then fallbacks you add. Providers come from `AI_CONNECTION_KINDS`; nothing is added or hard-coded. | The owner's principle is one ordered preference list. The reorder backend already existed. |
+| 2026-12-16 | A key is "Saved" with Replace and Disconnect, never a masked value or its last characters. This holds on AI Connections, Gemini, OpenAI API and the platform list. Disconnect asks in a `FormDialog` that names where requests go next. | Principle: never show stored secrets. |
+| 2026-12-16 | Leak fixed: `getWhatsAppSettings` returned the Meta webhook verify token to the browser and the page printed it. It now returns `hasWebhookSecret`. The page shows "Saved" and a Replace button, which makes a new token and shows it once so it can be copied into Meta. Saving with no token keeps the saved one (before, an empty field cleared it). | Same class of leak as the Group 9 credential page. Audited the other pages: Old CRM, Google, Microsoft, ChatGPT, SMS Relay and Provider Sync send only booleans or non-secret fields. |
+| 2026-12-16 | The GoHighLevel integration page and its index entry show only when `isGhlIntegrationEnabled()`. The page 404s otherwise. Integrations are not in the Substo page set, so Substo never reaches them. | Realm split. |
+| 2026-12-16 | `SettingsPage` children are optional. Integrations have crumbs back to the index. `WhatsAppNav` is a client nav with `fm-tab`. The SMS Relay page keeps its own inline styles, now mapped to Form variables, inside a Form page column (`sms-relay/layout.tsx`). | One layout. The 1500-line device page was not rewritten. |
+| 2026-12-16 | Devices: "Recent work on this Mac" (speed, swap, memory) sits behind a disclosure and shows only when there is work. | Principle: no idle telemetry. |
 
 ## Follow-ups for later groups
 
@@ -204,3 +211,17 @@ Tests updated for new markup: `location-data/page.contract.test.ts`, `computer/p
 Not changed: Skill runtime panel, Lead intelligence run controls, run history and deep run panels (inner parts, recoloured only), the invite, edit, offboarding and calendar dialogs, and the stray duplicate files `team/_components/* 2.tsx` (a test lists `team-member-card 2.tsx`).
 
 Verified: see the thread report. Not verified: pages in a browser (populated, empty, phone, keyboard). They need a signed-in session and a database.
+
+### Task 10: Settings AI, integrations, computer, account (2026-12-16)
+
+Commit: see `git log` (subject "Polish Settings AI, integrations and devices to Form"). Deployed with group 9: see the report in the thread.
+
+Pages: AI (text and order, connections, voice, music and sound effects, images, character), Devices (computers and mobile), Integrations index, Gemini, OpenAI API, ChatGPT subscription, GoHighLevel, WhatsApp (overview, linked phone, Meta business, Twilio notice), Google, Microsoft, Old CRM, Provider sync, Connected devices (SMS Relay). `account/connections` is a three-route re-export of an OAuth plumbing handler with no page, so it was not changed.
+
+Fixed: Meta webhook verify token reached the browser; saving Meta settings with an empty token cleared it; types in `integrations/ghl` (the page is rewritten, with a client disconnect that no longer returns a value to a form `action`); `window.confirm` on ChatGPT and the key forms; disconnect had no consequence text; the AI tab order put Connections before the main page. Deleted `tmp/check-action2.ts` (no references).
+
+Not changed: inner parts of Google, Microsoft, Old CRM, Meta and Linked phone (shadcn parts follow the Form bridge; raw palette colours were mapped by script). The SMS Relay page layout. The device `when()` still formats in `Asia/Nicosia`.
+
+Tests: updated `settings/computer/page.test.ts`, `whatsapp-routes.contract.test.ts`, `platform-status.test.tsx`. They pass (the platform test needs a global `React`, as before). `key-budget-forms` and `location-ai-settings` tests fail as before (`mock.module`, `server-only`).
+
+Verified: `tsc` shows no errors in the touched folders. Not verified: pages in a browser.

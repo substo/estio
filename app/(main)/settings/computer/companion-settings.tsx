@@ -63,7 +63,7 @@ function ActionButton({ label, pendingLabel, command, className = buttonClass, c
   const router = useRouter();
   const run = useStudioCommand(endpoint);
   const [open, setOpen] = useState(false);
-  const error = run.error ? <span role="alert" className="text-sm text-destructive">{run.error}</span> : null;
+  const error = run.error ? <span role="alert" className="text-sm text-form-danger">{run.error}</span> : null;
   const actionLabel = run.pending ? pendingLabel : run.retry ? `Retry: ${label}` : label;
   async function execute() {
     const result = await run.run(command);
@@ -115,11 +115,11 @@ function DeviceCheck({ device, cli = false }: { device: StudioDeviceSummary; cli
       <label className="block">Provider<select className={inputClass} value={provider} onChange={event => { setProvider(event.target.value as Provider); setModel(""); }}><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
       <label className="block">Model ID (optional)<input className={inputClass} value={model} onChange={event => setModel(event.target.value)} maxLength={100} pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{0,99}" list={`models-${device.id}`} placeholder="Use native CLI default" autoComplete="off" /></label>
       <datalist id={`models-${device.id}`}>{models.map(id => <option key={id} value={id} />)}</datalist>
-      <p className="text-muted-foreground">Runs a fixed, harmless check through the native CLI. It may use subscription usage. No custom prompt is sent. Reported models: {models.length ? models.join(", ") : "none reported"}.</p>
+      <p className="text-form-muted">Runs a fixed, harmless check through the native CLI. It may use subscription usage. No custom prompt is sent. Reported models: {models.length ? models.join(", ") : "none reported"}.</p>
     </fieldset> : null}
     <button className={buttonClass} disabled={command.pending}>{command.pending ? "Queuing…" : command.retry ? "Retry same check request" : cli ? "Check CLI connection" : "Run Mac check"}</button>
-    {command.error ? <p role="alert" className="text-destructive">{command.error}</p> : null}
-    {jobId ? <p role="status">Check queued. <Link className="text-primary hover:underline" href={`/studio/jobs#job-${jobId}`}>View result in Jobs</Link>. If the Mac is offline, it waits; there is no paid API fallback.</p> : null}
+    {command.error ? <p role="alert" className="text-form-danger">{command.error}</p> : null}
+    {jobId ? <p role="status">Check queued. <Link className="fm-link" href={`/studio/jobs#job-${jobId}`}>View result in Jobs</Link>. If the Mac is offline, it waits; there is no paid API fallback.</p> : null}
   </form>;
 }
 
@@ -136,7 +136,7 @@ function Hardware({ device }: { device: StudioDeviceSummary }) {
     power.source === "ac" ? "On power" : power.source === "battery" ? `On battery${typeof power.batteryPercent === "number" ? ` (${power.batteryPercent}%)` : ""}` : null,
     typeof hw.timeZone === "string" ? hw.timeZone : null,
   ].filter(Boolean);
-  return <div className="space-y-1 text-muted-foreground">
+  return <div className="space-y-1 text-form-muted">
     <p><span className="font-medium text-foreground">Hardware:</span> {parts.length ? parts.join(" · ") : "Not reported yet"}</p>
     <p><span className="font-medium text-foreground">Runtimes:</span> {runtimes.length ? runtimes.map(([k, v]) => `${k} ${v}`).join(" · ") : "None found"}</p>
     {localModels.length ? <p><span className="font-medium text-foreground">Local models:</span> {localModels.join(", ")}</p> : null}
@@ -163,7 +163,7 @@ function YoutubeSearchStatus({ device }: { device: StudioDeviceSummary }) {
   if (!handles) return <p><span className="font-medium">Related YouTube search:</span> Update the Studio companion on this Mac (git pull, then <code>bash scripts/studio-companion-launchagent.sh restart</code>). Until then Related videos use YouTube&apos;s API.</p>;
   return <div className="space-y-1">
     <p><span className="font-medium">Related YouTube search:</span> {search?.ready ? `Ready in this Mac's Chrome${search.signedIn ? " (signed in to YouTube)" : " (not signed in; optional)"}` : "Not ready: install Google Chrome on this Mac and turn processing on."}</p>
-    {search?.ready && !search.signedIn ? <p className="text-muted-foreground">To use your YouTube account, run <code>npm run start:studio-companion -- youtube-login</code> once, sign in, then quit Chrome.</p> : null}
+    {search?.ready && !search.signedIn ? <p className="text-form-muted">To use your YouTube account, run <code>npm run start:studio-companion -- youtube-login</code> once, sign in, then quit Chrome.</p> : null}
   </div>;
 }
 
@@ -177,10 +177,10 @@ function VideoSetupGuide({ device }: { device: StudioDeviceSummary }) {
   const required = missing.filter(name => !optional.includes(name));
   return <div className="space-y-1">
     <p><span className="font-medium">Video transcription:</span> {video?.ready ? "Ready (local Parakeet, YouTube captions fallback)" : "Not ready"}{device.config.value.features.transcription ? "" : " · turn on Video transcription in Setup below"}</p>
-    {required.length ? <div role="note" className="space-y-1 text-muted-foreground"><p>Missing on this Mac:</p>
+    {required.length ? <div role="note" className="space-y-1 text-form-muted"><p>Missing on this Mac:</p>
       <ul className="list-disc pl-5">{required.map(name => <li key={name}>{videoToolLabels[name]} — <code>{videoSetupGuide[name]}</code></li>)}</ul>
       <p>Guided install of the isolated environment and model: <code>{videoSetupCommand} install</code> (check anytime with <code>{videoSetupCommand} check</code>). Then wait a minute for the Mac to report again.</p></div> : null}
-    {optional.length ? <p className="text-muted-foreground">Slides need {optional.map(name => videoToolLabels[name]).join(" and ")} (<code>{videoSetupGuide[optional[0]]}</code>); without them you still get a transcript.</p> : null}
+    {optional.length ? <p className="text-form-muted">Slides need {optional.map(name => videoToolLabels[name]).join(" and ")} (<code>{videoSetupGuide[optional[0]]}</code>); without them you still get a transcript.</p> : null}
   </div>;
 }
 
@@ -190,17 +190,17 @@ function ProviderConnection({ device, provider, canManage }: { device: StudioDev
   const active = command ? isCommandActive(command) : false;
   const usable = canManage && !device.revoked_at && device.online;
   const state = report.installed === false ? "Not installed" : report.authenticated ? `Signed in${report.version ? ` · ${report.version}` : ""}` : report.installed ? "Installed, not signed in" : "Unknown";
-  return <div className="space-y-2 rounded-md border p-3">
+  return <div className="space-y-2 rounded-md bg-form-soft p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p><span className="font-medium">{providerName(provider)}:</span> {state}</p>
       {usable && report.installed !== false && !active ? report.authenticated
         ? <ActionButton label={`Disconnect ${providerName(provider)}`} pendingLabel="Sending…" command={{ action: "provider_logout", deviceId: device.id, provider, requestId: crypto.randomUUID() }} confirm={`Sign ${providerName(provider)} out on ${device.name}?`} />
         : <ActionButton label={`Connect ${providerName(provider)}`} pendingLabel="Sending…" command={{ action: "provider_login", deviceId: device.id, provider, requestId: crypto.randomUUID() }} /> : null}
     </div>
-    {report.installed === false ? <p className="text-muted-foreground">Install the {providerName(provider)} CLI on this Mac first.</p> : null}
+    {report.installed === false ? <p className="text-form-muted">Install the {providerName(provider)} CLI on this Mac first.</p> : null}
     {command && (active || command.finished_at && Date.now() - Date.parse(command.finished_at) < 10 * 60_000) ? <div role="status" className="space-y-1">
       <p>{command.kind === "provider_logout" ? "Sign out" : "Sign in"}: {commandLabel[command.status]}{command.error ? ` ${command.error}` : ""}</p>
-      {active && command.display?.verificationUrl ? <p>Open <a className="break-all text-primary hover:underline" href={command.display.verificationUrl} target="_blank" rel="noopener noreferrer">{command.display.verificationUrl}</a>{command.display.userCode ? <> and enter code <code className="rounded bg-muted px-1 font-mono">{command.display.userCode}</code></> : null}.</p> : null}
+      {active && command.display?.verificationUrl ? <p>Open <a className="break-all fm-link" href={command.display.verificationUrl} target="_blank" rel="noopener noreferrer">{command.display.verificationUrl}</a>{command.display.userCode ? <> and enter code <code className="rounded bg-form-soft px-1 font-mono">{command.display.userCode}</code></> : null}.</p> : null}
       {active && canManage ? <ActionButton label="Cancel" pendingLabel="Cancelling…" command={{ action: "cancel_command", commandId: command.id }} /> : null}
     </div> : null}
   </div>;
@@ -215,13 +215,13 @@ function TaskChecklist({ device, canManage }: { device: StudioDeviceSummary; can
     if (!task.fix || !canManage && task.fix !== "Start the companion") return null;
     if (task.fix === "Resume") return <ActionButton label="Resume" pendingLabel="Saving…" className={primaryButtonClass} command={{ action: "set_paused", deviceId: device.id, paused: false }} />;
     if (task.fix === "Turn processing on") return <ActionButton label="Turn processing on" pendingLabel="Saving…" className={primaryButtonClass} command={{ action: "set_processing", deviceId: device.id, enabled: true }} confirm={`Use ${device.name} to process this Business's work?`} />;
-    return anchor[task.fix] ? <a href={anchor[task.fix]} className="font-medium text-primary hover:underline">{task.fix}</a> : null;
+    return anchor[task.fix] ? <a href={anchor[task.fix]} className="font-medium fm-link">{task.fix}</a> : null;
   };
   return <section aria-label="What this computer can do" className="space-y-2">
     <h5 className="font-medium">What this Mac can do for you</h5>
-    <ul className="divide-y rounded-lg border">{tasks.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
-      <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${task.ready ? "bg-emerald-500" : "bg-amber-500"}`} />
-      <span className="min-w-0 flex-1"><span className="font-medium">{task.label}</span><span className="sr-only">{task.ready ? ": ready" : ": needs attention"}</span><span className="block text-muted-foreground">{task.detail}</span></span>
+    <ul className="divide-y rounded-lg bg-form-soft">{tasks.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
+      <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${task.ready ? "bg-form-added-bg" : "bg-form-notice-bg"}`} />
+      <span className="min-w-0 flex-1"><span className="font-medium">{task.label}</span><span className="sr-only">{task.ready ? ": ready" : ": needs attention"}</span><span className="block text-form-muted">{task.detail}</span></span>
       {fix(task)}
     </li>)}</ul>
   </section>;
@@ -263,13 +263,13 @@ function RecentWork({ device }: { device: StudioDeviceSummary }) {
   const swap = typeof memory.swapUsedMb === "number" ? memory.swapUsedMb : null;
   const free = typeof memory.freePercent === "number" ? memory.freePercent : null;
   const pressure = swap !== null && swap >= 2048 || free !== null && free < 10;
-  return <section aria-label="Recent work on this Mac" className="space-y-2 rounded-lg border p-3">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h5 className="font-medium">Recent work on this Mac</h5>
-      {swap !== null && free !== null ? <p className={pressure ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}>
+  return <details aria-label="Recent work on this Mac" className="space-y-2 rounded-lg p-3">
+    <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-2">
+      <span className="font-medium">Recent work on this Mac</span>
+      {swap !== null && free !== null ? <p className={pressure ? "text-form-notice" : "text-form-muted"}>
         {pressure ? "High memory pressure · " : ""}{swap >= 1024 ? `${(swap / 1024).toFixed(1)} GB` : `${Math.round(swap)} MB`} swap · {Math.round(free)}% free
       </p> : null}
-    </div>
+    </summary>
     <ul className="divide-y">{recent.map(item => {
       const duration = typeof item.durationMs === "number" ? metricDuration(item.durationMs) : null;
       const typical = typeof item.typicalDurationMs === "number" ? metricDuration(item.typicalDurationMs) : null;
@@ -279,33 +279,33 @@ function RecentWork({ device }: { device: StudioDeviceSummary }) {
       return <li key={`${item.feature}-${item.startedAtMs}`} className="py-2 first:pt-0 last:pb-0">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="font-medium">{featureLabel[item.feature] ?? item.feature}</span>
-          <span className={item.slow ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}>{outcome}{duration ? ` · ${duration}` : ""}</span>
+          <span className={item.slow ? "font-medium text-form-notice" : "text-form-muted"}>{outcome}{duration ? ` · ${duration}` : ""}</span>
         </div>
-        <p className="text-muted-foreground">{[typical ? `Usually about ${typical}` : null, speed, typeof item.peakMemoryMb === "number" ? `Peak child memory ${item.peakMemoryMb >= 1024 ? `${(item.peakMemoryMb / 1024).toFixed(1)} GB` : `${Math.round(item.peakMemoryMb)} MB`}` : null].filter(Boolean).join(" · ")}</p>
-        {item.slow ? <p className="font-medium text-amber-700 dark:text-amber-300">Running longer than usual — it may be stuck or slowed by memory pressure.</p> : null}
-        {stages.length ? <p className="text-muted-foreground">Stages: {stages.map(([name, ms]) => `${name.replaceAll("_", " ")} ${metricDuration(ms)}`).join(" · ")}</p> : null}
+        <p className="text-form-muted">{[typical ? `Usually about ${typical}` : null, speed, typeof item.peakMemoryMb === "number" ? `Peak child memory ${item.peakMemoryMb >= 1024 ? `${(item.peakMemoryMb / 1024).toFixed(1)} GB` : `${Math.round(item.peakMemoryMb)} MB`}` : null].filter(Boolean).join(" · ")}</p>
+        {item.slow ? <p className="font-medium text-form-notice">Running longer than usual — it may be stuck or slowed by memory pressure.</p> : null}
+        {stages.length ? <p className="text-form-muted">Stages: {stages.map(([name, ms]) => `${name.replaceAll("_", " ")} ${metricDuration(ms)}`).join(" · ")}</p> : null}
       </li>;
     })}</ul>
-  </section>;
+  </details>;
 }
 
 function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canManage: boolean }) {
   const id = `computer-${device.id}`;
   const identity = `${device.name} · paired ${when(device.created_at)} · ${device.id.slice(-8)}`;
-  return <article id={id} aria-labelledby={`${id}-name`} className="scroll-mt-4 space-y-4 rounded-lg border p-4 target:ring-2 target:ring-primary">
+  return <article id={id} aria-labelledby={`${id}-name`} className="scroll-mt-4 space-y-4 rounded-2xl bg-form-soft p-4 target:ring-2 target:ring-form-accent">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h4 id={`${id}-name`} className="break-words font-medium">{device.name}</h4>
           <DeviceStatus state={device.online ? "Online" : "Offline"} />
         </div>
-        <p className="text-xs text-muted-foreground">Paired {when(device.created_at)} · ID {device.id.slice(-8)}</p>
+        <p className="text-xs text-form-muted">Paired {when(device.created_at)} · ID {device.id.slice(-8)}</p>
       </div>
-      {canManage ? <ActionButton label="Remove Mac" pendingLabel="Removing…" destructive className={`${buttonClass} text-destructive`}
+      {canManage ? <ActionButton label="Remove Mac" pendingLabel="Removing…" destructive className={`${buttonClass} text-form-danger`}
         command={{ action: "revoke", deviceId: device.id }}
         confirm={`${identity}. Removing this pairing disconnects the Mac. To reconnect, pair it again.`} /> : null}
     </div>
-    <p className="text-muted-foreground">{device.online
+    <p className="text-form-muted">{device.online
       ? `Companion running · last seen ${device.last_seen_at ? sinceText(device.last_seen_at) : "just now"}`
       : device.last_seen_at
         ? `No recent heartbeat · last seen ${sinceText(device.last_seen_at)} (${when(device.last_seen_at)})`
@@ -314,7 +314,7 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
     <div id={`knowledge-cli-${device.id}`} className="scroll-mt-4">
       {(Array.isArray(device.capabilities.knowledgeCliChecks) ? device.capabilities.knowledgeCliChecks : [])
         .map((check: { provider: "codex" | "claude"; version: string; model?: string; result: "checking" | "admitted" | "failed" }) => (
-          <p key={`${check.provider}:${check.model ?? ""}`} className="text-sm text-muted-foreground">
+          <p key={`${check.provider}:${check.model ?? ""}`} className="text-sm text-form-muted">
             {check.provider === "codex" ? "Codex" : "Claude"} {check.version}{check.model ? ` · ${check.model}` : ""} {check.result === "admitted"
               ? "passed the Knowledge tool check."
               : check.result === "failed"
@@ -325,11 +325,11 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
         ))}
     </div>
     <RecentWork device={device} />
-    <details className="space-y-3 rounded-lg border p-3">
+    <details className="space-y-3 rounded-lg p-3">
       <summary className="cursor-pointer font-medium">Setup and checks</summary>
-      {!device.online && device.processingEnabled ? <div id={`companion-${device.id}`} role="status" className="scroll-mt-4 rounded-md border border-amber-500/50 bg-amber-500/10 p-3">
+      {!device.online && device.processingEnabled ? <div id={`companion-${device.id}`} role="status" className="scroll-mt-4 rounded-md bg-form-notice-bg p-3">
         <p className="font-medium">Processing is on, but work waits until the Studio companion reconnects.</p>
-        <p className="text-muted-foreground">If the companion is stopped, start it from this app&apos;s source checkout on the Mac: <code className="rounded bg-muted px-1">{companionRunCommand}</code>.</p>
+        <p className="text-form-muted">If the companion is stopped, start it from this app&apos;s source checkout on the Mac: <code className="rounded bg-form-soft px-1">{companionRunCommand}</code>.</p>
       </div> : null}
       <TaskChecklist device={device} canManage={canManage} />
       {canManage ? <div className="flex flex-wrap gap-2">
@@ -340,7 +340,7 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
       </div> : null}
       <div id={`providers-${device.id}`} className="scroll-mt-4 space-y-2">
         <h5 className="font-medium">Codex and Claude</h5>
-        <p className="text-muted-foreground">The CLI sign-in runs on this Mac and keeps credentials there.</p>
+        <p className="text-form-muted">The CLI sign-in runs on this Mac and keeps credentials there.</p>
         {(["codex", "claude"] as const).map(provider => <ProviderConnection key={provider} device={device} provider={provider} canManage={canManage} />)}
       </div>
       <div id={`models-${device.id}`} className="scroll-mt-4"><LocalModels device={device} canManage={canManage} /></div>
@@ -374,21 +374,21 @@ function PairingApproval({ code, businessName, canManage, computersHref }: { cod
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canManage, userCode]);
   const done = (next: "approved" | "denied") => { setOutcome(next); router.replace(computersHref); router.refresh(); };
-  return <section className="space-y-3 rounded-xl border-2 border-primary/40 bg-card p-5 text-sm" aria-labelledby="pairing-heading">
-    <h2 id="pairing-heading" className="text-lg font-medium">Approve this computer?</h2>
-    <p>Code <code className="rounded bg-muted px-1 font-mono">{userCode}</code> · Business: <span className="font-medium">{businessName}</span></p>
-    {!canManage ? <p className="text-muted-foreground">Only a Business admin can approve a computer. Ask a Business admin to open this page with the code.</p>
+  return <section className="fm-set-card" aria-labelledby="pairing-heading">
+    <h2 id="pairing-heading" className="fm-set-title">Approve this computer?</h2>
+    <p>Code <code className="rounded bg-form-soft px-1 font-mono">{userCode}</code> · Business: <span className="font-medium">{businessName}</span></p>
+    {!canManage ? <p className="text-form-muted">Only a Business admin can approve a computer. Ask a Business admin to open this page with the code.</p>
       : outcome === "approved" ? <>
         <p role="status">Approved. The companion on your Mac finishes setup on its own.</p>
-        {enable.error ? <p role="alert" className="text-destructive">Processing could not be confirmed: {enable.error}</p> : null}
+        {enable.error ? <p role="alert" className="text-form-danger">Processing could not be confirmed: {enable.error}</p> : null}
         <button type="button" className={buttonClass} onClick={() => done("approved")}>Back to computers</button>
       </>
       : outcome === "denied" ? <p role="status">Denied. The Mac was not connected.</p>
-      : lookup.pending ? <p className="text-muted-foreground">Looking up code…</p>
-      : lookup.error ? <p role="alert" className="text-destructive">{lookup.error}</p>
-      : pairing ? pairing.status !== "pending" ? <p className="text-muted-foreground">{pairing.status === "approved" || pairing.status === "consumed" ? "This computer is already approved." : `This code is ${pairing.status}. Run pairing on the Mac again.`}</p> : <>
+      : lookup.pending ? <p className="text-form-muted">Looking up code…</p>
+      : lookup.error ? <p role="alert" className="text-form-danger">{lookup.error}</p>
+      : pairing ? pairing.status !== "pending" ? <p className="text-form-muted">{pairing.status === "approved" || pairing.status === "consumed" ? "This computer is already approved." : `This code is ${pairing.status}. Run pairing on the Mac again.`}</p> : <>
         <p>{pairing.name}{pairing.platform ? ` · ${pairing.platform}` : ""} · expires {when(pairing.expiresAt)}</p>
-        <p className="text-muted-foreground">Approving lets this Mac connect to {businessName} only. Once it reports in, you choose which tasks it runs itself (voices, transcription) and install models under Local models.</p>
+        <p className="text-form-muted">Approving lets this Mac connect to {businessName} only. Once it reports in, you choose which tasks it runs itself (voices, transcription) and install models under Local models.</p>
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={processing} onChange={event => setProcessing(event.target.checked)} disabled={decide.pending} />
           <span>Also turn processing on: this Mac may run Business research and Library summaries on its own Codex or Claude subscription. You can turn it off at any time.</span></label>
         <div className="flex flex-wrap gap-2">
@@ -405,11 +405,11 @@ function PairingApproval({ code, businessName, canManage, computersHref }: { cod
             }
             done("approved");
           }}>{decide.pending || enable.pending ? "Saving…" : decide.retry ? "Retry approve" : "Approve"}</button>
-          <button type="button" className={`${buttonClass} text-destructive`} disabled={decide.pending || decide.retry} onClick={async () => {
+          <button type="button" className={`${buttonClass} text-form-danger`} disabled={decide.pending || decide.retry} onClick={async () => {
             const result = await decide.run({ action: "deny_pairing", userCode }); if (result?.ok) done("denied");
           }}>Deny</button>
         </div>
-        {decide.error ? <p role="alert" className="text-destructive">{decide.error}</p> : null}
+        {decide.error ? <p role="alert" className="text-form-danger">{decide.error}</p> : null}
       </> : null}
   </section>;
 }
@@ -431,32 +431,32 @@ export function CompanionSettings({ canManage, devices, origin, businessName, co
   useAutoRefresh(devices.some(device => device.commands.some(isCommandActive)));
   const onlineCount = devices.filter(device => device.online).length;
   const sortedDevices = [...devices].sort((a, b) => Number(b.online) - Number(a.online));
-  return <div className="space-y-6">
+  return <div className="space-y-6 fm-set">
     {code ? <PairingApproval code={code} businessName={businessName} canManage={canManage} computersHref={computersHref} /> : null}
-    <section className="space-y-4 rounded-xl border bg-card p-5 text-sm" aria-labelledby="devices-heading">
+    <section className="fm-set-card" aria-labelledby="devices-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="devices-heading" className="text-lg font-medium">Computers</h2>
+        <h2 id="devices-heading" className="fm-set-title">Computers</h2>
         <button type="button" className={buttonClass} disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>{refreshing ? "Refreshing…" : "Refresh status"}</button>
       </div>
-      {!canManage ? <p className="text-muted-foreground">You can see status. Ask a Business admin to change settings.</p> : null}
+      {!canManage ? <p className="text-form-muted">You can see status. Ask a Business admin to change settings.</p> : null}
       {sortedDevices.map((device, index) => <Fragment key={device.id}>
         {index === 0 || device.online !== sortedDevices[index - 1].online
           ? <h3 className="font-semibold">{device.online ? `Online (${onlineCount})` : `Offline (${devices.length - onlineCount})`}</h3>
           : null}
         <DeviceCard device={device} canManage={canManage} />
       </Fragment>)}
-      {!devices.length ? <p className="text-muted-foreground">No computers connected yet.</p> : null}
+      {!devices.length ? <p className="text-form-muted">No computers connected yet.</p> : null}
     </section>
-    <section className="space-y-3 rounded-xl border bg-card p-5 text-sm" aria-labelledby="pair-heading">
-      <h2 id="pair-heading" className="text-lg font-medium">Connect a Mac</h2>
+    <section className="fm-set-card" aria-labelledby="pair-heading">
+      <h2 id="pair-heading" className="fm-set-title">Connect a Mac</h2>
       <p>Run this Business&apos;s research, summaries and checks on your own Mac and its Codex or Claude subscription. Mac jobs use eligible subscriptions. Onboarding can continue with another connection in the Location AI order when a subscription cannot start.</p>
       <ol className="list-decimal space-y-1 pl-5">
         <li>In this app&apos;s source checkout on your Mac, run:
-          <pre className="my-2 overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">npm run start:studio-companion -- pair --origin {origin} --name &apos;My Mac&apos;</pre></li>
+          <pre className="my-2 overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-form-soft p-3 text-xs">npm run start:studio-companion -- pair --origin {origin} --name &apos;My Mac&apos;</pre></li>
         <li>It opens this page with a code. Check the code matches, then approve.</li>
         <li>Keep the companion running in the background (starts at login, restarts if it stops, logs in <code>~/Library/Logs/Estio/</code>): <code>{companionRunCommand}</code></li>
       </ol>
-      {canManage ? code ? null : <CodeEntry computersHref={computersHref} /> : <p className="text-muted-foreground">Ask a Business admin to approve a new computer.</p>}
+      {canManage ? code ? null : <CodeEntry computersHref={computersHref} /> : <p className="text-form-muted">Ask a Business admin to approve a new computer.</p>}
     </section>
   </div>;
 }
