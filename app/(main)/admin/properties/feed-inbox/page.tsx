@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import db from '@/lib/db';
 import { getLocationContext } from '@/lib/auth/location-context';
 import {
     listFeedInboxFeedOptions,
@@ -8,6 +7,8 @@ import {
     type FeedInboxMissingFilter,
     type FeedInboxScope,
 } from '@/lib/properties/feed-inbox-repository';
+import { EmptyState, FormPage } from '@/components/form/content';
+import { formButtonClass } from '@/components/form/button';
 import { FeedInboxFilters } from './_components/feed-inbox-filters';
 import { FeedInboxTable } from './_components/feed-inbox-table';
 
@@ -18,14 +19,7 @@ interface PageProps {
 }
 
 const FEED_INBOX_SCOPES: FeedInboxScope[] = ['needs-review', 'all-feed'];
-const FEED_INBOX_MISSING: FeedInboxMissingFilter[] = [
-    'all',
-    'any_critical',
-    'no_price',
-    'no_description',
-    'no_location',
-    'no_images',
-];
+const FEED_INBOX_MISSING: FeedInboxMissingFilter[] = ['all', 'any_critical', 'no_price', 'no_description', 'no_location', 'no_images'];
 
 function isScope(value: string): value is FeedInboxScope {
     return FEED_INBOX_SCOPES.includes(value as FeedInboxScope);
@@ -41,76 +35,78 @@ export default async function FeedInboxPage(props: PageProps) {
 
     if (!location) {
         return (
-            <div className="p-8 text-center">
-                <h2 className="text-xl font-semibold text-red-600">Authentication Error</h2>
-                <p className="mt-2 text-gray-600">
-                    Could not determine your location context. Please try signing out and back in.
-                </p>
-            </div>
+            <FormPage width="narrow">
+                <EmptyState title="The Feed inbox cannot open">
+                    The app could not find your Location. Sign out and sign in again, or choose a Location first.
+                </EmptyState>
+            </FormPage>
         );
     }
 
     const limit = 25;
-    const skip = typeof searchParams.skip === 'string' ? parseInt(searchParams.skip) || 0 : 0;
+    const skip = typeof searchParams.skip === 'string' ? parseInt(searchParams.skip, 10) || 0 : 0;
     const q = typeof searchParams.q === 'string' ? searchParams.q : undefined;
     const feedId = typeof searchParams.feedId === 'string' ? searchParams.feedId : undefined;
     const status = typeof searchParams.status === 'string' ? searchParams.status : undefined;
-    const publicationStatus = typeof searchParams.publicationStatus === 'string'
-        ? searchParams.publicationStatus
-        : undefined;
+    const publicationStatus = typeof searchParams.publicationStatus === 'string' ? searchParams.publicationStatus : undefined;
     const rawScope = typeof searchParams.scope === 'string' ? searchParams.scope : undefined;
     const scope = rawScope && isScope(rawScope) ? rawScope : 'needs-review';
     const rawMissing = typeof searchParams.missing === 'string' ? searchParams.missing : undefined;
     const missing = rawMissing && isMissingFilter(rawMissing) ? rawMissing : 'all';
 
-    const [result, feeds] = await Promise.all([
-        listFeedInboxProperties(location.id, {
-            limit,
-            skip,
-            q,
-            feedId,
-            status,
-            publicationStatus,
-            scope,
-            missing,
-        }),
-        listFeedInboxFeedOptions(location.id),
-    ]);
+    let result: Awaited<ReturnType<typeof listFeedInboxProperties>> | null = null;
+    let feeds: Awaited<ReturnType<typeof listFeedInboxFeedOptions>> = [];
+    let timeZone: string | null = null;
+    try {
+        const [list, feedOptions, locationRow] = await Promise.all([
+            listFeedInboxProperties(location.id, { limit, skip, q, feedId, status, publicationStatus, scope, missing }),
+            listFeedInboxFeedOptions(location.id),
+            db.location.findUnique({ where: { id: location.id }, select: { timeZone: true } }),
+        ]);
+        result = list;
+        feeds = feedOptions;
+        timeZone = locationRow?.timeZone ?? null;
+    } catch (error) {
+        console.error('Feed inbox failed to load:', error);
+    }
+
+    const hasFilters = Boolean(q || feedId || status || publicationStatus || missing !== 'all' || scope !== 'needs-review');
 
     return (
-        <div className="container mx-auto py-8 px-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Feed Inbox</h1>
-                    <p className="text-muted-foreground mt-1">
-                        Review and triage XML feed listings before publishing.
+        <FormPage width="page">
+            <header className="fm-page-head">
+                <div style={{ display: 'grid', gap: '0.25rem' }}>
+                    <h1 className="fm-title fm-title--compact">Feed inbox</h1>
+                    <p className="fm-meta">
+                        {result
+                            ? `${result.total} ${result.total === 1 ? 'listing' : 'listings'} ${scope === 'needs-review' ? 'waiting for review' : 'from XML feeds'}${hasFilters && scope === 'needs-review' ? ' (filtered)' : ''}`
+                            : 'Could not load the listings'}
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
-                    <Link href="/admin/properties">
-                        <Button variant="outline">
-                            <ArrowLeft className="mr-2 h-4 w-4" />
-                            Properties
-                        </Button>
-                    </Link>
-                    <Link href="/admin/properties/feed-inbox">
-                        <Button variant="outline">
-                            <RefreshCw className="mr-2 h-4 w-4" />
-                            Reset Queue
-                        </Button>
-                    </Link>
-                </div>
-            </div>
+                <Link href="/admin/properties" className={formButtonClass({ variant: 'surface' })}>Back to properties</Link>
+            </header>
 
             <FeedInboxFilters feeds={feeds} />
 
-            <FeedInboxTable
-                items={result.items}
-                total={result.total}
-                limit={limit}
-                skip={skip}
-                locationId={location.id}
-            />
-        </div>
+            {result ? (
+                <FeedInboxTable
+                    items={result.items}
+                    total={result.total}
+                    limit={limit}
+                    skip={skip}
+                    locationId={location.id}
+                    timeZone={timeZone}
+                    hasFilters={hasFilters}
+                    hasFeeds={feeds.length > 0}
+                    scope={scope}
+                />
+            ) : (
+                <div className="fm-panel fm-panel--danger" role="alert">
+                    <h2 className="fm-h3">Could not load the Feed inbox</h2>
+                    <p className="fm-body">Reload the page. If it keeps happening, try again later.</p>
+                    <div><Link href="/admin/properties/feed-inbox" className={formButtonClass({ variant: 'surface', size: 'sm' })}>Try again</Link></div>
+                </div>
+            )}
+        </FormPage>
     );
 }

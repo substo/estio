@@ -7,6 +7,7 @@ import {
     requirePropertyInActiveLocation,
 } from "@/lib/properties/active-location-access";
 import { notFound } from "next/navigation";
+import { Crumbs, FormPage } from "@/components/form/content";
 import { filterPropertyRelationshipsToLocation } from "@/lib/properties/property-relationship-boundary";
 
 
@@ -85,14 +86,19 @@ export default async function PropertyEditorPage({ params }: { params: Promise<{
     // Filter companies for specific roles if needed, or pass full list
     const developersData = companiesData;
     const managementCompaniesData = companiesData;
+    // No frame: the form has sticky and fixed parts, and a frame would become their containing block.
     return (
-        <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-7xl flex-col px-3 py-4 sm:px-4 lg:px-6">
-            <div className="mb-4 flex flex-col gap-1 sm:mb-6">
-                <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{id === "new" ? "Create Property" : "Edit Property"}</h1>
-                <p className="text-sm text-muted-foreground">
-                    {id === "new" ? "Add a listing and save it before using AI image editing." : "Update listing details, gallery order, and AI-edited image variants."}
+        <FormPage width="page" frame={false}>
+            <header style={{ display: "grid", gap: "0.5rem" }}>
+                <Crumbs items={[
+                    { label: "Properties", href: "/admin/properties" },
+                    ...(id === "new" || !property ? [{ label: "New property" }] : [{ label: property.title || "Property", href: `/admin/properties/${id}/view` }, { label: "Edit" }]),
+                ]} />
+                <h1 className="fm-title fm-title--compact">{id === "new" ? "Add property" : "Edit property"}</h1>
+                <p className="fm-meta">
+                    {id === "new" ? "Add the listing and save it. You can edit photos with AI once it is saved." : "Update the details, the photo order and any AI-edited photos."}
                 </p>
-            </div>
+            </header>
             <PropertyForm
                 property={property}
                 locationId={locationId}
@@ -103,6 +109,6 @@ export default async function PropertyEditorPage({ params }: { params: Promise<{
                 projectsData={projectsData}
                 navigateOnSuccess
             />
-        </div>
+        </FormPage>
     );
 }

@@ -11,6 +11,7 @@ import {
 } from "@/lib/properties/active-location-access";
 import { notFound } from "next/navigation";
 import { filterPropertyRelationshipsToLocation } from "@/lib/properties/property-relationship-boundary";
+import { FormPage } from "@/components/form/content";
 
 
 
@@ -71,7 +72,7 @@ export default async function PropertyViewPage({ params }: { params: Promise<{ i
     // Fetch data for the Edit Modal
     // Fetch data for the Edit Modal
     // Optimized: Direct DB access to avoid redundant auth checks
-    const [contacts, companies, projects, precisionRemoveEnabled, printBranding] = await Promise.all([
+    const [contacts, companies, projects, precisionRemoveEnabled, printBranding, locationRow] = await Promise.all([
         db.contact.findMany({
             where: { locationId },
             select: { id: true, name: true },
@@ -89,6 +90,7 @@ export default async function PropertyViewPage({ params }: { params: Promise<{ i
         }),
         isPrecisionRemoveEnabledForLocation(locationId),
         getLocationPrintBranding(locationId),
+        db.location.findUnique({ where: { id: locationId }, select: { timeZone: true } }),
     ]);
 
     const contactsData = contacts.map(c => ({ ...c, name: c.name || 'Unknown Contact' }));
@@ -102,15 +104,7 @@ export default async function PropertyViewPage({ params }: { params: Promise<{ i
     const previewToken = generatePreviewToken(locationId);
 
     return (
-        <div className="p-6 max-w-6xl mx-auto">
-            <div className="mb-4 flex justify-end">
-                <QuickAssistStartButton
-                    label="Start Live Assist session"
-                    locationId={locationId}
-                    primaryPropertyId={property.id}
-                    quickStartSource={VIEWING_SESSION_QUICK_START_SOURCES.property}
-                />
-            </div>
+        <FormPage width="page">
             <PropertyView
                 property={property}
                 domain={location.domain}
@@ -122,7 +116,17 @@ export default async function PropertyViewPage({ params }: { params: Promise<{ i
                 projectsData={projectsData}
                 previewToken={previewToken}
                 printBranding={printBranding}
+                timeZone={locationRow?.timeZone ?? null}
+                extraActions={
+                    <QuickAssistStartButton
+                        label="Start Live Assist session"
+                        locationId={locationId}
+                        primaryPropertyId={property.id}
+                        quickStartSource={VIEWING_SESSION_QUICK_START_SOURCES.property}
+                        variant="outline"
+                    />
+                }
             />
-        </div>
+        </FormPage>
     );
 }

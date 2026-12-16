@@ -210,11 +210,16 @@ export async function duplicatePropertyPrintDraft(input: {
         throw new Error("Draft not found.");
     }
 
-    const { id: _oldId, createdAt: _ca, updatedAt: _ua, isDefault: _id, ...restProps } = draft;
+    const { id: _oldId, createdAt: _ca, updatedAt: _ua, isDefault: _id, designSettings, promptSettings, generatedContent, generationMetadata, ...restProps } = draft;
 
+    // Prisma rejects a plain `null` for a Json column. Leaving the field out stores the same database NULL.
     const duplicated = await db.propertyPrintDraft.create({
         data: {
             ...restProps,
+            designSettings: designSettings ?? undefined,
+            promptSettings: promptSettings ?? undefined,
+            generatedContent: generatedContent ?? undefined,
+            generationMetadata: generationMetadata ?? undefined,
             name: `${draft.name} (Copy)`,
             isDefault: false,
         },

@@ -1,12 +1,10 @@
 'use client';
 
-import { formatDistanceToNow } from 'date-fns';
 import { type ProspectInboxRow } from '@/lib/leads/prospect-repository';
-import { Building2, Phone, Home, Hash } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Home, Phone } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { resolveProspectingReviewState } from '@/lib/leads/prospecting-status';
+import { prospectingReviewLabel, resolveProspectingReviewState, sellerTypeLabel } from '@/lib/leads/prospecting-status';
+import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
 
 interface ContactFeedCardProps {
   prospect: ProspectInboxRow;
@@ -20,92 +18,52 @@ export function ContactFeedCard({ prospect, isSelected, onClick, isBulkSelected,
   const reviewState = resolveProspectingReviewState({ prospectStatus: prospect.status });
   const isNew = reviewState === 'new';
   const thumb = prospect.scrapedListings?.[0]?.thumbnails?.[0] || prospect.scrapedListings?.[0]?.images?.[0];
+  const name = prospect.name || 'Unknown seller';
+  const count = prospect.scrapedListingsCount;
 
   return (
     <div
-      className={cn(
-        "group flex items-start gap-2.5 p-2.5 transition-all border-l-[3px] hover:bg-muted/50",
-        isSelected
-          ? "bg-primary/5 border-l-primary shadow-sm"
-          : "border-l-transparent",
-        !isNew && "opacity-60"
-      )}
+      className={cn('flex items-start gap-2 rounded-[var(--form-radius-field)] p-2.5 transition-colors', isSelected ? 'bg-form-soft' : 'hover:bg-form-soft', !isNew && !isSelected && 'opacity-70')}
+      data-selected={isSelected || undefined}
     >
-      {/* Checkbox */}
-      <div className="mt-[18px] mr-[-4px]" onClick={(e) => e.stopPropagation()}>
-        <Checkbox 
-          checked={isBulkSelected}
-          onCheckedChange={onBulkSelect}
-          aria-label={`Select prospect ${prospect.name || 'Unknown Seller'}`}
-          className={cn("transition-opacity focus-visible:opacity-100", isBulkSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
-        />
-      </div>
+      <input
+        type="checkbox"
+        className="mt-6 h-4 w-4 shrink-0"
+        style={{ accentColor: 'var(--form-ink)' }}
+        checked={Boolean(isBulkSelected)}
+        onChange={(e) => onBulkSelect?.(e.target.checked)}
+        aria-label={`Select seller ${name}`}
+      />
 
       <button
         type="button"
         onClick={onClick}
         aria-current={isSelected ? 'true' : undefined}
-        aria-label={`Review prospect ${prospect.name || 'Unknown Seller'}`}
-        className="flex min-w-0 flex-1 items-start gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        aria-label={`Review seller ${name}`}
+        className="flex min-w-0 flex-1 items-start gap-3 rounded-[var(--form-radius-chip)] text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]"
       >
+        <span className="fm-thumb" style={{ width: '4.5rem', height: '3.75rem' }}>
+          {thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={thumb} alt="" loading="lazy" />
+          ) : (
+            <span className="fm-property-media-empty" aria-hidden="true"><Home className="h-4 w-4" /></span>
+          )}
+        </span>
 
-      {/* Avatar / Thumbnail */}
-      {thumb ? (
-        <div className="w-[60px] h-[60px] rounded-md overflow-hidden shrink-0 border bg-muted">
-          <img src={thumb} alt="" className="w-full h-full object-cover" />
-        </div>
-      ) : (
-        <div className="w-[60px] h-[60px] rounded-md shrink-0 border bg-muted flex items-center justify-center">
-          <Home className="w-4 h-4 text-muted-foreground/40" />
-        </div>
-      )}
-
-      {/* Content */}
-      <div className="flex-1 min-w-0 flex flex-col justify-between py-0">
-        <div>
-          <div className="flex justify-between items-start gap-2">
-            <div className="font-semibold text-[13px] leading-tight line-clamp-1">
-              {prospect.name || 'Unknown Seller'}
-            </div>
-            {!isNew && (
-              <Badge
-                variant={reviewState === 'accepted' ? 'default' : 'destructive'}
-                className="text-[9px] h-4 px-1 shrink-0"
-              >
-                {reviewState}
-              </Badge>
-            )}
-          </div>
-          
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <Badge
-              variant={prospect.effectiveSellerType === 'private' ? 'default' : 'destructive'}
-              className={cn('text-[9px] h-4 px-1 gap-0.5', prospect.effectiveSellerType === 'private' ? 'bg-green-600' : '')}
-            >
-              <Building2 className="w-2.5 h-2.5" /> {prospect.effectiveSellerType}
-            </Badge>
-            <span className="text-[10px] text-muted-foreground truncate flex items-center gap-1">
-              <Hash className="w-2.5 h-2.5" />{prospect.scrapedListingsCount} listing{prospect.scrapedListingsCount !== 1 ? 's' : ''}
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex items-start justify-between gap-2">
+            <span className="line-clamp-1 text-[length:var(--form-text-control)] font-[var(--form-weight-heading)]">{name}</span>
+            {!isNew && <span className={cn('fm-tag shrink-0', reviewState === 'accepted' && 'fm-tag--ok', reviewState === 'rejected' && 'fm-tag--warn')}>{prospectingReviewLabel(reviewState)}</span>}
+          </span>
+          <span className="fm-meta truncate">{sellerTypeLabel(prospect.effectiveSellerType)} · {count} {count === 1 ? 'listing' : 'listings'}</span>
+          <span className="fm-meta flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1">
+              {prospect.phone ? <><Phone className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{prospect.phone}</span></> : <span>No phone number</span>}
             </span>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between mt-1">
-          <div className="flex items-center gap-1 text-[11px] text-muted-foreground min-w-0 pr-2">
-            {prospect.phone ? (
-              <>
-                <Phone className="w-3 h-3 shrink-0 text-blue-500" />
-                <span className="truncate font-mono">{prospect.phone}</span>
-              </>
-            ) : (
-              <span className="italic">No phone</span>
-            )}
-          </div>
-          <div className="text-[10px] text-muted-foreground whitespace-nowrap shrink-0">
-            {formatDistanceToNow(new Date(prospect.createdAt), { addSuffix: true })}
-          </div>
-        </div>
-      </div>
+            <span className="shrink-0"><StudioTime value={prospect.createdAt} style="date" /></span>
+          </span>
+        </span>
       </button>
     </div>
   );

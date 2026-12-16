@@ -442,3 +442,24 @@ select.fm-field { width: auto; padding-right: 1.5rem; }
   .fm-table-wrap--cards { display: none; }
   .fm-phone-cards { display: grid; gap: 0.5rem; }
 }
+
+/* ---------- Property cards (Properties list, feed inbox, prospecting) ---------- */
+.fm-property-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.fm-property-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-radius: var(--form-radius-block); background: var(--form-soft); color: var(--form-ink); transition: background-color var(--form-duration) var(--form-ease-out); }
+.fm-property-card:hover { background: var(--form-soft-hover); }
+.fm-property-card[data-muted="true"] { opacity: 0.65; }
+.fm-property-media { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; background: var(--form-tile-blue); }
+.fm-property-media img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--form-duration-slow) var(--form-ease); }
+.fm-property-card:hover .fm-property-media img { transform: scale(1.03); }
+.fm-property-media-empty { display: grid; place-items: center; height: 100%; color: var(--form-muted); }
+.fm-property-tags { position: absolute; top: 0.6rem; left: 0.6rem; right: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.35rem; pointer-events: none; }
+.fm-property-tags .fm-tag { background: color-mix(in srgb, var(--form-canvas) 88%, transparent); }
+.fm-property-body { display: grid; gap: 0.3rem; padding: 0.9rem 1rem 0.5rem; min-width: 0; }
+.fm-property-price { font: var(--form-weight-heading) var(--form-text-h3, 1.25rem) / 1.2 var(--form-font); }
+.fm-property-title { margin: 0; font: var(--form-weight-control) var(--form-text-body) / 1.35 var(--form-font); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fm-property-title a { color: inherit; text-decoration: none; }
+.fm-property-title a::after { content: ""; position: absolute; inset: 0; }
+.fm-property-title a:focus-visible { outline: 3px solid var(--form-focus); outline-offset: -3px; border-radius: var(--form-radius-block); }
+.fm-property-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0 0.6rem 0.7rem; }
+.fm-thumb { flex: none; width: 3rem; height: 2.25rem; overflow: hidden; border-radius: var(--form-radius-chip); background: var(--form-tile-blue); }
+.fm-thumb img { width: 100%; height: 100%; object-fit: cover; }

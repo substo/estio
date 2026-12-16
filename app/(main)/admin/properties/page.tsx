@@ -1,16 +1,16 @@
 import { Suspense } from 'react';
 import db from '@/lib/db';
-import { listProperties, getUniqueOwners } from '@/lib/properties/repository';
+import { listProperties } from '@/lib/properties/repository';
 import { PropertyTable } from '@/components/properties/property-table';
 import { PropertyFilters } from '@/components/properties/property-filters';
-import { Button } from '@/components/ui/button';
-import { Plus } from 'lucide-react';
-// Import fetch helpers
 import Link from 'next/link';
+import { EmptyState, FormPage } from '@/components/form/content';
+import { formButtonClass } from '@/components/form/button';
+import { getVisiblePropertyImageMedia } from '@/lib/properties/property-media-ai';
+import type { PropertyCover } from '@/components/properties/property-table';
 import { getStudioAccess } from '@/lib/studio/access';
 import { generatePreviewToken } from '@/lib/jwt-utils';
 import { isPrecisionRemoveEnabledForLocation } from "@/lib/ai/property-image-precision-remove-config";
-import { Badge } from '@/components/ui/badge';
 import { filterPropertyRelationshipsToLocation } from '@/lib/properties/property-relationship-boundary';
 
 export const dynamic = 'force-dynamic';
@@ -38,10 +38,11 @@ export default async function PropertiesPage(props: PageProps) {
 
     if (!location) {
         return (
-            <div className="p-8 text-center">
-                <h2 className="text-xl font-semibold text-red-600">Authentication Error</h2>
-                <p className="mt-2 text-gray-600">Could not determine your location context. Please try signing out and back in.</p>
-            </div>
+            <FormPage width="narrow">
+                <EmptyState title="Properties cannot open">
+                    The app could not find your Location. Sign out and sign in again, or choose a Location first.
+                </EmptyState>
+            </FormPage>
         );
     }
 
@@ -53,8 +54,8 @@ export default async function PropertiesPage(props: PageProps) {
     const canConfigureProperties = settingsAccess?.role === "ADMIN";
 
     // Parse search params
-    const limit = 10;
-    const skip = typeof searchParams.skip === 'string' ? parseInt(searchParams.skip) : 0;
+    const limit = 12;
+    const skip = typeof searchParams.skip === 'string' ? (parseInt(searchParams.skip, 10) || 0) : 0;
     const q = typeof searchParams.q === 'string' ? searchParams.q : undefined;
     const rawView = typeof searchParams.view === 'string' ? searchParams.view : undefined;
     const view = rawView && isPropertyView(rawView) ? rawView : undefined;
@@ -82,7 +83,8 @@ export default async function PropertiesPage(props: PageProps) {
 
     let data: any[] = [];
     let total = 0;
-    let owners: string[] = [];
+    let covers: Record<string, PropertyCover> = {};
+    const timeZone = (await db.location.findUnique({ where: { id: location.id }, select: { timeZone: true } }))?.timeZone ?? null;
     let error = null;
 
     // Data for Property Form (Dropdowns)
@@ -123,8 +125,6 @@ export default async function PropertiesPage(props: PageProps) {
             location.id
         );
 
-        owners = await getUniqueOwners(location.id);
-
         // Fetch Dropdown Data in parallel
         // Fetch Dropdown Data in parallel using direct DB calls for performance (skip redundant auth check)
         const [contacts, developers, management, projects] = await Promise.all([
@@ -156,15 +156,30 @@ export default async function PropertiesPage(props: PageProps) {
 
         data = response.customObjects || [];
         total = response.total || 0;
+
+        // Cover photo and photo count for the cards: one query for the whole page.
+        if (data.length > 0) {
+            const media = await db.propertyMedia.findMany({
+                where: { propertyId: { in: data.map((item) => item.id) }, kind: 'IMAGE' },
+                select: { id: true, propertyId: true, url: true, kind: true, sortOrder: true, cloudflareImageId: true, metadata: true },
+            });
+            const byProperty = new Map<string, typeof media>();
+            for (const m of media) byProperty.set(m.propertyId, [...(byProperty.get(m.propertyId) ?? []), m]);
+            covers = Object.fromEntries(data.map((item) => {
+                const images = getVisiblePropertyImageMedia(byProperty.get(item.id) ?? []);
+                const first = images[0];
+                return [item.id, { url: first?.url ?? null, cloudflareImageId: first?.cloudflareImageId ?? null, imageCount: images.length }];
+            }));
+        }
     } catch (e: any) {
         console.error('Failed to fetch properties:', e);
-        error = e.message || 'Failed to load properties';
+        error = 'The properties could not be loaded. Reload the page. If it keeps happening, try again later.';
 
         // Handle 401 specifically?
         if (e.status === 401) {
             // Token might be expired. In a real app, we'd try to refresh here or redirect to re-auth.
             // For now, show error.
-            error = 'Authentication expired. Please refresh the page or re-open the app.';
+            error = 'Your session has expired. Reload the page or sign in again.';
         }
     }
 
@@ -208,54 +223,48 @@ export default async function PropertiesPage(props: PageProps) {
         }
     }
 
-    return (
-        <div className="container mx-auto py-8 px-4">
-            <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h1 className="text-3xl font-bold tracking-tight">Properties</h1>
-                        <Badge variant="outline">Location inventory</Badge>
-                    </div>
-                    <p className="text-muted-foreground mt-1">
-                        Shared listings for your current location.
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2" aria-label="Property actions">
-                    {canConfigureProperties && <Button asChild variant="outline"><Link href="/settings/property-media?from=crm">Property settings</Link></Button>}
-                    <Button asChild variant="outline">
-                        <Link href="/admin/properties/feed-inbox">
-                            Feed Inbox
-                        </Link>
-                    </Button>
-                    <Button asChild variant="outline">
-                        <Link href="/admin/properties/import">
-                            Import Property
-                        </Link>
-                    </Button>
-                    <Button asChild>
-                        <Link href="/admin/properties?propertyId=new">
-                            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-                            Add Property
-                        </Link>
-                    </Button>
-                </div>
-            </div>
+    const layout = searchParams.layout === 'list' ? 'list' : 'grid';
+    const hasFilters = Boolean(
+        q || (view && view !== 'inventory') || publicationStatus || status || goal || locationFilter || locations || areas || min_price || max_price
+        || min_bedrooms || bedrooms || category || subtype || categories || types || features || condition || source || filterBy
+    );
+    const shown = total === 0 ? 'No properties shown' : `${total} ${total === 1 ? 'property' : 'properties'}${hasFilters ? ' match' : ''}`;
 
-            <PropertyFilters owners={owners} />
+    return (
+        <FormPage width="page">
+            <header className="fm-page-head">
+                <div style={{ display: 'grid', gap: '0.25rem' }}>
+                    <h1 className="fm-title fm-title--compact">Properties</h1>
+                    <p className="fm-meta">{error ? 'Could not load the list' : shown}</p>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }} aria-label="Property actions" role="group">
+                    {canConfigureProperties && <Link href="/settings/property-media?from=crm" className={formButtonClass({ variant: 'ghost' })}>Property settings</Link>}
+                    <Link href="/admin/properties/feed-inbox" className={formButtonClass({ variant: 'surface' })}>Feed inbox</Link>
+                    <Link href="/admin/properties/import" className={formButtonClass({ variant: 'surface' })}>Import from a link</Link>
+                    <Link href="/admin/properties?propertyId=new" className={formButtonClass({ variant: 'primary' })}>Add property</Link>
+                </div>
+            </header>
+
+            <PropertyFilters layout={layout} />
 
             {error ? (
-                <div className="p-4 mb-6 bg-red-50 border border-red-200 rounded-md text-red-700" role="alert">
-                    <p className="font-medium">Error loading properties</p>
-                    <p className="text-sm">{error}</p>
+                <div className="fm-panel fm-panel--danger" role="alert">
+                    <h2 className="fm-h3">Could not load properties</h2>
+                    <p className="fm-body">{error}</p>
+                    <div><Link href="/admin/properties" className={formButtonClass({ variant: 'surface', size: 'sm' })}>Try again</Link></div>
                 </div>
             ) : (
-                <Suspense fallback={<div className="text-center py-10" role="status">Loading properties...</div>}>
+                <Suspense fallback={<p className="fm-meta" role="status">Loading properties</p>}>
                     <PropertyTable
                         data={data}
                         total={total}
                         limit={limit}
                         skip={skip}
                         locationId={location.id}
+                        layout={layout}
+                        covers={covers}
+                        timeZone={timeZone}
+                        hasFilters={hasFilters}
                         precisionRemoveEnabled={precisionRemoveEnabled}
                         domain={location.domain}
                         editingProperty={editingProperty}
@@ -267,6 +276,6 @@ export default async function PropertiesPage(props: PageProps) {
                     />
                 </Suspense>
             )}
-        </div>
+        </FormPage>
     );
 }

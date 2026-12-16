@@ -1,50 +1,40 @@
 "use client";
 
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { CloudflareImage } from "@/components/media/CloudflareImage";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { ArrowLeft, Pencil, ExternalLink } from "lucide-react";
-import {
-    PROPERTY_TYPES,
-} from "@/lib/properties/constants";
-import {
-    PROPERTY_CONDITIONS,
-    PROPERTY_SOURCES,
-    FEATURE_CATEGORIES
-} from "@/lib/properties/filter-constants";
+import type { ReactNode } from "react";
+import { Building2, ExternalLink, Pencil } from "lucide-react";
+import { Crumbs } from "@/components/form/content";
+import { FormButton, FormButtonLink } from "@/components/form/button";
+import { CloudflareImage } from "@/components/media/CloudflareImage";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
+import { PROPERTY_TYPES } from "@/lib/properties/constants";
+import { PROPERTY_CONDITIONS, PROPERTY_SOURCES, FEATURE_CATEGORIES } from "@/lib/properties/filter-constants";
 import { PROPERTY_LOCATIONS } from "@/lib/properties/locations";
+import {
+    formatPropertyPrice, propertyGoalLabel, propertyPublicationLabel, propertyRoomsLabel,
+    propertyStatusLabel, propertyStatusTone,
+} from "@/lib/properties/property-labels";
 
-// Helper to safely display values
-const DisplayField = ({ label, value, className = "" }: { label: string, value: React.ReactNode | string | number | null | undefined, className?: string }) => {
-    if (value === null || value === undefined || value === "") return null;
+/** One label and value. Renders nothing when there is no value, so empty rows never show. */
+function Row({ label, value, wide }: { label: string; value: ReactNode; wide?: boolean }) {
+    if (value === null || value === undefined || value === "" || value === false) return null;
     return (
-        <div className={`space-y-1 ${className}`}>
-            <Label className="text-muted-foreground text-xs uppercase tracking-wider">{label}</Label>
-            <div className="font-medium text-sm p-2 bg-muted/30 rounded-md border border-border/50 min-h-[36px] flex items-center">
-                {value}
-            </div>
+        <div className="fm-kv" style={wide ? { gridColumn: "1 / -1" } : undefined}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
         </div>
     );
-};
+}
 
-
-
-const DisplaySection = ({ title, children }: { title: string, children: React.ReactNode }) => {
-    // We only render the section if there are valid children (this is a bit tricky with ReactNode, 
-    // effectively we rely on the parent to only pass children if data exists, or we accept empty sections if they are main ones).
-    // For this simplified view, let's always render the title if it's a main section.
+function Section({ title, children, hint }: { title: string; children: ReactNode; hint?: string }) {
     return (
-        <div className="space-y-4 pt-6 first:pt-0">
-            <h3 className="text-lg font-semibold border-b pb-2">{title}</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {children}
-            </div>
-        </div>
+        <section className="fm-panel" style={{ gap: "0.9rem", padding: "1.25rem" }} aria-label={title}>
+            <h2 className="fm-h3">{title}</h2>
+            {hint && <p className="fm-meta">{hint}</p>}
+            {children}
+        </section>
     );
-};
+}
 
 import { useState } from "react";
 import { PropertyEditDialog } from "@/components/properties/property-edit-dialog";
@@ -63,6 +53,9 @@ interface PropertyViewProps {
     projectsData?: any[];
     previewToken?: string;
     printBranding?: any;
+    timeZone?: string | null;
+    /** Extra header actions rendered by the server page (for example Start Live Assist). */
+    extraActions?: ReactNode;
 }
 
 export default function PropertyView({
@@ -76,37 +69,55 @@ export default function PropertyView({
     projectsData,
     previewToken,
     printBranding,
+    timeZone,
+    extraActions,
 }: PropertyViewProps) {
     const [isEditOpen, setIsEditOpen] = useState(false);
 
-    if (!property) return <div>No property data available.</div>;
+    if (!property) return <p className="fm-body" role="status">No property data available.</p>;
 
-    // Resolve Enums/Constants for display
     const categoryLabel = PROPERTY_TYPES.find(c => c.category_key === property.category)?.category_label || property.category;
     const typeLabel = PROPERTY_TYPES.find(c => c.category_key === property.category)?.subtypes.find(s => s.subtype_key === property.type)?.subtype_label || property.type;
     const conditionLabel = PROPERTY_CONDITIONS.find(c => c.key === property.condition)?.label || property.condition;
     const sourceLabel = PROPERTY_SOURCES.find(s => s.key === property.source)?.label || property.source;
-
     const districtLabel = PROPERTY_LOCATIONS.find(d => d.district_key === property.propertyLocation)?.district_label || property.propertyLocation;
     const areaLabel = PROPERTY_LOCATIONS.find(d => d.district_key === property.propertyLocation)?.locations.find(l => l.key === property.propertyArea)?.label || property.propertyArea;
 
-
-    // Images
     const images = getVisiblePropertyImageMedia(property.media || []);
-    const videos = property.media?.filter((m: any) => m.kind === 'VIDEO') || [];
-    // Legacy support for video/doc urls if not in media relation could be added but skipping for cleaner view as per "no clutter"
+    const videos = property.media?.filter((m: any) => m.kind === "VIDEO") || [];
+    const publicUrl = domain ? `http://${domain}/properties/${property.slug}${previewToken ? `?previewToken=${previewToken}` : ""}` : null;
+    const tone = propertyStatusTone(property.status);
+    const rooms = propertyRoomsLabel(property.bedrooms, property.bathrooms);
+    const place = [areaLabel, districtLabel].filter(Boolean).join(", ");
+    const size = (value: number | null | undefined) => (value ? `${value} m²` : null);
+    const hasStakeholders = (property.contactRoles?.length ?? 0) > 0 || (property.companyRoles?.length ?? 0) > 0;
+    const photoNode = (img: any, index: number, sizePx: number, className: string) => (
+        img.cloudflareImageId ? (
+            <CloudflareImage imageId={img.cloudflareImageId} variant="public" className={className} width={sizePx} height={Math.round(sizePx * 0.75)} alt={`Photo ${index + 1} of ${property.title}`} />
+        ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={img.url} alt={`Photo ${index + 1} of ${property.title}`} loading="lazy" className={className} />
+        )
+    );
 
     return (
-        <div className="space-y-8 pb-12">
-            {/* Header / Actions */}
-            <div className="flex items-center justify-between">
-                <Button variant="ghost" asChild>
-                    <Link href="/admin/properties">
-                        <ArrowLeft className="mr-2 h-4 w-4" />
-                        Back to List
-                    </Link>
-                </Button>
-                <div className="flex gap-2">
+        <>
+            <Crumbs items={[{ label: "Properties", href: "/admin/properties" }, { label: property.title || "Property" }]} />
+
+            <header className="fm-page-head" style={{ alignItems: "flex-start" }}>
+                <div style={{ display: "grid", gap: "0.5rem", minWidth: 0 }}>
+                    <h1 className="fm-title fm-title--compact">{property.title || "Untitled property"}</h1>
+                    <p className="fm-lead" style={{ margin: 0 }}>{formatPropertyPrice(property.price, property.currency, property.goal)}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                        <span className={`fm-tag${tone === "ok" ? " fm-tag--ok" : tone === "warn" ? " fm-tag--warn" : ""}`}>{propertyStatusLabel(property.status)}</span>
+                        <span className="fm-tag">{propertyPublicationLabel(property.publicationStatus)}</span>
+                        <span className="fm-tag">{propertyGoalLabel(property.goal)}</span>
+                        {place && <span className="fm-tag">{place}</span>}
+                        {rooms && <span className="fm-tag">{rooms}</span>}
+                    </div>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                    {extraActions}
                     <PropertyPrintDesignerDialog
                         propertyId={property.id}
                         locationId={locationId}
@@ -116,20 +127,14 @@ export default function PropertyView({
                         initialDrafts={property.printDrafts || []}
                         printBranding={printBranding}
                     />
-                    {domain && (
-                        <Button variant="outline" asChild>
-                            <a href={`http://${domain}/properties/${property.slug}${previewToken ? `?previewToken=${previewToken}` : ''}`} target="_blank" rel="noopener noreferrer">
-                                <ExternalLink className="mr-2 h-4 w-4" />
-                                View on Public Site
-                            </a>
-                        </Button>
+                    {publicUrl && (
+                        <FormButtonLink variant="surface" href={publicUrl} target="_blank" rel="noopener noreferrer" icon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}>
+                            View on website<span className="fm-sr"> (opens in a new tab)</span>
+                        </FormButtonLink>
                     )}
-                    <Button onClick={() => setIsEditOpen(true)}>
-                        <Pencil className="mr-2 h-4 w-4" />
-                        Edit Property
-                    </Button>
+                    <FormButton variant="primary" onClick={() => setIsEditOpen(true)} icon={<Pencil className="h-4 w-4" aria-hidden="true" />}>Edit property</FormButton>
                 </div>
-            </div>
+            </header>
 
             <PropertyEditDialog
                 isOpen={isEditOpen}
@@ -145,191 +150,140 @@ export default function PropertyView({
 
             <PropertyAiUsageBadge propertyId={property.id} />
 
-            <div className="space-y-6 max-w-5xl mx-auto bg-card p-8 rounded-xl shadow-sm border">
-
-                {/* 1. KEY DETAILS */}
-                <DisplaySection title="Details">
-                    <DisplayField label="Title" value={property.title} className="col-span-2" />
-                    <DisplayField label="Ref. No." value={property.reference || property.slug} />
-                    <DisplayField label="Status" value={property.status} />
-                    <DisplayField label="Goal" value={property.goal} />
-                    <DisplayField label="Publication Status" value={property.publicationStatus} />
-                    <DisplayField label="Category" value={categoryLabel} />
-                    <DisplayField label="Type" value={typeLabel} />
-                    <DisplayField label="Condition" value={conditionLabel} />
-                    <DisplayField label="Source" value={sourceLabel} />
-                    <DisplayField label="Sort Order" value={property.sortOrder} />
-                    {property.featured && (
-                        <div className="flex items-center space-x-2 pt-6">
-                            <Checkbox checked={true} disabled />
-                            <Label>Featured Property</Label>
+            {/* Photos lead the page: the first photo is large, the rest follow. */}
+            {images.length > 0 ? (
+                <section aria-label={`Photos (${images.length})`} className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 14rem), 1fr))" }}>
+                    {images.map((img: any, idx: number) => (
+                        <div key={img.id || idx} className="overflow-hidden" style={{ borderRadius: "var(--form-radius-block)", background: "var(--form-tile-blue)", aspectRatio: "4 / 3", ...(idx === 0 ? { gridColumn: "span 2", gridRow: "span 2", aspectRatio: "auto" } : {}) }}>
+                            {photoNode(img, idx, idx === 0 ? 960 : 360, "h-full w-full object-cover")}
                         </div>
-                    )}
-                </DisplaySection>
+                    ))}
+                </section>
+            ) : (
+                <div className="fm-panel" style={{ justifyItems: "start" }}>
+                    <Building2 className="h-6 w-6" aria-hidden="true" />
+                    <p className="fm-body">This property has no photos yet. Choose Edit property to add some.</p>
+                </div>
+            )}
 
-                {/* Description */}
+            <div className="grid gap-4">
+                <Section title="Details">
+                    <dl className="fm-kv-grid">
+                        <Row label="Reference" value={property.reference || property.slug} />
+                        <Row label="Category" value={categoryLabel} />
+                        <Row label="Type" value={typeLabel} />
+                        <Row label="Condition" value={conditionLabel} />
+                        <Row label="Where it came from" value={sourceLabel} />
+                        <Row label="Featured" value={property.featured ? "Yes" : null} />
+                        <Row label="Order on the website" value={property.sortOrder ? String(property.sortOrder) : null} />
+                    </dl>
+                </Section>
+
                 {property.description && (
-                    <div className="space-y-2 pt-6">
-                        <h3 className="text-lg font-semibold border-b pb-2">Description</h3>
-                        <div
-                            className="prose prose-sm max-w-none p-4 bg-muted/20 rounded-md border border-border/50"
-                            dangerouslySetInnerHTML={{ __html: property.description }}
-                        />
-                    </div>
+                    <Section title="Description">
+                        <div className="fm-prose" style={{ whiteSpace: "normal" }} dangerouslySetInnerHTML={{ __html: property.description }} />
+                    </Section>
                 )}
 
-                {/* 2. PRICING */}
-                <DisplaySection title="Pricing">
-                    <DisplayField label="Price" value={`${property.price?.toLocaleString()} ${property.currency || ''}`} />
-                    <DisplayField label="Price Type" value={property.rentalPeriod !== 'n/a' ? property.rentalPeriod : null} />
-                    <DisplayField label="Communal Fees" value={property.communalFees ? `${property.communalFees}/mo` : null} />
-                    <DisplayField label="Deposit (Text)" value={property.deposit} />
-                    <DisplayField label="Deposit Amount" value={property.depositValue?.toLocaleString()} />
+                <Section title="Price">
+                    <dl className="fm-kv-grid">
+                        <Row label="Price" value={formatPropertyPrice(property.price, property.currency, property.goal)} />
+                        <Row label="Rental period" value={property.rentalPeriod && property.rentalPeriod !== "n/a" ? property.rentalPeriod : null} />
+                        <Row label="Communal fees" value={property.communalFees ? `${property.communalFees} a month` : null} />
+                        <Row label="Deposit" value={property.deposit} />
+                        <Row label="Deposit amount" value={property.depositValue ? property.depositValue.toLocaleString("en-GB") : null} />
+                        <Row label="Communal fees" value={property.priceIncludesCommunalFees ? "Included in the price" : null} />
+                        <Row label="Bills" value={property.billsTransferable ? "Transferable" : null} />
+                    </dl>
+                </Section>
 
-                    {property.priceIncludesCommunalFees && (
-                        <div className="flex items-center space-x-2 pt-6">
-                            <Checkbox checked={true} disabled />
-                            <Label>Price includes Communal Fees</Label>
-                        </div>
-                    )}
-                    {property.billsTransferable && (
-                        <div className="flex items-center space-x-2 pt-6">
-                            <Checkbox checked={true} disabled />
-                            <Label>Bills are Transferable</Label>
-                        </div>
-                    )}
-                </DisplaySection>
+                <Section title="Location">
+                    <dl className="fm-kv-grid">
+                        <Row label="Address" value={[property.addressLine1, property.addressLine2].filter(Boolean).join(", ")} wide />
+                        <Row label="City" value={property.city} />
+                        <Row label="Postal code" value={property.postalCode} />
+                        <Row label="District" value={districtLabel} />
+                        <Row label="Area or village" value={areaLabel} />
+                        <Row label="Country" value={property.country} />
+                        <Row label="Coordinates" value={property.latitude && property.longitude ? `${property.latitude}, ${property.longitude}` : null} />
+                    </dl>
+                </Section>
 
-                {/* 3. LOCATION */}
-                <DisplaySection title="Location">
-                    <DisplayField label="Address Line 1" value={property.addressLine1} />
-                    <DisplayField label="Address Line 2" value={property.addressLine2} />
-                    <DisplayField label="City" value={property.city} />
-                    <DisplayField label="Postal Code" value={property.postalCode} />
-                    <DisplayField label="District" value={districtLabel} />
-                    <DisplayField label="Area/Village" value={areaLabel} />
-                    <DisplayField label="Country" value={property.country} />
-                    <DisplayField label="Coordinates" value={(property.latitude && property.longitude) ? `${property.latitude}, ${property.longitude}` : null} />
-                </DisplaySection>
+                <Section title="Size and rooms">
+                    <dl className="fm-kv-grid">
+                        <Row label="Bedrooms" value={property.bedrooms} />
+                        <Row label="Bathrooms" value={property.bathrooms} />
+                        <Row label="Total covered area" value={size(property.areaSqm)} />
+                        <Row label="Internal covered area" value={size(property.coveredAreaSqm)} />
+                        <Row label="Covered veranda" value={size(property.coveredVerandaSqm)} />
+                        <Row label="Uncovered veranda" value={size(property.uncoveredVerandaSqm)} />
+                        <Row label="Basement" value={size(property.basementSqm)} />
+                        <Row label="Plot" value={size(property.plotAreaSqm)} />
+                        <Row label="Year built" value={property.buildYear} />
+                        <Row label="Floor" value={property.floor} />
+                    </dl>
+                </Section>
 
-                {/* 4. SPECS */}
-                <DisplaySection title="Specs">
-                    <DisplayField label="Bedrooms" value={property.bedrooms} />
-                    <DisplayField label="Bathrooms" value={property.bathrooms} />
-                    <DisplayField label="Total Covered Area" value={property.areaSqm ? `${property.areaSqm} sqm` : null} />
-                    <DisplayField label="Internal Covered" value={property.coveredAreaSqm ? `${property.coveredAreaSqm} sqm` : null} />
-                    <DisplayField label="Covered Veranda" value={property.coveredVerandaSqm ? `${property.coveredVerandaSqm} sqm` : null} />
-                    <DisplayField label="Uncovered Veranda" value={property.uncoveredVerandaSqm ? `${property.uncoveredVerandaSqm} sqm` : null} />
-                    <DisplayField label="Basement" value={property.basementSqm ? `${property.basementSqm} sqm` : null} />
-                    <DisplayField label="Plot Area" value={property.plotAreaSqm ? `${property.plotAreaSqm} sqm` : null} />
-                    <DisplayField label="Build Year" value={property.buildYear} />
-                    <DisplayField label="Floor" value={property.floor} />
-                </DisplaySection>
-
-                {/* Features */}
                 {property.features && property.features.length > 0 && (
-                    <div className="space-y-4 pt-6">
-                        <h3 className="text-lg font-semibold border-b pb-2">Features</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <Section title="Features">
+                        <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 16rem), 1fr))" }}>
                             {FEATURE_CATEGORIES.map((category) => {
-                                const activeFeatures = category.items.filter(f => property.features.includes(f.key));
-                                if (activeFeatures.length === 0) return null;
-
+                                const active = category.items.filter(f => property.features.includes(f.key));
+                                if (active.length === 0) return null;
                                 return (
-                                    <div key={category.label} className="space-y-2">
-                                        <h4 className="font-medium text-sm text-muted-foreground">{category.label}</h4>
-                                        <div className="flex flex-wrap gap-2">
-                                            {activeFeatures.map(f => (
-                                                <div key={f.key} className="flex items-center space-x-2 bg-secondary px-2 py-1 rounded-sm text-sm">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                                                    <span>{f.label}</span>
-                                                </div>
-                                            ))}
+                                    <div key={category.label} className="grid gap-1.5 content-start">
+                                        <h3 className="fm-eyebrow">{category.label}</h3>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {active.map(f => <span key={f.key} className="fm-tag">{f.label}</span>)}
                                         </div>
                                     </div>
-                                )
+                                );
                             })}
                         </div>
-                    </div>
-                )}
-
-                {/* 5. PUBLISH / SEO */}
-                <DisplaySection title="SEO & Publishing">
-                    <DisplayField label="Slug" value={property.slug} />
-                    <DisplayField
-                        label="Customer Public URL"
-                        value={property.externalPublicUrl ? (
-                            <a href={property.externalPublicUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-4 hover:underline break-all">
-                                {property.externalPublicUrl}
-                            </a>
-                        ) : null}
-                        className="col-span-2"
-                    />
-                    <DisplayField label="Old CRM Property ID" value={property.legacyCrmPropertyId} />
-                    <DisplayField label="Meta Title" value={property.metaTitle} />
-                    <DisplayField label="Meta Keywords" value={property.metaKeywords} />
-                    <DisplayField label="Meta Description" value={property.metaDescription} className="col-span-2" />
-
-                    <DisplayField label="Created By" value={property.creator?.name} />
-                    <DisplayField label="Updated By" value={property.updater?.name} />
-                    <DisplayField
-                        label="Created At"
-                        value={property.createdAt ? <span suppressHydrationWarning>{new Date(property.createdAt).toLocaleString()}</span> : null}
-                    />
-                    <DisplayField
-                        label="Updated At"
-                        value={property.updatedAt ? <span suppressHydrationWarning>{new Date(property.updatedAt).toLocaleString()}</span> : null}
-                    />
-                </DisplaySection>
-
-                {/* 6. MEDIA */}
-                {images.length > 0 && (
-                    <div className="space-y-4 pt-6">
-                        <h3 className="text-lg font-semibold border-b pb-2">Images ({images.length})</h3>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                            {images.map((img: any, idx: number) => (
-                                <div key={img.id || idx} className="aspect-square rounded-lg overflow-hidden border bg-gray-100 relative group">
-                                    {img.cloudflareImageId ? (
-                                        <CloudflareImage
-                                            imageId={img.cloudflareImageId}
-                                            variant="public"
-                                            className="w-full h-full object-cover"
-                                            width={300}
-                                            height={300}
-                                            alt={`Property Image ${idx + 1}`}
-                                        />
-                                    ) : (
-                                        <img src={img.url} alt={`Property ${idx + 1}`} className="w-full h-full object-cover" />
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+                    </Section>
                 )}
 
                 {videos.length > 0 && (
-                    <div className="space-y-4 pt-6">
-                        <h3 className="text-lg font-semibold border-b pb-2">Videos ({videos.length})</h3>
-                        <ul className="list-disc pl-5 space-y-1">
+                    <Section title={`Videos (${videos.length})`}>
+                        <ul className="grid gap-1">
                             {videos.map((vid: any, idx: number) => (
-                                <li key={idx}><a href={vid.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">{vid.url}</a></li>
+                                <li key={vid.id || idx}>
+                                    <a href={vid.url} target="_blank" rel="noopener noreferrer" className="fm-link break-all">{vid.title || vid.url}<span className="fm-sr"> (opens in a new tab)</span></a>
+                                </li>
                             ))}
                         </ul>
-                    </div>
+                    </Section>
                 )}
 
-                {/* 7. STAKEHOLDERS */}
-                {(property.contactRoles?.length > 0 || property.companyRoles?.length > 0) && (
-                    <DisplaySection title="Stakeholders">
-                        {property.contactRoles?.map((role: any) => (
-                            <DisplayField key={role.id} label={`${role.role} (Contact)`} value={role.contact.name} />
-                        ))}
-                        {property.companyRoles?.map((role: any) => (
-                            <DisplayField key={role.id} label={`${role.role} (Company)`} value={role.company.name} />
-                        ))}
-                    </DisplaySection>
+                {hasStakeholders && (
+                    <Section title="People and companies">
+                        <dl className="fm-kv-grid">
+                            {property.contactRoles?.map((role: any) => (
+                                <Row key={role.id} label={`${role.role} (contact)`} value={<Link href={`/admin/contacts/${role.contact.id}/view`} className="fm-link">{role.contact.name || "Unnamed contact"}</Link>} />
+                            ))}
+                            {property.companyRoles?.map((role: any) => (
+                                <Row key={role.id} label={`${role.role} (company)`} value={<Link href={`/admin/companies/${role.company.id}/view`} className="fm-link">{role.company.name || "Unnamed company"}</Link>} />
+                            ))}
+                        </dl>
+                    </Section>
                 )}
+
+                <details className="fm-panel fm-details" style={{ padding: "1rem 1.25rem" }}>
+                    <summary>Website and record details</summary>
+                    <dl className="fm-kv-grid" style={{ marginTop: "0.9rem" }}>
+                        <Row label="Web address ending" value={property.slug} />
+                        <Row label="Customer public link" value={property.externalPublicUrl ? <a href={property.externalPublicUrl} target="_blank" rel="noopener noreferrer" className="fm-link break-all">{property.externalPublicUrl}<span className="fm-sr"> (opens in a new tab)</span></a> : null} wide />
+                        <Row label="Old CRM property ID" value={property.legacyCrmPropertyId} />
+                        <Row label="Search title" value={property.metaTitle} wide />
+                        <Row label="Search keywords" value={property.metaKeywords} wide />
+                        <Row label="Search description" value={property.metaDescription} wide />
+                        <Row label="Created by" value={property.creator?.name} />
+                        <Row label="Created" value={property.createdAt ? <StudioTime value={property.createdAt} timeZone={timeZone} /> : null} />
+                        <Row label="Updated by" value={property.updater?.name} />
+                        <Row label="Updated" value={property.updatedAt ? <StudioTime value={property.updatedAt} timeZone={timeZone} /> : null} />
+                    </dl>
+                </details>
             </div>
-        </div>
+        </>
     );
 }

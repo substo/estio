@@ -62,21 +62,9 @@ function getSellerTypeLabel(value: ProspectSellerType): string {
   return option?.label || 'Private';
 }
 
-function getSellerTypeBadgeClass(value: ProspectSellerType): string {
-  switch (value) {
-    case 'private':
-      return 'bg-green-600 text-white';
-    case 'agency':
-      return 'bg-orange-600 text-white';
-    case 'management':
-      return 'bg-blue-600 text-white';
-    case 'developer':
-      return 'bg-indigo-600 text-white';
-    case 'other':
-      return 'bg-slate-700 text-white';
-    default:
-      return 'bg-green-600 text-white';
-  }
+/** The seller type is carried by the label, so every type has the same quiet style. */
+function getSellerTypeBadgeClass(_value: ProspectSellerType): string {
+  return 'bg-form-soft text-form-ink';
 }
 
 export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, locationId }: ContactDetailPanelProps) {
@@ -217,10 +205,10 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
 
         <div className="flex items-center gap-4 mt-2 text-sm">
           {prospect.phone && (
-            <span className="flex items-center gap-1 font-mono"><Phone className="w-3.5 h-3.5 text-blue-500" /> {prospect.phone}</span>
+            <span className="flex items-center gap-1 font-mono"><Phone className="w-3.5 h-3.5 text-form-muted" /> {prospect.phone}</span>
           )}
           {prospect.email && (
-            <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-amber-500" /> {prospect.email}</span>
+            <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-form-ink" /> {prospect.email}</span>
           )}
           {prospect.platformRegistered && (
             <span className="text-xs text-muted-foreground">{prospect.platformRegistered}</span>
@@ -259,7 +247,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
             {linkedCompany?.name ? (
               <a
                 href={linkedCompany.companyId ? `/admin/companies/${linkedCompany.companyId}/view` : '/admin/companies'}
-                className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
+                className="inline-flex items-center gap-1 text-form-added-text hover:underline"
                 title="Linked company profile"
               >
                 <Building2 className="w-3 h-3" /> Company Linked: {linkedCompany.name}
@@ -279,11 +267,11 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
             </Button>
           ) : (
             <Button variant="outline" size="sm" className="gap-1.5" onClick={handleWhatsApp} disabled={!prospect.phone}>
-              <MessageCircle className="w-4 h-4 text-green-500" /> WhatsApp
+              <MessageCircle className="w-4 h-4 text-form-added-text" /> WhatsApp
             </Button>
           )}
           <Button variant="outline" size="sm" className="gap-1.5" onClick={handleCall} disabled={!prospect.phone}>
-            <Phone className="w-4 h-4 text-blue-500" /> Call
+            <Phone className="w-4 h-4 text-form-muted" /> Call
           </Button>
 
           {sellerProfileUrl && (
@@ -299,7 +287,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
               className="gap-1.5"
               onClick={() => router.push(`/admin/contacts/${prospect.createdContactId}/view`)}
             >
-              <Link2 className="w-4 h-4 text-indigo-600" /> Open CRM Contact
+              <Link2 className="w-4 h-4 text-form-muted" /> Open CRM Contact
             </Button>
           )}
 
@@ -312,7 +300,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
               disabled={!canLinkCompany}
               title={!isProspectStatusLinkable(prospect.status) ? 'Prospect must be in New/Reviewing status to link company.' : undefined}
             >
-              <Building2 className="w-4 h-4 text-emerald-600" /> {(linkedCompany?.companyId ? 'Refresh Company Link' : 'Link As Company')}
+              <Building2 className="w-4 h-4 text-form-added-text" /> {(linkedCompany?.companyId ? 'Refresh Company Link' : 'Link As Company')}
             </Button>
           )}
 
@@ -320,9 +308,9 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
 
           {isNew ? (
             <>
-              <Button variant="outline" size="sm" className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/50 dark:hover:bg-red-950/30" onClick={() => onReject(prospect.id)} disabled={isPending}>
+              <Button variant="outline" size="sm" className="gap-1.5 border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(prospect.id)} disabled={isPending}>
                 <X className="w-4 h-4" /> Reject All ({newListingsCount})
-                <kbd className="hidden xl:inline ml-1 text-[9px] bg-red-100 dark:bg-red-900/30 px-1 rounded font-mono">R</kbd>
+                <kbd className="hidden xl:inline ml-1 text-[9px] bg-form-removed-bg px-1 rounded font-mono">R</kbd>
               </Button>
               <Button size="sm" className="gap-1.5" onClick={() => onAccept(prospect.id)} disabled={isPending}>
                 <Check className="w-4 h-4" /> Accept All ({newListingsCount})
@@ -413,14 +401,14 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
                       <p className="font-semibold text-sm line-clamp-1">{listing.title || 'Untitled'}</p>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <Badge variant="secondary" className="text-xs font-bold">
-                          {listing.price ? `${listing.currency || '€'}${listing.price.toLocaleString()}` : 'POA'}
+                          {listing.price ? `${listing.currency || '€'}${listing.price.toLocaleString()}` : 'Price on request'}
                         </Badge>
                         {listing.bedrooms !== null && <Badge variant="outline" className="text-[10px]">{listing.bedrooms}B</Badge>}
                         {listing.bathrooms !== null && <Badge variant="outline" className="text-[10px]">{listing.bathrooms}Bath</Badge>}
                         {listing.propertyArea !== null && <Badge variant="outline" className="text-[10px]">{listing.propertyArea}m²</Badge>}
                         {petsAllowed && <Badge variant="outline" className="text-[10px]">Pets {String(petsAllowed)}</Badge>}
                         {listing.isExpired && (
-                          <Badge variant="destructive" className="bg-slate-800 text-white hover:bg-slate-800 text-[9px]">Expired</Badge>
+                          <Badge variant="destructive" className="bg-form-ink text-form-canvas hover:bg-form-body text-[9px]">Expired</Badge>
                         )}
                         {listingReviewState !== 'new' && (
                           <Badge variant={listingReviewState === 'accepted' ? 'default' : 'destructive'} className="text-[9px]">
@@ -428,13 +416,13 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
                           </Badge>
                         )}
                       </div>
-                      <p className="text-[11px] text-muted-foreground truncate">{listing.locationText || 'Cyprus'}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{listing.locationText || 'No location'}</p>
                       <div className="flex items-center gap-3 flex-wrap">
                         <span className="text-[11px] text-primary font-medium">Open Details →</span>
                         {listing.importedPropertyId && (
                           <a
                             href={`/admin/properties/${listing.importedPropertyId}/view`}
-                            className="text-[11px] text-indigo-700 flex items-center gap-1 hover:underline"
+                            className="text-[11px] text-form-muted flex items-center gap-1 hover:underline"
                             onClick={(event) => event.stopPropagation()}
                           >
                             Open Property <Link2 className="w-2.5 h-2.5" />

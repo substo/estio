@@ -5,19 +5,16 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { FormButton, formButtonClass } from '@/components/form/button';
+import { EmptyState } from '@/components/form/content';
+import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
 import { bulkUpdateFeedInboxPropertiesAction } from '@/app/(main)/admin/properties/actions';
 import type { FeedInboxPropertyRow } from '@/lib/properties/feed-inbox-repository';
+import {
+    feedSyncLabel, formatPropertyPrice, propertyPublicationLabel, propertyStatusLabel, propertyStatusTone,
+} from '@/lib/properties/property-labels';
+
+type BulkAction = 'publish' | 'draft' | 'pending' | 'withdraw';
 
 interface FeedInboxTableProps {
     items: FeedInboxPropertyRow[];
@@ -25,387 +22,229 @@ interface FeedInboxTableProps {
     limit: number;
     skip: number;
     locationId: string;
-}
-
-function formatCurrency(amount: number | null, currency: string | null) {
-    if (!amount) return '-';
-    return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: currency || 'EUR',
-        maximumFractionDigits: 0,
-    }).format(amount);
-}
-
-function getStatusColor(status: string) {
-    switch (status) {
-        case 'ACTIVE':
-            return 'bg-green-100 text-green-800';
-        case 'RESERVED':
-            return 'bg-yellow-100 text-yellow-800';
-        case 'SOLD':
-            return 'bg-blue-100 text-blue-800';
-        case 'RENTED':
-            return 'bg-purple-100 text-purple-800';
-        case 'WITHDRAWN':
-            return 'bg-gray-100 text-gray-800';
-        default:
-            return 'bg-gray-100 text-gray-800';
-    }
-}
-
-function getPublicationColor(status: string) {
-    switch (status) {
-        case 'PUBLISHED':
-            return 'bg-green-50 text-green-700 border-green-200';
-        case 'PENDING':
-            return 'bg-amber-50 text-amber-700 border-amber-200';
-        case 'DRAFT':
-            return 'bg-slate-50 text-slate-700 border-slate-200';
-        case 'UNLISTED':
-            return 'bg-gray-50 text-gray-700 border-gray-200';
-        default:
-            return 'bg-slate-50 text-slate-700 border-slate-200';
-    }
-}
-
-function getSyncStatusMeta(status: string | null) {
-    switch ((status || '').toUpperCase()) {
-        case 'CREATED':
-            return { label: 'Created', className: 'bg-blue-50 text-blue-700 border-blue-200' };
-        case 'UPDATED':
-            return { label: 'Updated', className: 'bg-amber-50 text-amber-700 border-amber-200' };
-        case 'UNCHANGED':
-            return { label: 'Unchanged', className: 'bg-slate-50 text-slate-700 border-slate-200' };
-        default:
-            return { label: status || '-', className: 'bg-slate-50 text-slate-700 border-slate-200' };
-    }
+    timeZone?: string | null;
+    hasFilters?: boolean;
+    hasFeeds?: boolean;
+    scope?: 'needs-review' | 'all-feed';
 }
 
 function shortFeedName(row: FeedInboxPropertyRow) {
     if (!row.feedUrl) return row.feedCompanyName || 'Unknown feed';
     try {
-        const url = new URL(row.feedUrl);
-        return `${row.feedCompanyName || 'Feed'} • ${url.hostname}`;
+        return `${row.feedCompanyName || 'Feed'} · ${new URL(row.feedUrl).hostname}`;
     } catch {
         return row.feedCompanyName || row.feedUrl;
     }
 }
 
-function missingBadges(row: FeedInboxPropertyRow) {
-    const badges: string[] = [];
-    if (!row.price) badges.push('No price');
-    if (!row.propertyLocation) badges.push('No location');
-    if (row.imageCount === 0) badges.push('No images');
-    return badges;
+function missingDetails(row: FeedInboxPropertyRow) {
+    const list: string[] = [];
+    if (!row.price) list.push('No price');
+    if (!row.propertyLocation) list.push('No location');
+    if (row.imageCount === 0) list.push('No photos');
+    return list;
 }
 
-export function FeedInboxTable({
-    items,
-    total,
-    limit,
-    skip,
-    locationId,
-}: FeedInboxTableProps) {
+const DONE_WORDS: Record<BulkAction, string> = {
+    publish: 'published on the website',
+    draft: 'moved to draft',
+    pending: 'marked as needing review',
+    withdraw: 'withdrawn and hidden from the website',
+};
+
+export function FeedInboxTable({ items, total, limit, skip, locationId, timeZone, hasFilters = false, hasFeeds = true, scope = 'needs-review' }: FeedInboxTableProps) {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [isPending, startTransition] = useTransition();
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
-        setSelectedIds(new Set());
-    }, [items]);
+    useEffect(() => { setSelectedIds(new Set()); }, [items]);
 
-    const totalPages = Math.ceil(total / limit);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
     const currentPage = Math.floor(skip / limit) + 1;
-
     const allSelected = items.length > 0 && selectedIds.size === items.length;
-    const partiallySelected = selectedIds.size > 0 && selectedIds.size < items.length;
-
     const selectedCount = selectedIds.size;
-
     const selectedArray = useMemo(() => Array.from(selectedIds), [selectedIds]);
 
-    const handlePageChange = (newPage: number) => {
+    const handlePageChange = (page: number) => {
         const params = new URLSearchParams(searchParams.toString());
-        params.set('skip', ((newPage - 1) * limit).toString());
+        params.set('skip', String((page - 1) * limit));
         router.push(`?${params.toString()}`);
     };
 
     const toggleRow = (id: string, checked: boolean) => {
         setSelectedIds((prev) => {
             const next = new Set(prev);
-            if (checked) next.add(id);
-            else next.delete(id);
+            if (checked) next.add(id); else next.delete(id);
             return next;
         });
     };
+    const toggleAll = (checked: boolean) => setSelectedIds(checked ? new Set(items.map((item) => item.id)) : new Set());
 
-    const toggleAll = (checked: boolean) => {
-        if (!checked) {
-            setSelectedIds(new Set());
-            return;
-        }
-        setSelectedIds(new Set(items.map((item) => item.id)));
-    };
-
-    const runBulkAction = (action: 'publish' | 'draft' | 'pending' | 'withdraw', ids = selectedArray) => {
+    const runBulkAction = (action: BulkAction, ids = selectedArray) => {
         if (ids.length === 0) return;
-
+        setError(null);
         startTransition(async () => {
             try {
-                const result = await bulkUpdateFeedInboxPropertiesAction({
-                    propertyIds: ids,
-                    locationId,
-                    action,
-                });
-
-                const verb =
-                    action === 'publish' ? 'published' :
-                    action === 'draft' ? 'moved to draft' :
-                    action === 'pending' ? 'moved to pending' :
-                    'withdrawn';
-
-                toast.success(`${result.updatedCount} ${result.updatedCount === 1 ? 'property' : 'properties'} ${verb}.`);
+                const result = await bulkUpdateFeedInboxPropertiesAction({ propertyIds: ids, locationId, action });
+                if (result.updatedCount === 0) {
+                    toast.message('Nothing changed. These listings may no longer be from a feed.');
+                } else {
+                    toast.success(`${result.updatedCount} ${result.updatedCount === 1 ? 'property' : 'properties'} ${DONE_WORDS[action]}.`);
+                }
                 setSelectedIds(new Set());
                 router.refresh();
-            } catch (error) {
-                console.error('Feed inbox bulk action failed:', error);
-                toast.error('Failed to update selected properties.');
+            } catch (err) {
+                console.error('Feed inbox bulk action failed:', err);
+                setError('The change was not saved. Check your connection and try again.');
             }
         });
     };
 
     if (items.length === 0) {
         return (
-            <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
-                <h3 className="text-lg font-medium text-gray-900">No feed properties found</h3>
-                <p className="mt-1 text-sm text-gray-500">
-                    Try adjusting queue, feed, or missing-field filters.
-                </p>
-            </div>
+            <EmptyState
+                title={hasFilters ? 'No feed listings match these filters' : scope === 'needs-review' ? 'Nothing is waiting for review' : 'No feed listings yet'}
+                action={hasFilters
+                    ? <Link href="/admin/properties/feed-inbox" className={formButtonClass({ variant: 'surface' })}>Clear filters</Link>
+                    : !hasFeeds
+                        ? <Link href="/admin/companies" className={formButtonClass({ variant: 'surface' })}>Open companies</Link>
+                        : undefined}
+            >
+                {hasFilters
+                    ? 'Change or clear the search and filters to see more listings.'
+                    : !hasFeeds
+                        ? 'You have not connected an XML feed. Add one on a company page, and its listings will arrive here for review.'
+                        : scope === 'needs-review'
+                            ? 'New listings from your XML feeds will appear here. Choose All feed listings to see the ones you already reviewed.'
+                            : 'Your feeds have not brought in any listings yet. They arrive here after the next feed check.'}
+            </EmptyState>
         );
     }
 
+    const rowButtons = (row: FeedInboxPropertyRow) => (
+        <>
+            <FormButton variant="ghost" size="sm" disabled={isPending} onClick={() => runBulkAction('publish', [row.id])} aria-label={`Publish ${row.title}`}>Publish</FormButton>
+            <FormButton variant="ghost" size="sm" disabled={isPending} onClick={() => runBulkAction('withdraw', [row.id])} aria-label={`Withdraw ${row.title}`}>Withdraw</FormButton>
+            <Link href={`/admin/properties/${row.id}/view`} className={formButtonClass({ variant: 'ghost', size: 'sm' })} aria-label={`Open ${row.title}`}>
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />Open
+            </Link>
+        </>
+    );
+
+    const tags = (row: FeedInboxPropertyRow) => {
+        const tone = propertyStatusTone(row.status);
+        return (
+            <div className="flex flex-wrap gap-1">
+                <span className={`fm-tag${tone === 'ok' ? ' fm-tag--ok' : tone === 'warn' ? ' fm-tag--warn' : ''}`}>{propertyStatusLabel(row.status)}</span>
+                <span className="fm-tag">{propertyPublicationLabel(row.publicationStatus)}</span>
+            </div>
+        );
+    };
+
     return (
-        <div className="space-y-4">
-            <div className="flex flex-col gap-3 rounded-md border bg-white p-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-sm text-muted-foreground">
-                        {selectedCount > 0 ? `${selectedCount} selected` : `${total} total matching feed properties`}
-                    </div>
+        <div className="grid gap-4" aria-busy={isPending || undefined}>
+            <div className="fm-panel" style={{ gridAutoFlow: 'row' }}>
+                <div className="fm-split">
+                    <label className="fm-check" style={{ alignItems: 'center' }}>
+                        <input type="checkbox" checked={allSelected} onChange={(e) => toggleAll(e.target.checked)} />
+                        <span>{selectedCount > 0 ? `${selectedCount} selected` : `Select all ${items.length} on this page`}</span>
+                    </label>
                     <div className="flex flex-wrap gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={selectedCount === 0 || isPending}
-                            onClick={() => runBulkAction('draft')}
-                        >
-                            Publish as Draft
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={selectedCount === 0 || isPending}
-                            onClick={() => runBulkAction('pending')}
-                        >
-                            Mark Pending
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={selectedCount === 0 || isPending}
-                            onClick={() => runBulkAction('withdraw')}
-                        >
-                            Withdraw
-                        </Button>
-                        <Button
-                            size="sm"
-                            disabled={selectedCount === 0 || isPending}
-                            onClick={() => runBulkAction('publish')}
-                        >
-                            Publish Selected
-                        </Button>
+                        <FormButton size="sm" variant="surface" disabled={selectedCount === 0 || isPending} onClick={() => runBulkAction('draft')}>Move to draft</FormButton>
+                        <FormButton size="sm" variant="surface" disabled={selectedCount === 0 || isPending} onClick={() => runBulkAction('pending')}>Needs review</FormButton>
+                        <FormButton size="sm" variant="surface" disabled={selectedCount === 0 || isPending} onClick={() => runBulkAction('withdraw')}>Withdraw</FormButton>
+                        <FormButton size="sm" variant="primary" loading={isPending} disabled={selectedCount === 0} onClick={() => runBulkAction('publish')}>Publish selected</FormButton>
                     </div>
                 </div>
+                {selectedCount === 0 && <p className="fm-meta">Select listings to publish, draft or withdraw them together. Publish puts a listing on your website. Withdraw hides it.</p>}
+                {error && <p className="fm-panel fm-panel--danger" role="alert">{error}</p>}
             </div>
 
-            <div className="rounded-md border bg-white">
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead className="w-[48px]">
-                                <Checkbox
-                                    id="select-all-feed-inbox"
-                                    checked={allSelected || (partiallySelected ? 'indeterminate' : false)}
-                                    onCheckedChange={(checked) => toggleAll(checked === true)}
-                                />
-                            </TableHead>
-                            <TableHead className="min-w-[220px]">Feed</TableHead>
-                            <TableHead className="hidden xl:table-cell">External ID</TableHead>
-                            <TableHead>Title</TableHead>
-                            <TableHead className="hidden lg:table-cell">Missing</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Publication</TableHead>
-                            <TableHead className="hidden lg:table-cell">Sync</TableHead>
-                            <TableHead className="hidden md:table-cell">Price</TableHead>
-                            <TableHead className="hidden md:table-cell">Images</TableHead>
-                            <TableHead className="hidden xl:table-cell">Last Seen</TableHead>
-                            <TableHead className="text-right">Actions</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
+            <div className="fm-table-wrap fm-table-wrap--cards">
+                <table className="fm-table min-w-[900px]">
+                    <caption className="fm-sr">Listings from XML feeds in the active Location</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col"><span className="fm-sr">Select</span></th>
+                            <th scope="col">Listing</th>
+                            <th scope="col">Feed</th>
+                            <th scope="col">Needs attention</th>
+                            <th scope="col">State</th>
+                            <th scope="col">Price</th>
+                            <th scope="col">Photos</th>
+                            <th scope="col">Last seen in feed</th>
+                            <th scope="col"><span className="fm-sr">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
                         {items.map((row) => {
-                            const missing = missingBadges(row);
-                            const rowSelected = selectedIds.has(row.id);
-
+                            const missing = missingDetails(row);
                             return (
-                                <TableRow
-                                    key={row.id}
-                                    className="hover:bg-muted/40"
-                                >
-                                    <TableCell onClick={(e) => e.stopPropagation()}>
-                                        <Checkbox
-                                            checked={rowSelected}
-                                            onCheckedChange={(checked) => toggleRow(row.id, checked === true)}
-                                        />
-                                    </TableCell>
-                                    <TableCell>
-                                        <div className="max-w-[220px]">
-                                            <div className="truncate font-medium" title={row.feedUrl || undefined}>
-                                                {shortFeedName(row)}
-                                            </div>
-                                            <div className="text-xs text-muted-foreground truncate">
-                                                {row.feedUrl || 'No feed URL'}
-                                            </div>
+                                <tr key={row.id}>
+                                    <td>
+                                        <input type="checkbox" className="h-4 w-4" style={{ accentColor: 'var(--form-ink)' }} checked={selectedIds.has(row.id)} onChange={(e) => toggleRow(row.id, e.target.checked)} aria-label={`Select ${row.title}`} />
+                                    </td>
+                                    <td>
+                                        <div className="max-w-[260px]">
+                                            <Link href={`/admin/properties/${row.id}/view`} className="fm-link-strong" title={row.title}>{row.title}</Link>
+                                            <div className="fm-meta truncate">{row.reference || row.slug}</div>
                                         </div>
-                                    </TableCell>
-                                    <TableCell className="hidden xl:table-cell">
-                                        <div className="font-mono text-xs truncate max-w-[180px]" title={row.feedReferenceId || undefined}>
-                                            {row.feedReferenceId || '-'}
-                                        </div>
-                                    </TableCell>
-                                    <TableCell>
-                                        <div className="max-w-[220px]">
-                                            <div className="truncate font-medium" title={row.title}>
-                                                {row.title}
-                                            </div>
-                                            <div className="text-xs text-muted-foreground truncate">
-                                                {row.reference || row.slug}
-                                            </div>
-                                            {missing.length > 0 && (
-                                                <div className="mt-1 flex flex-wrap gap-1 lg:hidden">
-                                                    {missing.slice(0, 2).map((tag) => (
-                                                        <Badge key={tag} variant="outline" className="text-[10px]">
-                                                            {tag}
-                                                        </Badge>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </TableCell>
-                                    <TableCell className="hidden lg:table-cell">
-                                        {missing.length === 0 ? (
-                                            <span className="text-xs text-muted-foreground">Complete</span>
-                                        ) : (
-                                            <div className="flex flex-wrap gap-1 max-w-[180px]">
-                                                {missing.map((tag) => (
-                                                    <Badge key={tag} variant="outline" className="text-[10px]">
-                                                        {tag}
-                                                    </Badge>
-                                                ))}
-                                            </div>
+                                    </td>
+                                    <td>
+                                        <div className="max-w-[200px] truncate" title={row.feedUrl || undefined}>{shortFeedName(row)}</div>
+                                        <div className="fm-meta">{feedSyncLabel(row.feedSyncStatus)}</div>
+                                    </td>
+                                    <td>
+                                        {missing.length === 0 ? <span className="fm-meta">Complete</span> : (
+                                            <div className="flex flex-wrap gap-1">{missing.map((tag) => <span key={tag} className="fm-tag fm-tag--warn">{tag}</span>)}</div>
                                         )}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge variant="secondary" className={getStatusColor(row.status)}>
-                                            {row.status}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge variant="outline" className={getPublicationColor(row.publicationStatus)}>
-                                            {row.publicationStatus}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell className="hidden lg:table-cell">
-                                        <Badge variant="outline" className={getSyncStatusMeta(row.feedSyncStatus).className}>
-                                            {getSyncStatusMeta(row.feedSyncStatus).label}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell className="hidden md:table-cell">
-                                        {formatCurrency(row.price, row.currency)}
-                                    </TableCell>
-                                    <TableCell className="hidden md:table-cell">
-                                        <span className={row.imageCount === 0 ? 'text-amber-700 font-medium' : ''}>
-                                            {row.imageCount}
-                                        </span>
-                                    </TableCell>
-                                    <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
-                                        {row.feedLastSeenAt
-                                            ? new Date(row.feedLastSeenAt).toLocaleString()
-                                            : '-'}
-                                    </TableCell>
-                                    <TableCell className="text-right">
-                                        <div className="flex justify-end gap-1">
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                disabled={isPending}
-                                                onClick={() => runBulkAction('publish', [row.id])}
-                                            >
-                                                Publish
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className="text-red-600 hover:text-red-700"
-                                                disabled={isPending}
-                                                onClick={() => runBulkAction('withdraw', [row.id])}
-                                            >
-                                                Withdraw
-                                            </Button>
-                                            <Button variant="ghost" size="icon" asChild>
-                                                <Link href={`/admin/properties/${row.id}/view`} title="Open property">
-                                                    <ExternalLink className="h-4 w-4" />
-                                                </Link>
-                                            </Button>
-                                        </div>
-                                    </TableCell>
-                                </TableRow>
+                                    </td>
+                                    <td>{tags(row)}</td>
+                                    <td className="whitespace-nowrap">{formatPropertyPrice(row.price, row.currency, row.goal)}</td>
+                                    <td>{row.imageCount}</td>
+                                    <td className="whitespace-nowrap">{row.feedLastSeenAt ? <StudioTime value={row.feedLastSeenAt} timeZone={timeZone} style="date" /> : <span className="fm-meta">Never</span>}</td>
+                                    <td><div className="flex justify-end gap-1">{rowButtons(row)}</div></td>
+                                </tr>
                             );
                         })}
-                    </TableBody>
-                </Table>
+                    </tbody>
+                </table>
             </div>
 
+            <ul className="fm-phone-cards" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {items.map((row) => {
+                    const missing = missingDetails(row);
+                    return (
+                        <li key={row.id} className="fm-panel" style={{ gap: '0.6rem' }}>
+                            <label className="fm-check" style={{ alignItems: 'flex-start' }}>
+                                <input type="checkbox" checked={selectedIds.has(row.id)} onChange={(e) => toggleRow(row.id, e.target.checked)} />
+                                <span>
+                                    <span className="fm-link-strong" style={{ fontWeight: 'var(--form-weight-heading)' }}>{row.title}</span>
+                                    <span className="fm-meta" style={{ display: 'block' }}>{row.reference || row.slug} · {shortFeedName(row)}</span>
+                                </span>
+                            </label>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {tags(row)}
+                                {missing.map((tag) => <span key={tag} className="fm-tag fm-tag--warn">{tag}</span>)}
+                            </div>
+                            <p className="fm-meta">{formatPropertyPrice(row.price, row.currency, row.goal)} · {row.imageCount} {row.imageCount === 1 ? 'photo' : 'photos'}</p>
+                            <div className="flex flex-wrap gap-1">{rowButtons(row)}</div>
+                        </li>
+                    );
+                })}
+            </ul>
+
             {totalPages > 1 && (
-                <div className="flex items-center justify-between px-2">
-                    <div className="text-sm text-gray-500">
-                        Showing {skip + 1} to {Math.min(skip + limit, total)} of {total} results
+                <nav className="fm-split" aria-label="Feed inbox pages">
+                    <p className="fm-meta">Showing {skip + 1} to {Math.min(skip + limit, total)} of {total}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <FormButton variant="surface" size="sm" onClick={() => handlePageChange(currentPage - 1)} disabled={currentPage <= 1} icon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}>Previous</FormButton>
+                        <span className="fm-meta" aria-current="page">Page {currentPage} of {totalPages}</span>
+                        <FormButton variant="surface" size="sm" onClick={() => handlePageChange(currentPage + 1)} disabled={currentPage >= totalPages}>Next<ChevronRight className="h-4 w-4" aria-hidden="true" /></FormButton>
                     </div>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handlePageChange(currentPage - 1)}
-                            disabled={currentPage <= 1}
-                        >
-                            <ChevronLeft className="h-4 w-4" />
-                            Previous
-                        </Button>
-                        <div className="text-sm font-medium">
-                            Page {currentPage} of {totalPages}
-                        </div>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handlePageChange(currentPage + 1)}
-                            disabled={currentPage >= totalPages}
-                        >
-                            Next
-                            <ChevronRight className="h-4 w-4" />
-                        </Button>
-                    </div>
-                </div>
+                </nav>
             )}
         </div>
     );
