@@ -101,3 +101,11 @@ The other build released its own cache. The Knowledge coordinator did not clear 
 ### Concurrent Send fix
 
 [Commit 90aaa7f8](knowledge-v2-video-send-concurrency.md) reproduces the original lock cycle with controlled concurrent requests. The admission checks retain the current Location and manager role. The failure command checks for the exact first-round job before changing a turn's status. The combined reader checks passed all 57 tests, including phone, keyboard and desktop fixtures for both reuse and Remember. The 44-entry strict TypeScript check and both standalone starts passed.
+
+## Combined release gate
+
+The database rerun on the code in `90aaa7f8` passed all 150 Node tests and all SQL assertions on disposable PostgreSQL 17.10 and pgvector. No cases were skipped or cancelled. Duplicate non-video sends through the Location order returned one review. A late error left that turn running. The selected Library video reached the claimed Assistant prompt through a simulated transport. The test excluded the sponsor and private note, checked the exact quote, and rejected changed inputs. All browser fixtures used synthetic data. This run measures the workflow. A real subscription run must still establish the quality of the summary and creative directions.
+
+The canonical and upstream commit at rehearsal was `54124a50`. The hosted blue manifest, HTML, version endpoint and local build agreed on `KmKMCgxWN1IGT3lqj7HYF`. The web, Studio and scrape workers were online. Substo had one paired Companion 102, and Estio had none. Neither edition showed a paid hold or a recent settlement. There were no active jobs or leased embeddings. The three older queued repository jobs had no current watch token.
+
+The production rehearsal ran migrations `20261219287000`, `20261219288000` and `20261219289000` in order in one bounded transaction. The function, trigger, column and privilege checks passed. The transaction explicitly rolled back after 1,462 ms. A new connection matched the original schema, grants, migration ledger, 102 Knowledge tables and all 366 exact saved citations. No extraction, Studio message or shared Knowledge change ran.
