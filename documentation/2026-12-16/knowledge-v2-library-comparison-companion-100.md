@@ -43,3 +43,11 @@ The integrated code passed 46 repeat tests for the agent, tool contracts, conver
 | At build exit | 21,498,966,016 |
 
 The idle task compiler cache released 3,659,931,648 bytes. The task build and previous preview remain available. Companion 99 checked in before and after the build with the same pairing, both admitted CLIs, local E5 and zero active leases. The read-only retry check found exactly two current destinations. Both jobs were still at the original first segment and had zero paid funding.
+
+## Live retry
+
+The existing deployment finished on blue at `6fe95c99` with public build `EEByyI6gOhqSLiTfE6Bld`. The guard, canonical build, HTML and version endpoint agreed. Web health and the hosted workers passed. The coordinator then pushed and verified the fast-forward to `6bd0f6ca`. The clean canonical checkout advanced to that exact tip. The Mac restarted while idle at 06:11:11 UTC. Its heartbeat confirmed Companion 100, both startup checks, Setup 14 and E5.
+
+At 06:11:42 UTC the temporary AI order changed from version 69 to 70. The only Knowledge candidate was Codex. Both retries queued in a rollback rehearsal. An independent check confirmed the original two failed jobs and their positions. The supported Jobs retry then queued those same two jobs in a single transaction. There was no second renewal, new destination or transcript correction.
+
+The first short-video segment saved its receipt at 54,427 tokens. The previous attempt used 108,489 tokens on this segment. At 06:43 UTC, 13 distinct section receipts covered all of the first 51 speech segments. Six sections had effects and seven recorded a reason for no change. Four lease overruns split the unfinished interval and retained the earlier receipts. The first 13 citations all matched their excerpts and the exact positions in the corrected revision. One used “Mobbin”. These are interim observations.
