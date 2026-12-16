@@ -196,7 +196,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await apply.getByLabel("Tool and constraints").fill("Use floor tape.");
       await apply.getByRole("button", { name: "Copy brief" }).click();
       await apply.getByText("Brief copied.").waitFor();
-      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Lay out my small library[\s\S]*Use floor tape[\s\S]*Exact sample passage 30\./);
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Lay out my small library[\s\S]*Use floor tape[\s\S]*1\. Compare layouts[\s\S]*2\. Save the winner[\s\S]*Keep the available floor space fixed[\s\S]*Exact sample passage 30\./);
       await page.keyboard.press("Escape");
       await apply.waitFor({ state: "hidden" });
       assert.equal(await concepts.getByRole("button", { name: "Apply this concept" }).first().evaluate(el => el === document.activeElement), true);
@@ -207,6 +207,17 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await page.getByRole("region", { name: "Video map" }).waitFor();
       await rawPoints.click();
       assert.equal(await page.getByRole("region", { name: "Video map" }).count(), 0);
+      await concepts.getByRole("button", { name: "Apply this concept" }).first().click();
+      await apply.getByRole("button", { name: "Open in Studio" }).click();
+      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
+      assert.equal(writes.length, 0);
+      await page.getByRole("button", { name: "Remove brief" }).click();
+      await page.getByRole("button", { name: "Back to source research" }).click();
+      if (phone) {
+        await page.keyboard.press("Escape");
+        await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
+      }
+
       const short = brainstorm.getByRole("button", { name: "Shortlist Test a blank gallery" });
       await short.click();
       assert.equal(await short.getAttribute("aria-pressed"), "true");
@@ -231,6 +242,9 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       const brief = page.getByRole("dialog", { name: "Test a blank gallery" });
       const briefGoal = brief.getByRole("textbox", { name: "Goal", exact: true });
       await briefGoal.fill("Show why an open path works.");
+      await brief.getByLabel("Audience").fill("Volunteer exhibit hosts");
+      await brief.getByLabel("Tool and constraints").fill("Use painter’s tape.");
+      assert.equal(await brief.getByText("Use a quick comparison to choose a layout.", { exact: false }).count(), 0);
       await show({ status: "ready", error: true });
       await brief.waitFor({ state: "hidden" });
       await page.getByText("Studio could not check the latest progress").waitFor();
@@ -253,7 +267,10 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await show({ status: "ready" });
       await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Back to source research" }).click();
-      if (phone) await page.keyboard.press("Escape");
+      if (phone) {
+        await page.keyboard.press("Escape");
+        await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
+      }
       await page.getByRole("tab", { name: "My notes" }).click();
       assert.equal(await notes.inputValue(), "My unsaved note");
       await page.getByRole("tab", { name: "Knowledge" }).click();
@@ -273,11 +290,18 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(sends.length, 2);
       assert.deepEqual(sends[0], sends[1]);
       assert.equal(sends[0].version, 1);
-      assert.deepEqual(sends[0].videoBrief, { outlineId: firstId, sourceVersion: 1, selections: [
-        { reviewId: firstId.slice(0, -4) + "0000", index: 0 },
-        { reviewId: firstId.slice(0, -4) + "0007", index: 1 },
-      ] });
-      assert.match(String(sends[0].message), /Draft the first scene[\s\S]*Show why an open path works[\s\S]*Exact sample passage 30/);
+      const sentBrief = sends[0].videoBrief as { outlineId: string; sourceVersion: number; kind: string; index: number;
+        revision: string; creative: Record<string, string> };
+      assert.equal(sentBrief.outlineId, firstId);
+      assert.equal(sentBrief.sourceVersion, 1);
+      assert.equal(sentBrief.kind, "idea");
+      assert.equal(sentBrief.index, 0);
+      assert.match(sentBrief.revision, /^[a-f0-9]{64}$/);
+      assert.equal(sentBrief.creative.goal, "Show why an open path works.");
+      assert.equal(sentBrief.creative.audience, "Volunteer exhibit hosts");
+      assert.equal(sentBrief.creative.constraints, "Use painter’s tape.");
+      assert.equal(sends[0].message, "Draft the first scene.");
+      assert.equal("selections" in sentBrief, false);
       assert.equal(writes.filter(write => write.action === "apply").length, 0);
       await page.getByRole("button", { name: "Use as Script" }).click();
       await page.getByRole("button", { name: "In your draft" }).waitFor();
@@ -285,7 +309,10 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(await noOverflow(), true);
 
       await page.getByRole("button", { name: "Back to source research" }).click();
-      if (phone) await page.keyboard.press("Escape");
+      if (phone) {
+        await page.keyboard.press("Escape");
+        await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
+      }
       const priorWrites = writes.length;
       await show({ dark: phone });
       const organize = page.getByRole("button", { name: "Organize saved points", exact: true });

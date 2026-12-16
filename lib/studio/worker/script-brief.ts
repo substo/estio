@@ -50,7 +50,14 @@ export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): C
   // The Knowledge subject chat contract (studio.agent.v5 setup snapshots and v6 to v10) is retired: the Knowledge agent owns that conversation.
   // A job still stamped with it gets the current spec, whose version differs, so the run stops with text_run_version_unsupported before any model call.
   if ((snapshot as { knowledgeSetup?: unknown }).knowledgeSetup || !(AGENT_VERSIONS as readonly string[]).includes(version)) return agentV4;
-  return version === AGENT_PROMPT_V1 ? agentV1 : version === AGENT_PROMPT_V2 ? agentV2 : version === AGENT_PROMPT_V3 ? agentV3 : version === AGENT_PROMPT_V5 ? agentV5 : agentV4;
+  const spec = version === AGENT_PROMPT_V1 ? agentV1 : version === AGENT_PROMPT_V2 ? agentV2 : version === AGENT_PROMPT_V3 ? agentV3 : version === AGENT_PROMPT_V5 ? agentV5 : agentV4;
+  if (!snapshot.observations?.some(entry => entry.round === 0 && entry.result && "videoReuse" in entry.result)) return spec;
+  return { ...spec, instructions: spec.instructions + `
+VIDEO BRIEF: Treat videoReuse.creative as the owner’s brief and the latest message as their immediate request.
+Use videoReuse.concepts as attributed reference material. Adapt the complete supported method, including the reasons for its steps, prerequisites and exceptions. Preserve its order only when the method has steps. Keep competing views attributed.
+An example, test, outcome or tool proposed for the new video is a creative choice, not a fact about the source or the owner.
+Use only cite:true items from this selection for source claims and only when their exact quote supports the claim. Use read_stage or load_skill if needed.
+Draft a Script proposal if asked and leave application to the owner.` };
 };
 export type ScriptBriefDeps = TextRunDeps<BriefResult>;
 export const createScriptBriefHandler = (deps: ScriptBriefDeps) => createTextRunHandler<BriefResult>(scriptBriefSpec, deps, scriptBriefSpecFor);

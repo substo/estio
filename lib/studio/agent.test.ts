@@ -61,12 +61,17 @@ test("send command needs consent for the chosen route and no form fields", () =>
   assert.throws(() => readAgentSendCommand({ ...base, provider: undefined }));
 });
 
-test("a Library brief keeps source version and exact finding identities on an explicitly sent turn", () => {
+test("a Library video brief keeps its selection and editable request separate from the message", () => {
   const base = { recordId: A, turnId: B, version: 1, sourceId: null, message: "Develop this brief", provider: "location_order", confirmRoute: true };
-  const videoBrief = { outlineId: A, sourceVersion: 3, selections: [{ reviewId: B, index: 4 }] };
+  const videoBrief = { outlineId: A, sourceVersion: 3, kind: "concept", index: 2, revision: "a".repeat(64),
+    creative: { goal: "Compare two exhibits", audience: "Artists", direction: "d".repeat(2100), constraints: "", example: "" } };
   assert.deepEqual(readAgentSendCommand({ ...base, videoBrief }).videoBrief, videoBrief);
   assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, sourceVersion: 0 } }));
-  assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, selections: [...videoBrief.selections, ...videoBrief.selections] } }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, revision: "changed" } }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, index: -1 } }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, creative: { ...videoBrief.creative, goal: "g".repeat(301) } } }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief, evidenceIds: [] }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief, researchScope: "internal_and_web" }));
   assert.throws(() => readAgentSendCommand({ ...base, videoBrief, confirmRoute: false }));
 });
 

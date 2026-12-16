@@ -620,7 +620,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       assert.equal(await stage.evaluate(el => (el as HTMLDetailsElement).open), true);
       const bounds = (await popup.boundingBox())!;
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width + 1);
-      const outside = panel.getByRole("button", { name: "Go to sharing options" });
+      const outside = panel.getByRole("button", { name: "Share the video with Knowledge" });
       await outside.tap();
       await popup.waitFor({ state: "hidden" });
       assert.equal(await page.locator("#video-knowledge-destinations").evaluate(el => el === document.activeElement), true);

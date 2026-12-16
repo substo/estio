@@ -11,7 +11,7 @@ import { useStudioCommand } from "./use-studio-command";
 import { useBackoffRefresh } from "./auto-refresh";
 import { VideoKnowledgeMap, VideoSavedSummary } from "./video-knowledge-reading";
 import { videoReadComplete, videoReuseScope, videoSynthesisReady, type VideoTakeawaysView } from "./video-takeaways-view";
-import type { ReuseFields } from "./video-reuse";
+import type { VideoBriefFields } from "@/lib/studio/video-creation-context";
 import { VideoSynthesisReader } from "./video-synthesis-reader";
 
 type Input = ExtractionInputs["inputs"][number];
@@ -70,7 +70,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   const headingId = useId();
   const consentId = useId();
   const organizeConsentId = useId();
-  const briefDrafts = useRef(new Map<string, ReuseFields>());
+  const briefDrafts = useRef(new Map<string, VideoBriefFields>());
   const posting = useRef(false);
   const actionRef = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState<string>();
@@ -239,7 +239,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     <h3 id={headingId} className="sr-only">Video takeaways</h3>
     {readError ? progress : null}
     {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope}
-      citations={current!.citations} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current} />
+      citations={current!.citations} findings={current!.findings} source={evidence?.source} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current} />
       : summary ? <VideoSavedSummary summary={summary} /> : null}
     {attention && !readError ? progress : null}
     {synthesisNotice ? <div role="status" className="space-y-1 rounded-form-field bg-form-soft p-3 text-sm">
@@ -293,6 +293,6 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     {readError || (waiting && slow) || (organizeWaiting && organizeSlow) || blockedScope === scope ? <Button type="button" variant="outline" size="sm" className="min-h-11"
       onClick={() => router.refresh()}>Check progress</Button> : null}
     {canShare ? <button type="button" className="fm-btn fm-btn--link !min-h-10"
-      onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Go to sharing options</button> : null}
+      onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Share the video with Knowledge</button> : null}
   </section>;
 }
