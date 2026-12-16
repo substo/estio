@@ -65,3 +65,15 @@ The clean task build on `54124a50` produced 101 static pages and build ID `jJSgU
 Free space on the shared volume measured 25,553,256,448 bytes before the build, 17,066,946,560 at its lowest and 18,744,164,352 at exit. Clearing this task's idle compiler cache released 3,657,830,400 bytes. The preview remained available.
 
 At 13:42 UTC the remote and the clean canonical checkout both matched `54124a50`. The production manifest still showed green `4c4d12e1`. The owner approved deployment with migrate-only and the idle Companion 102 update. There are no new migrations. The paired Mac had three old repository requests with no matching watch token, zero running jobs and zero leased embeddings. No work was dispatched to verify the video.
+
+## Production verification
+
+The canonical deployment ran from clean `release/studio-go-live` at `54124a50` with `PRISMA_SCHEMA_SYNC_MODE=migrate-only ./deploy-local-build.sh`. The script exited successfully at 13:54 UTC. All 287 migrations were current. The inactive slot passed health and traffic checks. No rollback occurred. The schedule and Bin tasks were checked. Dependency installation reported 67 audit findings, including three critical findings. This report does not determine reachability or change dependency versions.
+
+The blue manifest, canonical build, public HTML and version endpoint agreed on `KmKMCgxWN1IGT3lqj7HYF`. Health passed. The active web process, Studio worker, scrape worker and viewing relay reported online. Free bytes measured 24,553,979,904 before the rollout, 20,812,201,984 at the lowest sample and 24,548,896,768 at exit. The post-release inventory reported 24,544,907,264 bytes free.
+
+A watch ran during verification. The coordinator waited for it to clear. The next check found zero active jobs, no leased embeddings and only the three obsolete requests. All three still had zero attempts. The idle Mac restarted at 13:55:08 UTC. Companion 102 reported processing enabled, Setup 14, E5 and both CLI admissions by 13:56 UTC. Estio had no paired device. Both editions showed zero paid holds and recent settlements.
+
+The source still had one extraction request from the test window. Its 16 parts succeeded with 16 attempts and zero current Knowledge destinations. The released map component rendered the saved results in memory from a read-only query. It returned 62 distinct points, 62 quotes and ten sections across three topics. The largest topic had eight sections. The page component offered **Draft a brief** for this recording. No new extraction, destination, setting change or paid call was requested.
+
+Two attempts to open the live page reached sign-in. The desktop bridge had no available browser window. Signed-in acceptance remains open. Phone, keyboard and citation interactions passed on fixtures. The deployment verifies the installed prompt and runtime. It does not measure new model output. Keep new extraction separate from reading old results.
