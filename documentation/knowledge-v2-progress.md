@@ -217,8 +217,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.13 | Present existing video results as a navigable map | done | Sol | [Live in 54124a50](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification). All 114 checks and strict scoped TypeScript passed. The released component rendered 62 saved points and 62 numbered references across three topics and ten sections. [Brief scopes](2026-12-16/knowledge-v2-video-brief-scopes.md) keep goals and edits separate. Browser sign-in pending. |
 | 4.14 | Preserve complete methods in extraction and authorized transfer | done | Sol | [Guidance](2026-12-16/knowledge-v2-video-map-acceptance.md#transcript-guidance-review) passed 59 focused tests. [Companion 102](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification) reported ready with Setup 14 and E5. Live model quality still needs a new, authorized extraction. No change to sharing. |
 | 4.15 | Synthesize connected ideas from completed Library reads | doing | Sol | [Plan and acceptance](2026-12-16/knowledge-v2-video-synthesis-plan.md). Save validated output for reuse with exact source links. |
-| 4.16 | Understand, Explore, Apply and Brainstorm in Library | doing | Sol | Keep source material separate from new ideas. Preserve My notes and all saved points. |
-| 4.17 | Reuse selected ideas in Studio and remember approved material | planned | Coordinator | Verify the creation loop and explicit sharing without changing existing destinations. |
+| 4.16 | Understand, Explore, Apply and Brainstorm in Library | doing | Sol | [Reader 03b523f8](2026-12-16/knowledge-v2-video-synthesis-reader.md) passed 22 checks. Integration must include synthesis consent on new reads. Older reads need an explicit start. |
+| 4.17 | Reuse selected ideas in Studio and remember approved material | doing | Sol | [Handoff review](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#reader-integration-review) found missing method context. Check the real prompt, source access and explicit sharing. |
 
 ### Phase 4 video integration on 16 December
 

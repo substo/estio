@@ -31,3 +31,11 @@ Check the final extraction receipt twice, an interrupted reduction, an older com
 ### Mobile and accessibility
 
 At 320, 360 and desktop widths inspect the first screen, expanded examples, the last point and the creative action. Check touch, focus, Escape and return focus. The Assistant button must leave the last paragraph and actions readable. Check that a citation preview does not move the reader. Include missing summaries and a long heading.
+
+## Reader integration review
+
+The isolated reader in `03b523f8` passes the existing outline ID on **Organize saved points**. The first release candidate needs to pass `synthesizeVideo: true` on new authorized Library video reads as well. Check the actual command, plain-language subscription notice, final receipt and automatic continuation. An ordinary page visit must never enqueue this work.
+
+The original Apply action passed only the concept description to the copy dialog. It omitted the text of steps and conditions and disabled the in-app action. Brainstorm used the overview for every direction. With a long message the brief builder removed source context, and long quotations could leave only timestamps. The server verified selected references but did not carry them forward to the model as usable passages. Verify the repaired path on the reviewed request and the first actual Assistant input. Include a later qualification, long quotations and a source edit before Send.
+
+The existing destination picker compares the complete video. Keep the scope clear and use explicit consent. Shortlisting an idea on one device must not implicitly link it or authorize a later comparison.
