@@ -61,6 +61,11 @@ export type WhatsAppWebBridgeHealthSession = {
     lastActiveProbeErrorAt?: string | null;
     gatewayGeneration?: string | null;
     lastError?: string | null;
+    // Sent by the bridge service health payload (scripts/whatsapp-web-bridge-service.ts).
+    sessionAuthMode?: "local" | "encrypted_snapshot" | string | null;
+    runtimeLeaseEnforced?: boolean;
+    authDurableReady?: boolean;
+    authState?: string | null;
 };
 
 export type WhatsAppWebBridgeHealth = {
