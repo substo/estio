@@ -50,3 +50,43 @@ The released database functions planned the current speech and slides in a read-
 The matcher offered one choice for each of the two “Maubin” spans. Both choices were “Mobbin”. It proposed no exact-span replacement for “Rex”, “Grok bot” or “Ross”. The [evidence review](../2026-12-15/knowledge-v2-video-intake-baseline.md#evidence-checks) explains why those examples are uncertain.
 
 The shorter video still has its two original usage receipts, including the zero-token retry. Neither source had an open usage lease or an allowance renewal. No AI order change, correction job, Knowledge destination or renewal was submitted in this check.
+
+## Live video acceptance
+
+The owner approved Codex only for both checks. At 05:01 UTC, Settings changed from version 67 to 68. The effective Knowledge route contained only the paired Codex subscription. Paid API funding was zero. Both real correction jobs started from the applied captures. An earlier command with an ambiguous SQL name rolled back. A fresh check found no jobs from that attempt.
+
+### Transcript correction
+
+Companion 99 completed the checks at 05:09:44 and 05:10:18 UTC. All eight batch receipts identify Codex. The results below come from the stored revisions and receipts.
+
+| Recording | Groups checked | Batches | Corrections |
+|---|---:|---:|---:|
+| 19 minutes | 101 | 4 | 8 in eight segments |
+| 40 minutes | 105 | 4 | 0 |
+
+Both “Maubin” spans now read “Mobbin”. The eight changes used slide evidence and six distinct replacement strings. The check did not change “Rex”, “Grok bot” or “Ross” to a guessed spelling. The 40-minute check completed with no accepted changes. Correction alone started zero new Knowledge comparisons.
+
+### Explicit destinations and limits
+
+At 05:10:47 UTC the two approved tests selected their destinations. The shorter video retained its existing Automatic subject. The longer video used an isolated test subject with Ask first. The test did not approve any proposals. Regular Library imports still require an explicit destination or an authorized watch.
+
+The shorter video stopped before dispatch because earlier attempts had consumed its shared allowance. At 05:11:15 UTC the requester renewed that allowance once. The limit remained 12 million tokens and eight active hours across speech and slides. Each lease still had a 96,000-token limit. The long video needed no renewal.
+
+Four real comparisons on the shorter video used 114,403, 113,492, 108,642 and 108,489 tokens in order. The first interval split three times. The fourth interval contained one whole speech segment. It used 108,199 input tokens and 290 output tokens. Six tool calls included three searches. The model requested completion but the usage check correctly refused the write. Splitting the original source again cannot reduce a single segment. Measure the repeated model input, instructions, tool schemas and search results before changing the comparison path.
+
+The longer video automatically resumed when Mac resource pressure cleared. Five comparisons used 147,158, 142,163, 97,642, 97,268 and 96,822 tokens in order. The final single segment used 96,451 input tokens, including 84,773 cached tokens, and 371 output tokens. The final short-video attempt included 91,343 cached tokens. Cached input is a subset of input. The totals count it once.
+
+### Final result on Companion 99
+
+| Recording | Codex attempts | Comparison tokens | Speech sections saved after splitting | Added | Updated | Pending review |
+|---|---:|---:|---:|---:|---:|---:|
+| 19 minutes | 4 | 445,026 | 0 of 32 | 0 | 0 | 0 |
+| 40 minutes | 5 | 581,053 | 0 of 40 | 0 | 0 | 0 |
+
+Both jobs stopped with `knowledge_token_limit`. The counters mean neither job learned from the video. Slide comparison never started. Both cursors stayed at position zero. The import summary, section outcomes and independent change counts agreed. All nine leases closed. The total of 1,026,079 tokens covers Knowledge comparison alone. It excludes transcript correction and summaries. All nine receipts identified Codex. Both jobs had zero paid allowance and the paid usage ledger recorded no reservations during the tests.
+
+At 05:25 UTC there were zero queued or running jobs. The settings audit matched version 68 exactly. The coordinator restored the original order at version 69. An independent check confirmed that the entire saved payload matched its original value. The device had a fresh heartbeat. A separate digest check verified the original speech, capture identity, slides and timing on both records. The owner, pairing, Location and prior subject were unchanged.
+
+The release includes `05783b79` for section processing, `803bdbe4` and `6867d9d5` for correction, `d4e3caa7` for opt-in destinations, `67ecb2a6` for batch continuation, `ef822a75` for corrected citations and `eeb3b7ac` for allowance renewal. Integration `357bf3b1` shipped in `98f45bc5`, build `HjkvvRfG9OSr5xfDkORkE`.
+
+Keep the destinations and source positions intact. Test a smaller Library-specific request with the observed search, proposal and completion patterns before another live attempt. Retain the current authorization checks, exact citations and limits. Signed-in picker, summary rendering and corrected Knowledge citation checks remain open.
