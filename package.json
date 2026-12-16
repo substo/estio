@@ -5,7 +5,8 @@
     "private": true,
     "scripts": {
         "dev": "NODE_OPTIONS='--max-old-space-size=8192' next dev",
-        "build": "NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS='--max-old-space-size=8192' next build",
+        "build": "NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS='--max-old-space-size=8192' bash scripts/local-heavy-work.sh build next build",
+        "typecheck": "bash scripts/local-heavy-work.sh typecheck tsc --noEmit",
         "start": "next start",
         "start:scrape-worker": "node scripts/start-scrape-worker.js",
         "start:viewing-live-relay": "tsx scripts/start-viewing-live-relay.ts",

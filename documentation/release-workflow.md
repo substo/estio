@@ -1,5 +1,17 @@
 # One canonical release
 
+## Local build and deploy gate
+
+Check for active Estio build, typecheck or deploy work before starting heavy work on macOS.
+
+```bash
+python3 scripts/local-heavy-work.py status
+```
+
+The status command shows the task, PID, elapsed time and checkout. Use `npm run build` for a full Next.js build. Use `npm run typecheck` for a full `tsc --noEmit` check. They share one gate per Mac user across that user's Estio checkouts. The owned deploy holds the same gate from before local preflight and the server lease through exit. Its embedded build shares deploy ownership.
+
+The gate waits while it detects other heavy Estio work. It checks for common legacy commands in older checkouts at startup. A legacy command started after that check can overlap guarded work. Use the guarded commands from a checkout that includes the gate. If another thread has priority, wait for that thread to finish before starting your command. Leave `~/.estio-local-heavy-work/gate.lock` in place. The kernel releases ownership when the last process holding the descriptor exits.
+
 ## Local worktree closeout
 
 Register task worktrees at creation or at the first implementation handoff. Supply the exact path listed by Git. T3 workers can use the current thread binding to identify the path and branch, then register with the real thread ID. Use Python 3.11 or newer for closeout.
