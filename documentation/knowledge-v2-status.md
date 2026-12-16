@@ -6,6 +6,10 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Local update · Studio memory
+
+[Studio memory](2026-12-16/knowledge-v2-studio-memory.md) adds reviewed admin notes to future creative chats in the same Location. It complements the existing Brand profile and approved Knowledge. Admins can correct or forget notes. The model can suggest exact words from a comment. Only an admin can save them. The 150 database suite tests and 65 focused checks passed. Web rollout, Companion 104 and live quality checks remain open.
+
 ## Local update · Brainstorm with Ask AI
 
 [Brand-aware brainstorming](2026-12-16/knowledge-v2-video-brainstorm.md) is in the task checkout. The live page still has the original expanded suggestions. The new reader shows compact titles and lets you dismiss or restore ideas. Ask AI can use your feedback, product direction, selected video material and the active brand profile. New ideas stay in the conversation. The automated test used a simulated model. Live creative quality remains unverified.

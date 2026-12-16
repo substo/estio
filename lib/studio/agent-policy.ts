@@ -1,3 +1,4 @@
+import { memoryKinds, readMemorySuggestions, type MemorySuggestion } from "./creator-memory";
 import { readVideoBriefCommand, type VideoBriefObservation } from "./video-creation-context";
 import { ResultValidationError } from "./result-validation";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
@@ -57,8 +58,8 @@ export type AgentResearch = { query: string; reason: string };
 export type AgentDecision = { key: AgentDecisionKey; value: string; basis: string };
 export type AgentResult =
   | { step: "tool"; tool: AgentToolCall; reply: null; choices: []; proposals: []; decisions: []; plan: [] }
-  | { step: "reply"; tool: null; reply: string; choices: string[]; proposals: AgentProposal[]; decisions: AgentDecision[]; plan: string[]; research?: AgentResearch | null };
-export type AgentFinal = { reply: string; choices: string[]; proposals: AgentProposal[]; decisions: AgentDecision[]; plan: string[]; research?: AgentResearch | null };
+  | { step: "reply"; tool: null; reply: string; choices: string[]; proposals: AgentProposal[]; decisions: AgentDecision[]; memorySuggestions?: MemorySuggestion[]; plan: string[]; research?: AgentResearch | null };
+export type AgentFinal = { reply: string; choices: string[]; proposals: AgentProposal[]; decisions: AgentDecision[]; memorySuggestions?: MemorySuggestion[]; plan: string[]; research?: AgentResearch | null };
 export type AgentSourceInfo = { id: string; version: number; title: string; url: string; transcriptChars: number; descriptionChars: number; approvedFindings: number };
 export type AgentSnapshot = {
   mode: "studio_agent"; focus: string; operation: { turnId: string; round: number; maxRounds: number; mustReply: boolean };
@@ -66,6 +67,7 @@ export type AgentSnapshot = {
   /** 3 for rounds stamped with the creative-priority contract; absent on v1 and v2 snapshots. */
   contract?: number;
   knowledgeConsumerVersion?: 1;
+  memorySuggestionsVersion?: 1;
   researchScope?: ResearchScope;
   /** v4: the owner's own audience observations (never evidence) and the text selection this turn is about. */
   audience?: Array<{ kind: string; text: string; origin: string }>;
@@ -152,6 +154,12 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   const text = (item: unknown, max: number) => typeof item === "string" && item.trim() && item.length <= max && !item.includes("\0") ? item.trim() : fail();
   const v5 = isLayeredAgent(version);
   const v4 = v5 || version === AGENT_PROMPT;
+  let suggestions: MemorySuggestion[] = [];
+  if (v5 && snapshot.memorySuggestionsVersion === 1 && value && typeof value === "object" && "memorySuggestions" in value) {
+    const { memorySuggestions, ...step } = value;
+    suggestions = readMemorySuggestions(memorySuggestions, snapshot.message);
+    value = step;
+  }
   const r = object(value, v4 ? ["step", "tool", "reply", "choices", "proposals", "decisions", "plan", "research"] : ["step", "tool", "reply", "choices", "proposals", "decisions", "plan"]);
   if (!Array.isArray(r.choices) || !Array.isArray(r.proposals) || !Array.isArray(r.decisions) || !Array.isArray(r.plan)) return fail();
   if (r.step === "tool") {
@@ -216,6 +224,9 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   }
   at = "reply";
   const result: AgentResult = { step: "reply", tool: null, reply: text(r.reply, agentReplyLimit(version)), choices, proposals, decisions, plan, ...(v4 ? { research } : {}) };
+  if (suggestions.length && new TextEncoder().encode(JSON.stringify({ ...result, memorySuggestions: suggestions })).byteLength <= 21000) {
+    result.memorySuggestions = suggestions;
+  }
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 21000) return fail("result.size");
   return result;
 }
@@ -280,6 +291,9 @@ const knowledgeFields = { subjectId: nullable(string), lens: { ...nullable(strin
 const v5Tool = toolSchema(agentToolsFor(AGENT_PROMPT_V5));
 export const agentSchemaV5 = objectSchema({ ...agentSchema.properties,
   tool: { ...v5Tool, properties: { ...v5Tool.properties, ...knowledgeFields }, required: [...v5Tool.required, ...Object.keys(knowledgeFields)] },
+});
+export const agentMemorySchema = objectSchema({ ...agentSchemaV5.properties,
+  memorySuggestions: { type: "array", items: objectSchema({ kind: { type: "string", enum: Object.keys(memoryKinds) }, text: string }) },
 });
 function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: (path?: string) => never) {
   const readId = (id: unknown, path: string) => id === null ? null : typeof id === "string" && UUID.test(id) ? id.toLowerCase() : fail(path);

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Mic, MicOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { VoiceInput } from "./voice-input";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { brainstormFields } from "@/lib/studio/video-brainstorm";
@@ -11,34 +11,6 @@ import {
 } from "@/lib/studio/video-creation-context";
 import { useOptionalKnowledgeChatPanel } from "./knowledge-chat-panel";
 import { useOptionalSourceWorkspace } from "./source-workspace";
-import { useDictation } from "./use-dictation";
-
-function VoiceInput({ label, placeholder, limit, value, update }: {
-  label: string; placeholder: string; limit: number; value: string; update: (next: string) => void;
-}) {
-  const id = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
-  const voice = useDictation(heard => {
-    if (!field.current) return;
-    const current = field.current.value;
-    update([current.trimEnd(), heard].filter(Boolean).join(" ").slice(0, limit));
-  });
-  return <div className="space-y-1">
-    <div className="flex items-end gap-2">
-      <div className="min-w-0 flex-1 text-sm">
-        <label className="font-medium" htmlFor={id}>{label}</label>
-        <textarea id={id} className="fm-field mt-1 !min-h-0 w-full font-normal" ref={field} rows={2} placeholder={placeholder}
-          maxLength={limit} value={value} onChange={event => update(event.target.value)} />
-      </div>
-      {voice.supported ? <Button type="button" className="size-11 shrink-0" variant="outline" aria-pressed={voice.listening}
-        aria-label={voice.listening ? "Stop dictation" : "Dictate " + label} onClick={voice.toggle}>
-        {voice.listening ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
-      </Button> : null}
-    </div>
-    <p role="status" className="text-xs text-form-muted">{voice.listening ? "Listening…" : voice.note ||
-      (!voice.supported ? "Type or use your keyboard’s microphone." : "")}</p>
-  </div>;
-}
 
 export function VideoBrainstormDialog({ result, evidence, scope, brandScope, brandName, dismissed, shortlist, triggerId }: {
   result: NonNullable<VideoSynthesisRead["result"]>;
@@ -115,7 +87,7 @@ export function VideoBrainstormDialog({ result, evidence, scope, brandScope, bra
       }}>
       <DialogHeader>
         <DialogTitle>New ideas for {brandName || "my brand"}</DialogTitle>
-        <DialogDescription>Ask AI uses this video and your saved brand profile, including your offer, audience and voice when available. Add anything missing below.</DialogDescription>
+        <DialogDescription>Ask AI uses this video and your saved brand profile, including your offer, audience and voice when available. It can also use notes your team saved in Studio memory. Add anything missing below.</DialogDescription>
       </DialogHeader>
       <label className="min-w-0 text-sm font-medium">Start with
         <select className="fm-field mt-1 w-full min-w-0 max-w-full font-normal" value={focus} onChange={event => setFocus(event.target.value)}>

@@ -50,6 +50,7 @@ test("the active Location admin can edit shared preferences and reach the existi
   assert.match(html, /New preference/);
   assert.match(html, /No preferences yet for this scope/);
   assert.doesNotMatch(html, /<select|Save as preferences|Sort takeaways with the agent/);
+  assert.match(html, /Manage memory/);
   assert.match(html, /href="\/settings\/ai#knowledge-run-limits"/);
   assert.match(html, /href="\/studio\/knowledge"[^>]*>Choose a subject/);
   assert.deepEqual(read.mock.calls.at(-1)?.arguments, [activeLocation.locationId, null]);
@@ -66,13 +67,13 @@ test("members and impersonating admins see the shared rules with no edit control
   assert.match(html, /across subjects in this brand/);
   assert.match(html, /Prefer dated evidence/);
   assert.match(html, /href="\/settings\/ai#subscription-sharing-title"/);
-  assert.doesNotMatch(html, /New preference|Remove preference|knowledge-run-limits/);
+  assert.doesNotMatch(html, /Manage memory|New preference|Remove preference|knowledge-run-limits/);
   assert.equal((await saveLocationReviewPreferences(activeLocation.locationId, rule.id, [])).ok, false);
 
   access = activeLocation;
   impersonating = true;
   html = render(await Page());
-  assert.doesNotMatch(html, /New preference|Remove preference/);
+  assert.doesNotMatch(html, /Manage memory|New preference|Remove preference/);
   assert.equal((await saveLocationReviewPreferences(activeLocation.locationId, rule.id, [])).ok, false);
   impersonating = false;
 });

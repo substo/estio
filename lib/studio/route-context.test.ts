@@ -75,3 +75,47 @@ test("Studio API database failures propagate without old provider fallback", asy
   const api = context();
   await assert.rejects(api.withStudioRoute(async () => { throw new Error("database unavailable"); })(request("location-a"), { params: Promise.resolve({}) }), /database unavailable/);
 });
+
+test("Studio memory rejects a stale workspace, impersonation, a member and a foreign origin before storage", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  let actor = false, role = "ADMIN";
+  const origin = "https://substo.com";
+  const route = load("app/(main)/studio/(tenant)/assistant/memory/api/route.ts", {
+    "@clerk/nextjs/server": { auth: async () => ({ actor, userId: "owner" }) },
+    "@/lib/platform/profile": { getPlatformProfile: async () => ({ origin }) },
+    "@/lib/studio/access": { getStudioAccess: async () => ({ userId: "owner", role, app: "substo" }) },
+    "@/lib/studio/ai-settings-policy": await import("./ai-settings-policy"),
+    "@/lib/studio/command-http": await import("./command-http"),
+    "@/lib/studio/route-context": context(),
+    "@/lib/studio/command-error": await import("./command-error"),
+    "@/lib/studio/db": await import("./db"),
+    "@/lib/studio/creator-memory": await import("./creator-memory"),
+    "@/lib/studio/studio-db": { studioDb: { call: async (name: string, args: Record<string, unknown>) => {
+      assert.equal(name, "studio_creator_memory_command");
+      calls.push(args);
+      return { notes: [], version: 1 };
+    } } },
+  });
+  const params = Promise.resolve({});
+  const post = (tenant = "location-a", from = origin) => route.POST(new Request(origin + "/studio/assistant/memory/api", {
+    method: "POST", headers: { "X-Studio-Tenant": tenant, "Content-Type": "application/json", Origin: from },
+    body: JSON.stringify({ action: "save", id: null, version: 0, text: "Public talks", kind: "purpose", locationId: "other", userId: "other" }),
+  }), { params });
+  const get = () => route.GET(request("location-a", "GET"), { params });
+  assert.equal((await post("other")).status, 409);
+  assert.equal((await post("location-a", "https://example.org")).status, 403);
+  actor = true;
+  assert.equal((await get()).status, 403);
+  assert.equal((await post()).status, 403);
+  actor = false;
+  role = "MEMBER";
+  assert.equal((await get()).status, 403);
+  assert.equal((await post()).status, 403);
+  assert.equal(calls.length, 0);
+  role = "ADMIN";
+  assert.equal((await get()).headers.get("Cache-Control"), "private, no-store");
+  assert.equal((await post()).status, 200);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].p_user, "owner");
+  assert.equal(calls[1].p_location, "location-a");
+});

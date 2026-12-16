@@ -295,6 +295,7 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_vid
   --file=prisma/migrations/20261219289000_knowledge_v2_remember_video_concept/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction \
   --file=prisma/migrations/20261219290000_studio_video_synthesis_handoff/migration.sql \
+  --file=prisma/migrations/20261219291000_studio_creator_memory/migration.sql \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 "${routing_psql[@]}" --dbname=knowledge_video_allowance \
   --file=studio/tests/video-synthesis-assertions.sql \

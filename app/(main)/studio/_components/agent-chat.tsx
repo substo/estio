@@ -4,6 +4,7 @@ import { InternetResearchToggle, useInternetResearch } from "./internet-research
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Search, AlertTriangle, ExternalLink, Loader2, Mic, MicOff, Send } from "lucide-react";
+import { CreatorMemory } from "./creator-memory";
 import { Button } from "@/components/ui/button";
 import { parseA2ui } from "@/lib/studio/a2ui";
 import { A2uiView } from "./a2ui-view";
@@ -406,7 +407,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
             {record || source ? <Button type="button" variant="outline" className="min-h-9 text-xs" onClick={event => openRelated(turn.result!.research!.query, event.currentTarget)}><Search aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Search related videos for this</Button> : null}
           </div> : null}
           {turn.inputs.checks.length ? <p className="text-xs text-muted-foreground" data-length-outcome>{turn.inputs.checks.join(" · ")}</p> : null}
-          {turn.result.decisions.length ? <p className="text-xs text-muted-foreground">Noted: {turn.result.decisions.map(d => `${d.key} — ${d.value}`).join("; ")}</p> : null}
+          {turn.result.decisions.length ? <p className="text-xs text-muted-foreground">For this draft · {turn.result.decisions.map(d => `${d.key} — ${d.value}`).join("; ")}</p> : null}
+          {turn.memoryLocation ? <CreatorMemory key={locationId} locationId={locationId} locationName={turn.memoryLocation}
+            comment={{ message: turn.message, decisions: turn.result.decisions, brief: turn.inputs.videoBrief, proposed: turn.result.memorySuggestions }} /> : null}
           {turn.id === last?.id && turn.result.choices.length ? <div className="flex flex-wrap gap-2">{turn.result.choices.map(choice => <Button key={choice} type="button" variant="outline" className="h-auto min-h-9 whitespace-normal py-1.5 text-left text-xs" disabled={sending} onClick={() => void send(choice)}>{choice}</Button>)}</div> : null}
           {turn.route?.includes("→") ? <p className="text-xs text-muted-foreground" data-route>{turn.route}</p> : null}
           <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">What this answer used</summary>

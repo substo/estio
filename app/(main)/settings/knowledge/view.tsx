@@ -1,3 +1,4 @@
+import { CreatorMemory } from "../../studio/_components/creator-memory";
 import { FormButtonLink } from "@/components/form/button";
 import { ListRow } from "@/components/form/content";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
@@ -34,6 +35,10 @@ export function KnowledgeSettingsView({ app, locationId, locationName, preferenc
             : <p className="fm-meta">No shared preferences yet.</p>}
         </>}
     </SettingsCard>
+    {save ? <SettingsCard id="studio-memory" title="Studio memory"
+      help="Save your purpose, limits and preferences for future Brainstorm and script chats. Edit your offer, audience and voice in your brand profile."
+      actions={<div className="flex flex-wrap gap-2"><CreatorMemory key={locationId} locationId={locationId} locationName={locationName} />
+        <FormButtonLink href="/studio/brand-profile">Brand profile</FormButtonLink></div>} /> : null}
     <SettingsCard id="knowledge-ai" title="AI and search">
       <div className="fm-list">
         {controls.filter(control => !control.adminOnly || save).map(({ title, href, description }) =>

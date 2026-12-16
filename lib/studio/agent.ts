@@ -30,6 +30,7 @@ import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalF
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
   rounds: Array<{ round: number; reviewId: string; tool: AgentToolCall | null; observation: AgentObservation | null }>; result: AgentFinal | null; error: string | null; created_by_clerk_user_id: string; created_at: string; target_seconds: number | null; selection: AgentSelection | null; evidence_choice: AgentItem[] | null; research_scope: ResearchScope; video_brief: PinnedVideoBrief | null };
 export type AgentTurnView = {
+  memoryLocation?: string;
   id: string; seq: number; message: string; provider: "location_order" | "subscription" | "openai"; status: "running" | "done" | "failed"; error: string | null;
   /** Real activity only: what the assistant actually read, in order. */
   activity: string[]; waiting: "queued" | "running" | null; route: string | null;
@@ -131,8 +132,8 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
   const reviewIds = turns.flatMap(t => t.rounds.map(r => r.reviewId));
   // A running turn has no recorded round yet; its queued round is found by the deterministic request id.
   const pendingIds = turns.filter(t => t.status === "running").map(t => agentRoundRequestId(t.id, t.rounds.length + 1));
-  const models = reviewIds.length || pendingIds.length ? await studioDb.rows<{ id: string; request_id: string; execution_provider: string; model: string; why: string | null; web_sources: WebResearchSource[] | null }>(Prisma.sql`
-    SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
+  const models = reviewIds.length || pendingIds.length ? await studioDb.rows<{ id: string; request_id: string; execution_provider: string; model: string; memory_version: string | null; why: string | null; web_sources: WebResearchSource[] | null }>(Prisma.sql`
+    SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,r.snapshot#>>'{profile,context,studioMemory,version}' AS memory_version,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND (r.id=ANY(${reviewIds}::uuid[]) OR r.request_id=ANY(${pendingIds}::uuid[]))`) : [];
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
   return turns.map(turn => {
@@ -142,6 +143,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
     const last = turn.rounds.at(-1);
     const run = (turn.status === "running" ? model.get(agentRoundRequestId(turn.id, turn.rounds.length + 1)) : undefined) ?? (last ? model.get(last.reviewId) : undefined);
     return { id: turn.id, seq: turn.seq, message: stripHighlights(turn.message), provider: turn.provider as AgentTurnView["provider"], status: turn.status, error: turn.error,
+      ...(access.role === "ADMIN" && turn.status === "done" && turn.created_by_clerk_user_id === access.userId ? { memoryLocation: access.locationName } : {}),
       activity: turn.rounds.filter(r => r.tool || r.observation?.summary).map(r => r.tool ? describeAgentStep(r.tool, r.observation) : r.observation!.summary!),
       target: turn.target_seconds, selection: turn.selection ?? null,
       waiting: turn.status === "running" ? pending.get(turn.id)?.waiting ?? "queued" : null,
@@ -157,6 +159,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
         // Length checks and kept-original outcomes are separate from reads: they say what the server measured, not what the model looked at.
         checks: turn.rounds.filter(r => !r.tool && r.observation?.summary).map(r => r.observation!.summary!),
         context: ["Your message", "The current draft stages", videoBrief ? "Available brand profile fields and your choice of publisher" : "Business profile as voice context, not as the publisher",
+          ...(run?.memory_version ? [`Studio memory (version ${run.memory_version})`] : []),
           ...(turn.message.includes(KNOWLEDGE_FOCUS_MARK) ? ["Selected Knowledge context"] : []),
           ...(videoBrief ? ["Your edited goal and proposed direction", "Selected context and video quotes", "Prior exchange when it used this same brief"] : []),
           ...(chosen === null && !videoBrief ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };

@@ -1046,6 +1046,10 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
       assert.match(prompt.slice(0, prompt.indexOf(marker)), /VIDEO BRIEF:[\s\S]*prerequisites and exceptions[\s\S]*competing views attributed/);
       const input = JSON.parse(prompt.slice(prompt.indexOf(marker) + marker.length));
       assert.equal(input.message, brainstorm ? brainstormMessage : first.message);
+      if (brainstorm) {
+        assert.match(prompt.slice(0, prompt.indexOf(marker)), /STUDIO MEMORY:/);
+        assert.match(prompt.slice(0, prompt.indexOf(marker)), /OPTIONAL NOTES:/);
+      }
       assert.deepEqual(input.observations[0].result.videoReuse.creative, brainstorm ?? creative);
       if (!brainstorm) {
         assert.equal(input.observations[0].result.items.find((item: { id: string }) => item.id === ref(0)).text, quote);
@@ -1125,18 +1129,63 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
     loc, JSON.stringify({ offer: { description: { status: "known", value: "Soil test kits" } },
       audienceMarket: { audience: { status: "known", value: "Community gardeners" } } }),
     JSON.stringify({ offer: { description: { status: "known", value: "FOREIGN_KIT" } } }));
+  // Earlier fixtures exercise the older v4 route. The current Mac advertises the layered v5 contract.
+  await sql(`UPDATE studio.studio_devices SET report=report||'{"knowledgeWebResearchVersion":1}'::jsonb,
+    seen_at=clock_timestamp() WHERE location_id=$1 AND created_by=$2`, loc, user);
+  const memory = (action: string, version = 0, text: string | null = null, id: string | null = null, actor = user, app = "substo") =>
+    db.call<{ version: number; notes: { id: string; text: string }[] }>("studio_creator_memory_command", {
+      p_location: loc, p_app: app, p_user: actor, p_action: action, p_version: version,
+      p_kind: "limit", p_text: text, p_id: id,
+    });
+  assert.deepEqual(await memory("read"), { version: 0, notes: [] });
+  await assert.rejects(memory("read", 0, null, null, "former-member"), /42501/);
+  await assert.rejects(memory("save", 0, "Outside", null, user, "estio"), /42501/);
+  await sql(`UPDATE public."UserLocationRole" SET role='MEMBER' WHERE "locationId"=$1`, loc);
+  try {
+    await assert.rejects(memory("save", 0, "Member"), /42501/);
+    await assert.rejects(memory("read"), /42501/);
+  } finally { await sql(`UPDATE public."UserLocationRole" SET role='ADMIN' WHERE "locationId"=$1`, loc); }
+  const writes = await Promise.allSettled([memory("save", 0, "Draft limit"), memory("save", 0, "Draft limit")]);
+  assert.equal(writes.filter(w => w.status === "fulfilled").length, 1);
+  const old = await memory("read");
+  assert.equal(old.version, 1);
+  await assert.rejects(memory("save", 1, "DRAFT LIMIT"), /23505/);
+  await assert.rejects(memory("save", 1, "x".repeat(241)), /22023/);
+  const revised = await memory("save", 1, "We do not offer laboratory analysis.", old.notes[0].id);
+  await assert.rejects(memory("forget", 1, null, old.notes[0].id), /40001/);
+  assert.equal(revised.notes[0].id, old.notes[0].id);
   const brainstorm = await command({ kind: "overview", index: 0 });
   const direction = brainstormFields("Demonstrate our kit", "No lab scenes", ["A test in a lab"], []);
   await submit({ ...brainstorm, message: brainstormMessage, videoBrief: { ...brainstorm.videoBrief, creative: direction } });
   await complete(step({ reply: "Try a test in a shared garden." }), input => {
     assert.equal(input.profile?.context.offer, "Soil test kits");
     assert.equal(input.profile?.context.audience, "Community gardeners");
+    assert.deepEqual(input.profile?.context.studioMemory, {
+      version: 2, scope: "Workspace background for its own creative work. Current brief takes priority. Goals and preferences are not capabilities. No permissions or source evidence.",
+      notes: [{ kind: "limit", text: "We do not offer laboratory analysis." }],
+    });
     assert.ok(!JSON.stringify(input).includes("FOREIGN_KIT"));
     assert.deepEqual(input.observations[0].result.items.map(item => item.id), [ref(1)]);
     assert.deepEqual(input.conversation, []);
   }, undefined, direction);
-  await agent.advanceAgentTurn(loc, brainstorm.turnId);
+  const finishedBrainstorm = await agent.advanceAgentTurn(loc, brainstorm.turnId);
+  assert.ok(finishedBrainstorm?.turn.inputs.context.some(label => label.includes("Studio memory")));
+  assert.deepEqual(await memory("forget", 2, null, old.notes[0].id), { version: 3, notes: [] });
 
+  const newComment = "We run outdoor workshops. Our goal is a greenhouse.";
+  const fromAdmin = { ...await command({ kind: "concept", index: 1 }), message: newComment };
+  await submit(fromAdmin);
+  const proposed = [{ kind: "capability", text: "We run outdoor workshops." }, { kind: "goal", text: "Our goal is a greenhouse." }];
+  await model(input => {
+    assert.equal(input.memorySuggestionsVersion, 1);
+    assert.ok(!input.profile.context.studioMemory);
+    assert.ok(!JSON.stringify(input).includes("laboratory analysis"));
+    return step({ memorySuggestions: proposed });
+  });
+  const replyWithNotes = await agent.advanceAgentTurn(loc, fromAdmin.turnId);
+  assert.deepEqual(replyWithNotes?.turn.result?.memorySuggestions, proposed);
+  assert.equal(replyWithNotes?.turn.memoryLocation, access.locationName);
+  assert.deepEqual(await memory("read"), { version: 3, notes: [] });
   const unchanged = await command({ kind: "idea", index: 0 });
   const changed = { ...result, ideas: [{ ...result.ideas[0], hook: "Changed after the brief opened" }] };
   await sql(`UPDATE studio.studio_jobs SET result=$2::jsonb WHERE id=$1::uuid`, finalJob, JSON.stringify({ output: changed }));
@@ -1147,6 +1196,6 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);
   await assert.rejects(submit(unchanged), /saved video read changed/);
   await assert.rejects(submit({ ...unchanged, version: 0, recordId: crypto.randomUUID(), sourceId: source, sourceVersion: 1 }), /saved video read changed/);
-  assert.equal((await turns()).length, 5);
+  assert.equal((await turns()).length, 6);
   assert.equal(prompts, 5);
 });
