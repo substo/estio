@@ -140,9 +140,10 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let pressureTrace: "legacy" | "grouped" | "over-limit" | undefined;
   let pressureReceipts: string[] = [];
   let pressureCalls: { name: string; error?: string; requestBytes: number; resultBytes: number }[] = [];
-  let cumulativeTrace: "baseline" | "grouped" | "overage" | "remainder" | undefined;
+  let cumulativeTrace: "baseline" | "grouped" | "overage" | "remainder" | "observed" | "bounded" | "exact" | "excess" | undefined;
   let cumulativeUsage: { input: number; cached: number; output: number; requests: number } | undefined;
   let cumulativeReceipts: string[] = [];
+  let recordedEvidence: unknown[] | undefined;
   let nativeTrace: "wide" | "reduced" | undefined;
   const nativeCalls: Array<Record<string, number>> = [];
   let denseExpected: { turns: string[]; readHead: unknown } | undefined;
@@ -168,6 +169,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal(prompt.sourceKind, scoped?.kind ?? "watch");
     assert.equal(prompt.budget.unitTokens, 96_000);
     assert.equal(prompt.budget.paidMicros, 0);
+    const recordedShape = cumulativeTrace === "observed" || cumulativeTrace === "bounded"
+      || cumulativeTrace === "exact" || cumulativeTrace === "excess";
+    const expandedShape = cumulativeTrace === "exact" || cumulativeTrace === "excess";
     const grouped = Boolean(cumulativeTrace);
     if (!grouped) assert.match(prompt.goal, /smaller limit/);
     const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
@@ -180,6 +184,10 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     if (grouped) {
       assert.deepEqual(enabledTools, ["open_comparison", "read_comparison_context", "stage_comparison"]);
       assert.match(skill, /assistant-only blocks/);
+      if (expandedShape || cumulativeTrace === "bounded") {
+        assert.match(skill, /up to 7 tool requests/);
+        assert.match(skill, /Reserve a call to stage coverage/);
+      }
     } else if (scoped) {
       assert.match(skill, /Call read_thread first\. After its final page, read the outline/);
       assert.doesNotMatch(skill, /read_comparison/);
@@ -214,6 +222,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       prefix += JSON.stringify({ type: "function_call", response });
     };
     let previousPrefix = 0;
+    const units = (value: unknown) => Math.ceil(Buffer.byteLength(JSON.stringify(value)) / 3);
+    let framing = 0;
+    let carried = 0;
+    let framedInput = 0;
+    let framedToolOutput = 0;
     const rpc = async (name: string, args: object = {}) => {
       const call = JSON.stringify({ name, arguments: args });
       if (cumulativeTrace) modelRequest(call);
@@ -225,6 +238,12 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const content = envelope.result.content[0].text;
       if (cumulativeTrace) prefix += JSON.stringify({ type: "function_call_output", output: content });
       const result = JSON.parse(content);
+      if (recordedShape) {
+        const requestUnits = units({ name, arguments: args });
+        framedToolOutput += requestUnits;
+        carried += requestUnits + units(result);
+        framedInput += framing + carried;
+      }
       if (pressureTrace) pressureCalls.push({ name, error: result.error,
         requestBytes: Buffer.byteLength(JSON.stringify(args)), resultBytes: Buffer.byteLength(JSON.stringify(result)) });
       if (!result.error) successfulCalls[name] = (successfulCalls[name] ?? 0) + 1;
@@ -241,14 +260,26 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         if (baseInstructions) assert.match(baseInstructions, /use only the Knowledge tools/);
         nativeBase = baseInstructions ? estimate(baseInstructions) : Math.ceil(25_959 / 4);
         prefix = skill + input + JSON.stringify(inventory);
+        framing = units(skill) + units(input) + units(inventory) + 6000;
+        framedInput = framing;
         assert.ok(denseExpected);
         const done = () => {
           const message = "Comparison finished.";
           modelRequest(message);
-          cumulativeUsage = { input: nativeInput, cached: nativeCached, output: nativeOutput, requests: nativeRequests };
+          if (recordedShape) {
+            t.diagnostic(`Recorded shape ${cumulativeTrace}: ${nativeRequests} model requests, ${nativeInput} earlier-estimator input, ${framedInput} conservatively framed input, ${framedToolOutput} estimated tool output.`);
+            if (expandedShape) assert.ok(framedInput + framedToolOutput + 2500 <= 96_000, "The complete plan fits with a final reply reserve");
+          }
+          // Inject the published aggregate independently of the synthetic estimate.
+          // Boundary receipts also test admission independently of the estimate.
+          const usage = cumulativeTrace === "observed" ? { input: 182_762, cached: 161_542, output: 701 }
+            : expandedShape ? { input: cumulativeTrace === "exact" ? 95_500 : 95_501, cached: 86_000, output: 500 }
+            : cumulativeTrace === "bounded" ? { input: 60_000, cached: 30_000, output: 400 }
+            : { input: nativeInput, cached: nativeCached, output: nativeOutput };
+          cumulativeUsage = { ...usage, requests: nativeRequests };
           return reply([...events, { type: "item.completed", item: { type: "agent_message", text: message } },
-            { type: "turn.completed", model: "fixture-native-codex", usage: {
-              input_tokens: nativeInput, cached_input_tokens: nativeCached, output_tokens: nativeOutput,
+            { type: "turn.completed", ...(cumulativeTrace !== "observed" && { model: "fixture-native-codex" }), usage: {
+              input_tokens: usage.input, cached_input_tokens: usage.cached, output_tokens: usage.output,
             } }].map(event => JSON.stringify(event)).join("\n"));
         };
         const opened = await rpc("open_comparison");
@@ -256,7 +287,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.equal(opened.sourceComplete, true);
         const { outline, pages } = opened;
         assert.equal(outline.error, undefined, outline.message);
-        assert.ok(outline.nextCursor);
+        if (!expandedShape) assert.ok(outline.nextCursor);
         assert.deepEqual(pages[0].readHead, denseExpected.readHead);
         const parts = (pages as { parts: { partId: string; text: string }[] }[]).flatMap(page => page.parts);
         const delivered = parts.map(part => part.text).join("\n");
@@ -285,8 +316,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         };
         const baseline = cumulativeTrace === "baseline";
         const overage = cumulativeTrace === "overage";
-        const searches: Read[] = Array.from({ length: 28 }, (_, index) => {
+        const searches: Read[] = Array.from({ length: recordedShape ? 14 : 28 }, (_, index) => {
           const focused = index < (overage ? 20 : 10);
+          if (recordedShape) return { tool: "search_knowledge",
+            input: { query: `Orchard record ${index + 1}`, limit: 2 },
+            ...(expandedShape && { includeFull: true }) };
           return {
             tool: "search_knowledge",
             input: { query: focused ? `Orchard record ${index + 1}`
@@ -297,31 +331,82 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         });
         const outlines: Read[] = [
           { tool: "list_outline", input: { depth: 1, cursor: outline.nextCursor } },
-          { tool: "list_outline", input: { rootId: outline.items[1].id, depth: 0 } },
+          ...(!recordedShape ? [{ tool: "list_outline", input: { rootId: outline.items[1].id, depth: 0 } }] : []),
           { tool: "list_outline", input: { rootId: outline.rootId, depth: 0 } },
         ];
         const targets = new Map<string, Section>();
         const leads = new Map<string, number>();
-        const waves = baseline ? [5, 4, 5, 4, 5, 5] : overage ? [7, 7, 4, 2, 1, 1, 1, 1, 2, 2] : [5, 4, 8, 7, 4];
+        const allFullReads: Section[] = [];
+        const separateFullReads: Read[] = [];
+        const waves = recordedShape ? (expandedShape ? [14] : Array<number>(7).fill(2))
+          : baseline ? [5, 4, 5, 4, 5, 5] : overage ? [7, 7, 4, 2, 1, 1, 1, 1, 2, 2] : [5, 4, 8, 7, 4];
+        const exactEvidence = (reads: Section[]) => {
+          const seen = new Map<string, Section>();
+          return reads.map(section => {
+            const key = JSON.stringify([section.id, section.revision]);
+            if (!section.previouslyShown) seen.set(key, section);
+            const full = seen.get(key);
+            assert.ok(full, "A repeated read refers to a revision delivered in full");
+            assert.equal(full.level, "full");
+            assert.ok(full.evidenceRefs.length);
+            return { id: full.id, revision: full.revision, text: full.text, evidenceRefs: full.evidenceRefs };
+          });
+        };
         let offset = 0;
         for (const [index, count] of waves.entries()) {
           const reads = searches.slice(offset, offset + count);
           offset += count;
-          if (index < outlines.length) reads.push(outlines[index]);
-          const retrieved = await retrieval<{ items?: Lead[]; sections?: Section[] }>(reads);
+          if (expandedShape) reads.push(...outlines);
+          else if (index < outlines.length) reads.push(outlines[index]);
+          const response = await rpc("read_comparison_context", { reads });
+          if (response.error && cumulativeTrace === "bounded") {
+            assert.equal(response.error, "knowledge_context_limit");
+            const refused = await rpc("stage_comparison", { changes: [], coverage: {
+              processedPartIds: parts.map(part => part.partId), skipReason: "Fixture exercises the round budget.",
+            } });
+            assert.equal(refused.error, "knowledge_context_limit");
+            return done();
+          }
+          assert.equal(response.error, undefined, JSON.stringify(response));
+          const retrieved = response.results as { items?: Lead[]; sections?: Section[] }[];
           for (const [readIndex, result] of retrieved.entries()) {
             if (reads[readIndex].tool !== "search_knowledge") {
               assert.ok(result.items?.length);
               continue;
             }
-            for (const hit of result.items ?? []) leads.set(hit.id, hit.revision);
+            if (recordedShape) assert.equal((result.items ?? result.sections)?.length, 2);
+            for (const hit of result.items ?? []) {
+              leads.set(hit.id, hit.revision);
+              if (recordedShape) separateFullReads.push({ tool: "read_section", input: { id: hit.id, revision: hit.revision } });
+            }
             for (const section of result.sections ?? []) {
+              if (recordedShape) allFullReads.push(section);
               if (!section.previouslyShown) targets.set(section.id, section);
             }
           }
         }
         assert.equal(offset, searches.length);
-        const followups: Read[] = [...leads].filter(([id]) => !targets.has(id)).slice(0, baseline ? 10 : overage ? 0 : 1)
+        if (recordedShape && !expandedShape) {
+          assert.equal(separateFullReads.length, 28);
+          for (let offset = 0; offset < separateFullReads.length; offset += 7) {
+            const response = await rpc("read_comparison_context", { reads: separateFullReads.slice(offset, offset + 7) });
+            if (response.error && cumulativeTrace === "bounded") {
+              assert.equal(response.error, "knowledge_context_limit");
+              return done();
+            }
+            assert.equal(response.error, undefined, JSON.stringify(response));
+            allFullReads.push(...response.results);
+          }
+          assert.equal(cumulativeTrace, "observed", "The round guard must stop the unbounded read pattern");
+          recordedEvidence = exactEvidence(allFullReads);
+          assert.ok(framedInput + 2500 > 96_000);
+          return done();
+        }
+        if (expandedShape) {
+          assert.equal(allFullReads.length, 28);
+          assert.deepEqual(exactEvidence(allFullReads), recordedEvidence);
+        }
+        const followups: Read[] = expandedShape ? [] : [...leads].filter(([id]) => !targets.has(id)).slice(0, baseline ? 10 : overage ? 0 : 1)
           .map(([id, revision]) => ({ tool: "read_section", input: { id, revision, level: "full" } }));
         for (let offset = 0; offset < followups.length; offset += 5) {
           const reads = followups.slice(offset, offset + 5);
@@ -349,8 +434,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         const coverage = { processedPartIds: parts.map(part => part.partId),
           skipReason: "The rest of the leading assistant block repeats routine observations." };
         const staged = await rpc("stage_comparison", { changes, coverage });
-        cumulativeReceipts = staged.results.map((result: { proposalId: string }) => result.proposalId);
         assert.equal(staged.completionPending, true, JSON.stringify(staged));
+        cumulativeReceipts = staged.results.map((result: { proposalId: string }) => result.proposalId);
         assert.equal(new Set(cumulativeReceipts).size, denseFacts.length);
         return done();
       }
@@ -979,7 +1064,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT target->'_watch' AS state,last_error,last_fingerprint,next_run_at>clock_timestamp() AS backoff
       FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`)[0];
 
-    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>, legacy: boolean | 92 = true) => createKnowledgeAgentHandler({
+    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>, legacy: boolean | 92 | 93 = true) => createKnowledgeAgentHandler({
       legacyScheduledComparison: legacy || undefined,
       deviceId: device, enabled: () => true, credentials, usage: async () => ({}), fetcher, conversationRecovery,
       adapter: provider => { assert.equal(provider, "codex"); return adapter; },
@@ -1879,13 +1964,20 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     };
     const leadingWatch = await seedDenseWatch(pressureStartPosition);
     const overageWatch = await seedDenseWatch(pressureStartPosition);
+    const recordedWatches = {
+      observed: await seedDenseWatch(pressureStartPosition), bounded: await seedDenseWatch(pressureStartPosition),
+      exact: await seedDenseWatch(pressureStartPosition), excess: await seedDenseWatch(pressureStartPosition),
+    };
+    for (const id of Object.values(recordedWatches)) await saveNarrowed(id);
     await saveNarrowed(leadingWatch);
     await saveNarrowed(overageWatch);
     type MeteredUsage = { input: number; cached: number; output: number; requests: number };
     let baselineUsage: MeteredUsage | undefined;
     let leadingDigest: string | undefined;
-    for (const trace of ["baseline", "grouped", "overage"] as const) {
-      const id = trace === "overage" ? overageWatch : leadingWatch;
+    for (const trace of ["baseline", "grouped", "overage", "observed", "bounded", "exact", "excess"] as const) {
+      const id = trace === "overage" ? overageWatch : trace === "baseline" || trace === "grouped" ? leadingWatch : recordedWatches[trace];
+      // The serialized fixture can outlast the synthetic device's 90-second heartbeat window.
+      await heartbeat({ ...report, version: "studio-companion-87" });
       const pass = await offerDue(id);
       assert.deepEqual(pass.collection.payload.positions, pressureStartPosition);
       assert.equal((await meteredRecovery().collection(pass.collection))?.limit, 1);
@@ -1899,7 +1991,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       if (leadingDigest) assert.equal(digest, leadingDigest);
       leadingDigest = digest;
       await runMac(pass.collection);
-      compareOnMac = makeAgent(trace === "baseline" ? undefined : meteredRecovery(), trace === "baseline" ? 92 : false);
+      compareOnMac = makeAgent(trace === "baseline" ? undefined : meteredRecovery(), trace === "baseline" ? 92 : ["grouped", "overage", "observed"].includes(trace) ? 93 : false);
       cumulativeUsage = undefined;
       cumulativeDeviceCalls = [];
       denseExpected = expectSource(delta, pressureStartPosition[conversation]);
@@ -1918,21 +2010,41 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const changes = () => client.$queryRaw`
         SELECT idempotency_key AS receipt,status,kind,result->>'reason' AS reason FROM studio.studio_knowledge_changes
         WHERE location_id=${loc} AND receipt->>'conversationWatchId'=${id} ORDER BY idempotency_key`;
-      const accepted = trace === "grouped";
+      if (trace === "observed" || trace === "exact" || trace === "excess") {
+        assert.deepEqual(Object.fromEntries(["read_thread", "list_outline", "search_knowledge", "read_section"].map(tool =>
+          [tool, cumulativeDeviceCalls.filter(name => name === tool).length])),
+        { read_thread: 2, list_outline: 3, search_knowledge: 14, read_section: 28 });
+        assert.equal(usage.requests, trace === "observed" ? 13 : 4);
+      }
+      if (trace === "bounded") {
+        assert.ok(cumulativeDeviceCalls.length < 47);
+        assert.ok(!cumulativeDeviceCalls.includes("propose_change"));
+      }
+      const accepted = trace === "grouped" || trace === "exact";
+      const errorCode = trace === "bounded" ? "knowledge_context_limit" : "knowledge_token_limit";
       assert.deepEqual(await densePosition(id), pressureStartPosition);
       assert.deepEqual(await client.$queryRaw`
         SELECT j.status,j.last_error_code,i.final_request IS NOT NULL AS finalized,
           u.input_tokens,u.cached_tokens,u.output_tokens,u.completion_hash IS NOT NULL AS committed
         FROM studio.studio_jobs j JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id
         JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id WHERE j.id=${agent.id}::uuid`, [{
-        status: accepted ? "succeeded" : "failed", last_error_code: accepted ? null : "knowledge_token_limit",
+        status: accepted ? "succeeded" : "failed", last_error_code: accepted ? null : errorCode,
         finalized: accepted, committed: accepted, input_tokens: usage.input, cached_tokens: usage.cached, output_tokens: usage.output,
       }]);
       assert.equal(finalizationCalls, before + Number(accepted));
+      if (trace === "observed") {
+        assert.equal(cumulativeDeviceCalls.length, 47);
+        assert.equal(total, 183_463);
+        assert.deepEqual(await client.$queryRaw`
+          SELECT provider,model,failed_token_debit FROM studio.studio_knowledge_run_usage WHERE job_id=${agent.id}::uuid`,
+        [{ provider: "codex", model: null, failed_token_debit: 12_000_000 }]);
+      }
       if (accepted) {
         assert.ok(baselineUsage);
-        assert.ok(total < 96_000 && total < (baselineUsage.input + baselineUsage.output) * 0.75);
-        assert.ok(usage.requests >= 8 && usage.requests < baselineUsage.requests);
+        if (trace === "grouped") {
+          assert.ok(total < 96_000 && total < (baselineUsage.input + baselineUsage.output) * 0.75);
+          assert.ok(usage.requests >= 8 && usage.requests < baselineUsage.requests);
+        } else assert.equal(total, 96_000);
         const pending = cumulativeReceipts.map((receipt, index) => ({
           receipt, status: "pending", kind: index < 2 ? "revise" : "add", reason: "ask_first",
         }));
@@ -1952,6 +2064,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         let remaining = true;
         const coveredTail: string[] = [];
         for (let limit = 2; remaining; limit *= 2) {
+          await heartbeat({ ...report, version: "studio-companion-87" });
           const continuation = await start(true, id);
           assert.deepEqual(continuation.collection.payload.positions, position);
           assert.equal((await meteredRecovery().collection(continuation.collection))?.limit, limit);
@@ -1977,11 +2090,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.deepEqual(await densePosition(id), position);
         assert.deepEqual(await changes(), [...pending].sort((a, b) => a.receipt.localeCompare(b.receipt)));
       } else {
-        assert.ok(total > 96_000 && total - usage.cached < 96_000, "Cached input is part of the refusal");
+        if (trace !== "bounded") assert.ok(total > 96_000 && total - usage.cached < 96_000, "Cached input is part of the refusal");
+        else assert.ok(total < 96_000, "The cumulative guard must work before native overage");
         assert.deepEqual(await changes(), []);
-        await assert.rejects(() => run(pass.job), { code: "knowledge_watch_collection" });
+        const watchError = trace === "bounded" ? errorCode : "knowledge_watch_collection";
+        await assert.rejects(() => run(pass.job), { code: watchError });
         assert.equal(await queue.fail(pass.job.id, hostId,
-          { code: "knowledge_watch_collection", message: "Synthetic native overage", retryable: false }, pass.job.lease_token), "failed");
+          { code: watchError, message: "Synthetic comparison refusal", retryable: false }, pass.job.lease_token), "failed");
         if (trace === "baseline") {
           baselineUsage = usage;
           // Recreate the prior version's stopped receipt on this disposable Mac.
@@ -2004,6 +2119,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         }
       }
     }
+    assert.deepEqual(await client.$queryRaw`SELECT count(*)::int AS paid FROM studio.studio_ai_usage WHERE location_id=${loc}`, [{ paid: 0 }]);
     texts.splice(denseStart, 33, ...originalTail);
     userTurns.clear();
     for (const index of savedUserTurns) userTurns.add(index);
