@@ -1,3 +1,4 @@
+import { readFindingReferences } from "./knowledge-outline";
 import { ResultValidationError } from "./result-validation";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 import { readResearchScope, type ResearchScope } from "./knowledge-consumer-policy";
@@ -118,7 +119,16 @@ export function readAgentSendCommand(value: unknown) {
     evidenceIds = ids as string[];
   }
   const researchScope = readResearchScope(input.researchScope);
-  return { recordId, turnId, version, evidenceIds, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
+  let videoBrief: (ReturnType<typeof readFindingReferences> & { sourceVersion: number }) | undefined;
+  if (input.videoBrief !== undefined) {
+    const references = readFindingReferences(input.videoBrief);
+    const briefVersion = (input.videoBrief as Record<string, unknown>).sourceVersion;
+    if (typeof briefVersion !== "number" || !Number.isSafeInteger(briefVersion) || briefVersion < 1) {
+      throw new StudioCommandError("Reload the video brief and try again.");
+    }
+    videoBrief = { ...references, sourceVersion: briefVersion };
+  }
+  return { ...(videoBrief ? { videoBrief } : {}), recordId, turnId, version, evidenceIds, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
     confirmPaid: provider === "openai", confirmSubscription: provider === "subscription", confirmRoute: provider === "location_order" };
 }
 

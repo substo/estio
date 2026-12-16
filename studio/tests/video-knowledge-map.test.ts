@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { videoAdaptationDraft, videoTakeawaysView } from "../../app/(main)/studio/_components/video-takeaways-view";
+import { resolveVideoRefs, type VideoSynthesisState } from "../../app/(main)/studio/_components/video-reuse";
+import { videoAdaptationDraft, videoSynthesisReady, videoTakeawaysView } from "../../app/(main)/studio/_components/video-takeaways-view";
 import { discussionVideoOutline, orderedVideoOutline, skewedVideoOutline } from "./video-knowledge-fixtures";
 
 test("the saved skewed outline yields a compact map and retains each finding and citation", () => {
@@ -93,4 +94,25 @@ test("a larger mixed chapter retains its workflow and competing claims when copi
   const section = videoAdaptationDraft(chapter, { scope: index });
   assert.match(section, /2\. Asigna[\s\S]*Reserva espacio/);
   assert.doesNotMatch(section, /1\. Cuenta/);
+});
+
+test("synthesis refs resolve the exact quote of each saved alias, and stale results lose their evidence", () => {
+  const outline = skewedVideoOutline("fixture");
+  const early = outline.batches[0];
+  const late = outline.batches[7];
+  late.result!.findings[1].statement = early.result!.findings[1].statement;
+  const firstRef = `finding:${early.reviewId}:1`;
+  const lateRef = `finding:${late.reviewId}:1`;
+  const refs = [lateRef, lateRef, "finding:missing:0"];
+  const synthesis: VideoSynthesisState = { status: "ready", result: { concepts: [], ideas: [],
+    overview: { title: "Test", text: "Compare before choosing.", refs: [firstRef, ...refs] } } };
+  const view = videoTakeawaysView({ ...outline, synthesis });
+  assert.equal(view.pointCount, 61);
+  assert.equal(view.citations[firstRef].quote, "Exact sample passage 2.");
+  assert.equal(view.citations[lateRef].quote, "Exact sample passage 30.");
+  assert.deepEqual(resolveVideoRefs(refs, view.citations), { quotes: [view.citations[lateRef]], missing: true });
+  assert.equal(videoSynthesisReady(view), synthesis.result);
+  const stale = videoTakeawaysView({ ...outline, stale: true, synthesis });
+  assert.equal(videoSynthesisReady(stale), undefined);
+  assert.deepEqual(stale.citations, {});
 });

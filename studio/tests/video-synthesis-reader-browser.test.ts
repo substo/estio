@@ -1,0 +1,341 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import postcss from "postcss";
+import tailwindcss from "tailwindcss";
+
+const origin = "https://synthesis.fixture.invalid";
+const firstId = "3a602ae4-f9e2-449e-878b-0c1a72212c30";
+
+test("saved synthesis, connected evidence and the existing Studio script flow work offline", async () => {
+  const bundle = await build({
+    stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+      import { createRoot } from "react-dom/client";
+      import { FormScope } from "./components/form/scope";
+      import { StudioTenantProvider } from "./app/(main)/studio/_components/studio-tenant-context";
+      import { SourceTabs } from "./app/(main)/studio/_components/source-tabs";
+      import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
+      import { KnowledgeChatPanel } from "./app/(main)/studio/_components/knowledge-chat-panel";
+      import { AgentDraftProvider, DraftPanel } from "./app/(main)/studio/_components/agent-workspace";
+      import { SourceWorkspaceProvider, SourceWorkArea } from "./app/(main)/studio/_components/source-workspace";
+      import { SourceAssistant } from "./app/(main)/studio/_components/source-assistant";
+      import { videoTakeawaysView, videoReuseScope } from "./app/(main)/studio/_components/video-takeaways-view";
+      import { skewedVideoOutline } from "./studio/tests/video-knowledge-fixtures";
+
+      const root = createRoot(document.querySelector("#root"));
+      const source = { id: "fixture-video", version: 1, title: "Exhibit design", hasText: true };
+      const evidence = { source, inputs: [{ mode: "record_text", inputId: "transcript", label: "Transcript" }] };
+      const draftId = "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa";
+      const draft = { id: draftId, version: 5, templateId: null, state: { schema: 1, source, brief: "",
+        direction: { choice: "conversation", publisher: "", viewer: "", goal: "", angle: "", rationale: "" },
+        stages: { Title: { text: "Earlier draft title", shortlist: [] } }, history: [] } };
+      globalThis.fixtureDraft = draft;
+      function display(state) {
+        const id = state.replacement ? "3a602ae4-f9e2-449e-878b-0c1a72212c31" : ${JSON.stringify(firstId)};
+        const outline = skewedVideoOutline(id);
+        const key = (part, index) => "finding:" + outline.batches[part].reviewId + ":" + index;
+        outline.batches.forEach((batch, index) => { batch.reviewId = id.slice(0, -4) + String(index).padStart(4, "0"); });
+        const first = key(0, 0), later = key(7, 1), third = key(11, 1);
+        const missing = key(1, 9);
+        const block = (title, text, refs) => ({ title, text, refs });
+        const overview = block("Test competing exhibit layouts first", "Use a quick comparison to choose a layout. Make the winner your reusable rule.", [first, first, later]);
+        const concepts = [
+          { ...block("From test to rule", "Compare layouts before deciding what to repeat.", [first, later]),
+            kind: "method", steps: [block("Compare layouts", "Try two layouts in the same space.", [first]), block("Save the winner", "Use the comparison to set a rule.", [later])],
+            details: [block("Condition", "Keep the available floor space fixed.", [third])] },
+          { ...block("A disagreement about space", "Mira favors more room. Jo favors more exhibits.", [first, later]), kind: "viewpoint",
+            steps: [block("Viewpoint fixture must not become a step", "Do not show this as a step.", [first])],
+            details: [
+              block("Mira’s view", "Mira wants room to pause.", [first]),
+              block("Jo’s view", "Jo prefers to show more work when space permits.", [later]),
+              block("A missing observation", "There is no saved comparison for a large room.", [missing]),
+            ] },
+        ];
+        const ideas = [
+          { title: "Test a blank gallery", angle: "Compare two layouts for an empty room.", hook: "What if the smallest change creates the most room?", payoff: "Show the better route through the room.", refs: [first, later, later] },
+          { title: "Test evening access", angle: "Compare how visitors use the space after dark.", hook: "The view changes when the lights go down.", payoff: "Show where people pause.", refs: [third] },
+          { title: "Needs another quote", angle: "Try a larger space.", hook: "Would it scale?", payoff: "Find the limit.", refs: [missing] },
+        ];
+        if (state.status) outline.synthesis = { status: state.status, completed: 1, total: 3, result: { overview, concepts, ideas } };
+        if (state.stale) outline.stale = true;
+        const view = state.none ? null : videoTakeawaysView(outline);
+        const readOnly = Boolean(state.readOnly);
+        const knowledge = <SourceKnowledgeActions evidence={state.none ? null : evidence} view={view} readError={Boolean(state.error)}
+          canStart={!readOnly} canCreate={!readOnly} canShare={!readOnly} personalScope="fixture:user:video" videoId="fixture0001" />;
+        root.render(<FormScope theme={state.dark ? "dark" : "light"}><StudioTenantProvider locationId="fixture">
+          <SourceWorkspaceProvider videoBriefScope={!readOnly && !state.error ? videoReuseScope(view) : null}>
+            <AgentDraftProvider sourceId={source.id} recordId={draftId} initialRecord={draft} initialPlan={[]} sessionKey="fixture-draft">
+              <KnowledgeChatPanel contextKey="fixture-user-video" description={source.title} openOnDesktop
+                chat={<SourceAssistant locationId="fixture" sourceId={source.id} version={1} sourceTitle={source.title}
+                  initialRuns={[]} canCreate canTemplate={false} canRelated={false} archived={false} hasEvidence
+                  agent={{ source, turns: [], newDraftHref: "/?new=1", scope: "fixture", sessionKey: "fixture-draft", resume: null }} />}>
+                <SourceWorkArea research={<SourceTabs initial="knowledge" tabs={[
+                  { id: "knowledge", label: "Knowledge", panel: knowledge },
+                  { id: "script", label: "Script", panel: <p>Source script tab</p> },
+                  { id: "notes", label: "My notes", panel: <label>My notes<textarea defaultValue="Keep my notes" /></label> },
+                ]} />} creation={<DraftPanel />} />
+              </KnowledgeChatPanel>
+            </AgentDraftProvider>
+          </SourceWorkspaceProvider>
+        </StudioTenantProvider></FormScope>);
+      }
+      globalThis.display = state => { sessionStorage.setItem("fixture-view", JSON.stringify(state)); display(state); };
+      display(JSON.parse(sessionStorage.getItem("fixture-view") ?? '{"status":"ready"}'));
+    ` },
+    bundle: true, write: false, jsx: "automatic", platform: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [{
+      name: "fixture-server-boundaries",
+      setup(plugin) {
+        const mocks: Record<string, string> = {
+          "next/navigation": "const router = { refresh() { globalThis.refreshes = (globalThis.refreshes || 0) + 1; }, push() {} }; export const useRouter = () => router;",
+          "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
+          "next/image": "export default () => null;",
+          "../(tenant)/library/note-actions": "export const saveSourceNoteAction = () => { throw Error('Unexpected note save'); };",
+          "../(tenant)/knowledge/subjects/[subjectId]/settings/source-controls": "export const AnalysisRouteNote = () => null;",
+          "./related-youtube-videos": "export const RelatedYoutubeVideos = () => null;",
+        };
+        plugin.onResolve({ filter: /.*/ }, ({ path }) => path in mocks ? { path, namespace: "fixture" } : undefined);
+        plugin.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents: mocks[path], resolveDir: process.cwd() }));
+      },
+    }],
+  });
+  const globals = await postcss([tailwindcss]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
+  const css = (await readFile("components/form/tokens.css", "utf8")) + globals.css + (await readFile("components/form/form.css", "utf8"));
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const viewport of [{ width: 1280, height: 850 }, { width: 360, height: 700 }, { width: 320, height: 640 }]) {
+      const phone = viewport.width < 400;
+      const page = await browser.newPage({ viewport, hasTouch: phone, isMobile: phone, reducedMotion: "reduce" });
+      page.setDefaultTimeout(7500);
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      const errors: string[] = [];
+      const writes: Array<Record<string, unknown>> = [];
+      let extraction = { status: 503, json: { error: "Result unconfirmed" } as object };
+      let firstSend = true;
+      let releaseExtraction: (() => void) | undefined;
+      page.on("pageerror", error => errors.push(error.message));
+      await page.route("**/*", async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+        if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: css });
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON();
+          writes.push(body);
+          if (url.pathname === "/studio/knowledge/extractions/api") {
+            if (extraction.status === 503 && !releaseExtraction) {
+              await new Promise<void>(resolve => { releaseExtraction = resolve; });
+            }
+            return route.fulfill(extraction);
+          }
+          if (url.pathname === "/studio/assistant/agent/api") {
+            if (body.action === "send") {
+              if (firstSend) { firstSend = false; return route.fulfill({ status: 503, json: { error: "Send could not be confirmed." } }); }
+              return route.fulfill({ json: { turnId: body.turnId } });
+            }
+            const record = await page.evaluate(() => (globalThis as any).fixtureDraft);
+            if (body.action === "advance") return route.fulfill({ json: { record, turn: {
+              id: body.turnId, seq: 1, status: "done", message: "Develop the selected brief.", activity: [],
+              result: { reply: "Review this script.", plan: [], decisions: [], choices: [], proposals: [{ stage: "Script", text: "Compare two routes through the exhibit.", rationale: "It demonstrates the difference.", evidence: [], verify: [] }] },
+              inputs: { reads: [], context: [], checks: [] },
+            } } });
+            if (body.action === "apply") return route.fulfill({ json: { record: { ...record, version: 6, state: {
+              ...record.state, stages: { ...record.state.stages, Script: { text: "Compare two routes through the exhibit.", shortlist: [] } },
+            } } } });
+          }
+          return route.fulfill({ status: 400, json: { error: "Unexpected fixture command" } });
+        }
+        if (url.pathname !== "/") return route.fulfill({ status: 503, json: { error: "Offline fixture" } });
+        return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="p-3"></div><script src="/fixture.js"></script>' });
+      });
+      const show = (state: object) => page.evaluate(value => (globalThis as any).display(value), state);
+      const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+      await page.goto(origin);
+      const overview = page.getByRole("region", { name: "Video overview" });
+      const concepts = page.getByRole("region", { name: "Connected concepts" });
+      const brainstorm = page.getByRole("region", { name: "Brainstorm" });
+      await overview.getByRole("heading", { name: "Test competing exhibit layouts first" }).waitFor()
+        .catch(error => assert.fail([error.message, ...errors].join("\n")));
+      assert.ok((await overview.boundingBox())!.y < viewport.height);
+      assert.equal(await noOverflow(), true);
+      assert.equal(await page.getByRole("region", { name: "Video map" }).count(), 0);
+      assert.equal(await overview.getByRole("button", { name: /^Quote/ }).count(), 2);
+
+      const laterQuote = overview.getByRole("button", { name: "Quote 30", exact: true });
+      if (phone) await laterQuote.tap(); else await laterQuote.hover();
+      const quoteDialog = page.getByRole("dialog", { name: "Quote 30" });
+      await quoteDialog.getByText("“Exact sample passage 30.”").waitFor();
+      const bounds = (await quoteDialog.boundingBox())!;
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width + 1);
+      await page.keyboard.press("Escape");
+      await quoteDialog.waitFor({ state: "hidden" });
+      await laterQuote.focus();
+      await page.keyboard.press("Enter");
+      await quoteDialog.getByText("“Exact sample passage 30.”").waitFor();
+      await page.keyboard.press("Escape");
+
+      const method = concepts.locator("summary").filter({ hasText: "From test to rule" });
+      await method.focus();
+      await page.keyboard.press("Enter");
+      const steps = concepts.getByRole("list", { name: "Method steps" });
+      assert.equal(await steps.getByRole("listitem").count(), 2);
+      await concepts.locator("summary").filter({ hasText: "A disagreement about space" }).click();
+      await concepts.getByText("Jo prefers to show more work when space permits.", { exact: false }).waitFor();
+      await concepts.getByText("Quotes unavailable", { exact: true }).waitFor();
+      assert.equal(await concepts.getByText("Viewpoint fixture must not become a step").count(), 0);
+
+      await concepts.getByRole("button", { name: "Apply this concept" }).first().click();
+      const apply = page.getByRole("dialog", { name: "From test to rule" });
+      const goal = apply.getByRole("textbox", { name: "Goal", exact: true });
+      await goal.waitFor();
+      assert.equal(await goal.evaluate(el => el === document.activeElement), true);
+      await goal.fill("Lay out my small library.");
+      await apply.getByLabel("Tool and constraints").fill("Use floor tape.");
+      await apply.getByRole("button", { name: "Copy brief" }).click();
+      await apply.getByText("Brief copied.").waitFor();
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Lay out my small library[\s\S]*Use floor tape[\s\S]*Exact sample passage 30\./);
+      await page.keyboard.press("Escape");
+      await apply.waitFor({ state: "hidden" });
+      assert.equal(await concepts.getByRole("button", { name: "Apply this concept" }).first().evaluate(el => el === document.activeElement), true);
+
+      const rawPoints = page.locator("summary").filter({ hasText: "All saved points (62)" });
+      await rawPoints.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("region", { name: "Video map" }).waitFor();
+      await rawPoints.click();
+      assert.equal(await page.getByRole("region", { name: "Video map" }).count(), 0);
+      const short = brainstorm.getByRole("button", { name: "Shortlist Test a blank gallery" });
+      await short.click();
+      assert.equal(await short.getAttribute("aria-pressed"), "true");
+      await page.reload();
+      await short.waitFor();
+      await page.waitForFunction(() => document.querySelector('[aria-label="Shortlist Test a blank gallery"]')?.getAttribute("aria-pressed") === "true");
+      assert.equal(writes.length, 0);
+      await brainstorm.getByRole("article").filter({ hasText: "Needs another quote" }).getByRole("button", { name: "Develop this idea" }).click();
+      const incompleteBrief = page.getByRole("dialog", { name: "Needs another quote" });
+      assert.equal(await incompleteBrief.getByRole("button", { name: "Open in Studio" }).isDisabled(), true);
+      assert.equal(await incompleteBrief.getByRole("button", { name: "Copy brief" }).isDisabled(), true);
+      await page.keyboard.press("Escape");
+      await incompleteBrief.waitFor({ state: "hidden" });
+
+      await page.getByRole("tab", { name: "My notes" }).click();
+      const notes = page.getByRole("textbox", { name: "My notes" });
+      await notes.fill("My unsaved note");
+      await page.getByRole("tab", { name: "Knowledge" }).click();
+      const selected = brainstorm.getByRole("article").filter({ hasText: "Test a blank gallery" });
+      const develop = selected.getByRole("button", { name: "Develop this idea" });
+      await develop.click();
+      const brief = page.getByRole("dialog", { name: "Test a blank gallery" });
+      const briefGoal = brief.getByRole("textbox", { name: "Goal", exact: true });
+      await briefGoal.fill("Show why an open path works.");
+      await show({ status: "ready", error: true });
+      await brief.waitFor({ state: "hidden" });
+      await page.getByText("Studio could not check the latest progress").waitFor();
+      await show({ status: "ready" });
+      await develop.focus();
+      await page.keyboard.press("Enter");
+      await brief.waitFor().catch(async error => assert.fail([error.message, ...errors, await develop.getAttribute("data-state"), await page.locator("body").innerText()].join("\n")));
+      assert.equal(await briefGoal.inputValue(), "Show why an open path works.");
+      await brief.getByRole("button", { name: "Open in Studio" }).click();
+      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
+      assert.match(page.url(), /mode=create/);
+      const composer = page.getByRole("textbox", { name: "Message", exact: true });
+      assert.equal(await composer.inputValue(), "");
+      assert.equal(writes.length, 0);
+      await composer.fill("Draft the first scene.");
+      await show({ status: "ready", stale: true });
+      await page.getByText("The saved read changed or is unavailable.", { exact: false }).waitFor();
+      assert.equal(await page.getByText("Brief from Knowledge", { exact: true }).count(), 0);
+      assert.equal(await composer.inputValue(), "Draft the first scene.");
+      await show({ status: "ready" });
+      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Back to source research" }).click();
+      if (phone) await page.keyboard.press("Escape");
+      await page.getByRole("tab", { name: "My notes" }).click();
+      assert.equal(await notes.inputValue(), "My unsaved note");
+      await page.getByRole("tab", { name: "Knowledge" }).click();
+      await develop.click();
+      await brief.getByRole("button", { name: "Open in Studio" }).click();
+      await composer.waitFor();
+      assert.equal(await composer.inputValue(), "Draft the first scene.");
+      assert.equal(writes.length, 0);
+      const send = page.getByRole("button", { name: "Send", exact: true });
+      await send.click();
+      await page.getByText("Send could not be confirmed.").waitFor();
+      assert.equal(await composer.inputValue(), "Draft the first scene.");
+      await send.click();
+      await page.getByRole("button", { name: "Use as Script" }).waitFor()
+        .catch(error => assert.fail([error.message, ...errors, JSON.stringify(writes)].join("\n")));
+      const sends = writes.filter(write => write.action === "send");
+      assert.equal(sends.length, 2);
+      assert.deepEqual(sends[0], sends[1]);
+      assert.equal(sends[0].version, 1);
+      assert.deepEqual(sends[0].videoBrief, { outlineId: firstId, sourceVersion: 1, selections: [
+        { reviewId: firstId.slice(0, -4) + "0000", index: 0 },
+        { reviewId: firstId.slice(0, -4) + "0007", index: 1 },
+      ] });
+      assert.match(String(sends[0].message), /Draft the first scene[\s\S]*Show why an open path works[\s\S]*Exact sample passage 30/);
+      assert.equal(writes.filter(write => write.action === "apply").length, 0);
+      await page.getByRole("button", { name: "Use as Script" }).click();
+      await page.getByRole("button", { name: "In your draft" }).waitFor();
+      assert.equal(writes.filter(write => write.action === "apply").length, 1);
+      assert.equal(await noOverflow(), true);
+
+      await page.getByRole("button", { name: "Back to source research" }).click();
+      if (phone) await page.keyboard.press("Escape");
+      const priorWrites = writes.length;
+      await show({ dark: phone });
+      const organize = page.getByRole("button", { name: "Organize saved points", exact: true });
+      await organize.focus();
+      await page.keyboard.press("Enter");
+      await page.getByText("Sending request…").waitFor();
+      await page.keyboard.press("Enter");
+      assert.ok(releaseExtraction);
+      releaseExtraction();
+      await page.getByText(/Retry to check the same request/).waitFor();
+      assert.equal(writes.length, priorWrites + 1);
+      extraction = { status: 200, json: { outlineId: firstId } };
+      await page.getByRole("button", { name: "Retry organize request" }).click();
+      await page.getByText("Request received. Checking progress…").waitFor();
+      assert.deepEqual(writes.at(-1), writes.at(-2));
+      assert.equal(writes.at(-1)?.action, "synthesizeVideo");
+      assert.equal(writes.at(-1)?.outlineId, firstId);
+      assert.equal(writes.at(-1)?.confirmPaid, false);
+      await show({ status: "queued" });
+      await page.getByText("Waiting to organize key points").waitFor();
+      await page.clock.install();
+      await show({ status: "running" });
+      await page.getByText("1 of 3 parts organized").waitFor();
+      const refreshes = () => page.evaluate(() => (globalThis as any).refreshes ?? 0);
+      const before = await refreshes();
+      await page.clock.runFor(4500);
+      assert.ok(await refreshes() > before);
+      await show({ status: "failed" });
+      await page.getByRole("button", { name: "Try organizing again" }).waitFor();
+      const stopped = await refreshes();
+      await page.clock.runFor(6000);
+      assert.equal(await refreshes(), stopped);
+      await page.clock.resume();
+      extraction = { status: 403, json: { error: "Permission changed" } };
+      await page.getByRole("button", { name: "Try organizing again" }).click();
+      await page.getByText(/This read is no longer available to organize/).waitFor();
+      await show({ status: "ready", stale: true });
+      assert.equal(await overview.count(), 0);
+      await page.getByText("These results use an earlier version of the saved text.").waitFor();
+      await show({ status: "ready", replacement: true, readOnly: true });
+      await overview.waitFor();
+      assert.equal(await brainstorm.getByRole("button", { name: /Develop|Shortlist/ }).count(), 0);
+      await show({ status: "unavailable", replacement: true, readOnly: true });
+      await page.getByText("An organized overview is unavailable for this read.").waitFor();
+      await show({ none: true, readOnly: true });
+      await page.waitForFunction(() => !document.querySelector('[aria-label="Video overview"]'));
+      assert.equal(await rawPoints.count(), 0);
+      assert.equal(await noOverflow(), true);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

@@ -55,7 +55,7 @@ import { isLibraryVideo } from "@/lib/studio/video-destination-policy";
 import { listVideoDestinations } from "@/lib/studio/video-destinations";
 import { getKnowledgeExtractionInputs, getLatestKnowledgeOutline, getKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
 import { SourceKnowledgeActions } from "../../../_components/source-knowledge-actions";
-import { videoTakeawaysView } from "../../../_components/video-takeaways-view";
+import { videoReuseScope, videoTakeawaysView } from "../../../_components/video-takeaways-view";
 import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
 import { AutoRefresh } from "../../../_components/auto-refresh";
 import { ImportKnowledgeLine, ImportResultLine } from "../../../_components/import-knowledge-line";
@@ -266,7 +266,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     </header>
     {video ? <>
       <SourceKnowledgeActions key={recordId} evidence={extraction} view={takeaways} readError={outline === "unavailable"}
-        canStart={!session.actor} canShare={canAddVideoToKnowledge} videoId={youtube?.videoId} summary={summary} />
+        canStart={!session.actor} canShare={canAddVideoToKnowledge} canCreate={Boolean(creation) && !session.actor}
+        personalScope={`${access.app}:${locationId}:${access.userId}:${recordId}`} videoId={youtube?.videoId} summary={summary} />
       <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
         results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}
         canAdd={canAddVideoToKnowledge} />
@@ -282,7 +283,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const tabs: SourceTab[] = [
     { id: "transcript", label: "Source", panel: sourcePanel },
     ...(active ? [
-      { id: "knowledge", label: "Knowledge", pending: knowledgePending || Boolean(takeaways?.reading || takeaways?.queued),
+      { id: "knowledge", label: "Knowledge", pending: knowledgePending || Boolean(takeaways?.reading || takeaways?.queued
+        || takeaways?.synthesis?.status === "queued" || takeaways?.synthesis?.status === "running"),
         badge: takeaways?.pointCount ? String(takeaways.pointCount) : findings.length ? String(findings.length) : undefined,
         panel: knowledgePanel },
       { id: "script", label: "Script", badge: contentLinks.length ? String(contentLinks.length) : undefined, panel: scriptPanel },
@@ -293,7 +295,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   ];
 
   const chatRoute = await describeRecordChatRoute(locationId);
-  return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="fm-frame mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
+  return <SourceWorkspaceProvider key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
+    videoBriefScope={!session.actor ? videoReuseScope(takeaways) : null} startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="fm-frame mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
     <KnowledgeChatPanel key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
       contextKey={`${access.app}:${locationId}:${access.userId}:record:${recordId}`}
       description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}
