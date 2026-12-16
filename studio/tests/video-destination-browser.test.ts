@@ -58,6 +58,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       name: "video-destination-actions",
       setup(plugin) {
         const mocks: Record<string, string> = {
+          "./video-remember-dialog": "export const VideoRememberDialog = () => null;",
           "next/navigation": "export const useRouter = () => ({ refresh() {}, push() {} });",
           "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
           "./source-controls": "export const SourceButtons = () => null, SourceDialog = () => null, SourceTypeIcon = () => null;",
@@ -177,7 +178,8 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => (globalThis as any).confirmations[0].confirmation.choice.expectedPath), path);
 
-      await page.getByRole("button", { name: "Add source", exact: true }).click();
+      const addSource = page.getByRole("button", { name: "Add source", exact: true });
+      await addSource.click();
       await dialog.getByLabel("Source URL or @handle").fill("https://youtu.be/fixture0001");
       await dialog.getByRole("button", { name: "Save and add another" }).click();
       await dialog.getByText("Source saved.", { exact: false }).waitFor();
@@ -214,6 +216,8 @@ test("Library destinations, retries and video takeaways work at desktop and phon
         { kind: "subject", name: "Seed inventory", template: "platform" });
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
+      // Radix restores the trigger after unmount. Finish that keyboard interaction before moving on.
+      await addSource.and(page.locator(":focus")).waitFor();
       assert.equal(await page.getByText("Run allowance exhausted. Completed sections are saved.").count(), 2);
       const renew = page.getByRole("button", { name: "Renew allowance", exact: true });
       assert.equal(await renew.count(), 1);
@@ -389,6 +393,8 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     plugins: [{
       name: "takeaways-router",
       setup(plugin) {
+        plugin.onResolve({ filter: /^\.\/video-remember-dialog$/ }, () => ({ path: "remember", namespace: "fixture" }));
+        plugin.onLoad({ filter: /^remember$/, namespace: "fixture" }, () => ({ contents: "export const VideoRememberDialog = () => null;" }));
         plugin.onResolve({ filter: /^next\/(image|link)$/ }, () => ({ path: "unused-form-media", namespace: "fixture" }));
         plugin.onLoad({ filter: /^unused-form-media$/, namespace: "fixture" }, () => ({
           contents: "export default () => null;",
@@ -434,12 +440,22 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="max-w-2xl p-5"></div><script src="/fixture.js"></script>' });
     });
     const show = (state: object) => page.evaluate(snapshot => (globalThis as any).show(snapshot), state);
+    const allPoints = (panelName: RegExp) => page.locator("summary").filter({ hasText: panelName });
+    async function openPoints(label = /^All saved points/) {
+      const control = allPoints(label);
+      await control.waitFor();
+      if (!await control.evaluate(el => (el.parentElement as HTMLDetailsElement).open)) {
+        await control.focus();
+        await page.keyboard.press("Enter");
+      }
+    }
     await page.goto(origin);
     const panel = page.getByRole("region", { name: "Video takeaways" });
     const status = panel.getByRole("status");
     const action = panel.getByRole("button", { name: "Find key points", exact: true });
     const input = panel.getByLabel("Read from");
     await panel.getByText("Reads the transcript and any saved slide text.", { exact: false }).waitFor();
+    await panel.getByText("organize them and suggest content ideas", { exact: false }).waitFor();
     await input.selectOption("record_text:description");
     await panel.getByText("Reads the video description.", { exact: false }).waitFor();
     await input.selectOption("record_text:transcript");
@@ -461,7 +477,9 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await status.getByText("Request received. Checking progress…").waitFor();
     assert.deepEqual(requests[1], requests[2]);
     assert.deepEqual(Object.keys(requests[2]).sort(),
-      ["action", "confirmPaid", "confirmRoute", "confirmSubscription", "expectedVersion", "inputId", "mode", "provider", "requestId", "sourceId"]);
+      ["action", "confirmPaid", "confirmRoute", "confirmSubscription", "expectedVersion", "inputId", "mode", "provider", "requestId", "sourceId", "synthesizeVideo"]);
+    assert.equal(requests[2].synthesizeVideo, true);
+    assert.equal(requests[2].confirmSubscription, true);
     assert.equal(requests[2].inputId, "transcript");
     assert.equal(requests[2].provider, "subscription");
     assert.equal(requests[2].confirmPaid, false);
@@ -496,6 +514,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await status.getByText("1 of 16 parts read", { exact: false }).waitFor();
     assert.equal(await progress.getAttribute("aria-valuenow"), "1");
     await status.getByText("1 key point found so far").waitFor();
+    await openPoints();
     await panel.getByRole("list", { name: "Source points" }).getByText("Point found in part 10", { exact: true }).waitFor();
     assert.equal(await panel.getByText("Uncited draft").count(), 0);
     await panel.getByText("Example from the source").waitFor();
@@ -547,7 +566,8 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ id: secondOutline, statuses: ["queued"], input: "description" });
     await status.getByText("Video description · 0 of 1 part read · 1 waiting").waitFor();
-    await panel.getByText("Key points from the previous read").waitFor();
+    await panel.getByText("Key points from the previous read", { exact: false }).waitFor();
+    await openPoints(/^Key points from the previous read/);
     await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ id: secondOutline, statuses: ["failed"], input: "description" });
     await status.getByText("Reading stopped").waitFor();
@@ -560,6 +580,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await show({ noInput: true });
     await panel.getByText("Save a transcript or video description to find key points.").waitFor();
     await show({ id: firstOutline, statuses: failed, readOnly: true });
+    await openPoints();
     await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     assert.equal(await panel.getByRole("button", { name: /Retry|Find key points|sharing/ }).count(), 0);
     await page.clock.resume();
@@ -572,12 +593,13 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await outcome.waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     const summaryBottom = (await summary.boundingBox())!;
-    const mapTop = (await map.boundingBox())!.y;
+    const mapTop = (await allPoints(/^All saved points/).boundingBox())!.y;
     assert.ok(summaryBottom.y < mapTop && mapTop < viewport.height);
     assert.equal(await summary.getByText(/later questions/).isVisible(), false);
     await summary.getByText("Full summary", { exact: true }).focus();
     await page.keyboard.press("Enter");
     await summary.getByText(/later questions/).waitFor();
+    await openPoints();
     const topics = map.getByRole("navigation", { name: "Video topics" });
     assert.deepEqual(await topics.getByRole("button").allTextContents(), ["Plan an exhibit", "Visitor questions", "Storage"]);
     assert.equal(await map.locator("details").count() > 5, true);
@@ -607,7 +629,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       assert.equal(await stage.evaluate(el => (el as HTMLDetailsElement).open), true);
       const bounds = (await popup.boundingBox())!;
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width + 1);
-      const outside = panel.getByRole("button", { name: "Go to sharing options" });
+      const outside = panel.getByRole("button", { name: "Share the video with Knowledge" });
       await outside.tap();
       await popup.waitFor({ state: "hidden" });
       assert.equal(await page.locator("#video-knowledge-destinations").evaluate(el => el === document.activeElement), true);
@@ -700,6 +722,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
 
     await show({ id: firstOutline, sample: "discussion", readOnly: true });
+    await openPoints();
     await map.getByRole("heading", { name: "Use of the square" }).waitFor();
     await map.locator("summary").click();
     await map.getByRole("list", { name: "Source points" }).getByText(/Ren says later hours/).waitFor();
@@ -716,6 +739,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await dialog.waitFor({ state: "hidden" });
 
     await show({ id: secondOutline, sample: "ordered" });
+    await openPoints();
     const useWorkflow = map.getByRole("button", { name: "Use this workflow" });
     await useWorkflow.waitFor();
     const steps = map.getByRole("list", { name: "Workflow steps" });
@@ -748,6 +772,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     const knowledgeTab = page.getByRole("tab", { name: "Knowledge", exact: true });
     await knowledgeTab.waitFor();
     await page.reload();
+    await openPoints();
     await map.getByRole("heading", { name: "Plan an exhibit" }).waitFor();
     assert.equal(new URL(page.url()).hash, "#knowledge");
     assert.equal(await knowledgeTab.getAttribute("aria-selected"), "true");

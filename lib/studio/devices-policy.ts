@@ -177,6 +177,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeWebResearchVersion === 1) result.knowledgeWebResearchVersion = 1;
   if (v.knowledgeReadingLevelsVersion === 1 || v.knowledgeReadingLevelsVersion === 2 || v.knowledgeReadingLevelsVersion === 3) result.knowledgeReadingLevelsVersion = v.knowledgeReadingLevelsVersion;
   if (v.knowledgeSynthesisVersion === 1 || v.knowledgeSynthesisVersion === 2) result.knowledgeSynthesisVersion = v.knowledgeSynthesisVersion;
+  if (v.videoSynthesisVersion === 1) result.videoSynthesisVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;
   if (v.deviceAiRouteVersion === 1) result.deviceAiRouteVersion = 1;
   if (v.nativeSubscriptionVersion === 1) {

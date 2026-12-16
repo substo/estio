@@ -1,5 +1,17 @@
 # One canonical release
 
+## Local build and deploy gate
+
+Check for active Estio build, typecheck or deploy work before starting heavy work on macOS.
+
+```bash
+python3 scripts/local-heavy-work.py status
+```
+
+The status command shows the task, PID, elapsed time and checkout. Use `npm run build` for a full Next.js build. Use `npm run typecheck` for a full `tsc --noEmit` check. They share one gate per Mac user across that user's Estio checkouts. The owned deploy holds the same gate from before local preflight and the server lease through exit. Its embedded build shares deploy ownership.
+
+The gate waits while it detects other heavy Estio work. It checks for common legacy commands in older checkouts at startup. A legacy command started after that check can overlap guarded work. Use the guarded commands from a checkout that includes the gate. If another thread has priority, wait for that thread to finish before starting your command. Leave `~/.estio-local-heavy-work/gate.lock` in place. The kernel releases ownership when the last process holding the descriptor exits.
+
 ## Local worktree closeout
 
 Register task worktrees at creation or at the first implementation handoff. Supply the exact path listed by Git. T3 workers can use the current thread binding to identify the path and branch, then register with the real thread ID. Use Python 3.11 or newer for closeout.
@@ -29,6 +41,17 @@ python3 scripts/worktree_closeout.py cache --apply --target-free-bytes 375809638
 Run from another checkout of this repository. The first command is a read-only plan. Both commands accept a single exact task worktree path for a targeted check. Apply sorts verified caches by allocated size and stops at the free-space target when selecting multiple worktrees. Each removal freshly rechecks the pushed canonical tip, worktree identity, Git status, T3 thread, process use and cache layout. It clears only the recognized ignored production compiler cache at `.next/cache`, which is excluded from the release upload. Build output, the build ID, provenance, dependencies, and checkout survive. Unrecognized layouts, symlinks, mounts, active builds or servers, open files and protected checkouts defer. The configured companion checkout is protected even when idle. The Git registry's `cache-audit/` contains durable records of applied attempts with exact paths, revisions and before/after free bytes. Routine cache cleanup has standing approval.
 
 Run `python3 scripts/deploy-local-space.py` from the build checkout for a read-only inventory. Use `--reclaim-cache` to apply verified cache cleanup before a standalone prebuild. The owned deploy does the same before acquiring the production lease. The default threshold is 32,884,901,888 bytes (20 decimal GB plus 12 GiB). Set `--min-free-bytes` on a standalone preflight if the applied companion floor or measured headroom calls for a higher target. Verify remaining space under the companion continuity checks below.
+
+#### Release and Form compiler caches on the companion Mac
+
+On 16 December 2026 the owner approved two specific idle compiler caches for this and future builds. If routine cleanup still leaves a shortfall, the release coordinator may clear only the needed packs from these directories.
+
+- `~/Projects/Estio-release/.next/cache/webpack/server-production`
+- `~/.t3/worktrees/Estio/polish-form-pages-d735de257b60c8a6/.next/cache/webpack/server-production`
+
+Keep the canonical checkout excluded from automatic cleanup. For Form, verify the `polish/form-pages` branch and preserve all local changes, including unpublished commits. Do not extend the exception to other checkouts.
+
+Check the local gate, deployment processes and open files first. For the release checkout, require a clean release branch. Confirm the build ID, real path and ownership. Verify that only disposable, untracked compiler packs are present. Defer on links, mount boundaries, unexpected files or cache activity. Recheck idleness and free space immediately before clearing the packs. Preserve the preview, rollback files, other caches and source. Verify the build ID afterward and record the space recovered.
 
 ### Checkout retirement and full build artifacts
 

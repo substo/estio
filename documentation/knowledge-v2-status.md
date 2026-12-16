@@ -6,9 +6,21 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## In integration · Library synthesis and reuse
+
+The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. No video has been linked or reprocessed for this work.
+
+The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review remain in integration.
+
+The [release checks](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#mac-contention-and-release-order) now use one shared Mac gate for builds, full typechecks and deployments. An older checkout can still start work independently. [The combined build passed](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#integrated-prebuild), with 150 database tests and 57 focused checks. Live synthesis quality remains unverified.
+
 ## Library key points
 
-**Video finished.** [The existing request](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) saved 62 key points and 62 quotes across all 16 parts. The video remained unlinked. The original page could show progress before the Mac started reading. [The progress and retry controls are live](2026-12-16/knowledge-v2-video-takeaway-progress.md#production-verification) on green `4c4d12e1`. The released component displayed all 62 points in a local read-only check. Browser sign-in remains open. Work continues on a map for connected methods, examples and adaptations. The first browser error remains unidentified.
+**[The map is live](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification).** Open the Library video and select Knowledge. Start at the summary. Choose a topic and expand a section. Hover, focus or tap a number for the quote.
+
+The released component grouped all 62 points and 62 quotes from [the original 16 parts](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) into three topics and ten timed sections. The short video remains unlinked. Choose **Draft a brief** for an editable outline, one section or all points in a topic. [This example](2026-12-16/knowledge-v2-video-map-example.md) shows how to adapt the tutorial to another design tool.
+
+The saved points support playback order. They do not establish mandatory steps. Companion 102 asks future extractions to preserve connected methods, differing views and conditions. No new extraction ran. Both browser attempts reached sign-in. The [first transient error](2026-12-16/knowledge-v2-video-takeaway-progress.md#read-only-production-check) remains unidentified.
 
 ## Settings and unlink update
 
@@ -38,7 +50,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [The longer recording finished](2026-12-16/knowledge-v2-library-comparison-companion-100.md#longer-video-completed). After a lease expired, the job resumed at segment 176. It covered all 311 speech segments and 35 slides. Three pairs of proposals used identical wording with different evidence. Keep the evidence together when reviewing repeats. No paid API reservations were recorded. The original AI order was restored and verified.
 
-[Companion 101](2026-12-16/knowledge-v2-library-comparison-companion-101.md) targets the excessive searches on the shorter video. It is online. The comparison improvement has only disposable test evidence. The original destination stays revoked.
+[Companion 101](2026-12-16/knowledge-v2-library-comparison-companion-101.md) targets the excessive searches on the shorter video. Companion 102 includes this change. The comparison improvement has only disposable test evidence. The original destination stays revoked.
 
 ## Reader and cleanup update
 
@@ -52,8 +64,8 @@ All seven phases are live for internal use. **Video learning is partially verifi
 ## Production checks on 16 December
 
 - **Earlier signed-in checks.** Search opened the exact sixteen-day Statement and its revision 2 evidence. Back restored the query. All takeaways selected All findings. Some result snippets showed literal `**` formatting marks.
-- **Production.** The [green deployment](2026-12-16/knowledge-v2-settings-unlink-integration.md#signed-in-release-checks) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
-- **Mac.** Substo [updated to Companion 101](2026-12-16/knowledge-v2-settings-unlink-integration.md#companion-101) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
+- **Production.** The [blue deployment of 54124a50](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
+- **Mac.** Substo [updated to Companion 102](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
 - **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. The video tests verified 289 exact quotes. The separate automatic conversation import produced no new evidence for Review.
 
 ## Results against the seven goals

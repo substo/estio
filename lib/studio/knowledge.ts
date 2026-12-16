@@ -57,11 +57,12 @@ export async function getCurrentStudioKnowledgeInsight(locationId: string, id: s
   const pageSize = 50;
   const result = await studioDb.one<{
     statement: string;
+    videoConcept: boolean;
     headline: string | null;
     bullets: string[];
     evidence: { id: string; quote: string }[];
   }>(Prisma.sql`
-    SELECT h.statement,reading.headline,reading.bullets,ARRAY(
+    SELECT h.statement,rev.levels->>'format'='video_concept' AS "videoConcept",reading.headline,reading.bullets,ARRAY(
       SELECT jsonb_build_object('id',e.evidence_id,'quote',saved.citation->>'quote')
       ${resolvedCurrentEvidence(access)}
       ORDER BY e.evidence_id LIMIT ${pageSize + 1} OFFSET ${evidencePage * pageSize}
@@ -72,9 +73,10 @@ export async function getCurrentStudioKnowledgeInsight(locationId: string, id: s
     ${revisionReadingText}`);
   if (!result) return null;
   return {
-    statement: stripCitationTokens(result.statement),
-    headline: result.headline && stripCitationTokens(result.headline),
-    bullets: result.bullets.map(stripCitationTokens),
+    videoConcept: result.videoConcept,
+    statement: result.videoConcept ? result.statement : stripCitationTokens(result.statement),
+    headline: result.videoConcept ? result.headline : result.headline && stripCitationTokens(result.headline),
+    bullets: result.videoConcept ? result.bullets : result.bullets.map(stripCitationTokens),
     evidence: result.evidence.slice(0, pageSize),
     hasMoreEvidence: result.evidence.length > pageSize,
   };

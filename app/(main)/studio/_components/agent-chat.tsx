@@ -15,12 +15,14 @@ import { CREATION_STAGES, stageDraft, type CreationRecord, type CreationStage } 
 import { isShotDirectionSpan } from "@/lib/studio/storyboard-edit";
 import { sameScriptNarration } from "@/lib/studio/video-assembly/script";
 import { formatClock, parseDurationRequest, scriptStats, targetWords } from "@/lib/studio/script-length";
+import { videoCreativeText } from "./video-reuse";
+import { stripHighlights } from "@/lib/studio/source-highlights";
 import { studioTextConsent, type StudioTextProvider } from "@/lib/studio/text-provider";
 import { StudioTextProviderChoice } from "./text-provider-choice";
 import { useStudioTenantHeaders } from "./studio-tenant-context";
 import { SectionFit, useAgentDraft } from "./agent-workspace";
 import { OPEN_TAB_EVENT } from "./source-tabs";
-import { useOptionalSourceWorkspace } from "./source-workspace";
+import { useOptionalSourceWorkspace, type SourceVideoBrief } from "./source-workspace";
 import { AgentEvidenceChoice, type EvidenceMode, type EvidenceSourceFocus } from "./agent-evidence-choice";
 import { RelatedYoutubeVideos } from "./related-youtube-videos";
 import { SubjectCreation } from "./subject-creation";
@@ -60,6 +62,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     try { const key = `studio-agent-prefill:${recordId}`, prefill = sessionStorage.getItem(key); if (prefill) { sessionStorage.removeItem(key); setText(prefill.slice(0, AGENT_MESSAGE_LIMIT)); } } catch { /* no storage: start blank */ }
   }, [recordId]);
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const [error, setError] = useState("");
   const [applying, setApplying] = useState<string | null>(null);
   const created = useRef(initialTurns.length > 0 || Boolean(record));
@@ -138,29 +141,43 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runningId]);
 
-  async function send(raw: string, selection?: AgentSelection | null) {
+  async function send(raw: string, selection?: AgentSelection | null, brief?: SourceVideoBrief | null) {
     if (selection === undefined) selection = focus?.selection;
+    const useAttachedBrief = brief === undefined;
+    if (useAttachedBrief) brief = attachedBrief;
+    if ((useAttachedBrief && videoBrief && !attachedBrief) || (brief && selection)) {
+      setError("Remove or reopen the video brief before sending this message.");
+      return;
+    }
     const message = raw.trim();
-    if (!message || sending || running) return;
+    if (!message || sendingRef.current || running) return;
     if (message.length > messageLimit) { setError("Shorten the message or clear the selected context."); return; }
-    if (evidenceMode === "selected" && !evidenceIds.length) { setError("Choose at least one passage or change the source evidence mode."); return; }
-    const chosen = evidenceMode === "automatic" ? null : evidenceMode === "none" ? [] : evidenceIds;
+    if (!brief && evidenceMode === "selected" && !evidenceIds.length) { setError("Choose at least one passage or change the source evidence mode."); return; }
+    const chosen = brief || evidenceMode === "automatic" ? null : evidenceMode === "none" ? [] : evidenceIds;
     // A retry keeps its id only when the message, route, span and evidence choice are identical.
-    const researchScope = internetResearch && webReady && provider !== "openai" ? "internal_and_web" : "internal";
-    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope]);
+    const researchScope = !brief && internetResearch && webReady && provider !== "openai" ? "internal_and_web" : "internal";
+    const briefCommand = brief?.command;
+    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope, briefCommand ?? null]);
     if (pendingKey.current?.input !== input) pendingKey.current = { input, turnId: crypto.randomUUID() };
+    sendingRef.current = true;
     setSending(true); setError(""); dictation.stop();
     try {
       const response = await fetch(API, { method: "POST", headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ action: "send", recordId, turnId: pendingKey.current.turnId,
-        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
+        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...(briefCommand ? { videoBrief: briefCommand } : {}), ...studioTextConsent(provider, true) }) });
       const data = await response.json();
       if (!response.ok) { if (response.status < 500) pendingKey.current = null; setError(data.error || "The message could not be sent."); return; }
-      created.current = true; pendingKey.current = null; setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null); { const asked = parseDurationRequest(message); if (asked) setTarget(asked.kind === "set" ? asked.seconds : null); } try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
+      const ownMessage = stripHighlights(message);
+      const asked = parseDurationRequest(ownMessage);
+      const nextTarget = asked?.kind === "set" ? asked.seconds : asked?.kind === "clear" ? null : target;
+      created.current = true; pendingKey.current = null; setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null);
+      if (asked) setTarget(nextTarget);
+      try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
       if (scriptEditor) { scriptEditor.clearFocus(); scriptEditor.onSent(); }
       else { const url = new URL(window.location.href); url.searchParams.set("draft", recordId); url.searchParams.delete("new"); window.history.replaceState(null, "", url); }
-      upsert({ id: data.turnId, seq: turns.length + 1, message, provider, selection: selection ?? null, target: (() => { const asked = parseDurationRequest(message); return asked?.kind === "set" ? asked.seconds : asked?.kind === "clear" ? null : target; })(), status: "running", error: null, activity: [], waiting: "queued", route: null, result: null, inputs: { reads: [], checks: [], context: [] } });
+      upsert({ id: data.turnId, seq: turns.length + 1, message: ownMessage, provider, selection: selection ?? null, target: nextTarget, status: "running", error: null, activity: [], waiting: "queued", route: null, result: null, inputs: { reads: [], checks: [], context: [] } });
+      return true;
     } catch { setError("The outcome is unconfirmed. Press Send again to check this same message."); }
-    finally { setSending(false); }
+    finally { sendingRef.current = false; setSending(false); }
   }
 
   async function changeDraft(path: string, body: object, key: string, stage: CreationStage) {
@@ -185,7 +202,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   }
 
   // The Draft panel asks for scoped edits through this same send (same route, same visible consent).
-  useEffect(() => { sendRef.current = (message, selection) => void send(message, selection); return () => { sendRef.current = null; }; });
+  useEffect(() => { sendRef.current = (message, selection) => void send(message, selection, null); return () => { sendRef.current = null; }; });
   useEffect(() => {
     prepareMessage.current = message => {
       const next = [text.trim(), message].filter(Boolean).join("\n\n");
@@ -219,6 +236,16 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
 
   const last = turns.at(-1);
   const workspace = useOptionalSourceWorkspace();
+  const videoBrief = source ? workspace?.videoBrief : null;
+  const attachedBrief = workspace?.videoBriefCurrent && source && videoBrief?.sourceId === source.id
+    && source.version === videoBrief.command.sourceVersion ? videoBrief : null;
+  const composerMessage = text.trim() || (attachedBrief ? "Develop the selected video brief." : "");
+  const briefBlocked = Boolean(videoBrief && (!attachedBrief || focus));
+  useEffect(() => { if (attachedBrief) setResearchOpen(false); }, [attachedBrief]);
+
+  async function sendComposer() {
+    if (!briefBlocked) await send(composerMessage, undefined, attachedBrief);
+  }
   /** One click into the existing Related videos search with the assistant's phrase; the owner stays in control of picking, saving and transcribing. */
   useEffect(() => { if (researchOpen) researchHeading.current?.focus(); }, [researchOpen, researchPhrase]);
   function openRelated(query: string, origin: HTMLButtonElement) {
@@ -388,6 +415,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
                 {turn.inputs.checks.length ? <div><p className="font-medium">Length checks (measured by Studio)</p><ul className="list-disc pl-5">{turn.inputs.checks.map((check, i) => <li key={i}>{check}</li>)}</ul></div> : null}
                 <p className="font-medium">Reads</p>
                 {turn.inputs.reads.length ? <ul className="list-disc pl-5">{turn.inputs.reads.map((read, i) => <li key={i}>{read.tool}{read.items.length ? ` — ${read.items.slice(0, 3).join("; ")}` : ""}</li>)}</ul> : <p>No saved source text was read for this answer.</p>}
+                {turn.inputs.videoBrief ? <p className="whitespace-pre-wrap">{videoCreativeText(turn.inputs.videoBrief)}</p> : null}
                 <p>Also supplied: {turn.inputs.context.join("; ")}.</p>
               </>
             </div></details>
@@ -439,19 +467,35 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         {[["60 sec", "about 60 seconds"], ["90 sec", "about 90 seconds"], ["3 min", "about 3 minutes"]].map(([label, phrase]) => <button key={label} type="button" disabled={Boolean(running)} className="min-h-8 rounded-full border px-2.5 hover:bg-accent disabled:opacity-50"
           onClick={() => { setText(previous => `${previous.trim() ? previous.trim() + " " : ""}Make it ${phrase}.`.slice(0, AGENT_MESSAGE_LIMIT)); field.current?.focus(); }}>{label}</button>)}
       </div>
+      {!attachedBrief ? <>
       <AgentEvidenceChoice key={record?.id ?? source?.id ?? "fresh"} recordId={record?.id ?? (initialTurns.length ? recordId : null)} sourceId={source?.id ?? null}
         tenant={tenant} mode={evidenceMode} selected={evidenceIds} onMode={setEvidenceMode} onSelected={setEvidenceIds}
         focusedSource={evidenceFocus} onClearFocus={() => setEvidenceFocus(null)} disabled={sending || Boolean(running)} />
       <InternetResearchToggle ready={webReady} paid={provider === "openai"} disabled={sending || Boolean(running)} checked={internetResearch && webReady && provider !== "openai"} onChange={setInternetResearch} />
+      </> : null}
       </>}
+      {attachedBrief ? <div className="space-y-1 rounded-form-field border border-form-line p-2 text-sm [overflow-wrap:anywhere]">
+        <p className="font-semibold">Brief from Knowledge</p>
+        <p>{attachedBrief.title}</p>
+        <p className="text-xs text-form-muted">Include this selection when you send a message. Remove it to use other source evidence.</p>
+        <details>
+          <summary className="cursor-pointer">Review brief</summary>
+          <p className="mt-1 whitespace-pre-wrap">{videoCreativeText(attachedBrief.command.creative)}</p>
+        </details>
+        <Button type="button" variant="ghost" size="sm" className="min-h-10" disabled={sending} onClick={() => workspace?.setVideoBrief(null)}>Remove brief</Button>
+      </div> : videoBrief ? <div className="space-y-1">
+        <p role="status" className="text-xs text-form-muted">The saved read changed or is unavailable. Reopen the brief in Knowledge.</p>
+        <Button type="button" variant="ghost" size="sm" className="min-h-10" onClick={() => workspace?.setVideoBrief(null)}>Remove brief</Button>
+      </div> : null}
+      {attachedBrief && focus ? <p role="status" className="text-xs text-form-muted">Remove the brief to edit the selected script text.</p> : null}
       <label htmlFor={`${fieldId}-msg`} className="sr-only">Message</label>
-      <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={messageLimit} disabled={Boolean(running)}
+      <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={messageLimit} disabled={Boolean(running) || sending}
         placeholder={running ? "Working on your last message…" : focus ? "What should change in this block?" : scriptEditor ? "What would you like to change in this script?" : "What do you want to make? Or give feedback."}
         onChange={event => setText(event.target.value)}
-        onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat) void send(text); }}
+        onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat && !briefBlocked) void sendComposer(); }}
         className="block w-full resize-none rounded-md border bg-background p-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:text-sm" />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" className="min-h-10" disabled={sending || Boolean(running) || !text.trim() || evidenceMode === "selected" && evidenceIds.length === 0} onClick={() => void send(text)}>{sending ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="mr-2 h-4 w-4" />}Send</Button>
+        <Button type="button" className="min-h-10" disabled={sending || Boolean(running) || !composerMessage.trim() || briefBlocked || !attachedBrief && evidenceMode === "selected" && evidenceIds.length === 0} onClick={() => void sendComposer()}>{sending ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="mr-2 h-4 w-4" />}Send</Button>
         {dictation.supported ? <Button type="button" variant="outline" size="icon" className="h-10 w-10" onClick={dictation.toggle} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate"}>{dictation.listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
         <SubjectCreation key={`${scope}:${recordId}`} tenant={tenant} recordId={recordId} version={record?.version ?? 0} disabled={sending || Boolean(running)} />
         {newDraftHref && (turns.length || record) ? <Button asChild variant="ghost" className="min-h-9 px-2 text-xs"><Link href={newDraftHref}>Start a new draft</Link></Button> : null}

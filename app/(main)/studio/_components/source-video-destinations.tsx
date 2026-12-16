@@ -45,7 +45,7 @@ export function AddVideoToKnowledge({ locationId, recordId, onConfirmed }: {
       <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
         <DialogHeader className="pr-5 text-left">
           <DialogTitle>Add to Knowledge</DialogTitle>
-          <DialogDescription>Choose a subject or topic. Studio compares saved transcript and slide text with shared Knowledge.</DialogDescription>
+          <DialogDescription>Choose a subject or topic. Studio compares the video’s full saved transcript and slide text with shared Knowledge.</DialogDescription>
         </DialogHeader>
         <VideoDestinationPicker locationId={locationId} recordId={recordId} confirmLabel="Compare and save in" busy={busy}
           onConfirm={selection => void submit(selection)} autoFocus />

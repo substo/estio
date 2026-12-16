@@ -47,6 +47,10 @@ export function v2ReviewVisible(reader: Reader) {
     WHERE (m.location_id,m.location_app,m.clerk_user_id)=(c.location_id,${reader.app},${reader.userId})
       AND NOT EXISTS (SELECT FROM studio.platform_profile_deletions d WHERE (d.app,d.clerk_user_id)=(m.location_app,m.clerk_user_id))
       AND CASE
+        WHEN c.status IN ('pending','dismissed') AND c.receipt ? 'videoConcept' THEN
+          jsonb_array_length(c.receipt->'evidence')=jsonb_array_length(
+            studio.studio_read_knowledge_pending_quotes(c.location_id,${reader.app},${reader.userId},c.subject_id,
+              CASE WHEN pg_input_is_valid(c.idempotency_key,'uuid') THEN c.idempotency_key::uuid END))
         WHEN m.role IN ('owner','admin') THEN true
         WHEN c.status='applied' THEN NOT EXISTS (
           SELECT FROM (

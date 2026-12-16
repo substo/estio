@@ -5,6 +5,16 @@
 
 set -eo pipefail
 
+LOCAL_DEPLOY_PLATFORM=$(command -p uname -s)
+if [[ "$LOCAL_DEPLOY_PLATFORM" == Darwin ]]; then
+    # Keep the original PID for the lease client and the deploy's signal traps.
+    if [[ "${ESTIO_LOCAL_DEPLOY_REENTRY:-}" != "$$" ]]; then
+        exec python3 scripts/local-heavy-work.py run deploy /bin/bash "$0" "$@"
+    fi
+    python3 scripts/local-heavy-work.py verify-deploy
+    unset ESTIO_LOCAL_DEPLOY_REENTRY
+fi
+
 SERVER="root@138.199.214.117"
 # Optional: run one Studio cron job once on the server after cutover (inside the lease) and print its log.
 # Every release runs the Studio schedule sweep once after cutover: it wakes opted-in conversation learning for the serving revision, so the
@@ -83,8 +93,10 @@ if [ "$PRISMA_SCHEMA_SYNC_MODE" != "migrate-only" ]; then
 fi
 GUARD_REMOTE="python3 /usr/local/lib/estio/deploy-guard.py"
 GUARD_HASH=$(shasum -a 256 scripts/deploy-server-guard.py | awk '{print $1}')
-/usr/bin/ssh "$SERVER" "$GUARD_REMOTE verify-code $GUARD_HASH"
-LIVE_RELEASE=$(/usr/bin/ssh "$SERVER" "$GUARD_REMOTE inspect")
+# Keep the local gate descriptor out of SSH processes that can outlive this deploy.
+guard_ssh() { /usr/bin/ssh "$@" 198>&-; }
+guard_ssh "$SERVER" "$GUARD_REMOTE verify-code $GUARD_HASH"
+LIVE_RELEASE=$(guard_ssh "$SERVER" "$GUARD_REMOTE inspect")
 LIVE_REVISION=$(printf '%s' "$LIVE_RELEASE" | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>process.stdout.write(JSON.parse(s).revision))')
 CANDIDATE=$(node scripts/deploy-candidate.cjs "$LIVE_REVISION")
 RELEASE_REVISION=$(printf '%s' "$CANDIDATE" | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>process.stdout.write(JSON.parse(s).revision))')
@@ -109,14 +121,14 @@ done
 [ -f "$LEASE_READY" ] || { echo 'Deployment lease timed out' >&2; exit 1; }
 # Every SSH/rsync operation is supervised by the holder of the server lock.
 SSH_OPTS="-o ControlMaster=no -o ControlPath=none"
-ssh() { python3 scripts/deploy-ssh.py "$@"; }
+ssh() { python3 scripts/deploy-ssh.py "$@" 198>&-; }
 assert_release_input() {
     node scripts/deploy-candidate.cjs "$LIVE_REVISION" "$RELEASE_REVISION" "$RELEASE_REVISION" >/dev/null
     kill -0 "$LEASE_CLIENT_PID"
     if [ -n "${BUILD_SOURCE_HASH:-}" ] && [ "$(node scripts/deploy-build-fingerprint.cjs)" != "$BUILD_SOURCE_HASH" ]; then
         echo 'Source/environment changed after build' >&2; exit 1
     fi
-    /usr/bin/ssh "$SERVER" "$GUARD_REMOTE check $DEPLOY_TOKEN $LIVE_REVISION"
+    guard_ssh "$SERVER" "$GUARD_REMOTE check $DEPLOY_TOKEN $LIVE_REVISION"
 }
 assert_release_input
 # Read-only production diagnostics, captured while this release holds the lease (opt out with DEPLOY_DIAGNOSTICS=0). Never fails the deploy.
@@ -450,7 +462,7 @@ rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
            --exclude='SIMRelay/simrelay-android/app/build/' \
            --exclude='tmp/' \
            --exclude='documentation/' \
-            ./ $SERVER:$TARGET_DIR/
+            ./ $SERVER:$TARGET_DIR/ 198>&-
 
 # Step 4: Configure Env (Use the same file we just created)
 # Step 4: Configure Env (Use the same file we just created)

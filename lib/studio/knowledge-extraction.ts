@@ -27,7 +27,7 @@ export async function getKnowledgeExtractionInputs(locationId:string,sourceId:st
  } catch(error) { if(error instanceof StudioDbError && ["22023","42501"].includes(error.code??""))return null;throw error; }
 }
 export function readStudioKnowledgeCommand(value: unknown) {
-  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage", "curate", "intake", "confirmAgent", "clearAgent", "agentTriage"].includes(String(value.action))) {
+  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "synthesizeVideo", "retryBatch", "annotate", "approve", "triage", "curate", "intake", "confirmAgent", "clearAgent", "agentTriage"].includes(String(value.action))) {
     return readKnowledgeOutlineCommand(value as Record<string, unknown>);
   }
   return readKnowledgeExtractionCommand(value);
@@ -111,6 +111,21 @@ async function videoTakeawayQueueState(access: StudioAccess, outline: KnowledgeO
 
 export async function executeKnowledgeExtraction(locationId:string,command:ReturnType<typeof readStudioKnowledgeCommand>){
  const access=await requireOwnStudioCommandLocation(locationId);
+ if (command.action === "synthesizeVideo") {
+   try {
+     return await studioDb.call<{ outlineId: string; jobId: string | null }>("studio_start_video_synthesis", {
+       p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_command: command,
+     });
+   } catch (error) {
+     if (error instanceof StudioDbError) {
+       if (error.code === "P0002") throw new StudioCommandError("Choose a current, completed Library video read.", 409);
+       if (error.code === "P2020") throw new StudioCommandError("Use Studio Companion 103 or later with Text work and a ready subscription in this Location’s AI order.", 409);
+       if (error.code === "P2012") throw new StudioCommandError("Wait for a video synthesis to finish and try again.", 409);
+       if (error.code === "23505") throw new StudioCommandError("This request was already used. Reload and try again.", 409);
+     }
+     throw error;
+   }
+ }
  if (command.action === "intake") {
    try {
      const jobId = await enqueueKnowledgeIntake({

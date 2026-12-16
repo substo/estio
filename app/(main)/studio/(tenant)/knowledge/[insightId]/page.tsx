@@ -38,8 +38,8 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
       <p role="status">This result may have changed. Search again to find current information.</p>
       {back}
     </main>;
-    const statement = presentKnowledgeStatement(result.statement);
-    const headline = result.headline ? presentKnowledgeStatement(result.headline) : statement;
+    const statement = result.videoConcept ? result.statement : presentKnowledgeStatement(result.statement);
+    const headline = result.headline ? (result.videoConcept ? result.headline : presentKnowledgeStatement(result.headline)) : statement;
     return <main className={`${screenClass} [overflow-wrap:anywhere]`}>
       <EvidenceFocusReturn />
       <header className="space-y-2">
@@ -82,7 +82,7 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
       <header className="space-y-3">
         <nav className="flex flex-wrap gap-4 text-sm"><Link href={`${root}/knowledge`} className="text-muted-foreground hover:underline">Knowledge</Link><Link href={root} className="text-muted-foreground hover:underline">{result.access.locationName}</Link></nav>
         <div className="flex flex-wrap gap-3 text-sm text-muted-foreground"><span>Current status: {insight.status}</span><span>Revision {insight.version}</span><span>{text(imported.kind)?.replaceAll("_", " ") || "Finding"}</span>{topic ? <span>Topic: {text(topic.payload.name) || topic.id}</span> : text(imported.suggested_topic) ? <span>Suggested topic: {text(imported.suggested_topic)}</span> : null}</div>
-        <h1 className="whitespace-pre-wrap text-3xl font-semibold tracking-tight">{presentKnowledgeStatement(insight.statement)}</h1>
+        <h1 className="whitespace-pre-wrap text-3xl font-semibold tracking-tight">{insight.payload.origin === "video_concept" ? insight.statement : presentKnowledgeStatement(insight.statement)}</h1>
         <p className="text-sm text-muted-foreground">Read the current Statement and its saved citations.</p>
       </header>
       <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="Knowledge source">

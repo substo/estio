@@ -8,6 +8,11 @@ import { studioCommandResponse } from "../../lib/studio/command-http";
 import { createStudioDb, StudioDbError, type StudioDb } from "../../lib/studio/db";
 import { PAIRING_CODE_ALPHABET } from "../../lib/studio/devices-policy";
 import type { KnowledgeOutline } from "../../lib/studio/knowledge-outline";
+import { createSubscriptionTextRunHandler } from "../../lib/studio/companion/text-run";
+import { defaultDeviceConfig, readDeviceCommand } from "../../lib/studio/devices-policy";
+import type { StudioJob } from "../../lib/studio/worker/queue";
+import { studioTextConsent } from "../../lib/studio/text-provider";
+import type { VideoSynthesis } from "../../lib/studio/video-synthesis";
 
 const url = new URL(process.env.STUDIO_TEST_DATABASE_URL ?? "postgresql://invalid");
 const socket = url.searchParams.get("host");
@@ -177,4 +182,99 @@ test("video takeaway API reuses the enrolled outline and exposes only the owner'
   assert.equal((await post({ requestId: randomUUID() })).status, 409);
   const [{ count }] = await client.$queryRaw<{ count: number }[]>`select count(*)::int from studio.studio_jobs where location_id=${locationId}`;
   assert.equal(count, 1);
+});
+
+test("the legacy video command dispatches on the real device path and reloads a validated result", async () => {
+  const { getKnowledgeOutline, executeKnowledgeExtraction, readStudioKnowledgeCommand } = await import("../../lib/studio/knowledge-extraction");
+  const source = randomUUID();
+  actor = owner;
+  macReady = true;
+  await client.$executeRaw`update studio.studio_devices set report=report||'{"deviceAiRouteVersion":1,"videoSynthesisVersion":1,
+    "claude":{"ready":true,"authenticated":true,"loginMethod":"claudeai"},"capacity":{"codex":true,"claude":true}}'::jsonb
+    where id=${pairedDevice}::uuid`;
+  const transcript = "Check how damp the soil is after the rain before restarting the watering schedule.";
+  await client.$executeRaw`select studio.studio_save_record(${locationId},${source}::uuid,'reference',
+    'Garden demonstration',jsonb_build_object('format','video','transcript',${transcript}::text),0,${owner})`;
+
+  const post = async (command: Record<string, unknown>) => {
+    const response = await studioCommandResponse(new Request(`${origin}/studio/knowledge/extractions/api`, {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(command),
+    }), { profile: async () => ({ origin }), parse: readStudioKnowledgeCommand,
+      execute: parsed => executeKnowledgeExtraction(locationId, parsed) });
+    return { status: response.status, payload: await response.json() };
+  };
+  const started = await post({ action: "enqueueOutline", requestId: randomUUID(), sourceId: source, expectedVersion: 1,
+    mode: "record_text", inputId: "transcript", ...studioTextConsent("subscription", true) });
+  assert.equal(started.status, 200);
+  const outlineId: string = started.payload.outlineId;
+  const claim = async () => (await db.call<{ jobs: StudioJob[] }>("studio_claim_scheduled_device", {
+    p_token_hash: token, p_app: app,
+    p_body: readDeviceCommand("claim_scheduled", { workerId: "video-synthesis", limit: 1, leaseSeconds: 30, resourceMode: "normal", textReady: true }),
+    p_estio_authorized_by: null, p_observed: null,
+  })).jobs;
+  const complete = (job: StudioJob, result: Record<string, unknown>) => db.call("studio_priority_device_command", {
+    p_token_hash: token, p_app: app, p_estio_authorized_by: null, p_observed: null, p_operation: "complete",
+    p_body: readDeviceCommand("complete", { workerId: "video-synthesis", jobId: job.id, leaseToken: job.lease_token, result }),
+  });
+
+  const [reading] = await claim();
+  const snapshot = reading.payload.snapshot as { units: { id: string }[] };
+  assert.equal(await complete(reading, { provider: "codex", model: "native-default", output: { findings: [{
+    kind: "claim", unitId: snapshot.units[0].id, evidenceRole: "proof", quote: transcript,
+    statement: transcript, suggestedTopic: "Watering", topicPath: ["Watering"],
+    curation: { featured: true, use: "Watering after rain", equivalentPoint: null, basis: "advice" },
+  }] } }), true);
+  const read = await getKnowledgeOutline(locationId, outlineId);
+  assert.equal(read?.synthesis, undefined);
+  assert.equal((await claim()).length, 0, "visiting a completed legacy read started no job");
+  const command = { action: "synthesizeVideo", outlineId, requestId: randomUUID(), ...studioTextConsent("subscription", true) };
+  assert.equal((await post({ ...command, confirmSubscription: false, confirmPaid: true })).status, 400);
+  actor = teammate;
+  assert.equal((await post(command)).status, 403);
+  actor = owner;
+  const queued = await post(command);
+  assert.equal(queued.status, 200);
+  assert.deepEqual(await post(command), queued);
+  assert.equal((await getKnowledgeOutline(locationId, outlineId))?.synthesis?.status, "queued");
+
+  const [first] = await claim();
+  assert.equal(first.id, queued.payload.jobId);
+  assert.equal(first.payload.workflow, "video_synthesis");
+  assert.equal(first.payload.provider, "codex");
+  assert.equal(await db.call("studio_priority_device_command", {
+    p_token_hash: token, p_app: app, p_estio_authorized_by: null, p_observed: null, p_operation: "fail",
+    p_body: readDeviceCommand("fail", { workerId: "video-synthesis", jobId: first.id, leaseToken: first.lease_token,
+      failure: { code: "subscription_capacity", message: "Fixture capacity pause.", retryable: true, retryAfterSeconds: 300 } }),
+  }), "retry_scheduled");
+  const [job] = await claim();
+  assert.equal(job.id, first.id);
+  assert.equal(job.payload.provider, "claude");
+  const key = `finding:${read?.batches[0].reviewId}:0`;
+  const result: VideoSynthesis = {
+    overview: { title: "Check moisture before watering", text: "The gardener checks the soil to decide when watering should resume after rain.", refs: [key] },
+    concepts: [{ title: "Check the soil", text: "Test whether the soil is still damp.", kind: "method", refs: [key], details: [], steps: [] }],
+    ideas: [{ title: "Test a different soil", angle: "Compare soil types after equal rain.", hook: "Which soil stays damp?",
+      payoff: "Show how to set up a moisture check.", refs: [key] }],
+  };
+  let calls = 0;
+  const run = createSubscriptionTextRunHandler({
+    adapter: provider => ({
+      provider, readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "claudeai", models: [] }),
+      generate: async request => {
+        calls++;
+        assert.match(request.prompt, /Check how damp the soil is after the rain/);
+        return request.validate(result);
+      },
+    }),
+    usage: async () => ({ claudeAgent: { remaining: 90, windows: [], at: new Date().toISOString() } }),
+    enabled: () => true, config: () => ({ ...defaultDeviceConfig, features: { ...defaultDeviceConfig.features, text: true } }),
+    configVersion: () => Number(job.payload.configVersion),
+  });
+  const reply = await run(job, { workerId: "video-synthesis", signal: new AbortController().signal });
+  assert.equal(await complete(job, reply), true);
+  assert.equal(await complete(job, reply), false);
+  assert.deepEqual((await getKnowledgeOutline(locationId, outlineId))?.synthesis, { status: "ready", completed: 1, total: 1, rememberReadId: job.id, result });
+  assert.deepEqual((await getKnowledgeOutline(locationId, outlineId))?.synthesis?.result, result);
+  assert.equal((await claim()).length, 0);
+  assert.equal(calls, 1);
 });
