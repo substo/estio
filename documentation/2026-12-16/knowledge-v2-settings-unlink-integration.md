@@ -34,3 +34,25 @@ All 101 focused checks passed with the repository JSX test configuration and mod
 The owner approved `a4244145`. The fast-forward from `fa998663` and the clean canonical revision matched the fetched branch. At 10:00 UTC, the paired Mac reported Companion 100, E5 and both admission checks. No embedding or job lease was active. Three queued repository jobs had outdated watch tokens. No video job was queued or running. The shorter video had one revoked destination and no active one. The longer test had one active destination.
 
 The deployment started at 10:00 UTC. During the initial load wait, another release advanced the canonical checkout to `94780d8b`. This merge retained the approved commit as a parent. It included two additional platform migrations. The owned script selected the newer checkout after the wait. I stopped my run during the second wait before the build, upload, migration or traffic switch. It exited 143 and ran its lease cleanup. Free space measured 23,109,431,296 bytes immediately before invocation and 16,488,005,632 at its lowest sampled point during the wait. The serving manifest, version and public HTML still matched `fa998663` on blue with build `jmtgB7qG2j9W9AT_BqqFt`. Health and the required web and worker processes passed. The other release process retained responsibility for its own rollout.
+
+## Signed-in release checks
+
+The shared rollout delivered `94780d8b` on green. Its second parent is `a4244145`. The Knowledge screens, Library screens and Mac implementation match the approved candidate. The canonical checkout was clean. At 10:56 UTC and again after the device update, canonical BUILD_ID, the serving manifest, the version endpoint and the public HTML all returned `igPzZtktk-A1Me84t7EU4`. Public health, the active web slot, the Studio worker and the scrape worker passed. The ledger had 286 finished migrations and zero unresolved migrations. The deployed unlink migration matched the local checksum. No second Knowledge deployment was needed.
+
+The first browser used a separate profile with no sign-in. I closed it and used the signed-in desktop preview. Read-only checks passed on five Substo pages.
+
+| Page | Observed |
+|---|---|
+| Library → short video → Knowledge | “No Knowledge destinations linked.” The old stopped comparison was absent. Add to Knowledge was available. Video takeaways described the saved transcript, the excluded summary and slides, and the Library destination. |
+| Subject settings | The breadcrumb and heading named the subject. Accepted sources omitted the video, the inactive row and its former Relink action. The general settings link pointed to `/settings/knowledge`. |
+| Knowledge home | Knowledge settings linked to `/settings/knowledge`. |
+| Settings menu | Knowledge linked to the same general page. |
+| Settings → Knowledge | The page named the current brand and explained the scope of shared review. Research models, search indexing and Mac permissions linked to AI settings. It explained where to manage each subject. |
+
+The short recording had one revoked destination, zero active destinations and no active job. The longer recording retained one active destination and no active job. I did not relink either video, retry learning, change shared settings, approve a proposal or remove accepted facts. The signed-in checks covered the displayed state. Mutations and phone layouts used disposable fixtures.
+
+## Companion 101
+
+The Location count included three queued repository checks. All three had obsolete watch tokens. The device claim requires a matching token. None had a lease or any attempts. The pre-restart check found zero active jobs, zero claimable queued jobs and zero leased embeddings. I did not clear the queue. The idle Mac restarted at 10:59:18 UTC using its existing pairing. The first new heartbeat lacked the encoder. At 11:00 UTC Companion 101 reported Setup 14, enabled processing, E5 and both CLI admissions. Both editions reported zero paid holds and zero recent settlements. Estio had no paired Mac. The three stale checks remained in the queue. The aggregate queue count can therefore overstate actionable work.
+
+Post-release inventory reported 19,100,041,216 bytes free after cache preflight. The two merged implementation checkouts were marked for retirement. The main checkout stays active. The separate conversation change `eaa42baa` remains local and was excluded from this deployment. This release checks the device startup. It does not establish real model usage for a new comparison on the unlinked video.
