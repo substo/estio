@@ -279,9 +279,9 @@ function LanguagePicker({
                     className="h-auto min-h-[64px] w-full justify-between rounded-lg px-3 py-2 text-left hover:bg-muted"
                 >
                     <span className="min-w-0">
-                        <span className="block text-[11px] font-medium uppercase text-muted-foreground">{label}</span>
+                        <span className="block text-xs font-medium text-form-muted">{label}</span>
                         <span className="block truncate text-base font-semibold text-foreground">{resolved === "auto" ? autoLabel : languageLabel(resolved)}</span>
-                        {hint && <span className="block truncate text-[11px] text-muted-foreground">{hint}</span>}
+                        {hint && <span className="block truncate text-xs text-muted-foreground">{hint}</span>}
                     </span>
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 text-muted-foreground" />
                 </Button>
@@ -1639,7 +1639,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                         type="button"
                                         variant={twoWay ? "secondary" : "outline"}
                                         size="sm"
-                                        className="h-8 w-[72px] gap-1 rounded-full px-1"
+                                        className="h-8 w-[84px] gap-1 rounded-full px-1"
                                         aria-pressed={twoWay}
                                         aria-label={`${twoWay ? "Two-way" : "One-way"} translation. Switch to ${twoWay ? "one-way" : "two-way"}.`}
                                         title={`${twoWay ? "Two-way" : "One-way"} translation · click to switch`}
@@ -1647,13 +1647,13 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                         disabled={modePending || modeSwitchPending || micStreaming}
                                     >
                                         {twoWay ? <ArrowLeftRight className="h-4 w-4 shrink-0" /> : <ArrowRight className="h-4 w-4 shrink-0" />}
-                                        <span className="text-[10px]">{twoWay ? "Two-way" : "One-way"}</span>
+                                        <span className="text-xs">{twoWay ? "Two-way" : "One-way"}</span>
                                     </Button>}
                                     <Button
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-7 w-[72px] gap-1 rounded-full px-1 text-[10px]"
+                                        className="h-7 w-[84px] gap-1 rounded-full px-1 text-xs"
                                         onClick={swapLanguages}
                                         aria-label="Swap languages"
                                     >
@@ -1744,8 +1744,8 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                                 index === transcriptRows.length - 1 && "ring-1 ring-border"
                                             )}
                                         >
-                                            <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-muted-foreground">
-                                                <span>{message.speaker}</span>
+                                            <div className="mb-1 flex items-center justify-between text-xs font-medium text-form-muted">
+                                                <span className="capitalize">{message.speaker}</span>
                                                 <span><StudioTime value={message.timestamp} style="time" /></span>
                                             </div>
                                             <div className="flex items-start gap-2">
@@ -1759,7 +1759,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                 })}
                                 {isInterpreterMode && visibleLiveCaptions.map((caption) => (
                                     <div key={`${caption.channel}:${caption.targetLanguage}`} className="rounded-2xl border border-primary/30 bg-background px-4 py-3" aria-live="polite">
-                                        <div className="mb-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+                                        <div className="mb-1 text-xs font-medium text-form-muted">
                                             {caption.channel === "output" ? `Live translation · ${languageLabel(caption.targetLanguage)}` : "Live original"}
                                         </div>
                                         <div className="text-base leading-relaxed">{caption.text}</div>
