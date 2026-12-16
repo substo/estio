@@ -326,7 +326,7 @@ export function ContactRequirementProposals({
                             <div className="space-y-1">
                                 <div className="text-xs font-medium text-form-muted">Evidence</div>
                                 {evidenceItems.map((item, index) => (
-                                    <div key={`${item.sourceId || index}`} className="text-xs text-form-body rounded bg-white/70 border px-2 py-1">
+                                    <div key={`${item.sourceId || index}`} className="text-xs text-form-body rounded border border-form-line bg-[color:color-mix(in_srgb,var(--form-surface)_70%,transparent)] px-2 py-1">
                                         {item.field ? <span className="font-medium">{formatFieldLabel(item.field)}: </span> : null}
                                         {item.quote || item.text || "Evidence captured"}
                                     </div>
