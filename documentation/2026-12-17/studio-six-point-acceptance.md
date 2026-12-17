@@ -94,3 +94,24 @@ The production read returned 16 parts, 62 verified points and two methods. The v
 Automatic selection reserves space for the creator by limiting its initial material to 8,000 bytes. It selected neither complete method on this video. The overview with either individual method would have fit the 16,000-byte observation limit with the default brief. The combination with both methods exceeded it.
 
 The shared browser redirected the Library link to sign-in before and after deployment. The owner approved temporary Codex-only routing for the signed-in test. The test did not start. No shared AI settings changed, no paid call ran and no new draft or Knowledge link was created. After sign-in, test an initial round and a focused response to feedback, save a selected idea, edit its brief and use Write script. Check the same draft from Library and Content. Restore the original order only if unchanged.
+
+## Signed-in workflow on 17 December
+
+After sign-in, the coordinator used the shared browser at a width of 539 CSS pixels. The user had opened the source. The Mac status control showed video readiness and enabled text processing. Ask AI opened and closed as a sheet. The Knowledge picker offered the whole video and two workflows with three and four steps. Selecting the first workflow opened the destination search. The coordinator closed it without submitting. Both link counts remained zero.
+
+The first Brainstorm click returned HTTP 503 after 10.3 seconds. Studio saved a linked draft and a failed turn with no model round. The interface reported lost contact. **Retry same request** recovered the failure. **New ideas** succeeded on the same draft. No second draft was necessary. The first request failed during admission. The available information does not identify the underlying exception.
+
+| Saved turn | Material | Result | Job time |
+| --- | --- | --- | --- |
+| 1 | Automatic overview | Failed before dispatch | No job |
+| 2 | Automatic overview | Three ideas | 35 seconds |
+| 3 | Selected method and typed feedback | Three revised ideas | 28 seconds |
+| 4 | Selected method and edited brief | One script proposal | 29 seconds |
+
+Each successful request included three Knowledge matches, one past hook and zero templates. The input to the writing job matched all 1,340 characters of the saved brief. All three jobs completed on device Codex. The test used internal research only. No paid usage was recorded. The coordinator restored the exact original AI settings and verified them against the saved audit entry. The Mac had no active job.
+
+The initial angles were generic. Selecting the method and supplying a goal together improved relevance. This test cannot separate those two effects. The selected idea became a blind comparison. The script distinguished planning in Studio from building the skill externally. It marked the sample measurement as illustrative and left the result open. The past-tense narration assumes the creator completes the experiment before recording. Verify the actual builds and measurements before filming. Some supporting quotes concern the original tutorial and do not establish the proposed experiment's outcome.
+
+**Use as Script** saved the proposal exactly as an editable draft with 183 spoken words, nine narration blocks and 13 visual notes. Both **Back to source → Script → Resume script** and **Content → Open brief and script** reopened the same record. The opening and ending survived both returns. Selecting narration exposed **Suggest edits**. No additional generation ran. The earlier draft stayed separate. No approval, publication, render, shared memory change or Knowledge write ran.
+
+The brief and the script are usable for planning. The draft title still repeats the source title. The Context panel displayed an older Companion requirement when it opened. The test did not use web research, microphone input, physical touch gestures or live template retrieval. First-click reliability and automatic method selection remain open.

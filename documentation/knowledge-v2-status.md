@@ -10,7 +10,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [The six Studio changes are live](2026-12-17/studio-six-point-acceptance.md#production-rollout-and-live-video-checks) on blue at `76bd15f4`, build `MpBYr7JDDn0_Zb82t-VPe`. Companion 105 is healthy. Both sites served this build. The migration, worker readiness and soak checks passed. The earlier 286 combined tests and 150 database tests used fixtures.
 
-A live data check confirmed all 62 points on the test video. Automatic Brainstorm selected six overview quotes. Its initial size limit excluded both complete methods. Each method fits when selected individually. Browser sign-in is still required to evaluate the ideas, editable brief and script together.
+A live data check confirmed all 62 points on the test video. Automatic Brainstorm selected six overview quotes. Its initial size limit excluded both complete methods. Each method fits when selected individually. [The signed-in test](2026-12-17/studio-six-point-acceptance.md#signed-in-workflow-on-17-december) recovered from a first-click HTTP 503 on the same draft. Selecting a method and giving feedback improved the ideas. Codex used the complete edited brief. The 183-word script reopened from both Library and Content. The original AI order was restored. The comparison still needs real measurements before filming.
 
 The creator can resume the same script from either entry point. Brainstorm uses the overview and complete concepts that fit. It offers optional Context settings and responds to votes or comments. The latest Ask AI answer can suggest a complete concept through its source quotes. The user confirms any shared destination.
 
