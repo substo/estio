@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Menu } from "lucide-react"
 import config from "@/config"
 import ModeToggle from "@/components/mode-toggle"
+import { MacChip } from "@/app/(main)/studio/_components/workspace/mac-chip"
 import { AICostBadge } from "@/components/ai-cost-badge"
 import { AdminNotificationBell } from "@/components/notifications/admin-notification-bell"
 import { ProductSwitcher, type ProductKey } from "@/components/product-switcher"
@@ -29,6 +30,7 @@ export function AppHeader({
   product,
   app,
   activeLocationId,
+  studioLocationId,
   locations,
   platformLoginLocations,
   canViewAiUsage,
@@ -36,7 +38,7 @@ export function AppHeader({
   groups,
   footerGroups,
   locationAdmin,
-}: Pick<AppShellData, "app" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage"> & {
+}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage"> & {
   product: ProductKey
   productConfig: ProductShellConfig
   groups?: AdminNavGroup[]
@@ -93,6 +95,7 @@ export function AppHeader({
           </div>
         ) : null}
         {tenantWidgets ? <AdminNotificationBell /> : null}
+        {activeLocationId && studioLocationId ? <MacChip key={activeLocationId} locationId={activeLocationId} /> : null}
         {tenantWidgets && canViewAiUsage ? (
           <div className={AI_USAGE_SLOT_CLASS}>
             <AICostBadge />

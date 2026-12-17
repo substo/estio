@@ -8,7 +8,7 @@ import { clipLabel, focusedInstruction, suggestedPrompts, type SelectedClip } fr
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** The always-docked agent: a persisted thread, a context chip (whole video or the selected clip), and suggested prompts. */
+/** Video editing in the shared assistant: a persisted thread, a context chip (whole video or the selected clip), and suggested prompts. */
 export function AgentDock({ thread, projectKept, busy, selected, onClearSelection, onSend, pending, error, notice, draft, onDraft, onStop, stopping }: {
   thread: VideoThreadMessage[]; projectKept: boolean; busy: boolean; selected: SelectedClip | null; onClearSelection: () => void;
   onSend: (text: string) => void; pending: boolean; error?: string; notice?: string;
@@ -20,7 +20,7 @@ export function AgentDock({ thread, projectKept, busy, selected, onClearSelectio
   const send = (value: string) => { const t = value.trim(); if (!t) return; onSend(selected ? focusedInstruction(selected, t) : t); setText(""); };
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 text-sm">
-      <div className="flex items-center justify-between gap-2"><h2 className="font-medium">{ASK_AI}</h2>
+      <div className="flex items-center justify-between gap-2"><span className="font-medium">Video edits</span>
         <span className="inline-flex max-w-[70%] items-center gap-1 rounded-full bg-[var(--form-soft)] px-2 py-1 text-xs" title={`What ${ASK_AI} is looking at`}>
           <span className="truncate">{selected ? `Focus: ${clipLabel(selected)}` : "Focus: whole video"}</span>
           {selected ? <button type="button" aria-label="Clear focus" onClick={onClearSelection} className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-accent"><X aria-hidden className="h-3 w-3" /></button> : null}</span></div>
@@ -36,7 +36,7 @@ export function AgentDock({ thread, projectKept, busy, selected, onClearSelectio
       <div className="flex flex-wrap gap-2">{suggestedPrompts(Boolean(selected)).map(p => <button key={p} type="button" disabled={disabled} onClick={() => setText(p)} className={formButtonClass({ variant: "surface", size: "sm" })}>{p}</button>)}</div>
       <form onSubmit={e => { e.preventDefault(); send(text); }} className="space-y-2">
         <label className="block"><span className="sr-only">Message to {ASK_AI}</span>
-          <textarea value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send(text); } }} maxLength={900} rows={3} disabled={disabled}
+          <textarea data-assistant-field value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send(text); } }} maxLength={900} rows={3} disabled={disabled}
             placeholder={busy ? `${ASK_AI} is working…` : selected ? "What should change about this clip?" : "What should change?"} className="fm-field block w-full" /></label>
         <button type="submit" disabled={disabled || !text.trim()} className={formButtonClass({ variant: "primary" })}>{pending ? "Sending…" : busy ? `${ASK_AI} is working…` : "Send"}</button>
         {busy ? <button type="button" onClick={onStop} disabled={stopping} className={formButtonClass({ variant: "surface", className: "ml-2 text-form-danger" })}>{stopping ? "Stopping…" : "Stop"}</button> : null}

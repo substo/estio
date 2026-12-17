@@ -71,7 +71,12 @@ test("a Library video brief keeps its selection and editable request separate fr
   assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, index: -1 } }));
   assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, creative: { ...videoBrief.creative, goal: "g".repeat(301) } } }));
   assert.throws(() => readAgentSendCommand({ ...base, videoBrief, evidenceIds: [] }));
-  assert.throws(() => readAgentSendCommand({ ...base, videoBrief, researchScope: "internal_and_web" }));
+  assert.equal(readAgentSendCommand({ ...base, videoBrief, researchScope: "internal_and_web" }).researchScope, "internal_and_web");
+  assert.equal(readAgentSendCommand({ ...base, continueVideoBrief: true }).researchScope, "internal");
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief, researchScope: "internal_and_web", provider: "openai", confirmPaid: true }));
+  assert.throws(() => readAgentSendCommand({ ...base, continueVideoBrief: true, evidenceIds: [] }));
+  assert.throws(() => readAgentSendCommand({ ...base, continueVideoBrief: true, videoBrief }));
+  assert.throws(() => readAgentSendCommand({ ...base, continueVideoBrief: true, version: 0 }));
   assert.throws(() => readAgentSendCommand({ ...base, videoBrief, confirmRoute: false }));
 });
 

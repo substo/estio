@@ -1,4 +1,5 @@
 "use client";
+import { AssistantOptions } from "./assistant-options";
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import { AnalysisRouteNote } from "../(tenant)/knowledge/subjects/[subjectId]/settings/source-controls";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
@@ -184,7 +185,9 @@ Source quote: “${quote}”` : ""}`;
     } catch { push({ role: "assistant", text: "The outcome is unconfirmed. Press Run again to check this same request.", tone: "error" }); }
     finally { setAsking(false); }
   }
+  const settings = useRef<HTMLDetailsElement>(null);
   async function ask() {
+    if (settings.current) settings.current.open = false;
     if (archived || asking) return;
     if (taskMode && hasEvidence) { await runTask(); return; }
     const message = text.trim();
@@ -258,21 +261,25 @@ Source quote: “${quote}”` : ""}`;
         ? <div key={entry.id} className="ml-6 space-y-1 rounded-lg bg-primary/10 p-3"><p className="whitespace-pre-wrap break-words">{entry.text}</p>{entry.saved ? <p className="text-xs font-medium text-form-added-text ">Saved to My notes</p> : <button type="button" disabled={saving || archived} onClick={() => void saveNote(entry.text, entry.id)} className="inline-flex min-h-9 items-center text-xs font-medium text-primary hover:underline disabled:opacity-50">Save to My notes as written</button>}</div>
         : entry.role === "ai" ? <div key={entry.id}>{renderAnswer(entry)}</div>
         : <p key={entry.id} role={entry.tone === "error" ? "alert" : undefined} className={`mr-6 whitespace-pre-wrap break-words rounded-lg bg-muted p-3 ${entry.tone === "error" ? "text-destructive" : ""}`}>{entry.text}{entry.link ? <> <a href={entry.link.href} className="font-medium text-primary underline">{entry.link.label}</a></> : null}</p>)}
-      <AnalysisRouteNote route={route} />
       {knowledgeActions}
     </div>
-    <div className="shrink-0 space-y-2 bg-form-canvas p-3">
+    <div className="relative shrink-0 space-y-2 border-t p-3">
       {archived ? <p className="text-xs text-muted-foreground">This source is archived, so notes and ideas are read-only.</p> : null}
       {selectedIdea ? <div className="flex flex-wrap items-center gap-2 rounded-form-field bg-form-soft px-2 text-sm">
         <span>{selectedIdea.selections.length} selected finding references</span>
         <Button type="button" variant="ghost" onClick={() => setFindingSelection(null)} disabled={asking}>Clear selection</Button>
       </div> : null}
+      {mode !== "discuss" ? <span className="text-xs font-medium">{INTENTS.find(item => item.value === mode)?.label}</span> : null}
+      {!hasEvidence && !selectedIdea ? <p className="text-xs text-muted-foreground">Add a transcript or description in Source to start.</p> : null}
       <label htmlFor={`${fieldId}-source`} className="sr-only">Message about this source</label>
       <textarea id={`${fieldId}-source`} data-assistant-field value={text} maxLength={REACTION_LIMIT} rows={2} disabled={archived} placeholder={selectedIdea ? "Optional: add your reaction or filming angle" : taskMode ? "Optional: nothing to type for this task." : "Ask a question about this source…"} onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat) void ask(); }}
         className="fm-field block !min-h-0 resize-none p-2 text-base sm:text-sm" />
-      <details className="rounded-form-field bg-form-soft px-2">
-        <summary className="cursor-pointer py-2 text-xs font-medium">Assistant options{mode !== "discuss" ? ` · ${INTENTS.find(item => item.value === mode)?.label}` : ""}</summary>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" onClick={() => void ask()} disabled={asking || archived || (!hasEvidence && !selectedIdea) || (!taskMode && !text.trim() && !selectedIdea)} className="min-h-10">{asking ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles aria-hidden="true" className="mr-2 h-4 w-4" />}{taskMode ? "Extract template" : selectedIdea ? "Generate idea draft" : "Ask"}</Button>
+        {canDictate ? <Button type="button" variant="outline" size="icon" onClick={toggleDictation} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate"} disabled={archived} className="h-10 w-10">{listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
+        <AssistantOptions provider={provider} menuRef={settings}>
+          <AnalysisRouteNote route={route} />
         <fieldset className="pb-2" disabled={asking || archived || (!hasEvidence && !selectedIdea)}>
           <legend className="sr-only">{ASK_AI} mode</legend>
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${ASK_AI} mode`}>{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "bg-form-ink text-form-canvas" : "bg-form-soft hover:bg-form-ink/10"}`}><input type="radio" className="sr-only" name={`mode-${fieldId}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
@@ -281,16 +288,13 @@ Source quote: “${quote}”` : ""}`;
           <Button type="button" variant="ghost" onClick={draftIdea} disabled={archived} className="min-h-11 px-2 text-xs"><Lightbulb aria-hidden="true" className="size-4" />Draft idea from my words</Button>
           {canRelated ? <Button type="button" variant="ghost" onClick={() => findRelated()} className="min-h-11 px-2 text-xs"><Search aria-hidden="true" className="size-4" />Find related videos</Button> : null}
         </div>
-      </details>
       {hasEvidence || selectedIdea ? <StudioTextProviderChoice selectedIdea={Boolean(selectedIdea)} compact sourceAssist={!taskMode} videoTemplate={mode === "template"} provider={provider} onChange={setProvider} />
         : <p className="text-xs text-muted-foreground">Ask AI needs a saved transcript or description. Add one in the Source tab.</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" onClick={() => void ask()} disabled={asking || archived || (!hasEvidence && !selectedIdea) || (!taskMode && !text.trim() && !selectedIdea)} className="min-h-10">{asking ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles aria-hidden="true" className="mr-2 h-4 w-4" />}{taskMode ? "Extract template" : selectedIdea ? "Generate idea draft" : "Ask"}</Button>
         {taskMode ? null : <Button type="button" variant="outline" onClick={() => void saveAsWritten()} disabled={saving || archived || !text.trim()} className="min-h-10"><NotebookPen aria-hidden="true" className="mr-2 h-4 w-4" />Save as written</Button>}
-        {canDictate ? <Button type="button" variant="outline" size="icon" onClick={toggleDictation} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate"} disabled={archived} className="h-10 w-10">{listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
+        </AssistantOptions>
       </div>
       <div className="flex flex-wrap gap-2">{createToggle}</div>
-      <p role="status" className="text-xs text-muted-foreground">{listening ? "Listening…" : dictationNote}</p>
+      <p role="status" className="text-xs text-muted-foreground empty:hidden">{listening ? "Listening…" : dictationNote}</p>
     </div>
   </>;
   const bodyClass = "min-h-0 flex-1 flex-col [&:not([hidden])]:flex";

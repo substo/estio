@@ -300,7 +300,5 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
     {readError || (waiting && slow) || (organizeWaiting && organizeSlow) || blockedScope === scope ? <Button type="button" variant="outline" size="sm" className="min-h-11"
       onClick={() => router.refresh()}>Check progress</Button> : null}
-    {canShare ? <button type="button" className="fm-btn fm-btn--link !min-h-10"
-      onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Share the video with Knowledge</button> : null}
   </section>;
 }

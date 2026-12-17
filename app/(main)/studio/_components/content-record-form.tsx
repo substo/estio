@@ -9,14 +9,17 @@ import Link from "next/link";
 import { reconcileBlocks } from "@/lib/studio/script-blocks";
 import type { VoiceRow } from "@/lib/studio/voices/policy";
 import { ScriptBlockEditor } from "./script-block-editor";
+import { savedBrief } from "@/lib/studio/script-brief-edit-policy";
 import { FormButton } from "@/components/form/button";
 
 export function ContentRecordForm({ locationId, recordId, version, title = "", payload = {}, templateOptions = [],
-  pinnedTemplateId, templateSelectionSaved, canSelectTemplate = false, visible = "all", voices = [], locked = false, scriptLock, scriptRevision, onScriptSaved, onScriptSaveState, onAskAboutBlock, quoteMedia, clipReference }:  {
+  pinnedTemplateId, templateSelectionSaved, canSelectTemplate = false, visible = "all", voices = [], locked = false, scriptLock, scriptRevision, briefOpen, onWriteScript, onScriptSaved, onScriptSaveState, onAskAboutBlock, quoteMedia, clipReference }:  {
   voices?: readonly VoiceRow[]; /** The piece is archived: the script is read-only. */ locked?: boolean;
   /** Which part the workspace shows. Every field stays mounted (hidden ones keep their values and are still submitted), so switching modes never loses an unsaved edit. */
   visible?: "all" | "script" | "details" | "none";
   scriptLock?: boolean;
+  briefOpen?: boolean;
+  onWriteScript?: (brief: string, origin: HTMLElement) => void;
   scriptRevision?: { version: number; text: string } | null;
   onScriptSaved?: (version: number) => void;
   onScriptSaveState?: (saved: boolean) => void;
@@ -33,7 +36,9 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
   const [stage, setStage] = useState(Object.hasOwn(payload, "stage") ? String(payload.stage ?? "") : "idea");
   const [level, setLevel] = useState(Object.hasOwn(payload, "level") ? String(payload.level ?? "") : "discover");
   const [pillar, setPillar] = useState(payload.pillar == null ? "" : String(payload.pillar));
-  const [approved, setApproved] = useState(payload.approved === true);
+  const [status, setStatus] = useState(payload.approved ? "approved" : payload.scriptInReview ? "review" : "draft");
+  const [editorSaved, setEditorSaved] = useState(true);
+  const trackSave = useCallback((saved: boolean) => { setEditorSaved(saved); onScriptSaveState?.(saved); }, [onScriptSaveState]);
   const [archived, setArchived] = useState(payload.archived === true);
   const [templateId, setTemplateId] = useState(() => canSelectTemplate
     ? initialScriptTemplateSelection({ pinnedId: pinnedTemplateId, selectionSaved: templateSelectionSaved, script: payload.script, options: templateOptions })
@@ -48,20 +53,23 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
   useEffect(() => {
     if (!scriptRevision) return;
     setLiveVersion(current => Math.max(current, scriptRevision.version));
-    setApproved(false);
+    setStatus("draft");
     if (scriptRevision.text.trim()) setStage(current => current === "idea" ? "script" : current);
     else setStage(current => current === "script" ? "idea" : current);
   }, [scriptRevision]);
   const editorScript = scriptRevision && scriptRevision.version >= version
     ? scriptRevision.text : typeof payload.script === "string" ? payload.script : "";
   const initialVoiceId = typeof payload.voiceId === "string" ? payload.voiceId : "";
-  const [blocksJson, setBlocksJson] = useState(() => JSON.stringify({ version: 1, blocks: initialBlocks }));
-  const [voiceId, setVoiceId] = useState(initialVoiceId);
-  const onBlocksChange = useCallback((json: string, voice: string) => { setBlocksJson(json); setVoiceId(voice); }, []);
+  const scriptChanged = useCallback((hasScript: boolean) => {
+    setStatus("draft");
+    setStage(current => hasScript && current === "idea" ? "script" : !hasScript && current === "script" ? "idea" : current);
+  }, []);
   const [state, action, pending] = useActionState(saveContentAction.bind(null, locationId, recordId, liveVersion), {});
   const inputClass = "fm-field";
   return (
-    <form action={action} hidden={visible === "none"} className="fm-panel" style={{ gap: "1.25rem", padding: "1.5rem" }}>
+    <form action={action} hidden={visible === "none"} className="fm-panel" style={{ gap: "1rem", padding: "clamp(.75rem, 3vw, 1.5rem)", display: visible === "none" ? "none" : undefined }} onSubmit={event => {
+      if (!editorSaved || scriptLock || visible === "script") event.preventDefault();
+    }}>
       <div hidden={visible === "script"} className="space-y-5">
       <label className="fm-label">Title<input name="title" value={values.title} required maxLength={180} onChange={(event) => setValues({ ...values, title: event.target.value })} className={inputClass} /></label>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -78,8 +86,6 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
           {[1, 2, 3, 4].map((value) => <option key={value} value={value}>Pillar {value}</option>)}
         </select></label>
       </div>
-      </div>
-      <div hidden={visible === "details"} className="space-y-4">
           {selectedTemplate || canSelectTemplate ? <div className="space-y-2">
             {canSelectTemplate && templateOptions.length ? <label className="fm-label">
               Script template
@@ -95,25 +101,43 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
               <ScriptTemplateBeats beats={selectedTemplate.beats} />
             </details> : null}
           </div> : null}
-        <fieldset disabled={scriptLock} className="min-w-0">
+      </div>
+      <div hidden={visible === "details"} className="space-y-4">
+        <fieldset disabled={scriptLock || pending} className="min-w-0">
         <ScriptBlockEditor key={scriptRevision?.version} locationId={locationId} recordId={recordId} version={editorVersion} savedScript={editorScript} initialBlocks={initialBlocks} voices={voices} initialVoiceId={initialVoiceId}
-          archived={locked} quoteMedia={quoteMedia} clipReference={clipReference} onVersion={adoptVersion} onBlocksChange={onBlocksChange} onSaveState={onScriptSaveState} onAskAboutBlock={onAskAboutBlock} />
+          initialBrief={savedBrief(payload)} briefOpen={briefOpen} onWriteScript={onWriteScript} onScriptChange={scriptChanged}
+          archived={locked} quoteMedia={quoteMedia} clipReference={clipReference} onVersion={adoptVersion} onSaveState={trackSave} onAskAboutBlock={onAskAboutBlock} />
         </fieldset>
-        <input type="hidden" name="scriptBlocks" value={blocksJson} /><input type="hidden" name="voiceId" value={voiceId} />
+
       </div>
       {[{ name: "summary", label: "Idea summary", rows: 3 }, { name: "notes", label: "Production notes", rows: 6 }].map(({ name, label, rows }) => (
         <div key={name} hidden={visible === "script"} className="space-y-3">
           <label className="fm-label">{label}<textarea name={name} rows={rows} value={values[name]} maxLength={name === "script" ? 100_000 : 20_000} onChange={(event) => setValues({ ...values, [name]: event.target.value })} className={inputClass} /></label>
         </div>
       ))}
-      <input type="hidden" name="approvedPresent" value="1" /><input type="hidden" name="archivedPresent" value="1" />
-      <div hidden={visible === "script"} className="flex flex-wrap gap-5">
-        <label className="fm-check" style={{ alignItems: "center" }}><input name="approved" type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />Reviewed and approved</label>
-        <label className="fm-check" style={{ alignItems: "center" }}><input name="archived" type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />Archived</label>
+      {visible === "script" ? <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
+        <span>{locked ? "Archived" : status === "approved" ? "Approved" : status === "review" ? "In review" : "Draft"}</span>
+        <span>Manage status, template and archive in Details.</span>
+      </div> : null}
+      <div hidden={visible === "script"} className="space-y-4">
+        <label className="fm-label">Review status
+          <select className={inputClass} name="reviewStatus" value={status} onChange={event => setStatus(event.target.value)} disabled={locked}>
+            <option value="draft">Draft</option><option value="review">In review</option><option value="approved">Approved</option>
+          </select>
+        </label>
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">{locked ? "Restore archived draft" : "Archive options"}</summary>
+          <input type="hidden" name="archivedPresent" value="1" />
+          <input type="hidden" name="archived" value={archived ? "on" : ""} />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <FormButton type="button" onClick={() => setArchived(!archived)}>{archived ? "Restore draft" : "Archive draft"}</FormButton>
+            <span className="fm-meta">{archived === locked ? "Archived drafts stay available in Content." : archived ? "Save to archive this draft." : "Save to restore this draft."}</span>
+          </div>
+        </details>
+        {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
+        <div className="fm-decision"><FormButton type="submit" variant="primary" loading={pending} disabled={scriptLock || !editorSaved}>{pending ? "Saving…" : "Save details"}</FormButton></div>
+        {!editorSaved ? <p role="status" className="fm-meta">Finish saving your brief and script before saving details.</p> : null}
       </div>
-      <p className="fm-meta">Saved source links and attachments stay linked when you edit this piece. Approving marks the work as reviewed.</p>
-      {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
-      <div className="fm-decision"><FormButton type="submit" variant="primary" loading={pending} disabled={scriptLock}>{pending ? "Saving…" : "Save content piece"}</FormButton></div>
     </form>
   );
 }

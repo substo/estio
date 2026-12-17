@@ -2,12 +2,13 @@
 
 Studio helps creators turn a source into original content they can review, edit and film. Estio and Substo share this workflow. The active Location owns its sources, knowledge, drafts and provider settings. Workspace here means the on-screen work area.
 
-## One source, one workspace
+## One editor for each script
 
-- Open a source and work with the Assistant already on that page. The work area displays the video, transcript, knowledge, related sources, or the draft. Change modes in that workspace and keep the source and conversation available. On a smaller screen, expand the same controls within the page.
-- **Create with Studio** sits in the source Assistant. The open source already supplies the subject and inspiration. Start with a useful clarification and offer selectable answers. A written brief is optional. A blank start from the Content collection can ask for a subject because no source was chosen there.
-- Content is a way to find and resume saved work. A source-linked creation returns to that source workspace and its saved draft. Opening knowledge or comparing ideas during creation keeps the user in the workspace.
-- Keep the controls for the current mode visible. Use expandable panels for evidence, settings, and run details. Preserve current work when switching modes. Ask the product owner before implementing a new route or a different interaction if this direction leaves a material ambiguity.
+- Open a video in Library. Read the overview and expand a concept to see its steps and supporting points. Keep the complete list available for inspection.
+- Select **Brainstorm with AI** to start a round below the source. Keep Ask AI in the right panel. On narrow screens, open that panel over the page. Put optional settings inside the panel.
+- Start with the active publisher and permitted internal material. Use explicit feedback to refine the ideas. A bookmark, idle time or a completed round never requests another set of ideas.
+- Select **Use idea** to open the saved brief in the Content script editor. Library and Content both open this editor. An existing chat answer can become a brief through **Use as brief**. Save edits before **Write script** asks for a proposal.
+- Treat shared Knowledge as a separate decision. Offer one intact concept for Review or an explicit comparison of the whole video with a chosen destination.
 
 ## How the Assistant should work
 
@@ -26,7 +27,7 @@ Studio helps creators turn a source into original content they can review, edit 
 
 ## What to check before shipping
 
-Start from an actual Library source. Click Create in the Assistant, answer the direction question without writing a brief, and request original ideas. Verify the source URL stays in place, the AI receives the source evidence, and switching back to Knowledge preserves the draft and conversation. Continue through title, hook, script and shoot plan on that page. Reload a saved draft and verify its context and proposals. Check desktop, keyboard and touch layouts, an unavailable provider, and a source without usable evidence.
+Start from an actual Library source. Start Brainstorm and give feedback. Check that the next ideas reflect the feedback. Check the context and make sure web research stays off until enabled. Choose an earlier idea, edit the brief and request a script. Check that the same selection reaches the model. Reopen the same draft from Library and Content. Test keyboard and touch, narrow layouts, a provider outage and missing quotes. Verify that sharing, applying a proposal, approval and publishing each need a separate action.
 
 For the MrBeast reference, a test direction is Substo publishing for first-time creators. Suggest ideas that teach the source topic through a creator’s own video, such as comparing two openings and showing which promise each makes. A customer’s promotional video would require an explicit change of publisher, audience and goal.
 

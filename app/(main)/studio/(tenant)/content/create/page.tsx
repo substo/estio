@@ -21,6 +21,7 @@ export default async function CreateWithStudio({ params, searchParams }: {
   if (source) redirect(`/studio/library/${source}?mode=create&new=1`);
   const data = await getCreationPage(locationId, draft);
   if (!data) notFound();
+  if (draft && !focus) redirect(`/studio/content/${draft}?mode=script&brief=open`);
   if (draft && data.source) redirect(`/studio/library/${data.source.id}?mode=create&draft=${draft}${focus ? `&${proposalFocusQuery(focus)}` : ""}`);
   const conversation = data.record ? await getAgentConversation(locationId, data.record.id, focus?.turnId) : { turns: [], plan: [], target: null };
   return <FormPage width="page">

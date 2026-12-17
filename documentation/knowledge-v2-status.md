@@ -6,6 +6,10 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Local candidate · One editor from Library and Content
+
+[Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed offline checks. The new flow starts on click, uses feedback for the next round and saves a chosen idea as an editable brief. Write script uses the saved brief and original selection. Web research requires opt-in. A separate action sends one complete concept to Review or links the whole video. Deployment, Companion 105 and signed-in acceptance remain open.
+
 ## Live · From one video method to a script brief
 
 [Two live Assistant replies](2026-12-17/knowledge-v2-live-brainstorm-brief.md) produced three ideas and a 90-second script brief in a new draft. The test used the selected method, nine saved quotes, the active profile and explicit creator feedback. Both replies ran on the paired Codex subscription. The video stayed unlinked. Signed-in browser acceptance remains open.

@@ -10,6 +10,7 @@ import { TranscriptPanel } from "./transcript-panel";
 import { buildTranscript } from "@/lib/studio/workspace/transcript";
 import { groupAssets } from "@/lib/studio/workspace/assets";
 
+Object.assign(globalThis, { React });
 const noop = () => {};
 const snapshot = { d: 20, tracks: [
   { n: "Text", k: "video" as const, c: [{ s: 1, e: 4, l: "TIP 1", k: "text" }, { s: 10, e: 12, l: "TIP 2", k: "text" }] },
@@ -45,6 +46,8 @@ test("player shows the video with a version switcher, a live stepper, or the emp
 test("agent dock shows its focus, suggestions and enabled/disabled states", () => {
   const thread = [{ id: "1", instruction: "Make it shorter", createdAt: "2026-11-23T11:00:00Z", status: "succeeded" as const, reply: "Trimmed 4 s" }];
   const html = renderToStaticMarkup(<AgentDock thread={thread} projectKept busy={false} selected={{ track: "Text", clip: { s: 1, e: 4, l: "TIP 1", k: "text" } }} onClearSelection={noop} onSend={noop} pending={false} draft="" onDraft={noop} onStop={noop} stopping={false} />);
+  assert.match(html, /data-assistant-field/);
+  assert.match(html, />Video edits</);
   assert.match(html, /you can stop it/); assert.doesNotMatch(html, />Stop</);
   assert.match(renderToStaticMarkup(<AgentDock thread={[]} projectKept busy selected={null} onClearSelection={noop} onSend={noop} pending={false} draft="" onDraft={noop} onStop={noop} stopping={false} />), />Stop</);
   assert.match(html, /Focus: Text · TIP 1/); assert.match(html, /Make it shorter/); assert.match(html, /Trimmed 4 s/); assert.match(html, /Make this shorter/); assert.match(html, /aria-label="Clear focus"/);

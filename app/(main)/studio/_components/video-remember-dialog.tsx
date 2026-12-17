@@ -21,11 +21,15 @@ export function VideoRememberDialog({ locationId, conceptTitle, concept }: {
       <Button type="button" variant="outline" size="sm" className="min-h-11"
         aria-label={`Remember in Knowledge: ${conceptTitle}`}>Remember in Knowledge</Button>
     </DialogTrigger>
-    {open ? <RememberForm locationId={locationId} concept={concept} /> : null}
+    {open ? <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] min-w-0 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
+      <RememberForm locationId={locationId} concept={concept} />
+    </DialogContent> : null}
   </Dialog>;
 }
 
-function RememberForm({ locationId, concept }: { locationId: string; concept: Omit<VideoRememberSelection, "destinationId"> }) {
+export function RememberForm({ locationId, concept, conceptTitle, onBack }: {
+  locationId: string; concept: Omit<VideoRememberSelection, "destinationId">; conceptTitle?: string; onBack?: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<{ query: string; result: Awaited<ReturnType<typeof findVideoDestinations>> }>();
   const [preview, setPreview] = useState<{ input: VideoRememberSelection; data: VideoRememberPreview; requestId: string }>();
@@ -98,11 +102,11 @@ function RememberForm({ locationId, concept }: { locationId: string; concept: Om
     else inputRef.current?.focus();
   }, [preview, saved]);
 
-  return <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] min-w-0 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6"
-    onOpenAutoFocus={event => { event.preventDefault(); inputRef.current?.focus(); }}>
+  return <>
     <DialogHeader className="pr-6">
       <DialogTitle>Remember in Knowledge</DialogTitle>
-      <DialogDescription>Send one saved concept and its evidence for review.</DialogDescription>
+      <DialogDescription>{conceptTitle ? <>Choose where to review “{conceptTitle}”. The rest of the video stays in Library.</>
+        : "Send one saved concept and its quotes for review."}</DialogDescription>
     </DialogHeader>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {saved ? <div className="space-y-3">
@@ -119,6 +123,7 @@ function RememberForm({ locationId, concept }: { locationId: string; concept: Om
         <Button type="button" aria-disabled={busy} onClick={() => void confirm()}>{busy ? "Sending…" : "Send to Review"}</Button>
       </div>
     </> : <div className="min-w-0 space-y-3">
+      {onBack ? <Button type="button" disabled={busy} size="sm" variant="outline" onClick={onBack}>Change selection</Button> : null}
       <label className="block space-y-1 text-sm font-medium">
         <span>Search subjects and topics</span>
         <Input type="search" value={query} onChange={event => setQuery(event.target.value)} ref={inputRef}
@@ -134,7 +139,7 @@ function RememberForm({ locationId, concept }: { locationId: string; concept: Om
           onClick={() => void choose(item.id)}>{item.path}</Button></li>)}
       </ul> : null}
     </div>}
-  </DialogContent>;
+  </>;
 }
 
 function ConceptPreview({ preview, heading }: { preview: VideoRememberPreview; heading: RefObject<HTMLHeadingElement | null> }) {

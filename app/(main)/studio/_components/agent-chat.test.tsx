@@ -123,3 +123,19 @@ test("the composer discloses a disabled internet research toggle until the Mac i
   assert.match(html, /Connect a ready Mac with Studio companion 24/);
   assert.match(html, /<input type="checkbox" disabled="" aria-describedby=/);
 });
+
+test("the composer keeps web research and length inside settings and preserves reply actions", () => {
+  const html = render([done]);
+  const settings = html.indexOf("data-assistant-options");
+  assert.ok(settings > html.indexOf("data-assistant-field"));
+  assert.match(html.slice(settings), /aria-label="Assistant settings"/);
+  assert.match(html.slice(settings), /Use internet research/);
+  assert.match(html.slice(settings), /data-length-target/);
+  assert.doesNotMatch(html, />Go wider<|>Go deeper<|>Simplify</);
+  assert.match(html, /Use as brief/);
+  assert.match(html, /href="\/studio\/content\/r1\?mode=script&amp;brief=open"[^>]*>Open script editor/);
+  assert.doesNotMatch(render([], [], {}, null), /Open script editor/);
+  assert.match(html, /Promote Substo to new creators/);
+  const existing = render([done], [], {}, { ...record, state: { ...record.state, brief: "Keep my own brief." } });
+  assert.doesNotMatch(existing, /Use as brief/);
+});

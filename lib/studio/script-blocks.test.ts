@@ -118,3 +118,18 @@ test("speaker credits survive round trips and are omitted from narration and voi
   assert.equal(parseScript("HOST\n\nSubscribe if you enjoyed it!")[0].narration, "Subscribe if you enjoyed it!");
   assert.equal(parseScript("STOP! Take a closer look.")[0].narration, "STOP! Take a closer look.");
 });
+
+test("selected ranges keep exact repeated text, speaker markers and Unicode offsets", () => {
+  const block = { id: "spoken", type: "narration" as const, speaker: "Ada", text: "  First 🎤 beat.\n\nFirst 🎤 beat. " };
+  const blocks = [{ id: "title", type: "heading" as const, text: "Intro" }, block];
+  const script = blocksToScript(blocks);
+  const from = block.text.lastIndexOf("First");
+  const span = scriptBlockSpan(blocks, block.id, { from, to: block.text.length });
+  assert.equal(span?.start, script.lastIndexOf("First"));
+  assert.equal(script.slice(span!.start, span!.end), "First 🎤 beat.");
+  assert.equal(scriptBlockSpan(blocks, block.id, { from: 0, to: 2 }), null);
+  assert.equal(scriptBlockSpan(blocks, block.id, { from, to: 600 }), null);
+  const long = { ...block, text: "x".repeat(2200) + " outro" };
+  assert.equal(scriptBlockSpan([long], long.id), null);
+  assert.equal(scriptBlockSpan([long], long.id, { from: 2201, to: 2206 })?.text, "outro");
+});

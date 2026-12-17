@@ -51,7 +51,7 @@ export function VideoQuotePreview({ citation, videoId }: {
   return <Popover open={active && mode !== null} onOpenChange={open => { if (!open) close(); }}>
     <PopoverTrigger asChild>
       <button ref={trigger} type="button" aria-label={label}
-        className="fm-cite !ml-1 !h-7 !min-w-7 align-middle [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!min-w-10"
+        className="fm-cite !ml-1 !h-6 !min-w-6 !px-1 align-middle [@media(pointer:coarse)]:!h-8 [@media(pointer:coarse)]:!min-w-8"
         onPointerEnter={event => {
           if (event.pointerType !== "mouse") return;
           clearTimeout(timer.current);

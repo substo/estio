@@ -1154,10 +1154,26 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   const revised = await memory("save", 1, "We do not offer laboratory analysis.", old.notes[0].id);
   await assert.rejects(memory("forget", 1, null, old.notes[0].id), /40001/);
   assert.equal(revised.notes[0].id, old.notes[0].id);
+  await sql(`INSERT INTO studio.studio_script_template_versions(location_id,id,template_id,version,name,purpose,beats,created_by_clerk_user_id,approved_at,approved_by_clerk_user_id)
+    VALUES ($1,gen_random_uuid(),gen_random_uuid(),1,'Field comparison','Show soil tests','[{"name":"Prediction","guidance":"Make a prediction"}]',$2,now(),$2),
+      ($1,gen_random_uuid(),gen_random_uuid(),1,'UNAPPROVED_TEMPLATE','Other','[]',$2,NULL,NULL)`,loc,user);
+  for (const [author, text] of [[user,"Show both gardens."],["other","PRIVATE_HOOK"]]) {
+    await sql(`INSERT INTO studio.studio_records(location_id,id,kind,title,payload,created_by_clerk_user_id)
+      VALUES($1,gen_random_uuid(),'content','Hooks',$2::jsonb,$3)`,loc,
+      JSON.stringify({creation:{stages:{Hook:{text,approved:true}}}}),author);
+  }
   const brainstorm = await command({ kind: "overview", index: 0 });
-  const direction = brainstormFields("Demonstrate our kit", "No lab scenes", ["A test in a lab"], []);
+  const direction = brainstormFields("Demonstrate our kit with cost-first hooks", "No lab scenes", ["A test in a lab"], []);
   await submit({ ...brainstorm, message: brainstormMessage, videoBrief: { ...brainstorm.videoBrief, creative: direction } });
-  await complete(step({ reply: "Try a test in a shared garden." }), input => {
+  const longReply = "Try a test in a shared garden. ".repeat(45) + "Option three compares two plots.";
+  await complete(step({ reply: longReply }), input => {
+    assert.ok(input.creativeContext);
+    const { knowledge, hooks, templates } = input.creativeContext;
+    assert.equal(input.researchScope, undefined);
+    assert.ok(knowledge.some((s: string) => s.includes("Hooks that name a cost")));
+    assert.ok(hooks.includes("Show both gardens."));
+    assert.ok(templates.some((t: {name: string}) => t.name === "Field comparison"));
+    assert.doesNotMatch(JSON.stringify(input), /PRIVATE_HOOK|UNAPPROVED_TEMPLATE|SECRET|STALE-EVIDENCE/);
     assert.equal(input.profile?.context.offer, "Soil test kits");
     assert.equal(input.profile?.context.audience, "Community gardeners");
     assert.deepEqual(input.profile?.context.studioMemory, {
@@ -1172,6 +1188,52 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   assert.ok(finishedBrainstorm?.turn.inputs.context.some(label => label.includes("Studio memory")));
   assert.deepEqual(await memory("forget", 2, null, old.notes[0].id), { version: 3, notes: [] });
 
+  const numbered = { ...brainstorm, turnId: crypto.randomUUID(), message: "Use idea three", videoBrief: { ...brainstorm.videoBrief, creative: direction } };
+  await submit(numbered);
+  await model(input => {
+    assert.equal(input.conversation[0].assistant, longReply);
+    return step({ step: "tool", reply: null, tool: { name: "search_knowledge", query: "Hooks that name a cost", sourceId: null,
+      offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null } });
+  });
+  await agent.advanceAgentTurn(loc, numbered.turnId);
+  await model(input => {
+    assert.equal(input.observations[0].result.videoReuse.title, result.overview.title);
+    assert.ok(input.observations[1].result.items.length > 0, JSON.stringify(input.observations[1].result));
+    return step({ reply: "I would compare two plots." });
+  });
+  await agent.advanceAgentTurn(loc, numbered.turnId);
+  const { chooseBrainstormBrief } = await import("./brainstorm-brief");
+  const { saveScriptBrief } = await import("./script-brief-edit");
+  const choice = { recordId, turnId: first.turnId, idea: undefined };
+  const draftRow = async () => (await sql("SELECT version,payload FROM studio.studio_records WHERE location_id=$1 AND id=$2::uuid", loc, recordId))[0];
+  await assert.rejects(chooseBrainstormBrief(loc, { ...choice, recordId: draft }), /unavailable/);
+  const oldDraft = await draftRow();
+  assert.deepEqual(await chooseBrainstormBrief(loc, choice), { recordId });
+  const selected = await draftRow();
+  assert.equal(selected.payload.creation.brief, generated.reply);
+  assert.equal(selected.payload.creation.briefTurnId, first.turnId);
+  assert.equal(selected.payload.script, oldDraft.payload.script);
+  assert.deepEqual(await chooseBrainstormBrief(loc, choice), { recordId });
+  await assert.rejects(chooseBrainstormBrief(loc, { ...choice, turnId: numbered.turnId }), /already exists/);
+  assert.deepEqual(await draftRow(), selected);
+  const savedBrief = "x".repeat(3985) + "Keep this limit";
+  const edited = await saveScriptBrief(loc, recordId, Number(selected.version), savedBrief);
+  assert.equal(edited.state.briefTurnId, first.turnId);
+  const write = { recordId, version: edited.version, turnId: crypto.randomUUID(), message: "Write my script", continueVideoBrief: true, provider: "subscription", confirmSubscription: true };
+  const pin = (turnId: string) => sql(`UPDATE studio.studio_records SET payload=jsonb_set(payload,'{creation,briefTurnId}',to_jsonb($2::text)) WHERE id=$1::uuid`,recordId,turnId);
+  await pin(crypto.randomUUID());
+  await assert.rejects(agent.sendAgentMessage(loc,policy.readAgentSendCommand(write)), /saved video read changed/);
+  await pin(first.turnId);
+  await agent.sendAgentMessage(loc,policy.readAgentSendCommand(write));
+  await model(input => {
+    assert.equal(input.draft.brief, savedBrief);
+    assert.equal(input.observations[0].result.videoReuse.creative.goal, creative.goal);
+    assert.match(input.observations[0].result.videoReuse.creative.direction, /one Script proposal/);
+    assert.equal(input.profile.context.studioMemory, undefined);
+    return step({ reply: "I would compare two plots." });
+  });
+  assert.equal((await agent.advanceAgentTurn(loc,write.turnId))?.turn.status, "done");
+  await agent.sendAgentMessage(loc,policy.readAgentSendCommand(write));
   const newComment = "We run outdoor workshops. Our goal is a greenhouse.";
   const fromAdmin = { ...await command({ kind: "concept", index: 1 }), message: newComment };
   await submit(fromAdmin);
@@ -1186,6 +1248,18 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   assert.deepEqual(replyWithNotes?.turn.result?.memorySuggestions, proposed);
   assert.equal(replyWithNotes?.turn.memoryLocation, access.locationName);
   assert.deepEqual(await memory("read"), { version: 3, notes: [] });
+  const web = { ...await command({ kind: "concept", index: 1 }), researchScope: "internal_and_web" };
+  routeSubjectChat.add(recordId);
+  try {
+    await submit(web);
+    await model(input => {
+      assert.equal(input.researchScope, "internal_and_web");
+      assert.equal(input.observations[0].result.videoReuse.title, "Competing rules");
+      return step({ reply: "No new claims." });
+    });
+    await agent.advanceAgentTurn(loc, web.turnId);
+    await assert.rejects(submit({ ...web, researchScope: "internal" } as typeof web), /different inputs/);
+  } finally { routeSubjectChat.delete(recordId); }
   const unchanged = await command({ kind: "idea", index: 0 });
   const changed = { ...result, ideas: [{ ...result.ideas[0], hook: "Changed after the brief opened" }] };
   await sql(`UPDATE studio.studio_jobs SET result=$2::jsonb WHERE id=$1::uuid`, finalJob, JSON.stringify({ output: changed }));
@@ -1196,6 +1270,6 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);
   await assert.rejects(submit(unchanged), /saved video read changed/);
   await assert.rejects(submit({ ...unchanged, version: 0, recordId: crypto.randomUUID(), sourceId: source, sourceVersion: 1 }), /saved video read changed/);
-  assert.equal((await turns()).length, 6);
+  assert.equal((await turns()).length, 9);
   assert.equal(prompts, 5);
 });

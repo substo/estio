@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSourcePolicy } from "@/lib/studio/knowledge-agent/project-policy";
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useId, useImperativeHandle, type Ref, type CSSProperties, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquare, PanelRightClose, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,9 @@ export function useKnowledgeChatPanel() {
   return panel;
 }
 
-export function KnowledgeChatPanel({ contextKey, description, initialFocus, initiallyOpen = false, openOnDesktop = false, toolbar, subjectActions, children, chat }: {
+export type AssistantPanelHandle = { show: (origin?: HTMLElement) => void; close: () => void };
+export function KnowledgeChatPanel({ control, active = true, contextKey, description, initialFocus, initiallyOpen = false, openOnDesktop = false, toolbar, subjectActions, children, chat }: {
+  control?: Ref<AssistantPanelHandle>; active?: boolean;
   contextKey: string; description: string; initialFocus?: KnowledgePanelFocus; initiallyOpen?: boolean; openOnDesktop?: boolean;
   toolbar?: ReactNode; subjectActions?: ReactNode; children: ReactNode; chat: ReactNode;
 }) {
@@ -46,7 +48,21 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
   const setKnowledgeFocus = useCallback((value: KnowledgePanelFocus | null) => setPicked({ key: focusKey, value }), [focusKey]);
   const preference = `studio:knowledge-panel:${contextKey}`;
   const [desktop, setDesktop] = useState(false);
-  const [open, setOpen] = useState(initiallyOpen);
+  const [expanded, setOpen] = useState(initiallyOpen);
+  const open = active && expanded;
+  const [panelWidth, setPanelWidth] = useState(376);
+  const clampWidth = (width: number) => Math.max(306, Math.min(600, Math.round(width)));
+  useLayoutEffect(() => {
+    try {
+      const width = Number(localStorage.getItem("studio:assistant-width"));
+      if (width > 0) setPanelWidth(clampWidth(width));
+    } catch { /* Optional display preference. */ }
+  }, []);
+  const resizePanel = (width: number, save: boolean) => {
+    const next = clampWidth(width);
+    setPanelWidth(next);
+    if (save) try { localStorage.setItem("studio:assistant-width", String(next)); } catch { /* Optional preference. */ }
+  };
   const [openedOnce, setOpenedOnce] = useState(initiallyOpen);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -146,18 +162,17 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
     },
   }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus, outbox]);
 
+  useImperativeHandle(control, () => ({ show: panel.show, close }), [panel, close]);
+
   function onEscape(event: KeyboardEvent) {
-    if (!desktop || event.defaultPrevented || event.key !== "Escape") return;
+    if (!desktop || event.nativeEvent.isComposing || event.defaultPrevented || event.key !== "Escape") return;
     event.stopPropagation();
     close();
   }
 
   const subjectAppearance = subjectActions != null;
-  const trigger = <Button ref={opener} type="button" hidden={subjectAppearance && open} variant={subjectAppearance ? null : "outline"}
-    size={subjectAppearance ? null : "default"}
-    className={subjectAppearance
-      ? "studio-action studio-action-primary"
-      : `fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-11 gap-2 rounded-full bg-background shadow-md lg:static lg:rounded-md lg:shadow-none ${open ? "hidden" : ""}`}
+  const trigger = !active ? null : <Button ref={opener} type="button" hidden={open} variant="outline"
+    className={`min-h-11 w-fit shrink-0 gap-2 rounded-full bg-background px-4 ${open ? "hidden" : ""}`}
     aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
     onClick={() => panel.show()}>
     <MessageSquare className="size-4" aria-hidden="true" />{ASK_AI}
@@ -174,26 +189,46 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
       {subjectAppearance ? <header className="knowledge-subject-header">
         {toolbar}
         <div className="kf-subject-actions">{subjectActions}{trigger}</div>
-      </header> : <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">{toolbar}{trigger}</div>}
-      <div className={`grid min-w-0 ${!subjectAppearance ? "gap-4" : ""} ${open
-        ? subjectAppearance ? "lg:grid-cols-[minmax(0,1fr)_minmax(19rem,21.25rem)] lg:items-start"
-          : "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-start" : ""}`}>
+      </header> : <div className="mb-3 flex min-w-0 flex-wrap items-center justify-end gap-2 [&>:first-child:not(button)]:mr-auto">{toolbar}{trigger}</div>}
+      <div style={{ "--assistant-width": panelWidth + "px" } as CSSProperties}
+        className={`grid min-w-0 ${desktop && open ? "grid-cols-[minmax(0,1fr)_min(var(--assistant-width),48%)] items-start gap-4" : ""}`}>
         <div className="min-w-0">{children}</div>
         <aside data-ask-ai id={id} aria-label={ASK_AI} tabIndex={-1} hidden={!desktop || !open} onKeyDown={onEscape}
-          className={`sticky min-w-0 flex-col overflow-hidden text-sm [&:not([hidden])]:flex ${subjectAppearance
-            ? "knowledge-chat-surface top-0 h-[calc(100dvh-4rem)] border-l"
-            : "top-4 h-[calc(100dvh-9rem)] rounded-xl border bg-card shadow-sm"}`}>
+          className="sticky top-4 flex h-[calc(100dvh-9rem)] min-w-0 flex-col rounded-xl border bg-card text-sm shadow-sm [&[hidden]]:hidden">
+          <div role="separator" aria-label="Resize Ask AI" aria-orientation="vertical" aria-valuenow={panelWidth} aria-valuemin={306} aria-valuemax={600}
+            tabIndex={0} className="absolute -left-4 top-0 flex h-full w-4 cursor-col-resize touch-none items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring"
+            onPointerDown={event => { if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId); }}
+            onPointerMove={event => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId))
+                resizePanel(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX - 8, false);
+            }}
+            onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) resizePanel(panelWidth, true); }}
+            onKeyDown={event => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              resizePanel(event.key === "Home" ? 306 : event.key === "End" ? 600 : panelWidth + (event.key === "ArrowLeft" ? 32 : -32), true);
+            }}>
+            <span className="h-10 w-1 rounded-full bg-muted-foreground/30" />
+          </div>
           <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
             <div className="min-w-0"><h2 className="font-semibold">{ASK_AI}</h2><p className="truncate text-xs text-muted-foreground" title={description}>{description}</p></div>
             <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" onClick={close} aria-label={`Close ${ASK_AI}`}><PanelRightClose className="size-4" aria-hidden="true" /></Button>
           </header>
           {focusChip}
-          <div className="flex min-h-0 flex-1 flex-col" ref={desktopSlot} />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl" ref={desktopSlot} />
         </aside>
       </div>
     </div>
     <Sheet open={!desktop && open} onOpenChange={next => { if (!next) close(); }}>
-      <SheetContent data-ask-ai side="bottom" className={`${subjectAppearance ? "studio-visual knowledge-chat-surface knowledge-chat-sheet" : ""} flex h-[min(85dvh,48rem)] flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] text-sm motion-reduce:animate-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center`}
+      <SheetContent data-ask-ai side="right" className={`${subjectAppearance ? "studio-visual" : ""} flex h-dvh w-full flex-col gap-0 p-0 pb-[env(safe-area-inset-bottom)] sm:max-w-none text-sm motion-reduce:!animate-none motion-reduce:!transition-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center`}
+        onEscapeKeyDown={event => {
+          // Radix listens before the focused settings field receives Escape.
+          const settings = mobileSlot.current?.querySelector<HTMLDetailsElement>("[data-assistant-options][open]");
+          if (!settings) return;
+          event.preventDefault();
+          settings.open = false;
+          settings.querySelector("summary")?.focus();
+        }}
         onOpenAutoFocus={event => {
           const field = visibleComposer(host);
           event.preventDefault();

@@ -27,6 +27,8 @@ export const AUDIENCE_ORIGINS = ["comments", "interview", "faq", "other"] as con
 export const AUDIENCE_LIMIT = 8, AUDIENCE_TEXT_LIMIT = 280;
 export type AudienceSignal = { id: string; kind: typeof AUDIENCE_KINDS[number]; origin: typeof AUDIENCE_ORIGINS[number]; text: string };
 export type CreationState = {
+  /** Assistant turn selected by the author. Manual edits preserve that context until the brief is cleared. */
+  briefTurnId?: string;
   audience?: AudienceSignal[];
   schema: 1; brief: string; direction: ConfirmedDirection; source: CreationSource | null;
   stages: Partial<Record<CreationStage, StageDraft>>;

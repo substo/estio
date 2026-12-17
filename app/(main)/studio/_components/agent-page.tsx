@@ -1,5 +1,5 @@
 "use client";
-import { ASK_AI } from "@/lib/branding/ask-ai";
+import { KnowledgeChatPanel } from "./knowledge-chat-panel";
 import { useState } from "react";
 import type { AgentTurnView } from "@/lib/studio/agent";
 import type { ProposalFocus } from "@/lib/studio/citation-navigation";
@@ -12,12 +12,10 @@ import { AgentDraftProvider, DraftPanel } from "./agent-workspace";
 export function AgentPage({ locationId, recordId, record, turns, plan, target, scope, sessionKey, newDraftHref, focusProposal }: { locationId: string; recordId: string | null; sessionKey: string; newDraftHref: string; record: CreationRecord | null; turns: AgentTurnView[]; plan: string[]; target: number | null; scope: string; focusProposal?: ProposalFocus | null }) {
   const [provider, setProvider] = useState<StudioTextProvider>("subscription");
   return <AgentDraftProvider recordId={recordId} sessionKey={sessionKey} initialRecord={record} initialPlan={plan} initialTarget={target}>
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
-      <aside aria-label={ASK_AI} className="order-first flex max-h-[85dvh] min-h-[28rem] flex-col rounded-[var(--form-radius-block)] bg-[var(--form-soft)] text-sm lg:sticky lg:top-4 lg:order-last lg:max-h-[calc(100dvh-2rem)]">
-        <header className="px-4 pb-1 pt-4"><h2 className="fm-h4">{ASK_AI}</h2><p className="fm-meta">Describe what you want to make.</p></header>
+    <KnowledgeChatPanel contextKey={`${scope}:draft:${sessionKey}`} description={record?.state.source?.title || "Create a script"} openOnDesktop initiallyOpen={Boolean(focusProposal) || !record} chat={
         <AgentChat key={sessionKey} locationId={locationId} source={null} initialTurns={turns} focusProposal={focusProposal} provider={provider} onProvider={setProvider} newDraftHref={newDraftHref} scope={scope} />
-      </aside>
+    }>
       <DraftPanel />
-    </div>
+    </KnowledgeChatPanel>
   </AgentDraftProvider>;
 }

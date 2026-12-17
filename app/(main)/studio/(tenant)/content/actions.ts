@@ -2,6 +2,7 @@
 
 import { requestUploadTranscript } from "@/lib/studio/upload-transcripts";
 import { changeStoryboardDirection } from "@/lib/studio/storyboard-edit";
+import { saveScriptBrief } from "@/lib/studio/script-brief-edit";
 import { StudioDbError } from "@/lib/studio/db";
 import { requestStoryboard } from "@/lib/studio/storyboard";
 import { approveClipSuggestion } from "@/lib/studio/clip-suggestions-server";
@@ -180,14 +181,32 @@ export async function approveClipAction(locationId: string, recordId: string, pi
 }
 
 export type AutosaveResult = { ok: true; version: number } | { ok: false; error: string; conflict?: boolean };
+/** Shares the script editor's version queue. Never send script fields when only the brief changed. */
+export async function autosaveBriefAction(locationId: string, recordId: string, version: number, brief: string): Promise<AutosaveResult> {
+  try {
+    const saved = await saveScriptBrief(locationId, recordId, version, brief);
+    return { ok: true, version: saved.version };
+  } catch (error) {
+    if (error instanceof StudioCommandError) return { ok: false, conflict: error.status === 409, error: error.message };
+    return { ok: false, error: "Could not save your brief. Your changes are still here." };
+  }
+}
+
 /** Autosave for the block editor: the same version-fenced save as the form (stale versions are refused, never overwritten), without the redirect. Only the blocks and the voice are written. */
 export async function autosaveScriptAction(locationId: string, recordId: string, version: number, scriptBlocks: string, voiceId: string): Promise<AutosaveResult> {
   if (!await getStudioAccess(locationId)) notFound();
   try {
     const current = await getStudioContentRecord(locationId, recordId);
-    if (!current) return { ok: false, error: "This piece could not be found." };
+    if (!current || current.record.archived) return { ok: false, error: "This piece is unavailable or archived.", conflict: true };
     const form = new FormData(); form.set("title", current.record.title); form.set("scriptBlocks", scriptBlocks); form.set("voiceId", voiceId);
-    const saved = await saveStudioContentRecord(locationId, recordId, readContentDraft(form), version);
+    const draft = readContentDraft(form);
+    if ((current.record.payload.script ?? "") !== draft.payload.script) {
+      draft.payload.approved = false;
+      draft.payload.scriptInReview = false;
+      if (current.record.payload.stage === "idea" && draft.payload.script) draft.payload.stage = "script";
+      if (current.record.payload.stage === "script" && !draft.payload.script) draft.payload.stage = "idea";
+    }
+    const saved = await saveStudioContentRecord(locationId, recordId, draft, version);
     return { ok: true, version: Number((saved as { version?: unknown }).version ?? version + 1) };
   } catch (error) {
     if (error instanceof StudioRestError && error.code === "40001") return { ok: false, conflict: true, error: "This piece changed in another tab. Your edits are still here; reload the latest piece and review before saving." };

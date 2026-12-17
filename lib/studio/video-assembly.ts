@@ -140,7 +140,7 @@ export async function getMacVideoStatus(locationId: string): Promise<import("./w
   if (!access) return none;
   const d = await studioDb.one<{ seen_at: string | null; report: Record<string, unknown>; processing_enabled: boolean; paused: boolean }>(Prisma.sql`
     select seen_at, report, processing_enabled, paused from studio.studio_devices
-    where location_id = ${access.locationId} and created_by = ${access.userId} and revoked_at is null order by seen_at desc nulls last limit 1`).catch(() => null);
+    where location_id = ${access.locationId} and app = ${access.app} and created_by = ${access.userId} and revoked_at is null order by seen_at desc nulls last limit 1`).catch(() => null);
   if (!d) return none;
   const va = (d.report?.videoAssembly ?? null) as { ready?: unknown; missing?: unknown } | null;
   return { hasDevice: true, processing: d.processing_enabled, paused: d.paused, online: deviceOnline(d.seen_at, d.report ?? {}),

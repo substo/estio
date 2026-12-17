@@ -12,12 +12,23 @@ import type { VideoDestinationConfirmation, VideoDestinationLink } from "@/lib/s
 import { removeVideoDestination, saveVideoDestination } from "./video-destination-actions";
 import { ImportResultLine } from "./import-knowledge-line";
 import { VideoAllowanceButton } from "./video-allowance-button";
+import { RememberForm } from "./video-remember-dialog";
 import { VideoDestinationPicker } from "./video-destination-picker";
 import { jobAction } from "../(tenant)/jobs/actions";
 
-export function AddVideoToKnowledge({ locationId, recordId, onConfirmed }: {
-  locationId: string; recordId: string; onConfirmed?: (bindingId: string) => void;
+export type VideoKnowledgeSelection = {
+  outlineId: string;
+  synthesisId: string;
+  concepts: { title: string; steps: number }[];
+};
+
+/** Both the source and Ask AI use the same explicit scope and destination confirmation. */
+export function AddVideoToKnowledge({ locationId, recordId, selection }: {
+  locationId: string; recordId: string; selection?: VideoKnowledgeSelection;
 }) {
+  const [scope, setScope] = useState<"choose" | "video" | number>("choose");
+  const concept = typeof scope === "number" ? selection?.concepts[scope] : undefined;
+  function back() { setError(""); setScope("choose"); }
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -30,7 +41,6 @@ export function AddVideoToKnowledge({ locationId, recordId, onConfirmed }: {
     try {
       const result = await saveVideoDestination(locationId, recordId, selection);
       if (result.ok) {
-        onConfirmed?.(result.data.bindingId);
         setNotice(result.data.state === "started" ? `Knowledge comparison requested for ${result.data.path}.`
           : `Saved ${result.data.path}. Studio will compare the video with this subject when the text is ready.`);
         setOpen(false);
@@ -39,28 +49,56 @@ export function AddVideoToKnowledge({ locationId, recordId, onConfirmed }: {
     } catch { setError("Could not save this destination. Retry to check the same request."); }
     finally { setBusy(false); }
   }
-  return <div className="space-y-2">
-    <Dialog open={open} onOpenChange={next => { if (!busy) { setOpen(next); setError(""); } }}>
-      <DialogTrigger asChild><Button type="button" size="sm" className="min-h-11">Add to Knowledge</Button></DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
-        <DialogHeader className="pr-5 text-left">
-          <DialogTitle>Add to Knowledge</DialogTitle>
-          <DialogDescription>Choose a subject or topic. Studio compares the video’s full saved transcript and slide text with shared Knowledge.</DialogDescription>
-        </DialogHeader>
-        <VideoDestinationPicker locationId={locationId} recordId={recordId} confirmLabel="Compare and save in" busy={busy}
-          onConfirm={selection => void submit(selection)} autoFocus />
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+  return <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+    <Dialog open={open} onOpenChange={next => { if (!busy) { if (next) back(); setOpen(next); } }}>
+      <DialogTrigger asChild><Button type="button" size="sm" variant="outline" className="min-h-11">Save to Knowledge</Button></DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] min-w-0 overflow-y-auto rounded-lg p-4 [overflow-wrap:anywhere] sm:p-6">
+        {selection && concept && typeof scope === "number"
+        ? <RememberForm locationId={locationId} conceptTitle={concept.title} onBack={back}
+            concept={{ sourceId: recordId, outlineId: selection.outlineId, synthesisId: selection.synthesisId, index: scope }} />
+        : scope === "video" ? <>
+          <DialogHeader className="pr-5 text-left">
+            <DialogTitle>Compare the whole video</DialogTitle>
+            <DialogDescription>Choose where to link this video. Studio compares its full saved transcript and slide text with that subject or topic.</DialogDescription>
+          </DialogHeader>
+          <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy} onClick={back}>Change selection</Button>
+          <VideoDestinationPicker locationId={locationId} recordId={recordId} confirmLabel="Compare and save in" busy={busy}
+            onConfirm={selection => void submit(selection)} autoFocus />
+          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        </> : <>
+          <DialogHeader className="pr-5 text-left">
+            <DialogTitle>What should Knowledge keep?</DialogTitle>
+            <DialogDescription>Choose what to share. You can check the destination before you confirm.</DialogDescription>
+          </DialogHeader>
+          <div className="min-w-0 space-y-2">
+            <p className="font-medium">One concept or method</p>
+            {selection?.concepts.length ? <>
+              <p className="text-sm text-muted-foreground">Send the complete idea, its steps and source quotes to Review. This leaves video links unchanged.</p>
+              {selection.concepts.map(({ title, steps }, index) => <button key={index} type="button" autoFocus={index === 0} onClick={() => setScope(index)}
+                className="block min-h-11 w-full rounded-lg border p-3 text-left text-sm font-medium hover:bg-muted">
+                {title}{steps > 0 ? <span className="block text-xs font-normal text-muted-foreground">{steps} {steps === 1 ? "step" : "steps"}</span> : null}
+              </button>)}
+            </> : <p className="text-sm text-muted-foreground">No current concepts yet. Find and organize key points in the Knowledge tab to choose one.</p>}
+          </div>
+          <button type="button" autoFocus={!selection?.concepts.length} className="rounded-lg border p-3 text-left text-sm hover:bg-muted" onClick={() => setScope("video")}>
+            <span className="block font-medium">Whole video</span>
+            <span className="text-muted-foreground">Link the video and compare all saved transcript and slide text. The subject’s review rules apply.</span>
+          </button>
+        </>}
       </DialogContent>
     </Dialog>
     {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
   </div>;
 }
 
-export function VideoDestinationLinks({ locationId, recordId, links, results, canMutate, canAdd }: {
-  locationId: string; recordId: string; links: VideoDestinationLink[]; results: ImportResult[]; canMutate: boolean; canAdd?: boolean;
+// Re-linking can reuse a binding ID. Only hide the confirmation that was revoked.
+const linkKey = (link: VideoDestinationLink) => `${link.id}:${link.confirmationId}`;
+
+export function VideoDestinationLinks({ locationId, recordId, links, results, canMutate }: {
+  locationId: string; recordId: string; links: VideoDestinationLink[]; results: ImportResult[]; canMutate: boolean;
 }) {
   const router = useRouter();
-  const headingId = "video-knowledge-destinations";
+  const headingId = `video-knowledge-destinations-${recordId}`;
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [selected, setSelected] = useState<VideoDestinationLink>();
@@ -69,7 +107,7 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
   useEffect(() => {
-    setUnlinked(previous => previous.filter(id => links.some(link => link.id === id)));
+    setUnlinked(previous => previous.filter(id => links.some(link => linkKey(link) === id)));
   }, [links]);
 
   function unlink(link: VideoDestinationLink) {
@@ -82,7 +120,7 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
           router.refresh();
           return;
         }
-        setUnlinked(previous => [...previous, link.id]);
+        setUnlinked(previous => [...previous, linkKey(link)]);
         setSelected(undefined);
         setNotice("Knowledge destination unlinked.");
         router.refresh();
@@ -92,7 +130,7 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
     });
   }
 
-  const remaining = links.filter(link => !unlinked.includes(link.id));
+  const remaining = links.filter(link => !unlinked.includes(linkKey(link)));
   const history = results.filter(result => !remaining.some(link => link.id === result.bindingId)
     && (result.completed || result.taught.added || result.taught.updated || result.taught.confirmed
       || result.taught.linked || result.taught.review || result.progress?.some(part => part.done > 0)));
@@ -102,11 +140,6 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
         <h3 ref={heading} id={headingId} tabIndex={-1} className="font-medium">Knowledge destinations</h3>
         <p className="text-sm text-muted-foreground">Compare saved transcript and slide text with shared Knowledge in a subject you choose.</p>
       </div>
-      {canAdd && <AddVideoToKnowledge locationId={locationId} recordId={recordId}
-        onConfirmed={id => {
-          setNotice("");
-          setUnlinked(previous => previous.filter(unlinkedId => unlinkedId !== id));
-        }} />}
     </div>
     <p className="text-sm text-muted-foreground empty:hidden" role="status">{notice}</p>
     {remaining.length === 0 ? <p className="text-sm text-muted-foreground">No Knowledge destinations linked.</p> :
@@ -156,7 +189,7 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
           <AlertDialogTitle>Unlink from Knowledge?</AlertDialogTitle>
           <AlertDialogDescription>
             This stops learning in {selected?.path}. Your Library item, accepted Knowledge and citations stay.
-            To link again, choose a destination in Add to Knowledge.
+            To link again, choose Whole video in Save to Knowledge.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

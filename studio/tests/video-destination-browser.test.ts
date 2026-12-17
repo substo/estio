@@ -17,7 +17,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       resolveDir: process.cwd(), loader: "tsx", contents: `
       import { createRoot } from "react-dom/client";
       import { LibraryAddDialog } from "./app/(main)/studio/_components/library-add-dialog";
-      import { VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
+      import { AddVideoToKnowledge, VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
       import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
       import { StudioTenantProvider } from "./app/(main)/studio/_components/studio-tenant-context";
       import { SourcesView } from "./app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/settings/sources-view";
@@ -36,11 +36,17 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       const readOnly = new URLSearchParams(location.search).has("member");
       const preferences = { rules: [{ id: "rule-id", text: "Prefer dated evidence." }], version: 1 };
       const save = async (_, rules) => ({ ok: true, rules });
-      createRoot(document.querySelector("#root")).render(<StudioTenantProvider locationId="fixture">
+      const root = createRoot(document.querySelector("#root"));
+      globalThis.renderPage = () => root.render(<StudioTenantProvider locationId="fixture">
         {location.pathname === "/settings/knowledge" ? <KnowledgeSettingsView app={readOnly ? "substo" : "estio"}
           locationId="fixture" locationName="Fixture team" preferences={preferences} save={readOnly ? undefined : save} />
         : <><LibraryAddDialog locationId="fixture" />
-        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination, retryable]} results={[]} canMutate={true} canAdd={true} />
+        <AddVideoToKnowledge locationId="fixture" recordId="fixture-video" />
+        <aside aria-label="Ask AI"><AddVideoToKnowledge locationId="fixture" recordId="fixture-video" selection={{
+          outlineId: "read", synthesisId: "synthesis", concepts: [{title: "Background", steps: 0}, {title: "Check moisture", steps: 2}],
+        }} /></aside>
+        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination,
+          confirmations.length > 1 ? {...retryable, confirmationId: "new-confirmation"} : retryable]} results={[]} canMutate={true} />
         <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} />
         <VideoDestinationLinks locationId="fixture" recordId="sole-video" links={[{ ...retryable, id: "sole", path: "Sole subject",
           retryJobId: null, status: "succeeded" }]} results={[earlier]} canMutate={true} />
@@ -50,6 +56,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
         ] }} view={null} canStart canShare />
         <SourcesView locationId="fixture" subjectId="subject" subjectName="Seed library" watches={[]} labels={{}} canEdit subjectSources={[source]} /></>}
       </StudioTenantProvider>);
+      renderPage();
     `,
     },
     bundle: true, write: false, jsx: "automatic", platform: "browser",
@@ -58,8 +65,22 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       name: "video-destination-actions",
       setup(plugin) {
         const mocks: Record<string, string> = {
-          "./video-remember-dialog": "export const VideoRememberDialog = () => null;",
-          "next/navigation": "export const useRouter = () => ({ refresh() {}, push() {} });",
+          "./video-remember-actions": `
+            globalThis.previews = [];
+            globalThis.remembers = [];
+            export async function previewVideoConcept(location, input) {
+              previews.push({ location, input });
+              const step = title => ({ title, text: "Description", refs: ["one"] });
+              return { ok: true, data: { path: ${JSON.stringify(path)}, token: "verified",
+                concept: { ...step("Check moisture"), steps: [step("Measure"), step("Adjust")], details: [step("Exception")] },
+                evidence: [{ref: "one", title: "Test", citation: {type: "speech", quote: "Test before watering."}}] } };
+            }
+            export async function rememberVideoConcept(location, input, confirmation) {
+              remembers.push({ location, input, confirmation });
+              return {ok: true, data: { path: ${JSON.stringify(path)}, state: "pending", receiptId: "receipt", subjectId: "subject" }};
+            }
+          `,
+          "next/navigation": "export const useRouter = () => ({ refresh() { renderPage() }, push() {} });",
           "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
           "./source-controls": "export const SourceButtons = () => null, SourceDialog = () => null, SourceTypeIcon = () => null;",
           "./source-lifecycle": "export const SourceLifecycleButton = () => null;",
@@ -124,6 +145,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 667 }]) {
       const page = await browser.newPage({ viewport });
+      page.setDefaultTimeout(7500);
       const errors: string[] = [];
       const imports: unknown[] = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -139,11 +161,14 @@ test("Library destinations, retries and video takeaways work at desktop and phon
         return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="p-5 space-y-3"></div><script src="/fixture.js"></script>' });
       });
       await page.goto(origin);
-      const add = page.getByRole("button", { name: "Add to Knowledge", exact: true });
+      const add = page.getByRole("button", { name: "Save to Knowledge", exact: true }).first();
       await add.focus({ timeout: 5000 }).catch(error => assert.fail([error.message, ...errors].join("\n")));
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog");
       const search = dialog.getByRole("searchbox", { name: "Search subjects and topics" });
+      const whole = dialog.getByRole("button", { name: /^Whole video/ });
+      await dialog.getByText("No current concepts yet.", { exact: false }).waitFor();
+      await whole.click();
       await search.waitFor();
       assert.equal(await search.evaluate(el => el === document.activeElement), true);
       await dialog.getByRole("button", { name: "Dismiss suggestion" }).click();
@@ -170,6 +195,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       assert.equal(await add.evaluate(el => el === document.activeElement), true);
       assert.equal(await page.evaluate(() => (globalThis as any).confirmations.length), 0);
       await add.click();
+      await whole.click();
       await search.fill("warehouse");
       await result.click();
       await dialog.getByText("Ask first. Changes wait for Review.").waitFor();
@@ -178,6 +204,29 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => (globalThis as any).confirmations[0].confirmation.choice.expectedPath), path);
 
+      const askSave = page.getByRole("complementary", { name: "Ask AI" }).getByRole("button", { name: "Save to Knowledge" });
+      await askSave.click();
+      await whole.click();
+      await dialog.getByRole("button", { name: "Change selection" }).click();
+      const method = dialog.getByRole("button", { name: /Check moisture/ });
+      await method.click();
+      await dialog.getByRole("button", { name: "Change selection" }).click();
+      await method.click();
+      await search.fill("warehouse");
+      await result.click();
+      await dialog.getByText("Exception").waitFor();
+      assert.equal(await dialog.getByRole("list", { name: "Method steps" }).locator("li").count(), 2);
+      assert.equal(await page.evaluate(() => (globalThis as any).remembers.length), 0);
+      assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+      await dialog.getByRole("button", { name: "Send to Review" }).click();
+      await dialog.getByRole("link", { name: "Open Review" }).waitFor();
+      assert.deepEqual(await page.evaluate(() => (globalThis as any).remembers[0].input), {
+        sourceId: "fixture-video", outlineId: "read", synthesisId: "synthesis", index: 1, destinationId: "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa",
+      });
+      assert.equal(await page.evaluate(() => (globalThis as any).confirmations.length), 1);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await askSave.evaluate(el => el === document.activeElement), true);
       const addSource = page.getByRole("button", { name: "Add source", exact: true });
       await addSource.click();
       await dialog.getByLabel("Source URL or @handle").fill("https://youtu.be/fixture0001");
@@ -277,6 +326,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       assert.equal(await unlink.count(), 0);
       assert.equal(await page.getByText("Run allowance exhausted. Completed sections are saved.").count(), 2);
       await add.click();
+      await whole.click();
       await search.fill("warehouse");
       await result.click();
       await confirm.click();
@@ -629,7 +679,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       assert.equal(await stage.evaluate(el => (el as HTMLDetailsElement).open), true);
       const bounds = (await popup.boundingBox())!;
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width + 1);
-      const outside = panel.getByRole("button", { name: "Share the video with Knowledge" });
+      const outside = page.locator("#video-knowledge-destinations");
       await outside.tap();
       await popup.waitFor({ state: "hidden" });
       assert.equal(await page.locator("#video-knowledge-destinations").evaluate(el => el === document.activeElement), true);

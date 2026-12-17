@@ -132,8 +132,12 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
   const reviewIds = turns.flatMap(t => t.rounds.map(r => r.reviewId));
   // A running turn has no recorded round yet; its queued round is found by the deterministic request id.
   const pendingIds = turns.filter(t => t.status === "running").map(t => agentRoundRequestId(t.id, t.rounds.length + 1));
-  const models = reviewIds.length || pendingIds.length ? await studioDb.rows<{ id: string; request_id: string; execution_provider: string; model: string; memory_version: string | null; why: string | null; web_sources: WebResearchSource[] | null }>(Prisma.sql`
-    SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,r.snapshot#>>'{profile,context,studioMemory,version}' AS memory_version,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
+  const models = reviewIds.length || pendingIds.length ? await studioDb.rows<{ id: string; request_id: string; execution_provider: string; model: string; memory_version: string | null; context_counts: number[] | null; why: string | null; web_sources: WebResearchSource[] | null }>(Prisma.sql`
+    SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,r.snapshot#>>'{profile,context,studioMemory,version}' AS memory_version,
+      CASE WHEN r.snapshot ? 'creativeContext' THEN jsonb_build_array(
+        jsonb_array_length(r.snapshot#>'{creativeContext,knowledge}'),
+        jsonb_array_length(r.snapshot#>'{creativeContext,templates}'),
+        jsonb_array_length(r.snapshot#>'{creativeContext,hooks}')) END AS context_counts,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND (r.id=ANY(${reviewIds}::uuid[]) OR r.request_id=ANY(${pendingIds}::uuid[]))`) : [];
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
   return turns.map(turn => {
@@ -160,6 +164,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
         checks: turn.rounds.filter(r => !r.tool && r.observation?.summary).map(r => r.observation!.summary!),
         context: ["Your message", "The current draft stages", videoBrief ? "Available brand profile fields and your choice of publisher" : "Business profile as voice context, not as the publisher",
           ...(run?.memory_version ? [`Studio memory (version ${run.memory_version})`] : []),
+          ...(run?.context_counts ? [`Matched Knowledge (${run.context_counts[0]}), approved templates (${run.context_counts[1]}) and past hooks (${run.context_counts[2]})`] : []),
           ...(turn.message.includes(KNOWLEDGE_FOCUS_MARK) ? ["Selected Knowledge context"] : []),
           ...(videoBrief ? ["Your edited goal and proposed direction", "Selected context and video quotes", "Prior exchange when it used this same brief"] : []),
           ...(chosen === null && !videoBrief ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };
@@ -234,8 +239,31 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   let row = command.version === 0 ? null : await loadRecord(access, command.recordId, true);
   if (row?.payload.knowledgeSetup) throw new StudioCommandError("Conversation unavailable.", 404);
   if (command.version > 0 && !row) throw new StudioCommandError("Creation draft unavailable.", 404);
-  const videoBrief = command.videoBrief
-    ? await resolveVideoCreationSource(access, row?.id ?? null, row ? expose(row).state.source?.id ?? null : command.sourceId, command.videoBrief)
+  // Only an explicit Write script action may resume a prior selection. An existing
+  // request must resolve to its own pinned input even after a later message.
+  let selectionCommand = command.videoBrief;
+  if (row && command.continueVideoBrief) {
+    const { state } = expose(row);
+    const pinnedTurn = state.briefTurnId ?? null;
+    const prior = await studioDb.one<{ id: string; source_id: string | null; command: PinnedVideoBrief["command"] | null }>(Prisma.sql`
+      SELECT id,video_brief->>'sourceId' AS source_id,video_brief->'command' AS command FROM studio.studio_agent_turns
+      WHERE location_id=${access.locationId} AND record_id=${row.id}::uuid
+        AND actor_app=${access.app} AND created_by_clerk_user_id=${access.userId}
+        AND (id=${command.turnId}::uuid OR (status='done' AND video_brief IS NOT NULL AND (${pinnedTurn}::text IS NULL OR id::text=${pinnedTurn})))
+      ORDER BY (id=${command.turnId}::uuid) DESC,seq DESC LIMIT 1`);
+    if ((pinnedTurn && !prior?.command) || (prior?.command && prior.source_id !== state.source?.id)) {
+      throw new StudioCommandError(VIDEO_BRIEF_CHANGED, 409);
+    }
+    if (prior?.command) {
+      selectionCommand = prior.id === command.turnId ? prior.command : {
+        ...prior.command, creative: { ...prior.command.creative,
+          direction: "Write one Script proposal from the full saved draft.brief and this selected video material. Follow the author's edited brief over earlier suggestions.",
+        },
+      };
+    }
+  }
+  const videoBrief = selectionCommand
+    ? await resolveVideoCreationSource(access, row?.id ?? null, row ? expose(row).state.source?.id ?? null : command.sourceId, selectionCommand)
     : null;
   if (!row) {
     // A new draft needs no form: no brief, direction or goal. It starts empty and linked to the source, if any.
@@ -368,8 +396,8 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
-      : turn.video_brief && !["read_stage", "load_skill"].includes(step.tool.name)
-        ? { items: [], error: "Use the selected video context already supplied.", untrusted: true }
+      : turn.video_brief && !["read_stage", "load_skill"].includes(step.tool.name) && !(isLayeredAgent(review.prompt_version) && ["search_knowledge", "read_topic_brief"].includes(step.tool.name))
+        ? { items: [], error: "Use the selected video context and approved Knowledge only.", untrusted: true }
       : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
       : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));

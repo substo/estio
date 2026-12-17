@@ -27,7 +27,7 @@ function walk(tree: any, visit: (node: any) => void) {
 
 const widgets = {
   Sheet: function Sheet() {}, SheetContent: function SheetContent() {}, SheetHeader: function SheetHeader() {}, SheetTitle: function SheetTitle() {}, SheetTrigger: function SheetTrigger() {},
-  ModeToggle: function ModeToggle() {}, AICostBadge: function AICostBadge() {}, AdminNotificationBell: function AdminNotificationBell() {},
+  MacChip: function MacChip() {}, ModeToggle: function ModeToggle() {}, AICostBadge: function AICostBadge() {}, AdminNotificationBell: function AdminNotificationBell() {},
   ProductSwitcher: function ProductSwitcher() {}, TenantHeaderSelector: function TenantHeaderSelector() {}, UserProfile: function UserProfile() {},
   AdminNavigationGroups: function AdminNavigationGroups() {}, QuickAssistStartButton: function QuickAssistStartButton() {},
 };
@@ -39,6 +39,7 @@ function loadHeader() {
     "next/link": { __esModule: true, default: "a" },
     "@/config": { __esModule: true, default: { auth: { enabled: true } } },
     "@/components/mode-toggle": { __esModule: true, default: widgets.ModeToggle },
+    "@/app/(main)/studio/_components/workspace/mac-chip": { MacChip: widgets.MacChip },
     "@/components/ai-cost-badge": { AICostBadge: widgets.AICostBadge },
     "@/components/notifications/admin-notification-bell": { AdminNotificationBell: widgets.AdminNotificationBell },
     "@/components/product-switcher": { ProductSwitcher: widgets.ProductSwitcher },
@@ -67,7 +68,7 @@ function renderHeader(app: "estio" | "substo", product: "crm" | "studio") {
   const { AppHeader } = loadHeader();
   const locations = [{ id: "a", name: "Agency A" }, { id: "b", name: "Agency B" }];
   const tree = AppHeader({
-    app, product, activeLocationId: "a", locations, platformLoginLocations: null, canViewAiUsage: true,
+    app, product, activeLocationId: "a", studioLocationId: "a", locations, platformLoginLocations: null, canViewAiUsage: true,
     productConfig: { homeHref: product === "crm" ? "/admin" : "/studio", targets: { crm: { href: "/admin" }, studio: { href: "/studio" } }, navGroups: product === "crm" ? undefined : [] },
   });
   return { tree, ...describeHeader(tree) };
@@ -82,7 +83,7 @@ test("AppHeader renders the same items, order and sizes for CRM and Studio in ea
     assert.deepEqual(studio.layout, crm.layout);
     const expected = [
       ...(app === "estio" ? ["QuickAssistStartButton:Live Assist"] : []),
-      "AdminNotificationBell", "AICostBadge", "UserProfile", "ModeToggle",
+      "AdminNotificationBell", "MacChip", "AICostBadge", "UserProfile", "ModeToggle",
     ];
     const rightCluster = crm.items.slice(crm.items.indexOf("TenantHeaderSelector") + 1);
     assert.deepEqual(rightCluster, expected);
@@ -98,6 +99,7 @@ test("AppHeader binds the tenant selector and product switch to the rendered pro
     const { tree } = renderHeader("substo", product);
     const props: Record<string, any> = {};
     walk(tree, (node) => { if (typeof node.type === "function") props[node.type.name] = node.props; });
+    assert.equal(props.MacChip.locationId, "a");
     assert.equal(props.TenantHeaderSelector.product, product);
     assert.equal(props.TenantHeaderSelector.activeLocationId, "a");
     assert.equal(props.ProductSwitcher.active, product);
@@ -107,8 +109,9 @@ test("AppHeader binds the tenant selector and product switch to the rendered pro
 test("tenant widgets wait for a tenant and AI spend keeps a fixed slot for location admins only", () => {
   const { AppHeader } = loadHeader();
   const productConfig = { homeHref: "/studio", targets: { crm: { href: "/admin" }, studio: { href: "/studio" } }, navGroups: [] };
-  const names = (overrides: Record<string, unknown>) => describeHeader(AppHeader({ app: "substo", product: "studio", activeLocationId: "a", locations: [], platformLoginLocations: null, canViewAiUsage: true, productConfig, ...overrides })).items;
-  assert.deepEqual(names({ activeLocationId: null }).filter((item) => /Bell|AICost/.test(item)), []);
+  const names = (overrides: Record<string, unknown>) => describeHeader(AppHeader({ app: "substo", product: "studio", activeLocationId: "a", studioLocationId: "a", locations: [], platformLoginLocations: null, canViewAiUsage: true, productConfig, ...overrides })).items;
+  assert.equal(names({ studioLocationId: null }).includes("MacChip"), false);
+  assert.deepEqual(names({ activeLocationId: null }).filter((item) => /Bell|AICost|MacChip/.test(item)), []);
   assert.deepEqual(names({ canViewAiUsage: false }).filter((item) => /Bell|AICost/.test(item)), ["AdminNotificationBell"]);
   const source = read("components/app-shell/app-header.tsx");
   assert.match(source, /AI_USAGE_SLOT_CLASS = "hidden min-w-\[13rem\] justify-end sm:flex"/);

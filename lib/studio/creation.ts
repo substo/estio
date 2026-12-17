@@ -138,6 +138,7 @@ export function applyStagePatch(row: StoredRecord, current: StageDraft, next: St
   if (stage === "Script" && current.text !== next.text) {
     patch.script = next.text;
     patch.approved = false;
+    if (row.payload.scriptInReview) patch.scriptInReview = false;
     if (next.text.trim() && row.payload.stage === "idea") patch.stage = "script";
     if (!next.text.trim() && row.payload.stage === "script") patch.stage = "idea";
   }

@@ -54,6 +54,12 @@ export function readContentDraft(form: FormData): ContentDraft {
   for (const field of ["approved", "archived"] as const) {
     if (form.has(`${field}Present`)) payload[field] = form.get(field) === "on";
   }
+  if (form.has("reviewStatus")) {
+    const status = form.get("reviewStatus");
+    if (status !== "draft" && status !== "review" && status !== "approved") throw new Error("Choose a review status.");
+    payload.approved = status === "approved";
+    payload.scriptInReview = status === "review";
+  }
   return { kind: "content", title, payload };
 }
 

@@ -17,7 +17,7 @@ import { getStudioContentRecord } from "@/lib/studio/content";
 import { getStudioScriptTemplateChoices } from "@/lib/studio/script-templates";
 import { ContentWorkspace } from "../../../_components/workspace/content-workspace";
 import { getVideoLoopState } from "@/lib/studio/video-loop";
-import { getMacVideoStatus, getVideoAssemblyStatus } from "@/lib/studio/video-assembly";
+import { getVideoAssemblyStatus } from "@/lib/studio/video-assembly";
 import { getSoundModelState, getVoiceAvailability, listVoices } from "@/lib/studio/voices/service";
 import { getGenerationSources, getModelPrefs, getMotionChoice, getSoundProviderChoices } from "@/lib/studio/voices/sources-store";
 import { getStoryboard } from "@/lib/studio/storyboard";
@@ -31,9 +31,9 @@ import { RelatedYoutubeVideos } from "../../../_components/related-youtube-video
 
 export const dynamic = "force-dynamic";
 
-export default async function StudioContentRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ mode?: string; clipTurn?: string; clipProposal?: string; clipSource?: string; clipItem?: string }> }) {
+export default async function StudioContentRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ mode?: string; brief?: string; clipTurn?: string; clipProposal?: string; clipSource?: string; clipItem?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
-  const { mode, clipTurn, clipProposal, clipSource, clipItem } = await searchParams;
+  const { mode, brief, clipTurn, clipProposal, clipSource, clipItem } = await searchParams;
   const result = await getStudioContentRecord(locationId, recordId);
   if (!result) notFound();
   const { access, record, links, files, uploads } = result;
@@ -61,7 +61,7 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
   const inspirationId = typeof inspiration?.outlineId === "string"
     && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(inspiration.outlineId)
     && links.some(link => link.id === inspiration.sourceId) ? inspiration.outlineId : null;
-  const [assembly, allVoices, availability, loop, mac, sources] = await Promise.all([getVideoAssemblyStatus(locationId, recordId), listVoices(locationId).catch(() => []), getVoiceAvailability(locationId), getVideoLoopState(locationId, recordId), getMacVideoStatus(locationId), getGenerationSources(locationId).catch((): GenerationSources => ({}))]);
+  const [assembly, allVoices, availability, loop, sources] = await Promise.all([getVideoAssemblyStatus(locationId, recordId), listVoices(locationId).catch(() => []), getVoiceAvailability(locationId), getVideoLoopState(locationId, recordId), getGenerationSources(locationId).catch((): GenerationSources => ({}))]);
   const [soundChoices, soundKeys, soundModels, motion, modelPrefs] = await Promise.all([getSoundProviderChoices(locationId), soundKeyAvailability(locationId), getSoundModelState(locationId), getMotionChoice(locationId), getModelPrefs(locationId)]);
   const anyHostedSound = soundKeys.fal || soundKeys.elevenlabs;
   const soundLine = (kind: "music" | "effects") => { const r = resolveSource(kind, sources[kind], { localReady: true, hostedKey: anyHostedSound }); return soundSourceLabel(kind, r.source, pickHostedSound(soundChoices[kind], soundKeys), soundModels[kind]); };
@@ -77,10 +77,9 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
     note: u.transcript ? `Transcribed · ${Math.round(u.transcript.duration_seconds / 60)} min` : null }));
   const pending = pendingUploads.map(u => ({ id: u.id, name: u.original_filename, byteSize: Number(u.byte_size) }));
   const nextSteps = (
-    <section aria-label="Script next steps" className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }}>
-      <h2 className="fm-h3">Next steps for this piece</h2>
+    <details className="space-y-3 text-sm">
+      <summary className="cursor-pointer font-medium">Research and source links</summary>
       <p className="fm-body">{next.message}</p>
-      {!record.archived && record.payload.creation ? <div><Link href={`/studio/content/create?draft=${recordId}`} className={formButtonClass({ variant: "primary", size: "sm" })}>Continue the guided draft</Link></div> : null}
       {inspirationId ? <p className="fm-body"><Link href={`/studio/knowledge/extractions/${inspirationId}`} className="fm-link">Open cited inspiration</Link></p> : null}
       <p className="fm-meta">{links.length} linked {links.length === 1 ? "record" : "records"} · {links.filter(link => link.hasScriptEvidence).length} with text the script service can use. Having text is not the same as verified or approved.</p>
       {!record.archived ? <div className="fm-decision">
@@ -88,8 +87,7 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
         <Link href={`/studio/records/${recordId}/links?kind=reference`} className={formButtonClass({ variant: "surface", size: "sm" })}>Choose research or reference videos</Link>
         <Link href="/studio/library" className={formButtonClass({ variant: "surface", size: "sm" })}>Browse or save another source</Link>
       </div> : null}
-      <p className="fm-meta">For filming, include the final script, shot instructions, on-screen examples and any claims that still need checking.</p>
-    </section>
+    </details>
   );
   const detailsExtra = (
     <div className="space-y-6">
@@ -106,10 +104,10 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
   );
   return (
     <ContentWorkspace locationId={locationId} recordId={recordId} title={record.title} archived={record.archived} hasScript={Boolean(script.trim())} initialMode={mode ?? null}
-      form={{ locationId, recordId, version: record.version, title: record.title, payload: record.payload, templateOptions: templates.options, pinnedTemplateId: record.script_template_version_id,
+      form={{ locationId, recordId, briefOpen: brief === "open", version: record.version, title: record.title, payload: record.payload, templateOptions: templates.options, pinnedTemplateId: record.script_template_version_id,
         templateSelectionSaved: record.script_template_selected, canSelectTemplate: templates.canSelect && !record.archived, voices: allVoices, locked: record.archived, clipReference,
         quoteMedia: assets.filter(file => file.status === "uploaded" && file.contentType.startsWith("video/") && classifyUpload(file.name) === "footage").map(({ id, name }) => ({ id, name })) }}
-      uploads={assets} pending={pending} loop={loop} assembly={assembly.view} narration={assembly.narration} mac={mac} voices={allVoices} availability={availability} soundSources={soundSources} motion={motion} modelPrefs={modelPrefs} beats={parseScript(script).map(b => b.narration)}
+      uploads={assets} pending={pending} loop={loop} assembly={assembly.view} narration={assembly.narration} voices={allVoices} availability={availability} soundSources={soundSources} motion={motion} modelPrefs={modelPrefs} beats={parseScript(script).map(b => b.narration)}
       uploadSlot={<StudioUploadForm key={recordId} compact locationId={locationId} recordId={recordId} pendingUploads={pendingUploads}
         attention={assets.filter(a => a.status !== "uploaded").map(a => ({ id: a.id, name: a.name, why: "Upload did not finish" }))} />}
       nextSteps={mode === "script" && clipTurn && !clipReference ? <><p role="status" className="fm-meta">This clip reference is unavailable. You can still add an uploaded excerpt in Script.</p>{nextSteps}</> : nextSteps} detailsExtra={detailsExtra} writingAgent={await writingAgent} storyboard={storyboard} clips={clips} />

@@ -118,9 +118,9 @@ export function DraftPanel() {
     <div className="space-y-3 rounded-[var(--form-radius-block)] bg-[var(--form-soft)] p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Your draft</h2>
-        {record ? <Link href={`/studio/content/${record.id}`} className="text-sm text-primary hover:underline">Open content record</Link> : null}
+        {record ? <Link href={`/studio/content/${record.id}`} className="text-sm text-primary hover:underline">Open script editor</Link> : null}
       </div>
-      {filled.length === 0 && removed.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is saved yet. When the assistant proposes a hook, script or shoot plan, choose <strong>Use</strong> on the proposal and it appears here. You can also ask for any part at any time.</p> : null}
+      {filled.length === 0 && removed.length === 0 ? <p className="text-sm text-muted-foreground">No script sections selected yet. When the assistant proposes a hook, script or shoot plan, choose <strong>Use</strong> on the proposal and it appears here. You can also ask for any part at any time.</p> : null}
       {error ? <p role="alert" className="text-sm text-form-danger">{error}</p> : null}
       {removed.map(stage => <div key={`removed-${stage}`} role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-muted p-2 text-sm">
         <span>The saved {stage} was removed from this draft.</span>
@@ -168,7 +168,7 @@ export function DraftPanel() {
         </li>;
       })}</ul>
       <AudienceSignals key={recordId} record={record} sourceId={sourceId} command={command} busy={busy} />
-      {record ? <p className="border-t pt-3 text-xs text-muted-foreground">To set this whole draft aside, archive it from its <Link href={`/studio/content/${record.id}`} className="text-primary hover:underline">content record</Link> (Archived option). Archived drafts can be restored there, and Content's “Include archived” filter shows them.</p> : null}
+      {record ? <p className="border-t pt-3 text-xs text-muted-foreground">To set this whole draft aside, archive it from its <Link href={`/studio/content/${record.id}`} className="text-primary hover:underline">script editor</Link> menu. Archived drafts can be restored there, and Content's “Include archived” filter shows them.</p> : null}
     </div>
   </section>;
 }

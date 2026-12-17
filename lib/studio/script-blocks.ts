@@ -60,7 +60,7 @@ export function blocksToScript(blocks: readonly ScriptBlock[]): string {
 }
 
 /** Locate the exact contributed text of a saved block, keeping heading and visual markers outside the replacement. */
-export function scriptBlockSpan(blocks: readonly ScriptBlock[], id: string) {
+export function scriptBlockSpan(blocks: readonly ScriptBlock[], id: string, range?: { from: number; to: number }) {
   let offset = 0;
   for (const block of blocks) {
     const encoded = blocksToScript([block]);
@@ -69,6 +69,19 @@ export function scriptBlockSpan(blocks: readonly ScriptBlock[], id: string) {
       if (block.type === "break") return null;
       const leading = block.type === "heading" ? (block.level ?? 1) + 1 : block.type === "visual" ? 1 : block.speaker ? encoded.indexOf("\n") + 1 : 0;
       const text = encoded.slice(leading, block.type === "visual" ? -1 : undefined);
+      if (range) {
+        const { from, to } = range;
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to > block.text.length) return null;
+        // Only project a literal selection into the canonical text if both offsets still match.
+        // Never locate it by searching for the text. Repeated passages can be identical.
+        const raw = block.text.slice(from, to);
+        const selected = raw.trim();
+        if (!selected || selected.length > 1800) return null;
+        const prefix = clean(block.text.slice(0, from + raw.length - raw.trimStart().length)).trimStart();
+        if (text.slice(prefix.length, prefix.length + selected.length) !== selected) return null;
+        const start = offset + leading + prefix.length;
+        return { start, end: start + selected.length, text: selected };
+      }
       if (!text || text.length > 1800) return null;
       const start = offset + leading;
       return { start, end: start + text.length, text };

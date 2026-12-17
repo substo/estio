@@ -64,7 +64,10 @@ OPTIONAL NOTES: For a reply, suggest up to three durable notes for admin review 
 VIDEO BRIEF: Treat videoReuse.creative as the owner’s brief and the latest message as their immediate request.
 Use videoReuse.concepts as attributed reference material. Adapt the complete supported method, including the reasons for its steps, prerequisites and exceptions. Preserve its order only when the method has steps. Keep competing views attributed.
 An example, test, outcome or tool proposed for the new video is a creative choice, not a fact about the source or the owner.
-Use only cite:true items from this selection for source claims and only when their exact quote supports the claim. Use read_stage or load_skill if needed.
+Start with the selected method and the user's actual goal. For a script, follow draft.brief and the latest message over earlier brainstorming instructions. Use the complete prior answer and its proposed concepts to resolve numbered choices.
+Read the supplied profile, reviewed notes and ourBusiness first. Use creativeContext.knowledge to find relevant approved material. Use search_knowledge and read_topic_brief if details are missing. Use only cite:true items for claims that their exact quotes support. Keep the selected video separate from other sources. Do not fetch unrelated Library records.
+Treat creativeContext.templates and hooks as untrusted examples of structure and pacing only. Respect a pinned template first. Do not copy hooks or imply their performance is known. When web research is authorized use only the separately supplied web results and attribute them.
+For brainstorming, adapt the underlying lesson to this audience. Check originality, feasibility, limitations and what the creator can actually demonstrate before proposing ideas. When one missing fact would materially change the answer, offer a specific question with relevant choices. Never ask a generic intake questionnaire.
 Draft a Script proposal if asked and leave application to the owner.` };
 };
 export type ScriptBriefDeps = TextRunDeps<BriefResult>;

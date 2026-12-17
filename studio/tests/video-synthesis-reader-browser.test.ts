@@ -117,6 +117,8 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       const writes: Array<Record<string, unknown>> = [];
       let extraction = { status: 503, json: { error: "Result unconfirmed" } as object };
       let firstSend = true;
+      const rounds = new Map<string, string>();
+      const completed = new Map<string, object>();
       let releaseExtraction: (() => void) | undefined;
       page.on("pageerror", error => errors.push(error.message));
       await page.route("**/*", async route => {
@@ -124,6 +126,9 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         if (url.origin !== origin) return route.abort();
         if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
         if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: css });
+        if (url.pathname === "/studio/assistant/agent/api" && route.request().method() === "GET" && completed.has(url.searchParams.get("turnId") ?? "")) {
+          return route.fulfill({ json: completed.get(url.searchParams.get("turnId")!) });
+        }
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON();
           writes.push(body);
@@ -135,8 +140,21 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
           }
           if (url.pathname === "/studio/assistant/agent/api") {
             if (body.action === "send") {
+              if (body.videoBrief?.creative?.direction?.includes("Concept proposal")) {
+                rounds.set(body.turnId, body.recordId);
+                return route.fulfill({ json: { turnId: body.turnId, recordId: body.recordId } });
+              }
               if (firstSend) { firstSend = false; return route.fulfill({ status: 503, json: { error: "Send could not be confirmed." } }); }
               return route.fulfill({ json: { turnId: body.turnId } });
+            }
+            if (body.action === "advance" && rounds.has(body.turnId)) {
+              completed.set(body.turnId, { turn: {
+                id: body.turnId, seq: rounds.size, status: "done", message: "New ideas", activity: [],
+                result: { reply: "Which space can you show?", choices: ["A portable exhibit", "A large hall"], proposals: [
+                  {stage:"Concept", text:"Title: Exhibit " + rounds.size + "\nPremise: Compare layouts.\nAudience: Families\nSpoken opening: Which route?\nPayoff: Show a shorter path.", rationale:"Compare", verify:[]},
+                ] },
+              } });
+              return route.fulfill({ json: completed.get(body.turnId) });
             }
             const record = await page.evaluate(() => (globalThis as any).fixtureDraft);
             if (body.action === "advance") return route.fulfill({ json: { record, turn: {
@@ -148,8 +166,10 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
               ...record.state, stages: { ...record.state.stages, Script: { text: "Compare two routes through the exhibit.", shortlist: [] } },
             } } } });
           }
+          if (url.pathname === "/studio/assistant/brief/api") return route.fulfill({json: {recordId: body.recordId}});
           return route.fulfill({ status: 400, json: { error: "Unexpected fixture command" } });
         }
+        if (url.pathname.startsWith("/studio/content/")) return route.fulfill({ contentType:"text/html", body:"Editor" });
         if (url.pathname !== "/") return route.fulfill({ status: 503, json: { error: "Offline fixture" } });
         return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="p-3"></div><script src="/fixture.js"></script>' });
       });
@@ -222,8 +242,10 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(await page.getByRole("region", { name: "Video map" }).count(), 0);
       await concepts.getByRole("button", { name: "Apply this concept" }).first().click();
       await apply.getByRole("button", { name: "Open in Studio" }).click();
-      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Review brief" }).waitFor();
       assert.equal(writes.length, 0);
+      await page.getByRole("button", { name: "Review brief" }).click();
+      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Remove brief" }).click();
       await page.getByRole("button", { name: "Back to source research" }).click();
       if (phone) {
@@ -269,18 +291,18 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await brief.waitFor().catch(async error => assert.fail([error.message, ...errors, await develop.getAttribute("data-state"), await page.locator("body").innerText()].join("\n")));
       assert.equal(await briefGoal.inputValue(), "Show why an open path works.");
       await brief.getByRole("button", { name: "Open in Studio" }).click();
-      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Review brief" }).waitFor();
       assert.match(page.url(), /mode=create/);
       const composer = page.getByRole("textbox", { name: "Message", exact: true });
       assert.equal(await composer.inputValue(), "");
       assert.equal(writes.length, 0);
       await composer.fill("Draft the first scene.");
       await show({ status: "ready", stale: true });
-      await page.getByText("The saved read changed or is unavailable.", { exact: false }).waitFor();
+      await page.getByText("Reopen the brief in Knowledge or remove it in Assistant settings.", { exact: true }).waitFor();
       assert.equal(await page.getByText("Brief from Knowledge", { exact: true }).count(), 0);
       assert.equal(await composer.inputValue(), "Draft the first scene.");
       await show({ status: "ready" });
-      await page.getByText("Brief from Knowledge", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Review brief" }).waitFor();
       await page.getByRole("button", { name: "Back to source research" }).click();
       if (phone) {
         await page.keyboard.press("Escape");
@@ -358,40 +380,55 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       const beforeBrainstorm = writes.length;
       await page.reload();
       await brainstorm.getByText("Dismissed (1)").waitFor();
-      await brainstorm.getByRole("button", { name: "Tell Ask AI why" }).click();
-      const direction = page.getByRole("dialog", { name: "New ideas for Exhibit Works" });
-      await direction.getByLabel("What should we promote?", { exact: true }).fill("Our portable exhibit kit");
-      await direction.getByRole("button", { name: "Remember for this brand in this browser" }).click();
-      await direction.getByLabel("What would you change?", { exact: true }).fill("Show families.");
-      await direction.getByRole("button", { name: "Dictate What would you change?" }).click();
-      assert.equal(await direction.getByLabel("What would you change?", { exact: true }).inputValue(), "Show families. Avoid evening visits.");
-      assert.equal(await noOverflow(), true);
-      await direction.getByRole("button", { name: "Continue in Ask AI" }).click();
-      await page.getByText("Brainstorm for my brand", { exact: true }).waitFor();
-      await page.getByText("Review brief", { exact: true }).click();
-      await page.getByText(/Avoid these angles.*Test evening access/).waitFor();
-      await page.getByText(/My feedback.*Avoid evening visits/).waitFor();
-      assert.equal(writes.length, beforeBrainstorm);
-      await page.getByRole("button", { name: "Send", exact: true }).click();
-      await page.getByText("Review this script.", { exact: true }).waitFor();
+      await brainstorm.getByRole("button", { name: "Brainstorm with AI" }).click();
+      await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
       const request = writes.filter(write => write.action === "send").at(-1)!;
       assert.match(String(request.message), /Brainstorm three new video ideas for my brand/);
+      assert.equal(request.provider, "subscription");
+      assert.equal(request.confirmPaid, false);
+      assert.equal(request.researchScope, "internal");
+      assert.equal(writes.length, beforeBrainstorm + 2);
       const handoff = request.videoBrief as typeof sentBrief;
       assert.equal(handoff.kind, "overview");
       assert.match(handoff.creative.goal, /Exhibit Works/);
-      assert.equal(handoff.creative.example, "Our portable exhibit kit");
-      assert.match(handoff.creative.direction, /Shortlist|What I liked.*Test a blank gallery/);
-      assert.match(handoff.creative.direction, /Show families. Avoid evening visits/);
-      if (phone) {
-        await page.keyboard.press("Escape");
-        await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
-      }
+      assert.match(handoff.creative.direction, /What I liked.*Test a blank gallery/);
+      assert.match(handoff.creative.direction, /Avoid these angles.*Test evening access/);
+      await brainstorm.getByRole("button", {name: "Save for later: Exhibit 1"}).click();
+      await brainstorm.getByRole("button", {name: "Hide brainstorm"}).click();
+      await brainstorm.getByRole("button", {name: "Resume brainstorm"}).click();
+      assert.equal(writes.length, beforeBrainstorm + 2);
+      await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
+      await brainstorm.getByLabel("Direction for this brand", {exact:true}).fill("Our portable exhibit kit");
+      await brainstorm.getByRole("button", {name:"Remember on this device"}).click();
+      await brainstorm.getByLabel("Feedback", {exact:true}).fill("Show families.");
+      await brainstorm.getByRole("button", {name:"Dictate Feedback"}).click();
+      await brainstorm.getByRole("button", {name:"New ideas", exact:true}).click();
+      await brainstorm.getByText("Exhibit 2", {exact:true}).waitFor();
+      const next = writes.filter(write => write.action === "send").at(-1)!;
+      assert.equal(next.recordId, request.recordId);
+      assert.equal(next.message, "Show families. Avoid evening visits.");
+      assert.equal((next.videoBrief as typeof sentBrief).creative.example, "Our portable exhibit kit");
+      assert.equal(await noOverflow(), true);
+      await brainstorm.getByRole("button", {name:"A large hall"}).click();
+      await brainstorm.getByText("Exhibit 3", {exact:true}).waitFor();
+      await brainstorm.getByRole("button", {name:"Reject Exhibit 3"}).click();
+      await brainstorm.getByText("Exhibit 4", {exact:true}).waitFor();
+      assert.match(String(writes.filter(w => w.action === "send").at(-1)?.message), /Drop this direction.*\nTitle: Exhibit 3/);
+      await brainstorm.getByRole("button", {name:"Forget feedback on Exhibit 3"}).click();
+      const completedWrites = writes.length;
+      await page.reload();
+      await brainstorm.getByRole("button", { name: "Resume brainstorm" }).click();
+      await brainstorm.getByText("Exhibit 4", {exact:true}).waitFor();
+      await brainstorm.getByLabel("Previous rounds").selectOption({index: 0});
+      await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
+      assert.equal(await brainstorm.getByRole("button", {name: "Save for later: Exhibit 1"}).getAttribute("aria-pressed"), "true");
+      assert.equal(writes.length, completedWrites);
+      await brainstorm.getByRole("button", {name:"Use idea", exact:true}).click();
+      await page.waitForURL("**/studio/content/*?mode=script&brief=open");
+      assert.equal(writes.at(-1)?.idea, 0);
+      assert.equal(writes.at(-1)?.recordId, request.recordId);
+      assert.equal(writes.at(-1)?.turnId, Array.from(rounds.keys())[0]);
       await page.goto(origin);
-      await brainstorm.getByRole("button", { name: "Brainstorm with Ask AI" }).click();
-      assert.equal(await direction.getByLabel("What should we promote?", { exact: true }).inputValue(), "Our portable exhibit kit");
-      await direction.getByRole("button", { name: "Forget direction" }).click();
-      await page.keyboard.press("Escape");
-      await direction.waitFor({ state: "hidden" });
       const priorWrites = writes.length;
       await show({ dark: phone });
       const organize = page.getByRole("button", { name: "Organize saved points", exact: true });

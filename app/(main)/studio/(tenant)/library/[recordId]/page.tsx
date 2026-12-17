@@ -13,7 +13,7 @@ import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { getCreationPage } from "@/lib/studio/creation";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { libraryPresentation, platformLabels } from "@/lib/studio/library-presentation";
 import { validatedYoutubeCreator } from "@/lib/studio/library-import-metadata";
@@ -50,12 +50,12 @@ import { IdeaPanel } from "../../../_components/idea-panel";
 import { SourceTemplatePanel } from "../../../_components/source-template-panel";
 import { InfoTip } from "../../../_components/info-tip";
 import { importKnowledgeActive } from "@/lib/studio/import-knowledge-policy";
-import { VideoDestinationLinks } from "../../../_components/source-video-destinations";
+import { AddVideoToKnowledge, VideoDestinationLinks } from "../../../_components/source-video-destinations";
 import { isLibraryVideo } from "@/lib/studio/video-destination-policy";
 import { listVideoDestinations } from "@/lib/studio/video-destinations";
 import { getKnowledgeExtractionInputs, getLatestKnowledgeOutline, getKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
 import { SourceKnowledgeActions } from "../../../_components/source-knowledge-actions";
-import { videoReuseScope, videoTakeawaysView } from "../../../_components/video-takeaways-view";
+import { videoReuseScope, videoSynthesisReady, videoTakeawaysView } from "../../../_components/video-takeaways-view";
 import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
 import { AutoRefresh } from "../../../_components/auto-refresh";
 import { ImportKnowledgeLine, ImportResultLine } from "../../../_components/import-knowledge-line";
@@ -104,6 +104,10 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const knowledgeCitation = isSource && !savedCitationRequested && typeof query.citationEvidence === "string" && recordLinkId(query.citationEvidence)
     ? getLibraryKnowledgeCitation(access, recordId, query.citationEvidence).catch(() => null) : null;
   const requestedDraft = links.find(link => link.id === query.draft && link.kind === "content")?.id;
+  // Old shared draft links should resume in the same editor as Content. Preserve citation deep links.
+  if (requestedDraft && query.mode === "create" && !focusedProposal && !citationRequested && !savedCitationRequested) {
+    redirect(`/studio/content/${requestedDraft}?mode=script&brief=open`);
+  }
   const creationData = async () => {
     if (!active) return null;
     // Create starts fresh. An explicit ?draft= (deep link or Resume) reopens that draft and any active turn.
@@ -247,22 +251,33 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const scriptPanel = <div className="space-y-4">
     {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use Ask AI’s Idea or Script template modes to create them.</InfoTip>)}
     <IdeaPanel locationId={locationId} sourceId={recordId} ideaId={randomUUID()} archived={record.archived} />
-    {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
+    {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={`/studio/content/${linked.id}?mode=script`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
   const takeaways = outline && outline !== "unavailable" ? videoTakeawaysView(outline) : null;
+  const organized = videoSynthesisReady(takeaways);
+  const synthesisId = takeaways?.synthesis?.rememberReadId;
+  const selection = organized && synthesisId && takeaways && extraction?.source.id === recordId
+    ? { outlineId: takeaways.id, synthesisId, concepts: organized.concepts.map(({ title, steps }) => ({ title, steps: steps.length })) }
+    : undefined;
   const knowledgePending = (!video && importKnowledgeActive(importKnowledge))
     || watchImportResults.some(result => result.active)
     || videoDestinations.some(link => link.current && !link.allowance && ["queued", "running"].includes(link.status ?? ""));
-  const addToSubject = canAddToSubject
-    ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={subjectOptions} /> : null;
+  const knowledgeActions = canAddVideoToKnowledge
+    ? <AddVideoToKnowledge key={selection?.synthesisId ?? recordId} locationId={locationId} recordId={recordId} selection={selection} />
+    : canAddToSubject
+      ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={subjectOptions} /> : null;
   const knowledgePanel = <div className="space-y-3">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h2 className="text-lg font-semibold">Knowledge</h2>
         {!video ? <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p> : null}
       </div>
-      {addToSubject}
+      {creation?.resume && <Link className="fm-btn fm-btn--surface max-w-full" href={`/studio/content/${creation.resume.id}?mode=script&brief=open`}>
+        Resume script<span className="max-w-52 truncate"> · {creation.resume.title}</span>
+      </Link>}
+      {knowledgeActions}
+      {video && !canAddVideoToKnowledge && !session.actor && <p className="text-sm text-muted-foreground">Private and restricted videos stay in Library.</p>}
     </header>
     {video ? <>
       <SourceKnowledgeActions key={recordId} evidence={extraction} view={takeaways} readError={outline === "unavailable"}
@@ -270,8 +285,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         brandScope={JSON.stringify([access.app, locationId, access.userId])} brandName={access.locationName}
         personalScope={`${access.app}:${locationId}:${access.userId}:${recordId}`} videoId={youtube?.videoId} summary={summary} />
       <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
-        results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}
-        canAdd={canAddVideoToKnowledge} />
+        results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor} />
     </> : null}
     {video ? watchImportResults.map(result => <ImportResultLine key={result.bindingId} recordId={recordId} result={result} />) : importSummary}
     {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
@@ -305,17 +319,17 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       chat={<SourceAssistant route={chatRoute} canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
         version={record.version} hasEvidence={hasEvidence} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript}
         initialRuns={sourceRuns}
-        knowledgeActions={active && !session.actor ? addToSubject : undefined}
+        knowledgeActions={knowledgeActions}
         agent={creation ? {
           source: { id: recordId, version: record.version, title: record.title, hasText: hasEvidence },
           turns: creation.conversation.turns, focusProposal: focusedProposal,
           newDraftHref: `/studio/library/${recordId}?mode=create&new=${randomUUID().slice(0, 8)}`,
           sessionKey, scope: creation.scope, resume: creation.resume ? {
             id: creation.resume.id, title: creation.resume.title, turns: creation.resume.turns, updatedAt: creation.resume.updatedAt,
-            href: `/studio/library/${recordId}?mode=create&draft=${creation.resume.id}`,
+            href: `/studio/content/${creation.resume.id}?mode=script&brief=open`,
           } : null,
         } : undefined} />}>
-      <SourceWorkArea creation={creation && <DraftPanel />}
+      <SourceWorkArea creation={creation && focusedProposal && <DraftPanel />}
         research={<HighlightsProvider locationId={locationId} recordId={recordId} initial={highlights}>
           <AutoRefresh active={knowledgePending} />
           <SourceTabs tabs={tabs} initial={!savedCitationRequested && query.chat === "knowledge" ? "knowledge" : undefined} />

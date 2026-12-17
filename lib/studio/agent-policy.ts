@@ -67,6 +67,7 @@ export type AgentSnapshot = {
   /** 3 for rounds stamped with the creative-priority contract; absent on v1 and v2 snapshots. */
   contract?: number;
   knowledgeConsumerVersion?: 1;
+  creativeContext?: { knowledge: string[]; hooks: string[]; templates: Array<{ name: string; purpose: string; beats: string[] | null }> };
   memorySuggestionsVersion?: 1;
   researchScope?: ResearchScope;
   /** v4: the owner's own audience observations (never evidence) and the text selection this turn is about. */
@@ -122,10 +123,15 @@ export function readAgentSendCommand(value: unknown) {
   }
   const researchScope = readResearchScope(input.researchScope);
   const videoBrief = input.videoBrief === undefined ? undefined : readVideoBriefCommand(input.videoBrief);
-  if (videoBrief && (evidenceIds !== null || selection || researchScope !== "internal")) {
+  const continueVideoBrief = input.continueVideoBrief === true;
+  if (continueVideoBrief && (videoBrief || version === 0 || sourceId)) throw new StudioCommandError("Reopen the saved draft to continue its video brief.");
+  if ((videoBrief || continueVideoBrief) && researchScope === "internal_and_web" && provider === "openai") {
+    throw new StudioCommandError("Choose a paired Mac route to use internet research.");
+  }
+  if ((videoBrief || continueVideoBrief) && (evidenceIds !== null || selection)) {
     throw new StudioCommandError("Remove the video brief before changing the evidence or editing a script selection.");
   }
-  return { ...(videoBrief ? { videoBrief } : {}), recordId, turnId, version, evidenceIds, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
+  return { ...(continueVideoBrief ? { continueVideoBrief } : {}), ...(videoBrief ? { videoBrief } : {}), recordId, turnId, version, evidenceIds, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
     confirmPaid: provider === "openai", confirmSubscription: provider === "subscription", confirmRoute: provider === "location_order" };
 }
 

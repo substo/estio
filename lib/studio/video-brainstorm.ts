@@ -1,3 +1,4 @@
+import { IDEA_CARD_FORMAT } from "./idea-cards";
 import type { VideoBriefFields } from "./video-creation-context";
 
 export const brainstormMessage = "Brainstorm three new video ideas for my brand. Use my brief and the saved brand profile. Ask me about missing product details before assuming them.";
@@ -20,4 +21,14 @@ export function brainstormFields(context: string, feedback: string, dismissed: s
     constraints: "Use current business Knowledge when available. Use only confirmed capabilities. Treat unconfirmed profile details as questions. Separate source claims from suggestions. Never promise an untested result.",
     example: context.trim(),
   };
+}
+
+/** Only the first click and subsequent feedback request new work. No timer prompts the model. */
+export function roundDirection() {
+  return [
+    "Explore three different directions for the active publisher. Use relevant approved examples, hooks and templates if available. Treat their style as inspiration only.",
+    "Check the audience fit, what can be demonstrated and whether each payoff is supported. Discard duplicates and rejected angles. Preserve the creator's latest choices.",
+    IDEA_CARD_FORMAT,
+    "Keep the reply short. If an answer would change the next set, ask one concrete question with two or three tailored choices. Never draft a script in this round.",
+  ].join(" ");
 }

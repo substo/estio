@@ -78,6 +78,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
               product={product}
               app={app}
               activeLocationId={activeLocationId}
+              studioLocationId={studioLocationId}
               locations={shell.locations}
               platformLoginLocations={shell.platformLoginLocations}
               canViewAiUsage={shell.canViewAiUsage}

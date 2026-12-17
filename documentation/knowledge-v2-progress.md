@@ -6,6 +6,8 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
+**17 December 2026 · Local.** [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed the combined browser and database fixtures. The current live release still uses the earlier chat handoff.
+
 **17 December 2026.** [Live Brainstorm and script brief](2026-12-17/knowledge-v2-live-brainstorm-brief.md) passed on green `54b94bab`, build `5ggzEcFVSOxQmdo9tGBZ-`, and Companion 104. Two Codex jobs completed. The signed-in browser and short numbered follow-ups still need verification.
 
 **16 December 2026.** [The two video tests](2026-12-16/knowledge-v2-library-comparison-companion-100.md) verified 289 exact citations on Companion 100. The longer test completed. The shorter video stopped after 75 segments and stays unlinked. The original AI order is back in place. [Settings and unlink](2026-12-16/knowledge-v2-settings-unlink-integration.md#signed-in-release-checks) are live in `94780d8b`. Five signed-in checks passed. Companion 101 is online. [Phase 5 remains blocked](2026-12-16/knowledge-v2-natural-conversation-check.md). The automatic comparison saved zero of 33 turns. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
@@ -224,6 +226,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.18 | Remember one concept without importing the whole video | doing | Sol | [Remember fb2c519f](2026-12-16/knowledge-v2-video-remember-verification.md) merged in e514eeea. Preview a single saved concept and submit it to in-place Review. 57 focused checks passed. The [first combined routing run](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#remember-integration) stopped on the recovery fixture diagnostic. Recovery, the exact completed synthesis job ID and Remember SQL assertions passed on fec92ea8. The combined database gate passed with the concurrent Send fix. Deployed in 7d98c9bb. No live concept was shared. |
 | 4.19 | Brainstorm with the active brand in the source Assistant | doing | Sol | [Local changes and checks](2026-12-16/knowledge-v2-video-brainstorm.md). Compact suggestions, swipe or keyboard dismissal, Undo, spoken or typed feedback and a personal product direction. The Assistant receives the selected overview or concept and the active brand profile. [Live test](2026-12-17/knowledge-v2-live-brainstorm-brief.md) on 54b94bab returned three ideas and one timed brief. Signed-in checks remain open. |
 | 4.20 | Studio memory from admin comments | doing | Sol | [Local implementation and checks](2026-12-16/knowledge-v2-studio-memory.md). Admins review exact suggestions and manage notes for future creative chats. Per-Location controls, concurrent edits, the captured model input and forgetting passed locally. [Live test](2026-12-17/knowledge-v2-live-brainstorm-brief.md) verified migration 20261219291000, web 54b94bab and Companion 104. One suggestion remained unaccepted. Cross-chat live recall remains open. |
+| 4.21 | One-click Brainstorm, feedback and internal research | doing | Codex | [Context and model input](2026-12-17/knowledge-v2-video-research.md). The first turn uses permitted internal material. Web requires opt-in. Pending Companion 105 and live quality checks. |
+| 4.22 | Shared editor, right panel, Mac status and Knowledge choice | doing | Codex | [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md). Local desktop, tablet and phone fixtures passed. Pending release and signed-in checks. |
 
 ### Phase 4 video integration on 16 December
 
@@ -449,6 +453,7 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-17 | Start one Brainstorm round on click and refresh after feedback. Use permitted internal material automatically. Keep web research opt-in. Open the selected idea in a shared editor with an editable brief and Write script. | Owner choices for the Library and Content flow |
 | 2026-12-16 | Allow two independent subagents. Keep one coordinated build and deployment. Separate general Knowledge settings from the current subject. Unlink removes the active row immediately. | Owner |
 | 2026-12-16 | Respect the manual unlink of the 19-minute video. Do not retry its old destination. The separate 40-minute video retains Ask first. | Owner action |
 | 2026-12-15 | Keep imported video findings on the video until the user selects or creates a Knowledge destination. Offer searchable suggestions. The owner delegated the 40-minute test destination. Use a separate Ask first subject and leave proposals pending. | Owner and coordinator |

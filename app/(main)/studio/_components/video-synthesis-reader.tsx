@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { VideoBrainstormDialog } from "./video-brainstorm-dialog";
+import { VideoBrainstorm } from "./video-brainstorm-dialog";
 import { Bookmark, ChevronDown, X } from "lucide-react";
 import {
   videoBriefFits, videoBriefObservation, videoCreationMaterial, videoMaterialRefs, videoMaterialRevision,
@@ -197,6 +197,8 @@ Payoff: ${material.proposal![2]}` : "Adapt this concept to my goal.",
 function Concept({ concept, result, evidence, scope, canReuse, canCreate, drafts, index, remember }: {
   concept: SynthesisConcept; result: Synthesis; evidence: Evidence; scope: string; canReuse: boolean; canCreate: boolean; drafts: BriefDrafts; index: number; remember?: React.ReactNode;
 }) {
+  const material = videoCreationMaterial(result, { kind: "concept", index });
+  const points = material ? videoMaterialRefs(material).filter(ref => evidence.findings[ref]) : [];
   const steps = concept.kind === "method" && concept.steps.length > 0 && concept.steps.every(step =>
     step.refs.length > 0 && !resolveVideoRefs(step.refs, evidence.citations).missing) ? concept.steps : [];
   return <details className="group min-w-0 rounded-form-block border border-form-line [overflow-wrap:anywhere]">
@@ -213,6 +215,13 @@ function Concept({ concept, result, evidence, scope, canReuse, canCreate, drafts
         {steps.map((step, index) => <li key={index}><Block block={step} evidence={evidence} /></li>)}
       </ol> : null}
       {concept.details.map((detail, index) => <Block key={index} block={detail} evidence={evidence} />)}
+      {points.length ? <details className="border-t border-form-line pt-2">
+        <summary className={disclosure + " py-2 font-medium"}>Supporting points ({points.length})</summary>
+        <ul className="space-y-2">{points.map(ref => <li key={ref}>
+          {evidence.findings[ref].unverified ? "Reported in the video · " : ""}{evidence.findings[ref].statement}
+          <References refs={[ref]} {...evidence} />
+        </li>)}</ul>
+      </details> : null}
       {canReuse ? <ReuseBrief choice={{ kind: "concept", index }} result={result}
         evidence={evidence} scope={scope} canCreate={canCreate} drafts={drafts} /> : null}
       {remember}
@@ -220,8 +229,8 @@ function Concept({ concept, result, evidence, scope, canReuse, canCreate, drafts
   </details>;
 }
 
-function Brainstorm({ result, scope, storageKey, brandName, brandScope, canReuse, canCreate, evidence, drafts }: {
-  result: Synthesis; scope: string; storageKey?: string; brandName?: string; brandScope?: string; canReuse: boolean; canCreate: boolean; evidence: Evidence; drafts: BriefDrafts;
+function Brainstorm({ open, onOpen, result, scope, storageKey, brandName, brandScope, canReuse, canCreate, evidence, drafts }: {
+  open: boolean; onOpen: (open: boolean) => void; result: Synthesis; scope: string; storageKey?: string; brandName?: string; brandScope?: string; canReuse: boolean; canCreate: boolean; evidence: Evidence; drafts: BriefDrafts;
 }) {
   const { ideas } = result;
   const heading = useId();
@@ -269,14 +278,12 @@ function Brainstorm({ result, scope, storageKey, brandName, brandScope, canReuse
   const activeShortlist = shortlist.filter(index => !dismissed.includes(index));
   const last = dismissed.at(-1);
   return <section aria-labelledby={heading} className="min-w-0 space-y-2">
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h4 id={heading} className="font-semibold">Brainstorm</h4>
-        <p className="text-sm text-form-muted">{canReuse && canCreate ? "Use your brand profile and feedback to get new ideas in chat." : "Ideas inspired by this video."}</p>
-      </div>
-      {canReuse && canCreate ? <VideoBrainstormDialog triggerId={heading + "-chat"} brandName={brandName} brandScope={brandScope} result={result} evidence={evidence} scope={scope}
-        dismissed={dismissed.map(index => ideas[index].title)} shortlist={activeShortlist.map(index => ideas[index].title)} /> : null}
-    </header>
+    <h4 id={heading} className="font-semibold">Brainstorm</h4>
+    {canReuse && canCreate && evidence.source ? <VideoBrainstorm triggerId={heading + "-chat"} brandName={brandName}
+      brandScope={brandScope} result={result} sessionKey={storageKey && storageKey + ":rounds"}
+      evidence={{ ...evidence, source: evidence.source }} open={open} onOpen={onOpen}
+      dismissed={dismissed.map(index => ideas[index].title)} shortlist={activeShortlist.map(index => ideas[index].title)} /> : null}
+    <div hidden={open} className="space-y-2">
     {activeShortlist.length && canReuse ? <p role="status" className="text-xs text-form-muted">{activeShortlist.length} on your shortlist in this browser</p> : null}
     {ideas.length > dismissed.length ? <div className="divide-y divide-form-line border-y border-form-line">
       {ideas.map((idea, index) => dismissed.includes(index) ? null : <article key={index} className="relative min-w-0 text-sm [overflow-wrap:anywhere]">
@@ -333,10 +340,9 @@ function Brainstorm({ result, scope, storageKey, brandName, brandScope, canReuse
         </div>)}
       </details>
       <Button ref={undo} type="button" size="sm" variant="ghost" onClick={() => restore(last)}>Undo</Button>
-      {canCreate && evidence.source ? <Button type="button" size="sm" variant="outline"
-        onClick={() => document.getElementById(heading + "-chat")?.click()}>Tell Ask AI why</Button> : null}
     </div> : null}
     {notice ? <p role="status">{notice}</p> : null}
+    </div>
   </section>;
 }
 
@@ -346,7 +352,9 @@ export function VideoSynthesisReader({ result, citations, findings, source, outl
   remember?: (index: number, title: string) => React.ReactNode;
 }) {
   const evidence = { citations, findings, source, videoId, outlineId };
+  const [open, setOpen] = useState(false);
   return <div className="min-w-0 space-y-5">
+    <div className={open ? "max-h-[34dvh] space-y-3 overflow-y-auto overscroll-contain border-b border-form-line pb-2" : "space-y-4"}>
     <section aria-label="Video overview" className="space-y-2 rounded-form-block bg-form-ink p-4 text-form-canvas [overflow-wrap:anywhere] sm:p-5">
       <h4 className="text-lg font-semibold leading-snug sm:text-xl">{result.overview.title}</h4>
       <p className="text-sm leading-relaxed">{result.overview.text}</p>
@@ -356,7 +364,8 @@ export function VideoSynthesisReader({ result, citations, findings, source, outl
       <h4 className="font-semibold">Connected concepts</h4>
       {result.concepts.map((concept, index) => <Concept key={index} concept={concept} result={result} evidence={evidence} scope={scope} canReuse={canReuse} canCreate={canCreate} drafts={drafts} index={index} remember={remember?.(index, concept.title)} />)}
     </section> : null}
-    <Brainstorm brandScope={brandScope} brandName={brandName} result={result} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
+    </div>
+    <Brainstorm key={personalScope} open={open} onOpen={setOpen} brandScope={brandScope} brandName={brandName} result={result} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
       storageKey={personalScope ? `studio:video-shortlist:${personalScope}:${scope}` : undefined} />
   </div>;
 }

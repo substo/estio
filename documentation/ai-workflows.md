@@ -63,6 +63,12 @@ The companion claim remains the authoritative dispatch check. Native evidence re
 
 Companion 78 checks Mac resources before it claims work. A ready Ask AI question has priority over background work. Under pressure, background jobs stay queued and resume automatically after stable readings. A basic connection check can still run when the heavy slot is busy. Work already in progress keeps its lease and can finish. Saved completion receipts replay before fresh claims. [Phase 3 resource verification](2026-12-14/knowledge-v2-phase3-resources-verification.md)
 
+## Video brainstorming and script writing
+
+The 17 December candidate uses the Studio creation agent and Companion 105. An explicit Brainstorm request or submitted feedback starts one bounded subscription turn. Opening settings, reviewing earlier answers or saving a bookmark cannot authorize a new turn. A pending turn can resume under its existing ID. Web research requires opt-in. Write script uses the saved brief and rechecks the pinned selection.
+
+The profile, reviewed notes and permitted creative examples provide background. An example cannot verify a claim. Use direct observations for citations. See [eligibility and limits](2026-12-17/knowledge-v2-video-research.md).
+
 ## Manual Studio text execution
 
 The shared selector offers **My paired Mac subscription** or **Location OpenAI API key (paid)** for extraction, reviews and briefs. The readiness endpoint reads only the authorized active Location and requesting Account's Macs; it returns reasons and key presence, never secrets. Both apps use these same components/services/functions.
@@ -438,3 +444,9 @@ Manual maintenance uses the current decision-maker's account. The Studio schedul
 The Mac advertises `knowledgeMaintenanceVersion:1`. Its existing Knowledge job lease carries the time and token allowance. Scheduling and device operations verify the selected grant. Turning off permission or leaving the Location invalidates the run, including any pending decision. A new grant cannot restore an older run. A saved completion can still acknowledge an identical retry after a lost response.
 
 Studio rechecks effective and stored Statement versions, outline versions, editorial versions and authority before application. Ask first and pinned or incompletely sampled changes require approval in the subject. History records the reason, the application method and Undo. Watched-page checks use the existing watch's permission and cadence. A successful fetch does not confirm a fact. Due overview stamps use the existing summary cascade.
+
+## Video Brainstorm and script writing
+
+Companion 105 uses the v33 workflow guidance. A video selection keeps its exact saved excerpts. Studio adds relevant current Knowledge with accessible evidence, approved script structures and the author's approved hooks when space permits. The model can ask for supporting Knowledge and topic details. Studio still blocks unrelated Library reads for a selected video. These examples cannot authorize a claim about a product. The edited brief takes priority over earlier suggestions.
+
+Web research requires explicit opt-in and an eligible paired Mac. The paid provider cannot perform this operation. The service rechecks the selected source when the author requests a script. See [the verified limits](2026-12-17/knowledge-v2-video-research.md).
