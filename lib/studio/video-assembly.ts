@@ -132,5 +132,3 @@ export async function getVideoAssemblyStatus(locationId: string, recordId: strin
   }
   return { view: { jobId: job.id, status: job.status, message: job.last_error_message, summary: job.result?.assembly?.summary ?? null, webSources: job.result?.webSources, createdAt: job.created_at }, macOnline, narration };
 }
-
-export { getMacVideoStatus } from "./workspace/mac-status-server";

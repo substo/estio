@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { getStudioContentRecord } from "@/lib/studio/content";
-import { getMacVideoStatus, getVideoAssemblyStatus } from "@/lib/studio/video-assembly";
+import { getVideoAssemblyStatus } from "@/lib/studio/video-assembly";
 import { videoAssemblyStatusLine } from "@/lib/studio/video-assembly-policy";
 import { getVideoLoopState } from "@/lib/studio/video-loop";
 import { getSoundModelState, getVoiceAvailability, listVoices } from "@/lib/studio/voices/service";
@@ -24,8 +24,8 @@ export default async function StudioShootPage({ params }: { params: Promise<{ re
   if (!result) notFound();
   const { record, uploads } = result;
   const script = typeof record.payload.script === "string" ? record.payload.script : "";
-  const [assembly, voices, availability, loop, mac, sources, soundChoices, soundKeys, soundModels, motion, modelPrefs] = await Promise.all([
-    getVideoAssemblyStatus(locationId, recordId), listVoices(locationId).catch(() => []), getVoiceAvailability(locationId), getVideoLoopState(locationId, recordId), getMacVideoStatus(locationId),
+  const [assembly, voices, availability, loop, sources, soundChoices, soundKeys, soundModels, motion, modelPrefs] = await Promise.all([
+    getVideoAssemblyStatus(locationId, recordId), listVoices(locationId).catch(() => []), getVoiceAvailability(locationId), getVideoLoopState(locationId, recordId),
     getGenerationSources(locationId).catch((): GenerationSources => ({})), getSoundProviderChoices(locationId), soundKeyAvailability(locationId), getSoundModelState(locationId), getMotionChoice(locationId), getModelPrefs(locationId)]);
   const anyHostedSound = soundKeys.fal || soundKeys.elevenlabs;
   const soundLine = (kind: "music" | "effects") => { const r = resolveSource(kind, sources[kind], { localReady: true, hostedKey: anyHostedSound }); return soundSourceLabel(kind, r.source, pickHostedSound(soundChoices[kind], soundKeys), soundModels[kind]); };
