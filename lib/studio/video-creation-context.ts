@@ -11,21 +11,30 @@ import type {
 
 export type { SynthesisBlock, SynthesisConcept, VideoSynthesisRead };
 
-export type VideoCreationChoice = { kind: "concept" | "idea" | "overview"; index: number };
+export type VideoCreationChoice = {
+  kind: "concept" | "idea" | "overview"; index: number;
+  /** Optional, explicit coverage. Old overview selections must keep their original revision. */
+  conceptIndexes?: number[];
+};
 export const VIDEO_BRIEF_FIELD_LIMITS = { goal: 300, audience: 300, direction: 2800, constraints: 350, example: 250 };
 export type VideoBriefFields = Record<keyof typeof VIDEO_BRIEF_FIELD_LIMITS, string>;
 export type VideoBriefCommand = VideoCreationChoice & {
+  brainstormRound?: true;
   outlineId: string; sourceVersion: number; revision: string; creative: VideoBriefFields;
 };
 export function readVideoBriefCommand(value: unknown): VideoBriefCommand {
   const invalid = () => new StudioCommandError("Reopen the video brief in Knowledge and try again.");
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
-  const { outlineId, sourceVersion, revision, kind, index, creative } = value as Record<string, unknown>;
+  const { outlineId, sourceVersion, revision, kind, index, creative, conceptIndexes, brainstormRound } = value as Record<string, unknown>;
   if (typeof outlineId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(outlineId)
     || typeof sourceVersion !== "number" || !Number.isSafeInteger(sourceVersion) || sourceVersion < 1
     || typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)
     || (kind !== "concept" && kind !== "idea" && !(kind === "overview" && index === 0)) || typeof index !== "number" || !Number.isSafeInteger(index) || index < 0
     || !creative || typeof creative !== "object" || Array.isArray(creative)) throw invalid();
+  if (brainstormRound !== undefined && brainstormRound !== true) throw invalid();
+  if (conceptIndexes !== undefined && (kind !== "overview" || !Array.isArray(conceptIndexes)
+    || !conceptIndexes.length || conceptIndexes.length > 8 || conceptIndexes.some((n, i) =>
+      !Number.isInteger(n) || n < 0 || n >= 8 || (i > 0 && n <= conceptIndexes[i - 1])))) throw invalid();
   const fields = creative as VideoBriefFields;
   for (const key of Object.keys(VIDEO_BRIEF_FIELD_LIMITS) as Array<keyof VideoBriefFields>) {
     if (typeof fields[key] !== "string" || fields[key].includes("\0") || fields[key].length > VIDEO_BRIEF_FIELD_LIMITS[key]) {
@@ -33,7 +42,8 @@ export function readVideoBriefCommand(value: unknown): VideoBriefCommand {
     }
   }
   if (!fields.direction.trim()) throw new StudioCommandError("Enter a proposed direction in the video brief.");
-  return { kind, index, outlineId: outlineId.toLowerCase(), sourceVersion, revision, creative: {
+  return { kind, index, ...(brainstormRound ? { brainstormRound } : {}), ...(conceptIndexes ? { conceptIndexes } : {}),
+    outlineId: outlineId.toLowerCase(), sourceVersion, revision, creative: {
     goal: fields.goal.trim(), audience: fields.audience.trim(), direction: fields.direction.trim(),
     constraints: fields.constraints.trim(), example: fields.example.trim(),
   } };
@@ -62,8 +72,11 @@ export function videoCreationMaterial(result: NonNullable<VideoSynthesisRead["re
   }
   if (choice.kind === "overview") {
     const overview = result.overview;
-    return choice.index === 0 ? { title: overview.title, refs: overview.refs,
-      concepts: [conceptMaterial({ ...overview, kind: "idea", steps: [], details: [] })], proposal: null } : null;
+    const selected = choice.conceptIndexes ?? [];
+    if (choice.index !== 0 || selected.some(index => !result.concepts[index])) return null;
+    return { title: overview.title, refs: overview.refs,
+      concepts: [conceptMaterial({ ...overview, kind: "idea", steps: [], details: [] }),
+        ...selected.map(index => conceptMaterial(result.concepts[index]))], proposal: null };
   }
   if (choice.kind === "concept") {
     const concept = result.concepts[choice.index];
@@ -126,4 +139,21 @@ export function videoBriefObservation(material: VideoMaterial, evidence: Record<
 
 export function videoBriefFits(observation: VideoBriefObservation) {
   return new TextEncoder().encode(JSON.stringify(observation)).byteLength <= VIDEO_CREATION_CONTEXT_BYTES;
+}
+
+/** Leave space for the user's edited brief, profile and tool observations. Never cut a method
+ * or one side of a disagreement to make it fit. The server independently replays the choice. */
+export function automaticVideoChoice(result: NonNullable<VideoSynthesisRead["result"]>,
+  evidence: Record<string, VideoCreationEvidence>, source: { id: string; title: string }): VideoCreationChoice {
+  const overview: VideoCreationChoice = { kind: "overview", index: 0 };
+  const blank = { goal: "", direction: "", constraints: "", example: "", audience: "" };
+  const indexes: number[] = [];
+  for (const [index] of result.concepts.entries()) {
+    const material = videoCreationMaterial(result, { ...overview, conceptIndexes: [...indexes, index] });
+    if (!material || videoMaterialRefs(material).some(ref => !evidence[ref])) continue;
+    const observation = videoBriefObservation(material, evidence, source, blank);
+    // Keep this selection stable when only the user's direction changes between rounds.
+    if (new TextEncoder().encode(JSON.stringify(observation)).byteLength <= 8000) indexes.push(index);
+  }
+  return indexes.length ? { ...overview, conceptIndexes: indexes } : overview;
 }

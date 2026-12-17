@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { brainstormFields, brainstormMessage } from "./video-brainstorm";
-import { readVideoBriefCommand, videoCreationMaterial, videoMaterialRevision, VIDEO_BRIEF_FIELD_LIMITS } from "./video-creation-context";
+import { automaticVideoChoice, readVideoBriefCommand, videoCreationMaterial, videoMaterialRevision, VIDEO_BRIEF_FIELD_LIMITS } from "./video-creation-context";
 
 const overview = { title: "Two approaches", text: "The speakers disagree on timing.", refs: ["a", "b"] };
 const synthesis = { overview, concepts: [], ideas: [] };
@@ -40,4 +40,30 @@ test("overview handoff pins the displayed wording and each quote, with no invent
   assert.deepEqual(readVideoBriefCommand(command), command);
   assert.throws(() => readVideoBriefCommand({ ...command, index: 1 }));
   assert.equal(videoCreationMaterial(synthesis, { ...choice, index: 1 }), null);
+});
+
+test("automatic context includes complete supported concepts and retains the original overview hash for old selections", async () => {
+  const source = { id: crypto.randomUUID(), title: "Garden decisions" };
+  const method = { ...overview, kind: "method" as const, steps: [overview, overview], details: [overview] };
+  const result = { ...synthesis, concepts: [
+    { ...method, steps: [overview, { ...overview, refs: ["missing"] }] },
+    { ...method, details: [{ ...overview, text: "果".repeat(3000) }] },
+    method,
+    { ...method, kind: "viewpoint" as const, steps: [] },
+  ] };
+  const choice = automaticVideoChoice(result, evidence, source);
+  assert.deepEqual(choice.conceptIndexes, [2, 3]);
+  const material = videoCreationMaterial(result, choice)!;
+  assert.deepEqual(material.concepts.slice(1), result.concepts.slice(2));
+  const original = { kind: "overview" as const, index: 0 };
+  assert.deepEqual(videoCreationMaterial(result, original), videoCreationMaterial(synthesis, original));
+  const revision = await videoMaterialRevision(material, evidence);
+  assert.notEqual(revision, await videoMaterialRevision(videoCreationMaterial(synthesis, original)!, evidence));
+  const cmd = { ...choice, outlineId: crypto.randomUUID(), revision, sourceVersion: 1, creative: brainstormFields("", "", [], []), brainstormRound: true };
+  assert.deepEqual(readVideoBriefCommand(cmd), cmd);
+  for (const conceptIndexes of [[], [3, 3], [3, 2], [-1], [1.5], [8], ["2"]]) {
+    assert.throws(() => readVideoBriefCommand({ ...cmd, conceptIndexes }));
+  }
+  assert.throws(() => readVideoBriefCommand({ ...cmd, kind: "idea" }));
+  assert.equal(videoCreationMaterial(result, { ...choice, conceptIndexes: [6] }), null);
 });

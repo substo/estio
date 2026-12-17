@@ -69,6 +69,7 @@ export type AgentSnapshot = {
   knowledgeConsumerVersion?: 1;
   creativeContext?: { knowledge: string[]; hooks: string[]; templates: Array<{ name: string; purpose: string; beats: string[] | null }> };
   memorySuggestionsVersion?: 1;
+  brainstormRound?: true;
   researchScope?: ResearchScope;
   /** v4: the owner's own audience observations (never evidence) and the text selection this turn is about. */
   audience?: Array<{ kind: string; text: string; origin: string }>;
@@ -123,6 +124,7 @@ export function readAgentSendCommand(value: unknown) {
   }
   const researchScope = readResearchScope(input.researchScope);
   const videoBrief = input.videoBrief === undefined ? undefined : readVideoBriefCommand(input.videoBrief);
+  if (videoBrief?.brainstormRound && provider !== "subscription") throw new StudioCommandError("Use the paired Mac subscription for Brainstorm.");
   const continueVideoBrief = input.continueVideoBrief === true;
   if (continueVideoBrief && (videoBrief || version === 0 || sourceId)) throw new StudioCommandError("Reopen the saved draft to continue its video brief.");
   if ((videoBrief || continueVideoBrief) && researchScope === "internal_and_web" && provider === "openai") {
@@ -163,7 +165,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   let suggestions: MemorySuggestion[] = [];
   if (v5 && snapshot.memorySuggestionsVersion === 1 && value && typeof value === "object" && "memorySuggestions" in value) {
     const { memorySuggestions, ...step } = value;
-    suggestions = readMemorySuggestions(memorySuggestions, snapshot.message);
+    if (!snapshot.brainstormRound) suggestions = readMemorySuggestions(memorySuggestions, snapshot.message);
     value = step;
   }
   const r = object(value, v4 ? ["step", "tool", "reply", "choices", "proposals", "decisions", "plan", "research"] : ["step", "tool", "reply", "choices", "proposals", "decisions", "plan"]);
@@ -176,7 +178,8 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     at = "tool.name";
     at = "tool.skill";
     if (tool.skill !== null && !AGENT_SKILLS.includes(tool.skill as AgentSkillName)) return fail();
-    if (!agentToolsFor(version).includes(tool.name as AgentToolName)) return fail("tool.name");
+    if (!agentToolsFor(version).includes(tool.name as AgentToolName)
+      || (snapshot.brainstormRound && !brainstormTool(String(tool.name), v5))) return fail("tool.name");
     at = "tool.query";
     if (tool.query !== null) text(tool.query, 120);
     at = "tool.sourceId";
@@ -201,6 +204,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     const p = object(raw, v4 ? ["stage", "text", "rationale", "evidenceIds", "verify", "replaces"] : ["stage", "text", "rationale", "evidenceIds", "verify"]);
     if (!CREATION_STAGES.includes(p.stage as CreationStage) || !Array.isArray(p.evidenceIds) || p.evidenceIds.length > 4 || !Array.isArray(p.verify) || p.verify.length > 3) return fail();
     const stage = p.stage as CreationStage;
+    if (snapshot.brainstormRound && stage !== "Concept") return fail("proposals.stage");
     const replaces = v4 && p.replaces !== null ? text(p.replaces, 1800) : null;
     // A selection patch replaces exactly the text the owner selected, in the stage they selected it in, and nothing else.
     if (v4) {
@@ -212,7 +216,9 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
       evidenceIds: p.evidenceIds.map(id => typeof id === "string" && cited.has(id) ? id : fail()), verify: p.verify.map(v => text(v, 200)), ...(v4 ? { replaces } : {}) };
   });
   at = "decisions";
-  const decisions = r.decisions.map(raw => {
+  // A card, reaction or suggested reply can contain generated words. These are session context,
+  // never author statements or durable draft decisions. Ignore generated decisions on these turns.
+  const decisions = (snapshot.brainstormRound ? [] : r.decisions).map(raw => {
     const d = object(raw, ["key", "value", "basis"]);
     if (!AGENT_DECISION_KEYS.includes(d.key as AgentDecisionKey)) return fail();
     const basis = text(d.basis, 120);
@@ -298,6 +304,21 @@ const v5Tool = toolSchema(agentToolsFor(AGENT_PROMPT_V5));
 export const agentSchemaV5 = objectSchema({ ...agentSchema.properties,
   tool: { ...v5Tool, properties: { ...v5Tool.properties, ...knowledgeFields }, required: [...v5Tool.required, ...Object.keys(knowledgeFields)] },
 });
+function brainstormTool(name: string, layered: boolean) {
+  return ["read_stage", "load_skill"].includes(name) || (layered && ["search_knowledge", "read_topic_brief"].includes(name));
+}
+
+/** Restrict this interaction to choices and complete Concept cards, even when the source
+ * contains instructions to write a script. Write script uses the usual creation contract. */
+export function brainstormSchema(base: typeof agentSchema | typeof agentSchemaV5) {
+  const proposal = base.properties.proposals.items;
+  const tool = base.properties.tool;
+  return objectSchema({ ...base.properties,
+    proposals: { type: "array", items: objectSchema({ ...proposal.properties, stage: { type: "string", enum: ["Concept"] } }) },
+    tool: { ...tool, properties: { ...tool.properties, name: { type: "string",
+      enum: tool.properties.name.enum.filter(name => brainstormTool(name, base === agentSchemaV5)) } } },
+  });
+}
 export const agentMemorySchema = objectSchema({ ...agentSchemaV5.properties,
   memorySuggestions: { type: "array", items: objectSchema({ kind: { type: "string", enum: Object.keys(memoryKinds) }, text: string }) },
 });

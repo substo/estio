@@ -8,7 +8,7 @@ import { createSubscriptionTextRunHandler } from "./companion/text-run";
 import { createLocalTextAdapter } from "./companion/providers";
 import { defaultDeviceConfig } from "./devices-policy";
 import { brainstormFields, brainstormMessage } from "./video-brainstorm";
-import { videoCreationEvidence, videoCreationMaterial, videoMaterialRevision, type VideoBriefCommand } from "./video-creation-context";
+import { automaticVideoChoice, videoCreationEvidence, videoCreationMaterial, videoMaterialRevision, type VideoBriefCommand } from "./video-creation-context";
 
 
 // Runs only from scripts/test-studio-ai-routing.sh (needs --experimental-test-module-mocks) against its disposable cluster.
@@ -999,10 +999,10 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   const evidence = Object.fromEntries(findings.map((item, index) => [ref(index), videoCreationEvidence(item, units)!]));
   const creative = { goal: "Teach viewers how to decide when to water", audience: "First-time gardeners",
     direction: "Propose a new comparison with my two pots", constraints: "Use a wooden dowel", example: "" };
-  const makeBrief = async (choice: Pick<VideoBriefCommand, "kind" | "index">): Promise<VideoBriefCommand> => ({
+  const makeBrief = async (choice: Pick<VideoBriefCommand, "kind" | "index" | "brainstormRound" | "conceptIndexes">): Promise<VideoBriefCommand> => ({
     ...choice, outlineId, sourceVersion: 1, creative, revision: await videoMaterialRevision(videoCreationMaterial(result, choice)!, evidence),
   });
-  const command = async (choice: Pick<VideoBriefCommand, "kind" | "index">, first = false) => ({
+  const command = async (choice: Pick<VideoBriefCommand, "kind" | "index" | "brainstormRound" | "conceptIndexes">, first = false) => ({
     recordId, turnId: crypto.randomUUID(), version: first ? 0 : 1, sourceId: first ? video : null, sourceVersion: first ? 1 : null,
     message: "Write a script for this direction.", videoBrief: await makeBrief(choice), provider: "subscription", confirmSubscription: true,
   });
@@ -1048,7 +1048,11 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
       assert.equal(input.message, brainstorm ? brainstormMessage : first.message);
       if (brainstorm) {
         assert.match(prompt.slice(0, prompt.indexOf(marker)), /STUDIO MEMORY:/);
-        assert.match(prompt.slice(0, prompt.indexOf(marker)), /OPTIONAL NOTES:/);
+        const instructions = prompt.slice(0, prompt.indexOf(marker));
+        if (input.brainstormRound) {
+          assert.doesNotMatch(instructions, /OPTIONAL NOTES:/);
+          assert.match(instructions, /BRAINSTORM ROUND[\s\S]*Use only Concept proposals/);
+        } else assert.match(instructions, /OPTIONAL NOTES:/);
       }
       assert.deepEqual(input.observations[0].result.videoReuse.creative, brainstorm ?? creative);
       if (!brainstorm) {
@@ -1164,6 +1168,28 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   }
   const brainstorm = await command({ kind: "overview", index: 0 });
   const direction = brainstormFields("Demonstrate our kit with cost-first hooks", "No lab scenes", ["A test in a lab"], []);
+  const auto = automaticVideoChoice(result, evidence, snapshot.source);
+  assert.deepEqual(auto.conceptIndexes, [0, 1]);
+  const interactive = await command({ ...auto, brainstormRound: true });
+  await submit({ ...interactive, message: brainstormMessage, videoBrief: { ...interactive.videoBrief, creative: direction } });
+  const pitch = "Title: The garden test\nPremise: Compare two plots.\nAudience: New gardeners.\nSpoken opening: Which plot needs water?\nPayoff: See the readings.";
+  await complete(step({ reply: "Try a garden test.", proposals: [{ stage: "Concept", text: pitch, rationale: "Use the kit outdoors.", evidenceIds: [ref(0)], verify: [] }] }), input => {
+    assert.equal(input.brainstormRound, true);
+    assert.equal(input.memorySuggestionsVersion, undefined);
+    const material = input.observations[0].result;
+    assert.ok("videoReuse" in material);
+    assert.deepEqual(material.videoReuse.concepts[1].steps, steps);
+    assert.deepEqual(material.videoReuse.concepts[1].details, details);
+    assert.deepEqual(material.videoReuse.concepts[2].details, result.concepts[1].details);
+    assert.equal(material.items.find(item => item.id === ref(0))?.text, quote);
+    assert.equal(input.profile?.context.offer, "Soil test kits");
+    assert.ok(input.creativeContext?.templates.length);
+    assert.equal(input.researchScope, undefined);
+  }, undefined, direction);
+  const completed = (await agent.advanceAgentTurn(loc, interactive.turnId))?.turn;
+  assert.equal(completed?.result?.proposals[0].text, pitch);
+  assert.deepEqual(completed?.videoScope, { ...auto, sourceId: video, recordId, outlineId, sourceVersion: 1, revision: interactive.videoBrief.revision, brainstormRound: true });
+  assert.deepEqual((await agent.getAgentConversation(loc, recordId)).turns.find(t => t.id === interactive.turnId)?.videoScope, completed?.videoScope);
   await submit({ ...brainstorm, message: brainstormMessage, videoBrief: { ...brainstorm.videoBrief, creative: direction } });
   const longReply = "Try a test in a shared garden. ".repeat(45) + "Option three compares two plots.";
   await complete(step({ reply: longReply }), input => {
@@ -1204,30 +1230,31 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   await agent.advanceAgentTurn(loc, numbered.turnId);
   const { chooseBrainstormBrief } = await import("./brainstorm-brief");
   const { saveScriptBrief } = await import("./script-brief-edit");
-  const choice = { recordId, turnId: first.turnId, idea: undefined };
+  const choice = { recordId, turnId: interactive.turnId, idea: 0 };
   const draftRow = async () => (await sql("SELECT version,payload FROM studio.studio_records WHERE location_id=$1 AND id=$2::uuid", loc, recordId))[0];
   await assert.rejects(chooseBrainstormBrief(loc, { ...choice, recordId: draft }), /unavailable/);
   const oldDraft = await draftRow();
   assert.deepEqual(await chooseBrainstormBrief(loc, choice), { recordId });
   const selected = await draftRow();
-  assert.equal(selected.payload.creation.brief, generated.reply);
-  assert.equal(selected.payload.creation.briefTurnId, first.turnId);
+  assert.equal(selected.payload.creation.brief, pitch);
+  assert.equal(selected.payload.creation.briefTurnId, interactive.turnId);
   assert.equal(selected.payload.script, oldDraft.payload.script);
   assert.deepEqual(await chooseBrainstormBrief(loc, choice), { recordId });
   await assert.rejects(chooseBrainstormBrief(loc, { ...choice, turnId: numbered.turnId }), /already exists/);
   assert.deepEqual(await draftRow(), selected);
   const savedBrief = "x".repeat(3985) + "Keep this limit";
   const edited = await saveScriptBrief(loc, recordId, Number(selected.version), savedBrief);
-  assert.equal(edited.state.briefTurnId, first.turnId);
+  assert.equal(edited.state.briefTurnId, interactive.turnId);
   const write = { recordId, version: edited.version, turnId: crypto.randomUUID(), message: "Write my script", continueVideoBrief: true, provider: "subscription", confirmSubscription: true };
   const pin = (turnId: string) => sql(`UPDATE studio.studio_records SET payload=jsonb_set(payload,'{creation,briefTurnId}',to_jsonb($2::text)) WHERE id=$1::uuid`,recordId,turnId);
   await pin(crypto.randomUUID());
   await assert.rejects(agent.sendAgentMessage(loc,policy.readAgentSendCommand(write)), /saved video read changed/);
-  await pin(first.turnId);
+  await pin(interactive.turnId);
   await agent.sendAgentMessage(loc,policy.readAgentSendCommand(write));
   await model(input => {
     assert.equal(input.draft.brief, savedBrief);
-    assert.equal(input.observations[0].result.videoReuse.creative.goal, creative.goal);
+    assert.equal(input.brainstormRound, undefined);
+    assert.equal(input.observations[0].result.videoReuse.creative.goal, direction.goal);
     assert.match(input.observations[0].result.videoReuse.creative.direction, /one Script proposal/);
     assert.equal(input.profile.context.studioMemory, undefined);
     return step({ reply: "I would compare two plots." });
@@ -1270,6 +1297,6 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);
   await assert.rejects(submit(unchanged), /saved video read changed/);
   await assert.rejects(submit({ ...unchanged, version: 0, recordId: crypto.randomUUID(), sourceId: source, sourceVersion: 1 }), /saved video read changed/);
-  assert.equal((await turns()).length, 9);
-  assert.equal(prompts, 5);
+  assert.equal((await turns()).length, 10);
+  assert.equal(prompts, 6);
 });

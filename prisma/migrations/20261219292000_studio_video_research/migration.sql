@@ -75,6 +75,10 @@ BEGIN
     IF octet_length(snap::text)>24000 THEN RAISE EXCEPTION 'Brief exceeds draft capacity' USING ERRCODE='SV002'; END IF;
     RETURN snap;
   END IF;
+  -- A composed card/vote can contain model text. Never propose that text as an admin memory.
+  IF turn.video_brief#>>'{command,brainstormRound}'='true' THEN
+    snap:=(snap-'memorySuggestionsVersion')||'{"brainstormRound":true}'::jsonb;
+  END IF;
   -- Preserve the full reply for a follow-up like "use idea three". Keep
   -- the existing exact-brief, actor, app, draft and immediately-prior fences.
   IF jsonb_array_length(snap->'conversation')=1 THEN

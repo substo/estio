@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AGENT_PROMPT, AGENT_PROMPT_V3, agentInstructions, agentSessionKey, readAgentResult as readAgentResultAny, readAgentSendCommand, type AgentSnapshot, type AgentToolCall } from "./agent-policy";
+import { AGENT_PROMPT_V5, agentSchema, agentSchemaV5, brainstormSchema, AGENT_PROMPT, AGENT_PROMPT_V3, agentInstructions, agentSessionKey, readAgentResult as readAgentResultAny, readAgentSendCommand, type AgentSnapshot, type AgentToolCall } from "./agent-policy";
 import { findPassages, runAgentToolOn, snapWindow, type AgentToolData } from "./agent-tool-core";
 
 /** The shape and limits of the previous contract; the v4 shape has its own test below. */
@@ -155,4 +155,28 @@ test("v4 results: research suggestions, selection patches and cross-library evid
   assert.throws(() => v4({ proposals: [patch(), patch()] }, { selection }));                          // alone
   assert.throws(() => v4({ proposals: [prop()] }, { selection }));                                    // a whole stage is not an answer to a selection
   assert.throws(() => v4({ proposals: [patch()] }));                                                  // no selection, no patch
+});
+
+test("a feedback round offers scoped reads and ideas without treating generated words as memory", () => {
+  const shape = brainstormSchema(agentSchemaV5).properties;
+  assert.deepEqual(shape.proposals.items.properties.stage.enum, ["Concept"]);
+  assert.deepEqual(shape.tool.properties.name.enum, ["read_stage", "load_skill", "search_knowledge", "read_topic_brief"]);
+  assert.deepEqual(brainstormSchema(agentSchema).properties.tool.properties.name.enum, ["read_stage", "load_skill"]);
+  const round = snapshot({ brainstormRound: true, memorySuggestionsVersion: 1 });
+  const proposal = { stage: "Concept", text: "A field test", rationale: "We can film this.", evidenceIds: [], verify: [], replaces: null };
+  const output = reply({ research: null, proposals: [proposal], decisions: [{ key: "style", value: "Punchy", basis: "I like a punchy style" }],
+    memorySuggestions: [{ kind: "goal", text: round.message }] });
+  const parsed = readAgentResult(output, round, AGENT_PROMPT_V5);
+  assert.ok(parsed.step === "reply");
+  assert.deepEqual(parsed.decisions, []);
+  assert.ok(!parsed.memorySuggestions);
+  assert.throws(() => readAgentResult({ ...output, proposals: [{ ...proposal, stage: "Script" }] }, round, AGENT_PROMPT_V5));
+  assert.throws(() => readAgentResult(reply({ step: "tool", reply: null, research: null,
+    tool: { ...call({ name: "search_library", query: "Test" }), subjectId: null, lens: null, topicId: null } }), round, AGENT_PROMPT_V5));
+  const command = { message: "Options", version: 1, recordId: A, turnId: B,
+    videoBrief: { outlineId: A, revision: "a".repeat(64), sourceVersion: 3, kind: "overview", index: 0, brainstormRound: true,
+      creative: { goal: "", direction: "Try a field test", constraints: "", example: "", audience: "" } } };
+  assert.throws(() => readAgentSendCommand({ ...command, provider: "openai", confirmPaid: true }), /Mac subscription/);
+  assert.throws(() => readAgentSendCommand({ ...command, provider: "location_order", confirmRoute: true }), /Mac subscription/);
+  assert.equal(readAgentSendCommand({ ...command, provider: "subscription", confirmSubscription: true }).videoBrief?.brainstormRound, true);
 });

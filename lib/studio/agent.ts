@@ -30,6 +30,7 @@ import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalF
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
   rounds: Array<{ round: number; reviewId: string; tool: AgentToolCall | null; observation: AgentObservation | null }>; result: AgentFinal | null; error: string | null; created_by_clerk_user_id: string; created_at: string; target_seconds: number | null; selection: AgentSelection | null; evidence_choice: AgentItem[] | null; research_scope: ResearchScope; video_brief: PinnedVideoBrief | null };
 export type AgentTurnView = {
+  videoScope?: Omit<PinnedVideoBrief["command"], "creative"> & { recordId: string; sourceId: string };
   memoryLocation?: string;
   id: string; seq: number; message: string; provider: "location_order" | "subscription" | "openai"; status: "running" | "done" | "failed"; error: string | null;
   /** Real activity only: what the assistant actually read, in order. */
@@ -143,10 +144,17 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
   return turns.map(turn => {
     const chosen = turn.evidence_choice ?? null;
     const videoBrief = turn.video_brief?.observation;
+    const command = turn.video_brief?.command;
+    const videoScope = command && turn.video_brief ? {
+      recordId: turn.record_id, sourceId: turn.video_brief.sourceId, outlineId: command.outlineId,
+      sourceVersion: command.sourceVersion, kind: command.kind, index: command.index, revision: command.revision,
+      ...(command.conceptIndexes ? { conceptIndexes: command.conceptIndexes } : {}),
+      ...(command.brainstormRound ? { brainstormRound: command.brainstormRound } : {}),
+    } : undefined;
     const items = turnEvidence(turn);
     const last = turn.rounds.at(-1);
     const run = (turn.status === "running" ? model.get(agentRoundRequestId(turn.id, turn.rounds.length + 1)) : undefined) ?? (last ? model.get(last.reviewId) : undefined);
-    return { id: turn.id, seq: turn.seq, message: stripHighlights(turn.message), provider: turn.provider as AgentTurnView["provider"], status: turn.status, error: turn.error,
+    return { ...(videoScope ? { videoScope } : {}), id: turn.id, seq: turn.seq, message: stripHighlights(turn.message), provider: turn.provider as AgentTurnView["provider"], status: turn.status, error: turn.error,
       ...(access.role === "ADMIN" && turn.status === "done" && turn.created_by_clerk_user_id === access.userId ? { memoryLocation: access.locationName } : {}),
       activity: turn.rounds.filter(r => r.tool || r.observation?.summary).map(r => r.tool ? describeAgentStep(r.tool, r.observation) : r.observation!.summary!),
       target: turn.target_seconds, selection: turn.selection ?? null,
@@ -166,7 +174,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
           ...(run?.memory_version ? [`Studio memory (version ${run.memory_version})`] : []),
           ...(run?.context_counts ? [`Matched Knowledge (${run.context_counts[0]}), approved templates (${run.context_counts[1]}) and past hooks (${run.context_counts[2]})`] : []),
           ...(turn.message.includes(KNOWLEDGE_FOCUS_MARK) ? ["Selected Knowledge context"] : []),
-          ...(videoBrief ? ["Your edited goal and proposed direction", "Selected context and video quotes", "Prior exchange when it used this same brief"] : []),
+          ...(videoBrief ? [...(command?.conceptIndexes ? [`Included concepts: ${videoBrief.videoReuse.concepts.slice(1).map(item => item.title).join(" · ")}`] : []), "Your edited goal and proposed direction", "Selected context and video quotes", "Prior exchange when it used this same brief"] : []),
           ...(chosen === null && !videoBrief ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };
   });
 }
@@ -256,7 +264,7 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
     }
     if (prior?.command) {
       selectionCommand = prior.id === command.turnId ? prior.command : {
-        ...prior.command, creative: { ...prior.command.creative,
+        ...prior.command, brainstormRound: undefined, creative: { ...prior.command.creative,
           direction: "Write one Script proposal from the full saved draft.brief and this selected video material. Follow the author's edited brief over earlier suggestions.",
         },
       };
