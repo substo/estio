@@ -8,7 +8,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 ## Local candidate · From a video to a working script
 
-[Six assignments and their combined results](2026-12-17/studio-six-point-acceptance.md) cover navigation, Ask AI, writing, Mac readiness, Brainstorm and saving to Knowledge. The combined suite passed 286 checks. Disposable PostgreSQL passed the SQL assertions and 150 tests. Browser and model fixtures used synthetic material. Local build `aLXf-UwmUiMHGClE8XJ_6` passed with 101 static pages and 63 verified Studio tenant routes. Deployment, Companion 105 and live acceptance remain open.
+[Six assignments and their combined results](2026-12-17/studio-six-point-acceptance.md) cover navigation, Ask AI, writing, Mac readiness, Brainstorm and saving to Knowledge. The combined suite passed 286 checks. Disposable PostgreSQL passed the SQL assertions and 150 tests. Browser and model fixtures used synthetic material. Local build `aLXf-UwmUiMHGClE8XJ_6` passed with 101 static pages and 63 verified Studio tenant routes. [Companion 105 is running](2026-12-17/studio-six-point-acceptance.md#release-preflight-and-paired-mac-update). The release branch contains the six changes. The web deployment and signed-in test remain open.
 
 The creator can resume the same script from either entry point. Brainstorm uses the overview and complete concepts that fit. It offers optional Context settings and responds to votes or comments. The latest Ask AI answer can suggest a complete concept through its source quotes. The user confirms any shared destination.
 

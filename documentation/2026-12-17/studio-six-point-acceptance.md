@@ -53,3 +53,17 @@ The clean task commit `e08b0e43` passed `npm run build` at 10:13:11 UTC. Build `
 Available space measured 22,942,650,368 bytes at startup, 15,409,401,856 at the lowest sample and 16,968,032,256 at exit. Recheck the reserve before any release build. The one-time task-cache approval does not cover regenerated packs.
 
 The build used public configuration, test keys and a loopback database placeholder. Next.js reported the protobuf dynamic import and outdated browser data. The isolated build omitted viewing-session secrets and logged the corresponding warnings. Next.js skips type validation. The separate scoped comparison above covers the changed files. No push, production migration, deployment, Companion restart or live model test ran.
+
+## Release preflight and paired Mac update
+
+On 17 December the owner authorized deployment, the paired Mac update and a signed-in test on the existing video. The coordinator pushed a fast-forward from `54b94bab` to `76bd15f4`. The clean canonical checkout matched the fetched release branch. The production guard still reported green `54b94bab`, build `5ggzEcFVSOxQmdo9tGBZ-`, at 10:26 UTC. No web deployment or permanent schema change ran.
+
+The production ledger matched all 292 applied migration checksums. The only pending migration was `20261219292000_studio_video_research`. A bounded transaction rehearsed it, checked the function grants and rolled back. A fresh connection matched the original schema, grants, ledger, 102 Knowledge tables and all 366 exact citations.
+
+The idle release cache yielded 2,739,015,680 bytes under the Mac gate. The release build ID stayed intact. The repeated inventory measured 21,861,396,480 bytes free against the 22,884,901,888-byte requirement. The active task checkout failed automatic cleanup eligibility. The newly generated task packs remained intact.
+
+The companion had no running jobs, eligible pending jobs or leased embeddings before restart. The three older queue entries lacked current watch authorization. The existing LaunchAgent restarted from the canonical checkout. At 10:23:57 UTC, Companion 105 started with its original pairing and Setup 14. Later heartbeats confirmed healthy status, processing on, no local block and both subscription startup checks. Substo had one paired device. Estio had none.
+
+A read-only check used the video's saved data with the new context selection code. All 62 points in 16 parts had quotes. Automatic mode selected the overview and six quotes. Neither complete method fit the automatic selection limit. The two individual selections fit with nine and eight quotes respectively. The video stayed unlinked.
+
+The shared browser showed the sign-in page. The two writing routes still allowed Claude fallback. No AI order change, generation, draft edit, paid request or Knowledge link ran. The signed-in test must still check feedback, the editable brief, Write script and the saved result.
