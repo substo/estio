@@ -215,7 +215,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     finally { setApplying(null); scriptEditor?.endApply(); }
   }
 
-  async function useAsBrief(turnId: string) {
+  async function useAsBrief(turnId: string, idea?: number) {
     if (applying || sending || running) return;
     if (text.trim() || dictation.listening) { setError("Finish your message before opening the brief."); return; }
     if (scriptEditor && !scriptEditor.startApply()) { setError("Let the editor finish saving first."); return; }
@@ -223,7 +223,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     setError("");
     try {
       const response = await fetch("/studio/assistant/brief/api", { method: "POST", headers,
-        signal: AbortSignal.timeout(30_000), body: JSON.stringify({ recordId, turnId }) });
+        signal: AbortSignal.timeout(30_000), body: JSON.stringify({ recordId, turnId, idea }) });
       const data = await response.json();
       if (!response.ok) { setError(data.error || "Could not save this brief."); return; }
       window.location.assign(`/studio/content/${recordId}?mode=script&brief=open`);
@@ -385,12 +385,13 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         {turn.status === "running" ? status(turn) : null}
         {turn.status === "failed" ? <div role="alert" className="mr-6 space-y-2 rounded-lg bg-muted p-3">
           <p className="flex items-start gap-2 text-form-danger"><AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />{turn.error ?? "The assistant stopped."}</p>
-          <p className="text-xs text-muted-foreground">Nothing was changed. {turn.id === last?.id ? "Send it again if you still want it." : ""}</p>
-          {turn.id === last?.id ? <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={sending} onClick={() => void send(turn.message, turn.selection)}>Send again</Button> : null}
+          <p className="text-xs text-muted-foreground">Nothing was changed. {turn.videoScope?.brainstormRound ? "Resume Brainstorm on the video to try again." : turn.id === last?.id ? "Send it again if you still want it." : ""}</p>
+          {turn.id === last?.id && !turn.videoScope?.brainstormRound ? <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={sending} onClick={() => void send(turn.message, turn.selection)}>Send again</Button> : null}
         </div> : null}
         {turn.result ? <div className="mr-6 space-y-3 rounded-lg bg-muted p-3">
           {(() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || Boolean(running)} onSend={message => void send(message)} /> : null}</>; })()}
-          {!record?.state.brief?.trim() && parseA2ui(turn.result.reply).text.trim() ? <Button type="button" variant="outline" className="min-h-10 text-xs"
+          {!record?.state.brief?.trim() && !turn.result.proposals.some(p => p.stage === "Concept" && !p.replaces)
+            && parseA2ui(turn.result.reply).text.trim() ? <Button type="button" variant="outline" className="min-h-10 text-xs"
             disabled={Boolean(running) || sending || Boolean(applying)} onClick={() => void useAsBrief(turn.id)}>Use as brief</Button> : null}
           <WebResearchSources sources={turn.webSources} />
           {turn.result.proposals.map((proposal, index) => {
@@ -405,6 +406,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
             const anchor = proposalAnchor({ turnId: turn.id, index });
             const isIdea = proposal.stage === "Concept" && !proposal.replaces;
             const idea = isIdea ? readIdeaCard(proposal.text) : null;
+            // The brief endpoint indexes only usable Concept proposals, even for mixed-stage replies.
+            const briefIndex = isIdea && !record?.state.brief?.trim()
+              ? turn.result!.proposals.slice(0, index).filter(p => p.stage === "Concept" && !p.replaces).length : null;
             const compared = comparison?.turnId === turn.id ? comparison.indices : [];
             const shortlisted = concept?.shortlist.includes(proposal.text) ?? false;
             return <div key={index} id={anchor} tabIndex={-1}
@@ -444,7 +448,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
               {proposal.replaces ? <p className="text-xs text-muted-foreground" data-patch-note>{patchable && after ? <>Only the selected words change; the rest stays exactly as saved. {proposal.stage === "Script" ? <>After applying, the whole script is about {formatClock(after.seconds)} spoken ({after.spokenWords} words).</> : null} <strong>{scriptEditor ? "Undo last script change" : "Undo last change"}</strong> restores it.</> : "The selected words changed since this edit was written, so it can't be applied. Select them again."}</p> : null}
               {replaces ? <p className="text-xs text-muted-foreground">This replaces your saved {proposal.stage}. {scriptEditor ? <><strong>Undo last script change</strong> restores it.</> : <><strong>Undo last change</strong> in the Draft panel restores it.</>}</p> : null}
               <div className="flex flex-wrap gap-2">
-                {scriptEditor && proposal.stage !== "Script" && proposal.stage !== "Shoot plan" && !isIdea ? <Button asChild variant="outline" className="min-h-10"><Link href={`/studio/content/create?draft=${recordId}&${proposalFocusQuery({ turnId: turn.id, index })}`}>Review proposal</Link></Button> : <Button type="button" className="min-h-10" disabled={inDraft || Boolean(proposal.replaces && !patchable) || Boolean(applying)} onClick={() => use(turn, index)}>{inDraft ? "In your draft" : isIdea ? "Use this direction" : proposal.stage === "Shoot plan" ? "Save filming checklist" : proposal.replaces ? shotDirection ? "Use shot direction" : "Replace selected text" : replaces ? `Replace saved ${proposal.stage}` : `Use as ${proposal.stage}`}</Button>}
+                {briefIndex !== null ? <Button type="button" className="min-h-10"
+                  disabled={Boolean(running) || sending || Boolean(applying)} onClick={() => void useAsBrief(turn.id, briefIndex)}>Use idea as brief</Button>
+                  : scriptEditor && proposal.stage !== "Script" && proposal.stage !== "Shoot plan" && !isIdea ? <Button asChild variant="outline" className="min-h-10"><Link href={`/studio/content/create?draft=${recordId}&${proposalFocusQuery({ turnId: turn.id, index })}`}>Review proposal</Link></Button> : <Button type="button" className="min-h-10" disabled={inDraft || Boolean(proposal.replaces && !patchable) || Boolean(applying)} onClick={() => use(turn, index)}>{inDraft ? "In your draft" : isIdea ? "Use this direction" : proposal.stage === "Shoot plan" ? "Save filming checklist" : proposal.replaces ? shotDirection ? "Use shot direction" : "Replace selected text" : replaces ? `Replace saved ${proposal.stage}` : `Use as ${proposal.stage}`}</Button>}
                 {isIdea && record ? <Button type="button" variant="outline" className="min-h-10" disabled={shortlisted || Boolean(applying)}
                   onClick={() => void changeDraft("/studio/content/create/api", { action: "shortlist", stage: "Concept", text: proposal.text }, `${anchor}-shortlist`, "Concept")}>{shortlisted ? "Shortlisted" : "Shortlist"}</Button> : null}
                 {isIdea && turn.result!.proposals.filter(item => item.stage === "Concept" && !item.replaces).length > 1 ?

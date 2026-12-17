@@ -99,6 +99,10 @@ test("complete concept proposals render as comparable ideas and show the active 
   const turn = { ...done, result: { ...done.result!, proposals: [concept, { ...concept, text: ideaText("Ask the question") }, { ...concept, text: "An earlier idea still renders in full." }] } };
   const saved: CreationRecord = { ...record, state: { ...record.state, stages: { Concept: { text: first, approved: true, shortlist: [first] } } } };
   const html = render([turn], [], {}, saved);
+  assert.equal((html.match(/>Use idea as brief</g) ?? []).length, 3);
+  assert.doesNotMatch(html, />Use as brief</);
+  const existing = render([turn], [], {}, { ...saved, state: { ...saved.state, brief: "A saved pitch" } });
+  assert.doesNotMatch(existing, />Use idea as brief</);
   assert.match(html, /Current direction · Show the result/);
   assert.match(html, /Spoken opening <\/dt><dd[^>]*>“Which shot keeps its promise\?”/);
   assert.match(html, /aria-label="Compare Ask the question"/);
