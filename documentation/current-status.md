@@ -2,6 +2,14 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Studio Library YouTube comments (2026-12-17, release candidate)
+
+**Fetch comments** runs on the paired Mac and skips video metadata. **Fetch details** still fetches metadata and comments. Both actions add rows by YouTube ID per Library source and video. Saved text and thread order stay available after a repeat, partial, or failed fetch. Older imports without YouTube IDs retain their saved text. Each fetch reports how many new comments and replies it saved. The Mac reports `sourceCommentsVersion: 1` before it can accept standalone requests.
+
+On the reported Library source, the successful import job saved YouTube’s count of 57 and zero comment rows. The companion log shows one initial yt-dlp call on the fast audio path. That path printed the count before downloading without requesting comments. Normal imports now make a bounded, best-effort comments request after the fast audio download. The transcript can still save when YouTube rejects the comments request.
+
+Disposable PostgreSQL 17 checks cover import and manual writes, duplicate batches, repeat fetches, retained text and order, and rejected stale leases. The browser fixture passed with empty and populated sections at 1280 × 800 and 390 × 844. Keyboard checks covered disclosure, Fetch comments, and reply expansion. The signed-in production page confirmed the original empty state. Live acceptance of the fix still requires the migrate-only release and a fresh companion heartbeat. Local release preflight measured about 19 GiB free on the shared build and companion volume. The documented release threshold is about 30.6 GiB.
+
 ## Conversational creation assistant (2026-11-21, local candidate, not deployed)
 
 Create in the source Assistant and `/studio/content/create` now open one conversation with a bounded model→read-tool→observation loop (up to four calls per message), on-demand skills, a persisted next-steps plan and explicit **Use**/Undo on proposals. See [AI workflows](ai-workflows.md#conversational-creation-assistant-2026-11-21-local-candidate). Needs migration `20261121120000_studio_agent_conversation` and a companion reporting `studioAgentVersion` before it can run on a Mac; hosted OpenAI uses the same worker. No live provider call, signed-in browser acceptance or deployment has happened.

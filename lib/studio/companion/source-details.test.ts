@@ -46,6 +46,23 @@ test("fetches metadata without downloading or asking yt-dlp for comments, then s
   assert.deepEqual(batches[3], { outcome: "interrupted", reason: "Some replies could not be loaded.", unresolved: 1 });
 });
 
+test("a comments-only job saves comments without running yt-dlp or writing metadata", async () => {
+  const batches: SourceDetailsBatch[] = [];
+  const handler = createSourceDetailsHandler({
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    run: async () => assert.fail("A comments-only job must skip metadata extraction"),
+    save: async (_lease, batch) => { batches.push(batch); return true; },
+    collect: async (_chrome, _video, _signal, publish) => {
+      await publish([row, { ...row, id: "parent.reply", parentId: "parent" }]);
+      return { status: "reached_end", unresolved_reply_threads: 0 };
+    },
+  });
+  assert.deepEqual(await handler({ ...job, payload: { ...job.payload, mode: "comments" } }, context()), { sourceDetailsDone: true });
+  assert.equal(batches.length, 2);
+  assert.deepEqual(batches.flatMap(batch => batch.rows ?? []).map(item => item.id), ["parent", "parent.reply"]);
+  assert.ok(batches.every(batch => !batch.meta));
+});
+
 test("a 429 warning saves available metadata and blocks another fetch before it touches YouTube", async () => {
   const batches: SourceDetailsBatch[] = [];
   const pacing = createYoutubePacing({ jitterMs: () => 0 });

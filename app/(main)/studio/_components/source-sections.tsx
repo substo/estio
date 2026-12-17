@@ -45,8 +45,8 @@ export function Section({ id, title, count, defaultOpen = true, action, children
   const open = choice ?? defaultOpen;
   useEffect(() => { const on = (e: Event) => { if ((e as CustomEvent<string>).detail === id) setOpen(true); }; window.addEventListener(OPEN_SECTION_EVENT, on); return () => window.removeEventListener(OPEN_SECTION_EVENT, on); }, [id]);
   return <section id={`sec-${id}`} aria-label={title} tabIndex={-1} className="scroll-mt-24 space-y-3 rounded-form-block bg-form-soft p-4">
-    <div className="flex items-center gap-2">
-      <button type="button" aria-expanded={open} aria-controls={`sec-${id}-body`} onClick={() => setOpen(!open)} className="flex min-h-9 flex-1 items-center gap-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" aria-expanded={open} aria-controls={`sec-${id}-body`} onClick={() => setOpen(!open)} className="flex min-h-9 min-w-[min(100%,10rem)] flex-1 flex-wrap items-center gap-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
         <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
         <h2 className="font-semibold">{title}</h2>{count ? <span className="rounded-full bg-muted px-2 text-xs tabular-nums text-muted-foreground">{count}</span> : null}
         <span className="sr-only">{open ? "Hide" : "Show"}</span></button>
@@ -135,7 +135,7 @@ export function DetailsSection({ meta, description, channelUrl, channel, action,
   </Section>;
 }
 
-function Comment({ comment }: { comment: SourceComment & { published?: string | null } }) {
+function Comment({ comment }: { comment: Omit<SourceComment, "parentId"> & { published?: string | null } }) {
   return <div className="flex items-start gap-2 text-sm"><div className="min-w-0 flex-1">
     <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">{comment.author}</span>
       {comment.byUploader ? <span className="rounded bg-muted px-1.5">Creator</span> : null}
@@ -148,27 +148,45 @@ function Comment({ comment }: { comment: SourceComment & { published?: string | 
   </div>;
 }
 
-export function CommentsSection({ meta, mac, details }: { meta: SourceMeta | null; mac: boolean; details: SourceDetailsState | null }) {
+export function CommentsSection({ meta, mac, details, action, status }: {
+  meta: SourceMeta | null; mac: boolean; details: SourceDetailsState | null;
+  action: React.ReactNode; status: React.ReactNode;
+}) {
   const [visible, setVisible] = useState(8);
-  const live = details?.status === "queued" || details?.status === "running";
   const saved = details?.rows ?? [];
-  const browserRows = saved.length > 0 || details?.outcome === "reached_end";
-  const topLevel = browserRows ? saved.filter(row => !row.parentId) : (meta?.comments ?? []);
+  const top = saved.filter(row => !row.parentId);
+  // Old imports had no YouTube IDs. Keep their saved text visible when no fetched row matches it.
+  const textIdentity = (row: Pick<SourceComment, "author" | "text">) => JSON.stringify([row.author, row.text]);
+  const stable = new Map(top.filter(row => !/^thread-\d+$/.test(row.id)).map(row => [textIdentity(row), row.id]));
+  const parents = new Map(top.filter(row => /^thread-\d+$/.test(row.id)).map(row => [row.id, stable.get(textIdentity(row)) ?? row.id]));
+  const topLevel = [
+    ...top.filter(row => !stable.has(textIdentity(row)) || !parents.has(row.id)),
+    ...(meta?.comments ?? []).filter(row => !row.parentId && !top.some(comment =>
+      (row.id ? comment.id === row.id : textIdentity(comment) === textIdentity(row)))),
+  ];
   const replies = new Map<string, SourceDetailsRow[]>();
   for (const row of saved) {
-    if (row.parentId) replies.set(row.parentId, [...(replies.get(row.parentId) ?? []), row]);
+    if (!row.parentId) continue;
+    const parentId = parents.get(row.parentId) ?? row.parentId;
+    const thread = replies.get(parentId) ?? [];
+    if (!thread.some(item => item.id === row.id || (/^thread-/.test(item.id) || /^thread-/.test(row.id))
+      && textIdentity(item) === textIdentity(row))) thread.push(row);
+    replies.set(parentId, thread);
   }
   const total = details?.meta?.commentCount ?? meta?.commentCount;
-  const loaded = live || browserRows ? `${sourceDetailsCount(details?.fetchedComments ?? 0, details?.fetchedReplies ?? 0)} loaded` : null;
-  const status = details?.error ?? details?.reason;
-  return <Section id="comments" title="Comments" defaultOpen={Boolean(topLevel.length)} count={total != null ? `${number(total)} on YouTube` : topLevel.length ? String(topLevel.length) : undefined}>
-    {loaded ? <p className="text-sm tabular-nums text-muted-foreground">{loaded}{live ? " · fetch in progress" : ""}</p> : null}
-    {status ? <p className="text-sm text-muted-foreground">{status}</p> : null}
-    {!topLevel.length && !status && !live ? <p className="text-sm text-muted-foreground">{meta?.commentsError ?? (mac ? "Use Fetch details to load comments and replies from YouTube." : "Comments are available for YouTube sources.")}</p> : null}
+  const replyCount = Array.from(replies.values()).reduce((count, thread) => count + thread.length, 0);
+  const reason = meta?.commentsError === "Use Fetch details to load YouTube comments."
+    ? "No comments saved yet. Use Fetch comments to load them."
+    : meta?.commentsError;
+  return <Section id="comments" title="Comments" defaultOpen={mac || Boolean(topLevel.length)} action={action}
+    count={total != null ? `${number(total)} on YouTube` : topLevel.length ? String(topLevel.length) : undefined}>
+    {status}
+    {topLevel.length ? <p className="text-sm tabular-nums text-muted-foreground">{sourceDetailsCount(topLevel.length, replyCount)} saved</p> : null}
+    {!topLevel.length && !status ? <p className="text-sm text-muted-foreground">{details?.reason ?? reason ?? (mac ? "No comments saved yet." : "Comments are available for YouTube sources.")}</p> : null}
     {topLevel.length ? <ul className="divide-y">
       {topLevel.slice(0, visible).map((comment, i) => {
-        const thread = "id" in comment ? replies.get(comment.id as string) : undefined;
-        return <li key={"id" in comment ? String(comment.id) : i} className="py-3 first:pt-0">
+        const thread = comment.id ? replies.get(comment.id) : undefined;
+        return <li key={comment.id ?? i} className="py-3 first:pt-0">
           <Comment comment={comment} />
           {thread?.length ? <details className="ml-3 mt-2 border-l pl-3">
             <summary className="cursor-pointer text-sm font-medium text-primary">{thread.length} saved {thread.length === 1 ? "reply" : "replies"}</summary>

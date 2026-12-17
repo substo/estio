@@ -11,7 +11,7 @@ const errorResponse = (error: unknown) => error instanceof StudioCommandError
   ? json({ error: error.message }, error.status)
   : json({ error: "Source details are temporarily unavailable." }, 503);
 const recordIdSchema = z.string().uuid();
-const command = z.object({ recordId: recordIdSchema, requestId: z.string().uuid() }).strict();
+const command = z.object({ recordId: recordIdSchema, requestId: z.string().uuid(), mode: z.enum(["details", "comments"]).default("details") }).strict();
 
 export const GET = withStudioRoute(async (request, { params }) => {
   const input = recordIdSchema.safeParse(new URL(request.url).searchParams.get("recordId"));
@@ -36,6 +36,6 @@ export const POST = withStudioRoute(async (request, { params }) => {
   }
   const parsed = command.safeParse(input);
   if (!parsed.success) return json({ error: "Invalid request." }, 400);
-  try { return json(await requestSourceDetails(locationId, parsed.data.recordId, parsed.data.requestId)); }
+  try { return json(await requestSourceDetails(locationId, parsed.data.recordId, parsed.data.requestId, parsed.data.mode)); }
   catch (error) { return errorResponse(error); }
 });

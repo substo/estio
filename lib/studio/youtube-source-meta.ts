@@ -4,7 +4,7 @@ export const youtubeSourceMetadataTemplate =
 
 /** What yt-dlp's single metadata run reports about a YouTube video, trimmed to what the Source page shows. Pure: used by the Mac companion, the device policy and the page. */
 export const SOURCE_COMMENT_LIMIT = 50;
-export interface SourceComment { author: string; text: string; likes: number | null; replies: number | null; at: number | null; pinned: boolean; byUploader: boolean }
+export interface SourceComment { id?: string; parentId?: string; author: string; text: string; likes: number | null; replies: number | null; at: number | null; pinned: boolean; byUploader: boolean }
 export interface SourceMeta {
   description?: string;
   title: string; channel: string; uploadDate: string | null; duration: number | null; viewCount: number | null; likeCount: number | null; commentCount: number | null;
@@ -12,7 +12,16 @@ export interface SourceMeta {
   comments: SourceComment[]; /** Why comments are missing; null when they were fetched (even if there are none). */ commentsError: string | null;
 }
 /** One `--extractor-args` value: yt-dlp merges everything for `youtube` from a single flag, so comments ride on the existing metadata request. */
-export const commentExtractorArgs = `comment_sort=top;max_comments=${SOURCE_COMMENT_LIMIT},${SOURCE_COMMENT_LIMIT},0,0`;
+export const commentExtractorArgs = `comment_sort=top;max_comments=${SOURCE_COMMENT_LIMIT},${SOURCE_COMMENT_LIMIT},${SOURCE_COMMENT_LIMIT},20`;
+
+export const youtubeCommentId = (value: unknown) =>
+  typeof value === "string" && /^[\w.-]{1,200}$/.test(value) ? value : undefined;
+
+function identity(rawId: unknown, rawParent: unknown) {
+  const id = youtubeCommentId(rawId);
+  const parentId = youtubeCommentId(rawParent);
+  return { ...(id ? { id } : {}), ...(id && parentId && parentId !== id ? { parentId } : {}) };
+}
 
 const count = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\0/g, "").trim().slice(0, max) : "";
@@ -28,7 +37,9 @@ export function commentsFailureReason(stderr: string, commentCount: number | nul
 
 export function parseYoutubeSourceMeta(json: Record<string, unknown>, stderr = ""): SourceMeta {
   const raw = Array.isArray(json.comments) ? json.comments as Array<Record<string, unknown>> : null;
-  const comments = (raw ?? []).filter(c => c && (c.parent === "root" || c.parent === undefined || c.parent === null) && text(c.text, 10)).slice(0, SOURCE_COMMENT_LIMIT).map((c): SourceComment => ({
+  const comments = (raw ?? []).filter(c => c && text(c.text, 10) &&
+    (c.parent == null || c.parent === "root" || (youtubeCommentId(c.id) && youtubeCommentId(c.parent)))).slice(0, SOURCE_COMMENT_LIMIT).map((c): SourceComment => ({
+    ...identity(c.id, c.parent === "root" ? undefined : c.parent),
     author: text(c.author, 80) || "Unknown", text: text(c.text, 600), likes: count(c.like_count), replies: count(c.reply_count), at: count(c.timestamp),
     pinned: c.is_pinned === true, byUploader: c.author_is_uploader === true }));
   const commentCount = count(json.comment_count);
@@ -48,7 +59,7 @@ export function readSourceMeta(value: unknown): SourceMeta | null {
   const v = value as Record<string, unknown>;
   const comments = Array.isArray(v.comments) ? v.comments.slice(0, SOURCE_COMMENT_LIMIT).flatMap((c): SourceComment[] => {
     const o = c as Record<string, unknown>; if (!o || typeof o !== "object" || typeof o.text !== "string") return [];
-    return [{ author: text(o.author, 80) || "Unknown", text: text(o.text, 600), likes: count(o.likes), replies: count(o.replies), at: count(o.at), pinned: o.pinned === true, byUploader: o.byUploader === true }];
+    return [{ ...identity(o.id, o.parentId), author: text(o.author, 80) || "Unknown", text: text(o.text, 600), likes: count(o.likes), replies: count(o.replies), at: count(o.at), pinned: o.pinned === true, byUploader: o.byUploader === true }];
   }) : [];
   const chapters = Array.isArray(v.chapters) ? v.chapters.slice(0, 60).flatMap(c => { const o = c as Record<string, unknown>; const start = count(o?.start); const title = text(o?.title, 120); return start !== null && title ? [{ start, title }] : []; }) : [];
   return {

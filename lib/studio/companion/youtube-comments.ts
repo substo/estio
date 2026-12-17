@@ -55,7 +55,7 @@ async function textRows(container: Locator, videoId: string, parentId?: string, 
     const text = body?.textContent?.trim();
     if (!text) return [];
     const link = node.querySelector<HTMLAnchorElement>('a[href*="lc="]');
-    const id = link ? new URL(link.href).searchParams.get("lc") : null;
+    const id = link ? new URL(link.href).searchParams.get("lc") : node.getAttribute("data-comment-id");
     const details = includeDetails ? {
       author: node.querySelector("#author-text")?.textContent?.trim(),
       published: node.querySelector("#published-time-text")?.textContent?.trim(),
@@ -63,7 +63,7 @@ async function textRows(container: Locator, videoId: string, parentId?: string, 
       pinned: Boolean(node.querySelector("#pinned-comment-badge")?.textContent?.trim()),
       byUploader: Boolean(node.querySelector("#author-text[is-channel-owner]")),
     } : {};
-    return [{ text, id: id && /^[\w-]{8,200}$/.test(id) ? id : null, ...details }];
+    return [{ text, id: id && /^[\w.-]{8,200}$/.test(id) ? id : null, ...details }];
   }), includeDetails);
   return rows.map(({ text, id, likesLabel, ...details }) => ({
     text: includeDetails ? text : text.replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b|(?<!\w)@[\p{L}\p{N}_.-]+|https?:\/\/\S+/giu, "[redacted]"),
@@ -184,12 +184,17 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
       }
     }
     let processed = 0;
+    let missedIds = false;
     for (;;) {
       const total = await threads.count();
       for (; processed < total; ++processed) {
         const thread = threads.nth(processed);
         const [top] = await textRows(thread, videoId, undefined, Boolean(live));
         if (!top) return stop("interrupted", "A visible comment could not be read. Earlier rows were kept.");
+        if (live && !top.comment_id) {
+          missedIds = true;
+          continue;
+        }
         const replies = thread.locator(REPLIES).first();
         const replyLabel = replies.locator("#more-replies").first();
         const buttonText = live && await replyLabel.count() ? await replyLabel.textContent({ timeout: 500 }).catch(() => null) : null;
@@ -209,7 +214,13 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
           }
           for (;;) {
             const rows = await textRows(replies, videoId, parent, Boolean(live));
-            for (const [index, row] of rows.entries()) await append(row, `${parent}:reply-${index + 1}`);
+            for (const [index, row] of rows.entries()) {
+              if (live && !row.comment_id) {
+                missedIds = true;
+                continue;
+              }
+              await append(row, `${parent}:reply-${index + 1}`);
+            }
             if (comments.length >= limit) return stop("limited", "Stopped at the requested row limit.");
             if (!await next.count()) break;
             await beforeLoad();
@@ -230,6 +241,7 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
         return stop("interrupted", "YouTube stopped adding comment threads. Earlier rows were kept.");
       }
     }
+    if (missedIds) return stop("interrupted", "Some comments or replies did not have a YouTube ID.");
     if (result.unresolved_reply_threads) return stop("interrupted", "Some replies could not be loaded.");
     await flush();
     return result;

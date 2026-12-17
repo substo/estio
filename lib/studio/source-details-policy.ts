@@ -3,11 +3,13 @@ import { readSourceMeta, type SourceComment, type SourceMeta } from "./youtube-s
 export const SOURCE_DETAILS_LIMIT = 250;
 export const SOURCE_DETAILS_BATCH = 8;
 export const SOURCE_DETAILS_OUTCOMES = ["reached_end", "limited", "unavailable", "interrupted"] as const;
+export type SourceDetailsMode = "details" | "comments";
 export type SourceDetailsOutcome = typeof SOURCE_DETAILS_OUTCOMES[number];
 export type SourceDetailsMetadata = Omit<SourceMeta, "comments" | "commentsError"> & { description: string; channelUrl: string | null };
-export type SourceDetailsRow = SourceComment & { id: string; parentId: string | null; published: string | null };
+export type SourceDetailsRow = Omit<SourceComment, "parentId"> & { id: string; parentId: string | null; published: string | null };
 export type SourceDetailsBatch = { meta?: SourceDetailsMetadata; rows?: SourceDetailsRow[]; outcome?: SourceDetailsOutcome; reason?: string; unresolved?: number };
 export type SourceDetailsState = {
+  mode: SourceDetailsMode;
   status: "idle" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
   error: string | null;
   meta: SourceDetailsMetadata | null;
@@ -20,7 +22,7 @@ export type SourceDetailsState = {
 
 const object = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const trim = (value: unknown, length: number) => typeof value === "string" ? value.replace(/\0/g, "").trim().slice(0, length) : "";
-const id = (value: unknown) => typeof value === "string" && /^[\w:-]{1,200}$/.test(value) ? value : null;
+const id = (value: unknown) => typeof value === "string" && /^[\w:.-]{1,200}$/.test(value) ? value : null;
 const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
 export function readSourceDetailsMeta(value: unknown): SourceDetailsMetadata | null {
@@ -48,7 +50,7 @@ export function readSourceDetailsRows(value: unknown, limit = SOURCE_DETAILS_LIM
     if (!rowId || !text || (row.parentId != null && (!parentId || parentId === rowId))) return null;
     rows.push({
       id: rowId, parentId, text, author: trim(row.author, 80) || "Unknown", likes: count(row.likes), replies: count(row.replies),
-      at: null, published: trim(row.published, 100) || null, pinned: row.pinned === true, byUploader: row.byUploader === true,
+      at: count(row.at), published: trim(row.published, 100) || null, pinned: row.pinned === true, byUploader: row.byUploader === true,
     });
   }
   return rows;

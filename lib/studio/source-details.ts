@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
-import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, type SourceDetailsState } from "./source-details-policy";
+import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, type SourceDetailsMode, type SourceDetailsState } from "./source-details-policy";
 import { studioDb } from "./studio-db";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
 
@@ -19,29 +19,41 @@ async function source(locationId: string, recordId: string) {
 }
 
 export async function readSourceDetails(access: StudioAccess, recordId: string, sourceUrl: string): Promise<SourceDetailsState> {
-  const data = await studioDb.one<{ status: SourceDetailsState["status"]; error: string | null; result: Record<string, unknown> | null; meta: unknown; rows: unknown }>(Prisma.sql`
+  const video = canonicalYoutubeVideo(sourceUrl);
+  const data = await studioDb.one<{ mode: SourceDetailsMode; status: SourceDetailsState["status"]; error: string | null; result: Record<string, unknown> | null; meta: unknown; rows: unknown }>(Prisma.sql`
     with matching as not materialized (
-      select status, last_error_message, lease_expires_at, result, created_at, id
+      select status, last_error_message, lease_expires_at, result, created_at, id, payload->>'mode' as mode
       from studio.studio_jobs where location_id=${access.locationId} and kind='studio.source_details'
        and payload->>'recordId'=${recordId} and payload->>'sourceUrl'=${sourceUrl}
     ), latest as (
       select * from matching order by created_at desc,id desc limit 1
+    ), saved as (
+      select c.data,c.position from studio.studio_source_details_comments c
+      where (c.location_id,c.record_id,c.video_id)=(
+        ${access.locationId},${recordId}::uuid,${video?.videoId ?? null})
+      union all
+      select c.data,c.position from studio.studio_source_details_comments c
+      where c.job_id=(select m.id from matching m where exists (
+        select 1 from studio.studio_source_details_comments old
+        where old.job_id=m.id and old.item_key ~ '^thread-[0-9]+$' and old.location_id is null
+      ) order by m.created_at desc,m.id desc limit 1)
+        and c.location_id is null
+        and (c.item_key ~ '^thread-[0-9]+(:reply-[0-9]+)?$' or c.data->>'parentId' ~ '^thread-[0-9]+$')
     )
-    select case when status='running' and lease_expires_at<=clock_timestamp() then 'failed' else status end as status,
+    select mode, case when status='running' and lease_expires_at<=clock_timestamp() then 'failed' else status end as status,
       case when status='running' and lease_expires_at<=clock_timestamp() then 'The Mac stopped before finishing.'
            when status in ('failed','cancelled') then last_error_message end as error,
       result - 'meta' as result,
       (select result->'meta' from matching where result ? 'meta' order by created_at desc,id desc limit 1) as meta,
-      (select jsonb_agg(c.data order by c.position) from studio.studio_source_details_comments c where c.job_id=
-        case when result->>'outcome'='reached_end' then latest.id else
-          (select id from matching where result ? 'comments' order by created_at desc,id desc limit 1) end
-      ) as rows from latest`);
-  const rows = readSourceDetailsRows(data?.rows) ?? [];
+      (select jsonb_agg(data order by position) from saved) as rows
+      from (values (1)) seed(n) left join latest on true`);
+  const rows = Array.isArray(data?.rows) ? readSourceDetailsRows(data.rows, data.rows.length) ?? [] : [];
   const latest = data?.result;
   // Count only rows from this run, even when displaying a previous fetch while the Mac gets started.
   const fetchedComments = typeof latest?.comments === "number" ? latest.comments : 0;
   const fetchedReplies = typeof latest?.replies === "number" ? latest.replies : 0;
   return {
+    mode: data?.mode === "comments" ? "comments" : "details",
     status: data?.status ?? "idle", error: data?.error ?? null, meta: readSourceDetailsMeta(data?.meta), rows,
     fetchedComments, fetchedReplies, outcome: readSourceDetailsOutcome(latest?.outcome),
     reason: typeof latest?.reason === "string" ? latest.reason : null,
@@ -53,17 +65,18 @@ export async function getSourceDetails(locationId: string, recordId: string) {
   return readSourceDetails(access, recordId, sourceUrl);
 }
 
-export async function requestSourceDetails(locationId: string, recordId: string, requestId: string) {
+export async function requestSourceDetails(locationId: string, recordId: string, requestId: string, mode: SourceDetailsMode) {
   const { access, sourceUrl, video } = await source(locationId, recordId);
   try {
     await studioDb.call("studio_request_source_details", {
       p_location_id: access.locationId, p_app: access.app, p_user: access.userId, p_record_id: recordId,
-      p_source_url: sourceUrl, p_url: video.url, p_request_id: requestId,
+      p_source_url: sourceUrl, p_url: video.url, p_request_id: requestId, p_mode: mode,
     });
   } catch (error) {
     const code = error instanceof StudioDbError ? error.code : undefined;
-    if (code === "SD001") throw new StudioCommandError("Fetch details needs an updated paired Mac with processing on, Chrome and yt-dlp installed.", 409);
-    if (code === "42501") throw new StudioCommandError("A Studio admin can fetch details on their paired Mac.", 403);
+    if (code === "SD001") throw new StudioCommandError("This fetch needs an updated paired Mac with processing on, Chrome and yt-dlp installed.", 409);
+    if (code === "SD002") throw new StudioCommandError("A fetch is already running for this source.", 409);
+    if (code === "42501") throw new StudioCommandError("A Studio admin can start this fetch on their paired Mac.", 403);
     if (code === "P0002") throw new StudioCommandError("This YouTube source changed. Reload and try again.", 404);
     throw error;
   }

@@ -197,8 +197,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           }
           const rows = await db.rows<{ data: { id: string; text: string; author: string; likes?: number } }>(Prisma.sql`
             SELECT c.data FROM studio.studio_source_details_comments c
-            JOIN studio.studio_jobs j ON j.id=c.job_id
-            WHERE (j.location_id,j.id)=(${job.location_id},${device.id}::uuid)
+            WHERE (c.location_id,c.record_id,c.video_id)=(${job.location_id},${source.id}::uuid,${id})
               AND c.data->>'parentId' IS NULL
             ORDER BY COALESCE((c.data->>'likes')::bigint,0) DESC,c.item_key LIMIT 25`);
           const text = rows.map(({ data }) => `${data.author || "YouTube commenter"}: ${data.text}`)

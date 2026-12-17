@@ -33,7 +33,7 @@ const formatSelected = (args: string[]) => args[args.indexOf("-f") + 1];
 const isSlideDownload = (r: ProcessRequest) => r.args.includes("--load-info-json");
 const segments = [{ start: 0, end: 4, text: "Welcome to pricing." }, { start: 5, end: 9, text: "Tier one is free." }, { start: 70, end: 75, text: "Now the slide." }];
 const jpeg = Buffer.from("\xff\xd8fakejpeg-bytes\xff\xd9", "binary");
-const meta = { title: "Pricing tiers", description: "All about tiers", channel: "Acme", duration: 120, is_live: false };
+const meta = { title: "Pricing tiers", description: "All about tiers", channel: "Acme", duration: 120, is_live: false, comment_count: 0 };
 
 const rendition = (id: string, height: number, filesize?: number) =>
   ({ format_id: id, width: Math.round(height * 16 / 9), height, ext: "mp4", vcodec: "avc1", ...(filesize === undefined ? {} : { filesize }) });
@@ -77,7 +77,7 @@ function fixture(options: Options = {}) {
         }
         if (isAudioDownload(request)) {
           if (options.failAudio) throw new CompanionProcessError(options.failAudio === "timeout" ? "cli_timeout" : "cli_failed");
-          const stdout = args.includes("--print") ? JSON.stringify({ ...meta, ...options.metaOverride }) : "";
+          const stdout = args.includes("--print") ? JSON.stringify({ ...meta, ...options.metaOverride, comments: undefined }) : "";
           if (stdout) request.onStdout?.(Buffer.from(stdout));
           if (options.reusePlayback && args.includes("--print-to-file")) {
             await writeFile(join(request.cwd, "playback.json"), `{"id":"previous-attempt"}\n${JSON.stringify(playback(options.formats, options.metaOverride))}\n`);
@@ -489,11 +489,29 @@ test("gated discovery requests top comments with its metadata before downloading
   const args = metadata[0].args;
   assert.ok(args.includes("--write-comments"));
   assert.equal(args.filter(a => a === "--extractor-args").length, 1, "one flag carries the comment limits");
-  assert.match(args[args.indexOf("--extractor-args") + 1], /comment_sort=top;max_comments=50,50,0,0/);
+  assert.match(args[args.indexOf("--extractor-args") + 1], /comment_sort=top;max_comments=50,50,50,20/);
   const sent = f.metas[0] as { comments: Array<{ author: string; likes: number; pinned: boolean; byUploader: boolean }>; commentsError: string | null; viewCount: number; uploadDate: string; chapters: unknown[] };
-  assert.deepEqual(sent.comments.map(c => c.author), ["@alice", "@carol"], "only top-level comments");
-  assert.equal(sent.comments[0].likes, 42); assert.ok(sent.comments[0].pinned); assert.ok(sent.comments[1].byUploader);
+  assert.deepEqual(sent.comments.map(c => c.author), ["@alice", "@bob", "@carol"], "top-level comments and replies");
+  assert.equal(sent.comments[0].likes, 42); assert.ok(sent.comments[0].pinned); assert.ok(sent.comments[2].byUploader);
   assert.equal(sent.commentsError, null); assert.equal(sent.viewCount, 1000); assert.equal(sent.uploadDate, "2026-01-02"); assert.equal(sent.chapters.length, 1);
+});
+
+test("the fast audio import fetches comments and replies without repeating the audio download", async () => {
+  const f = fixture({ metaOverride: withComments });
+  await createVideoTranscribeHandler(f.deps())(job(), context());
+  assert.equal(f.runs.filter(isAudioDownload).length, 1);
+  assert.equal(f.runs.filter(r => r.args.includes("--write-comments")).length, 1);
+  const saved = f.metas[0] as SourceMeta;
+  assert.equal(saved.commentCount, 120);
+  assert.deepEqual(saved.comments.map(row => [row.id, row.parentId]), [["1", undefined], ["2", "1"], ["3", undefined]]);
+  assert.equal(saved.commentsError, null);
+});
+
+test("a failed fast import comments request still saves the transcript", async () => {
+  const f = fixture({ metaOverride: withComments, oversizedComments: true });
+  const result = await createVideoTranscribeHandler(f.deps())(job(), context()) as { outcome: string };
+  assert.equal(result.outcome, "transcribed");
+  assert.match((f.metas[0] as SourceMeta).commentsError ?? "", /Fetch comments/);
 });
 
 test("missing comments are reported with a reason, and never fail the transcript", async () => {
@@ -530,7 +548,7 @@ test("projects only required metadata and retries once without oversized comment
     assert.ok(!args.includes("--dump-single-json"));
     assert.equal(maxOutputBytes, 4 * 1024 * 1024);
   }
-  assert.match((f.metas[0] as SourceMeta).commentsError ?? "", /Fetch details/);
+  assert.match((f.metas[0] as SourceMeta).commentsError ?? "", /Fetch comments/);
   assert.equal(f.chunks.length, 1);
 });
 

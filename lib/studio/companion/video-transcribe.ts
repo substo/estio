@@ -577,7 +577,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
             ...(savePlayback ? ["--print-to-file", `before_dl:${PLAYBACK_TEMPLATE}`, playbackFile] : []), "--", video.url],
             40 * 60_000, 4 * MB, [], signal, () => report("download", undefined, "Downloading audio for transcription"));
           setMetadata(JSON.parse(out.stdout), out.stderr);
-          if (source && !source.comments.length) source.commentsError = "Use Fetch details to load YouTube comments.";
           downloadedAudio = await boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
           await preparePlayback();
           report("download", 100, "Audio downloaded");
@@ -601,7 +600,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         });
         setMetadata(JSON.parse(out.stdout), out.stderr);
         await preparePlayback();
-        if (commentsTooLarge && source) source.commentsError = "Comments exceeded the safe size limit. Use Fetch details to load them separately.";
+        if (commentsTooLarge && source) source.commentsError = "Comments exceeded the safe size limit. Use Fetch comments to try again.";
         if (classifyYtDlpFailure(out.stderr) === "rate_limited") {
           const error = block("rate_limited");
           if (source) await deps.api.meta?.(lease, source).catch(() => undefined);
@@ -615,7 +614,23 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         const failure = error instanceof CompanionProcessError ? (error.code === "cli_timeout" ? "network" : classifyYtDlpFailure(error.stderr)) : "unknown";
         throw youtubeFailureError(failure);
       }
-      // Best effort: what YouTube told us about the video (and its comments) is shown on the Source page; a failure here never affects the transcript.
+      // The fast audio path prints before download. Older cache entries can also lack comments.
+      // Keep the transcript independent of this bounded, best-effort request.
+      if ((downloadedAudio || cached) && source && !source.comments.length && source.commentCount !== 0 && coolingDown() <= 0) {
+        try {
+          const out = await ytdlp(["--skip-download", "--write-comments", "--print", "%(.{comments,comment_count})j", "--", video.url],
+            90_000, 4 * MB, [commentExtractorArgs]);
+          const collected = parseYoutubeSourceMeta(JSON.parse(out.stdout), out.stderr);
+          source.comments = collected.comments;
+          source.commentsError = collected.commentsError;
+          if (classifyYtDlpFailure(out.stderr) === "rate_limited") block("rate_limited");
+        } catch (error) {
+          if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
+          source.commentsError = "Comments could not be loaded during import. Use Fetch comments to try again.";
+          deps.log?.({ event: "video_comments_failed", jobId: job.id, ...describeError(error) });
+        }
+      }
+      // Best effort: save metadata and comments even if transcription later fails.
       const metadataSave = source ? deps.api.meta?.(lease, source).catch(() => undefined) : undefined;
       if (meta.live) fail("video_unavailable", "Live streams cannot be transcribed until they end.");
       if (!Number.isFinite(meta.duration) || meta.duration <= 0) fail("video_unavailable", "This video's length is unknown, so it was not downloaded.");
