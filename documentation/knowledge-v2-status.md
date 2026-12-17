@@ -1,18 +1,18 @@
 # Knowledge v2 delivery report
 
-**16 December 2026 · Live for internal use · Final acceptance open**
+**17 December 2026 · Live for internal use · Final acceptance open**
 
 All seven phases are live for internal use. **Video learning is partially verified.** [The two Library tests](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) have saved changes and citations. [Phase 5](2026-12-16/knowledge-v2-natural-conversation-check.md) also remains open. The automatic import saved zero of 33 conversation turns. The saved position is intact. Paste, Ask AI, correction, Undo and saved citations passed earlier live tests. Keep public launch and unattended conversation learning open.
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
-## Local update · Studio memory
+## Live · From one video method to a script brief
 
-[Studio memory](2026-12-16/knowledge-v2-studio-memory.md) adds reviewed admin notes to future creative chats in the same Location. It complements the existing Brand profile and approved Knowledge. Admins can correct or forget notes. The model can suggest exact words from a comment. Only an admin can save them. The 150 database suite tests and 65 focused checks passed. Web rollout, Companion 104 and live quality checks remain open.
+[Two live Assistant replies](2026-12-17/knowledge-v2-live-brainstorm-brief.md) produced three ideas and a 90-second script brief in a new draft. The test used the selected method, nine saved quotes, the active profile and explicit creator feedback. Both replies ran on the paired Codex subscription. The video stayed unlinked. Signed-in browser acceptance remains open.
 
-## Local update · Brainstorm with Ask AI
+Open **Brainstorm with Ask AI** in Library. Select a concept and describe the intended outcome. Include the chosen idea's title in your follow-up. Studio currently carries only the first 700 characters of the previous reply into this step.
 
-[Brand-aware brainstorming](2026-12-16/knowledge-v2-video-brainstorm.md) is in the task checkout. The live page still has the original expanded suggestions. The new reader shows compact titles and lets you dismiss or restore ideas. Ask AI can use your feedback, product direction, selected video material and the active brand profile. New ideas stay in the conversation. The automated test used a simulated model. Live creative quality remains unverified.
+[Brand-aware brainstorming](2026-12-16/knowledge-v2-video-brainstorm.md) and [Studio memory](2026-12-16/knowledge-v2-studio-memory.md) shipped in `54b94bab` with Companion 104. You can dismiss and restore ideas. Admins can review, edit and forget notes for the Location. The live test left one suggestion unaccepted. It did not test persistence across chats.
 
 ## Live web release · Library synthesis and reuse
 
@@ -20,7 +20,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 Open **Library → Knowledge** on the video. Look above **All saved points** for **Connected concepts** and **Brainstorm**. Choose **Develop this idea** to edit a brief. Select **Open in Studio** to review it before sending. The original 62 points remain available below.
 
-The [first attempt](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#companion-103-and-first-live-synthesis) stopped after 36 points. The retry processed the remaining 26 and combined both groups. The original AI order was restored. A [local fix](2026-12-16/knowledge-v2-video-synthesis-handoff.md) covers one possible timing issue. The retry succeeded on the released code. The waiting screen still needs a clearer explanation of these stages.
+The [first attempt](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#companion-103-and-first-live-synthesis) stopped after 36 points. The retry processed the remaining 26 and combined both groups. The original AI order was restored. The [handoff fix](2026-12-16/knowledge-v2-video-synthesis-handoff.md) shipped in `54b94bab`. It covers one possible timing issue. The retry succeeded on the released code. The waiting screen still needs a clearer explanation of these stages.
 
 The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. The video remains unlinked. The test used the existing read.
 
