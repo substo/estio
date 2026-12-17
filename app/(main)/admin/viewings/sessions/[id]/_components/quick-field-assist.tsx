@@ -1076,7 +1076,8 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                 setError(payload?.error || "Failed to send message.");
                 return;
             }
-            setDraft("");
+            // A spoken turn or an in-flight reply must not erase a separate typed draft.
+            if (!textOverride) setDraft(current => current === draft ? "" : current);
             if (isAssistantMode) {
                 const answerResponse = await fetch(`/api/viewings/sessions/${encodeURIComponent(session.id)}/assistant`, {
                     method: "POST",
@@ -1772,17 +1773,22 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                         {isAssistantMode && (
                             <div className="shrink-0 rounded-xl border bg-background p-3">
                                 <Textarea
+                                    aria-label="Question about this session"
+                                    aria-describedby="session-question-cost"
                                     value={draft}
                                     onChange={(event) => setDraft(event.target.value)}
                                     placeholder="Ask for help with this conversation, or use the mic."
-                                    className="min-h-[64px] max-h-[120px] resize-none border-0 p-0 text-base shadow-none focus-visible:ring-0"
+                                    className="min-h-[64px] max-h-[120px] resize-none border-0 p-0 text-base shadow-none focus-visible:ring-2"
                                     onKeyDown={(event) => {
-                                        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                                        if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
                                             event.preventDefault();
-                                            void sendMessage();
+                                            if (!resumePending && !modeSwitchPending && !missingModeConnection) void sendMessage();
                                         }
                                     }}
                                 />
+                                <p id="session-question-cost" className="text-xs text-muted-foreground">
+                                    {resolvedModel?.startsWith("chatgpt_subscription:") ? "Answers use your subscription." : "Answers may use a paid API."} Voice transcription can cost extra.
+                                </p>
                             </div>
                         )}
 

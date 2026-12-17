@@ -98,9 +98,9 @@ export function UpdateDiscussion({ locationId, updateId, title, diff, onClose }:
     {settled && <p role="status" className="text-[length:var(--studio-text-control)]">{settled}</p>}
     {error && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error}</p>}
     <form onSubmit={submit} className="mt-auto flex gap-2">
-      <Textarea data-assistant-field rows={2} value={draft} maxLength={2000} disabled={busy || !!settled} placeholder="Ask about this update…"
+      <Textarea data-assistant-field aria-label="Question about this update" rows={2} value={draft} maxLength={2000} disabled={busy || !!settled} placeholder="Ask about this update…"
         onChange={event => setDraft(event.target.value)}
-        onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+        onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !event.repeat) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       <Button size={null} variant={null} className={`${buttonClass} studio-action-primary self-end`} type="submit" disabled={busy || !draft.trim() || !!settled}>Send</Button>
     </form>
   </div>;

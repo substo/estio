@@ -139,3 +139,12 @@ test("the composer keeps web research and length inside settings and preserves r
   const existing = render([done], [], {}, { ...record, state: { ...record.state, brief: "Keep my own brief." } });
   assert.doesNotMatch(existing, /Use as brief/);
 });
+
+test("route consent stays visible when settings are closed and introductions give way to the conversation", () => {
+  const paid = render([done], [], { provider: "openai" });
+  const composer = paid.slice(0, paid.indexOf("data-assistant-options"));
+  assert.match(composer, /Sending authorizes a paid OpenAI API request/);
+  assert.doesNotMatch(composer, /I’m looking at|Process with|Use internet research/);
+  assert.match(render([], [], { provider: "location_order" }), /Location AI order and may incur charges/);
+  assert.doesNotMatch(render([], [], { provider: "subscription" }), /Sending authorizes|may incur charges/);
+});

@@ -15,6 +15,7 @@ import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link
 import { projectLearningDetail } from "@/lib/studio/knowledge-project-learning-status";
 import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeConversation, readKnowledgeLearning, type SetupProposal, type SetupState } from "../../_review/discussion-actions";
 import { useOptionalKnowledgeChatPanel, type KnowledgePanelMessage, type KnowledgeProjectSelection } from "../../../../_components/knowledge-chat-panel";
+import { AssistantOptions } from "../../../../_components/assistant-options";
 import { useKnowledgeDraftsReady } from "../../../../_components/knowledge-erasure-browser";
 import { useStudioCommand } from "../../../../_components/use-studio-command";
 import { useAdaptiveRefresh, useBackoffRefresh } from "../../../../_components/auto-refresh";
@@ -112,8 +113,8 @@ export function SetupProposalCard({ locationId, subjectId, proposal, onDone }: {
 
 type Learning = { learningRequestId: string; what: string } | { jobId: string };
 
-export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussionId, turnId, draftScope, canLearn = true, onReturn }: {
-  locationId: string; subjectId: string; setup: SetupState | null; autoSend?: KnowledgePanelMessage;
+export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, setupAction, discussionId, turnId, draftScope, canLearn = true, onReturn }: {
+  locationId: string; subjectId: string; setup: SetupState | null; autoSend?: KnowledgePanelMessage; setupAction?: ReactNode;
   discussionId?: string; turnId?: string; draftScope?: string; canLearn?: boolean; onReturn?: () => void;
 }) {
   const router = useRouter();
@@ -123,6 +124,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
   const ids = useKnowledgeRequestIds();
   const field = useRef<HTMLTextAreaElement>(null);
   const scopeId = useId();
+  const settings = useRef<HTMLDetailsElement>(null);
   const fieldId = useId();
   const [pickedScope, setPickedScope] = useState<KnowledgeAnswerScope>();
   const scope = discussionId ? "subject" : pickedScope === "topic" && (!focusTopic || focusTopic === subjectId) ? "subject" : pickedScope ?? (focusTopic && focusTopic !== subjectId ? "topic" : "subject");
@@ -297,12 +299,14 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
   }
 
   function learn() {
+    if (settings.current) settings.current.open = false;
     setPasteMode(true);
     field.current?.focus();
   }
 
   function send(event: FormEvent) {
     event.preventDefault();
+    if (settings.current) settings.current.open = false;
     if (pasteMode) void savePaste();
     else void submit(draft.trim());
   }
@@ -310,14 +314,14 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
     {discussionId && <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">Discuss this proposal</h3>
-      <Button type="button" className="studio-action studio-action-compact" size={null} variant={null} onClick={onReturn}>Back to review</Button>
+      <Button type="button" className="studio-action studio-action-compact" size={null} variant={null} onClick={() => { if (panel && onReturn) panel.reveal(onReturn); else onReturn?.(); }}>Back to review</Button>
     </div>}
     {setup?.status === "ready" && setup.id !== decidedProposal &&
       <div className="min-h-0 overflow-y-auto"><SetupProposalCard locationId={locationId} subjectId={subjectId} proposal={setup}
         onDone={() => { setDecidedProposal(setup.id); router.refresh(); }} /></div>}
     {setupActive && <p role="status">{setup.status === "queued" ? "Waiting for your Mac to prepare the outline." : "Preparing the subject outline…"}</p>}
-    {setup?.status === "failed" && <p role="alert">Setup stopped. Select Subject setup to try again.</p>}
-    <ul className="min-h-0 space-y-3 overflow-y-auto" aria-live="polite">
+    {setup?.status === "failed" && <p role="alert">Setup stopped. Open Assistant settings and select Subject setup to try again.</p>}
+    <ul className="min-h-24 flex-1 space-y-3 overflow-y-auto" aria-label="Conversation" aria-live="polite">
       {!turns.length && !setup && !disconnected && <li className="text-muted-foreground">{checked ? discussionId ? "Ask about the proposal and its evidence." : "Answers use only the selected Knowledge." : "Loading questions…"}</li>}
       {turns.map(turn => <li key={turn.id} id={`ask-turn-${turn.id}`} tabIndex={turn.id === turnId ? -1 : undefined} className="space-y-1">
         {!turn.erased && <p className="ml-auto w-fit max-w-full whitespace-pre-wrap break-words rounded-md bg-[var(--studio-soft)] px-2.5 py-1.5">{turn.question}</p>}
@@ -329,18 +333,9 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
       {disconnected && <li role="status">Connection unavailable. Ask AI will check again when it reconnects.</li>}
     </ul>
     {(error || paste.error) && <p role="alert" className="text-destructive">{error || paste.error}</p>}
-    <form onSubmit={send} className="mt-auto flex flex-wrap items-center gap-2">
-      {!pasteMode && !discussionId && <div className="flex w-full flex-wrap items-center gap-2">
-        <label htmlFor={scopeId}>Search scope</label>
-        <select id={scopeId} value={scope} onChange={event => setPickedScope(event.target.value as KnowledgeAnswerScope)}
-          className="min-h-9 min-w-0 max-w-full rounded-md border bg-background px-2" disabled={busy}>
-          {focusTopic && focusTopic !== subjectId && <option value="topic">This topic</option>}
-          <option value="subject">This subject</option>
-          <option value="all">All subjects</option>
-        </select>
-      </div>}
+    <form onSubmit={send} className="mt-auto flex shrink-0 flex-wrap items-center gap-2">
       <label className="sr-only" htmlFor={fieldId}>{pasteMode ? "Source text" : "Question for Ask AI"}</label>
-      <Textarea id={fieldId} ref={field} data-assistant-field rows={2} value={draft} disabled={busy || paste.pending || paste.retry}
+      <Textarea id={fieldId} ref={field} data-assistant-field rows={2} className="min-h-0 text-base sm:text-sm" value={draft} disabled={busy || paste.pending || paste.retry}
         placeholder={pasteMode ? "Paste source text…" : "Ask a question…"} onChange={event => updateDraft(event.target.value)}
         onPaste={event => {
           const field = event.currentTarget;
@@ -350,7 +345,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
           }
         }}
         onKeyDown={event => {
-          if (!pasteMode && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (!pasteMode && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !event.repeat) {
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }
@@ -362,14 +357,26 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
           <span className="block text-xs text-muted-foreground">Studio saves the paste. Processing waits for Ollama on your Mac and excludes subscriptions and hosted AI.</span>
         </span>
       </label>}
-      {canLearn && !discussionId && <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button"
-        disabled={busy || paste.pending || paste.retry} onClick={pasteMode ? () => setPasteMode(false) : learn}>
-        {pasteMode ? "Back to Ask AI" : "Learn from a source"}
-      </Button>}
+      {pasteMode && <Button size={null} variant={null} className="studio-action studio-action-compact" type="button"
+        disabled={busy || paste.pending || paste.retry} onClick={() => setPasteMode(false)}>Back to Ask AI</Button>}
       <Button size={null} variant={null} className="studio-action studio-action-compact studio-action-primary" type="submit"
         disabled={busy || paste.pending || !draft.trim()}>
         {pasteMode ? (paste.pending ? "Saving…" : paste.retry ? "Retry save" : "Save paste") : busy ? "Sending…" : "Send"}
       </Button>
+      {!pasteMode && !discussionId && <AssistantOptions menuRef={settings} label={scopeLabel[scope]}>
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <label htmlFor={scopeId}>Search scope</label>
+          <select id={scopeId} value={scope} onChange={event => setPickedScope(event.target.value as KnowledgeAnswerScope)}
+            className="min-h-9 min-w-0 max-w-full rounded-md border bg-background px-2" disabled={busy}>
+            {focusTopic && focusTopic !== subjectId && <option value="topic">This topic</option>}
+            <option value="subject">This subject</option>
+            <option value="all">All subjects</option>
+          </select>
+        </div>
+        {canLearn && <Button size={null} variant={null} className="studio-action studio-action-compact" type="button"
+          disabled={busy || paste.pending || paste.retry} onClick={learn}>Learn from a source</Button>}
+        {canLearn && setupAction}
+      </AssistantOptions>}
     </form>
   </div>;
 }

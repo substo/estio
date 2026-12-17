@@ -14,6 +14,9 @@ export type KnowledgePanelMessage = { id: number; text: string; project?: Knowle
 
 export type KnowledgePanelFocus = { topicId: string; section?: string; excerpt?: string; label: string };
 const desktopQuery = "(min-width: 1024px)";
+const minWidth = 306;
+const maxWidth = 600;
+const clampWidth = (width: number, limit = maxWidth) => Math.max(minWidth, Math.min(limit, Math.round(width)));
 const PanelContext = createContext<{
   open: boolean;
   show: (origin?: HTMLElement) => void;
@@ -35,7 +38,7 @@ export function useKnowledgeChatPanel() {
   return panel;
 }
 
-export type AssistantPanelHandle = { show: (origin?: HTMLElement) => void; close: () => void };
+export type AssistantPanelHandle = { show: (origin?: HTMLElement) => void; close: () => void; reveal: (action: () => void) => void };
 export function KnowledgeChatPanel({ control, active = true, contextKey, description, initialFocus, initiallyOpen = false, openOnDesktop = false, toolbar, subjectActions, children, chat }: {
   control?: Ref<AssistantPanelHandle>; active?: boolean;
   contextKey: string; description: string; initialFocus?: KnowledgePanelFocus; initiallyOpen?: boolean; openOnDesktop?: boolean;
@@ -47,20 +50,32 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
   const knowledgeFocus = picked?.key === focusKey ? picked.value : initialFocus ?? null;
   const setKnowledgeFocus = useCallback((value: KnowledgePanelFocus | null) => setPicked({ key: focusKey, value }), [focusKey]);
   const preference = `studio:knowledge-panel:${contextKey}`;
-  const [desktop, setDesktop] = useState(false);
+  const [desktop, setDesktop] = useState<boolean | null>(null);
   const [expanded, setOpen] = useState(initiallyOpen);
   const open = active && expanded;
-  const [panelWidth, setPanelWidth] = useState(376);
-  const clampWidth = (width: number) => Math.max(306, Math.min(600, Math.round(width)));
+  const layout = useRef<HTMLDivElement>(null);
+  const [preferredWidth, setPreferredWidth] = useState(376);
+  const [widthLimit, setWidthLimit] = useState(maxWidth);
+  const panelWidth = Math.min(preferredWidth, widthLimit);
+  // Keep the keyboard limits and the saved preference independent of a narrower workspace.
+  useLayoutEffect(() => {
+    const node = layout.current;
+    if (!node) return;
+    const measure = () => setWidthLimit(clampWidth(Math.floor(node.clientWidth * 0.48)));
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     try {
       const width = Number(localStorage.getItem("studio:assistant-width"));
-      if (width > 0) setPanelWidth(clampWidth(width));
+      if (width > 0) setPreferredWidth(clampWidth(width));
     } catch { /* Optional display preference. */ }
   }, []);
   const resizePanel = (width: number, save: boolean) => {
-    const next = clampWidth(width);
-    setPanelWidth(next);
+    const next = clampWidth(width, widthLimit);
+    setPreferredWidth(next);
     if (save) try { localStorage.setItem("studio:assistant-width", String(next)); } catch { /* Optional preference. */ }
   };
   const [openedOnce, setOpenedOnce] = useState(initiallyOpen);
@@ -86,9 +101,12 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
 
   useLayoutEffect(() => {
     const media = window.matchMedia(desktopQuery);
-    const resize = () => setDesktop(media.matches);
+    const resize = () => {
+      if (element.contains(document.activeElement)) focusOnOpen.current = true;
+      setDesktop(media.matches);
+    };
     const element = document.createElement("div");
-    element.className = "flex min-h-0 flex-1 flex-col";
+    element.className = "flex min-h-0 min-w-0 flex-1 flex-col";
     setHost(element);
     resize();
     media.addEventListener("change", resize);
@@ -102,15 +120,22 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
 
   useLayoutEffect(() => {
     if (!host) return;
+    if (!open) {
+      host.querySelectorAll<HTMLDetailsElement>("[data-assistant-options][open]").forEach(menu => { menu.open = false; });
+    }
     if (desktop) {
-      desktopSlot.current?.append(host);
+      if (host.parentElement !== desktopSlot.current) desktopSlot.current?.append(host);
       if (open && focusOnOpen.current) {
         (visibleComposer(host) ?? desktopSlot.current?.parentElement)?.focus();
         focusOnOpen.current = false;
       }
-    } else if (mobileSlot.current) mobileSlot.current.append(host);
-    else host.remove();
+    } else if (mobileSlot.current) {
+      if (host.parentElement !== mobileSlot.current) mobileSlot.current.append(host);
+    } else host.remove();
   }, [desktop, host, open]);
+
+  const restoredDesktop = useRef(false);
+  useLayoutEffect(() => { restoredDesktop.current = Boolean(desktop && open); }, [desktop, open]);
 
   const remember = useCallback((next: boolean) => {
     setOpen(next);
@@ -131,9 +156,11 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
   const panel = useMemo(() => ({
     open, knowledgeFocus, setKnowledgeFocus,
     show(from?: HTMLElement) {
-      origin.current = from ?? opener.current;
+      // An explicit passage selection returns to the subject thread. Reopening the drawer resumes its current thread.
+      if (from && discussion) setDiscussion(null);
+      if (from || !open) origin.current = from ?? opener.current;
       if (open) {
-        visibleComposer(host)?.focus();
+        requestAnimationFrame(() => visibleComposer(host)?.focus());
         return;
       }
       focusOnOpen.current = true;
@@ -143,10 +170,13 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
     send(text: string, from?: HTMLElement, project?: KnowledgeProjectSelection) {
       setDiscussion(null);
       setOutbox(previous => ({ id: (previous?.id ?? 0) + 1, text, project }));
-      origin.current = from ?? opener.current; focusOnOpen.current = true; remember(true);
+      origin.current = from ?? opener.current;
+      if (open) requestAnimationFrame(() => visibleComposer(host)?.focus());
+      else { focusOnOpen.current = true; remember(true); }
     },
     discuss(node: ReactNode | null, from?: HTMLElement) {
       setDiscussion(node);
+      if (!node && open) requestAnimationFrame(() => visibleComposer(host)?.focus());
       if (node) {
         origin.current = from ?? opener.current;
         if (!open) { focusOnOpen.current = true; remember(true); }
@@ -160,24 +190,34 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
         remember(false);
       }
     },
-  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus, outbox]);
+  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus, outbox, discussion]);
 
-  useImperativeHandle(control, () => ({ show: panel.show, close }), [panel, close]);
+  useImperativeHandle(control, () => ({ show: panel.show, close, reveal: panel.reveal }), [panel, close]);
+
+  function dismissOptions() {
+    const menu = Array.from(host?.querySelectorAll<HTMLDetailsElement>("[data-assistant-options][open]") ?? [])
+      .find(node => node.getClientRects().length);
+    if (!menu) return false;
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+    return true;
+  }
 
   function onEscape(event: KeyboardEvent) {
     if (!desktop || event.nativeEvent.isComposing || event.defaultPrevented || event.key !== "Escape") return;
     event.stopPropagation();
-    close();
+    if (!dismissOptions()) close();
   }
 
+  const mainPanel = useMemo(() => discussion ? { ...panel, open: false } : panel, [discussion, panel]);
   const subjectAppearance = subjectActions != null;
   const trigger = !active ? null : <Button ref={opener} type="button" hidden={open} variant="outline"
-    className={`min-h-11 w-fit shrink-0 gap-2 rounded-full bg-background px-4 ${open ? "hidden" : ""}`}
+    className={`min-h-11 w-fit shrink-0 gap-1.5 rounded-full bg-background px-3 text-sm ${open ? "hidden" : ""}`}
     aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
     onClick={() => panel.show()}>
     <MessageSquare className="size-4" aria-hidden="true" />{ASK_AI}
   </Button>;
-  const focusChip = knowledgeFocus ? <div className="flex items-center justify-between gap-1 border-b px-3 py-1 text-xs">
+  const focusChip = knowledgeFocus && !discussion ? <div className="flex items-center justify-between gap-1 border-b px-3 py-1 text-xs">
     <span className={subjectAppearance ? "studio-chip block min-w-0 truncate" : "min-w-0 truncate"}
       title={knowledgeFocus.excerpt ?? knowledgeFocus.label}>Talking about: {knowledgeFocus.label}</span>
     <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0" aria-label="Clear selected context"
@@ -190,27 +230,34 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
         {toolbar}
         <div className="kf-subject-actions">{subjectActions}{trigger}</div>
       </header> : <div className="mb-3 flex min-w-0 flex-wrap items-center justify-end gap-2 [&>:first-child:not(button)]:mr-auto">{toolbar}{trigger}</div>}
-      <div style={{ "--assistant-width": panelWidth + "px" } as CSSProperties}
-        className={`grid min-w-0 ${desktop && open ? "grid-cols-[minmax(0,1fr)_min(var(--assistant-width),48%)] items-start gap-4" : ""}`}>
+      <div ref={layout} style={{ "--assistant-width": panelWidth + "px" } as CSSProperties}
+        className={`grid min-w-0 ${desktop && open ? "grid-cols-[minmax(0,1fr)_var(--assistant-width)] items-start gap-4" : ""}`}>
         <div className="min-w-0">{children}</div>
         <aside data-ask-ai id={id} aria-label={ASK_AI} tabIndex={-1} hidden={!desktop || !open} onKeyDown={onEscape}
-          className="sticky top-4 flex h-[calc(100dvh-9rem)] min-w-0 flex-col rounded-xl border bg-card text-sm shadow-sm [&[hidden]]:hidden">
-          <div role="separator" aria-label="Resize Ask AI" aria-orientation="vertical" aria-valuenow={panelWidth} aria-valuemin={306} aria-valuemax={600}
+          className="sticky top-4 flex h-[calc(100dvh-9rem)] min-h-64 min-w-0 flex-col rounded-xl border bg-card text-sm shadow-sm [&[hidden]]:hidden">
+          <div role="separator" aria-label="Resize Ask AI" aria-orientation="vertical" aria-controls={id}
+            aria-valuenow={panelWidth} aria-valuetext={`${panelWidth} pixels`} aria-valuemin={minWidth} aria-valuemax={widthLimit}
             tabIndex={0} className="absolute -left-4 top-0 flex h-full w-4 cursor-col-resize touch-none items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-            onPointerDown={event => { if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId); }}
+            onPointerDown={event => {
+              if (event.button !== 0 || !event.isPrimary) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
             onPointerMove={event => {
               if (event.currentTarget.hasPointerCapture(event.pointerId))
                 resizePanel(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX - 8, false);
             }}
-            onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) resizePanel(panelWidth, true); }}
+            onPointerUp={event => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId))
+                resizePanel(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX - 8, true);
+            }}
             onKeyDown={event => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
-              resizePanel(event.key === "Home" ? 306 : event.key === "End" ? 600 : panelWidth + (event.key === "ArrowLeft" ? 32 : -32), true);
+              resizePanel(event.key === "Home" ? minWidth : event.key === "End" ? widthLimit : panelWidth + (event.key === "ArrowLeft" ? 32 : -32), true);
             }}>
             <span className="h-10 w-1 rounded-full bg-muted-foreground/30" />
           </div>
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b pl-3 pr-1 py-1">
             <div className="min-w-0"><h2 className="font-semibold">{ASK_AI}</h2><p className="truncate text-xs text-muted-foreground" title={description}>{description}</p></div>
             <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" onClick={close} aria-label={`Close ${ASK_AI}`}><PanelRightClose className="size-4" aria-hidden="true" /></Button>
           </header>
@@ -219,15 +266,11 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
         </aside>
       </div>
     </div>
-    <Sheet open={!desktop && open} onOpenChange={next => { if (!next) close(); }}>
+    <Sheet open={desktop === false && open} onOpenChange={next => { if (!next) close(); }}>
       <SheetContent data-ask-ai side="right" className={`${subjectAppearance ? "studio-visual" : ""} flex h-dvh w-full flex-col gap-0 p-0 pb-[env(safe-area-inset-bottom)] sm:max-w-none text-sm motion-reduce:!animate-none motion-reduce:!transition-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center`}
         onEscapeKeyDown={event => {
           // Radix listens before the focused settings field receives Escape.
-          const settings = mobileSlot.current?.querySelector<HTMLDetailsElement>("[data-assistant-options][open]");
-          if (!settings) return;
-          event.preventDefault();
-          settings.open = false;
-          settings.querySelector("summary")?.focus();
+          if (event.isComposing || dismissOptions()) event.preventDefault();
         }}
         onOpenAutoFocus={event => {
           const field = visibleComposer(host);
@@ -240,7 +283,7 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
           const action = afterClose.current;
           afterClose.current = null;
           if (action) action();
-          else returnFocus();
+          else if (!restoredDesktop.current) returnFocus();
         }}>
         <div className="shrink-0 border-b px-4 py-3 pr-12">
           <SheetTitle ref={mobileTitle} tabIndex={-1} className="text-base">{ASK_AI}</SheetTitle>
@@ -251,11 +294,17 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
       </SheetContent>
     </Sheet>
     {/* Library actions can request the composer before the mobile sheet has been opened. */}
-    {host && (openedOnce || openOnDesktop) ? createPortal(<div className="flex min-h-0 flex-1 flex-col overflow-y-auto" onKeyDown={onEscape}>{discussion ?? chat}</div>, host) : null}
+    {host && (openedOnce || openOnDesktop) ? createPortal(
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [overflow-wrap:anywhere]" onKeyDown={onEscape}>
+        <div hidden={Boolean(discussion)} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
+          <PanelContext.Provider value={mainPanel}>{chat}</PanelContext.Provider>
+        </div>
+        {discussion}
+      </div>, host) : null}
   </PanelContext.Provider>;
 }
 
 function visibleComposer(host: HTMLElement | null) {
   return Array.from(host?.querySelectorAll<HTMLElement>("[data-assistant-field]:not(:disabled)") ?? [])
-    .find(field => !field.closest("[hidden]"));
+    .find(field => field.getClientRects().length > 0);
 }

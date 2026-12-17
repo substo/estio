@@ -40,7 +40,7 @@ export function ScriptWritingAgent({ locationId, data, onClose, focus, startAppl
     <div ref={panel} className="flex min-h-0 flex-1 flex-col">
       <AgentDraftProvider recordId={data.record.id} sessionKey={sessionKey} initialRecord={data.record} initialPlan={data.plan} initialTarget={data.target}>
         <div className={showAudience ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-          <AgentChat locationId={locationId} source={null} initialTurns={data.turns} provider={provider} onProvider={setProvider} scope={data.scope}
+          <AgentChat key={`${data.scope}:${sessionKey}`} locationId={locationId} source={null} initialTurns={data.turns} provider={provider} onProvider={setProvider} scope={data.scope}
             focus={focus} draftPrompt={prompt} onPromptHandled={onPromptHandled} scriptEditor={{ startApply, endApply, onApplied, clearFocus, onSent, onPlanClip: onClose, showAudience: () => setShowAudience(true) }} />
         </div>
         <div hidden={!showAudience} className="min-h-0 flex-1 overflow-y-auto">
