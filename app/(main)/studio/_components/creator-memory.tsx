@@ -11,6 +11,8 @@ import { VoiceInput } from "./voice-input";
 
 type Props = {
   locationId: string; locationName: string;
+  /** Only raw text from the creator's own inputs. Never pass a composed agent request here. */
+  preferences?: string[];
   comment?: { message: string; decisions: AgentDecision[]; brief?: VideoBriefFields; proposed?: MemorySuggestion[] };
 };
 
@@ -19,7 +21,7 @@ export function CreatorMemory(props: Props) {
     <DialogTrigger asChild>
       <Button type="button" size="sm" variant={props.comment ? "ghost" : "outline"}
         className={props.comment ? "h-auto min-h-9 px-0 text-xs text-form-muted" : ""}>
-        {props.comment?.proposed?.length ? "Review suggested notes" : props.comment ? "Remember for future chats" : "Manage memory"}
+        {props.preferences?.length ? "Review preferences for team" : props.comment?.proposed?.length ? "Review suggested notes" : props.comment ? "Remember for future chats" : "Manage memory"}
       </Button>
     </DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] overflow-auto rounded-form-dialog [overflow-wrap:anywhere]">
@@ -33,8 +35,9 @@ export function CreatorMemory(props: Props) {
 }
 
 const endpoint = "/studio/assistant/memory/api";
-function MemoryEditor({ locationId, comment }: Props) {
-  const suggestions = comment ? memorySuggestions(comment.message, comment.decisions, comment.brief, comment.proposed) : [];
+function MemoryEditor({ locationId, comment, preferences }: Props) {
+  const suggestions = comment ? memorySuggestions(comment.message, comment.decisions, comment.brief, comment.proposed) :
+    (preferences ?? []).map(text => ({ kind: "preference" as const, text })).filter(item => item.text.length <= noteLimit);
   const [state, setState] = useState<MemoryState>();
   const [id, setId] = useState<string | null>(null);
   const [kind, setKind] = useState<MemoryKind>("purpose");
@@ -101,7 +104,7 @@ function MemoryEditor({ locationId, comment }: Props) {
     {!state && !error ? <p role="status">Loading notes…</p> : null}
     {state ? <fieldset disabled={pending || conflict} className="min-w-0 space-y-3">
       {suggestions.length && !id ? <div className="space-y-1">
-        <p className="font-medium">From your message</p>
+        <p className="font-medium">{preferences ? "Your words" : "From your message"}</p>
         {suggestions.map(item => <button key={item.text} className="block min-h-10 w-full rounded-lg bg-form-soft p-2 text-left" type="button"
           onClick={() => select(item)}><span className="block text-xs text-form-muted">{memoryKinds[item.kind]}</span>“{item.text}”</button>)}
         <p className="text-xs text-form-muted">Choose a phrase to edit or write your own note.</p>

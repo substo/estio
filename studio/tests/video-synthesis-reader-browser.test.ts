@@ -63,7 +63,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         const view = state.none ? null : videoTakeawaysView(outline);
         const readOnly = Boolean(state.readOnly);
         const knowledge = <SourceKnowledgeActions evidence={state.none ? null : evidence} view={view} readError={Boolean(state.error)}
-          canStart={!readOnly} canCreate={!readOnly} canShare={!readOnly} brandScope="fixture:user" brandName="Exhibit Works" personalScope="fixture:user:video" videoId="fixture0001" />;
+          canStart={!readOnly} canCreate={!readOnly} canShare={!readOnly} brandScope={state.other ? "fixture:other" : "fixture:user"} brandName="Exhibit Works" personalScope={state.other ? "fixture:other:video" : "fixture:user:video"} videoId="fixture0001" />;
         root.render(<FormScope theme={state.dark ? "dark" : "light"}><StudioTenantProvider locationId="fixture">
           <SourceWorkspaceProvider videoBriefScope={!readOnly && !state.error ? videoReuseScope(view) : null}>
             <AgentDraftProvider sourceId={source.id} recordId={draftId} initialRecord={draft} initialPlan={[]} sessionKey="fixture-draft">
@@ -119,6 +119,11 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       let firstSend = true;
       const rounds = new Map<string, string>();
       const completed = new Map<string, object>();
+      const scopes = new Map<string, object>();
+      let failAdvance = false;
+      let failSend = false;
+      let loseConfirmation = false;
+      let stale = false;
       let releaseExtraction: (() => void) | undefined;
       page.on("pageerror", error => errors.push(error.message));
       await page.route("**/*", async route => {
@@ -126,8 +131,18 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         if (url.origin !== origin) return route.abort();
         if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
         if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: css });
-        if (url.pathname === "/studio/assistant/agent/api" && route.request().method() === "GET" && completed.has(url.searchParams.get("turnId") ?? "")) {
-          return route.fulfill({ json: completed.get(url.searchParams.get("turnId")!) });
+        if (url.pathname === "/api/studio/knowledge/research-readiness") return route.fulfill({ json: { ready: true } });
+        if (url.pathname === "/studio/assistant/memory/api") {
+          assert.equal(route.request().headers()["x-studio-tenant"], "fixture");
+          if (route.request().method() === "POST") writes.push(route.request().postDataJSON());
+          return route.fulfill({ json: { version: 0, notes: [] } });
+        }
+        if (url.pathname === "/studio/assistant/agent/api" && route.request().method() === "GET") {
+          const id = url.searchParams.get("turnId")!;
+          if (stale) return route.fulfill({ json: { turn: { id, status: "running", videoScope: { ...scopes.get(id), revision: "wrong" } } } });
+          if (completed.has(id)) return route.fulfill({ json: completed.get(id) });
+          if (rounds.has(id)) return route.fulfill({ json: { turn: { id, status: "running", videoScope: scopes.get(id), activity: [] } } });
+          return route.fulfill({ status: 404, json: { error: "Missing turn" } });
         }
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON();
@@ -141,16 +156,26 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
           if (url.pathname === "/studio/assistant/agent/api") {
             if (body.action === "send") {
               if (body.videoBrief?.creative?.direction?.includes("Concept proposal")) {
+                if (failSend) { failSend = false; return route.fulfill({status: 503, json: {error: "Uncertain"}}); }
                 rounds.set(body.turnId, body.recordId);
+                const { creative, ...scope } = body.videoBrief;
+                scopes.set(body.turnId, { ...scope, recordId: body.recordId, sourceId: "fixture-video" });
+                if (loseConfirmation) {
+                  loseConfirmation = false;
+                  return route.fulfill({status: 503, json: {error: "Lost response after admission"}});
+                }
                 return route.fulfill({ json: { turnId: body.turnId, recordId: body.recordId } });
               }
               if (firstSend) { firstSend = false; return route.fulfill({ status: 503, json: { error: "Send could not be confirmed." } }); }
               return route.fulfill({ json: { turnId: body.turnId } });
             }
             if (body.action === "advance" && rounds.has(body.turnId)) {
+              if (failAdvance) { failAdvance = false; return route.fulfill({status: 503, json: {error: "Offline"}}); }
               completed.set(body.turnId, { turn: {
-                id: body.turnId, seq: rounds.size, status: "done", message: "New ideas", activity: [],
-                result: { reply: "Which space can you show?", choices: ["A portable exhibit", "A large hall"], proposals: [
+                id: body.turnId, seq: rounds.size, status: "done", message: "Machine words", activity: [],
+                videoScope: scopes.get(body.turnId), memoryLocation: rounds.size > 6 ? undefined : "Exhibit Works", inputs: { context: [] },
+                result: { reply: "Which space can you show?", memorySuggestions: [{ kind: "preference", text: "Machine words" }],
+                  decisions: [{key:"avoid",basis:"Machine words"}], choices: ["A portable exhibit", "A large hall"], proposals: [
                   {stage:"Concept", text:"Title: Exhibit " + rounds.size + "\nPremise: Compare layouts.\nAudience: Families\nSpoken opening: Which route?\nPayoff: Show a shorter path.", rationale:"Compare", verify:[]},
                 ] },
               } });
@@ -380,7 +405,11 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       const beforeBrainstorm = writes.length;
       await page.reload();
       await brainstorm.getByText("Dismissed (1)").waitFor();
-      await brainstorm.getByRole("button", { name: "Brainstorm with AI" }).click();
+      await page.evaluate(() => {
+        (globalThis as any).draftEvents = [];
+        window.addEventListener("studio:source-draft-created", e => (globalThis as any).draftEvents.push((e as CustomEvent).detail.sourceId));
+      });
+      await brainstorm.getByRole("button", { name: "Brainstorm with AI" }).press("Enter");
       await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
       const request = writes.filter(write => write.action === "send").at(-1)!;
       assert.match(String(request.message), /Brainstorm three new video ideas for my brand/);
@@ -390,6 +419,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(writes.length, beforeBrainstorm + 2);
       const handoff = request.videoBrief as typeof sentBrief;
       assert.equal(handoff.kind, "overview");
+      assert.equal((request.videoBrief as {brainstormRound?: boolean}).brainstormRound, true);
       assert.match(handoff.creative.goal, /Exhibit Works/);
       assert.match(handoff.creative.direction, /What I liked.*Test a blank gallery/);
       assert.match(handoff.creative.direction, /Avoid these angles.*Test evening access/);
@@ -409,20 +439,121 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(next.message, "Show families. Avoid evening visits.");
       assert.equal((next.videoBrief as typeof sentBrief).creative.example, "Our portable exhibit kit");
       assert.equal(await noOverflow(), true);
+      const review = brainstorm.getByRole("button", { name: "Review preferences for team" });
+      await review.press("Enter");
+      const memory = page.getByRole("dialog", { name: /Studio memory/ });
+      await memory.getByRole("button", { name: /Show families. Avoid evening visits/ }).click();
+      assert.equal(await memory.getByRole("textbox").inputValue(), "Show families. Avoid evening visits.");
+      assert.equal(await memory.getByRole("combobox").inputValue(), "preference");
+      assert.doesNotMatch(await memory.innerText(), /Machine words|Exhibit 2|A large hall/);
+      assert.equal(writes.filter(w => w.action === "save").length, 0);
+      await memory.getByRole("button", {name:"Save for team"}).press("Enter");
+      await memory.getByText("Saved for future chats.").waitFor();
+      assert.deepEqual(writes.at(-1), {action:"save", kind:"preference", text:"Show families. Avoid evening visits.", id:null, version:0});
+      await page.keyboard.press("Escape");
+      await memory.waitFor({state:"hidden"});
       await brainstorm.getByRole("button", {name:"A large hall"}).click();
       await brainstorm.getByText("Exhibit 3", {exact:true}).waitFor();
-      await brainstorm.getByRole("button", {name:"Reject Exhibit 3"}).click();
+      failAdvance = true;
+      if (touch) {
+        const cdp = await page.context().newCDPSession(page);
+        const title = brainstorm.getByText("Exhibit 3", {exact:true});
+        await title.scrollIntoViewIfNeeded();
+        const rect = (await title.boundingBox())!;
+        const point = { x: rect.x + rect.width - 6, y: rect.y + rect.height / 2 };
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...point, x: point.x - 105 }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await cdp.detach();
+      } else await brainstorm.getByRole("button", {name:"Reject Exhibit 3"}).press("Enter");
+      const retry = brainstorm.getByRole("button", {name:"Retry same request"});
+      await retry.waitFor();
+      const lastAdvance = writes.at(-1);
+      await retry.click();
       await brainstorm.getByText("Exhibit 4", {exact:true}).waitFor();
       assert.match(String(writes.filter(w => w.action === "send").at(-1)?.message), /Drop this direction.*\nTitle: Exhibit 3/);
-      await brainstorm.getByRole("button", {name:"Forget feedback on Exhibit 3"}).click();
+      assert.deepEqual(writes.at(-1), lastAdvance);
+      assert.equal(writes.slice(-2).every(w => w.action === "advance"), true);
+      assert.deepEqual(await page.evaluate(() => (globalThis as any).draftEvents), ["fixture-video"]);
+      await brainstorm.getByLabel("Feedback", {exact:true}).fill("Keep mornings.");
+      const storage = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.endsWith(":rounds"))![1]);
+      assert.doesNotMatch(storage, /Keep mornings|Exhibit|Show families|Machine words/);
+      await brainstorm.getByLabel("Use internet research").check();
       const completedWrites = writes.length;
       await page.reload();
       await brainstorm.getByRole("button", { name: "Resume brainstorm" }).click();
       await brainstorm.getByText("Exhibit 4", {exact:true}).waitFor();
-      await brainstorm.getByLabel("Previous rounds").selectOption({index: 0});
+      await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
+      await brainstorm.getByText("Avoid · Exhibit 3").waitFor();
+      assert.equal(await brainstorm.getByLabel("Feedback", {exact:true}).inputValue(), "Keep mornings.");
+      assert.equal(await brainstorm.getByLabel("Use internet research").isChecked(), false);
+      assert.equal(await brainstorm.getByLabel("Direction for this brand", {exact:true}).inputValue(), "Our portable exhibit kit");
+      await brainstorm.getByLabel("Previous rounds").selectOption({index: 2});
+      await brainstorm.getByText("Exhibit 3", {exact:true}).waitFor();
+      assert.equal(await brainstorm.getByRole("button", {name:"Reject Exhibit 3"}).getAttribute("aria-pressed"), "true");
+      assert.equal(writes.length, completedWrites);
+      failSend = true;
+      await brainstorm.getByRole("button", {name:"More like Exhibit 3"}).click();
+      await retry.waitFor();
+      const sent = writes.at(-1);
+      assert.match(String(sent?.message), /Keep mornings.*\nRecent preferences.*Keep.*Exhibit 3/);
+      assert.doesNotMatch(String(sent?.message), /Avoid.*Exhibit 3/);
+      assert.equal(sent?.researchScope, "internal");
+      assert.equal(await brainstorm.getByLabel("Previous rounds").isDisabled(), true);
+      await brainstorm.getByLabel("Feedback", {exact:true}).fill("A newer note");
+      await retry.click();
+      await brainstorm.getByText("Exhibit 5", {exact:true}).waitFor();
+      assert.deepEqual(writes.at(-2), sent);
+      assert.equal(await brainstorm.getByLabel("Feedback", {exact:true}).inputValue(), "A newer note");
+      await brainstorm.getByRole("button", {name:"Forget feedback on Exhibit 3"}).click();
+      await brainstorm.getByLabel("Use internet research").check();
+      await brainstorm.getByRole("button", {name:"New ideas", exact:true}).click();
+      await brainstorm.getByText("Exhibit 6", {exact:true}).waitFor();
+      assert.equal(writes.at(-2)?.message, "A newer note");
+      assert.equal(writes.at(-2)?.researchScope, "internal_and_web");
+      const afterFeedback = writes.length;
+      await show({status: "ready", other: true});
+      await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).waitFor();
+      if (viewport.width === 1280) {
+        loseConfirmation = true;
+        await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).click();
+        await retry.waitFor();
+        const original = writes.at(-1)!;
+        await retry.click();
+        await brainstorm.getByText("Exhibit 7", {exact:true}).waitFor();
+        assert.equal(writes.length, afterFeedback + 2);
+        assert.deepEqual(writes.at(-1), {action:"advance", turnId:original.turnId});
+        assert.equal(original.researchScope, "internal");
+        assert.notEqual(original.recordId, request.recordId);
+        await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
+        const direction = brainstorm.getByLabel("Direction for this brand", {exact:true});
+        assert.equal(await direction.inputValue(), "");
+        await direction.fill("Hands-on exhibits.");
+        await brainstorm.getByRole("button", {name:"Dictate Direction for this brand"}).click();
+        assert.equal(await direction.inputValue(), "Hands-on exhibits. Avoid evening visits.");
+        await brainstorm.getByRole("button", {name:"Remember on this device"}).click();
+        await direction.fill("Weekdays only.");
+        await brainstorm.getByRole("button", {name:"Remember on this device"}).click();
+        assert.equal(await review.count(), 0);
+        assert.equal(await brainstorm.getByRole("button", {name:"Manage memory"}).count(), 0);
+        await brainstorm.getByRole("button", {name:"Forget direction"}).click();
+        assert.equal(await direction.inputValue(), "");
+        await brainstorm.getByRole("button", {name:"Start fresh"}).click();
+        await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).waitFor();
+        assert.equal(writes.length, afterFeedback + 2);
+      }
+      const beforeStale = writes.length;
+      await show({status: "ready"});
+      stale = true;
+      await brainstorm.getByRole("button", {name:"Resume brainstorm"}).click();
+      await brainstorm.getByText(/no longer matches/).waitFor();
+      assert.equal(await brainstorm.getByRole("button", {name:"New ideas"}).isDisabled(), true);
+      assert.equal(await brainstorm.getByRole("link", {name:"Open editor"}).count(), 0);
+      stale = false;
+      await brainstorm.getByLabel("Previous rounds").selectOption({label: "Round 1 · Saved"});
       await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
       assert.equal(await brainstorm.getByRole("button", {name: "Save for later: Exhibit 1"}).getAttribute("aria-pressed"), "true");
-      assert.equal(writes.length, completedWrites);
+      assert.equal(writes.length, beforeStale);
       await brainstorm.getByRole("button", {name:"Use idea", exact:true}).click();
       await page.waitForURL("**/studio/content/*?mode=script&brief=open");
       assert.equal(writes.at(-1)?.idea, 0);

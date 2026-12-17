@@ -346,11 +346,19 @@ function Brainstorm({ open, onOpen, result, scope, storageKey, brandName, brandS
   </section>;
 }
 
-export function VideoSynthesisReader({ result, citations, findings, source, outlineId, videoId, scope, personalScope, brandScope, brandName, canReuse, canCreate, drafts, remember }: {
+type ReaderProps = {
   result: Synthesis; citations: VideoEvidence; findings: Evidence["findings"]; source?: Evidence["source"];
   outlineId: string; videoId?: string; scope: string; personalScope?: string; brandScope?: string; brandName?: string; canReuse: boolean; canCreate: boolean; drafts: BriefDrafts;
   remember?: (index: number, title: string) => React.ReactNode;
-}) {
+};
+
+export function VideoSynthesisReader(props: ReaderProps) {
+  // A changed identity or source invalidates the open panel, pending requests and microphone session.
+  const key = JSON.stringify([props.personalScope, props.brandScope, props.scope, props.outlineId, props.source?.id, props.source?.version]);
+  return <Reader key={key} {...props} />;
+}
+
+function Reader({ result, citations, findings, source, outlineId, videoId, scope, personalScope, brandScope, brandName, canReuse, canCreate, drafts, remember }: ReaderProps) {
   const evidence = { citations, findings, source, videoId, outlineId };
   const [open, setOpen] = useState(false);
   return <div className="min-w-0 space-y-5">
@@ -365,7 +373,7 @@ export function VideoSynthesisReader({ result, citations, findings, source, outl
       {result.concepts.map((concept, index) => <Concept key={index} concept={concept} result={result} evidence={evidence} scope={scope} canReuse={canReuse} canCreate={canCreate} drafts={drafts} index={index} remember={remember?.(index, concept.title)} />)}
     </section> : null}
     </div>
-    <Brainstorm key={personalScope} open={open} onOpen={setOpen} brandScope={brandScope} brandName={brandName} result={result} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
+    <Brainstorm open={open} onOpen={setOpen} brandScope={brandScope} brandName={brandName} result={result} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
       storageKey={personalScope ? `studio:video-shortlist:${personalScope}:${scope}` : undefined} />
   </div>;
 }
