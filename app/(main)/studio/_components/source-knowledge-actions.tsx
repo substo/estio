@@ -245,7 +245,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope} brandScope={brandScope} brandName={brandName}
       citations={current!.citations} findings={current!.findings} source={evidence?.source} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current}
       remember={allowAction && canShare && evidence && rememberReadId ? (index, title) =>
-        <VideoRememberDialog key={rememberReadId} locationId={locationId} conceptTitle={title}
+        <VideoRememberDialog key={JSON.stringify([locationId, evidence.source.id, current!.id, rememberReadId, index])} locationId={locationId} conceptTitle={title}
           concept={{ sourceId: evidence.source.id, outlineId: current!.id, synthesisId: rememberReadId, index }} /> : undefined} />
       : summary ? <VideoSavedSummary summary={summary} /> : null}
     {attention && !readError ? progress : null}
