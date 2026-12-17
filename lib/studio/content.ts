@@ -36,7 +36,8 @@ export async function getStudioContentRecord(locationId: string, recordId: strin
     select id, title, version, updated_at, approved, archived, payload, script_template_version_id, script_template_selected from studio.studio_records
     where location_id = ${access.locationId} and id = ${recordId}::uuid and kind = 'content' and deleted_at is null and payload->'knowledgeSetup' is distinct from 'true'::jsonb`);
   if (!record) return null;
-  const { links, files, uploads } = await getStudioRecordRelations(access, recordId);
+  const creation = record.payload.creation as { source?: { id?: unknown } } | undefined;
+  const { links, files, uploads } = await getStudioRecordRelations(access, recordId, false, creation?.source?.id);
   return { access, record, links, files, uploads };
 }
 

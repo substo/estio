@@ -1,5 +1,6 @@
 "use server";
 
+import { scriptEditorHref } from "@/lib/studio/script-navigation";
 import { requestUploadTranscript } from "@/lib/studio/upload-transcripts";
 import { changeStoryboardDirection } from "@/lib/studio/storyboard-edit";
 import { saveScriptBrief } from "@/lib/studio/script-brief-edit";
@@ -55,7 +56,7 @@ export async function createSourceIdeaAction(locationId: string, sourceId: strin
   }
   revalidatePath("/studio/content");
   revalidatePath(`/studio/library/${sourceId}`);
-  redirect(`/studio/content/${ideaId}`);
+  redirect(scriptEditorHref(ideaId));
 }
 
 export async function askVideoEditAction(locationId: string, recordId: string, _previous: { error?: string; notice?: string }, form: FormData): Promise<{ error?: string; notice?: string }> {

@@ -28,7 +28,7 @@ export async function listStudioLibrary(locationId: string, page = 0, filters: {
   return { access, records: rows.slice(0, 50).map(exposeLibraryMetadata), hasNext: rows.length > 50, page: safePage };
 }
 
-export async function getStudioLibraryRecord(locationId: string, recordId: string) {
+export async function getStudioLibraryRecord(locationId: string, recordId: string, preferredDraftId?: string) {
   const access = await getStudioAccess(locationId);
   if (!access || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) return null;
   const record = await studioDb.one<StudioLibraryRecord>(Prisma.sql`
@@ -36,7 +36,7 @@ export async function getStudioLibraryRecord(locationId: string, recordId: strin
     where location_id = ${access.locationId} and id = ${recordId}::uuid and kind in ('reference', 'channel') and deleted_at is null`);
   if (!record) return null;
   const [{ links, files, uploads }, findings, correction] = await Promise.all([
-    getStudioRecordRelations(access, recordId, true),
+    getStudioRecordRelations(access, recordId, true, preferredDraftId),
     studioDb.rows<{ id: string; statement: string; status: string }>(Prisma.sql`
       select id, statement, status from studio.studio_knowledge_statement_heads
       where location_id=${access.locationId} and source_id=${recordId}::uuid

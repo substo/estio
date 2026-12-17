@@ -1,3 +1,4 @@
+import { scriptEditorHref } from "@/lib/studio/script-navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,6 +7,7 @@ import { listStudioContent } from "@/lib/studio/content";
 import { CONTENT_STAGES, contentStageForDisplay, contentStageLabel, filterContentSummaries, readContentFilters } from "@/lib/studio/content-policy";
 import { formButtonClass } from "@/components/form/button";
 import { EmptyState, FormPage } from "@/components/form/content";
+import { StudioTime } from "../../_components/studio-time";
 import { BinDeleteButton } from "../../_components/bin-delete-button";
 
 export const dynamic = "force-dynamic";
@@ -64,9 +66,12 @@ export default async function StudioContentPage({ params, searchParams }: {
                 <h2 className="fm-column-head fm-h4"><span>{contentStageLabel(stage)}</span><span className="fm-meta">{items.length}</span></h2>
                 {items.map((record) => <article key={record.id} className="fm-item">
                   <h3 className="fm-h4"><Link href={`${root}/content/${record.id}`} className="fm-link" style={{ color: "inherit" }}>{record.title}</Link></h3>
+                  <p className="fm-meta">Updated <StudioTime value={record.updated_at} timeZone={result.access.timeZone} /></p>
                   {record.summary ? <p className="fm-meta fm-prose line-clamp-3">{record.summary}</p> : null}
                   <div className="fm-item-tags">{record.level ? <span className="fm-tag">{record.level}</span> : null}{record.pillar ? <span className="fm-tag">Pillar {record.pillar}</span> : null}<span className="fm-tag">{record.approved ? "Approved" : "Needs review"}</span>{record.archived ? <span className="fm-tag">Archived</span> : null}</div>
-                  <div><BinDeleteButton locationId={locationId} kind="content" id={record.id} name={record.title} label="Move to Bin" /></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link href={scriptEditorHref(record.id)} className="fm-link inline-flex min-h-10 items-center text-sm" aria-label={`Open brief and script for ${record.title}`}>Open brief and script</Link>
+                    <BinDeleteButton locationId={locationId} kind="content" id={record.id} name={record.title} label="Move to Bin" /></div>
                 </article>)}
                 {!items.length ? <p className="fm-meta">Nothing in this stage.</p> : null}
               </section>;
