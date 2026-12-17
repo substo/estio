@@ -38,3 +38,9 @@ The source stays in Library until a user chooses to share it. **Save to Knowledg
 | Shared header | Mac status alongside usage | A Studio-enabled Location and the current account determine readiness. |
 
 The browser replay selected a bookmark from round one after four rounds and a reload. Resuming and switching rounds made no POST. Scoped strict TypeScript passed for 53 entries and their imports.
+
+## Candidate build
+
+Local commit `650e1a3f` passed `npm run build` with public release settings, test credentials and a loopback database placeholder. Build `y3jeBRzftle2MQowd9-4X` generated all 101 static pages. It registered both dynamic routes for the script brief and Mac status. The shared gate reported no competing Estio build or deployment. The build started with 24,254,869,504 free bytes. No cache cleanup was necessary.
+
+Next reported the protobuf dynamic import, cache serialization and browser data warnings. The build skips global type validation. The separate scoped strict check passed. The final targeted replay passed all 16 chat and content tests. The production release and real model output remain unverified for this candidate.

@@ -6,7 +6,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**17 December 2026 · Local.** [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed the combined browser and database fixtures. The current live release still uses the earlier chat handoff.
+**17 December 2026 · Local.** [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed the combined browser and database fixtures. Local commit `650e1a3f` built 101 pages. The current live release still uses the earlier chat handoff.
 
 **17 December 2026.** [Live Brainstorm and script brief](2026-12-17/knowledge-v2-live-brainstorm-brief.md) passed on green `54b94bab`, build `5ggzEcFVSOxQmdo9tGBZ-`, and Companion 104. Two Codex jobs completed. The signed-in browser and short numbered follow-ups still need verification.
 
