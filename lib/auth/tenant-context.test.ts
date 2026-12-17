@@ -68,7 +68,8 @@ test("Studio shell loads the same platform location choices as CRM without repla
       const choices = [{ id: "master", name: "Master" }, { id: "support-target", name: "Support" }];
       const shellData = load("components/app-shell/app-shell-data.ts", {
         "server-only": {},
-        "@/lib/db": { default: {} },
+        "next/headers": { headers: async () => new Headers({ host: "estio.co" }) },
+        "@/lib/auth/host-brand": await import("./host-brand"),
         // The Location's config row (layout from the website document, logos from the Business profile).
         "@/lib/location-config/service": { getLocationConfig: async (locationId: string) => { assert.equal(locationId, "tenant-b"); return { theme: { logo: { url: "/logo.png", lightUrl: "/logo-light.png" } } }; } },
         "@/lib/ai/usage-summary-scope": { canAccessAiUsageView: (scope: string, isAdmin: boolean) => scope === "user" || isAdmin },
@@ -78,7 +79,7 @@ test("Studio shell loads the same platform location choices as CRM without repla
       const api = load("app/(main)/studio/_components/studio-shell-data.ts", {
         "server-only": {},
         "@clerk/nextjs/server": { auth: async () => ({ actor: null }) },
-        "@/lib/auth/tenant-context": { resolveTenantContext: async () => ({ app: "estio", locationId, resolution: { location: { id: "tenant-b" }, role, availableLocations: available } }) },
+        "@/lib/auth/tenant-context": { resolveTenantContext: async () => ({ app: "estio", locationId, resolution: { status: "authorized", clerkUserId: "owner", location: { id: "tenant-b", access: "member", authRealm: "estio" }, role, availableLocations: available } }) },
         "@/lib/auth/impersonation": {},
         "@/components/app-shell/app-shell-data": shellData,
         "@/lib/auth/active-location": {}, "@/lib/auth/request-realm": {}, "@/lib/studio/rest": { isStudioProviderUnavailable: () => false },
@@ -92,6 +93,7 @@ test("Studio shell loads the same platform location choices as CRM without repla
       // The same tenant logo and admin-only AI usage rule as the CRM header.
       assert.equal(result.logoUrl, "/logo.png");
       assert.equal(result.canViewAiUsage, role === "ADMIN");
+      assert.equal(result.canCheckMac, role === "ADMIN");
     }
   }
 });

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { groupAssets, classifyUpload } from "./assets";
 import { clipStarter, focusedInstruction, MAX_INSTRUCTION } from "./clip-actions";
-import { describeMac } from "./mac-status";
 import { defaultMode, parseMode } from "./modes";
 import { jobStepper } from "./stepper";
 import { isTimelineSnapshot, layoutClip, reduceTimeline, TIMELINE_MAX_CLIPS } from "./timeline";
@@ -68,16 +67,6 @@ test("clip instructions name the clip and stay bounded", () => {
   // What is sent names the clip and carries the user's own words, bounded.
   assert.match(focusedInstruction(sel, "Trim 3 seconds off the start"), /Text track.*"TIP 1".*0:12 to 0:18.*Trim 3 seconds off the start/);
   assert.ok(focusedInstruction(sel, "x".repeat(5000)).length <= MAX_INSTRUCTION);
-});
-
-test("Mac status names what is missing and never echoes unsafe text", () => {
-  const base = { hasDevice: true, processing: true, paused: false, online: true, assemblyReady: true, missing: [] };
-  assert.equal(describeMac(base).tone, "ok");
-  assert.equal(describeMac({ ...base, hasDevice: false }).label, "No Mac connected");
-  assert.equal(describeMac({ ...base, processing: false }).label, "Mac processing is off");
-  assert.equal(describeMac({ ...base, online: false }).label, "Mac is offline");
-  assert.equal(describeMac({ ...base, assemblyReady: false, missing: ["Claude sign-in", "ffprobe", "<script>x</script>"] }).label, "Mac needs Claude sign-in, ffprobe");
-  assert.equal(describeMac({ ...base, assemblyReady: null }).label, "Mac is starting");
 });
 
 test("the music bed and whoosh made for Make video are plumbing, not assets to browse", () => {

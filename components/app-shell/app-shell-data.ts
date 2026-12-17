@@ -14,7 +14,7 @@ import type { AppShellData, ShellApp } from "./types";
  */
 export async function getAppShellData({ app, resolution, studioLocationId, impersonation }: {
   app: ShellApp;
-  resolution: Pick<ActiveLocationResolution, "location" | "availableLocations" | "role">;
+  resolution: Pick<ActiveLocationResolution, "location" | "availableLocations" | "role" | "status" | "clerkUserId">;
   studioLocationId: string | null;
   impersonation: AppShellData["impersonation"];
 }): Promise<AppShellData> {
@@ -29,6 +29,7 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     ? { locationName: location.name || "this Location", platformLocationId: platformMaster.id, platformLocationName: platformMaster.name || "platform Location" }
     : null;
   const theme = siteConfig?.theme as { logo?: { url?: string; lightUrl?: string } } | null | undefined;
+  const host = resolveHostBrand((await headers()).get("host"), getHostBrandConfig());
   return {
     app,
     activeLocationId: location?.id ?? null,
@@ -41,7 +42,9 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     // Same rule as getLocationAiUsageSummary: location-wide spend is for location admins.
     canViewAiUsage: Boolean(location) && canAccessAiUsageView("location", resolution.role === "ADMIN"),
     locationAdmin: resolution.role === "ADMIN",
-    tenantHost: resolveHostBrand((await headers()).get("host"), getHostBrandConfig()) === "tenant",
+    tenantHost: host === "tenant",
+    canCheckMac: host === app && resolution.status === "authorized" && Boolean(resolution.clerkUserId)
+      && location?.access === "member" && location.authRealm === app && resolution.role === "ADMIN" && !impersonation,
     studioLocationId,
   };
 }

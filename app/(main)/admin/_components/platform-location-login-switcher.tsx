@@ -75,12 +75,12 @@ export function PlatformLocationLoginSwitcher({
   }
 
   const activeName = locations.find((location) => location.id === activeLocationId)?.name || "Unnamed location";
-  if (locations.length <= 1) return <span className="truncate text-sm font-medium" title={activeName}>{activeName}</span>;
+  if (locations.length <= 1) return <span className="block truncate text-sm font-medium" title={activeName}>{activeName}</span>;
   return (
-    <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <FormButton variant="ghost" aria-label="Switch location" disabled={busy} className="min-w-0 max-w-[10rem] gap-1.5 sm:max-w-[16rem]">
+          <FormButton variant="ghost" aria-label="Switch location" disabled={busy} className="w-full min-w-0 max-w-[10rem] gap-1.5 max-sm:!px-1 sm:max-w-[16rem]">
             <span className="truncate">{selectedLocation?.name || activeName}</span>
             <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
           </FormButton>
@@ -100,7 +100,7 @@ export function PlatformLocationLoginSwitcher({
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <FormButton variant="surface" size="sm" aria-label="View as" disabled={busy} className="min-w-0 max-w-[8rem] gap-1 sm:max-w-[15rem]">
+              <FormButton variant="surface" size="sm" aria-label="View as" disabled={busy} className="w-full min-w-0 max-w-[8rem] gap-1 max-sm:!px-1 sm:max-w-[15rem]">
                 <span className="truncate">View as: {viewAsLabel}</span>
                 <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
               </FormButton>
@@ -119,7 +119,7 @@ export function PlatformLocationLoginSwitcher({
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <FormButton variant="primary" size="sm" onClick={open} loading={busy} className="shrink-0">Open</FormButton>
+          <FormButton variant="primary" size="sm" onClick={open} loading={busy} className="shrink-0 max-sm:!px-1">Open</FormButton>
         </>
       ) : null}
       {error ? <p role="alert" aria-live="assertive" className="max-w-[12rem] text-xs text-form-danger">{error}</p> : null}

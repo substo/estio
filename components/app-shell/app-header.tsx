@@ -20,7 +20,7 @@ import type { ProductShellConfig } from "./product-config"
 import type { AppShellData } from "./types"
 
 /** Fixed slot for the usage badge so loading, and switching products, never moves the header items. */
-export const AI_USAGE_SLOT_CLASS = "hidden min-w-[13rem] justify-end sm:flex"
+export const AI_USAGE_SLOT_CLASS = "flex w-10 justify-end min-[900px]:w-auto min-[900px]:min-w-[13rem]"
 
 /**
  * The one application header for CRM and Studio in every app. Products differ only by
@@ -34,11 +34,12 @@ export function AppHeader({
   locations,
   platformLoginLocations,
   canViewAiUsage,
+  canCheckMac,
   productConfig,
   groups,
   footerGroups,
   locationAdmin,
-}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage"> & {
+}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage" | "canCheckMac"> & {
   product: ProductKey
   productConfig: ProductShellConfig
   groups?: AdminNavGroup[]
@@ -49,11 +50,13 @@ export function AppHeader({
   const liveAssist = app === "estio"
   // Notifications and AI usage are scoped to the tenant shown in the selector.
   const tenantWidgets = Boolean(activeLocationId)
+  // CRM has no Studio navigation key. Both products use the same authorized Location.
+  const macScopeMatches = studioLocationId === activeLocationId || (product === "crm" && studioLocationId === null)
 
   return (
-    <header data-app-header className="fm-header">
+    <header data-app-header className="fm-header !h-auto min-h-14 max-sm:!gap-0 max-sm:!px-2">
       <Sheet>
-        <SheetTrigger className={formButtonClass({ variant: "ghost", size: "icon", className: "min-[1024px]:hidden" })} aria-label="Open menu">
+        <SheetTrigger className={formButtonClass({ variant: "ghost", size: "icon", className: "lg:!hidden" })} aria-label="Open menu">
           <Menu aria-hidden="true" />
         </SheetTrigger>
         <SheetContent side="left" className="flex w-[85vw] max-w-[320px] flex-col gap-0 border-0 p-0">
@@ -81,7 +84,7 @@ export function AppHeader({
         </SheetContent>
       </Sheet>
       <TenantHeaderSelector app={app} product={product} activeLocationId={activeLocationId} locations={locations} platformLoginLocations={platformLoginLocations} />
-      <div className="ml-auto flex min-w-0 items-center justify-center gap-1 sm:gap-2">
+      <div className="ml-auto flex shrink-0 items-center min-[375px]:gap-1 sm:gap-2">
         {liveAssist ? (
           <div className="hidden sm:flex">
             <QuickAssistStartButton
@@ -95,7 +98,7 @@ export function AppHeader({
           </div>
         ) : null}
         {tenantWidgets ? <AdminNotificationBell /> : null}
-        {activeLocationId && studioLocationId ? <MacChip key={activeLocationId} locationId={activeLocationId} /> : null}
+        {activeLocationId && canCheckMac && macScopeMatches ? <MacChip key={activeLocationId} locationId={activeLocationId} product={product} /> : null}
         {tenantWidgets && canViewAiUsage ? (
           <div className={AI_USAGE_SLOT_CLASS}>
             <AICostBadge />

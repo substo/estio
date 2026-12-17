@@ -17,8 +17,8 @@ export function TenantSelector({ activeLocationId, locations, noun, onSelect }: 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const name = locations.find((item) => item.id === activeLocationId)?.name?.trim() || `Unnamed ${noun}`;
-  if (!locations.length) return <span className="truncate text-form-control text-form-muted">No {noun} access</span>;
-  if (locations.length === 1 && activeLocationId === locations[0].id) return <span title={name} className="min-w-0 truncate px-2 text-form-control font-semibold text-form-ink">{name}</span>;
+  if (!locations.length) return <span className="block truncate text-form-control text-form-muted">No {noun} access</span>;
+  if (locations.length === 1 && activeLocationId === locations[0].id) return <span title={name} className="block min-w-0 truncate px-2 text-form-control font-semibold text-form-ink">{name}</span>;
   async function select(id: string) {
     if (pending || id === activeLocationId) return;
     setPending(true); setError("");
@@ -28,7 +28,7 @@ export function TenantSelector({ activeLocationId, locations, noun, onSelect }: 
   return <div className="min-w-0">
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <FormButton variant="ghost" aria-label={`Switch ${noun}`} loading={pending} className="min-w-0 max-w-[11rem] gap-1.5 sm:max-w-[16rem]">
+        <FormButton variant="ghost" aria-label={`Switch ${noun}`} loading={pending} className="w-full min-w-0 max-w-[11rem] gap-1.5 max-sm:!px-1 sm:max-w-[16rem]">
           <span className="min-w-0 truncate font-semibold" title={name}>{activeLocationId ? name : `Choose a ${noun}`}</span>
           <ChevronDown aria-hidden="true" />
         </FormButton>
