@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { AgentDecision } from "@/lib/studio/agent-policy";
@@ -49,6 +49,12 @@ function MemoryEditor({ locationId, comment, preferences }: Props) {
   const [reload, setReload] = useState(0);
   const [conflict, setConflict] = useState(false);
   const field = useRef<HTMLDivElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+  // Focus the newly mounted editor in this commit. A later animation frame can
+  // steal focus after the user has already moved to Save with the keyboard.
+  useLayoutEffect(() => {
+    if (focusRequest) field.current?.querySelector("textarea")?.focus();
+  }, [focusRequest]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,7 +76,7 @@ function MemoryEditor({ locationId, comment, preferences }: Props) {
     setForget(undefined);
     setStatus("");
     setError("");
-    if (note) requestAnimationFrame(() => field.current?.querySelector("textarea")?.focus());
+    if (note) setFocusRequest(n => n + 1);
   }
   async function change(command: MemoryChange) {
     if (pending || conflict) return;

@@ -49,6 +49,7 @@ test("admin can review, edit and forget one note by keyboard, including after a 
       await open.press("Enter");
       await page.getByText("No saved notes yet.").waitFor();
       await page.getByRole("button", { name: /We only open/ }).press("Enter");
+      assert.equal(await page.getByRole("textbox").evaluate(el => el === document.activeElement), true);
       assert.equal(await page.getByRole("textbox").inputValue(), "We only open at night.");
       assert.equal(await page.getByRole("combobox").inputValue(), "limit");
       assert.equal(writes, 0);
@@ -58,7 +59,9 @@ test("admin can review, edit and forget one note by keyboard, including after a 
       await button("Edit").click();
       await page.getByRole("textbox").fill("Weekend visits only");
       await button("Save changes").click();
-      await page.getByText("Weekend visits only", { exact: true }).waitFor();
+      // The textarea already contains these words while the save is pending.
+      // Wait for the saved note before navigating the list with the keyboard.
+      await page.getByText("Weekend visits only", { exact: true }).and(page.locator("p")).waitFor();
       assert.ok(await page.getByRole("dialog").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       await button("Forget").press("Enter");
       await button("Confirm forget").press("Enter");
