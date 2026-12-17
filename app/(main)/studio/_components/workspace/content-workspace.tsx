@@ -48,11 +48,14 @@ export function ContentWorkspace(props: {
   const router = useRouter();
   const assistant = useRef<AssistantPanelHandle>(null);
   const [prompt, setPrompt] = useState<{ message: string; nonce: number; writeScript?: boolean } | null>(null);
-  const [writingFocus, setWritingFocus] = useState<{ selection: AgentSelection; label: string } | null>(null);
-  const editorSaved = useRef(true);
+  const [writingFocus, setWritingFocus] = useState<{ selection: AgentSelection; label: string; version?: number } | null>(null);
+  const [editorSaved, setEditorSaved] = useState(true);
+  const [savedVersion, setSavedVersion] = useState(props.form.version);
   const applyingScript = useRef(false);
   const [scriptLock, setScriptLock] = useState(false);
   const [scriptRevision, setScriptRevision] = useState<{ version: number; text: string } | null>(null);
+  const focusStale = writingFocus?.version !== undefined &&
+    (!editorSaved || writingFocus.version < Math.max(props.form.version, savedVersion, scriptRevision?.version ?? 0));
   const promptSequence = useRef(0);
   const showWritingAgent = (origin: HTMLElement, focus?: NonNullable<typeof writingFocus>) => {
     setWritingFocus(focus ?? null);
@@ -70,7 +73,7 @@ export function ContentWorkspace(props: {
     setPrompt({ message, nonce: ++promptSequence.current });
   };
   const startApply = () => {
-    if (!editorSaved.current || applyingScript.current) return false;
+    if (!editorSaved || applyingScript.current) return false;
     applyingScript.current = true;
     setScriptLock(true);
     return true;
@@ -81,7 +84,10 @@ export function ContentWorkspace(props: {
     router.refresh();
   };
   const refreshSavedScript = useCallback(() => { router.refresh(); }, [router]);
-  const trackScriptSave = useCallback((saved: boolean) => { editorSaved.current = saved; }, []);
+  const scriptSaved = useCallback((version: number) => {
+    setSavedVersion(version);
+    router.refresh();
+  }, [router]);
   const versions = loop?.versions ?? [];
   const hasVideo = versions.length > 0;
   const [mode, setMode] = useState<WorkspaceMode>(() => parseMode(props.initialMode) ?? defaultMode({ hasScript: props.hasScript, hasVideo }));
@@ -160,8 +166,11 @@ export function ContentWorkspace(props: {
         chat={<>
           {writingAgent ? <div hidden={mode === "edit" || mode === "details"} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
             <ScriptWritingAgent locationId={locationId} data={writingAgent} onClose={() => assistant.current?.close()}
-              focus={writingFocus} startApply={startApply} endApply={endApply} onApplied={syncProposal} onSent={refreshSavedScript}
-              prompt={prompt} onPromptHandled={nonce => setPrompt(current => current?.nonce === nonce ? null : current)} clearFocus={() => setWritingFocus(null)} />
+              focus={writingFocus} focusStale={focusStale} startApply={startApply} endApply={endApply} onApplied={syncProposal} onSent={refreshSavedScript}
+              prompt={prompt} onPromptHandled={nonce => setPrompt(current => current?.nonce === nonce ? null : current)} clearFocus={() => {
+                setWritingFocus(null);
+                if (writingFocus?.version !== undefined) setPrompt({ message: "", nonce: ++promptSequence.current });
+              }} />
           </div> : null}
           {mode === "edit" ? <div className="min-h-0 flex-1 p-3">
               <AgentDock thread={loop?.thread ?? []} projectKept={Boolean(loop?.projectKept)} busy={busy} selected={selected} onClearSelection={() => setSelected(null)} onSend={send} pending={asking} error={askState.error ?? stopState.error} notice={stopState.notice ?? askState.notice} draft={draft} onDraft={setDraft} onStop={onStop} stopping={stopping} />
@@ -170,10 +179,10 @@ export function ContentWorkspace(props: {
       {/* One form instance, never unmounted: Script and Details show their own parts of it. */}
       <div className={mode === "details" ? "mx-auto w-full max-w-3xl space-y-6" : mode === "script" || mode === "storyboard" ? "space-y-4" : "hidden"}>
         {mode === "script" ? props.scriptNavigation : null}
-        <div className="space-y-6"><ContentRecordForm {...props.form} scriptLock={scriptLock} scriptRevision={scriptRevision} onScriptSaved={writingAgent ? refreshSavedScript : undefined} onScriptSaveState={trackScriptSave}
-          onAskAboutBlock={writingAgent ? (selection, label, origin, message) => {
-            showWritingAgent(origin, { selection, label });
-            if (message) setPrompt({ message, nonce: ++promptSequence.current });
+        <div className="space-y-6"><ContentRecordForm {...props.form} scriptLock={scriptLock} scriptRevision={scriptRevision} onScriptSaved={writingAgent ? scriptSaved : undefined} onScriptSaveState={setEditorSaved}
+          onAskAboutBlock={writingAgent ? (selection, label, origin, message, version) => {
+            showWritingAgent(origin, { selection, label, version });
+            setPrompt({ message, nonce: ++promptSequence.current });
           } : undefined}
           onWriteScript={writingAgent ? (_brief, origin) => {
             showWritingAgent(origin);

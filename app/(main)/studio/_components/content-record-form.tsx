@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import { CONTENT_LEVELS, CONTENT_STAGES } from "@/lib/studio/content-policy";
 import { saveContentAction } from "../(tenant)/content/actions";
 import { initialScriptTemplateSelection, type ScriptTemplateOption } from "@/lib/studio/script-template-policy";
@@ -36,16 +36,29 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
   const [stage, setStage] = useState(Object.hasOwn(payload, "stage") ? String(payload.stage ?? "") : "idea");
   const [level, setLevel] = useState(Object.hasOwn(payload, "level") ? String(payload.level ?? "") : "discover");
   const [pillar, setPillar] = useState(payload.pillar == null ? "" : String(payload.pillar));
-  const [status, setStatus] = useState(payload.approved ? "approved" : payload.scriptInReview ? "review" : "draft");
+  const savedStatus = payload.approved ? "approved" : payload.scriptInReview ? "review" : "draft";
+  const [status, setStatus] = useState<string>(savedStatus);
+  const [review, setReview] = useState<string>(savedStatus);
+
   const [editorSaved, setEditorSaved] = useState(true);
-  const trackSave = useCallback((saved: boolean) => { setEditorSaved(saved); onScriptSaveState?.(saved); }, [onScriptSaveState]);
-  const [archived, setArchived] = useState(payload.archived === true);
+  const [scriptDirty, setScriptDirty] = useState(false);
+  const trackSave = useCallback((saved: boolean, changed: boolean) => {
+    setEditorSaved(saved);
+    setScriptDirty(changed);
+    onScriptSaveState?.(saved);
+  }, [onScriptSaveState]);
+  const archived = locked || payload.archived === true;
   const [templateId, setTemplateId] = useState(() => canSelectTemplate
     ? initialScriptTemplateSelection({ pinnedId: pinnedTemplateId, selectionSaved: templateSelectionSaved, script: payload.script, options: templateOptions })
     : pinnedTemplateId ?? "unchanged");
   const selectedTemplate = templateOptions.find(template => template.id === templateId);
   // Autosave moves the version forward; the Save button must always use the newest one.
   const [liveVersion, setLiveVersion] = useState(version);
+  useEffect(() => {
+    if (version < liveVersion) return;
+    setReview(savedStatus);
+    setStatus(savedStatus);
+  }, [version, liveVersion, savedStatus]);
   const editorVersion = Math.max(version, scriptRevision?.version ?? 0);
   const initialBlocks = useMemo(() => reconcileBlocks(scriptRevision && scriptRevision.version >= version
     ? { ...payload, script: scriptRevision.text } : payload), [payload, scriptRevision, version]);
@@ -53,7 +66,7 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
   useEffect(() => {
     if (!scriptRevision) return;
     setLiveVersion(current => Math.max(current, scriptRevision.version));
-    setStatus("draft");
+    setStatus("draft"); setReview("draft");
     if (scriptRevision.text.trim()) setStage(current => current === "idea" ? "script" : current);
     else setStage(current => current === "script" ? "idea" : current);
   }, [scriptRevision]);
@@ -61,14 +74,19 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
     ? scriptRevision.text : typeof payload.script === "string" ? payload.script : "";
   const initialVoiceId = typeof payload.voiceId === "string" ? payload.voiceId : "";
   const scriptChanged = useCallback((hasScript: boolean) => {
-    setStatus("draft");
+    setStatus("draft"); setReview("draft");
     setStage(current => hasScript && current === "idea" ? "script" : !hasScript && current === "script" ? "idea" : current);
   }, []);
   const [state, action, pending] = useActionState(saveContentAction.bind(null, locationId, recordId, liveVersion), {});
   const inputClass = "fm-field";
   return (
+    // A server action can return a recoverable error. A native reset would
+    // silently put the review and pipeline selects back on their first option.
     <form action={action} hidden={visible === "none"} className="fm-panel" style={{ gap: "1rem", padding: "clamp(.75rem, 3vw, 1.5rem)", display: visible === "none" ? "none" : undefined }} onSubmit={event => {
-      if (!editorSaved || scriptLock || visible === "script") event.preventDefault();
+      event.preventDefault();
+      if (!editorSaved || pending || scriptLock || visible === "script") return;
+      const form = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+      startTransition(() => action(form));
     }}>
       <div hidden={visible === "script"} className="space-y-5">
       <label className="fm-label">Title<input name="title" value={values.title} required maxLength={180} onChange={(event) => setValues({ ...values, title: event.target.value })} className={inputClass} /></label>
@@ -103,10 +121,14 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
           </div> : null}
       </div>
       <div hidden={visible === "details"} className="space-y-4">
+        {visible === "script" ? <p className="fm-meta">
+          Script review · {scriptDirty ? "Draft" : review === "approved" ? "Approved" : review === "review" ? "In review" : "Draft"}
+          {archived ? " · Archived, read-only" : " · Change in Details"}
+        </p> : null}
         <fieldset disabled={scriptLock || pending} className="min-w-0">
-        <ScriptBlockEditor key={scriptRevision?.version} locationId={locationId} recordId={recordId} version={editorVersion} savedScript={editorScript} initialBlocks={initialBlocks} voices={voices} initialVoiceId={initialVoiceId}
+        <ScriptBlockEditor key={recordId} appliedVersion={scriptRevision?.version} locationId={locationId} recordId={recordId} version={editorVersion} savedScript={editorScript} initialBlocks={initialBlocks} voices={voices} initialVoiceId={initialVoiceId}
           initialBrief={savedBrief(payload)} briefOpen={briefOpen} onWriteScript={onWriteScript} onScriptChange={scriptChanged}
-          archived={locked} quoteMedia={quoteMedia} clipReference={clipReference} onVersion={adoptVersion} onSaveState={trackSave} onAskAboutBlock={onAskAboutBlock} />
+          archived={archived} quoteMedia={quoteMedia} clipReference={clipReference} onVersion={adoptVersion} onSaveState={trackSave} onAskAboutBlock={onAskAboutBlock} />
         </fieldset>
 
       </div>
@@ -115,28 +137,26 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
           <label className="fm-label">{label}<textarea name={name} rows={rows} value={values[name]} maxLength={name === "script" ? 100_000 : 20_000} onChange={(event) => setValues({ ...values, [name]: event.target.value })} className={inputClass} /></label>
         </div>
       ))}
-      {visible === "script" ? <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
-        <span>{locked ? "Archived" : status === "approved" ? "Approved" : status === "review" ? "In review" : "Draft"}</span>
-        <span>Manage status, template and archive in Details.</span>
-      </div> : null}
       <div hidden={visible === "script"} className="space-y-4">
-        <label className="fm-label">Review status
-          <select className={inputClass} name="reviewStatus" value={status} onChange={event => setStatus(event.target.value)} disabled={locked}>
+        <label className="fm-label">Script review status
+          <select className={inputClass} name="reviewStatus" value={status} onChange={event => setStatus(event.target.value)} disabled={archived || !editorSaved || scriptLock || pending}>
             <option value="draft">Draft</option><option value="review">In review</option><option value="approved">Approved</option>
           </select>
         </label>
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">{locked ? "Restore archived draft" : "Archive options"}</summary>
-          <input type="hidden" name="archivedPresent" value="1" />
-          <input type="hidden" name="archived" value={archived ? "on" : ""} />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <FormButton type="button" onClick={() => setArchived(!archived)}>{archived ? "Restore draft" : "Archive draft"}</FormButton>
-            <span className="fm-meta">{archived === locked ? "Archived drafts stay available in Content." : archived ? "Save to archive this draft." : "Save to restore this draft."}</span>
-          </div>
-        </details>
         {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
         <div className="fm-decision"><FormButton type="submit" variant="primary" loading={pending} disabled={scriptLock || !editorSaved}>{pending ? "Saving…" : "Save details"}</FormButton></div>
         {!editorSaved ? <p role="status" className="fm-meta">Finish saving your brief and script before saving details.</p> : null}
+        <details className="border-t pt-3">
+          <summary className="cursor-pointer text-sm font-medium">{archived ? "Restore archived draft" : "Archive options"}</summary>
+          {/* Only the explicit submit button includes archivedPresent. Normal detail saves leave archive state alone. */}
+          <input type="hidden" name="archived" value={archived ? "" : "on"} />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="fm-meta">{archived ? "Restore this piece to edit its script." : "Archived pieces stay available in Content."} This also saves your details.</span>
+            <FormButton type="submit" name="archivedPresent" value="1" disabled={pending || scriptLock || !editorSaved}>
+              {archived ? "Restore draft" : "Archive draft"}
+            </FormButton>
+          </div>
+        </details>
       </div>
     </form>
   );
