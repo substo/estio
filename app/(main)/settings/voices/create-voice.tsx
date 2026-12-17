@@ -56,10 +56,10 @@ function Recorder({ target, onChange }: { target: CloneTarget; onChange: (file: 
     </div>
     <div role="meter" aria-label="Sample length" aria-valuemin={0} aria-valuemax={policy.maxSeconds} aria-valuenow={Math.min(seconds, policy.maxSeconds)} aria-valuetext={`${seconds} seconds; minimum ${policy.minSeconds}, good at ${policy.goodSeconds}`} className="relative h-3 w-full overflow-hidden rounded bg-form-soft">
       <div className={`h-full ${seconds < policy.minSeconds ? "bg-destructive/70" : seconds < policy.goodSeconds ? "bg-form-notice-bg" : "bg-form-ink"}`} style={{ width: pct(seconds) }} />
-      <span className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: pct(policy.minSeconds) }} /><span className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: pct(policy.goodSeconds) }} />
+      <span className="absolute inset-y-0 w-px bg-form-ink/50" style={{ left: pct(policy.minSeconds) }} /><span className="absolute inset-y-0 w-px bg-form-ink/50" style={{ left: pct(policy.goodSeconds) }} />
     </div>
     <p className="fm-meta">Minimum {policy.minSeconds}s · good from {policy.goodSeconds}s · stop before {policy.maxSeconds}s. {policy.basis}</p>
-    {phase === "recording" ? <div role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)} className="h-2 w-full overflow-hidden rounded bg-form-soft"><div className={`h-full ${level > 0.9 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${level * 100}%` }} /></div> : null}
+    {phase === "recording" ? <div role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)} className="h-2 w-full overflow-hidden rounded bg-form-soft"><div className={`h-full ${level > 0.9 ? "bg-destructive" : "bg-form-ink"}`} style={{ width: `${level * 100}%` }} /></div> : null}
     {phase === "recording" && seconds > 2 && level < 0.03 ? <p className="fm-meta">No sound yet. Check your microphone.</p> : null}
     {level > 0.9 ? <p className="text-xs text-destructive">Too loud: move back from the microphone.</p> : null}
     {phase === "done" && url ? <audio controls src={url} className="w-full" /> : null}
@@ -125,7 +125,7 @@ function CloneForm({ locationId, providers, mode, local }: { locationId: string;
       {uploadVerdict ? <p role={uploadVerdict.level === "error" ? "alert" : "status"} className={uploadVerdict.level === "error" ? "fm-set-status--error" : "fm-meta"}>{uploadVerdict.message}</p> : null}</div>}
     {provider !== "local" ? <label className="flex items-start gap-2"><input type="checkbox" name="cleanAudio" className="mt-1 size-4" /><span>Clean up background noise (use only if the room was noisy; it can soften the voice).</span></label> : null}
     <label className="flex items-start gap-2"><input type="checkbox" name="attested" required className="mt-1 size-4" /><span>{CLONE_CONSENT_STATEMENT}</span></label>
-    <button type="submit" disabled={busy} className={button}>{busy ? "Creating…" : "Create voice"}</button>
+    <button type="submit" disabled={busy} className={`${button} fm-btn--primary`}>{busy ? "Creating…" : "Create voice"}</button>
     <Say s={state} />
   </form>;
 }
@@ -163,7 +163,7 @@ function DesignForm({ locationId, initial }: { locationId: string; initial?: Par
       <label className="space-y-1 sm:col-span-2"><span>Preview line (optional)</span><textarea value={fields.previewText ?? ""} onChange={set("previewText")} rows={3} maxLength={1000} placeholder="Paste a few sentences of your own script so the candidates read it. 100 to 1,000 characters; leave empty and the provider writes one." className={field} />
         {fields.previewText && fields.previewText.trim().length < PREVIEW_TEXT_MIN ? <span className="block fm-meta">{fields.previewText.trim().length} / {PREVIEW_TEXT_MIN} characters minimum.</span> : null}</label>
       <p className="fm-meta sm:col-span-2">Describe delivery (pace, warmth, breathiness) rather than the word &quot;accent&quot; unless you mean a regional accent. Designing uses your ElevenLabs credits.</p>
-      <div className="sm:col-span-2"><button type="submit" disabled={busy} className={button}>{busy && !previews.length ? "Designing…" : "Design voice"}</button></div>
+      <div className="sm:col-span-2"><button type="submit" disabled={busy} className={`${button} fm-btn--primary`}>{busy && !previews.length ? "Designing…" : "Design voice"}</button></div>
     </form>
     {previews.length ? <div className="fm-panel"><p className="fm-meta">Prompt sent: {prompt}</p>
       <label className="block space-y-1"><span>Name for the voice you pick</span><input value={name} onChange={e => setName(e.target.value)} maxLength={80} className={field} /></label>

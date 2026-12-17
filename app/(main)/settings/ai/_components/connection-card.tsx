@@ -39,7 +39,7 @@ export function ConnectionCard({ locationId, platform, hint, prefs, canManage }:
   };
   const remove = () => start(async () => {
     const r = await removeConnectionKeyAction(locationId, platform.id);
-    if (r.error) setMessage(r); else { setConnected(false); setShownHint(null); setConfirming(false); setMessage({}); router.refresh(); }
+    if (r.error) { setMessage(r); setConfirming(false); } else { setConnected(false); setShownHint(null); setConfirming(false); setMessage({}); router.refresh(); }
   });
   const check = () => start(async () => setMessage(await checkConnectionAction(locationId, platform.id)));
 

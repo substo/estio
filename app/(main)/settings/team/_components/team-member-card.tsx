@@ -86,7 +86,7 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
         setLoading(true);
         const result = await updateUserRole(user.id, value, activeLocation.id);
         if (result.success) {
-            toast.success(`Role updated to ${value}`);
+            toast.success(`Role changed to ${value === 'ADMIN' ? 'admin' : 'member'}`);
             router.refresh();
         } else {
             toast.error("Failed to update role");

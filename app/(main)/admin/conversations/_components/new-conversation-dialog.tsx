@@ -258,7 +258,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     <Button
                                         type="submit"
                                         disabled={!phoneInput.trim() || creating}
-                                        className="w-full bg-form-added hover:bg-form-added sm:w-auto sm:shrink-0"
+                                        className="w-full sm:w-auto sm:shrink-0"
                                     >
                                         {creating ? (
                                             <><Loader2 className="w-4 h-4 animate-spin" /><span className="sr-only">Starting conversation</span></>
@@ -520,7 +520,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                 <Button
                                     onClick={importLead}
                                     disabled={!leadText.trim() || isAnalyzing || creating}
-                                    className="w-full bg-form-added hover:bg-form-added gap-2"
+                                    className="w-full gap-2"
                                 >
                                     {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
                                     Import Lead
@@ -622,7 +622,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                         size="sm"
                                         onClick={confirmParsedLeadImport}
                                         disabled={creating}
-                                        className="bg-form-added hover:bg-form-added"
+
                                     >
                                         {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Reviewed Lead"}
                                     </Button>

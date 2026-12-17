@@ -3,7 +3,8 @@ import test from "node:test";
 import { liveBase, saveFailureText } from "./content-text";
 
 test("save failures read as sentences", () => {
-    assert.equal(saveFailureText("Unauthorized"), "Only Location admins can change this page.");
+    assert.equal(saveFailureText("Unauthorized"), "You cannot change this here. Only Location admins can.");
+    assert.equal(saveFailureText("Unauthorized: No Location"), "You cannot change this here. Only Location admins can.");
     assert.equal(saveFailureText(undefined), "The changes could not be saved. Try again.");
     assert.equal(saveFailureText("Error saving page. Slug might be duplicate."), "Error saving page. Slug might be duplicate.");
 });

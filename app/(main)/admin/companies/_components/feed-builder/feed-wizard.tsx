@@ -382,7 +382,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
                             </div>
 
                             <div className="space-y-3 overflow-y-auto flex-1 pr-2">
-                                <div className="p-3 border rounded-md bg-white dark:bg-black mb-4">
+                                <div className="p-3 rounded-md bg-form-surface mb-4">
                                     <Label htmlFor="company-feed-root-path" className="mb-1 block text-xs font-semibold">Root path (item container)</Label>
                                     <Input
                                         id="company-feed-root-path"
@@ -422,7 +422,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
                         {/* Right Column: Preview - Scrollable ... */}
                         <div className="flex flex-col h-full overflow-hidden">
                             <h4 className="font-medium text-sm mb-2 shrink-0">Preview</h4>
-                            <div className="bg-white dark:bg-black border rounded p-2 flex-1 overflow-auto text-xs font-mono mb-2">
+                            <div className="bg-form-surface rounded p-2 flex-1 overflow-auto text-xs font-mono mb-2">
                                 {isPreviewLoading ? (
                                     <div className="flex items-center justify-center h-full">
                                         <div role="status" className="flex items-center gap-2 text-muted-foreground">

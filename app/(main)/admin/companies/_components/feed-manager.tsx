@@ -23,6 +23,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
 import { deleteFeed, toggleFeedStatus } from '../actions';
 import { FeedWizard } from './feed-builder/feed-wizard';
 
@@ -36,7 +37,7 @@ interface Feed {
 
 type ManagerMessage = { kind: 'status' | 'error'; text: string } | null;
 
-export function FeedManager({ companyId, initialFeeds }: { companyId: string; initialFeeds: Feed[] }) {
+export function FeedManager({ companyId, initialFeeds, timeZone }: { companyId: string; initialFeeds: Feed[]; timeZone?: string | null }) {
     const router = useRouter();
     const [feeds, setFeeds] = useState<Feed[]>(initialFeeds);
     const [isAdding, setIsAdding] = useState(false);
@@ -217,7 +218,7 @@ export function FeedManager({ companyId, initialFeeds }: { companyId: string; in
                                     </div>
                                     <p className="ml-4 text-xs text-muted-foreground">
                                         {feed.format} · Last sync:{' '}
-                                        {feed.lastSyncAt ? new Date(feed.lastSyncAt).toLocaleString() : 'Never'}
+                                        {feed.lastSyncAt ? <StudioTime value={feed.lastSyncAt} timeZone={timeZone} /> : 'Never'}
                                     </p>
                                 </div>
 

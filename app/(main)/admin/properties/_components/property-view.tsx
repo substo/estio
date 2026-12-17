@@ -192,7 +192,7 @@ export default function PropertyView({
                         <Row label="Communal fees" value={property.communalFees ? `${property.communalFees} a month` : null} />
                         <Row label="Deposit" value={property.deposit} />
                         <Row label="Deposit amount" value={property.depositValue ? property.depositValue.toLocaleString("en-GB") : null} />
-                        <Row label="Communal fees" value={property.priceIncludesCommunalFees ? "Included in the price" : null} />
+                        <Row label="Fees in the price" value={property.priceIncludesCommunalFees ? "Included in the price" : null} />
                         <Row label="Bills" value={property.billsTransferable ? "Transferable" : null} />
                     </dl>
                 </Section>

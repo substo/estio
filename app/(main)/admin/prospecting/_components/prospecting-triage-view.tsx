@@ -437,7 +437,7 @@ export function ProspectingTriageView({
 
             <div className="grid grid-cols-2 gap-2">
               <Select value={currentScope} onValueChange={handleScopeFilter}>
-                <SelectTrigger className="h-9 text-xs" aria-label="Which to show">
+                <SelectTrigger className="h-10 text-xs" aria-label="Which to show">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -448,7 +448,7 @@ export function ProspectingTriageView({
                 </SelectContent>
               </Select>
               <Select value={currentSellerType} onValueChange={handleSellerTypeFilter}>
-                <SelectTrigger className="h-9 text-xs" aria-label="Seller type">
+                <SelectTrigger className="h-10 text-xs" aria-label="Seller type">
                   <SelectValue placeholder="All sellers" />
                 </SelectTrigger>
                 <SelectContent>
@@ -461,7 +461,7 @@ export function ProspectingTriageView({
 
             {currentView === 'properties' && (
               <Select value={selectedProspectId || 'all'} onValueChange={handleSellerFilter}>
-                <SelectTrigger className="h-9 text-xs" aria-label="Seller">
+                <SelectTrigger className="h-10 text-xs" aria-label="Seller">
                   <Filter className="mr-1.5 h-3 w-3 text-form-muted" aria-hidden="true" />
                   <SelectValue placeholder="All sellers" />
                 </SelectTrigger>
@@ -486,7 +486,7 @@ export function ProspectingTriageView({
                 <div className="flex items-center gap-1">
                   <FormButton variant="ghost" size="sm" onClick={handleBulkReject} disabled={isPending} icon={<XCircle className="h-4 w-4" aria-hidden="true" />} aria-label={`Reject selected ${bulkItemLabel}`}>Reject</FormButton>
                   {currentView === 'properties' && (
-                    <FormButton variant="primary" size="sm" onClick={handleBulkAccept} disabled={isPending} icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />} aria-label="Accept selected listings">Accept</FormButton>
+                    <FormButton variant="surface" size="sm" onClick={handleBulkAccept} disabled={isPending} icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />} aria-label="Accept selected listings">Accept</FormButton>
                   )}
                 </div>
               </>

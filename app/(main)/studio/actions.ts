@@ -3,7 +3,8 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { studioDestination, substoCrmDestination, substoStudioDestination } from "@/lib/auth/product-navigation";
-import { ACTIVE_LOCATION_COOKIE, ACTIVE_LOCATION_COOKIE_OPTIONS } from "@/lib/auth/active-location";
+import db from "@/lib/db";
+import { ACTIVE_LOCATION_COOKIE, ACTIVE_LOCATION_COOKIE_OPTIONS, validateActiveLocationSelection } from "@/lib/auth/active-location";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 
 async function getRequestBrand() {
@@ -15,6 +16,11 @@ export async function openEstioStudioLocation(formData: FormData) {
   const locationId = String(formData.get("locationId") || "").trim();
   const destination = await studioDestination(locationId);
   if (!destination) redirect("/studio/select?error=access");
+  // A platform administrator opening a Location they are not a member of is recorded, as in /api/active-location.
+  const selection = await validateActiveLocationSelection(destination.locationId);
+  if (selection.location?.access === "platform" && selection.user) {
+    await db.platformLocationAccessAudit.create({ data: { actorUserId: selection.user.id, locationId: destination.locationId } });
+  }
   (await cookies()).set(ACTIVE_LOCATION_COOKIE, destination.locationId, ACTIVE_LOCATION_COOKIE_OPTIONS);
   redirect(destination.path);
 }

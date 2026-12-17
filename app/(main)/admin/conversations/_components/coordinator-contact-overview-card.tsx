@@ -309,7 +309,7 @@ function RecommendedPropertiesSection({
                                         </Badge>
                                         {item.reviewerStatus ? (
                                             <Badge variant="outline" className="h-4 px-1 text-xs">
-                                                {item.reviewerStatus}
+                                                {item.reviewerStatus.replace(/[_-]+/g, " ").replace(/^./, (c: string) => c.toUpperCase())}
                                             </Badge>
                                         ) : null}
                                     </div>

@@ -128,7 +128,7 @@ export function PropertyFilters({ layout = 'grid', owners = [] }: { layout?: 'gr
         startTransition(() => router.push(layout === 'list' ? `${pathname}?layout=list` : pathname));
     };
 
-    const trigger = (active: boolean, extra?: string) => cn('h-9 text-xs', !active && 'text-muted-foreground', extra);
+    const trigger = (active: boolean, extra?: string) => cn('h-10 text-xs', !active && 'text-muted-foreground', extra);
 
     const renderStatus = (className?: string) => (
         <Select value={searchParams.get('status') || 'all'} onValueChange={(v) => update({ status: v })}>
@@ -164,7 +164,7 @@ export function PropertyFilters({ layout = 'grid', owners = [] }: { layout?: 'gr
                 placeholder="Ref. No. (part of it is enough)"
                 value={refText}
                 onChange={(e) => { setRefText(e.target.value); onReference(e.target.value); }}
-                className={cn('fm-field h-9 w-full text-xs', !refText && 'text-muted-foreground')}
+                className={cn('fm-field w-full text-xs', !refText && 'text-muted-foreground')}
             />
             <Select value={searchParams.get('publicationStatus') || 'all'} onValueChange={(v) => update({ publicationStatus: v })}>
                 <SelectTrigger aria-label="Website visibility" className={trigger(Boolean(searchParams.get('publicationStatus')), 'w-full')}><SelectValue placeholder="Website visibility" /></SelectTrigger>
@@ -253,14 +253,14 @@ export function PropertyFilters({ layout = 'grid', owners = [] }: { layout?: 'gr
                     {renderStatus()}
                     {renderGoal()}
                     <FormButton
-                        variant={moreCount > 0 ? 'primary' : 'surface'}
+                        variant="surface"
                         aria-expanded={moreOpen}
                         aria-controls="property-more-filters"
                         onClick={() => setMoreOpen((open) => !open)}
                         icon={<Filter className="h-4 w-4" aria-hidden="true" />}
                     >
                         More filters{moreCount > 0 ? ` (${moreCount})` : ''}
-                        <ChevronDown aria-hidden="true" className={cn('h-3 w-3 transition-transform duration-200', moreOpen && 'rotate-180')} />
+                        <ChevronDown aria-hidden="true" className={cn('h-3 w-3 transition-transform duration-200 motion-reduce:transition-none', moreOpen && 'rotate-180')} />
                     </FormButton>
                     {hasAny && (
                         <FormButton variant="ghost" onClick={clearAll} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}>Clear</FormButton>

@@ -24,7 +24,7 @@ export function OwnerFilter({ owners, selectedId, onChange, className }: {
                     role="combobox"
                     aria-expanded={open}
                     aria-label="Owner"
-                    className={cn('h-9 w-full justify-between text-xs font-normal', !selectedId && 'text-muted-foreground', className)}
+                    className={cn('h-10 w-full justify-between text-xs font-normal', !selectedId && 'text-muted-foreground', className)}
                 >
                     <span className="truncate">{selected ? selected.name : selectedId ? 'Owner not found' : 'Any owner'}</span>
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />

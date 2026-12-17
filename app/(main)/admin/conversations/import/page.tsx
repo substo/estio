@@ -80,6 +80,9 @@ export default function ImportPage() {
             setFileContent(content);
             setError(null);
         };
+        reader.onerror = () => {
+            setError('Failed to read file');
+        };
         reader.readAsText(file);
     }, []);
 
@@ -204,10 +207,10 @@ export default function ImportPage() {
                 <section className="fm-panel" style={{ gap: '1rem', padding: '1.25rem' }}>
                     <h2 className="fm-h3">Choose the exported chat</h2>
                     <p className="fm-meta">In WhatsApp open the chat, tap More, then Export chat, then Without media. Upload the .txt file here.</p>
-                    <input id="file-input" type="file" accept=".txt,text/plain" className="fm-sr" onChange={handleFileUpload} />
+                    <input id="file-input" type="file" accept=".txt,text/plain" className="fm-sr peer" onChange={handleFileUpload} />
                     <label
                         htmlFor="file-input"
-                        className="fm-panel"
+                        className="fm-panel peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-offset-[3px] peer-focus-visible:outline-[color:var(--form-focus)]"
                         style={{ textAlign: 'center', justifyItems: 'center', padding: '2.5rem 1rem', cursor: 'pointer', boxShadow: 'inset 0 0 0 1px var(--form-line)', background: 'var(--form-surface)' }}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={handleDrop}

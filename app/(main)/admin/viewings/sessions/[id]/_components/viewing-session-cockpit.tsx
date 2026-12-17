@@ -523,7 +523,7 @@ export function ViewingSessionCockpit(props: Props) {
                         {sessionTitle} • {sessionParticipant} • {formatSessionStatus(session.status)}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                        Transport: {formatTransportStatus(session.transportStatus)}{session.liveProvider ? ` • ${session.liveProvider}` : ""}
+                        Transport: {formatTransportStatus(session.transportStatus)}{session.liveProvider ? ` • ${humanizeCode(session.liveProvider)}` : ""}
                     </p>
                     <p className="text-xs text-muted-foreground">
                         Consent: {humanizeCode(session.consentStatus)}
@@ -550,7 +550,7 @@ export function ViewingSessionCockpit(props: Props) {
             </div>
 
             {error && (
-                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-xs text-form-danger">
+                <div className="rounded-md bg-form-removed-bg px-3 py-2 text-xs text-form-danger">
                     {error}
                 </div>
             )}
@@ -680,7 +680,7 @@ export function ViewingSessionCockpit(props: Props) {
                             </div>
 
                             {!transportConnected && (
-                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2.5 py-2 text-xs text-form-notice">
+                                <div className="rounded-md bg-form-notice-bg px-2.5 py-2 text-xs text-form-notice">
                                     Audio toggles are inactive until live transport is connected. Text flow remains fully active.
                                 </div>
                             )}

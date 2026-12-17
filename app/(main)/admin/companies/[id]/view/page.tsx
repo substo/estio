@@ -129,7 +129,7 @@ export default async function CompanyViewPage(props: {
 
             {realm === "estio" ? <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-label="XML feeds">
                 <h2 className="fm-h3">XML feeds</h2>
-                <FeedManager companyId={company.id} initialFeeds={company.feeds} />
+                <FeedManager companyId={company.id} initialFeeds={company.feeds} timeZone={timeZone} />
             </section> : null}
 
             {realm === "estio" ? <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-label="Property links">

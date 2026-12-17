@@ -16,7 +16,7 @@ const platformLocationOptions = read("lib/auth/platform-location-options.ts");
 const platformLocationSwitcher = read("app/(main)/admin/_components/platform-location-login-switcher.tsx");
 const dashboardEntry = read("app/(main)/dashboard/page.tsx");
 const adminDashboard = read("app/(main)/admin/page.tsx");
-const publicNavbar = read("components/wrapper/navbar.tsx");
+const authFrame = read("components/wrapper/auth-frame.tsx");
 const platformBootstrapScript = read("scripts/grant-platform-admin.ts");
 const platformMasterProvisioner = read("scripts/provision-platform-master-location.ts");
 const activeLocationRoute = read("app/api/active-location/route.ts");
@@ -99,8 +99,8 @@ test("a platform administrator opens any Estio location as ADMIN, audited and sh
 test("public dashboard entry sends every authenticated user to admin", () => {
   assert.match(dashboardEntry, /redirect\("\/admin"\)/);
   assert.doesNotMatch(dashboardEntry, /email|publicMetadata|cookie/);
-  assert.doesNotMatch(publicNavbar, /href="\/admin"/);
-  assert.match(publicNavbar, /href="\/dashboard"/);
+  // The public navbar (with its "Open Estio" link to /dashboard) is deleted; the auth pages use a minimal frame with no app links.
+  assert.doesNotMatch(authFrame, /href="\/admin"/);
 });
 
 test("platform bootstrap apply is pinned to an explicit Clerk environment and reviewed identity", () => {

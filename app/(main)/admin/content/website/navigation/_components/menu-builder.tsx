@@ -124,12 +124,15 @@ function SortableLinkItem({
                 <div className="flex-1 space-y-3">
                     <div className="flex items-center gap-2">
                         {isCategory && (
-                            <div
+                            <button
+                                type="button"
+                                aria-expanded={!!link.isOpen}
+                                aria-label={`${link.isOpen ? "Collapse" : "Expand"} ${link.label || "folder"}`}
                                 className="p-2 rounded bg-form-notice-bg text-form-notice cursor-pointer hover:bg-form-notice-bg transition-colors"
                                 onClick={() => updateLink(link.id, 'isOpen', !link.isOpen)}
                             >
-                                {link.isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                            </div>
+                                {link.isOpen ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronRight className="w-4 h-4" aria-hidden="true" />}
+                            </button>
                         )}
 
                         <Input
@@ -146,6 +149,7 @@ function SortableLinkItem({
                             <div className="flex items-center gap-1 text-xs text-muted-foreground bg-form-soft border rounded px-2 h-9 min-w-fit">
                                 <FileText className={cn("w-3 h-3 transition-colors", isPage ? "text-form-accent" : "text-form-muted")} />
                                 <Switch
+                                    aria-label="Use a custom address instead of a page"
                                     checked={!isPage} // Checked = Custom
                                     onCheckedChange={(checked) => {
                                         const newType = checked ? 'custom' : 'page';
@@ -198,9 +202,10 @@ function SortableLinkItem({
                     variant="ghost"
                     size="icon"
                     onClick={() => removeLink(link.id)}
+                    aria-label={`Remove ${link.label || "link"}`}
                     className="text-form-muted hover:text-form-danger hover:bg-form-removed-bg"
                 >
-                    <Trash className="w-4 h-4" />
+                    <Trash className="w-4 h-4" aria-hidden="true" />
                 </Button>
             </div>
         </div>

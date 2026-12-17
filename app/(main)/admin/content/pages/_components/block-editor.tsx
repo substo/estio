@@ -672,7 +672,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                 <div className="space-y-8">
                     {blocks.map((block, index) => (
                         <div key={index} className="grid grid-cols-1 gap-4 items-start">
-                            <Card className="relative group border-l-4 border-l-indigo-500 overflow-hidden">
+                            <Card className="relative group border-l-4 border-l-form-line overflow-hidden">
                                 <CardHeader className="flex flex-row items-center justify-between py-2 bg-form-soft border-b">
                                     <div className="flex items-center gap-2">
                                         <span className="font-mono text-xs uppercase bg-form-soft-hover px-2 py-1 rounded font-bold text-form-ink">

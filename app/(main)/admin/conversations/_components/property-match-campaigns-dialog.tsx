@@ -204,6 +204,11 @@ function formatMoney(value?: number | null) {
     return Number.isFinite(Number(value)) ? `€${Number(value).toLocaleString()}` : "No price";
 }
 
+function plainStatus(value?: string | null) {
+    const text = (value || "").replace(/[_-]+/g, " ").trim().toLowerCase();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+}
+
 function confidenceLabel(value?: number | null) {
     if (!Number.isFinite(Number(value))) return "";
     return `${Math.round(Number(value) * 100)}%`;
@@ -1504,7 +1509,7 @@ export function PropertyMatchCampaignsDialog({
                                                     ) : null}
                                                 </div>
                                                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-form-muted">
-                                                    <Badge variant="outline" className="h-5 px-1.5 text-xs">{campaign.status}</Badge>
+                                                    <Badge variant="outline" className="h-5 px-1.5 text-xs">{plainStatus(campaign.status)}</Badge>
                                                     <span>{campaign.processedCandidates}/{campaign.totalCandidates} checked</span>
                                                     <span>
                                                         {campaign.queueCounts
@@ -1664,19 +1669,19 @@ export function PropertyMatchCampaignsDialog({
                                                 />
                                             </div>
                                             <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-form-accent sm:grid-cols-4">
-                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-surface)_70%,transparent)] px-2 py-1">
                                                     <div className="text-xs text-form-accent">Found prospects</div>
                                                     <div className="font-medium tabular-nums">{activeQueueCounts.reviewCount} to review</div>
                                                 </div>
-                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-surface)_70%,transparent)] px-2 py-1">
                                                     <div className="text-xs text-form-accent">Completed live</div>
                                                     <div className="font-medium tabular-nums">+{activeBatchProgress.analyzed} reviewed</div>
                                                 </div>
-                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-surface)_70%,transparent)] px-2 py-1">
                                                     <div className="text-xs text-form-accent">Live activity</div>
                                                     <div className="font-medium tabular-nums">{activeVisibleWaitingCount} waiting · {activeVisibleProcessingCount} reviewing</div>
                                                 </div>
-                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-surface)_70%,transparent)] px-2 py-1">
                                                     <div className="text-xs text-form-accent">Missing info</div>
                                                     <div className="font-medium tabular-nums">{activeQueueCounts.needsProfileVerificationCount} contacts</div>
                                                 </div>
@@ -1799,12 +1804,12 @@ export function PropertyMatchCampaignsDialog({
                                                             <div className="flex min-w-0 flex-wrap items-center gap-2">
                                                                 <div className="truncate text-sm font-medium text-form-ink">{candidate.contact?.name || "Unnamed contact"}</div>
                                                                 <Badge variant="outline" className="h-5 text-xs">
-                                                                    {candidate.reviewerStatus}
+                                                                    {plainStatus(candidate.reviewerStatus)}
                                                                 </Badge>
                                                                 <Badge variant={candidate.aiVerdict === "yes" ? "default" : candidate.aiVerdict === "maybe" ? "secondary" : "outline"} className="h-5 text-xs">
                                                                     {candidate.aiVerdict} {confidenceLabel(candidate.confidence)}
                                                                 </Badge>
-                                                                {candidate.aiReviewStatus ? <Badge variant="outline" className="h-5 text-xs">AI {candidate.aiReviewStatus}</Badge> : null}
+                                                                {candidate.aiReviewStatus ? <Badge variant="outline" className="h-5 text-xs">AI review: {plainStatus(candidate.aiReviewStatus).toLowerCase()}</Badge> : null}
                                                                 {needsProfileVerification ? (
                                                                     <Badge variant="outline" className="h-5 border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-xs text-form-notice">
                                                                         Needs info
@@ -1812,10 +1817,10 @@ export function PropertyMatchCampaignsDialog({
                                                                 ) : null}
                                                                 {candidate.contact?.profileVerificationStatus ? (
                                                                     <Badge variant="outline" className="h-5 text-xs">
-                                                                        {candidate.contact.profileVerificationStatus}
+                                                                        {plainStatus(candidate.contact.profileVerificationStatus)}
                                                                     </Badge>
                                                                 ) : null}
-                                                                {candidate.preferredChannel ? <Badge variant="outline" className="h-5 text-xs">{candidate.preferredChannel}</Badge> : null}
+                                                                {candidate.preferredChannel ? <Badge variant="outline" className="h-5 text-xs">{plainStatus(candidate.preferredChannel)}</Badge> : null}
                                                             </div>
                                                             <div className="mt-1 text-xs text-form-muted">
                                                                 {candidateRequirementLine(candidate)}

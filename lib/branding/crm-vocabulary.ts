@@ -4,7 +4,7 @@ import type { AuthRealm } from "@/lib/auth/auth-realm";
 const ESTIO = {
   tenant: "location", tenants: "locations", tenantTitle: "Location", tenantsTitle: "Locations",
   chooseTenant: "Choose a location", switchTenant: "Switch location", unnamedTenant: "Unnamed location",
-  availableTenants: "Available locations", allContacts: "All location", assignedPerson: "Assigned Agent",
+  availableTenants: "Available locations", allContacts: "All location", assignedPerson: "Assigned agent",
   person: "Agent", selectPerson: "Select Agent", notAssigned: "Not Assigned To An Agent",
   leadCategory: "Real Estate", businessCategory: "Business", item: "Property", items: "Properties",
   meeting: "Viewing", projectCompany: "Developer", projectCompanyLower: "developer", projectArea: "Location / Area",

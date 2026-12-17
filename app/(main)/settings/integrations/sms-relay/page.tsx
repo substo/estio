@@ -175,7 +175,8 @@ function PairingModal({
                 const url = await QRCode.toDataURL(data.qrPayload, {
                     width: 240,
                     margin: 2,
-                    color: { dark: "var(--form-ink)", light: "var(--form-surface)" },
+                    // The QR library needs hex colours. A scanner needs dark on light in both themes.
+                    color: { dark: "#101114", light: "#ffffff" },
                 });
                 setQrDataUrl(url);
             } catch (err: any) {
@@ -235,7 +236,7 @@ function PairingModal({
         <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
             <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-[640px] gap-0 overflow-x-hidden overflow-y-auto rounded-2xl p-0 sm:w-full">
                 <DialogHeader className="border-b border-form-line px-5 pb-4 pr-14 pt-5 text-left sm:px-7 sm:pt-6">
-                    <DialogTitle className="text-xl font-bold text-form-muted">Pair Mobile Device</DialogTitle>
+                    <DialogTitle className="text-xl font-bold text-form-ink">Pair mobile device</DialogTitle>
                     <DialogDescription className="text-sm text-form-muted">
                         Android can relay unattended SMS and STO traffic. iPhone requires approval for every SMS and cannot provide STO network relay.
                     </DialogDescription>
@@ -312,7 +313,7 @@ function PairingModal({
                                         <span
                                             key={i}
                                             aria-hidden="true"
-                                            className="flex h-10 min-w-0 items-center justify-center rounded-lg border border-form-line bg-form-soft font-mono text-lg font-bold text-form-muted sm:h-[42px] sm:text-xl"
+                                            className="flex h-10 min-w-0 items-center justify-center rounded-lg border border-form-line bg-form-soft font-mono text-lg font-bold text-form-ink sm:h-[42px] sm:text-xl"
                                         >
                                             {ch}
                                         </span>
@@ -845,7 +846,7 @@ export default function SmsRelaySettingsPage() {
                             style={{
                                 ...styles.toggleTrack,
                                 background: enabled
-                                    ? "var(--form-soft)"
+                                    ? "var(--form-ink)"
                                     : "var(--form-line)",
                                 opacity: togglingEnabled ? 0.6 : 1,
                                 cursor: togglingEnabled ? "not-allowed" : "pointer",
@@ -1429,7 +1430,7 @@ const styles = {
 
     btnPrimary: {
         default: {
-            background: "var(--form-soft)",
+            background: "var(--form-ink)",
             color: "var(--form-surface)",
             border: "none",
             borderRadius: 8,
@@ -1438,11 +1439,10 @@ const styles = {
             fontWeight: 600,
             cursor: "pointer",
             whiteSpace: "nowrap",
-            boxShadow: "0 2px 4px rgba(59, 130, 246, 0.2)",
         } as React.CSSProperties,
         loading: {
             background: "var(--form-line)",
-            color: "var(--form-surface)",
+            color: "var(--form-muted)",
             border: "none",
             borderRadius: 8,
             padding: "10px 20px",
@@ -1454,7 +1454,7 @@ const styles = {
     },
     btnSm: {
         primary: {
-            background: "var(--form-accent)", color: "var(--form-surface)", border: "none",
+            background: "var(--form-ink)", color: "var(--form-surface)", border: "none",
             borderRadius: 6, padding: "6px 12px", fontSize: 12,
             fontWeight: 600, cursor: "pointer",
         } as React.CSSProperties,

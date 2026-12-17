@@ -840,7 +840,7 @@ export function ConversationComposer({
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        className="h-7 gap-1.5 rounded-md border-current/20 bg-white/70 px-2 text-xs text-current hover:bg-white"
+                                        className="h-7 gap-1.5 rounded-md border-current/20 bg-form-surface px-2 text-xs text-current hover:bg-form-soft"
                                         disabled={sending || isUnavailable}
                                         onClick={handleSendWhatsAppCallLink}
                                     >
@@ -947,7 +947,7 @@ export function ConversationComposer({
                             </span>
                             <span className="truncate">Skill: {formatAiDraftSkillLabel(latestAiDraftFeedback.skillId)}</span>
                             {latestAiDraftFeedback.requiresHumanApproval && (
-                                <span className="shrink-0 rounded-sm bg-white/70 px-1 py-0.5 text-form-accent">Review</span>
+                                <span className="shrink-0 rounded-sm bg-form-surface px-1 py-0.5 text-form-accent">Review</span>
                             )}
                             {latestAiDraftFeedback.traceId && (
                                 <span className="min-w-0 truncate font-mono text-form-accent">Trace {latestAiDraftFeedback.traceId.slice(0, 10)}</span>
@@ -963,7 +963,7 @@ export function ConversationComposer({
                                     step={300}
                                     value={addNoteDate}
                                     onChange={(event) => setAddNoteDate(event.target.value)}
-                                    className="h-7 w-[210px] border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-white/80 px-2 text-xs"
+                                    className="h-7 w-[210px] border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-surface px-2 text-xs"
                                     disabled={addingNote || improvingNote}
                                 />
                                 {onGenerateDraft && (
@@ -982,7 +982,7 @@ export function ConversationComposer({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    className="h-7 gap-1 rounded-lg bg-form-notice px-3 text-xs text-white hover:bg-form-notice"
+                                    className="h-7 gap-1 rounded-lg bg-form-ink px-3 text-xs text-form-canvas hover:bg-form-ink/90"
                                     onClick={handleAddNote}
                                     disabled={addingNote || improvingNote || !noteHasDraft}
                                 >

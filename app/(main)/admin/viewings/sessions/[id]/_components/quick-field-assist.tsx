@@ -1627,7 +1627,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                 <SheetTitle>Languages</SheetTitle>
                                 <SheetDescription>{isInterpreterMode ? "Choose the conversation languages and translation direction." : isAssistantMode ? "Choose the spoken language and the language for AI replies." : "Choose the language to transcribe."}</SheetDescription>
                             </SheetHeader>
-                            {error && <p role="alert" className="mb-3 rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-xs text-form-danger">{error}</p>}
+                            {error && <p role="alert" className="mb-3 rounded-md bg-form-removed-bg px-3 py-2 text-xs text-form-danger">{error}</p>}
                             {isInterpreterMode ? <div className="grid gap-2">
                                 <LanguagePicker
                                     label={isInterpreterMode && !twoWay ? "From" : "Language 1"}
@@ -1682,7 +1682,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
             </header>
 
             {error && (
-                <div role="alert" className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-xs text-form-danger">
+                <div role="alert" className="rounded-md bg-form-removed-bg px-3 py-2 text-xs text-form-danger">
                     {error}
                 </div>
             )}
@@ -1709,7 +1709,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                             <Button type="button" aria-pressed={isAssistantMode} className="relative h-11 rounded-lg border-0 shadow-none" variant={isAssistantMode ? "default" : "ghost"} onClick={() => void switchMode("quick_translate")} disabled={modePending || modeSwitchPending || micStreaming || sending || translateAllPending || !!translationPendingId}>Ask AI{modeSwitchPending && isAssistantMode && <Loader2 className="absolute right-1 top-1 h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}</Button>
                         </div>
                         <span className="sr-only" role="status">{modeSwitchPending ? "Saving mode…" : ""}</span>
-                        {missingModeConnection && <div role="status" className="rounded-xl border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg p-3 text-sm text-form-notice">
+                        {missingModeConnection && <div role="status" className="rounded-xl bg-form-notice-bg p-3 text-sm text-form-notice">
                             <p className="font-medium">{isInterpreterMode ? (twoWay ? "Two-way translation needs an available Google live model for this location." : "Translation needs an available live model for this location.") : isTranscribeMode ? "Transcribe needs a Google or OpenAI API connection for this location." : "Ask AI needs a Google, OpenAI API, or ChatGPT/Codex text connection."}</p>
                             <p className="mt-1">Connect a provider in location settings, then return here and check again. A ChatGPT/Codex subscription can answer text questions, but does not enable live translation or audio transcription.</p>
                             <div className="mt-2 flex flex-wrap gap-2">

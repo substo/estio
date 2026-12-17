@@ -20,7 +20,7 @@ export default async function EditScrapingConnectionPage({ params }: { params: P
     const connection = await getProspectingConnection(id, locationId);
     if (!connection) return notFound();
 
-    const credentials = await getScrapingCredentials(connection.id);
+    const credentials = await getScrapingCredentials(connection.id, locationId);
     const needsSignIn = credentials.some((c: any) => c.status === 'needs_auth');
     const base = `/settings/prospecting/connections/${connection.id}`;
 
