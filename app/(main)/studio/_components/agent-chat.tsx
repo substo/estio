@@ -442,7 +442,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
           </div> : null}
           {turn.inputs.checks.length ? <p className="text-xs text-muted-foreground" data-length-outcome>{turn.inputs.checks.join(" · ")}</p> : null}
           {turn.result.decisions.length ? <p className="text-xs text-muted-foreground">For this draft · {turn.result.decisions.map(d => `${d.key} — ${d.value}`).join("; ")}</p> : null}
-          {turn.memoryLocation ? <CreatorMemory key={locationId} locationId={locationId} locationName={turn.memoryLocation}
+          {turn.memoryLocation && !turn.videoScope?.brainstormRound ? <CreatorMemory key={locationId} locationId={locationId} locationName={turn.memoryLocation}
             comment={{ message: turn.message, decisions: turn.result.decisions, brief: turn.inputs.videoBrief, proposed: turn.result.memorySuggestions }} /> : null}
           {turn.id === last?.id && turn.result.choices.length ? <div className="flex flex-wrap gap-2">{turn.result.choices.map(choice => <Button key={choice} type="button" variant="outline" className="h-auto min-h-9 whitespace-normal py-1.5 text-left text-xs" disabled={sending} onClick={() => void send(choice)}>{choice}</Button>)}</div> : null}
           {turn.route?.includes("→") ? <p className="text-xs text-muted-foreground" data-route>{turn.route}</p> : null}

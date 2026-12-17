@@ -9,7 +9,7 @@ import { feedbackLimit, reactionMessage, recentLimit, type Reaction } from "@/li
 import { noteLimit } from "@/lib/studio/creator-memory";
 import { parseA2ui } from "@/lib/studio/a2ui";
 import {
-  videoBriefFits, videoBriefObservation, videoCreationMaterial, videoMaterialRefs, videoMaterialRevision,
+  automaticVideoChoice, videoBriefFits, videoBriefObservation, videoCreationMaterial, videoMaterialRefs, videoMaterialRevision,
   VIDEO_BRIEF_FIELD_LIMITS, VIDEO_BRIEF_TOO_LARGE, type VideoCreationChoice, type VideoCreationEvidence, type VideoSynthesisRead,
 } from "@/lib/studio/video-creation-context";
 import { A2uiView } from "./a2ui-view";
@@ -39,7 +39,8 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
   const [feedback, setFeedback] = useState("");
   const feedbackVersion = useRef(0);
   const [submitted, setSubmitted] = useState<{ turnId: string; text: string }>();
-  const [focus, setFocus] = useState("overview");
+  const automatic = automaticVideoChoice(result, evidence.findings, source);
+  const [focus, setFocus] = useState("automatic");
   const [context, setContext] = useState("");
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
@@ -90,7 +91,7 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
   }
   async function generate(message: string, reaction?: Reaction) {
     if (blocked || starting.current) return;
-    const choice = focus === "overview" ? { kind: "overview" as const, index: 0 } : { kind: "concept" as const, index: Number(focus) };
+    const choice = focus === "automatic" ? automatic : focus === "overview" ? { kind: "overview" as const, index: 0 } : { kind: "concept" as const, index: Number(focus) };
     const material = materialFor(choice);
     if (!material) {
       setError("A quote is missing. Choose another starting point in Context."); setSettings(true); return;
@@ -126,7 +127,7 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
     requestAnimationFrame(() => trigger.current?.focus());
   }
   useEffect(() => {
-    if (turn?.videoScope) setFocus(turn.videoScope.kind === "concept" ? String(turn.videoScope.index) : "overview");
+    if (turn?.videoScope) setFocus(turn.videoScope.kind === "concept" ? String(turn.videoScope.index) : turn.videoScope.conceptIndexes || !automatic.conceptIndexes ? "automatic" : "overview");
   }, [turn?.id]);
   const preferences = [...new Set([context.trim(), feedback.trim(), submitted?.turnId === turn?.id ? submitted?.text : ""])]
     .filter((text): text is string => !!text && text.length <= noteLimit);
@@ -142,7 +143,7 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
     setSubmitted(undefined);
     setError("");
     setWeb(false);
-    setFocus("overview");
+    setFocus("automatic");
     setContext(saved);
     setSettings(false);
     close();
@@ -172,10 +173,16 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
         <p>Studio uses your brand profile, reviewed notes and relevant Knowledge, templates and past hooks you can access.</p>
         <label className="block font-medium">Video material
           <select className="fm-field mt-1 w-full min-w-0 max-w-full font-normal" value={focus} disabled={locked} onChange={event => setFocus(event.target.value)}>
-            <option value="overview">Video overview</option>
+            <option value="automatic">Automatic</option>
+            <option value="overview">Overview only</option>
             {result.concepts.map((item, index) => <option key={index} value={index}>{item.title}</option>)}
           </select>
         </label>
+        {focus === "automatic" ? <p className="text-sm text-form-muted">
+          {automatic.conceptIndexes?.length
+            ? "Overview and complete concepts with quotes · " + automatic.conceptIndexes.map(i => result.concepts[i].title).join(" · ")
+            : "Only the overview fits with its saved quotes. Select a concept to focus on it."}
+        </p> : null}
         {open ? <VoiceInput label="Direction for this brand" placeholder="Who is this for? What can you show?" limit={250} value={context} update={setContext} /> : null}
         {key && context.trim() && context.trim() !== saved ? <Button type="button" size="sm" variant="outline" onClick={() => save(context.trim())}>Remember on this device</Button> : null}
         {saved ? <Button type="button" size="sm" variant="ghost" onClick={() => save("")}>Forget direction</Button> : null}

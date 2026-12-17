@@ -42,5 +42,8 @@ test("feedback, named interests and draft choices cannot silently become product
   assert.deepEqual(memorySuggestions("Avoid technical terms", [
     { key: "avoid", basis: "avoid technical terms", value: "Our customers are beginners" },
   ]), [{ kind: "avoid", text: "Avoid technical terms" }]);
+  assert.deepEqual(memorySuggestions("Avoid technical terms", [
+    { key: "avoid", basis: "avoid technical terms", value: "Generated option" },
+  ], brief), []);
   assert.deepEqual(memorySuggestions("a".repeat(300), []), []);
 });

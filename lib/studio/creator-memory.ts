@@ -60,7 +60,7 @@ export function memorySuggestions(message: string, decisions: AgentDecision[], b
     add("preference", brief?.direction.split("\nMy feedback: ")[1]);
   } else {
     for (const note of readMemorySuggestions(proposed, message)) add(note.kind, note.text);
-    if (choices.length) return choices;
+    if (choices.length || brief) return choices;
     for (const { key, basis } of decisions) {
       const index = message.toLowerCase().indexOf(basis.toLowerCase());
       if (index >= 0) add(key === "avoid" || key === "goal" ? key : "preference", message.slice(index, index + basis.length));

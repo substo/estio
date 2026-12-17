@@ -419,6 +419,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(writes.length, beforeBrainstorm + 2);
       const handoff = request.videoBrief as typeof sentBrief;
       assert.equal(handoff.kind, "overview");
+      assert.deepEqual((request.videoBrief as { conceptIndexes?: number[] }).conceptIndexes, [0]);
       assert.equal((request.videoBrief as {brainstormRound?: boolean}).brainstormRound, true);
       assert.match(handoff.creative.goal, /Exhibit Works/);
       assert.match(handoff.creative.direction, /What I liked.*Test a blank gallery/);

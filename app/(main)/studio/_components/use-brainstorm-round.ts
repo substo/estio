@@ -10,7 +10,7 @@ import { useStudioTenantHeaders } from "./studio-tenant-context";
 
 const api = "/studio/assistant/agent/api";
 type RequestData = <T>(path: string, body?: object) => Promise<T>;
-type Turn = AgentTurnView & { videoScope?: VideoScope };
+type Turn = AgentTurnView;
 class Unavailable extends Error {
   constructor(message: string, readonly status?: number) { super(message); }
 }

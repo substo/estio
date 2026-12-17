@@ -258,7 +258,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const organized = videoSynthesisReady(takeaways);
   const synthesisId = takeaways?.synthesis?.rememberReadId;
   const selection = organized && synthesisId && takeaways && extraction?.source.id === recordId
-    ? { outlineId: takeaways.id, synthesisId, concepts: organized.concepts.map(({ title, steps }) => ({ title, steps: steps.length })) }
+    ? { outlineId: takeaways.id, synthesisId, concepts: organized.concepts }
     : undefined;
   const knowledgePending = (!video && importKnowledgeActive(importKnowledge))
     || watchImportResults.some(result => result.active)

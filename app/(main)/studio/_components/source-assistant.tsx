@@ -1,4 +1,5 @@
 "use client";
+import { VideoKnowledgeDraft } from "./video-knowledge-guide";
 import { AssistantOptions } from "./assistant-options";
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import { AnalysisRouteNote } from "../(tenant)/knowledge/subjects/[subjectId]/settings/source-controls";
@@ -261,7 +262,7 @@ Source quote: “${quote}”` : ""}`;
         ? <div key={entry.id} className="ml-6 space-y-1 rounded-lg bg-primary/10 p-3"><p className="whitespace-pre-wrap break-words">{entry.text}</p>{entry.saved ? <p className="text-xs font-medium text-form-added-text ">Saved to My notes</p> : <button type="button" disabled={saving || archived} onClick={() => void saveNote(entry.text, entry.id)} className="inline-flex min-h-9 items-center text-xs font-medium text-primary hover:underline disabled:opacity-50">Save to My notes as written</button>}</div>
         : entry.role === "ai" ? <div key={entry.id}>{renderAnswer(entry)}</div>
         : <p key={entry.id} role={entry.tone === "error" ? "alert" : undefined} className={`mr-6 whitespace-pre-wrap break-words rounded-lg bg-muted p-3 ${entry.tone === "error" ? "text-destructive" : ""}`}>{entry.text}{entry.link ? <> <a href={entry.link.href} className="font-medium text-primary underline">{entry.link.label}</a></> : null}</p>)}
-      {knowledgeActions}
+      <VideoKnowledgeDraft.Provider value={{ locationId, recordId: sourceId, text }}>{knowledgeActions}</VideoKnowledgeDraft.Provider>
     </div>
     <div className="relative shrink-0 space-y-2 border-t p-3">
       {archived ? <p className="text-xs text-muted-foreground">This source is archived, so notes and ideas are read-only.</p> : null}
