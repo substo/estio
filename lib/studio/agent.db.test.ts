@@ -1240,7 +1240,7 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   assert.equal(selected.payload.creation.briefTurnId, interactive.turnId);
   assert.equal(selected.payload.script, oldDraft.payload.script);
   assert.deepEqual(await chooseBrainstormBrief(loc, choice), { recordId });
-  await assert.rejects(chooseBrainstormBrief(loc, { ...choice, turnId: numbered.turnId }), /already exists/);
+  await assert.rejects(chooseBrainstormBrief(loc, { ...choice, turnId: numbered.turnId, idea: undefined }), /already exists/);
   assert.deepEqual(await draftRow(), selected);
   const savedBrief = "x".repeat(3985) + "Keep this limit";
   const edited = await saveScriptBrief(loc, recordId, Number(selected.version), savedBrief);
