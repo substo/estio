@@ -18,6 +18,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       import { createRoot } from "react-dom/client";
       import { LibraryAddDialog } from "./app/(main)/studio/_components/library-add-dialog";
       import { AddVideoToKnowledge, VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
+      import { VideoKnowledgeDraft } from "./app/(main)/studio/_components/video-knowledge-guide";
       import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
       import { StudioTenantProvider } from "./app/(main)/studio/_components/studio-tenant-context";
       import { SourcesView } from "./app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/settings/sources-view";
@@ -42,9 +43,15 @@ test("Library destinations, retries and video takeaways work at desktop and phon
           locationId="fixture" locationName="Fixture team" preferences={preferences} save={readOnly ? undefined : save} />
         : <><LibraryAddDialog locationId="fixture" />
         <AddVideoToKnowledge locationId="fixture" recordId="fixture-video" />
-        <aside aria-label="Ask AI"><AddVideoToKnowledge locationId="fixture" recordId="fixture-video" selection={{
-          outlineId: "read", synthesisId: "synthesis", concepts: [{title: "Background", steps: 0}, {title: "Check moisture", steps: 2}],
-        }} /></aside>
+        <aside aria-label="Ask AI">
+          <VideoKnowledgeDraft.Provider value={{locationId: "fixture", recordId: "fixture-video", text: "Save the whole video"}}>
+            <AddVideoToKnowledge locationId={globalThis.activeLocation ?? "fixture"} recordId="fixture-video" selection={{
+              outlineId: "read", synthesisId: globalThis.currentRead ?? "synthesis",
+              concepts: [{title: "Background", steps: 0}, {title: "Check moisture", kind: "method", text: "Plant care",
+                steps: [{title: "Measure soil"}, {title: "Adjust watering"}], details: [{title: "Rain exception"}]}],
+            }} />
+          </VideoKnowledgeDraft.Provider>
+        </aside>
         <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination,
           confirmations.length > 1 ? {...retryable, confirmationId: "new-confirmation"} : retryable]} results={[]} canMutate={true} />
         <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} />
@@ -205,16 +212,47 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       assert.equal(await page.evaluate(() => (globalThis as any).confirmations[0].confirmation.choice.expectedPath), path);
 
       const askSave = page.getByRole("complementary", { name: "Ask AI" }).getByRole("button", { name: "Save to Knowledge" });
+      await page.evaluate(() => {
+        (window as any).SpeechRecognition = class {
+          onresult!: (event: unknown) => void;
+          onend!: () => void;
+          start() { this.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "rain exception" } }] }); }
+          stop() { this.onend(); }
+        };
+      });
+      const intent = dialog.getByRole("textbox", { name: "What do you want to reuse?" });
+      const reuse = dialog.getByRole("button", { name: "Use my Ask AI draft" });
       await askSave.click();
+      await intent.and(page.locator(":focus")).waitFor();
+      await reuse.click();
+      assert.equal(await intent.inputValue(), "Save the whole video");
+      await dialog.getByText("Do you want to compare the whole video with one destination?").waitFor();
       await whole.click();
       await dialog.getByRole("button", { name: "Change selection" }).click();
+      await intent.and(page.locator(":focus")).waitFor();
+      assert.equal(await intent.inputValue(), "Save the whole video");
+      await intent.fill("Unrelated question");
+      await dialog.getByText("I couldn’t match those words.", { exact: false }).waitFor();
+      await intent.fill("Keep the");
+      await dialog.getByRole("button", { name: /Dictate What/ }).click();
+      assert.equal(await intent.inputValue(), "Keep the rain exception");
+      await dialog.getByText("Matches “Rain exception”").waitFor();
+      assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
       const method = dialog.getByRole("button", { name: /Check moisture/ });
       await method.click();
       await dialog.getByRole("button", { name: "Change selection" }).click();
-      await method.click();
+      await intent.fill("How do I adjust watering?");
+      await dialog.getByText("Matches “Adjust watering”").waitFor();
+      assert.equal(await page.evaluate(() => (globalThis as any).previews.length), 0);
+      await method.focus();
+      await page.keyboard.press("Enter");
       await search.fill("warehouse");
       await result.click();
       await dialog.getByText("Exception").waitFor();
+      await dialog.getByText("One complete workflow", { exact: false }).waitFor();
+      await dialog.getByText("Details and conditions").waitFor();
+      await dialog.getByText("Saved evidence (1)").click();
+      await dialog.getByText("Test before watering.").waitFor();
       assert.equal(await dialog.getByRole("list", { name: "Method steps" }).locator("li").count(), 2);
       assert.equal(await page.evaluate(() => (globalThis as any).remembers.length), 0);
       assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
@@ -227,6 +265,19 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await askSave.evaluate(el => el === document.activeElement), true);
+      await askSave.click();
+      assert.equal(await intent.inputValue(), "");
+      await intent.fill("Keep my private wording");
+      await page.evaluate(() => { (globalThis as any).activeLocation = "other"; (globalThis as any).renderPage(); });
+      await dialog.waitFor({ state: "hidden" });
+      await askSave.click();
+      assert.equal(await intent.inputValue(), "");
+      assert.equal(await reuse.count(), 0);
+      await intent.fill("Another Location");
+      await page.evaluate(() => { (globalThis as any).currentRead = "changed"; (globalThis as any).renderPage(); });
+      await dialog.waitFor({ state: "hidden" });
+      await page.evaluate(() => { (globalThis as any).activeLocation = "fixture"; (globalThis as any).renderPage(); });
+      assert.equal(await page.evaluate(() => (globalThis as any).remembers.length), 1);
       const addSource = page.getByRole("button", { name: "Add source", exact: true });
       await addSource.click();
       await dialog.getByLabel("Source URL or @handle").fill("https://youtu.be/fixture0001");

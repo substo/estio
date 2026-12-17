@@ -5,8 +5,8 @@ import { Mic, MicOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDictation } from "./use-dictation";
 
-export function VoiceInput({ label, placeholder, limit, value, update }: {
-  label: string; placeholder: string; limit: number; value: string; update: (next: string) => void;
+export function VoiceInput({ label, placeholder, limit, value, update, autoFocus = false }: {
+  label: string; placeholder: string; limit: number; value: string; update: (next: string) => void; autoFocus?: boolean;
 }) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -19,7 +19,7 @@ export function VoiceInput({ label, placeholder, limit, value, update }: {
     <div className="flex items-end gap-2">
       <div className="min-w-0 flex-1 text-sm">
         <label className="font-medium" htmlFor={id}>{label}</label>
-        <textarea id={id} className="fm-field mt-1 !min-h-0 w-full font-normal" ref={field} rows={2} placeholder={placeholder}
+        <textarea id={id} autoFocus={autoFocus} className="fm-field mt-1 !min-h-0 w-full font-normal" ref={field} rows={2} placeholder={placeholder}
           maxLength={limit} value={value} onChange={event => update(event.target.value)} />
       </div>
       {voice.supported ? <Button type="button" className="size-11 shrink-0" variant="outline" aria-pressed={voice.listening}

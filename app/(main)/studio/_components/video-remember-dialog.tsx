@@ -22,7 +22,7 @@ export function VideoRememberDialog({ locationId, conceptTitle, concept }: {
         aria-label={`Remember in Knowledge: ${conceptTitle}`}>Remember in Knowledge</Button>
     </DialogTrigger>
     {open ? <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] min-w-0 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
-      <RememberForm locationId={locationId} concept={concept} />
+      <RememberForm locationId={locationId} concept={concept} conceptTitle={conceptTitle} />
     </DialogContent> : null}
   </Dialog>;
 }
@@ -105,7 +105,9 @@ export function RememberForm({ locationId, concept, conceptTitle, onBack }: {
   return <>
     <DialogHeader className="pr-6">
       <DialogTitle>Remember in Knowledge</DialogTitle>
-      <DialogDescription>{conceptTitle ? <>Choose where to review “{conceptTitle}”. The rest of the video stays in Library.</>
+      <DialogDescription>{saved ? "Check the decision for this concept."
+        : preview ? "Check the complete concept and its destination before sending it to Review."
+        : conceptTitle ? <>Where should “{conceptTitle}” go for Review? This leaves video links unchanged.</>
         : "Send one saved concept and its quotes for review."}</DialogDescription>
     </DialogHeader>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -149,19 +151,21 @@ function ConceptPreview({ preview, heading }: { preview: VideoRememberPreview; h
   </span>;
   return <div className="space-y-3 text-sm">
     <p><strong>Destination</strong> {preview.path}</p>
+    <p><strong>Scope</strong> {preview.concept.steps.length ? "One complete workflow" : "One concept"}. Video links stay unchanged.</p>
     <h3 ref={heading} tabIndex={-1} className="text-base font-semibold">{preview.concept.title}</h3>
     <p className="whitespace-pre-wrap">{preview.concept.text}{references(preview.concept)}</p>
     {preview.concept.steps.length ? <ol aria-label="Method steps" className="list-decimal space-y-2 pl-5">
       {preview.concept.steps.map((step, index) => <li key={index}><strong>{step.title}</strong>{" "}
         <span className="whitespace-pre-wrap">{step.text}</span>{references(step)}</li>)}
     </ol> : null}
+    {preview.concept.details.length ? <h4 className="font-semibold">Details and conditions</h4> : null}
     {preview.concept.details.map((detail, index) => <div key={index}>
-      <h4 className="font-medium">{detail.title}</h4>
+      <h5 className="font-medium">{detail.title}</h5>
       <p className="whitespace-pre-wrap">{detail.text}{references(detail)}</p>
     </div>)}
     <details className="rounded-md border px-3">
       <summary className="flex min-h-11 cursor-pointer items-center font-medium">Saved evidence ({preview.evidence.length})</summary>
-      <ol className="list-decimal space-y-3 pb-3 pl-5">
+      <ol aria-label="Source quotes" className="list-decimal space-y-3 pb-3 pl-5">
         {preview.evidence.map(({ ref, title, citation }) => <li key={ref}>
           <blockquote className="whitespace-pre-wrap border-l pl-2">{citation.quote}</blockquote>
           <p className="mt-1 text-xs text-muted-foreground">

@@ -9,24 +9,28 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { videoSectionLimit } from "@/lib/studio/knowledge-job-status";
 import { BLOCKED_TEXT, type ImportResult } from "@/lib/studio/import-knowledge-policy";
 import type { VideoDestinationConfirmation, VideoDestinationLink } from "@/lib/studio/video-destination-policy";
+import type { KnowledgeScope, VideoKnowledgeSelection } from "@/lib/studio/video-knowledge-scope";
 import { removeVideoDestination, saveVideoDestination } from "./video-destination-actions";
 import { ImportResultLine } from "./import-knowledge-line";
 import { VideoAllowanceButton } from "./video-allowance-button";
 import { RememberForm } from "./video-remember-dialog";
 import { VideoDestinationPicker } from "./video-destination-picker";
 import { jobAction } from "../(tenant)/jobs/actions";
+import { VideoKnowledgeGuide } from "./video-knowledge-guide";
 
-export type VideoKnowledgeSelection = {
-  outlineId: string;
-  synthesisId: string;
-  concepts: { title: string; steps: number }[];
-};
+export type { VideoKnowledgeSelection } from "@/lib/studio/video-knowledge-scope";
 
-/** Both the source and Ask AI use the same explicit scope and destination confirmation. */
-export function AddVideoToKnowledge({ locationId, recordId, selection }: {
-  locationId: string; recordId: string; selection?: VideoKnowledgeSelection;
-}) {
-  const [scope, setScope] = useState<"choose" | "video" | number>("choose");
+type SaveProps = { locationId: string; recordId: string; selection?: VideoKnowledgeSelection };
+
+/** A change of source or current read invalidates any draft, preview and destination. */
+export function AddVideoToKnowledge(props: SaveProps) {
+  const { locationId, recordId, selection } = props;
+  return <VideoKnowledgeDialog key={JSON.stringify([locationId, recordId, selection?.outlineId, selection?.synthesisId])} {...props} />;
+}
+
+function VideoKnowledgeDialog({ locationId, recordId, selection }: SaveProps) {
+  const [intent, setIntent] = useState("");
+  const [scope, setScope] = useState<"choose" | KnowledgeScope>("choose");
   const concept = typeof scope === "number" ? selection?.concepts[scope] : undefined;
   function back() { setError(""); setScope("choose"); }
   const router = useRouter();
@@ -34,6 +38,14 @@ export function AddVideoToKnowledge({ locationId, recordId, selection }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  function changeOpen(next: boolean) {
+    if (busy) return;
+    if (next) {
+      back();
+      setIntent("");
+    }
+    setOpen(next);
+  }
   async function submit(selection: VideoDestinationConfirmation) {
     if (busy) return;
     setBusy(true);
@@ -50,7 +62,7 @@ export function AddVideoToKnowledge({ locationId, recordId, selection }: {
     finally { setBusy(false); }
   }
   return <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-    <Dialog open={open} onOpenChange={next => { if (!busy) { if (next) back(); setOpen(next); } }}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild><Button type="button" size="sm" variant="outline" className="min-h-11">Save to Knowledge</Button></DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] min-w-0 overflow-y-auto rounded-lg p-4 [overflow-wrap:anywhere] sm:p-6">
         {selection && concept && typeof scope === "number"
@@ -65,26 +77,8 @@ export function AddVideoToKnowledge({ locationId, recordId, selection }: {
           <VideoDestinationPicker locationId={locationId} recordId={recordId} confirmLabel="Compare and save in" busy={busy}
             onConfirm={selection => void submit(selection)} autoFocus />
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        </> : <>
-          <DialogHeader className="pr-5 text-left">
-            <DialogTitle>What should Knowledge keep?</DialogTitle>
-            <DialogDescription>Choose what to share. You can check the destination before you confirm.</DialogDescription>
-          </DialogHeader>
-          <div className="min-w-0 space-y-2">
-            <p className="font-medium">One concept or method</p>
-            {selection?.concepts.length ? <>
-              <p className="text-sm text-muted-foreground">Send the complete idea, its steps and source quotes to Review. This leaves video links unchanged.</p>
-              {selection.concepts.map(({ title, steps }, index) => <button key={index} type="button" autoFocus={index === 0} onClick={() => setScope(index)}
-                className="block min-h-11 w-full rounded-lg border p-3 text-left text-sm font-medium hover:bg-muted">
-                {title}{steps > 0 ? <span className="block text-xs font-normal text-muted-foreground">{steps} {steps === 1 ? "step" : "steps"}</span> : null}
-              </button>)}
-            </> : <p className="text-sm text-muted-foreground">No current concepts yet. Find and organize key points in the Knowledge tab to choose one.</p>}
-          </div>
-          <button type="button" autoFocus={!selection?.concepts.length} className="rounded-lg border p-3 text-left text-sm hover:bg-muted" onClick={() => setScope("video")}>
-            <span className="block font-medium">Whole video</span>
-            <span className="text-muted-foreground">Link the video and compare all saved transcript and slide text. The subject’s review rules apply.</span>
-          </button>
-        </>}
+        </> : <VideoKnowledgeGuide locationId={locationId} recordId={recordId} selection={selection}
+          intent={intent} setIntent={setIntent} choose={setScope} />}
       </DialogContent>
     </Dialog>
     {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
