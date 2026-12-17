@@ -450,3 +450,9 @@ Studio rechecks effective and stored Statement versions, outline versions, edito
 Companion 105 uses the v33 workflow guidance. A video selection keeps its exact saved excerpts. Studio adds relevant current Knowledge with accessible evidence, approved script structures and the author's approved hooks when space permits. The model can ask for supporting Knowledge and topic details. Studio still blocks unrelated Library reads for a selected video. These examples cannot authorize a claim about a product. The edited brief takes priority over earlier suggestions.
 
 Web research requires explicit opt-in and an eligible paired Mac. The paid provider cannot perform this operation. The service rechecks the selected source when the author requests a script. See [the verified limits](2026-12-17/knowledge-v2-video-research.md).
+
+### Brainstorm turn boundaries
+
+The one-click video flow requires the Mac subscription. Each new round binds the draft, source, current read, material revision and selected concept indexes. Automatic selection adds complete supported concepts within the observation budget. An explicit focus can select a single method. A missing quote or changed revision prevents replay with different material.
+
+The Brainstorm schema permits only Concept proposals. It accepts dynamic choices and supported read tools. It discards generated decisions and disables suggested notes for composed reactions. Admins can review their own words separately. Selecting an idea carries its verification points and source selection into an editable brief. Write script uses a new turn with the usual writing contract. [Combined checks and limits](2026-12-17/studio-six-point-acceptance.md) include a captured synthetic provider request.

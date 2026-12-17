@@ -6,7 +6,13 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
-## Local candidate · One editor from Library and Content
+## Local candidate · From a video to a working script
+
+[Six assignments and their combined results](2026-12-17/studio-six-point-acceptance.md) cover navigation, Ask AI, writing, Mac readiness, Brainstorm and saving to Knowledge. The combined suite passed 286 checks. Disposable PostgreSQL passed the SQL assertions and 150 tests. Browser and model fixtures used synthetic material.
+
+The creator can resume the same script from either entry point. Brainstorm uses the overview and complete concepts that fit. It offers optional Context settings and responds to votes or comments. The latest Ask AI answer can suggest a complete concept through its source quotes. The user confirms any shared destination.
+
+### Earlier local candidate
 
 [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed offline checks. The new flow starts on click, uses feedback for the next round and saves a chosen idea as an editable brief. Write script uses the saved brief and original selection. Web research requires opt-in. A separate action sends one complete concept to Review or links the whole video. Deployment, Companion 105 and signed-in acceptance remain open.
 

@@ -1,0 +1,43 @@
+# From a Library video to a working script
+
+17 December 2026. Local integration through `8471584b`, starting from `2e082c33`. The six changes share one editor, draft identity and source. No live changes were part of this verification.
+
+## How a creator uses it
+
+1. Open a video in Library. In Knowledge, read the overview and expand a concept. Inspect its supporting points or open all saved points.
+2. Select **Brainstorm with AI**. The first click requests ideas on the paired Mac. The overview and concepts stay above the ideas. **Context** shows what Studio can use. Web research starts off.
+3. Give feedback by voice, text, vote or swipe. Save a promising idea for later without starting another run.
+4. Select **Use idea**. Edit the brief in the Script editor, then select **Write script**. Inspect the proposal before applying it.
+5. Return through **Resume script**, the Library **Script** tab or **Open brief and script** in Content. **Back to source** identifies the same draft.
+6. Use **Save to Knowledge** separately. Choose a complete concept for Review, or compare the whole video with a destination. Confirm the destination before sharing.
+
+## Six assignments
+
+| Owner and evidence | Responsibility | Integration check |
+| --- | --- | --- |
+| [1. Navigation](studio-01-navigation.md) · `60a069dc` | Bring previous links, earlier answers and both entry points into one editor. | The first confirmed Brainstorm turn refreshes the source list once. A later turn keeps the same draft. The 109-record fixture checks the 100-link limit. |
+| [2. Ask AI](studio-02-assistant.md) · `607786e6` | Keep one resizable right panel, one narrow-screen sheet and a compact composer. Put optional controls in settings. | Resizing and closing preserve input. The writing and video conversations stay separate. Clip and transcript prompts preserve unsent words. |
+| [3. Editor](studio-03-editor.md) · `913e6adf` | Support direct writing, drag, keyboard moves and scoped AI edits. Separate review status from archive. | A saved selection identifies the right occurrence of repeated text. A stale selection blocks Send. Applying a change requires review. |
+| [4. Mac](studio-04-mac-status.md) · `989550dd` | Show one authorized Mac control beside AI usage in both editions. | Opening it checks the saved report. Shoot no longer requests an unused second report. Video readiness and Text work remain separate. |
+| [5. Brainstorm](studio-05-brainstorm.md) · `facb6f40` | Keep feedback, bookmarks, dictated comments, dynamic questions and earlier choices together. | Retry uses the original turn. Feedback can request a new set. Idle time, reading and bookmarking never authorize a new request. |
+| [6. Knowledge](studio-06-knowledge.md) · `e11d647f` | Guide the choice of a full method, other concept or whole video. | The last Ask AI answer can suggest a parent concept through a matching quote. A separate destination preview controls what gets saved. |
+
+## Integration decisions
+
+- **Context.** Automatic selection starts with the overview. It adds complete concepts and exact quotes in source order while their combined observation fits 8,000 UTF-8 bytes before the creative brief. It skips any incomplete or oversized concept. Choose a named concept for a focused request. The final observation limit is 16,000 bytes. The entire model snapshot has a 23,000-byte limit. Optional examples yield first.
+- **Research.** The active profile, reviewed notes and accessible internal material inform the first round. Approved hooks and templates are examples. A requested Knowledge read can supply additional evidence. The model must distinguish the source demonstration from the creator's actual capabilities. [Research eligibility](knowledge-v2-video-research.md) applies.
+- **Control.** Studio checks the source, read, selected concepts, evidence revision and draft on the server. It returns the scope for reload and retry. A Brainstorm turn can supply questions, interactive options or Concept proposals. It cannot apply a script. Only the creator's explicit comments can enter the admin memory review here.
+- **Dynamic controls.** Studio uses its existing A2UI-style parser and renderer. It accepts a limited set of model-generated controls. It can show choices or idea cards when the reply contains them. A plain answer can still become a brief. Studio never turns arbitrary numbered sentences into actions.
+- **Writing.** Each idea in the earlier chat has its own **Use idea as brief** action while the brief is empty. A text-only answer retains **Use as brief**. The server resolves the selected card, checks the original read and keeps the selected turn through brief edits. Write script uses a separate request. It does not replace the script automatically.
+- **Sharing.** The guide checks a current answer's actual quotation and position against the saved read. A matched step suggests the whole concept. It rejects stale, unrelated and mismatched evidence. A manually entered request ranks the visible choices by words. A paraphrase without a matching quote or shared wording can miss. The user can always choose directly. No ranking operation saves anything.
+- **Limits.** Votes and bookmarks remain in this browser. Unsent feedback stays in this tab. The full-screen Live Assist session and single website block action retain their own controls. The Mac status is for eligible Location admins. The mobile browser tests simulate touch and speech.
+
+## Combined checks
+
+- The combined suite passed 286 tests with no skips. It used the project JSX test configuration, Node module mocks and serial execution. Coverage includes editor and navigation behavior, mobile layouts, permissions, source evidence, Knowledge sharing, header and Assistant controls. Browser tests used local responses.
+- `scripts/test-studio-ai-routing.sh` passed the SQL assertions and 150 Node tests on disposable PostgreSQL 17 with pgvector. The first test run requested a card from a plain-text answer. The corrected test asks to save that reply and verifies that the earlier brief cannot be overwritten.
+- The device fixture captured a synthetic Codex request. It contained a complete three-step method, a rain exception, two attributed viewpoints, the active profile and eligible examples. The chosen pitch survived a newer turn and a 4,000-character brief edit. The write request retained the brief and cleared the Brainstorm restriction. No provider or paid API ran.
+- Repeat keyboard tests exposed a focus race when selecting a suggested note. The editor now takes focus before keyboard navigation resumes. The test waits for the saved list entry before selecting Forget. It checks keyboard focus at 360 and 1280 pixels.
+- The scoped TypeScript check included all 87 changed TypeScript files and their imports. It reported 35 errors in unchanged dependencies. Repeating the check with the starting sources at `2e082c33` returned the same files, lines, error codes and messages. No changed file had an error. This check did not cover the full repository.
+- The disk preflight measured 18,333,679,616 bytes free after routine checks. The build needs 22,884,901,888 bytes. The approved release cache alone would leave about 1.43 GB short. The task checkout has unpublished work. The coordinator left both caches intact and deferred the full build.
+- The new behavior needs the pending migration `20261219292000_studio_video_research`, web release and Companion 105. Signed-in acceptance, physical dictation and live idea quality remain open. The [previous live test](knowledge-v2-live-brainstorm-brief.md) used the earlier interface.

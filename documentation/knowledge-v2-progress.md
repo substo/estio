@@ -6,6 +6,8 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
+**17 December 2026 · Local integration.** [Six changes from a video to a working script](2026-12-17/studio-six-point-acceptance.md) are integrated. The browser and service checks used test data. The live test below predates these changes.
+
 **17 December 2026 · Local.** [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed the combined browser and database fixtures. Local commit `650e1a3f` built 101 pages. The current live release still uses the earlier chat handoff.
 
 **17 December 2026.** [Live Brainstorm and script brief](2026-12-17/knowledge-v2-live-brainstorm-brief.md) passed on green `54b94bab`, build `5ggzEcFVSOxQmdo9tGBZ-`, and Companion 104. Two Codex jobs completed. The signed-in browser and short numbered follow-ups still need verification.
@@ -22,6 +24,8 @@ The main orchestrator thread owns this file. Update it after every slice merges,
 - Do not delete rows. Mark them `dropped` with the reason.
 
 ## Model and thread policy
+
+**17 December exception.** The owner requested six separate assignments for the Studio workflow. The coordinator integrated the six branches and owns the combined checks. Keep one heavy task at a time on the Mac.
 
 **Current policy from 2026-12-16.** Astra 6.3 coordinates directly. Use Sol 6.2 for implementation, with low effort for routine work and medium for coupled changes. Pause Claude for two days. Use Astra 6.3 low or medium as a delegate only if comparable work shows a lower total cost. T3 lists Luna and Sol 6.2, but no Sol 6.3. Use up to two development agents on independent changes. Keep each change in its own worktree. Share one integration build and one release coordinator. Count retries, review and rework when assessing savings.
 
@@ -228,6 +232,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.20 | Studio memory from admin comments | doing | Sol | [Local implementation and checks](2026-12-16/knowledge-v2-studio-memory.md). Admins review exact suggestions and manage notes for future creative chats. Per-Location controls, concurrent edits, the captured model input and forgetting passed locally. [Live test](2026-12-17/knowledge-v2-live-brainstorm-brief.md) verified migration 20261219291000, web 54b94bab and Companion 104. One suggestion remained unaccepted. Cross-chat live recall remains open. |
 | 4.21 | One-click Brainstorm, feedback and internal research | doing | Codex | [Context and model input](2026-12-17/knowledge-v2-video-research.md). The first turn uses permitted internal material. Web requires opt-in. Pending Companion 105 and live quality checks. |
 | 4.22 | Shared editor, right panel, Mac status and Knowledge choice | doing | Codex | [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md). Local desktop, tablet and phone fixtures passed. Pending release and signed-in checks. |
+| 4.23 | Source to script in six assignments | doing | Codex | [Combined checks and limits](2026-12-17/studio-six-point-acceptance.md). Navigation, Ask AI, script editing, Mac status, Brainstorm and Knowledge sharing are integrated locally. The current live release uses the earlier flow. |
 
 ### Phase 4 video integration on 16 December
 
@@ -453,6 +458,7 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-17 | Assign the six Studio improvements to separate owners. Coordinate one integration and verification pass. | Owner |
 | 2026-12-17 | Start one Brainstorm round on click and refresh after feedback. Use permitted internal material automatically. Keep web research opt-in. Open the selected idea in a shared editor with an editable brief and Write script. | Owner choices for the Library and Content flow |
 | 2026-12-16 | Allow two independent subagents. Keep one coordinated build and deployment. Separate general Knowledge settings from the current subject. Unlink removes the active row immediately. | Owner |
 | 2026-12-16 | Respect the manual unlink of the 19-minute video. Do not retry its old destination. The separate 40-minute video retains Ask first. | Owner action |

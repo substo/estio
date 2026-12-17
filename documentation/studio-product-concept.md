@@ -10,6 +10,12 @@ Studio helps creators turn a source into original content they can review, edit 
 - Select **Use idea** to open the saved brief in the Content script editor. Library and Content both open this editor. An existing chat answer can become a brief through **Use as brief**. Save edits before **Write script** asks for a proposal.
 - Treat shared Knowledge as a separate decision. Offer one intact concept for Review or an explicit comparison of the whole video with a chosen destination.
 
+### Finding and using earlier work
+
+Use **Resume script** for the latest eligible draft. The **Script** tab lists related drafts and links to the editor. Earlier answers stay available under Ask AI. Select an individual idea as the brief when the reply contains several options. A saved brief takes precedence. Use **Back to source** to return to the same video.
+
+Keep the main conversation in a resizable right panel or the narrow-screen sheet. Keep approval separate from archiving. The shared Mac control reports readiness on demand for authorized admins. [See the six-part verification record](2026-12-17/studio-six-point-acceptance.md).
+
 ## How the Assistant should work
 
 1. **Research.** Use the current source, its transcript and available slide evidence. Let people inspect and approve cited findings or discuss them with the Assistant. Offer an evidence review in place. Show gaps in the evidence.
