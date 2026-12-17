@@ -41,6 +41,8 @@ Follow [UI design principles](documentation/ui-design-principles.md). The first 
 
 ## Release integration
 
+To deploy from a work thread, the owner says `ship`. The thread commits, pushes and sends a one-line request to the standing Release & disk keeper thread (see `~/.agents/skills/ship`). Work threads never deploy themselves.
+
 Before a full local build, typecheck or deploy on macOS, run `python3 scripts/local-heavy-work.py status`. Use `npm run build` and `npm run typecheck` so Estio checkouts share the local gate. Leave the gate file in place.
 
 Follow [one canonical release](documentation/release-workflow.md). Task worktrees merge into `release/studio-go-live`; deploy only its clean, committed, freshly fetched tip through the owned migrate-only script. Never deploy a sibling feature or dirty root. Preserve both parent changes and migrations. The server lease, deployed revision ancestry, immutable-input checks and release manifest are mandatory; do not bypass or delete locks. The shared root is a working branch; the dedicated canonical checkout owns deployments.

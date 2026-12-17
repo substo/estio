@@ -22,6 +22,18 @@ python3 scripts/worktree_closeout.py register "$WORKTREE" --session "$T3_THREAD_
 
 For a non-T3 checkout, pass the documented owning session or operator in `--session` and omit `--t3`. The record lives in the common Git directory under `estio-worktree-closeout/` and stores the session, branch and checkout identity across handoffs. Registration grants no cleanup permission.
 
+### Automatic disk cleanup
+
+The Release & disk keeper runs this procedure after every verified deploy, once the lease is released. Run it before a build if the build volume has less than 25 GB free. Measure free space before and after the cleanup.
+
+1. Remove directories that match `/private/tmp/estio-*` and are older than 3 days. Use `lsof +D` to check each directory for process use. Skip directories used by any process, build or deploy. Move every `*.log` file to `/private/tmp/estio-logs/` first. Preserve existing logs if names match. Exclude the log archive from cleanup.
+2. Remove entries under `~/.t3/scratch/` that are older than 14 days. Skip entries that a running process uses.
+3. Check task worktrees under `~/.t3/worktrees/Estio/` and `~/.codex/worktrees/`. Require a clean checkout. Confirm its HEAD is in the freshly fetched `origin/release/studio-go-live`. Exclude an ignored `.next` directory and the `node_modules` symlink from the clean check. Require 24 hours without activity. Skip worktrees with running, queued or waiting T3 work or current process use. An idle or completed T3 binding can remain. Run `git worktree remove` without `--force`. Keep the branch and the symlink target.
+4. For other worktrees idle for at least 3 days, remove only regenerable `.next` output. This can include pushed worktrees that the release branch does not contain. Preserve required build and recovery artifacts.
+5. Protect the shared root `/Users/martingreen/Projects/Estio` and the canonical checkout `/Users/martingreen/Projects/Estio-release`. Protect the companion checkout, `~/.cache/huggingface`, Docker data and paths with uncommitted or unpushed work. Apply these protections to all steps, including `.next` cleanup. Defer when ownership, activity or eligibility is unclear.
+
+Report `Disk: <before> → <after> GB free (removed: N worktrees, N tmp dirs, N .next)`. If free space stays below 25 GB, report the largest remaining items. Follow the manual closeout steps for cleanup outside these rules.
+
 ### Routine compiler-cache cleanup
 
 The owner gives standing approval to reclaim verified, regenerable Estio build output between deployments. Apply the checks below after each task build handoff and before the next build, even when the phase has a single deployment. The orchestrator owns this check. Use the existing scripts first. A separate cleanup agent is optional for a larger inventory.
@@ -29,9 +41,9 @@ The owner gives standing approval to reclaim verified, regenerable Estio build o
 1. After each build, record the result and release the task's own disposable fixtures. Preserve evidence and any build needed for deployment or recovery.
 2. At handoff, review the finished task from another checkout. Clear its eligible compiler cache. If the entire preview build is disposable, use the reviewed full build procedure below. Retain the checkout when needed.
 3. Before another build, check both volumes and reclaim eligible caches as needed. Measure actual free bytes again. Defer any checkout that fails verification. Never lower the companion reserve to pass the check.
-4. Report space recovered and any remaining shortfall. No repeat approval is needed for routine cleanup within this scope. Ask before removing anything outside it. Protect committed files, unpublished work, active sessions, user data, credentials, dependency links, backups and the shared, canonical and companion checkouts.
+4. Report space recovered and any remaining shortfall. Use standing approval for routine compiler-cache cleanup and the automatic disk cleanup above. Ask before removing anything outside these scopes. Protect committed files, unpublished work, active sessions, user data, credentials, dependency links, backups and the shared, canonical and companion checkouts.
 
-The agent infers whether a registered task is finished from Git, the recorded T3 thread and current process use. A completed T3 thread that still points to its checkout can qualify. An active, queued, waiting, missing or mismatched thread defers. Automatic cleanup requires a positively verified T3 registration because the installed CLI cannot provide a complete checkout ownership index. Register historical candidates only when their actual thread confirms the exact branch and path.
+The agent infers whether a registered task is finished from Git, the recorded T3 thread and current process use. A completed T3 thread that still points to its checkout can qualify. An active, queued, waiting, missing or mismatched thread defers. The compiler-cache script requires a verified T3 registration because the installed CLI cannot provide a complete checkout ownership index. Register historical candidates only when their actual thread confirms the exact branch and path.
 
 ```bash
 python3 scripts/worktree_closeout.py cache
