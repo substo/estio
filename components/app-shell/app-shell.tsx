@@ -82,6 +82,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
               locations={shell.locations}
               platformLoginLocations={shell.platformLoginLocations}
               canViewAiUsage={shell.canViewAiUsage}
+              canCheckMac={shell.canCheckMac}
               productConfig={productConfig}
               groups={groups}
               footerGroups={footerGroups}

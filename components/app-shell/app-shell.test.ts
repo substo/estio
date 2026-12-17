@@ -68,7 +68,7 @@ function renderHeader(app: "estio" | "substo", product: "crm" | "studio") {
   const { AppHeader } = loadHeader();
   const locations = [{ id: "a", name: "Agency A" }, { id: "b", name: "Agency B" }];
   const tree = AppHeader({
-    app, product, activeLocationId: "a", studioLocationId: "a", locations, platformLoginLocations: null, canViewAiUsage: true,
+    app, product, activeLocationId: "a", studioLocationId: product === "crm" ? null : "a", locations, platformLoginLocations: null, canViewAiUsage: true, canCheckMac: true,
     productConfig: { homeHref: product === "crm" ? "/admin" : "/studio", targets: { crm: { href: "/admin" }, studio: { href: "/studio" } }, navGroups: product === "crm" ? undefined : [] },
   });
   return { tree, ...describeHeader(tree) };
@@ -100,6 +100,7 @@ test("AppHeader binds the tenant selector and product switch to the rendered pro
     const props: Record<string, any> = {};
     walk(tree, (node) => { if (typeof node.type === "function") props[node.type.name] = node.props; });
     assert.equal(props.MacChip.locationId, "a");
+    assert.equal(props.MacChip.product, product);
     assert.equal(props.TenantHeaderSelector.product, product);
     assert.equal(props.TenantHeaderSelector.activeLocationId, "a");
     assert.equal(props.ProductSwitcher.active, product);
@@ -109,13 +110,16 @@ test("AppHeader binds the tenant selector and product switch to the rendered pro
 test("tenant widgets wait for a tenant and AI spend keeps a fixed slot for location admins only", () => {
   const { AppHeader } = loadHeader();
   const productConfig = { homeHref: "/studio", targets: { crm: { href: "/admin" }, studio: { href: "/studio" } }, navGroups: [] };
-  const names = (overrides: Record<string, unknown>) => describeHeader(AppHeader({ app: "substo", product: "studio", activeLocationId: "a", studioLocationId: "a", locations: [], platformLoginLocations: null, canViewAiUsage: true, productConfig, ...overrides })).items;
+  const names = (overrides: Record<string, unknown>) => describeHeader(AppHeader({ app: "substo", product: "studio", activeLocationId: "a", studioLocationId: "a", locations: [], platformLoginLocations: null, canViewAiUsage: true, canCheckMac: true, productConfig, ...overrides })).items;
   assert.equal(names({ studioLocationId: null }).includes("MacChip"), false);
+  assert.equal(names({ studioLocationId: "b" }).includes("MacChip"), false);
+  assert.equal(names({ canCheckMac: false }).includes("MacChip"), false);
+  assert.equal(names({ product: "crm", studioLocationId: null }).includes("MacChip"), true);
   assert.deepEqual(names({ activeLocationId: null }).filter((item) => /Bell|AICost|MacChip/.test(item)), []);
   assert.deepEqual(names({ canViewAiUsage: false }).filter((item) => /Bell|AICost/.test(item)), ["AdminNotificationBell"]);
   const source = read("components/app-shell/app-header.tsx");
-  assert.match(source, /AI_USAGE_SLOT_CLASS = "hidden min-w-\[13rem\] justify-end sm:flex"/);
-  assert.match(read("components/ai-cost-badge.tsx"), /h-8 w-\[13rem\][^"]*animate-pulse/);
+  assert.match(source, /AI_USAGE_SLOT_CLASS = "flex w-10 justify-end .*min-w-\[13rem\]"/);
+  assert.match(read("components/ai-cost-badge.tsx"), /h-8 w-full [^"]*w-\[13rem\][^"]*animate-pulse/);
   assert.match(read("components/mode-toggle.tsx"), /<Skeleton className="w-10 h-10 rounded-full"\/>/);
 });
 
@@ -165,4 +169,37 @@ test("Studio and settings pages use the shared profile menu or settings shell, n
     assert.doesNotMatch(read(file), /UserButton/, file);
   }
   assert.match(read("components/app-shell/app-header.tsx"), /<UserProfile \/>/);
+});
+
+test("only the shared header mounts Mac status, and only the chip requests it", () => {
+  const files = [...sources("app/(main)"), ...sources("components")];
+  const callers = (pattern: RegExp) => files.filter(file => pattern.test(read(file)));
+  assert.deepEqual(callers(/<MacChip[\s>]/), ["components/app-shell/app-header.tsx"]);
+  assert.deepEqual(callers(/\/studio\/mac-status\/api/), ["app/(main)/studio/_components/workspace/mac-chip.tsx"]);
+});
+
+test("Mac control requires an authorized admin membership on the current edition's own host", async () => {
+  for (const app of ["estio", "substo"]) {
+    let host = app;
+    const { getAppShellData } = uiModule("components/app-shell/app-shell-data.ts", {
+      "@/lib/auth/host-brand": { getHostBrandConfig: () => ({}), resolveHostBrand: () => host },
+      "next/headers": { headers: async () => new Map() },
+      "@/lib/location-config/service": { getLocationConfig: async () => null },
+      "@/lib/ai/usage-summary-scope": { canAccessAiUsageView: () => true },
+      "@/lib/auth/platform-access": { getPlatformAdminContext: async () => null },
+    });
+    const location = { id: "a", authRealm: app, access: "member" };
+    const visible = async (overrides = {}, impersonation: object | null = null) => (await getAppShellData({
+      app, studioLocationId: null, impersonation,
+      resolution: { status: "authorized", role: "ADMIN", clerkUserId: "user", availableLocations: [], location, ...overrides },
+    })).canCheckMac;
+    assert.equal(await visible(), true);
+    for (const override of [{ clerkUserId: null }, { status: "unauthenticated" }, { role: "MEMBER" }, { location: null },
+      { location: { ...location, access: "platform" } }, { location: { ...location, authRealm: "other" } }]) {
+      assert.equal(await visible(override), false);
+    }
+    assert.equal(await visible({}, { sessionId: "support" }), false);
+    host = "tenant";
+    assert.equal(await visible(), false);
+  }
 });

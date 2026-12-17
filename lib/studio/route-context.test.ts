@@ -119,3 +119,63 @@ test("Studio memory rejects a stale workspace, impersonation, a member and a for
   assert.equal(calls[1].p_user, "owner");
   assert.equal(calls[1].p_location, "location-a");
 });
+
+test("Mac status rejects stale or unauthorized reads before device storage and keeps failures private", async () => {
+  for (const app of ["estio", "substo"]) {
+    const owner = { app, userId: "owner", locationId: "location-a", role: "ADMIN" };
+    const member = { id: owner.locationId, authRealm: app, access: "member" };
+    let session: { userId: string | null; actor: boolean } = { userId: owner.userId, actor: false };
+    let access: typeof owner | null = owner;
+    let location = member;
+    let reads = 0;
+    const service = load("lib/studio/workspace/mac-status-server.ts", {
+      "server-only": {}, "@prisma/client": await import("@prisma/client"),
+      "@clerk/nextjs/server": { auth: async () => session },
+      "@/lib/auth/active-location": { resolveActiveLocation: async () => ({ location }) },
+      "../access": { getStudioAccess: async () => access },
+      "../ai-settings-policy": await import("./ai-settings-policy"),
+      "./mac-status": await import("./workspace/mac-status"),
+      "../studio-db": { studioDb: { one: async (query: { sql: string; values: unknown[] }) => {
+        reads++;
+        assert.match(query.sql, /where location_id = \? and app = \?\s+and created_by = \? and revoked_at is null/);
+        assert.deepEqual(query.values, [owner.locationId, app, owner.userId]);
+        if (reads > 1) throw new Error("private database detail");
+        return null;
+      } } },
+    });
+    const route = load("app/(main)/studio/(tenant)/mac-status/api/route.ts", {
+      "@/lib/studio/route-context": context(), "@/lib/studio/workspace/mac-status-server": service,
+    });
+    const get = async (tenant: string | null = owner.locationId) => {
+      const result = await route.GET(new Request(`https://${app}.test/studio/mac-status/api?locationId=other`, {
+        headers: tenant ? { "X-Studio-Tenant": tenant } : {},
+      }), { params: Promise.resolve({}) });
+      assert.match(result.headers.get("Cache-Control"), /no-store/);
+      return result;
+    };
+    assert.equal((await get(null)).status, 409);
+    assert.equal((await get("location-b")).status, 409);
+    assert.equal((await get("x".repeat(256))).status, 400);
+    session.userId = null;
+    assert.equal((await get()).status, 403);
+    session = { userId: owner.userId, actor: true };
+    assert.equal((await get()).status, 403);
+    session.actor = false;
+    for (access of [null, { ...owner, userId: "other" }, { ...owner, role: "MEMBER" }, { ...owner, locationId: "other" }]) {
+      assert.equal((await get()).status, 403);
+    }
+    access = owner;
+    for (location of [{ ...member, id: "other" }, { ...member, access: "platform" }, { ...member, authRealm: "other" }]) {
+      assert.equal((await get()).status, 403);
+    }
+    assert.equal(reads, 0);
+    location = member;
+    const none = await get();
+    assert.equal(none.status, 200);
+    assert.equal((await none.json()).label, "No Mac paired");
+    const unavailable = await get();
+    assert.equal(unavailable.status, 503);
+    assert.doesNotMatch(await unavailable.text(), /private database detail|No Mac paired/);
+    assert.equal(reads, 2);
+  }
+});

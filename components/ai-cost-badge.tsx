@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Sparkles, X, TrendingUp, Calendar, Clock, MessageSquare, Mic } from "lucide-react";
+import { Sparkles, RefreshCw, TrendingUp, Calendar, Clock, MessageSquare, Mic } from "lucide-react";
 import { getLocationAiUsageSummary, type LocationAiUsageSummary } from "@/app/(main)/admin/_actions/ai-usage";
 import {
     Dialog,
@@ -106,14 +106,17 @@ export function AICostBadge() {
 
     if (isLoading) {
         return (
-            <div className="h-8 w-[13rem] rounded-full bg-form-soft animate-pulse" />
+            <div className="h-8 w-full min-[900px]:w-[13rem] rounded-full bg-form-soft animate-pulse" />
         );
     }
 
     // Location-wide cost information is admin-only. The server action returns
     // null for members, so do not render a misleading zero-cost badge.
     if (!unifiedUsage) {
-        return loadFailed ? <button type="button" onClick={fetchUsage} className={formButtonClass({ variant: "link", size: "sm" })} title="Usage could not be loaded. Select to retry.">Usage unavailable. Retry</button> : null;
+        return loadFailed ? <button type="button" onClick={fetchUsage} className={formButtonClass({ variant: "link", size: "sm", className: "w-10 min-[900px]:w-auto" })} aria-label="AI usage unavailable. Retry" title="Usage could not be loaded. Select to retry.">
+            <RefreshCw aria-hidden="true" className="min-[900px]:hidden" />
+            <span className="hidden min-[900px]:inline">Usage unavailable. Retry</span>
+        </button> : null;
     }
 
     // Always show badge, even with zero usage
@@ -154,7 +157,7 @@ export function AICostBadge() {
                 onClick={() => setIsModalOpen(true)}
                 aria-haspopup="dialog"
                 aria-label={`AI usage: ${formatCost(combinedTodayCost)} today, ${formatCost(combinedThisMonthCost)} this month. Open details.`}
-                className={formButtonClass({ variant: "secondary", size: "sm", className: "gap-2 font-mono tabular-nums" })}
+                className={formButtonClass({ variant: "secondary", size: "sm", className: "w-10 gap-2 font-mono tabular-nums min-[900px]:w-auto [&>span]:hidden min-[900px]:[&>span]:inline" })}
             >
                 <Sparkles aria-hidden="true" />
                 <span><span className="font-sans text-form-muted">Today </span>{formatCost(combinedTodayCost)}</span>
@@ -164,7 +167,7 @@ export function AICostBadge() {
 
             {/* Detailed Usage Modal */}
             <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-                <DialogContent className="max-w-2xl">
+                <DialogContent className="max-h-[calc(100dvh-1rem)] max-w-2xl overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <Sparkles className="h-5 w-5" aria-hidden="true" />
