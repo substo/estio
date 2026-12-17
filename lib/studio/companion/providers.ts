@@ -28,6 +28,8 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
 export type NativeUsage = { input: number; cached: number | null; output: number };
 
 export interface TextRequest<T> {
+  /** Server-assembled video material from a leased Studio agent job. */
+  verifiedVideoContext?: boolean;
   workflowContext?: "subject_creation" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "transcript_correction" | "video_synthesis" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
@@ -130,7 +132,8 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       });
     },
     async generate<T>(request: TextRequest<T>): Promise<T> {
-      if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > (64 * 1024)) throw new Error("invalid_text_request");
+      const video = request.workflowContext === "studio_agent" && request.verifiedVideoContext === true;
+      if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || (!video && Buffer.byteLength(request.prompt) > 64 * 1024)) throw new Error("invalid_text_request");
       const pilot = request.knowledgeAgent;
       if (pilot && (request.repositoryRoot || request.webSearch)) throw new Error("invalid_text_request");
       const webSearch = request.webSearch === true;

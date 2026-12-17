@@ -373,7 +373,13 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
           {!source && !scriptEditor ? <Button type="button" variant="outline" className="min-h-9 text-xs" onClick={() => field.current?.focus()}>I have my own idea</Button> : null}
         </div>
       </div> : null}
-      {turns.map(turn => <div key={turn.id} className="space-y-3">
+      {turns.map(turn => turn.status === "failed" && turn.id !== last?.id
+        ? <details key={turn.id} className="break-words text-sm text-muted-foreground">
+          <summary className="cursor-pointer">Earlier request failed</summary>
+          <p className="whitespace-pre-wrap">{turn.message}</p>
+          <p>{turn.error ?? "The assistant stopped."}</p>
+        </details>
+        : <div key={turn.id} className="space-y-3">
         <div className="ml-6 whitespace-pre-wrap break-words rounded-lg bg-primary/10 p-3">
           {turn.message.length > 700 ? <details className="group">
             <summary className="cursor-pointer"><span className="group-open:hidden">{turn.message.slice(0, 400)}… </span>

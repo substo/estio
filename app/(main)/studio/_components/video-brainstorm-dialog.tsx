@@ -9,8 +9,8 @@ import { feedbackLimit, reactionMessage, recentLimit, type Reaction } from "@/li
 import { noteLimit } from "@/lib/studio/creator-memory";
 import { parseA2ui } from "@/lib/studio/a2ui";
 import {
-  automaticVideoChoice, videoBriefFits, videoBriefObservation, videoCreationMaterial, videoMaterialRefs, videoMaterialRevision,
-  VIDEO_BRIEF_FIELD_LIMITS, VIDEO_BRIEF_TOO_LARGE, type VideoCreationChoice, type VideoCreationEvidence, type VideoSynthesisRead,
+  automaticVideoChoice, videoCreationMaterial, videoMaterialRefs, videoMaterialRevision,
+  VIDEO_BRIEF_FIELD_LIMITS, type VideoCreationChoice, type VideoCreationEvidence, type VideoSynthesisRead,
 } from "@/lib/studio/video-creation-context";
 import { A2uiView } from "./a2ui-view";
 import { VoiceInput } from "./voice-input";
@@ -36,10 +36,11 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
     return !!material && await videoMaterialRevision(material, evidence.findings) === scope.revision;
   });
   const { turn, session } = round;
+  const [addingGoal, setAddingGoal] = useState(false);
   const [feedback, setFeedback] = useState("");
   const feedbackVersion = useRef(0);
   const [submitted, setSubmitted] = useState<{ turnId: string; text: string }>();
-  const automatic = automaticVideoChoice(result, evidence.findings, source);
+  const automatic = automaticVideoChoice(result, evidence.findings);
   const [focus, setFocus] = useState("automatic");
   const [context, setContext] = useState("");
   const [saved, setSaved] = useState("");
@@ -98,8 +99,8 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
     }
     const creative = brainstormFields(context, "", dismissed, shortlist, brandName);
     creative.direction = roundDirection() + "\n" + creative.direction;
-    if (creative.direction.length > VIDEO_BRIEF_FIELD_LIMITS.direction || !videoBriefFits(videoBriefObservation(material, evidence.findings, source, creative))) {
-      setError(VIDEO_BRIEF_TOO_LARGE); setSettings(true); return;
+    if (creative.direction.length > VIDEO_BRIEF_FIELD_LIMITS.direction) {
+      setError("Shorten the saved directions and try again."); setSettings(true); return;
     }
     const version = feedbackVersion.current;
     starting.current = true;
@@ -120,7 +121,7 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
     if (locked) return;
     if (session) {
       if (!turn) void round.read(session.turnIds[session.turnIds.length - 1]);
-    } else void generate(brainstormMessage);
+    } else void generate(feedback.trim() ? [brainstormMessage, feedback.trim()].join("\n") : brainstormMessage);
   }
   function close() {
     onOpen(false);
@@ -143,10 +144,16 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
     setSubmitted(undefined);
     setError("");
     setWeb(false);
+    setAddingGoal(false);
     setFocus("automatic");
     setContext(saved);
     setSettings(false);
     close();
+  }
+  function nextRound() {
+    // Restore a short instruction after a failed turn, even after reopening the draft.
+    const previous = turn?.status === "failed" ? turn.message.split("\nRecent preferences (titles only) ")[0] : "";
+    void generate(feedback.trim() || previous || "Suggest a new set of distinct ideas using this context.");
   }
   function answerChoice(choice: string) {
     void generate([choice, feedback.trim()].filter(Boolean).join("\n"));
@@ -157,6 +164,17 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
         onClick={open ? close : show}>{open ? "Hide brainstorm" : session ? "Resume brainstorm" : "Brainstorm with AI"}</Button>
       <span className="text-xs text-form-muted">{open ? "Feedback starts a new round." : "Uses your Mac subscription."}</span>
     </div>
+    {!session && !open ? <details open={addingGoal} onToggle={event => setAddingGoal(event.currentTarget.open)}>
+      <summary className="cursor-pointer py-1 text-sm text-form-muted">Add a goal (optional)</summary>
+      {addingGoal ? <VoiceInput label="What interests you?" placeholder="Say a few words or pick a topic below." limit={feedbackLimit} value={feedback} update={editFeedback} /> : null}
+      <div className="flex flex-wrap gap-2">
+        {automatic.conceptIndexes?.map(i => <Button key={i} variant="outline" type="button" size="sm"
+          className="h-auto min-h-11 max-w-full whitespace-normal text-left" aria-pressed={focus === String(i)}
+          onClick={() => setFocus(focus === String(i) ? "automatic" : String(i))}>
+          {focus === String(i) ? "✓ " : ""}{result.concepts[i].title}
+        </Button>)}
+      </div>
+    </details> : null}
     <div hidden={!open} id={triggerId + "-panel"} ref={panel} tabIndex={-1} onKeyDown={e => {
       if (e.key === "Escape" && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) { e.stopPropagation(); if (settings) setSettings(false); else close(); }
     }} className="min-w-0 rounded-form-block border border-form-line p-3 text-sm [overflow-wrap:anywhere]">
@@ -181,7 +199,7 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
         {focus === "automatic" ? <p className="text-sm text-form-muted">
           {automatic.conceptIndexes?.length
             ? "Overview and complete concepts with quotes · " + automatic.conceptIndexes.map(i => result.concepts[i].title).join(" · ")
-            : "Only the overview fits with its saved quotes. Select a concept to focus on it."}
+            : "Only the overview has complete supporting quotes."}
         </p> : null}
         {open ? <VoiceInput label="Direction for this brand" placeholder="Who is this for? What can you show?" limit={250} value={context} update={setContext} /> : null}
         {key && context.trim() && context.trim() !== saved ? <Button type="button" size="sm" variant="outline" onClick={() => save(context.trim())}>Remember on this device</Button> : null}
@@ -210,6 +228,10 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
           <p>Review a preference before you save it for your team. A note can have up to {noteLimit} characters.</p>
           <CreatorMemory locationId={round.tenant} locationName={turn.memoryLocation} preferences={preferences} />
         </div> : null}
+      </div> : null}
+      {!settings && focus === "overview" && automatic.conceptIndexes?.length ? <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span>Next round uses only the overview.</span>
+        <Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => setFocus("automatic")}>Include all supported concepts</Button>
       </div> : null}
       {web ? <p>Internet research enabled for this session.</p> : null}
       {turn?.status === "done" && turn.result ? <div key={turn.id} className="space-y-2">
@@ -244,12 +266,12 @@ export function VideoBrainstorm({ result, evidence, sessionKey, brandScope, bran
       </div> : null}
       {busy ? <p role="status" className="my-3">{turn?.status === "running" ? turn.activity.at(-1) || (turn.waiting === "queued" ? "Waiting for your Mac…" : "Developing ideas…") : "Working…"}</p> : null}
       {round.notice ? <p role="status">{round.notice}</p> : null}
-      {error || round.error || turn?.error ? <p role="alert" className="my-2 text-destructive">{error || round.error || turn?.error}</p> : null}
+      {error || round.error || (!busy && turn?.error) ? <p role="alert" className="my-2 text-destructive">{error || round.error || turn?.error}</p> : null}
       {round.retry ? <Button type="button" disabled={busy} onClick={round.retry}>Retry same request</Button> : null}
       <div className="mt-2 border-t border-form-line pt-2">
-        {open ? <VoiceInput label="Feedback" placeholder="Tell me what to keep, drop or look up…" limit={feedbackLimit} value={feedback} update={editFeedback} /> : null}
+        {open ? <VoiceInput label="Feedback" placeholder="A few words are enough. What should change?" limit={feedbackLimit} value={feedback} update={editFeedback} /> : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" disabled={blocked} onClick={() => void generate(feedback.trim() || "Suggest a new set of distinct ideas using this context.")}>New ideas</Button>
+          <Button type="button" size="sm" disabled={blocked} onClick={nextRound}>{turn?.status === "failed" ? "Try again" : "New ideas"}</Button>
           {session && turn ? <a className="text-xs underline" href={"/studio/content/" + session.recordId + "?mode=script&brief=open"}>Open editor</a> : null}
           {(session || round.retry) && !busy ? <Button type="button" variant="ghost" size="sm" onClick={startFresh}>Start fresh</Button> : null}
         </div>

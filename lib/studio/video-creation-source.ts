@@ -5,8 +5,8 @@ import { StudioCommandError } from "./command-error";
 import { getKnowledgeOutline, getLatestKnowledgeOutline } from "./knowledge-extraction";
 import { studioDb } from "./studio-db";
 import {
-  readyVideoSynthesis, videoBriefFits, videoBriefObservation, videoCreationEvidence, videoCreationMaterial,
-  videoMaterialRefs, videoMaterialRevision, VIDEO_BRIEF_TOO_LARGE, type PinnedVideoBrief, type VideoBriefCommand,
+  readyVideoSynthesis, videoBriefObservation, videoCreationEvidence, videoCreationMaterial,
+  videoMaterialRefs, videoMaterialRevision, type PinnedVideoBrief, type VideoBriefCommand,
 } from "./video-creation-context";
 
 export const VIDEO_BRIEF_CHANGED = "The saved video read changed or is unavailable. Reopen the brief in Knowledge.";
@@ -35,6 +35,5 @@ export async function resolveVideoCreationSource(access: StudioAccess, recordId:
   })));
   if (!refs.size || Object.keys(evidence).length !== refs.size || await videoMaterialRevision(material, evidence) !== command.revision) throw changed();
   const observation = videoBriefObservation(material, evidence, { id: source.id, title: source.title }, command.creative);
-  if (!videoBriefFits(observation)) throw new StudioCommandError(VIDEO_BRIEF_TOO_LARGE, 422);
   return { command, sourceId, observation };
 }

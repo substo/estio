@@ -17,7 +17,7 @@ test("a brand brainstorm gives the product context, negative and positive signal
   assert.match(fields.direction, /What I liked.*Bring your family/);
   assert.match(fields.direction, /My feedback: No evening scenes/);
   assert.equal(fields.example, "Exhibit kit");
-  assert.match(brainstormMessage, /missing product details/);
+  assert.match(brainstormMessage, /Suggest three video ideas for my audience/);
   const empty = brainstormFields("", "", [], []);
   assert.doesNotMatch(empty.direction, /What I liked|Avoid these angles|My feedback/);
   assert.match(empty.constraints, /unconfirmed profile details as questions/);
@@ -43,18 +43,17 @@ test("overview handoff pins the displayed wording and each quote, with no invent
 });
 
 test("automatic context includes complete supported concepts and retains the original overview hash for old selections", async () => {
-  const source = { id: crypto.randomUUID(), title: "Garden decisions" };
   const method = { ...overview, kind: "method" as const, steps: [overview, overview], details: [overview] };
   const result = { ...synthesis, concepts: [
     { ...method, steps: [overview, { ...overview, refs: ["missing"] }] },
-    { ...method, details: [{ ...overview, text: "果".repeat(3000) }] },
+    { ...method, details: [{ ...overview, text: "果".repeat(25000) }] },
     method,
     { ...method, kind: "viewpoint" as const, steps: [] },
   ] };
-  const choice = automaticVideoChoice(result, evidence, source);
-  assert.deepEqual(choice.conceptIndexes, [2, 3]);
+  const choice = automaticVideoChoice(result, evidence);
+  assert.deepEqual(choice.conceptIndexes, [1, 2, 3]);
   const material = videoCreationMaterial(result, choice)!;
-  assert.deepEqual(material.concepts.slice(1), result.concepts.slice(2));
+  assert.deepEqual(material.concepts.slice(1), result.concepts.slice(1));
   const original = { kind: "overview" as const, index: 0 };
   assert.deepEqual(videoCreationMaterial(result, original), videoCreationMaterial(synthesis, original));
   const revision = await videoMaterialRevision(material, evidence);

@@ -56,6 +56,10 @@ test("running and failed turns state what happened without internal reasoning", 
   const failed = render([{ ...base, id: "t3", status: "failed", error: "The model run stopped before answering.", result: null }]);
   assert.match(failed, /Nothing was changed/);
   assert.match(failed, /Send again/);
+  const recovered = render([{ ...base, id: "t0", status: "failed", error: "The assistant could not start.", result: null }, done]);
+  assert.match(recovered, /Earlier request failed/);
+  assert.match(recovered, /The assistant could not start/);
+  assert.doesNotMatch(recovered, /role="alert"|Send again/);
 });
 
 test("a fresh entry offers Resume versus Start new inline, without attaching to the old draft", () => {

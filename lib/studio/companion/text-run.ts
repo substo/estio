@@ -15,6 +15,16 @@ import type { Usage } from "../../build/contract";
 import { modelPattern, type LocalProvider, type LocalTextAdapter } from "./providers";
 import type { StudioDeviceConfig } from "../devices-policy";
 import { VIDEO_SYNTHESIS_PROMPT, validateVideoSynthesis, videoSynthesisInput, videoSynthesisInstructions, videoSynthesisSchema } from "../video-synthesis";
+// This leased snapshot is built by Studio from a pinned, access-checked video read.
+// The native provider handles the model's context window. Keep other transport bounds.
+const isVideoAgentSnapshot = (snapshot: unknown, workflow?: string) => {
+  const agent = snapshot as { mode?: unknown; observations?: Array<{
+    round?: unknown; result?: { videoReuse?: { concepts?: unknown }; items?: unknown };
+  }> } | null;
+  const first = agent?.observations?.[0];
+  return workflow === "script_brief" && agent?.mode === "studio_agent" && first?.round === 0
+    && Array.isArray(first.result?.videoReuse?.concepts) && Array.isArray(first.result.items);
+};
 const synthesisSpec = {
   workflow: "knowledge_synthesis", promptVersion: KNOWLEDGE_SYNTHESIS_PROMPT, instructions: synthesisInstructions,
   schema: synthesisSchema, validate: validateSynthesisOutput, instructionContext: "knowledge_synthesis",
@@ -69,7 +79,9 @@ export function createSubscriptionTextRunHandler(deps: {
       instructionContext: "video_synthesis" as const,
     } : readingLevels ? (p.promptVersion === CASCADE_READING_LEVELS_PROMPT ? cascadeReadingLevelsSpec : p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? (p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT ? synthesisSpec : legacySynthesisSpec) : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
       : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined);
-    if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > (readingLevels ? 56_000 : snapshotByteLimit(p.snapshot)))
+    const verifiedVideoContext = isVideoAgentSnapshot(p.snapshot, workflow);
+    if (p.promptVersion !== spec.promptVersion || (!verifiedVideoContext &&
+        Buffer.byteLength(JSON.stringify(p.snapshot)) > (readingLevels ? 56_000 : snapshotByteLimit(p.snapshot))))
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);
     const provider: LocalProvider = p.provider, model = typeof p.model === "string" ? p.model : undefined;
     const capacityWait = () => new StudioJobError("subscription_capacity", `Waiting for ${provider === "codex" ? "Codex" : "Claude"}'s subscription to be available.`, true, 300);
@@ -98,7 +110,7 @@ export function createSubscriptionTextRunHandler(deps: {
           + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(modelSnapshot);
         const generate = (extra: string) => adapter.generate({
           workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model, prompt: prompt + extra,
-          quickDerivation,
+          verifiedVideoContext, quickDerivation,
           onTiming: cascade && deps.log ? timing => deps.log?.({ event: "knowledge_cascade_generation", jobId: job.id, step: cascade.step, provider, ...timing }) : undefined,
           jsonSchema: spec.schema, validate, timeoutMs: 180_000, maxResultBytes: 23000,
         });

@@ -35,6 +35,8 @@ test("the assistant proposes exact words from current comments, never a paraphra
 });
 
 test("feedback, named interests and draft choices cannot silently become product capabilities", () => {
+  const previous = "Brainstorm three new video ideas for my brand. Use my brief and the saved brand profile. Ask me about missing product details before assuming them.";
+  assert.deepEqual(memorySuggestions(previous, []), []);
   const brief = brainstormFields("Our museum", "Use real visitors", ["Try a new app"], ["New building"]);
   assert.deepEqual(memorySuggestions(brainstormMessage, [], brief), [
     { kind: "purpose", text: "Our museum" }, { kind: "preference", text: "Use real visitors" },

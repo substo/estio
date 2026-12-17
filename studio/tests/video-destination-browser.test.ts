@@ -545,11 +545,11 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="max-w-2xl p-5"></div><script src="/fixture.js"></script>' });
     });
     const show = (state: object) => page.evaluate(snapshot => (globalThis as any).show(snapshot), state);
-    const allPoints = (panelName: RegExp) => page.locator("summary").filter({ hasText: panelName });
+    const allPoints = (panelName: RegExp) => page.getByRole("button", { name: panelName });
     async function openPoints(label = /^All saved points/) {
       const control = allPoints(label);
       await control.waitFor();
-      if (!await control.evaluate(el => (el.parentElement as HTMLDetailsElement).open)) {
+      if (await control.getAttribute("aria-expanded") !== "true") {
         await control.focus();
         await page.keyboard.press("Enter");
       }
@@ -560,7 +560,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     const action = panel.getByRole("button", { name: "Find key points", exact: true });
     const input = panel.getByLabel("Read from");
     await panel.getByText("Reads the transcript and any saved slide text.", { exact: false }).waitFor();
-    await panel.getByText("organize them and suggest content ideas", { exact: false }).waitFor();
+    await panel.getByText("find and organize key points", { exact: false }).waitFor();
     await input.selectOption("record_text:description");
     await panel.getByText("Reads the video description.", { exact: false }).waitFor();
     await input.selectOption("record_text:transcript");

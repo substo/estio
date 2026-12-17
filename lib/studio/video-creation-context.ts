@@ -116,8 +116,7 @@ export async function videoMaterialRevision(material: VideoMaterial, evidence: R
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export const VIDEO_BRIEF_TOO_LARGE = "This selection exceeds the Assistant’s context limit. Open a smaller concept or copy the complete brief.";
-export const VIDEO_CREATION_CONTEXT_BYTES = 16_000;
+export const VIDEO_BRIEF_TOO_LARGE = "Studio could not fit this brief in the draft. Choose a smaller selection or copy the complete brief.";
 
 export type VideoBriefEvidenceItem = AgentItem & { video: { type: VideoCreationEvidence["type"]; until: number | null; role: VideoCreationEvidence["role"] } };
 export type VideoBriefObservation = AgentObservation & {
@@ -137,23 +136,15 @@ export function videoBriefObservation(material: VideoMaterial, evidence: Record<
     videoReuse: { title: material.title, source: { id, title }, creative, concepts: material.concepts } };
 }
 
-export function videoBriefFits(observation: VideoBriefObservation) {
-  return new TextEncoder().encode(JSON.stringify(observation)).byteLength <= VIDEO_CREATION_CONTEXT_BYTES;
-}
-
-/** Leave space for the user's edited brief, profile and tool observations. Never cut a method
- * or one side of a disagreement to make it fit. The server independently replays the choice. */
+/** The browser sends indexes and a revision. The server verifies each complete
+ * concept and reconstructs its quotes. Provider context is measured at generation,
+ * never by the byte length of a browser's JSON encoding. */
 export function automaticVideoChoice(result: NonNullable<VideoSynthesisRead["result"]>,
-  evidence: Record<string, VideoCreationEvidence>, source: { id: string; title: string }): VideoCreationChoice {
+  evidence: Record<string, VideoCreationEvidence>): VideoCreationChoice {
   const overview: VideoCreationChoice = { kind: "overview", index: 0 };
-  const blank = { goal: "", direction: "", constraints: "", example: "", audience: "" };
-  const indexes: number[] = [];
-  for (const [index] of result.concepts.entries()) {
-    const material = videoCreationMaterial(result, { ...overview, conceptIndexes: [...indexes, index] });
-    if (!material || videoMaterialRefs(material).some(ref => !evidence[ref])) continue;
-    const observation = videoBriefObservation(material, evidence, source, blank);
-    // Keep this selection stable when only the user's direction changes between rounds.
-    if (new TextEncoder().encode(JSON.stringify(observation)).byteLength <= 8000) indexes.push(index);
-  }
+  const indexes = result.concepts.flatMap((_, index) => {
+    const material = videoCreationMaterial(result, { kind: "concept", index });
+    return material && videoMaterialRefs(material).every(ref => evidence[ref]) ? [index] : [];
+  });
   return indexes.length ? { ...overview, conceptIndexes: indexes } : overview;
 }

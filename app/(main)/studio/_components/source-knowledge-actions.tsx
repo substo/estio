@@ -238,11 +238,56 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
       </> : null}
     </div>;
 
+  const [pointsOpen, setPointsOpen] = useState(false);
+  const [readOpen, setReadOpen] = useState(false);
   const attention = busy || readError || Boolean(current?.stale || current?.stopped);
+  const readControls = canStart && input ? <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {inputs.length > 1 ? <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm sm:w-auto">
+          <span>Read from</span>
+          <select value={inputKey(input)} disabled={working || sameRequest || !allowAction}
+            onChange={event => setChoice(event.target.value)} className="fm-field !min-h-11 sm:!w-auto sm:max-w-64">
+            {inputs.map((item, index) => <option key={inputKey(item)} value={inputKey(item)}>
+              {item.mode === "upload_transcript" ? item.label
+                : item.mode === "source_units" && inputs.some(other => other !== item && other.mode === item.mode)
+                  ? `Imported video text ${inputs.slice(0, index + 1).filter(other => other.mode === item.mode).length}`
+                  : inputLabel(item.mode, item.inputId)}
+            </option>)}
+          </select>
+        </label> : null}
+        <Button ref={actionRef} type="button" className="min-h-11 aria-disabled:opacity-60" size="sm"
+          aria-disabled={working || !allowAction} aria-describedby={consentId} onClick={() => void findPoints()}>{action}</Button>
+        {requestError && retryPart && !sameRequest ? <Button type="button" variant="outline" size="sm" className="min-h-11"
+          aria-describedby={consentId} onClick={() => { actionRef.current?.focus(); void findPoints(true); }}>Read all parts again</Button> : null}
+      </div>
+      <p id={consentId} className="text-xs text-muted-foreground">
+        {readDescription(input)} New reads use the AI subscription on your paired Mac to find and organize key points.
+      </p>
+    </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null;
+  const renderReading = (archive?: React.ReactNode) => <div className="min-w-0 space-y-2">
+    {map ? <div className="rounded-form-block border border-form-line px-3 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <button type="button" className="min-h-11 text-left font-medium" aria-expanded={pointsOpen} aria-controls={headingId + "-points"}
+          onClick={() => setPointsOpen(!pointsOpen)}>
+          <span aria-hidden>{pointsOpen ? "▾ " : "▸ "}</span>
+          {showEarlier ? "Key points from the previous read" : "All saved points"} ({map.pointCount})
+        </button>
+        {canStart && input && !attention && !requestError ? <button type="button" className="min-h-11 text-sm font-medium text-form-muted hover:underline"
+          aria-expanded={readOpen} aria-controls={headingId + "-read"} onClick={() => setReadOpen(!readOpen)}>
+          {readOpen ? "Hide options" : "Read again"}
+        </button> : null}
+      </div>
+      <div id={headingId + "-read"} hidden={!readOpen && !attention && !requestError} className="border-t border-form-line py-3">{readControls}</div>
+      <div id={headingId + "-points"} hidden={!pointsOpen} className="py-2">
+        {archive}
+        <VideoKnowledgeMap key={map.id} view={map} videoId={videoId} />
+      </div>
+    </div> : readControls}
+  </div>;
   return <section aria-labelledby={headingId} className="min-w-0 space-y-3">
     <h3 id={headingId} className="sr-only">Video takeaways</h3>
     {readError ? progress : null}
-    {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope} brandScope={brandScope} brandName={brandName}
+    {result && reuseScope ? <VideoSynthesisReader reading={renderReading} key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope} brandScope={brandScope} brandName={brandName}
       citations={current!.citations} findings={current!.findings} source={evidence?.source} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current}
       remember={allowAction && canShare && evidence && rememberReadId ? (index, title) =>
         <VideoRememberDialog key={JSON.stringify([locationId, evidence.source.id, current!.id, rememberReadId, index])} locationId={locationId} conceptTitle={title}
@@ -265,39 +310,11 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
       {organizeError ? <p role="alert" className="break-words text-sm text-destructive">{organize.retry
         ? "Studio could not confirm the request. Retry to check the same request." : organizeError}</p> : null}
     </div> : null}
-    {map ? <details key={map.id} className="min-w-0 rounded-form-block border border-form-line p-3">
-      <summary className="min-h-10 cursor-pointer content-center rounded-form-field font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
-        {showEarlier ? "Key points from the previous read" : "All saved points"} ({map.pointCount})
-      </summary>
-      <div className="pt-2"><VideoKnowledgeMap view={map} videoId={videoId} /></div>
-    </details> : null}
+    {result && reuseScope ? null : renderReading()}
     {attention || result || organizing ? null : progress}
     {requestError ? <p role="alert" className="break-words text-sm text-destructive">
       {sameRequest ? "Studio could not confirm the request. Retry to check the same request." : requestError}
     </p> : null}
-    {canStart && input ? <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2">
-        {inputs.length > 1 ? <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm sm:w-auto">
-          <span>Read from</span>
-          <select value={inputKey(input)} disabled={working || sameRequest || !allowAction}
-            onChange={event => setChoice(event.target.value)} className="fm-field !min-h-11 sm:!w-auto sm:max-w-64">
-            {inputs.map((item, index) => <option key={inputKey(item)} value={inputKey(item)}>
-              {item.mode === "upload_transcript" ? item.label
-                : item.mode === "source_units" && inputs.some(other => other !== item && other.mode === item.mode)
-                  ? `Imported video text ${inputs.slice(0, index + 1).filter(other => other.mode === item.mode).length}`
-                  : inputLabel(item.mode, item.inputId)}
-            </option>)}
-          </select>
-        </label> : null}
-        <Button ref={actionRef} type="button" className="min-h-11 aria-disabled:opacity-60" size="sm"
-          aria-disabled={working || !allowAction} aria-describedby={consentId} onClick={() => void findPoints()}>{action}</Button>
-        {requestError && retryPart && !sameRequest ? <Button type="button" variant="outline" size="sm" className="min-h-11"
-          aria-describedby={consentId} onClick={() => { actionRef.current?.focus(); void findPoints(true); }}>Read all parts again</Button> : null}
-      </div>
-      <p id={consentId} className="text-xs text-muted-foreground">
-        {readDescription(input)} New reads use the AI subscription on your paired Mac to find key points, organize them and suggest content ideas.
-      </p>
-    </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
     {readError || (waiting && slow) || (organizeWaiting && organizeSlow) || blockedScope === scope ? <Button type="button" variant="outline" size="sm" className="min-h-11"
       onClick={() => router.refresh()}>Check progress</Button> : null}
   </section>;

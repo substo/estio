@@ -311,12 +311,25 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   if (!turn) throw new StudioCommandError("Message unavailable.", 404);
   if (turn.status === "running" && turn.rounds.length === 0) {
     try {
-      await enqueueRound(access, turn, 1, Boolean(videoBrief));
-    }
-    catch (error) {
-      // Another sender can commit the first round while this sender is handling an admission error.
-      await failUnqueuedTurn(access, turn.id, error instanceof StudioCommandError ? error.message : "The assistant could not start. Nothing was sent to a model.");
-      throw error;
+      try {
+        await enqueueRound(access, turn, 1, Boolean(videoBrief));
+      } catch (error) {
+        // Only retry first-round Mac admission. The same turn and deterministic request ID
+        // recover a committed review, even when the acknowledgement was lost.
+        if (!videoBrief || turn.provider !== "subscription" || !(error instanceof StudioDbError)
+          || !(error.status === 503 || ["40001", "40P01", "55P03", "57014"].includes(error.code ?? ""))) throw error;
+        await enqueueRound(access, turn, 1);
+      }
+    } catch (error) {
+      // The lock protects a concurrent successful submission. Never dispatch a second model job.
+      const saved = await failUnqueuedTurn(access, turn.id, error instanceof StudioCommandError ? error.message :
+        "Studio could not queue this request. Your draft is saved. Try again.");
+      if (error instanceof StudioCommandError || !videoBrief?.command.brainstormRound || !saved) throw error;
+      // Return the committed turn, including terminal failures. The client can resume the
+      // draft directly instead of mistaking a rejected send for a disconnected browser.
+      console.warn("Studio Brainstorm admission", {
+        code: error instanceof StudioDbError ? error.code ?? "connection" : "unknown", status: saved.status,
+      });
     }
   }
   return { recordId: row.id, turnId: turn.id, version: row.version };

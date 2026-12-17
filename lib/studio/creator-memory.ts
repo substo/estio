@@ -37,9 +37,13 @@ export function parseMemoryChange(raw: unknown): MemoryChange {
   return { action, version, id, kind: kind as MemoryKind, text: text.trim() };
 }
 
+// Saved turns can still contain the original generated starter.
+const isBrainstormStarter = (message: string) => message === brainstormMessage ||
+  message === "Brainstorm three new video ideas for my brand. Use my brief and the saved brand profile. Ask me about missing product details before assuming them.";
+
 // Invalid or overlong optional suggestions must not invalidate an otherwise useful script.
 export function readMemorySuggestions(input: unknown, message: string): MemorySuggestion[] {
-  if (!Array.isArray(input) || input.length > 3 || message === brainstormMessage) return [];
+  if (!Array.isArray(input) || input.length > 3 || isBrainstormStarter(message)) return [];
   return input.flatMap(item => {
     if (!item || typeof item !== "object" || typeof item.kind !== "string" || !Object.hasOwn(memoryKinds, item.kind)
       || typeof item.text !== "string" || !item.text.trim() || item.text.length > noteLimit || !message.includes(item.text)) return [];
@@ -55,7 +59,7 @@ export function memorySuggestions(message: string, decisions: AgentDecision[], b
     const text = input?.trim().replace(/\s+/g, " ");
     if (text && text.length <= noteLimit && !choices.some(c => c.text === text)) choices.push({ kind, text });
   }
-  if (message === brainstormMessage) {
+  if (isBrainstormStarter(message)) {
     add("purpose", brief?.example);
     add("preference", brief?.direction.split("\nMy feedback: ")[1]);
   } else {

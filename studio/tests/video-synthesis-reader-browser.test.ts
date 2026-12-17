@@ -121,6 +121,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       const rounds = new Map<string, string>();
       const completed = new Map<string, object>();
       const scopes = new Map<string, object>();
+      let failedMessage = "";
       let failAdvance = false;
       let failSend = false;
       let loseConfirmation = false;
@@ -172,6 +173,13 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
             }
             if (body.action === "advance" && rounds.has(body.turnId)) {
               if (failAdvance) { failAdvance = false; return route.fulfill({status: 503, json: {error: "Offline"}}); }
+              if (failedMessage) {
+                const turn = { id: body.turnId, seq: rounds.size, status: "failed", message: failedMessage, activity: [],
+                  error: "Studio could not queue this request. Your draft is saved. Try again.", videoScope: scopes.get(body.turnId) };
+                failedMessage = "";
+                completed.set(body.turnId, { turn });
+                return route.fulfill({ json: { turn } });
+              }
               completed.set(body.turnId, { turn: {
                 id: body.turnId, seq: rounds.size, status: "done", message: "Machine words", activity: [],
                 videoScope: scopes.get(body.turnId), memoryLocation: rounds.size > 6 ? undefined : "Exhibit Works", inputs: { context: [] },
@@ -260,7 +268,19 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await apply.waitFor({ state: "hidden" });
       assert.equal(await concepts.getByRole("button", { name: "Apply this concept" }).first().evaluate(el => el === document.activeElement), true);
 
-      const rawPoints = page.locator("summary").filter({ hasText: "All saved points (62)" });
+      const rawPoints = page.getByRole("button", {name: "All saved points (62)"});
+      const archive = page.locator('details[aria-label="Video analysis suggestions"]');
+      const openArchive = async () => {
+        if (await rawPoints.getAttribute("aria-expanded") !== "true") await rawPoints.click();
+        if (!await archive.evaluate(el => (el as HTMLDetailsElement).open)) await archive.locator("summary").first().click();
+      };
+      assert.ok((await rawPoints.boundingBox())!.y < (await brainstorm.boundingBox())!.y);
+      assert.equal(await brainstorm.getByText("Test evening access").count(), 0);
+      assert.equal(await archive.isVisible(), false);
+      const reread = page.getByRole("button", {name:"Read again",exact:true});
+      await reread.click();
+      await page.getByRole("button", {name:"Find key points again"}).waitFor();
+      await page.getByRole("button", {name:"Hide options",exact:true}).click();
       await rawPoints.focus();
       await page.keyboard.press("Enter");
       await page.getByRole("region", { name: "Video map" }).waitFor();
@@ -279,15 +299,17 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
       }
 
-      const short = brainstorm.getByRole("button", { name: "Shortlist Test a blank gallery" });
+      await openArchive();
+      const short = archive.getByRole("button", { name: "Shortlist Test a blank gallery" });
       await short.click();
       assert.equal(await short.getAttribute("aria-pressed"), "true");
       await page.reload();
+      await openArchive();
       await short.waitFor();
       await page.waitForFunction(() => document.querySelector('[aria-label="Shortlist Test a blank gallery"]')?.getAttribute("aria-pressed") === "true");
       assert.equal(writes.length, 0);
-      await brainstorm.getByText("Needs another quote", { exact: true }).click();
-      await brainstorm.getByRole("article").filter({ hasText: "Needs another quote" }).getByRole("button", { name: "Develop this idea" }).click();
+      await archive.getByText("Needs another quote", { exact: true }).click();
+      await archive.getByRole("article").filter({ hasText: "Needs another quote" }).getByRole("button", { name: "Develop this idea" }).click();
       const incompleteBrief = page.getByRole("dialog", { name: "Needs another quote" });
       assert.equal(await incompleteBrief.getByRole("button", { name: "Open in Studio" }).isDisabled(), true);
       assert.equal(await incompleteBrief.getByRole("button", { name: "Copy brief" }).isDisabled(), true);
@@ -298,8 +320,9 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       const notes = page.getByRole("textbox", { name: "My notes" });
       await notes.fill("My unsaved note");
       await page.getByRole("tab", { name: "Knowledge" }).click();
-      const selected = brainstorm.getByRole("article").filter({ hasText: "Test a blank gallery" });
+      const selected = archive.getByRole("article").filter({ hasText: "Test a blank gallery" });
       const develop = selected.getByRole("button", { name: "Develop this idea" });
+      await openArchive();
       await selected.locator("summary").click();
       await develop.click();
       const brief = page.getByRole("dialog", { name: "Test a blank gallery" });
@@ -337,6 +360,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await page.getByRole("tab", { name: "My notes" }).click();
       assert.equal(await notes.inputValue(), "My unsaved note");
       await page.getByRole("tab", { name: "Knowledge" }).click();
+      await openArchive();
       await selected.locator("summary").click();
       await develop.click();
       await brief.getByRole("button", { name: "Open in Studio" }).click();
@@ -377,11 +401,11 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         await page.keyboard.press("Escape");
         await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
       }
-      const evening = brainstorm.getByText("Test evening access", { exact: true });
-      const dismiss = brainstorm.getByRole("button", { name: "Dismiss Test evening access" });
+      const evening = archive.getByText("Test evening access", { exact: true });
+      const dismiss = archive.getByRole("button", { name: "Dismiss Test evening access" });
       await dismiss.click();
       await evening.waitFor({ state: "hidden" });
-      await brainstorm.getByRole("button", { name: "Undo" }).click();
+      await archive.getByRole("button", { name: "Undo" }).click();
       await evening.waitFor();
       if (touch) {
         const session = await page.context().newCDPSession(page);
@@ -397,15 +421,17 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         await page.keyboard.press("Enter");
       }
       await dismiss.waitFor({ state: "hidden" });
-      await brainstorm.getByRole("button", { name: "Dismiss Needs another quote" }).click();
-      await brainstorm.getByRole("button", { name: "Dismiss Test a blank gallery" }).click();
-      await brainstorm.getByText("All ideas dismissed.").waitFor();
-      await brainstorm.getByRole("button", { name: "Undo" }).click();
+      await archive.getByRole("button", { name: "Dismiss Needs another quote" }).click();
+      await archive.getByRole("button", { name: "Dismiss Test a blank gallery" }).click();
+      await archive.getByText("All ideas dismissed.").waitFor();
+      await archive.getByRole("button", { name: "Undo" }).click();
       assert.equal(await short.getAttribute("aria-pressed"), "true");
-      await brainstorm.getByRole("button", { name: "Undo" }).click();
+      await archive.getByRole("button", { name: "Undo" }).click();
       const beforeBrainstorm = writes.length;
       await page.reload();
-      await brainstorm.getByText("Dismissed (1)").waitFor();
+      await openArchive();
+      await archive.getByText("Dismissed (1)").waitFor();
+      await rawPoints.click();
       await page.evaluate(() => {
         (globalThis as any).draftEvents = [];
         window.addEventListener("studio:source-draft-created", e => (globalThis as any).draftEvents.push((e as CustomEvent).detail.sourceId));
@@ -415,7 +441,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await brainstorm.getByRole("button", { name: "Brainstorm with AI" }).press("Enter");
       await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
       const request = writes.filter(write => write.action === "send").at(-1)!;
-      assert.match(String(request.message), /Brainstorm three new video ideas for my brand/);
+      assert.match(String(request.message), /Suggest three video ideas for my audience/);
       assert.equal(request.provider, "subscription");
       assert.equal(request.confirmPaid, false);
       assert.equal(request.researchScope, "internal");
@@ -520,6 +546,10 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await show({status: "ready", other: true});
       await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).waitFor();
       if (viewport.width === 1280) {
+        await brainstorm.getByText("Add a goal (optional)").click();
+        await brainstorm.getByRole("button", {name:"Dictate What interests you?"}).click();
+        await brainstorm.getByRole("button", {name:"From test to rule"}).click();
+        assert.equal(writes.length, afterFeedback);
         loseConfirmation = true;
         await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).click();
         await retry.waitFor();
@@ -529,10 +559,19 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         assert.equal(writes.length, afterFeedback + 2);
         assert.deepEqual(writes.at(-1), {action:"advance", turnId:original.turnId});
         assert.equal(original.researchScope, "internal");
+        assert.match(String(original.message), /Avoid evening visits/);
+        assert.equal((original.videoBrief as {kind: string}).kind, "concept");
         assert.notEqual(original.recordId, request.recordId);
         await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
         const direction = brainstorm.getByLabel("Direction for this brand", {exact:true});
         assert.equal(await direction.inputValue(), "");
+        const scopePicker = brainstorm.getByLabel("Video material");
+        await scopePicker.selectOption("overview");
+        await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
+        await brainstorm.getByRole("button", {name:"Include all supported concepts"}).click();
+        await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
+        assert.equal(await scopePicker.inputValue(), "automatic");
+        assert.equal(writes.length, afterFeedback + 2);
         await direction.fill("Hands-on exhibits.");
         await brainstorm.getByRole("button", {name:"Dictate Direction for this brand"}).click();
         assert.equal(await direction.inputValue(), "Hands-on exhibits. Avoid evening visits.");
@@ -543,9 +582,19 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         assert.equal(await brainstorm.getByRole("button", {name:"Manage memory"}).count(), 0);
         await brainstorm.getByRole("button", {name:"Forget direction"}).click();
         assert.equal(await direction.inputValue(), "");
+        assert.equal(writes.length, afterFeedback + 2);
+        failedMessage = "Focus on access";
+        await brainstorm.getByLabel("Feedback", {exact:true}).fill(failedMessage);
+        await brainstorm.getByRole("button", {name:"New ideas", exact:true}).click();
+        await brainstorm.getByRole("button", {name:"Try again", exact:true}).waitFor();
+        const failedRound = writes.at(-2)!;
+        await brainstorm.getByLabel("Feedback", {exact:true}).fill("");
+        await brainstorm.getByRole("button", {name:"Try again", exact:true}).click();
+        await brainstorm.getByText("Exhibit 9", {exact:true}).waitFor();
+        assert.equal(writes.at(-2)?.recordId, failedRound.recordId);
+        assert.equal(writes.at(-2)?.message, "Focus on access");
         await brainstorm.getByRole("button", {name:"Start fresh"}).click();
         await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).waitFor();
-        assert.equal(writes.length, afterFeedback + 2);
       }
       const beforeStale = writes.length;
       await show({status: "ready"});

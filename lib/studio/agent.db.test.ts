@@ -936,7 +936,7 @@ test("duplicate non-video sends through the Location order share one review and 
   }
 });
 
-test("the selected Library video reaches the claimed model prompt, keeps exact evidence and fences changed input", async () => {
+test("the selected Library video reaches the claimed model prompt, keeps exact evidence and fences changed input", async t => {
   const video = crypto.randomUUID(), outlineId = crypto.randomUUID(), batchId = crypto.randomUUID(), recordId = crypto.randomUUID();
   const turns = () => sql("select id from studio.studio_agent_turns where record_id=$1::uuid", recordId);
   const quote = "Alba checks the soil before opening the valve. " + "The dry surface can hide moisture at the roots. ".repeat(9).trim();
@@ -1168,13 +1168,47 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   }
   const brainstorm = await command({ kind: "overview", index: 0 });
   const direction = brainstormFields("Demonstrate our kit with cost-first hooks", "No lab scenes", ["A test in a lab"], []);
-  const auto = automaticVideoChoice(result, evidence, snapshot.source);
+  // A multilingual overview can exceed the old 8/16/23 KB limits with complete methods.
+  // Keep the generated synthesis within its own schema and include the full source quotes.
+  const second = result.concepts[1];
+  for (let n = 0; n < 3; n++) second.details.push(block("Observation " + n, "観察".repeat(290), ref(4)));
+  for (let n = 0; n < 4; n++) details.push(block("Example " + n, "栽培".repeat(290), ref(3)));
+  for (let n = 0; n < 2; n++) steps.push(block("Check " + n, "水分".repeat(290), ref(2)));
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 21000);
+  await sql("UPDATE studio.studio_jobs SET result=$2::jsonb WHERE id=$1::uuid", finalJob, JSON.stringify({output:result}));
+  assert.deepEqual((await getKnowledgeOutline(loc, outlineId))?.synthesis?.result, result);
+  const auto = automaticVideoChoice(result, evidence);
   assert.deepEqual(auto.conceptIndexes, [0, 1]);
   const interactive = await command({ ...auto, brainstormRound: true });
-  await submit({ ...interactive, message: brainstormMessage, videoBrief: { ...interactive.videoBrief, creative: direction } });
+  const originalCall = db.call;
+  const unavailable = { ...interactive, turnId: crypto.randomUUID(), message: "Show soil testing" };
+  let attempts = 0;
+  const outage = t.mock.method(db, "call", async (fn: string, args?: Record<string, unknown>) => {
+    if (fn === "studio_enqueue_routed_text_run") { attempts++; throw new StudioDbError(503); }
+    return originalCall(fn, args);
+  });
+  try {
+    assert.equal((await submit(unavailable)).turnId, unavailable.turnId);
+  } finally { outage.mock.restore(); }
+  assert.equal(attempts, 2);
+  const stopped = await agent.readAgentTurn(loc, unavailable.turnId);
+  assert.equal(stopped?.status, "failed");
+  assert.match(stopped?.error ?? "", /Your draft is saved/);
+  assert.equal((await sql("SELECT id FROM studio.studio_idea_reviews WHERE snapshot#>>'{operation,turnId}'=$1", unavailable.turnId)).length, 0);
+  let requestCount = 0;
+  const admission = t.mock.method(db, "call", async (fn: string, args?: Record<string, unknown>) => {
+    if (fn === "studio_enqueue_routed_text_run" && requestCount++ === 0) throw new StudioDbError(500, "57014");
+    return originalCall(fn, args);
+  });
+  try {
+    await submit({ ...interactive, message: brainstormMessage, videoBrief: { ...interactive.videoBrief, creative: direction } });
+  } finally { admission.mock.restore(); }
+  assert.equal(requestCount, 2);
+  assert.equal((await sql("SELECT id FROM studio.studio_idea_reviews WHERE snapshot#>>'{operation,turnId}'=$1", interactive.turnId)).length, 1);
   const pitch = "Title: The garden test\nPremise: Compare two plots.\nAudience: New gardeners.\nSpoken opening: Which plot needs water?\nPayoff: See the readings.";
   await complete(step({ reply: "Try a garden test.", proposals: [{ stage: "Concept", text: pitch, rationale: "Use the kit outdoors.", evidenceIds: [ref(0)], verify: [] }] }), input => {
     assert.equal(input.brainstormRound, true);
+    assert.ok(Buffer.byteLength(JSON.stringify(input)) > 24000);
     assert.equal(input.memorySuggestionsVersion, undefined);
     const material = input.observations[0].result;
     assert.ok("videoReuse" in material);
@@ -1297,6 +1331,6 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);
   await assert.rejects(submit(unchanged), /saved video read changed/);
   await assert.rejects(submit({ ...unchanged, version: 0, recordId: crypto.randomUUID(), sourceId: source, sourceVersion: 1 }), /saved video read changed/);
-  assert.equal((await turns()).length, 10);
+  assert.equal((await turns()).length, 11, "the failed admission saved one turn, with no extra model prompt");
   assert.equal(prompts, 6);
 });

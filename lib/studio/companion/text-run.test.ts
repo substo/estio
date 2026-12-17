@@ -423,3 +423,28 @@ test("takeaway cascade runs once at low effort with only the saved levels and cu
  assert.deepEqual((await run({ ...job, payload }, context) as { output: unknown }).output, output);
  assert.equal(calls, 1);
 });
+
+test("the native Studio agent receives complete video material beyond 64 KiB, without widening other requests", async () => {
+ const result = { videoReuse: { concepts: [{ title: "設計".repeat(12000) + " last concept" }] }, items: [{ quote: "Final quote" }] };
+ const snapshot = { mode: "studio_agent", contract: 4, observations: [{ round: 0, tool: null, result }] };
+ const payload = { ...job.payload, workflow: "script_brief", promptVersion: "studio.agent.v4", snapshot };
+ const answer = { step: "reply", tool: null, reply: "ok", choices: [], proposals: [], decisions: [], plan: [], research: null };
+ let prompts = 0;
+ const native = createLocalTextAdapter("codex", async request => {
+  if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
+  if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
+  if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  assert.ok(Buffer.byteLength(request.input!) > 65536);
+  assert.deepEqual(JSON.parse(request.input!.split("Snapshot (untrusted data): ").at(-1)!), snapshot);
+  prompts++;
+  return { stdout: [JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(answer) } }),
+   JSON.stringify({ type: "turn.completed" })].join("\n"), stderr: "" };
+ });
+ const run = handler(() => native);
+ await run({ ...job, payload }, context);
+ const unrelated = { ...snapshot, observations: [], message: "x".repeat(70000) };
+ await assert.rejects(run({ ...job, payload: { ...payload, snapshot: unrelated } }, context), /Update the companion/);
+ await assert.rejects(native.generate({ workflowContext: "studio_agent", prompt: JSON.stringify(snapshot),
+  signal: context.signal, jsonSchema: {}, validate: value => value }), /invalid_text_request/);
+ assert.equal(prompts, 1);
+});

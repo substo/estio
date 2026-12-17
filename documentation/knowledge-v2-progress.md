@@ -235,6 +235,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.21 | One-click Brainstorm, feedback and internal research | doing | Codex | [Context and model input](2026-12-17/knowledge-v2-video-research.md). The first turn uses permitted internal material. Web requires opt-in. Pending Companion 105 and live quality checks. |
 | 4.22 | Shared editor, right panel, Mac status and Knowledge choice | doing | Codex | [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md). Local desktop, tablet and phone fixtures passed. Pending release and signed-in checks. |
 | 4.23 | Source to script in six assignments | doing | Codex | [Combined checks and limits](2026-12-17/studio-six-point-acceptance.md). All six changes are live. Signed-in testing saved and reopened a script after recovery. Investigate the initial HTTP 503 and improve automatic selection of complete methods. |
+| 4.24 | Complete video context and one active Brainstorm | doing | Codex | [Local changes and release checks](2026-12-17/studio-video-context-follow-up.md). Grouped saved points and reading controls. Added optional short goals and recovery on the same draft. Companion 106 and migration 20261219293000 await release. The cause of the earlier HTTP 503 remains unconfirmed. |
 
 ### Phase 4 video integration on 16 December
 

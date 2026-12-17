@@ -6,6 +6,10 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Local follow-up · Library and Brainstorm
+
+[The next version](2026-12-17/studio-video-context-follow-up.md) groups saved points and reading controls above Brainstorm. It keeps earlier video suggestions separate from the active session. Automatic selection includes complete supported concepts and quotes. The local version adds short voice or text goals and recovery on the same draft. Release and signed-in checks remain open.
+
 ## Live · From a video to a working script
 
 [The six Studio changes are live](2026-12-17/studio-six-point-acceptance.md#production-rollout-and-live-video-checks) on blue at `76bd15f4`, build `MpBYr7JDDn0_Zb82t-VPe`. Companion 105 is healthy. Both sites served this build. The migration, worker readiness and soak checks passed. The earlier 286 combined tests and 150 database tests used fixtures.
