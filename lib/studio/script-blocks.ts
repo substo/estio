@@ -67,7 +67,7 @@ export function scriptBlockSpan(blocks: readonly ScriptBlock[], id: string, rang
     if (!encoded) continue;
     if (block.id === id) {
       if (block.type === "break") return null;
-      const leading = block.type === "heading" ? (block.level ?? 1) + 1 : block.type === "visual" ? 1 : block.speaker ? encoded.indexOf("\n") + 1 : 0;
+      const leading = block.type === "heading" ? (block.level ?? 1) + 1 : block.type === "visual" ? 1 : scriptSpeaker(block.speaker ?? "") ? encoded.indexOf("\n") + 1 : 0;
       const text = encoded.slice(leading, block.type === "visual" ? -1 : undefined);
       if (range) {
         const { from, to } = range;
@@ -75,8 +75,15 @@ export function scriptBlockSpan(blocks: readonly ScriptBlock[], id: string, rang
         // Only project a literal selection into the canonical text if both offsets still match.
         // Never locate it by searching for the text. Repeated passages can be identical.
         const raw = block.text.slice(from, to);
+        if (!raw.trim() || raw.length > 1800) return null;
+        // Preserve selected spaces inside the paragraph. Only the block's
+        // outer padding disappears when saving its canonical text.
+        const position = clean(block.text.slice(0, from)).trimStart().length;
+        if (text.slice(position, position + raw.length) === raw) {
+          const start = offset + leading + position;
+          return { start, end: start + raw.length, text: raw };
+        }
         const selected = raw.trim();
-        if (!selected || selected.length > 1800) return null;
         const prefix = clean(block.text.slice(0, from + raw.length - raw.trimStart().length)).trimStart();
         if (text.slice(prefix.length, prefix.length + selected.length) !== selected) return null;
         const start = offset + leading + prefix.length;

@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, GripVertical, Lightbulb, Loader2, Plus, Redo2, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { scriptEditRequest } from "@/lib/studio/script-edit-request";
 import { SCRIPT_BRIEF_LIMIT } from "@/lib/studio/script-brief-edit-policy";
 import { FormButton } from "@/components/form/button";
 import { autosaveBriefAction, autosaveScriptAction, regenerateBlockAudioAction, type AutosaveResult } from "../(tenant)/content/actions";
 import {
-  BLOCK_LABELS, MAX_BLOCKS, blockAudioStatus, blocksDoc, blocksToScript, scriptBlockSpan, insertBlockAfter, makeBlockId, moveBlock, moveBlockTo, narrationBlocks, removeBlock, setBlockAudio, setBlockSpeaker, setBlockText, setBlockType, splitBlock,
+  BLOCK_LABELS, MAX_BLOCKS, blockAudioStatus, blocksDoc, blocksToScript, insertBlockAfter, makeBlockId, moveBlockTo, narrationBlocks, removeBlock, setBlockAudio, setBlockSpeaker, setBlockText, setBlockType, splitBlock,
   type BlockAudio, type BlockType, type ScriptBlock,
 } from "@/lib/studio/script-blocks";
 import { SourceQuoteDialog } from "./source-quote-dialog";
@@ -25,16 +26,16 @@ const placeholders: Record<BlockType, string> = { narration: "What you say out l
 type Save = "saved" | "unsaved" | "saving" | "error";
 
 /** Notion-style script editor. Blocks autosave through the version-fenced record save; the plain `script` is derived from them on the server. Every drag has a button and keyboard equivalent. */
-export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks, voices, initialVoiceId, archived, onVersion, initialBrief = "", briefOpen, onWriteScript, onScriptChange, onSaveState, onAskAboutBlock, savedScript, quoteMedia = [], clipReference }: {
-  locationId: string; recordId: string; version: number; initialBlocks: ScriptBlock[]; voices: readonly VoiceRow[]; initialVoiceId: string; archived: boolean;
+export function ScriptBlockEditor({ locationId, recordId, version, appliedVersion, initialBlocks, voices, initialVoiceId, archived, onVersion, initialBrief = "", briefOpen, onWriteScript, onScriptChange, onSaveState, onAskAboutBlock, savedScript, quoteMedia = [], clipReference }: {
+  locationId: string; recordId: string; version: number; appliedVersion?: number; initialBlocks: ScriptBlock[]; voices: readonly VoiceRow[]; initialVoiceId: string; archived: boolean;
   onVersion: (version: number, savedHere?: boolean) => void; initialBrief?: string; briefOpen?: boolean;
   onWriteScript?: (brief: string, origin: HTMLElement) => void;
   onScriptChange?: (hasScript: boolean) => void;
-  onSaveState?: (saved: boolean) => void;
+  onSaveState?: (saved: boolean, scriptChanged: boolean) => void;
   savedScript: string;
   clipReference?: SourceClipReference | null;
   quoteMedia?: readonly { id: string; name: string }[];
-  onAskAboutBlock?: (selection: AgentSelection, label: string, origin: HTMLElement, prompt?: string) => void;
+  onAskAboutBlock?: (selection: AgentSelection, label: string, origin: HTMLElement, prompt: string, version: number) => void;
 }) {
   const router = useRouter();
   const [brief, setBrief] = useState(initialBrief);
@@ -42,6 +43,9 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
   const [expanded, setExpanded] = useState(Boolean(briefOpen || (!savedScript && initialBrief)));
   const [starting, setStarting] = useState(false);
   const [selected, setSelected] = useState<{ id: string; from: number; to: number } | null>(null);
+  // Keep the first textarea mounted through the first keystroke, paste or IME
+  // composition. The empty view itself is never written to the record.
+  const [starter] = useState<ScriptBlock>(() => ({ id: makeBlockId(), text: "", type: "narration" }));
   const [blocks, setBlocks] = useState(initialBlocks);
   const [voiceOverride, setVoiceOverride] = useState(initialVoiceId);
   const [save, setSave] = useState<Save>("saved");
@@ -70,6 +74,8 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
   const quoteTrigger = useRef<HTMLButtonElement | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const pointer = useRef<{ pointerId: number; id: string; blocks: ScriptBlock[] } | null>(null);
+  const [moveNotice, setMoveNotice] = useState("");
   const past = useRef<ScriptBlock[][]>([]), future = useRef<ScriptBlock[][]>([]), lastPush = useRef({ key: "", at: 0 });
   const blocksRef = useRef(blocks), voiceRef = useRef(voiceOverride);
   const versionRef = useRef(version), lastSaved = useRef(JSON.stringify(blocksDoc(initialBlocks)) + "\n" + initialVoiceId);
@@ -78,7 +84,8 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
   const serverScript = useRef(savedScript);
   useEffect(() => {
     if (version <= versionRef.current) return;
-    if (initialBrief !== savedBrief.current) {
+    const appliedHere = version === appliedVersion;
+    if (!appliedHere && initialBrief !== savedBrief.current) {
       if (draftBrief.current !== savedBrief.current) {
         conflict.current = true;
         setSave("error");
@@ -89,30 +96,37 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
       setBrief(initialBrief);
       if (initialBrief) setExpanded(true);
     }
-    if (savedScript !== serverScript.current || initialVoiceId !== voiceRef.current) {
+    if (savedScript !== serverScript.current || (!appliedHere && initialVoiceId !== voiceRef.current)) {
       if (`${JSON.stringify(blocksDoc(blocksRef.current))}\n${voiceRef.current}` !== lastSaved.current) {
         conflict.current = true;
         setSave("error");
         setSaveError("This piece changed while you were editing. Your edits are still here; reload the latest piece and review before saving.");
         return;
       }
+      const previous = blocksRef.current;
       serverScript.current = savedScript;
       blocksRef.current = initialBlocks;
-      voiceRef.current = initialVoiceId;
-      lastSaved.current = `${JSON.stringify(blocksDoc(initialBlocks))}\n${initialVoiceId}`;
-      past.current = []; future.current = [];
-      setBlocks(initialBlocks); setVoiceOverride(initialVoiceId); setSave("saved"); setSaveError("");
+      if (!appliedHere) voiceRef.current = initialVoiceId;
+      lastSaved.current = `${JSON.stringify(blocksDoc(initialBlocks))}\n${voiceRef.current}`;
+      past.current = appliedHere ? [...past.current.slice(-99), previous] : [];
+      future.current = [];
+      lastPush.current = { key: "", at: 0 };
+      setSelected(null); setSlashFor(null); setFocusError("");
+      setBlocks(initialBlocks); setVoiceOverride(voiceRef.current); setSave("saved"); setSaveError("");
     }
     versionRef.current = version;
     onVersion(version, false);
-  }, [initialBrief, initialBlocks, initialVoiceId, onVersion, savedScript, version]);
+  }, [appliedVersion, initialBrief, initialBlocks, initialVoiceId, onVersion, savedScript, version]);
 
   const effectiveVoice = voices.find(v => v.id === voiceOverride) ?? voices.find(v => v.isDefault) ?? voices[0] ?? null;
   const hosted = Boolean(effectiveVoice && effectiveVoice.provider !== "local");
   const json = JSON.stringify(blocksDoc(blocks));
-  useEffect(() => { blocksRef.current = blocks; voiceRef.current = voiceOverride; }, [blocks, voiceOverride]);
 
-  useEffect(() => { onSaveState?.(save === "saved" && brief === savedBrief.current && `${json}\n${voiceOverride}` === lastSaved.current); }, [save, brief, json, voiceOverride, onSaveState]);
+  useEffect(() => {
+    const changed = `${json}\n${voiceOverride}` !== lastSaved.current;
+    onSaveState?.(save === "saved" && !busy && brief === savedBrief.current && !changed,
+      changed && blocksToScript(blocks) !== serverScript.current);
+  }, [save, busy, brief, json, blocks, voiceOverride, onSaveState]);
 
   // ---- saving: one request at a time, always with the newest version. A stale version is refused by the database and never overwritten. ----
   const persisted = useRef(false); // legacy scripts get fresh block ids on every server read until the blocks are saved once
@@ -172,35 +186,54 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
 
   // ---- editing: every change goes through commit() so undo sees it ----
   const commit = (next: ScriptBlock[], coalesce?: string) => {
-    setSelected(null);
+    if (archived) return;
+    setSelected(null); setFocusError("");
     const now = Date.now();
     if (!(coalesce && lastPush.current.key === coalesce && now - lastPush.current.at < 1200)) { past.current = [...past.current.slice(-99), blocksRef.current]; }
     lastPush.current = { key: coalesce ?? "", at: now }; future.current = [];
     blocksRef.current = next; setBlocks(next);
   };
-  const undo = () => { setSelected(null); const prev = past.current.pop(); if (!prev) return; future.current.push(blocksRef.current); lastPush.current = { key: "", at: 0 }; blocksRef.current = prev; setBlocks(prev); };
-  const redo = () => { setSelected(null); const next = future.current.pop(); if (!next) return; past.current.push(blocksRef.current); blocksRef.current = next; setBlocks(next); };
+  const undo = () => { if (archived) return; setSlashFor(null); setSelected(null); const prev = past.current.pop(); if (!prev) return; future.current.push(blocksRef.current); lastPush.current = { key: "", at: 0 }; blocksRef.current = prev; setBlocks(prev); };
+  const redo = () => { if (archived) return; setSlashFor(null); setSelected(null); const next = future.current.pop(); if (!next) return; past.current.push(blocksRef.current); blocksRef.current = next; setBlocks(next); };
   useEffect(() => { const f = focusNext.current; if (!f) return; focusNext.current = null; const el = fields.current.get(f.id); if (el) { el.focus(); if (f.caret !== undefined && el instanceof HTMLTextAreaElement) el.setSelectionRange(f.caret, f.caret); } });
 
   const addAfter = (afterId: string | null, type: BlockType) => { const id = makeBlockId(); focusNext.current = { id }; commit(insertBlockAfter(blocksRef.current, afterId, type, id)); };
-  const move = (id: string, delta: -1 | 1) => { focusNext.current = { id }; commit(moveBlock(blocksRef.current, id, delta)); };
+  const reorder = (id: string, index: number, handle?: HTMLButtonElement) => {
+    const current = blocksRef.current;
+    const from = current.findIndex(block => block.id === id);
+    if (archived || from < 0 || from === index || !current[index]) return;
+    if (handle) requestAnimationFrame(() => handle.focus());
+    else focusNext.current = { id };
+    commit(moveBlockTo(current, id, index));
+    setMoveNotice(`Moved ${BLOCK_LABELS[current[from].type]} to position ${index + 1} of ${current.length}.`);
+  };
+  const cancelDrag = () => { pointer.current = null; setDragId(null); setOverId(null); };
+  const pointerTarget = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = pointer.current;
+    if (!drag || drag.pointerId !== event.pointerId || drag.blocks !== blocksRef.current) return null;
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-script-block]");
+    return row && row.parentElement === event.currentTarget.closest("ol") ? drag.blocks[Number(row.dataset.scriptBlock)]?.id : null;
+  };
   const changeType = (id: string, type: BlockType) => { focusNext.current = { id }; setSlashFor(null); commit(setBlockType(blocksRef.current, id, type)); };
 
   const onKey = (event: React.KeyboardEvent<HTMLTextAreaElement>, block: ScriptBlock, index: number) => {
     const el = event.currentTarget;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
-    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); move(block.id, event.key === "ArrowUp" ? -1 : 1); return; }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (slashFor === block.id) { const first = slashOptions(block.text)[0]; if (first) { commit(setBlockText(setBlockType(blocksRef.current, block.id, first), block.id, ""), "slash"); setSlashFor(null); focusNext.current = { id: block.id }; } return; }
+      if (blocksRef.current.length >= MAX_BLOCKS) { setFocusError("This script has reached the block limit."); return; }
       const id = makeBlockId(); focusNext.current = { id, caret: 0 };
-      commit(splitBlock(blocksRef.current, block.id, el.selectionStart ?? block.text.length, id)); return;
+      const current = blocksRef.current.length ? blocksRef.current : [starter];
+      const input = el.selectionStart === el.selectionEnd ? current :
+        setBlockText(current, block.id, block.text.slice(0, el.selectionStart) + block.text.slice(el.selectionEnd));
+      commit(splitBlock(input, block.id, el.selectionStart, id)); return;
     }
     if (event.key === "Backspace" && block.text === "" && index > 0) { event.preventDefault(); const prev = blocksRef.current[index - 1]; focusNext.current = { id: prev.id, caret: prev.text.length }; commit(removeBlock(blocksRef.current, block.id)); return; }
     if (event.key === "Escape") setSlashFor(null);
   };
   const slashOptions = (text: string) => TYPES.filter(t => BLOCK_LABELS[t].toLowerCase().startsWith(text.slice(1).toLowerCase()) || t.startsWith(text.slice(1).toLowerCase()));
-  const onText = (block: ScriptBlock, text: string) => { setSlashFor(/^\/[a-z ]*$/i.test(text) ? block.id : null); commit(setBlockText(blocksRef.current, block.id, text), `text:${block.id}`); };
+  const onText = (block: ScriptBlock, text: string) => { setSlashFor(/^\/[a-z ]*$/i.test(text) ? block.id : null); commit(setBlockText(blocksRef.current.length ? blocksRef.current : [starter], block.id, text), `text:${block.id}`); };
 
   // ---- audio ----
   const regenerate = async (only: string[] | null, label: string) => {
@@ -228,8 +261,9 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
     if (!onWriteScript || !draftBrief.current.trim() || starting || archived) return;
     setStarting(true);
     try {
+      const before = blocksRef.current, beforeBrief = draftBrief.current;
       if (!await persist()) return;
-      if (savedBrief.current !== draftBrief.current || `${JSON.stringify(blocksDoc(blocksRef.current))}\n${voiceRef.current}` !== lastSaved.current) {
+      if (before !== blocksRef.current || beforeBrief !== draftBrief.current || savedBrief.current !== draftBrief.current || `${JSON.stringify(blocksDoc(blocksRef.current))}\n${voiceRef.current}` !== lastSaved.current) {
         setFocusError("Your draft changed while saving. Review your edits and select Write script again.");
         return;
       }
@@ -237,22 +271,24 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
       onWriteScript(savedBrief.current, origin);
     } finally { setStarting(false); }
   };
-  const brainstorm = async (block: ScriptBlock, index: number, origin: HTMLElement, prompt?: string) => {
+  const suggest = async (index: number, origin: HTMLElement, range?: { from: number; to: number }) => {
+    if (!onAskAboutBlock || starting || archived || busy) return;
+    const before = blocksRef.current, beforeBrief = draftBrief.current;
+    setStarting(true);
     setFocusError("");
-    if (!onAskAboutBlock) {
+    try {
       if (!await persist()) return;
-      const prompt = `Brainstorm this ${BLOCK_LABELS[block.type].toLowerCase()} from my script. Give me three different ways to do it, keeping the rest of the script as it is.\n\n"${block.text.slice(0, 1200)}"`;
-      try { sessionStorage.setItem(`studio-agent-prefill:${recordId}`, prompt); } catch { /* the agent still opens */ }
-      router.push(`/studio/content/create?draft=${recordId}`);
-      return;
-    }
-    const before = blocksRef.current;
-    const range = selected?.id === block.id ? selected : undefined;
-    const span = scriptBlockSpan(before, block.id, range);
-    if (!span) { setFocusError("Select up to 1,800 characters within a single paragraph and try again."); return; }
-    if (!await persist(blocksToScript(before) !== serverScript.current)) return;
-    if (before !== blocksRef.current) { setFocusError("The blocks changed while saving. Choose the block again."); return; }
-    onAskAboutBlock({ stage: "Script", action: "rewrite", ...span }, `${BLOCK_LABELS[block.type]} ${index + 1}`, origin, prompt);
+      if (before !== blocksRef.current || beforeBrief !== draftBrief.current || beforeBrief !== savedBrief.current) {
+        setFocusError("Your script or brief changed while saving. Select the text again.");
+        return;
+      }
+      const request = scriptEditRequest(before, index, serverScript.current, beforeBrief, range);
+      if (!request) {
+        setFocusError("Select up to 1,800 characters that match the saved text in one block.");
+        return;
+      }
+      onAskAboutBlock(request.selection, request.label, origin, request.message, versionRef.current);
+    } finally { setStarting(false); }
   };
 
   const statusLabel = save === "saving" ? "Saving…" : save === "unsaved" ? "Unsaved changes" : save === "error" ? "Not saved" : "All changes saved";
@@ -264,8 +300,8 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
         <div className="flex flex-wrap items-center gap-2">
           <ScriptReadingDialog blocks={blocks} />
           <span role="status" aria-live="polite" className={`text-xs ${save === "error" ? "text-destructive" : "text-muted-foreground"}`}>{statusLabel}</span>
-          <button type="button" className={btn} onClick={undo} aria-label="Undo" disabled={!past.current.length}><Undo2 aria-hidden className="size-4" /></button>
-          <button type="button" className={btn} onClick={redo} aria-label="Redo" disabled={!future.current.length}><Redo2 aria-hidden className="size-4" /></button>
+          <button type="button" className={btn} onClick={undo} aria-label="Undo" disabled={archived || !past.current.length}><Undo2 aria-hidden className="size-4" /></button>
+          <button type="button" className={btn} onClick={redo} aria-label="Redo" disabled={archived || !future.current.length}><Redo2 aria-hidden className="size-4" /></button>
         </div>
       </div>
       <div id={`brief-${recordId}`} hidden={!expanded} className="space-y-3">
@@ -286,7 +322,7 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
         <details className="min-w-0 max-w-full">
           <summary className="cursor-pointer py-2 text-sm text-muted-foreground">Voice settings</summary>
           {voices.length ? <label className="block text-sm font-medium">Voice for this piece
-            <select value={voiceOverride} onChange={event => setVoiceOverride(event.target.value)} disabled={archived} className="mt-1 block min-h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm">
+            <select value={voiceOverride} onChange={event => { voiceRef.current = event.target.value; setVoiceOverride(voiceRef.current); }} disabled={archived} className="mt-1 block min-h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm">
               <option value="">Location default{voices.find(v => v.isDefault) ? ` (${voices.find(v => v.isDefault)!.name})` : voices[0] ? ` (${voices[0].name})` : ""}</option>
               {voices.map(v => <option key={v.id} value={v.id}>{v.name} · {providerLabels[v.provider]}</option>)}
             </select></label>
@@ -294,45 +330,73 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
           {effectiveVoice && !hosted ? <p className="text-xs text-muted-foreground">This voice runs on this Mac. Its audio is made when you make the video.</p> : null}
         </details>
       </div>
+      <span className="sr-only" role="status">{moveNotice}</span>
       <ol className="space-y-2" aria-label="Script blocks">
-        {blocks.map((block, index) => {
+        {(blocks.length ? blocks : [starter]).map((block, index) => {
+          const empty = !blocks.length;
           const status = blockAudioStatus(block, effectiveVoice?.id ?? null);
           const sourceQuote = block.type === "visual" ? readSourceQuoteCue(block.text) : null;
           const isBreak = block.type === "break";
           // The nth spoken block is the nth line of the transcript, so the transcript can jump here.
           const spoken = narrationBlocks(blocks).findIndex(b => b.id === block.id);
           return (
-            <li key={block.id} data-narration={spoken >= 0 ? spoken : undefined} onDragOver={event => { if (dragId) { event.preventDefault(); setOverId(block.id); } }} onDragLeave={() => setOverId(o => o === block.id ? null : o)}
-              onDrop={event => { event.preventDefault(); if (dragId && dragId !== block.id) commit(moveBlockTo(blocksRef.current, dragId, index)); setDragId(null); setOverId(null); }}
-              className={`relative rounded-lg border border-transparent bg-background p-1 pl-11 hover:border-border focus-within:border-border ${overId === block.id && dragId !== block.id ? "border-primary ring-1 ring-primary" : ""} ${dragId === block.id ? "opacity-50" : ""}`}>
-                <button type="button" draggable={!archived} onDragStart={event => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", block.id); setDragId(block.id); }} onDragEnd={() => { setDragId(null); setOverId(null); }}
-                  className={`${btn} absolute left-0 top-1 cursor-grab border-transparent text-muted-foreground`} aria-label={`Drag to reorder ${BLOCK_LABELS[block.type]} ${index + 1}. Or use Move up and Move down, or Alt plus arrow keys.`}><GripVertical aria-hidden className="size-4" /></button>
+            <li key={block.id} data-script-block={index}
+              onKeyDown={event => {
+                if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+                event.preventDefault();
+                const handle = event.currentTarget.querySelector<HTMLButtonElement>("[data-grip]");
+                reorder(block.id, index + (event.key === "ArrowUp" ? -1 : 1), event.target instanceof HTMLTextAreaElement ? undefined : handle ?? undefined);
+              }}
+              data-narration={spoken >= 0 ? spoken : undefined} onDragOver={event => { if (dragId) { event.preventDefault(); setOverId(block.id); } }} onDragLeave={() => setOverId(o => o === block.id ? null : o)}
+              onDrop={event => { event.preventDefault(); if (dragId) reorder(dragId, index); cancelDrag(); }}
+              className={`relative rounded-lg border border-transparent bg-background p-1 ${empty ? "" : "pl-11"} hover:border-border focus-within:border-border ${overId === block.id && dragId !== block.id ? "border-primary ring-1 ring-primary" : ""} ${dragId === block.id ? "opacity-50" : ""}`}>
+                {!empty ? <button type="button" key="grip" data-grip disabled={archived} draggable={!archived}
+                  onDragStart={event => {
+                    if (pointer.current) { event.preventDefault(); return; }
+                    event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", block.id); setDragId(block.id);
+                  }} onDragEnd={cancelDrag}
+                  onPointerDown={event => {
+                    if (event.pointerType === "mouse" || !event.isPrimary || archived) return;
+                    event.preventDefault();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    pointer.current = { pointerId: event.pointerId, id: block.id, blocks: blocksRef.current };
+                    setDragId(block.id);
+                  }}
+                  onPointerMove={event => { if (pointer.current?.pointerId === event.pointerId) setOverId(pointerTarget(event) ?? null); }}
+                  onPointerUp={event => {
+                    if (pointer.current?.pointerId !== event.pointerId) return;
+                    const target = pointerTarget(event);
+                    if (target) reorder(pointer.current.id, blocksRef.current.findIndex(row => row.id === target), event.currentTarget);
+                    cancelDrag();
+                  }}
+                  onPointerCancel={cancelDrag} onLostPointerCapture={event => { if (pointer.current?.pointerId === event.pointerId) cancelDrag(); }}
+                  className={`${btn} absolute left-0 top-1 touch-none cursor-grab select-none border-transparent text-muted-foreground`}
+                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  aria-label={`Drag to reorder ${BLOCK_LABELS[block.type]} ${index + 1}. Or use Move up and Move down, or Alt plus arrow keys.`}><GripVertical aria-hidden className="size-4" /></button> : null}
               {sourceQuote ? <div className="space-y-1 p-2 text-sm">
                 <p className="font-medium">Source clip · {sourceQuote.credit}</p>
                 <p className="text-xs text-muted-foreground">{sourceQuote.start}s to {sourceQuote.end}s · Original audio</p>
                 {sourceQuote.url ? <a href={sourceQuote.url} target="_blank" rel="noreferrer" className="text-xs text-primary underline">Original source (new tab)</a> : null}
               </div> : isBreak ? <div ref={el => { if (el) fields.current.set(block.id, el); else fields.current.delete(block.id); }} tabIndex={0} role="separator" aria-label="Section break" className="flex items-center gap-3 py-2 text-xs uppercase tracking-wide text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"><span className="h-px flex-1 bg-border" />Section break<span className="h-px flex-1 bg-border" /></div>
-                : <textarea ref={el => { if (el) { fields.current.set(block.id, el); el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } else fields.current.delete(block.id); }}
-                  aria-label={`${BLOCK_LABELS[block.type]} ${index + 1}`} value={block.text} rows={1} maxLength={4500} disabled={archived} placeholder={placeholders[block.type]}
+                : <textarea key="body" ref={el => { if (el) { fields.current.set(block.id, el); el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } else fields.current.delete(block.id); }}
+                  aria-label={empty ? "Start writing" : `${BLOCK_LABELS[block.type]} ${index + 1}`} value={block.text} rows={empty ? 4 : 1} maxLength={4500} disabled={archived} placeholder={empty ? "Start writing here or type / to choose a block…" : placeholders[block.type]}
                   onFocus={() => setSelected(null)}
                   onSelect={event => {
                     const { selectionStart: from, selectionEnd: to } = event.currentTarget;
                     setSelected(to > from ? { id: block.id, from, to } : null);
                   }}
                   onChange={event => onText(block, event.target.value)} onKeyDown={event => onKey(event, block, index)}
-                  className={`block w-full resize-none rounded-md border-0 bg-transparent p-2 text-sm leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${block.type === "heading" ? "text-lg font-semibold" : block.type === "visual" ? "italic text-muted-foreground" : ""}`} />}
+                  className={`block w-full resize-none rounded-md bg-transparent p-2 text-base ${empty ? "min-h-32 border" : "border-0 sm:text-sm"} leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${block.type === "heading" ? "text-lg font-semibold" : block.type === "visual" ? "italic text-muted-foreground" : ""}`} />}
               {selected?.id === block.id && onAskAboutBlock && !archived ? <div role="group" aria-label="Edit selection" className="flex flex-wrap items-center gap-1">
-                {[
-                  [block.type === "visual" ? "Show an example" : index === 0 ? "Sharpen hook" : "Go deeper", block.type === "visual" ? "Suggest a more concrete shot." : index === 0 ? "Give the opening a more compelling hook." : "Make this more specific with a concrete example."],
-                  ["Simplify", "Simplify this passage for a first-time viewer."],
-                  ["Shorten", "Tighten this passage without losing its main idea."],
-                  ["Ask AI", ""],
-                ].map(([label, prompt]) => <FormButton key={label} size="sm" onClick={event => void brainstorm(block, index, event.currentTarget, prompt)}>{label}</FormButton>)}
+                <FormButton disabled={starting || !!busy} onClick={event => void suggest(index, event.currentTarget, selected)}>
+                  <Lightbulb aria-hidden className="size-4" />Suggest edits
+                </FormButton>
+                <span className="fm-meta">Review the request in Ask AI before sending.</span>
               </div> : null}
               {slashFor === block.id ? <div role="listbox" aria-label="Change block type" className="mt-1 flex flex-wrap gap-2">
                 {slashOptions(block.text).map(type => <button key={type} type="button" role="option" aria-selected="false" className={btn} onClick={() => { commit(setBlockText(setBlockType(blocksRef.current, block.id, type), block.id, ""), "slash"); setSlashFor(null); focusNext.current = { id: block.id }; }}>{BLOCK_LABELS[type]}</button>)}
               </div> : null}
-              <details className="min-w-0">
+              {!empty ? <details className="min-w-0">
                 <summary className="w-fit cursor-pointer px-2 py-1 text-xs text-muted-foreground" aria-label={`Options for block ${index + 1}`}>
                   {sourceQuote ? "Source clip" : BLOCK_LABELS[block.type]}{block.speaker ? ` · ${block.speaker}` : ""} · Options
                 </summary>
@@ -347,14 +411,17 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
                 <p className="mt-1">Shown as a credit. The voice reads only the narration.</p>
               </details> : null}
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button type="button" className={btn} onClick={() => move(block.id, -1)} disabled={archived || index === 0} aria-label={`Move ${BLOCK_LABELS[block.type]} ${index + 1} up`}><ArrowUp aria-hidden className="size-4" /></button>
-                <button type="button" className={btn} onClick={() => move(block.id, 1)} disabled={archived || index === blocks.length - 1} aria-label={`Move ${BLOCK_LABELS[block.type]} ${index + 1} down`}><ArrowDown aria-hidden className="size-4" /></button>
+                <button type="button" className={btn} onClick={event => reorder(block.id, index - 1, event.currentTarget)} disabled={archived || index === 0} aria-label={`Move ${BLOCK_LABELS[block.type]} ${index + 1} up`}><ArrowUp aria-hidden className="size-4" /></button>
+                <button type="button" className={btn} onClick={event => reorder(block.id, index + 1, event.currentTarget)} disabled={archived || index === blocks.length - 1} aria-label={`Move ${BLOCK_LABELS[block.type]} ${index + 1} down`}><ArrowDown aria-hidden className="size-4" /></button>
                 <select value={block.type} onChange={event => changeType(block.id, event.target.value as BlockType)} disabled={archived} aria-label={`Type of block ${index + 1}`} className="min-h-11 rounded-md border bg-background px-2 text-xs">
                   {TYPES.map(type => <option key={type} value={type}>{BLOCK_LABELS[type]}</option>)}
                 </select>
                 {sourceQuote ? <button type="button" className={btn} disabled={archived}
                   onClick={event => { quoteTrigger.current = event.currentTarget; setQuoteDialog({ block }); }}>Edit source clip</button> : null}
-                {!isBreak && !sourceQuote ? <button type="button" className={btn} onClick={event => void brainstorm(block, index, event.currentTarget)} disabled={archived || !block.text.trim()}><Lightbulb aria-hidden className="size-4" />{onAskAboutBlock ? "Ask about this block" : "Brainstorm this section"}</button> : null}
+                {onAskAboutBlock && !isBreak && !sourceQuote && !archived ? <button type="button" className={btn}
+                  onClick={event => void suggest(index, event.currentTarget)} disabled={starting || !!busy || !block.text.trim()}>
+                  <Lightbulb aria-hidden className="size-4" />Suggest edits to block
+                </button> : null}
                 <button type="button" className={btn} onClick={() => { const prev = blocks[index - 1] ?? blocks[index + 1]; if (prev) focusNext.current = { id: prev.id }; commit(removeBlock(blocksRef.current, block.id)); }} disabled={archived} aria-label={`Delete ${BLOCK_LABELS[block.type]} ${index + 1}`}><Trash2 aria-hidden className="size-4" /></button>
               </div>
               {status && hosted ? <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -363,21 +430,11 @@ export function ScriptBlockEditor({ locationId, recordId, version, initialBlocks
                   {busy === block.id ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <RefreshCw aria-hidden className="size-4" />}{status === "none" ? "Generate audio" : "Regenerate audio"}</button> : null}
                 {block.audio && hosted ? <audio controls preload="none" src={`/studio/uploads/${block.audio.uploadId}`} aria-label={status === "stale" ? "Play previous audio" : "Play audio"} className="h-11 min-w-0 max-w-full" /> : null}
               </div> : null}
-              </details>
+              </details> : null}
             </li>
           );
         })}
       </ol>
-      {!blocks.length ? <textarea aria-label="Start writing" rows={4} disabled={archived} value="" maxLength={4500}
-        placeholder="Start writing here or type / to choose a block…"
-        className="block min-h-32 w-full rounded-lg border bg-background p-4 text-base leading-relaxed focus-visible:outline-ring"
-        onChange={event => {
-          const id = makeBlockId(), text = event.target.value;
-          focusNext.current = { id, caret: text.length };
-          if (text.startsWith("/")) setSlashFor(id);
-          commit([{ id, text, type: "narration" }], `text:${id}`);
-        }} /> : null}
-
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Add block">
         <span className="inline-flex min-h-11 items-center gap-1 text-sm font-medium"><Plus aria-hidden className="size-4" />Add block</span>
         {TYPES.map(type => <button key={type} type="button" className={btn} disabled={archived || blocks.length >= MAX_BLOCKS} onClick={() => addAfter(blocks.at(-1)?.id ?? null, type)}>{BLOCK_LABELS[type]}</button>)}

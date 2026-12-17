@@ -15,8 +15,9 @@ test("Studio editor saves a brief and blocks serially, respects conflicts and se
       const root = createRoot(document.querySelector("#root"));
       globalThis.events = [];
       const record = { creation: {schema: 1, brief: "Initial brief"} };
-      globalThis.mount = (details = false) => root.render(<FormScope theme="light">
-        <ContentRecordForm locationId="test" recordId="draft" version={2} title="Test" payload={record}
+      globalThis.mount = (details = false, archived = false) => root.render(<FormScope theme="light">
+        <ContentRecordForm key={String(archived)} locationId="test" recordId="draft" version={2} title="Test" locked={archived}
+          payload={archived ? { ...record, archived, scriptInReview: true, script: "Kept." } : record}
           briefOpen visible={details ? "details" : "script"}
           onWriteScript={text => events.push(["write", text])}
           onAskAboutBlock={(span,label,button,prompt) => events.push(["selection", span.text, prompt])} />
@@ -31,7 +32,10 @@ test("Studio editor saves a brief and blocks serially, respects conflicts and se
           "next/navigation": "export const useRouter = () => ({})",
           "next/link": "export default () => null",
           "../(tenant)/content/actions": `
-            export function saveContentAction() { throw Error("Unexpected manual save") }
+            export async function saveContentAction(l, id, v, state, form) {
+              events.push(["details", v, form.get("reviewStatus"), form.has("archivedPresent") ? form.get("archived") : null]);
+              return {};
+            }
             export function regenerateBlockAudioAction() { throw Error("Unexpected audio request") }
             export async function autosaveBriefAction(l, id, v, text) {
               events.push(["brief", v, text]);
@@ -73,8 +77,13 @@ test("Studio editor saves a brief and blocks serially, respects conflicts and se
       await page.waitForFunction(() => (globalThis as any).events.length === 2);
       assert.deepEqual(await events(), [["brief", 2, "New brief"], ["write", "New brief"]]);
       await page.getByRole("button", { name: "Hide brief" }).click();
-      await page.getByLabel("Start writing").fill("First 🎤 beat");
+      const empty = page.getByLabel("Start writing");
+      await empty.focus();
+      await page.keyboard.type("First ");
+      await page.keyboard.insertText("🎤 beat");
       const first = page.getByLabel("Narration 1", { exact: true });
+      assert.equal(await first.inputValue(), "First 🎤 beat");
+      assert.equal(await first.evaluate(el => el === document.activeElement), true);
       await first.press("End");
       await first.press("Enter");
       const second = page.getByLabel("Narration 2", { exact: true });
@@ -83,22 +92,54 @@ test("Studio editor saves a brief and blocks serially, respects conflicts and se
       assert.equal(await first.inputValue(), "Another line");
       await first.press("Home");
       await first.press("Shift+End");
-      await page.getByRole("button", { name: "Simplify" }).click();
+      await page.getByRole("button", { name: "Suggest edits" }).click();
       await page.waitForFunction(() => (globalThis as any).events.at(-1)?.[0] === "selection");
       assert.deepEqual((await events()).at(-1)?.slice(0, 2), ["selection", "Another line"]);
       assert.deepEqual((await events()).filter(e => e[0] === "blocks").at(-1)?.[2], ["Another line", "First 🎤 beat"]);
+      assert.match(String((await events()).at(-1)?.[2]), /saved brief/);
+      assert.match(String((await events()).at(-1)?.[2]), /selected words/);
+      const handle = page.getByRole("button", { name: /Drag to reorder Narration 1/ });
+      await handle.press("Alt+ArrowDown");
+      assert.equal(await first.inputValue(), "First 🎤 beat");
+      await page.keyboard.press("Alt+ArrowUp");
+      assert.equal(await first.inputValue(), "Another line");
       await page.getByLabel("Options for block 1").click();
+      await page.getByRole("button", { name: "Suggest edits to block" }).click();
+      await page.waitForFunction(() => (globalThis as any).events.filter((e: string[]) => e[0] === "selection").length === 2);
+      assert.match(String((await events()).at(-1)?.[2]), /all of this narration/);
       await page.getByText("Add speaker label", { exact: true }).first().click();
       await fits();
       if (width === 1280) {
-        await page.getByRole("button", { name: /Drag to reorder Narration 1/ }).dragTo(second);
-        assert.equal(await first.inputValue(), "First 🎤 beat");
+        await handle.dragTo(second);
+      } else {
+        await page.getByLabel("Options for block 1").tap();
+        const cdp = await page.context().newCDPSession(page);
+        const start = (await handle.boundingBox())!, end = (await second.boundingBox())!;
+        const point = (box: typeof start) => ({ x: box.x + 15, y: box.y + 15 });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(start)] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(end)] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       }
+      assert.equal(await first.inputValue(), "First 🎤 beat");
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      assert.equal(await first.inputValue(), "Another line");
+      await page.getByRole("button", { name: "Redo", exact: true }).click();
+      assert.equal(await first.inputValue(), "First 🎤 beat");
+      await page.waitForFunction(() => (globalThis as any).events.at(-1)?.[0] === "blocks" &&
+        (globalThis as any).events.at(-1)?.[2]?.[0] === "First 🎤 beat");
+      await page.getByText("All changes saved", { exact: true }).waitFor();
       await page.evaluate(() => (globalThis as any).mount(true));
-      await page.getByLabel("Review status").selectOption("review");
+      await page.getByLabel("Script review status").selectOption("review");
+      await page.getByRole("button", { name: "Save details" }).click();
+      await page.waitForFunction(() => (globalThis as any).events.at(-1)?.[0] === "details");
+      assert.deepEqual((await events()).at(-1)?.slice(2), ["review", null]);
+      assert.equal(await page.getByLabel("Script review status").inputValue(), "review");
       await page.getByText("Archive options", { exact: true }).click();
       assert.equal(await page.getByRole("button", { name: "Archive draft" }).isVisible(), true);
       await fits();
+      await page.getByRole("button", { name: "Archive draft" }).click();
+      await page.waitForFunction(() => (globalThis as any).events.filter((e: string[]) => e[0] === "details").length === 2);
+      assert.deepEqual((await events()).at(-1)?.slice(2), ["review", "on"]);
       await page.evaluate(() => (globalThis as any).mount(false));
       await page.getByRole("button", { name: "Edit brief" }).click();
       if (width === 1280) {
@@ -113,6 +154,15 @@ test("Studio editor saves a brief and blocks serially, respects conflicts and se
       await page.getByText("Stale brief").waitFor();
       assert.equal((await events()).filter(e => e[0] === "write").length, 1);
       assert.equal(await brief.inputValue(), "Stale");
+      await page.evaluate(() => (globalThis as any).mount(false, true));
+      await page.getByText(/Script review · In review · Archived/).waitFor();
+      assert.equal(await first.isDisabled(), true);
+      assert.equal(await handle.isDisabled(), true);
+      await page.evaluate(() => (globalThis as any).mount(true, true));
+      await page.getByText("Restore archived draft").click();
+      await page.getByRole("button", { name: "Restore draft" }).click();
+      await page.waitForFunction(() => (globalThis as any).events.filter((e: string[]) => e[0] === "details").length === 3);
+      assert.deepEqual((await events()).at(-1)?.slice(2), [null, ""]);
       assert.deepEqual(errors, []);
       await page.close();
     }
