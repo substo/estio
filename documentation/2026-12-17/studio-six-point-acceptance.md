@@ -39,5 +39,17 @@
 - The device fixture captured a synthetic Codex request. It contained a complete three-step method, a rain exception, two attributed viewpoints, the active profile and eligible examples. The chosen pitch survived a newer turn and a 4,000-character brief edit. The write request retained the brief and cleared the Brainstorm restriction. No provider or paid API ran.
 - Repeat keyboard tests exposed a focus race when selecting a suggested note. The editor now takes focus before keyboard navigation resumes. The test waits for the saved list entry before selecting Forget. It checks keyboard focus at 360 and 1280 pixels.
 - The scoped TypeScript check included all 87 changed TypeScript files and their imports. It reported 35 errors in unchanged dependencies. Repeating the check with the starting sources at `2e082c33` returned the same files, lines, error codes and messages. No changed file had an error. This check did not cover the full repository.
-- The disk preflight measured 18,333,679,616 bytes free after routine checks. The build needs 22,884,901,888 bytes. The approved release cache alone would leave about 1.43 GB short. The task checkout has unpublished work. The coordinator left both caches intact and deferred the full build.
+- The disk preflight measured 18,333,679,616 bytes free after routine checks. The build needs 22,884,901,888 bytes. The approved release cache alone would leave about 1.43 GB short. The task checkout has unpublished work. The coordinator initially deferred the full build pending the task-cache decision.
 - The new behavior needs the pending migration `20261219292000_studio_video_research`, web release and Companion 105. Signed-in acceptance, physical dictation and live idea quality remain open. The [previous live test](knowledge-v2-live-brainstorm-brief.md) used the earlier interface.
+
+## Local production build
+
+On 17 December the owner approved the idle task compiler packs for this build. At 10:07 UTC, the routine preflight measured 19,421,405,184 free bytes. The task volume and companion home shared the same device.
+
+The Mac gate serialized cleanup and the build. The coordinator checked paths, owners, mounts, links, pack identities, Git status, active processes, open files and both build IDs. Cleanup removed four task packs and two release packs from `.next/cache/webpack/server-production`. It stopped when the available space passed the target. Free space rose from 19,418,935,296 to 22,938,275,840 bytes. The previous task preview was cloned into a private temporary directory before the build. Its ID remained `y3jeBRzftle2MQowd9-4X`. The release ID remained `5ggzEcFVSOxQmdo9tGBZ-`.
+
+The clean task commit `e08b0e43` passed `npm run build` at 10:13:11 UTC. Build `aLXf-UwmUiMHGClE8XJ_6` generated all 101 static pages. The manifest and compiled files retained all 63 Studio tenant routes from the previous preview. These include the Library and Content pages and the brief, agent, memory, Mac status and Knowledge extraction endpoints.
+
+Available space measured 22,942,650,368 bytes at startup, 15,409,401,856 at the lowest sample and 16,968,032,256 at exit. Recheck the reserve before any release build. The one-time task-cache approval does not cover regenerated packs.
+
+The build used public configuration, test keys and a loopback database placeholder. Next.js reported the protobuf dynamic import and outdated browser data. The isolated build omitted viewing-session secrets and logged the corresponding warnings. Next.js skips type validation. The separate scoped comparison above covers the changed files. No push, production migration, deployment, Companion restart or live model test ran.

@@ -6,7 +6,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**17 December 2026 · Local integration.** [Six changes from a video to a working script](2026-12-17/studio-six-point-acceptance.md) are integrated. The browser and service checks used test data. The live test below predates these changes.
+**17 December 2026 · Local integration.** [Six changes from a video to a working script](2026-12-17/studio-six-point-acceptance.md) are integrated. Local commit `e08b0e43` built 101 static pages and retained 63 Studio tenant routes. The browser and service checks used test data. The live test below predates these changes.
 
 **17 December 2026 · Local.** [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed the combined browser and database fixtures. Local commit `650e1a3f` built 101 pages. The current live release still uses the earlier chat handoff.
 
