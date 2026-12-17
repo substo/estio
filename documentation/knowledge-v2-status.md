@@ -6,15 +6,17 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
-## Local candidate · From a video to a working script
+## Live · From a video to a working script
 
-[Six assignments and their combined results](2026-12-17/studio-six-point-acceptance.md) cover navigation, Ask AI, writing, Mac readiness, Brainstorm and saving to Knowledge. The combined suite passed 286 checks. Disposable PostgreSQL passed the SQL assertions and 150 tests. Browser and model fixtures used synthetic material. Local build `aLXf-UwmUiMHGClE8XJ_6` passed with 101 static pages and 63 verified Studio tenant routes. [Companion 105 is running](2026-12-17/studio-six-point-acceptance.md#release-preflight-and-paired-mac-update). The release branch contains the six changes. The web deployment and signed-in test remain open.
+[The six Studio changes are live](2026-12-17/studio-six-point-acceptance.md#production-rollout-and-live-video-checks) on blue at `76bd15f4`, build `MpBYr7JDDn0_Zb82t-VPe`. Companion 105 is healthy. Both sites served this build. The migration, worker readiness and soak checks passed. The earlier 286 combined tests and 150 database tests used fixtures.
+
+A live data check confirmed all 62 points on the test video. Automatic Brainstorm selected six overview quotes. Its initial size limit excluded both complete methods. Each method fits when selected individually. Browser sign-in is still required to evaluate the ideas, editable brief and script together.
 
 The creator can resume the same script from either entry point. Brainstorm uses the overview and complete concepts that fit. It offers optional Context settings and responds to votes or comments. The latest Ask AI answer can suggest a complete concept through its source quotes. The user confirms any shared destination.
 
 ### Earlier local candidate
 
-[Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed offline checks. The new flow starts on click, uses feedback for the next round and saves a chosen idea as an editable brief. Write script uses the saved brief and original selection. Web research requires opt-in. A separate action sends one complete concept to Review or links the whole video. Deployment, Companion 105 and signed-in acceptance remain open.
+[Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md) passed offline checks. The new flow starts on click, uses feedback for the next round and saves a chosen idea as an editable brief. Write script uses the saved brief and original selection. Web research requires opt-in. A separate action sends one complete concept to Review or links the whole video. The newer release above supersedes this candidate.
 
 ## Live · From one video method to a script brief
 

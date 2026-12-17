@@ -6,7 +6,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**17 December 2026 · Release preflight.** [The release branch and Companion 105](2026-12-17/studio-six-point-acceptance.md#release-preflight-and-paired-mac-update) reached `76bd15f4`. The migration rehearsal passed. Production still serves `54b94bab`. The web deployment and signed-in test remain open.
+**17 December 2026 · Live release.** [The six Studio changes](2026-12-17/studio-six-point-acceptance.md#production-rollout-and-live-video-checks) are live on blue at `76bd15f4` with Companion 105. The migration and soak checks passed. Sign-in remains necessary for the workflow test. The automatic overview excluded both complete methods on the test video.
 
 **17 December 2026 · Local integration.** [Six changes from a video to a working script](2026-12-17/studio-six-point-acceptance.md) are integrated. Local commit `e08b0e43` built 101 static pages and retained 63 Studio tenant routes. The browser and service checks used test data. The live test below predates these changes.
 
@@ -234,7 +234,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.20 | Studio memory from admin comments | doing | Sol | [Local implementation and checks](2026-12-16/knowledge-v2-studio-memory.md). Admins review exact suggestions and manage notes for future creative chats. Per-Location controls, concurrent edits, the captured model input and forgetting passed locally. [Live test](2026-12-17/knowledge-v2-live-brainstorm-brief.md) verified migration 20261219291000, web 54b94bab and Companion 104. One suggestion remained unaccepted. Cross-chat live recall remains open. |
 | 4.21 | One-click Brainstorm, feedback and internal research | doing | Codex | [Context and model input](2026-12-17/knowledge-v2-video-research.md). The first turn uses permitted internal material. Web requires opt-in. Pending Companion 105 and live quality checks. |
 | 4.22 | Shared editor, right panel, Mac status and Knowledge choice | doing | Codex | [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md). Local desktop, tablet and phone fixtures passed. Pending release and signed-in checks. |
-| 4.23 | Source to script in six assignments | doing | Codex | [Combined checks and limits](2026-12-17/studio-six-point-acceptance.md). Navigation, Ask AI, script editing, Mac status, Brainstorm and Knowledge sharing are integrated locally. The current live release uses the earlier flow. |
+| 4.23 | Source to script in six assignments | doing | Codex | [Combined checks and limits](2026-12-17/studio-six-point-acceptance.md). All six changes are live. Signed-in acceptance and evaluation of the generated script remain open. |
 
 ### Phase 4 video integration on 16 December
 

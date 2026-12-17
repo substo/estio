@@ -67,3 +67,30 @@ The companion had no running jobs, eligible pending jobs or leased embeddings be
 A read-only check used the video's saved data with the new context selection code. All 62 points in 16 parts had quotes. Automatic mode selected the overview and six quotes. Neither complete method fit the automatic selection limit. The two individual selections fit with nine and eight quotes respectively. The video stayed unlinked.
 
 The shared browser showed the sign-in page. The two writing routes still allowed Claude fallback. No AI order change, generation, draft edit, paid request or Knowledge link ran. The signed-in test must still check feedback, the editable brief, Write script and the saved result.
+
+## Production rollout and live video checks
+
+On 17 December the owner authorized the regenerated task cache for this release. The coordinator confirmed ownership, idleness and the unchanged preview. Removing the two needed compiler packs freed 2,767,585,280 bytes. The local gate stopped the first deploy before the server lease. Putting the Apple tools first on PATH selected Apple's Python. A local inheritance test reproduced the failure. Python 3.11 passed the same test. The owner authorized the retry.
+
+The repository deployment script ran in migrate-only mode from the clean canonical checkout. The fetched release tip and guard manifest both matched `76bd15f4` after publication. The release generated 101 static pages. All 63 Studio tenant routes had compiled files. Available space measured 24,604,684,288 bytes at launch, 18,286,841,856 at the lowest sample and 21,483,773,952 at exit. The post-release inventory measured 21,483,991,040 bytes. Recheck space before another build.
+
+The backup check found no working directory changes. The deployment applied `20261219292000_studio_video_research`. The worker and target passed readiness checks. Caddy switched to blue. The 20-second soak passed and the old green slot entered the 900-second drain. The script exited successfully at 11:04 UTC. No rollback occurred. PM2 reported the blue web process, Studio worker, scraper and viewing relay online. The public home pages for Estio and Substo both returned 200 with build `MpBYr7JDDn0_Zb82t-VPe`. Estio health and version returned 200 and matched the release. All 293 applied migration checksums and all 366 citations matched. No migration remained pending.
+
+The build reported compiler and browser-data warnings. The production install reported 67 npm audit findings, including 37 high and 3 critical. Their applicability needs review. The rollout kept the committed dependencies.
+
+Companion 105 retained its start time, pairing, Setup 14 and processing switch. Substo had a fresh heartbeat with no local block. Estio had no paired device. No active job or leased embedding appeared during the post-release check.
+
+The production read returned 16 parts, 62 verified points and two methods. The video stayed unlinked. The following measurements use the released code with the standard initial creative fields. They cover the video observation only. They are not model usage or a generated answer.
+
+| Selection | Quotes | Bytes before brief | Bytes with default brief |
+| --- | ---: | ---: | ---: |
+| Automatic overview | 6 | 6,172 | 7,986 |
+| First method | 9 | 9,314 | 11,128 |
+| Second method | 8 | 10,054 | 11,868 |
+| Overview plus first method | 11 | 11,737 | 13,551 |
+| Overview plus second method | 11 | 12,958 | 14,772 |
+| Overview plus both methods | 16 | 18,523 | 20,337 |
+
+Automatic selection reserves space for the creator by limiting its initial material to 8,000 bytes. It selected neither complete method on this video. The overview with either individual method would have fit the 16,000-byte observation limit with the default brief. The combination with both methods exceeded it.
+
+The shared browser redirected the Library link to sign-in before and after deployment. The owner approved temporary Codex-only routing for the signed-in test. The test did not start. No shared AI settings changed, no paid call ran and no new draft or Knowledge link was created. After sign-in, test an initial round and a focused response to feedback, save a selected idea, edit its brief and use Write script. Check the same draft from Library and Content. Restore the original order only if unchanged.
