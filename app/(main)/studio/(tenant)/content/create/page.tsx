@@ -1,3 +1,4 @@
+import { scriptEditorHref } from "@/lib/studio/script-navigation";
 import { randomUUID } from "node:crypto";
 import { notFound, redirect } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -17,18 +18,22 @@ export default async function CreateWithStudio({ params, searchParams }: {
   const { locationId } = await studioRouteParams(params);
   const { draft, source, new: fresh, proposalTurn, proposalIndex } = await searchParams;
   const focus = readProposalFocus(proposalTurn, proposalIndex);
-  if ((draft && (typeof draft !== "string" || !recordLinkId(draft))) || (source && (typeof source !== "string" || !recordLinkId(source))) || (draft && source)) notFound();
+  if ((draft !== undefined && (typeof draft !== "string" || !recordLinkId(draft)))
+    || (source !== undefined && (typeof source !== "string" || !recordLinkId(source)))
+    || (draft && source) || (focus && !draft)) notFound();
   if (source) redirect(`/studio/library/${source}?mode=create&new=1`);
   const data = await getCreationPage(locationId, draft);
   if (!data) notFound();
-  if (draft && !focus) redirect(`/studio/content/${draft}?mode=script&brief=open`);
-  if (draft && data.source) redirect(`/studio/library/${data.source.id}?mode=create&draft=${draft}${focus ? `&${proposalFocusQuery(focus)}` : ""}`);
+  if (draft && !focus) redirect(scriptEditorHref(draft));
+  if (draft && focus && data.source) redirect(`/studio/library/${data.source.id}?mode=create&draft=${draft}&${proposalFocusQuery(focus)}`);
   const conversation = data.record ? await getAgentConversation(locationId, data.record.id, focus?.turnId) : { turns: [], plan: [], target: null };
+  const unavailable = focus && !conversation.turns.some(turn => turn.id === focus.turnId && turn.result?.proposals[focus.index]);
   return <FormPage width="page">
     <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, ...(draft ? [{ label: "Content record", href: `/studio/content/${draft}` }] : []), { label: "Create with Studio" }]} />
-      <h1 className="fm-title fm-title--compact">Create with Studio</h1>
+      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, ...(draft ? [{ label: "Content record", href: scriptEditorHref(draft) }] : []), { label: "Create with Studio" }]} />
+      <h1 className="fm-title fm-title--compact">{focus ? "Review proposal" : "Create with Studio"}</h1>
+      {unavailable && <p role="status">This proposal is unavailable. You can still open the saved draft.</p>}
     </header>
-    <AgentPage locationId={locationId} recordId={draft ?? null} sessionKey={agentSessionKey(draft, fresh)} newDraftHref={`/studio/content/create?new=${randomUUID().slice(0, 8)}`} record={data.record} turns={conversation.turns} focusProposal={focus} plan={conversation.plan} target={conversation.target} scope={await agentRouteScope(locationId)} />
+    <AgentPage locationId={locationId} recordId={data.record?.id ?? null} sessionKey={agentSessionKey(data.record?.id, fresh)} newDraftHref={`/studio/content/create?new=${randomUUID().slice(0, 8)}`} record={data.record} turns={conversation.turns} focusProposal={focus} plan={conversation.plan} target={conversation.target} scope={await agentRouteScope(locationId)} />
   </FormPage>;
 }

@@ -9,6 +9,8 @@ import { getSavedTranscriptCitation } from "@/lib/studio/saved-transcript-citati
 import { SavedTranscriptProof } from "../../../_components/saved-transcript-proof";
 import { getLibraryKnowledgeCitation } from "@/lib/studio/citation-source";
 import { proposalFocusQuery, readProposalFocus, transcriptPassage } from "@/lib/studio/citation-navigation";
+import { scriptEditorHref, sourceScriptRoute } from "@/lib/studio/script-navigation";
+import { StudioCommandError } from "@/lib/studio/command-error";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { getCreationPage } from "@/lib/studio/creation";
 import { randomUUID } from "node:crypto";
@@ -44,7 +46,7 @@ import { HighlightsProvider, HighlightsSection, JumpBar, Section, SummarySection
 import { getSourceHighlights, getSummaryFailure } from "@/lib/studio/source-page";
 import { summaryView } from "@/lib/studio/source-highlights";
 import { SourceTabs, type SourceTab } from "../../../_components/source-tabs";
-import { SourceWorkArea, SourceWorkspaceProvider } from "../../../_components/source-workspace";
+import { SourceDraftRefresh, SourceScripts, SourceWorkArea, SourceWorkspaceProvider } from "../../../_components/source-workspace";
 import { NotesPanel } from "../../../_components/notes-panel";
 import { IdeaPanel } from "../../../_components/idea-panel";
 import { SourceTemplatePanel } from "../../../_components/source-template-panel";
@@ -66,7 +68,7 @@ import { SourceAssistant } from "../../../_components/source-assistant";
 export const dynamic = "force-dynamic";
 const card = "scroll-mt-16 space-y-3 rounded-form-block bg-form-soft p-4 md:p-5";
 
-export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ draft?: string; mode?: string; stage?: string; new?: string;
+export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ draft?: string; returnDraft?: string; mode?: string; stage?: string; new?: string;
   citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string; citationStatement?: string; citationRevision?: string;
   proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string; t?: string; slide?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
@@ -75,7 +77,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     && typeof query.citationRevision === "string" && /^[1-9][0-9]{0,15}$/.test(query.citationRevision)
     ? { statementId: query.citationStatement, revision: Number(query.citationRevision), evidenceId: query.citationEvidence }
     : null;
-  const result = await getStudioLibraryRecord(locationId, recordId);
+  const result = await getStudioLibraryRecord(locationId, recordId, query.draft ?? query.returnDraft);
   if (!result) {
     const saved = savedCitationIdentity && await getSavedTranscriptCitation(locationId, recordId, null, savedCitationIdentity);
     if (!saved) notFound();
@@ -90,7 +92,6 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const video = isLibraryVideo(view.url, record.payload);
   const isSource = record.kind === "reference";
   const active = isSource && !record.archived;
-  const focusedProposal = readProposalFocus(query.proposalTurn, query.proposalIndex);
   const citedProposal = readProposalFocus(query.citationTurn, query.citationProposal);
   const citationRequested = isSource && (query.citationTurn !== undefined || query.citationEvidence !== undefined);
   const savedCitationRequested = isSource && query.citationStatement !== undefined;
@@ -103,20 +104,21 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     ? getAgentSourceCitation(locationId, recordId, citedProposal, citationItem).catch(() => null) : null;
   const knowledgeCitation = isSource && !savedCitationRequested && typeof query.citationEvidence === "string" && recordLinkId(query.citationEvidence)
     ? getLibraryKnowledgeCitation(access, recordId, query.citationEvidence).catch(() => null) : null;
-  const requestedDraft = links.find(link => link.id === query.draft && link.kind === "content")?.id;
-  // Old shared draft links should resume in the same editor as Content. Preserve citation deep links.
-  if (requestedDraft && query.mode === "create" && !focusedProposal && !citationRequested && !savedCitationRequested) {
-    redirect(`/studio/content/${requestedDraft}?mode=script&brief=open`);
-  }
+  const evidenceTarget = citationRequested || savedCitationRequested || searchAt !== null || searchSlide !== null;
+  const route = sourceScriptRoute(query, links, evidenceTarget);
+  if (route.editor) redirect(route.editor);
+  const focusedProposal = route.focus;
   const creationData = async () => {
-    if (!active) return null;
-    // Create starts fresh. An explicit ?draft= (deep link or Resume) reopens that draft and any active turn.
-    const draftId = requestedDraft;
-    const data = await getCreationPage(locationId, draftId, recordId) ?? (draftId ? await getCreationPage(locationId, undefined, recordId) : null);
+    if (!active || route.unavailable) return null;
+    // An unavailable or unlinked draft must never turn into a fresh conversation.
+    const data = await getCreationPage(locationId, route.draftId, record.id);
     if (!data) return null;
-    const conversation = data.record ? await getAgentConversation(locationId, data.record.id, focusedProposal?.turnId) : { turns: [], plan: [], target: null };
-    const resume = !draftId && !query.new ? await latestSourceDraft(locationId, recordId) : null;
-    return { ...data, conversation, resume, scope: await agentRouteScope(locationId) };
+    const [conversation, resume, scope] = await Promise.all([
+      data.record ? getAgentConversation(locationId, data.record.id, focusedProposal?.turnId) : { turns: [], plan: [], target: null },
+      latestSourceDraft(locationId, record.id),
+      agentRouteScope(locationId),
+    ]);
+    return { ...data, conversation, resume, scope };
   };
   const summary = summaryView(record.payload, Boolean(value('transcript').trim()), Boolean(value('description').trim()));
   const clerkSession = auth();
@@ -124,7 +126,10 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     listPendingStudioUploads(locationId, recordId),
     isSource ? getImportKnowledge(locationId, recordId).catch(() => null) : null,
     isSource && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
-    creationData(),
+    creationData().catch(error => {
+      if (error instanceof StudioCommandError && error.status === 403) return null;
+      throw error;
+    }),
     agentCitation,
     knowledgeCitation,
     active ? getSourceHighlights(locationId, recordId).catch(() => []) : [],
@@ -248,10 +253,14 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {savedCitationRequested || searchAt !== null || searchSlide !== null ? <SourceSearchTarget at={searchAt} slide={searchSlide}
       citation={savedCitationRequested ? savedTranscript?.line != null ? `transcript-line-${savedTranscript.line}` : "saved-citation" : undefined} /> : null}
   </div>;
+  const draftUnavailable = route.unavailable || Boolean(route.draftId && !creation?.record);
+  const proposalUnavailable = focusedProposal && !creation?.conversation.turns.some(turn =>
+    turn.id === focusedProposal.turnId && turn.result?.proposals[focusedProposal.index]);
+  const openCreation = Boolean(creation && route.creating && !proposalUnavailable);
   const scriptPanel = <div className="space-y-4">
-    {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use Ask AI’s Idea or Script template modes to create them.</InfoTip>)}
+    {panelHead("Script", null, <InfoTip label="About scripts">Open a draft to edit its brief and script. To reuse an earlier answer, open Ask AI in the editor and select Use as brief.</InfoTip>)}
     <IdeaPanel locationId={locationId} sourceId={recordId} ideaId={randomUUID()} archived={record.archived} />
-    {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={`/studio/content/${linked.id}?mode=script`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
+    <SourceScripts links={contentLinks} timeZone={access.timeZone} returning={route.returning} resumeId={creation?.resume?.id} />
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
   const takeaways = outline && outline !== "unavailable" ? videoTakeawaysView(outline) : null;
@@ -273,7 +282,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         <h2 className="text-lg font-semibold">Knowledge</h2>
         {!video ? <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p> : null}
       </div>
-      {creation?.resume && <Link className="fm-btn fm-btn--surface max-w-full" href={`/studio/content/${creation.resume.id}?mode=script&brief=open`}>
+      {creation?.resume && <Link className="fm-btn fm-btn--surface max-w-full" href={scriptEditorHref(creation.resume.id)}>
         Resume script<span className="max-w-52 truncate"> · {creation.resume.title}</span>
       </Link>}
       {knowledgeActions}
@@ -311,10 +320,17 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
 
   const chatRoute = await describeRecordChatRoute(locationId);
   return <SourceWorkspaceProvider key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
-    videoBriefScope={!session.actor ? videoReuseScope(takeaways) : null} startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="fm-frame mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
+    videoBriefScope={!session.actor ? videoReuseScope(takeaways) : null} startInCreation={openCreation} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="fm-frame mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
+    {active && <SourceDraftRefresh sourceId={record.id} />}
+    {draftUnavailable || proposalUnavailable ? <p role="status" className="text-sm">
+      {draftUnavailable ? "This draft is unavailable from this source." : "This proposal is unavailable."}{" "}
+      {route.draftId ? <Link className="fm-link" href={scriptEditorHref(route.draftId)}>Open brief and script</Link>
+        : <Link className="fm-link" href="/studio/content">Browse Content</Link>}{" "}
+      {draftUnavailable && <Link className="fm-link" href={`/studio/library/${record.id}`}>Reopen source</Link>}
+    </p> : null}
     <KnowledgeChatPanel key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
       contextKey={`${access.app}:${locationId}:${access.userId}:record:${recordId}`}
-      description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}
+      description={record.title} initiallyOpen={openCreation || (!evidenceTarget && query.chat === "knowledge")}
       openOnDesktop toolbar={breadcrumb}
       chat={<SourceAssistant route={chatRoute} canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
         version={record.version} hasEvidence={hasEvidence} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript}
@@ -324,15 +340,15 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
           source: { id: recordId, version: record.version, title: record.title, hasText: hasEvidence },
           turns: creation.conversation.turns, focusProposal: focusedProposal,
           newDraftHref: `/studio/library/${recordId}?mode=create&new=${randomUUID().slice(0, 8)}`,
-          sessionKey, scope: creation.scope, resume: creation.resume ? {
+          sessionKey, scope: creation.scope, resume: creation.resume && !query.new && !creation.record ? {
             id: creation.resume.id, title: creation.resume.title, turns: creation.resume.turns, updatedAt: creation.resume.updatedAt,
-            href: `/studio/content/${creation.resume.id}?mode=script&brief=open`,
+            href: scriptEditorHref(creation.resume.id),
           } : null,
         } : undefined} />}>
       <SourceWorkArea creation={creation && focusedProposal && <DraftPanel />}
         research={<HighlightsProvider locationId={locationId} recordId={recordId} initial={highlights}>
           <AutoRefresh active={knowledgePending} />
-          <SourceTabs tabs={tabs} initial={!savedCitationRequested && query.chat === "knowledge" ? "knowledge" : undefined} />
+          <SourceTabs tabs={tabs} initial={route.returning || draftUnavailable ? "script" : !evidenceTarget && query.chat === "knowledge" ? "knowledge" : undefined} />
         </HighlightsProvider>} />
     </KnowledgeChatPanel>
   </main></AgentDraftProvider></SourceWorkspaceProvider>;

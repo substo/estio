@@ -1,3 +1,6 @@
+import { ScriptNavigation } from "../../../_components/script-navigation";
+import { parseA2ui } from "@/lib/studio/a2ui";
+import { scriptSourceLinks } from "@/lib/studio/script-navigation";
 import { auth } from "@clerk/nextjs/server";
 import { agentRouteScope, getAgentConversation, getAgentSourceClipReference } from "@/lib/studio/agent";
 import { StudioCommandError } from "@/lib/studio/command-error";
@@ -76,6 +79,10 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
   const assets = uploads.map(u => ({ id: u.id, name: u.original_filename, contentType: u.content_type, byteSize: Number(u.byte_size), createdAt: new Date(u.created_at).toISOString(), status: u.status,
     note: u.transcript ? `Transcribed · ${Math.round(u.transcript.duration_seconds / 60)} min` : null }));
   const pending = pendingUploads.map(u => ({ id: u.id, name: u.original_filename, byteSize: Number(u.byte_size) }));
+  const agent = await writingAgent;
+  const sourcesForScript = scriptSourceLinks(links, agent?.record.state.source?.id, record.id);
+  const canReuseAnswer = Boolean(agent && !agent.record.state.brief?.trim()
+    && agent.turns.some(turn => turn.status === "done" && turn.result && parseA2ui(turn.result.reply).text.trim()));
   const nextSteps = (
     <details className="space-y-3 text-sm">
       <summary className="cursor-pointer font-medium">Research and source links</summary>
@@ -110,6 +117,7 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
       uploads={assets} pending={pending} loop={loop} assembly={assembly.view} narration={assembly.narration} voices={allVoices} availability={availability} soundSources={soundSources} motion={motion} modelPrefs={modelPrefs} beats={parseScript(script).map(b => b.narration)}
       uploadSlot={<StudioUploadForm key={recordId} compact locationId={locationId} recordId={recordId} pendingUploads={pendingUploads}
         attention={assets.filter(a => a.status !== "uploaded").map(a => ({ id: a.id, name: a.name, why: "Upload did not finish" }))} />}
-      nextSteps={mode === "script" && clipTurn && !clipReference ? <><p role="status" className="fm-meta">This clip reference is unavailable. You can still add an uploaded excerpt in Script.</p>{nextSteps}</> : nextSteps} detailsExtra={detailsExtra} writingAgent={await writingAgent} storyboard={storyboard} clips={clips} />
+      scriptNavigation={<ScriptNavigation sources={sourcesForScript} canReuseAnswer={canReuseAnswer} />}
+      nextSteps={mode === "script" && clipTurn && !clipReference ? <><p role="status" className="fm-meta">This clip reference is unavailable. You can still add an uploaded excerpt in Script.</p>{nextSteps}</> : nextSteps} detailsExtra={detailsExtra} writingAgent={agent} storyboard={storyboard} clips={clips} />
   );
 }

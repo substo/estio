@@ -1,4 +1,9 @@
 "use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { scriptEditorHref } from "@/lib/studio/script-navigation";
+import { StudioTime } from "./studio-time";
+import { useAgentDraft } from "./agent-workspace";
 import type { StudioTextProvider } from "@/lib/studio/text-provider";
 import type { VideoBriefCommand } from "@/lib/studio/video-creation-context";
 import type { FindingSelection } from "@/lib/studio/knowledge-outline";
@@ -58,4 +63,54 @@ export function SourceWorkArea({ research, creation }: { research: React.ReactNo
     <div hidden={creating && Boolean(creation)}>{research}</div>
     {creation && <div hidden={!creating}>{creation}</div>}
   </div>;
+}
+
+/** Brainstorm saves independently of the source chat. Refresh only after a confirmed save or history restoration. */
+export function SourceDraftRefresh({ sourceId }: { sourceId: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const saved = (event: Event) => {
+      if ((event as CustomEvent).detail?.sourceId === sourceId) router.refresh();
+    };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) router.refresh(); };
+    window.addEventListener("studio:source-draft-created", saved);
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("studio:source-draft-created", saved);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [router, sourceId]);
+  return null;
+}
+
+type ScriptLink = {
+  id: string; title: string; archived: boolean; updatedAt: string; briefPreview: string | null; hasScript: boolean;
+};
+
+export function SourceScripts({ links, returning, resumeId, timeZone }: {
+  links: ScriptLink[]; returning?: string; resumeId?: string; timeZone?: string | null;
+}) {
+  const { record, sourceId } = useAgentDraft();
+  // A first turn in this page's Assistant can finish after the server rendered the list.
+  const current = record && record.state.source?.id === sourceId && !links.some(link => link.id === record.id) ? record : null;
+  if (!links.length && !current) return <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>;
+  const recent = links.find(link => link.id === returning);
+  const ordered = recent ? [recent, ...links.filter(link => link !== recent)] : links;
+  return <ul aria-label="Linked briefs and scripts" className="divide-y text-sm">
+    {current && <li><Link href={scriptEditorHref(current.id)} className="fm-link inline-flex min-h-11 items-center">Open current draft</Link></li>}
+    {ordered.map(link => <li key={link.id}>
+      <Link href={scriptEditorHref(link.id)} className="block min-h-11 space-y-1 py-3 hover:underline">
+        <span className="flex flex-wrap items-center gap-2">
+          <strong className="min-w-0 break-words font-medium">{link.title}</strong>
+          {link.id === returning && <span className="fm-tag">Just viewed</span>}
+          <span className="text-primary underline">{link.archived ? "View archived draft" : link.id === resumeId ? "Resume script" : "Open brief and script"}</span>
+        </span>
+        {link.briefPreview && <span className="block break-words">{link.briefPreview}</span>}
+        <span className="block text-xs text-muted-foreground">
+          {link.hasScript ? "Script saved" : link.briefPreview ? "Brief saved" : "No brief yet"}
+          {" · Updated "}<StudioTime value={link.updatedAt} timeZone={timeZone} />
+        </span>
+      </Link>
+    </li>)}
+  </ul>;
 }

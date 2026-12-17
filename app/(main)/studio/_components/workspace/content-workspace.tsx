@@ -42,7 +42,7 @@ export function ContentWorkspace(props: {
   form: FormProps; uploads: AssetUpload[]; pending: PendingUpload[];
   loop: VideoLoopState | null; assembly: VideoAssemblyView | null; narration: NarrationView | null; /** Every voice in the Location; the picker groups them by availability. */ voices: VoiceRow[]; availability?: Availability; /** Where music and sound effects will be made, from the Location's generation sources (labels only). */ soundSources?: { music: string; effects: string }; /** The Location's saved look for titles and callouts. */ motion?: import("@/lib/studio/video-assembly/motion-style").MotionChoice; /** The Location's model per kind of video work. */ modelPrefs?: import("@/lib/studio/video-assembly/model-prefs").ModelPrefs;
   /** The script's spoken beats in order, for the transcript. */ beats?: string[];
-  uploadSlot: React.ReactNode; nextSteps: React.ReactNode; detailsExtra: React.ReactNode; writingAgent?: WritingAgentData | null; storyboard?: StoryboardView | null; clips?: { suggestions: ClipSuggestion[]; videos: ClipVideo[] };
+  uploadSlot: React.ReactNode; scriptNavigation?: React.ReactNode; nextSteps: React.ReactNode; detailsExtra: React.ReactNode; writingAgent?: WritingAgentData | null; storyboard?: StoryboardView | null; clips?: { suggestions: ClipSuggestion[]; videos: ClipVideo[] };
 }) {
   const { locationId, recordId, loop, writingAgent } = props;
   const router = useRouter();
@@ -169,6 +169,7 @@ export function ContentWorkspace(props: {
         </>}>
       {/* One form instance, never unmounted: Script and Details show their own parts of it. */}
       <div className={mode === "details" ? "mx-auto w-full max-w-3xl space-y-6" : mode === "script" || mode === "storyboard" ? "space-y-4" : "hidden"}>
+        {mode === "script" ? props.scriptNavigation : null}
         <div className="space-y-6"><ContentRecordForm {...props.form} scriptLock={scriptLock} scriptRevision={scriptRevision} onScriptSaved={writingAgent ? refreshSavedScript : undefined} onScriptSaveState={trackScriptSave}
           onAskAboutBlock={writingAgent ? (selection, label, origin, message) => {
             showWritingAgent(origin, { selection, label });

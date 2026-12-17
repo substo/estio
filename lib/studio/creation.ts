@@ -55,7 +55,7 @@ export async function getCreationPage(locationId: string, id?: string, sourceId?
     SELECT r.id FROM studio.studio_record_links l
     JOIN studio.studio_records r ON r.id=l.target_id AND r.location_id=l.location_id
     WHERE l.location_id=${access.locationId} AND l.source_id=${id}::uuid AND r.id=${original.id}::uuid
-      AND r.kind='reference' AND NOT r.archived LIMIT 1`);
+      AND r.kind='reference' AND NOT r.archived AND r.deleted_at IS NULL LIMIT 1`);
   const source = record ? linked ? original! : null : sourceId ? await loadSource(access, sourceId) : null;
   if ((id && !record) || (sourceId && source?.id !== sourceId)) return null;
   const runs = id ? await studioDb.rows<{ id: string; stage: string; kind: string; created_at: string }>(Prisma.sql`
