@@ -44,11 +44,14 @@ test("Library destinations, retries and video takeaways work at desktop and phon
         : <><LibraryAddDialog locationId="fixture" />
         <AddVideoToKnowledge locationId="fixture" recordId="fixture-video" />
         <aside aria-label="Ask AI">
-          <VideoKnowledgeDraft.Provider value={{locationId: "fixture", recordId: "fixture-video", text: "Save the whole video"}}>
+          <VideoKnowledgeDraft.Provider value={{locationId: "fixture", recordId: "fixture-video", text: "Save the whole video",
+            answer: { sourceId: "fixture-video", status: "done", stale: false, result: { citations: [{unitId:"turn", quote:"after it rains"}] },
+              citationUnits: { turn: {unitIndex:3,evidenceType:"speech",startSeconds:12,endSeconds:14} } } }}>
             <AddVideoToKnowledge locationId={globalThis.activeLocation ?? "fixture"} recordId="fixture-video" selection={{
               outlineId: "read", synthesisId: globalThis.currentRead ?? "synthesis",
+              citations: { condition: {quote:"Wait after it rains", type:"speech",index:3,start:12,end:14,startChar:null} },
               concepts: [{title: "Background", steps: 0}, {title: "Check moisture", kind: "method", text: "Plant care",
-                steps: [{title: "Measure soil"}, {title: "Adjust watering"}], details: [{title: "Rain exception"}]}],
+                refs: [], steps: [{title: "Measure soil",refs:[]}, {title: "Adjust watering",refs:[]}], details: [{title: "Rain exception",refs:["condition"]}]}],
             }} />
           </VideoKnowledgeDraft.Provider>
         </aside>
@@ -224,6 +227,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       const reuse = dialog.getByRole("button", { name: "Use my Ask AI draft" });
       await askSave.click();
       await intent.and(page.locator(":focus")).waitFor();
+      await dialog.getByRole("button", { name: /Check moisture.*Cited in the last answer/ }).waitFor();
       await reuse.click();
       assert.equal(await intent.inputValue(), "Save the whole video");
       await dialog.getByText("Do you want to compare the whole video with one destination?").waitFor();

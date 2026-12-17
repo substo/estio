@@ -19,3 +19,11 @@ export const focusedInstruction = (selected: SelectedClip, text: string) => `On 
 export const suggestedPrompts = (hasSelection: boolean) => hasSelection
   ? ["Make this shorter", "Replace this with something else", "Add a sound effect here"]
   : ["Make the intro shorter", "Add a whoosh on each title", "Fill the gaps with labelled placeholders", "Make the captions larger"];
+
+/** A shortcut is editable. Never displace the author's unsent words or truncate the new instruction. */
+export function addVideoPrompt(draft: string, previous: string, starter: string) {
+  if (!draft.trim() || draft === previous) return starter;
+  if (!starter || draft.endsWith(starter)) return draft;
+  const combined = draft + "\n" + starter;
+  return combined.length <= 900 ? combined : draft;
+}

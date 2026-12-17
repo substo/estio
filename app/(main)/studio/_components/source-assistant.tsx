@@ -263,6 +263,7 @@ Source quote: “${quote}”` : ""}`;
 
   const createToggle = canCreate && <Button type="button" variant={creating ? "outline" : "secondary"} className="min-h-11 px-2 text-xs"
     data-create-entry onClick={() => changeWorkspace(!creating)}>{creating ? "Back to source research" : "Create with Studio"}</Button>;
+  const latestAnswer = log.at(-1)?.ai?.run;
   const researchBody = <>
     <div ref={logRef} className="min-h-24 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite" aria-label="Conversation">
       {!creating && log.length === 0 ? <p className="text-muted-foreground">Ask about this source, inspect the cited evidence, or use its takeaways in a draft.</p> : null}
@@ -270,7 +271,7 @@ Source quote: “${quote}”` : ""}`;
         ? <div key={entry.id} className="ml-6 space-y-1 rounded-lg bg-primary/10 p-3"><p className="whitespace-pre-wrap break-words">{entry.text}</p>{entry.saved ? <p className="text-xs font-medium text-form-added-text ">Saved to My notes</p> : <button type="button" disabled={saving || archived} onClick={() => void saveNote(entry.text, entry.id)} className="inline-flex min-h-9 items-center text-xs font-medium text-primary hover:underline disabled:opacity-50">Save to My notes as written</button>}</div>
         : entry.role === "ai" ? <div key={entry.id}>{renderAnswer(entry)}</div>
         : <p key={entry.id} role={entry.tone === "error" ? "alert" : undefined} className={`mr-6 whitespace-pre-wrap break-words rounded-lg bg-muted p-3 ${entry.tone === "error" ? "text-destructive" : ""}`}>{entry.text}{entry.link ? <> <a href={entry.link.href} className="font-medium text-primary underline">{entry.link.label}</a></> : null}</p>)}
-      <VideoKnowledgeDraft.Provider value={{ locationId, recordId: sourceId, text }}>{knowledgeActions}</VideoKnowledgeDraft.Provider>
+      <VideoKnowledgeDraft.Provider value={{ locationId, recordId: sourceId, text, answer: latestAnswer }}>{knowledgeActions}</VideoKnowledgeDraft.Provider>
     </div>
     <div className="shrink-0 space-y-1 border-t p-3">
       {archived ? <p className="text-xs text-muted-foreground">This source is archived, so notes and ideas are read-only.</p> : null}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { groupAssets, classifyUpload } from "./assets";
-import { clipStarter, focusedInstruction, MAX_INSTRUCTION } from "./clip-actions";
+import { addVideoPrompt, clipStarter, focusedInstruction, MAX_INSTRUCTION } from "./clip-actions";
 import { defaultMode, parseMode } from "./modes";
 import { jobStepper } from "./stepper";
 import { isTimelineSnapshot, layoutClip, reduceTimeline, TIMELINE_MAX_CLIPS } from "./timeline";
@@ -72,4 +72,12 @@ test("clip instructions name the clip and stay bounded", () => {
 test("the music bed and whoosh made for Make video are plumbing, not assets to browse", () => {
   const g = groupAssets([up("1", "shot.mp4"), up("2", "Narration sound-music 90s 2026-11-24 1030.mp3"), up("3", "Narration sound-sfx 2026-11-24 1030.mp3")], []);
   assert.equal(g.footage.length, 1); assert.equal(g.narration.length, 0);
+});
+
+test("clip and transcript shortcuts preserve an unsent instruction", () => {
+  const spoken = "At 1:55, where it says ";
+  assert.equal(addVideoPrompt("My edit", "", spoken), "My edit\n" + spoken);
+  assert.equal(addVideoPrompt("My edit", "", ""), "My edit");
+  assert.equal(addVideoPrompt(spoken, spoken, "Trim"), "Trim");
+  assert.equal(addVideoPrompt("x".repeat(900), "", spoken), "x".repeat(900));
 });

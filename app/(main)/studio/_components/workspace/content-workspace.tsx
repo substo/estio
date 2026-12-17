@@ -17,7 +17,7 @@ import { openEditorLine, type VideoAssemblyView, type NarrationView, type VideoL
 import type { VoiceRow } from "@/lib/studio/voices/policy";
 import type { Availability } from "@/lib/studio/voices/library";
 import { groupAssets, type AssetUpload, type PendingUpload } from "@/lib/studio/workspace/assets";
-import { clipStarter, type ClipAction, type SelectedClip } from "@/lib/studio/workspace/clip-actions";
+import { addVideoPrompt, clipStarter, type ClipAction, type SelectedClip } from "@/lib/studio/workspace/clip-actions";
 import { defaultMode, modeLabels, parseMode, workspaceModes, type WorkspaceMode } from "@/lib/studio/workspace/modes";
 import { jobStepper } from "@/lib/studio/workspace/stepper";
 import { AgentDock } from "./agent-dock";
@@ -113,7 +113,14 @@ export function ContentWorkspace(props: {
   const onStop = () => startTransition(() => stop());
   const onRetry = () => startTransition(() => retry());
   // Choosing an action sends nothing. It focuses the clip and starts a message in the agent's box for the user to finish (how long, how, what instead) and send.
-  const onClipAction = (action: ClipAction, clip: SelectedClip) => { setSelected(clip); setDraft(clipStarter(action)); assistant.current?.show(); };
+  const previousStarter = useRef("");
+  function prepareVideoPrompt(starter: string) {
+    const next = addVideoPrompt(draft, previousStarter.current, starter);
+    previousStarter.current = next === starter ? starter : "";
+    setDraft(next);
+    assistant.current?.show();
+  }
+  const onClipAction = (action: ClipAction, clip: SelectedClip) => { setSelected(clip); prepareVideoPrompt(clipStarter(action)); };
 
   const current = versions.find(v => v.id === versionId) ?? versions[0];
   const voiceClips = current?.timeline?.tracks.find(t => t.n === "Voice")?.c ?? [];
@@ -124,7 +131,7 @@ export function ContentWorkspace(props: {
   const commentOn = (line: { start: number; end: number; words: { text: string }[] }) => {
     const at = `${Math.floor(line.start / 60)}:${String(Math.floor(line.start % 60)).padStart(2, "0")}`;
     const said = line.words.map(w => w.text).join(" ").slice(0, 120);
-    setSelected(null); setDraft(`At ${at}, where it says "${said}": `); assistant.current?.show();
+    setSelected(null); prepareVideoPrompt(`At ${at}, where it says "${said}": `);
   };
   const groups = useMemo(() => groupAssets(props.uploads, props.pending), [props.uploads, props.pending]);
   const steps = jobStepper({ narration: props.narration, assembly: props.assembly });
@@ -173,7 +180,7 @@ export function ContentWorkspace(props: {
               }} />
           </div> : null}
           {mode === "edit" ? <div className="min-h-0 flex-1 p-3">
-              <AgentDock thread={loop?.thread ?? []} projectKept={Boolean(loop?.projectKept)} busy={busy} selected={selected} onClearSelection={() => setSelected(null)} onSend={send} pending={asking} error={askState.error ?? stopState.error} notice={stopState.notice ?? askState.notice} draft={draft} onDraft={setDraft} onStop={onStop} stopping={stopping} />
+              <AgentDock thread={loop?.thread ?? []} projectKept={Boolean(loop?.projectKept)} busy={busy} selected={selected} onClearSelection={() => setSelected(null)} onSend={send} pending={asking} error={askState.error ?? stopState.error} notice={stopState.notice ?? askState.notice} draft={draft} onDraft={value => { previousStarter.current = ""; setDraft(value); }} onStop={onStop} stopping={stopping} />
           </div> : null}
         </>}>
       {/* One form instance, never unmounted: Script and Details show their own parts of it. */}

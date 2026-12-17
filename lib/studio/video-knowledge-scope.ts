@@ -1,8 +1,12 @@
+import type { OutlineCitation } from "./knowledge-outline";
+import type { SourceAssistRun } from "./source-assist";
+import { resolveSourceChatEvidence } from "./source-assistant-policy";
 import type { VideoSynthesisConcept } from "./video-synthesis";
 
 export type VideoKnowledgeSelection = {
   outlineId: string;
   synthesisId: string;
+  citations?: Record<string, OutlineCitation>;
   concepts: (VideoSynthesisConcept | { title: string; steps: number })[];
 };
 
@@ -59,4 +63,24 @@ export function suggestKnowledgeScopes(intent: string, concepts: VideoKnowledgeS
   consider("video", videoLabel, [{ title: videoLabel }, { title: "", text: videoLabel + " " + coverage }]);
   const top = Math.max(0, ...matches.map(match => match.score));
   return matches.filter(match => match.score === top);
+}
+
+/** Use the last source answer's verified quotes to find complete concepts, including when
+ * the creator's question and the saved method use different words. Never broaden to a link. */
+export function conceptsFromAnswer(recordId: string, selection?: VideoKnowledgeSelection, answer?: SourceAssistRun | null) {
+  if (!selection?.citations || !answer?.result || answer.status !== "done" || answer.stale ||
+      answer.sourceId !== recordId || (answer.selectedOutline && answer.selectedOutline !== selection.outlineId)) return [];
+  const matched = new Set<string>();
+  for (const { unitId, quote } of answer.result.citations) {
+    const unit = answer.citationUnits[unitId];
+    if (!unit) continue;
+    const evidence = { sourceId: recordId, unitIndex: unit.unitIndex, type: unit.evidenceType,
+      start: unit.startSeconds, end: unit.endSeconds, quote, stale: false };
+    for (const [ref, citation] of Object.entries(selection.citations)) {
+      if (resolveSourceChatEvidence(evidence, [citation]) === citation) matched.add(ref);
+    }
+  }
+  return selection.concepts.flatMap((concept, scope) => "kind" in concept &&
+    [concept, ...concept.steps, ...concept.details].some(block => block.refs.some(ref => matched.has(ref)))
+      ? [{ scope, reason: "", score: 1 }] : []);
 }

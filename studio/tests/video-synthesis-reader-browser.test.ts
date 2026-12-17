@@ -19,7 +19,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
       import { KnowledgeChatPanel } from "./app/(main)/studio/_components/knowledge-chat-panel";
       import { AgentDraftProvider, DraftPanel } from "./app/(main)/studio/_components/agent-workspace";
-      import { SourceWorkspaceProvider, SourceWorkArea } from "./app/(main)/studio/_components/source-workspace";
+      import { SourceWorkspaceProvider, SourceWorkArea, SourceDraftRefresh } from "./app/(main)/studio/_components/source-workspace";
       import { SourceAssistant } from "./app/(main)/studio/_components/source-assistant";
       import { videoTakeawaysView, videoReuseScope } from "./app/(main)/studio/_components/video-takeaways-view";
       import { skewedVideoOutline } from "./studio/tests/video-knowledge-fixtures";
@@ -66,6 +66,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
           canStart={!readOnly} canCreate={!readOnly} canShare={!readOnly} brandScope={state.other ? "fixture:other" : "fixture:user"} brandName="Exhibit Works" personalScope={state.other ? "fixture:other:video" : "fixture:user:video"} videoId="fixture0001" />;
         root.render(<FormScope theme={state.dark ? "dark" : "light"}><StudioTenantProvider locationId="fixture">
           <SourceWorkspaceProvider videoBriefScope={!readOnly && !state.error ? videoReuseScope(view) : null}>
+            <SourceDraftRefresh sourceId={source.id} />
             <AgentDraftProvider sourceId={source.id} recordId={draftId} initialRecord={draft} initialPlan={[]} sessionKey="fixture-draft">
               <KnowledgeChatPanel contextKey="fixture-user-video" description={source.title} openOnDesktop
                 chat={<SourceAssistant locationId="fixture" sourceId={source.id} version={1} sourceTitle={source.title}
@@ -409,6 +410,8 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         (globalThis as any).draftEvents = [];
         window.addEventListener("studio:source-draft-created", e => (globalThis as any).draftEvents.push((e as CustomEvent).detail.sourceId));
       });
+      const draftRefreshes = () => page.evaluate(() => (globalThis as any).refreshes ?? 0);
+      const beforeFirstSend = await draftRefreshes();
       await brainstorm.getByRole("button", { name: "Brainstorm with AI" }).press("Enter");
       await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
       const request = writes.filter(write => write.action === "send").at(-1)!;
@@ -437,6 +440,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await brainstorm.getByText("Exhibit 2", {exact:true}).waitFor();
       const next = writes.filter(write => write.action === "send").at(-1)!;
       assert.equal(next.recordId, request.recordId);
+      assert.equal(await draftRefreshes(), beforeFirstSend + 1, "only the first admitted turn refreshes the source list");
       assert.equal(next.message, "Show families. Avoid evening visits.");
       assert.equal((next.videoBrief as typeof sentBrief).creative.example, "Our portable exhibit kit");
       assert.equal(await noOverflow(), true);
