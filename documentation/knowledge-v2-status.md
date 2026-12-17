@@ -6,17 +6,17 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
-## Local follow-up · Library and Brainstorm
+## Live · Library and Brainstorm
 
-[The next version](2026-12-17/studio-video-context-follow-up.md) groups saved points and reading controls above Brainstorm. It keeps earlier video suggestions separate from the active session. Automatic selection includes complete supported concepts and quotes. The local version adds short voice or text goals and recovery on the same draft. Release and signed-in checks remain open.
+[Studio and Companion 106](2026-12-17/studio-video-context-follow-up.md#production-release-and-acceptance) are live on green at `ea3add71`. The two sites served the same build. Saved points and read controls appear above Brainstorm. Automatic selection on the existing video included both methods and all 16 distinct supporting quotes. No new generation ran. The owner will test the full workflow on another Library video.
 
-## Live · From a video to a working script
+## Previous release · From a video to a working script
 
-[The six Studio changes are live](2026-12-17/studio-six-point-acceptance.md#production-rollout-and-live-video-checks) on blue at `76bd15f4`, build `MpBYr7JDDn0_Zb82t-VPe`. Companion 105 is healthy. Both sites served this build. The migration, worker readiness and soak checks passed. The earlier 286 combined tests and 150 database tests used fixtures.
+[The six Studio changes](2026-12-17/studio-six-point-acceptance.md#production-rollout-and-live-video-checks) first shipped at `76bd15f4` with Companion 105.
 
 A live data check confirmed all 62 points on the test video. Automatic Brainstorm selected six overview quotes. Its initial size limit excluded both complete methods. Each method fits when selected individually. [The signed-in test](2026-12-17/studio-six-point-acceptance.md#signed-in-workflow-on-17-december) recovered from a first-click HTTP 503 on the same draft. Selecting a method and giving feedback improved the ideas. Codex used the complete edited brief. The 183-word script reopened from both Library and Content. The original AI order was restored. The comparison still needs real measurements before filming.
 
-The creator can resume the same script from either entry point. Brainstorm uses the overview and complete concepts that fit. It offers optional Context settings and responds to votes or comments. The latest Ask AI answer can suggest a complete concept through its source quotes. The user confirms any shared destination.
+The creator can resume the same script from either entry point. Brainstorm now uses the overview and all complete concepts with available quotes. It offers optional Context settings and responds to votes or comments. The latest Ask AI answer can suggest a complete concept through its source quotes. The user confirms any shared destination.
 
 ### Earlier local candidate
 
