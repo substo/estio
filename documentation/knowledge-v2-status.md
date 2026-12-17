@@ -6,9 +6,13 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
-## Live · Library and Brainstorm
+## In verification · Library and Brainstorm
 
-[Studio and Companion 106](2026-12-17/studio-video-context-follow-up.md#production-release-and-acceptance) are live on green at `ea3add71`. The two sites served the same build. Saved points and read controls appear above Brainstorm. Automatic selection on the existing video included both methods and all 16 distinct supporting quotes. No new generation ran. The owner will test the full workflow on another Library video.
+[Brainstorm in Ask AI](2026-12-17/studio-brainstorm-dock.md) gives the video and the idea session equal space on desktop. The owner will test another video.
+
+## Previous release · Video context
+
+[Studio and Companion 106](2026-12-17/studio-video-context-follow-up.md#production-release-and-acceptance) went live on green at `ea3add71`. The two sites served the same build. Saved points and read controls appear above Brainstorm. Automatic selection on the existing video included both methods and all 16 distinct supporting quotes. No new generation ran. The owner will test the full workflow on another Library video.
 
 ## Previous release · From a video to a working script
 

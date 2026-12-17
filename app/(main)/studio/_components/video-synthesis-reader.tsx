@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useSourceTabActive } from "./source-tabs";
 import { VideoBrainstorm } from "./video-brainstorm-dialog";
 import { Bookmark, ChevronDown, X } from "lucide-react";
 import {
@@ -356,12 +358,19 @@ export function VideoSynthesisReader(props: ReaderProps) {
 
 function Reader({ reading, result, citations, findings, source, outlineId, videoId, scope, personalScope, brandScope, brandName, canReuse, canCreate, drafts, remember }: ReaderProps) {
   const evidence = { citations, findings, source, videoId, outlineId };
-  const [open, setOpen] = useState(false);
+  const dock = useOptionalKnowledgeChatPanel();
+  const workspace = useOptionalSourceWorkspace();
+  const active = useSourceTabActive() && !workspace?.creating;
+  const enabled = active && canReuse && canCreate && Boolean(source);
+  const setMode = dock?.setModeActive;
+  // A new read or a change of source cannot leave an empty dock over the regular chat.
+  useLayoutEffect(() => {
+    if (enabled && setMode) return () => setMode(false);
+  }, [enabled, setMode]);
   const storageKey = personalScope ? `studio:video-shortlist:${personalScope}:${scope}` : undefined;
   const { archive, dismissed, shortlist } = useVideoSuggestions({ result, scope, storageKey, canReuse, canCreate, evidence, drafts });
-  const heading = useId();
-  return <div className="min-w-0 space-y-5">
-    <div className={open ? "max-h-[34dvh] space-y-3 overflow-y-auto overscroll-contain border-b border-form-line pb-2" : "space-y-4"}>
+  const triggerId = useId();
+  return <div className="min-w-0 space-y-4">
     <section aria-label="Video overview" className="space-y-2 rounded-form-block bg-form-ink p-4 text-form-canvas [overflow-wrap:anywhere] sm:p-5">
       <h4 className="text-lg font-semibold leading-snug sm:text-xl">{result.overview.title}</h4>
       <p className="text-sm leading-relaxed">{result.overview.text}</p>
@@ -372,13 +381,12 @@ function Reader({ reading, result, citations, findings, source, outlineId, video
       {result.concepts.map((concept, index) => <Concept key={index} concept={concept} result={result} evidence={evidence} scope={scope} canReuse={canReuse} canCreate={canCreate} drafts={drafts} index={index} remember={remember?.(index, concept.title)} />)}
     </section> : null}
     {reading(archive)}
-    </div>
-    {canReuse && canCreate && source ? <section aria-labelledby={heading} className="min-w-0 space-y-2">
-      <h4 id={heading} className="font-semibold">Brainstorm</h4>
-      <VideoBrainstorm triggerId={heading + "-chat"} brandName={brandName}
-        brandScope={brandScope} result={result} sessionKey={storageKey && storageKey + ":rounds"}
-        evidence={{ ...evidence, source }} open={open} onOpen={setOpen}
-        dismissed={dismissed} shortlist={shortlist} />
-    </section> : null}
+    {dock?.modeHost && canReuse && canCreate && source ? createPortal(
+      <section aria-label="Brainstorm" hidden={!active} className={dock.modeActive ? "min-h-0 min-w-0 flex-1 flex-col [&:not([hidden])]:flex" : "min-w-0"}>
+        <VideoBrainstorm triggerId={triggerId} brandName={brandName}
+          brandScope={brandScope} result={result} sessionKey={storageKey && storageKey + ":rounds"}
+          evidence={{ ...evidence, source }} open={dock.modeActive} onOpen={dock.setModeActive}
+          visible={active && dock.open} dismissed={dismissed} shortlist={shortlist} />
+      </section>, dock.modeHost) : null}
   </div>;
 }

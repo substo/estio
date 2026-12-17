@@ -4,8 +4,8 @@ Studio helps creators turn a source into original content they can review, edit 
 
 ## One editor for each script
 
-- Open a video in Library. Read the overview and expand a concept to see its steps and supporting points. Keep the saved points and read controls together above Brainstorm. Keep original analysis suggestions inside the saved points.
-- Select **Brainstorm with AI** to start a round below the source. A short dictated goal or a selected concept can guide the first round. Keep research separate from promotion. Keep Ask AI in the right panel. On narrow screens, open that panel over the page. Put optional settings inside the panel.
+- Open a video in Library. Read the overview and expand a concept to see its steps and supporting points. Keep the saved points and read controls together with the source. Keep original analysis suggestions inside the saved points.
+- In Knowledge, switch Ask AI from **Chat** to **Brainstorm** to start or resume a round. Give the source and Brainstorm equal width on desktop. A short dictated goal or a selected concept can guide the first round. Keep research separate from promotion. Keep Ask AI in the right panel. On narrow screens, open that panel over the page. Put optional settings inside the panel.
 - Start with the active publisher and permitted internal material. Use explicit feedback to refine the ideas. A bookmark, idle time or a completed round never requests another set of ideas.
 - Select **Use idea** to open the saved brief in the Content script editor. Library and Content both open this editor. An existing chat answer can become a brief through **Use as brief**. Save edits before **Write script** asks for a proposal.
 - Treat shared Knowledge as a separate decision. Offer one intact concept for Review or an explicit comparison of the whole video with a chosen destination.

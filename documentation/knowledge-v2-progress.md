@@ -236,6 +236,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.22 | Shared editor, right panel, Mac status and Knowledge choice | doing | Codex | [Brainstorm and the shared script editor](2026-12-17/knowledge-v2-brainstorm-editor.md). Local desktop, tablet and phone fixtures passed. Pending release and signed-in checks. |
 | 4.23 | Source to script in six assignments | doing | Codex | [Combined checks and limits](2026-12-17/studio-six-point-acceptance.md). All six changes are live. Signed-in testing saved and reopened a script after recovery. See 4.24 for automatic selection and recovery after the initial HTTP 503. |
 | 4.24 | Complete video context and one active Brainstorm | doing | Codex | [Local changes and release checks](2026-12-17/studio-video-context-follow-up.md). Grouped saved points and reading controls. Added optional short goals and recovery on the same draft. Live at `ea3add71` with Companion 106 and migration 20261219293000. Both methods and 16 distinct quotes verified on saved data. Owner testing on a different video remains open. The cause of the earlier HTTP 503 remains unconfirmed. |
+| 4.25 | Run Brainstorm inside Ask AI | doing | Codex | [Mode switch and release checks](2026-12-17/studio-brainstorm-dock.md). One panel holds source chat and idea rounds. The Knowledge reader keeps its full height. Offline checks passed. Owner acceptance remains open. |
 
 ### Phase 4 video integration on 16 December
 

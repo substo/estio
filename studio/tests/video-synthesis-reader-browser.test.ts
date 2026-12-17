@@ -223,7 +223,12 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await page.goto(origin);
       const overview = page.getByRole("region", { name: "Video overview" });
       const concepts = page.getByRole("region", { name: "Connected concepts" });
-      const brainstorm = page.getByRole("region", { name: "Brainstorm" });
+      const dock = page.locator("[data-ask-ai]:visible");
+      const brainstorm = dock.getByRole("region", { name: "Brainstorm" });
+      const ensurePanel = async () => {
+        if (phone) await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+        await dock.waitFor();
+      };
       await overview.getByRole("heading", { name: "Test competing exhibit layouts first" }).waitFor()
         .catch(error => assert.fail([error.message, ...errors].join("\n")));
       assert.ok((await overview.boundingBox())!.y < viewport.height);
@@ -274,7 +279,8 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         if (await rawPoints.getAttribute("aria-expanded") !== "true") await rawPoints.click();
         if (!await archive.evaluate(el => (el as HTMLDetailsElement).open)) await archive.locator("summary").first().click();
       };
-      assert.ok((await rawPoints.boundingBox())!.y < (await brainstorm.boundingBox())!.y);
+      const knowledge = page.getByRole("tabpanel", { name: "Knowledge" });
+      assert.equal(await knowledge.getByRole("region", { name: "Brainstorm" }).count(), 0);
       assert.equal(await brainstorm.getByText("Test evening access").count(), 0);
       assert.equal(await archive.isVisible(), false);
       const reread = page.getByRole("button", {name:"Read again",exact:true});
@@ -438,8 +444,21 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       });
       const draftRefreshes = () => page.evaluate(() => (globalThis as any).refreshes ?? 0);
       const beforeFirstSend = await draftRefreshes();
-      await brainstorm.getByRole("button", { name: "Brainstorm with AI" }).press("Enter");
+      await ensurePanel();
+      const question = dock.locator("textarea[data-assistant-field]:visible");
+      await question.fill("Keep my unsent question.");
+      const start = brainstorm.getByRole("button", { name: "Brainstorm", exact: true });
+      await start.press("Enter");
       await brainstorm.getByText("Exhibit 1", {exact:true}).waitFor();
+      assert.equal(await question.count(), 0);
+      if (!phone) {
+        const left = (await knowledge.boundingBox())!;
+        const right = (await dock.boundingBox())!;
+        assert.ok(left.x + left.width <= right.x);
+        assert.ok(Math.abs(left.width - right.width) <= 2);
+        assert.ok(await rawPoints.isVisible());
+      }
+      await start.click();
       const request = writes.filter(write => write.action === "send").at(-1)!;
       assert.match(String(request.message), /Suggest three video ideas for my audience/);
       assert.equal(request.provider, "subscription");
@@ -454,7 +473,8 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.match(handoff.creative.direction, /What I liked.*Test a blank gallery/);
       assert.match(handoff.creative.direction, /Avoid these angles.*Test evening access/);
       await brainstorm.getByRole("button", {name: "Save for later: Exhibit 1"}).click();
-      await brainstorm.getByRole("button", {name: "Hide brainstorm"}).click();
+      await brainstorm.getByRole("button", { name: "Chat", exact: true }).click();
+      assert.equal(await question.inputValue(), "Keep my unsent question.");
       await brainstorm.getByRole("button", {name: "Resume brainstorm"}).click();
       assert.equal(writes.length, beforeBrainstorm + 2);
       await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
@@ -512,6 +532,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await brainstorm.getByLabel("Use internet research").check();
       const completedWrites = writes.length;
       await page.reload();
+      await dock.waitFor();
       await brainstorm.getByRole("button", { name: "Resume brainstorm" }).click();
       await brainstorm.getByText("Exhibit 4", {exact:true}).waitFor();
       await brainstorm.getByRole("button", {name:"Context", exact:true}).click();
@@ -544,14 +565,14 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(writes.at(-2)?.researchScope, "internal_and_web");
       const afterFeedback = writes.length;
       await show({status: "ready", other: true});
-      await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).waitFor();
+      await brainstorm.getByRole("button", {name:"Brainstorm", exact:true}).waitFor();
       if (viewport.width === 1280) {
         await brainstorm.getByText("Add a goal (optional)").click();
         await brainstorm.getByRole("button", {name:"Dictate What interests you?"}).click();
         await brainstorm.getByRole("button", {name:"From test to rule"}).click();
         assert.equal(writes.length, afterFeedback);
         loseConfirmation = true;
-        await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).click();
+        await brainstorm.getByRole("button", {name:"Brainstorm", exact:true}).click();
         await retry.waitFor();
         const original = writes.at(-1)!;
         await retry.click();
@@ -594,7 +615,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         assert.equal(writes.at(-2)?.recordId, failedRound.recordId);
         assert.equal(writes.at(-2)?.message, "Focus on access");
         await brainstorm.getByRole("button", {name:"Start fresh"}).click();
-        await brainstorm.getByRole("button", {name:"Brainstorm with AI"}).waitFor();
+        await brainstorm.getByRole("button", {name:"Brainstorm", exact:true}).waitFor();
       }
       const beforeStale = writes.length;
       await show({status: "ready"});
@@ -614,6 +635,11 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(writes.at(-1)?.recordId, request.recordId);
       assert.equal(writes.at(-1)?.turnId, Array.from(rounds.keys())[0]);
       await page.goto(origin);
+      if (phone) {
+        await dock.waitFor();
+        await page.keyboard.press("Escape");
+        await dock.waitFor({ state: "hidden" });
+      }
       const priorWrites = writes.length;
       await show({ dark: phone });
       const organize = page.getByRole("button", { name: "Organize saved points", exact: true });

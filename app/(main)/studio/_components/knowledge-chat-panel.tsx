@@ -19,6 +19,10 @@ const maxWidth = 600;
 const clampWidth = (width: number, limit = maxWidth) => Math.max(minWidth, Math.min(limit, Math.round(width)));
 const PanelContext = createContext<{
   open: boolean;
+  /** A source-owned mode can take over the dock without unmounting the regular chat. */
+  modeHost: HTMLDivElement | null;
+  modeActive: boolean;
+  setModeActive: (next: boolean) => void;
   show: (origin?: HTMLElement) => void;
   knowledgeFocus: KnowledgePanelFocus | null;
   setKnowledgeFocus: (value: KnowledgePanelFocus | null) => void;
@@ -56,17 +60,22 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
   const layout = useRef<HTMLDivElement>(null);
   const [preferredWidth, setPreferredWidth] = useState(376);
   const [widthLimit, setWidthLimit] = useState(maxWidth);
-  const panelWidth = Math.min(preferredWidth, widthLimit);
+  const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
+  const [modeActive, setModeActive] = useState(false);
+  const [modeWidth, setModeWidth] = useState<number>();
+  const panelWidth = Math.min(modeActive ? modeWidth ?? widthLimit : preferredWidth, widthLimit);
   // Keep the keyboard limits and the saved preference independent of a narrower workspace.
   useLayoutEffect(() => {
     const node = layout.current;
     if (!node) return;
-    const measure = () => setWidthLimit(clampWidth(Math.floor(node.clientWidth * 0.48)));
+    const measure = () => setWidthLimit(modeActive
+      ? Math.max(minWidth, Math.floor((node.clientWidth - 16) / 2))
+      : clampWidth(Math.floor(node.clientWidth * 0.48)));
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [modeActive]);
   useLayoutEffect(() => {
     try {
       const width = Number(localStorage.getItem("studio:assistant-width"));
@@ -75,6 +84,8 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
   }, []);
   const resizePanel = (width: number, save: boolean) => {
     const next = clampWidth(width, widthLimit);
+    // A wider working mode must never change the normal chat width across the app.
+    if (modeActive) { setModeWidth(next); return; }
     setPreferredWidth(next);
     if (save) try { localStorage.setItem("studio:assistant-width", String(next)); } catch { /* Optional preference. */ }
   };
@@ -154,9 +165,10 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
   }, [desktop, remember, returnFocus]);
 
   const panel = useMemo(() => ({
-    open, knowledgeFocus, setKnowledgeFocus,
+    open, knowledgeFocus, setKnowledgeFocus, modeHost, modeActive, setModeActive,
     show(from?: HTMLElement) {
       // An explicit passage selection returns to the subject thread. Reopening the drawer resumes its current thread.
+      if (from) setModeActive(false);
       if (from && discussion) setDiscussion(null);
       if (from || !open) origin.current = from ?? opener.current;
       if (open) {
@@ -168,6 +180,7 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
     },
     outbox,
     send(text: string, from?: HTMLElement, project?: KnowledgeProjectSelection) {
+      setModeActive(false);
       setDiscussion(null);
       setOutbox(previous => ({ id: (previous?.id ?? 0) + 1, text, project }));
       origin.current = from ?? opener.current;
@@ -175,6 +188,7 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
       else { focusOnOpen.current = true; remember(true); }
     },
     discuss(node: ReactNode | null, from?: HTMLElement) {
+      setModeActive(false);
       setDiscussion(node);
       if (!node && open) requestAnimationFrame(() => visibleComposer(host)?.focus());
       if (node) {
@@ -190,7 +204,7 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
         remember(false);
       }
     },
-  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus, outbox, discussion]);
+  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus, outbox, discussion, modeHost, modeActive]);
 
   useImperativeHandle(control, () => ({ show: panel.show, close, reveal: panel.reveal }), [panel, close]);
 
@@ -209,7 +223,7 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
     if (!dismissOptions()) close();
   }
 
-  const mainPanel = useMemo(() => discussion ? { ...panel, open: false } : panel, [discussion, panel]);
+  const mainPanel = useMemo(() => discussion || modeActive ? { ...panel, open: false } : panel, [discussion, modeActive, panel]);
   const subjectAppearance = subjectActions != null;
   const trigger = !active ? null : <Button ref={opener} type="button" hidden={open} variant="outline"
     className={`min-h-11 w-fit shrink-0 gap-1.5 rounded-full bg-background px-3 text-sm ${open ? "hidden" : ""}`}
@@ -296,7 +310,9 @@ export function KnowledgeChatPanel({ control, active = true, contextKey, descrip
     {/* Library actions can request the composer before the mobile sheet has been opened. */}
     {host && (openedOnce || openOnDesktop) ? createPortal(
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [overflow-wrap:anywhere]" onKeyDown={onEscape}>
-        <div hidden={Boolean(discussion)} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
+        <div ref={setModeHost} hidden={Boolean(discussion)}
+          className={modeActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0 shrink-0 empty:hidden"} />
+        <div hidden={Boolean(discussion) || modeActive} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
           <PanelContext.Provider value={mainPanel}>{chat}</PanelContext.Provider>
         </div>
         {discussion}
