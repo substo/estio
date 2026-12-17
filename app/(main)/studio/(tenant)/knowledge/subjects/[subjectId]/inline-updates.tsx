@@ -177,7 +177,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, subjectName = 
         {update.canEdit && <Button size={null} variant={null} className={buttonClass} disabled={pending} onClick={() => { setDraft(after); setEditing(true); }}>Edit</Button>}
         <Button size={null} variant={null} className={buttonClass} disabled={pending} onClick={() => void decide("dismiss")}>Skip</Button>
         {panel && <Button size={null} variant={null} className={buttonClass} disabled={pending}
-          onClick={event => panel.discuss(<UpdateDiscussion locationId={locationId} updateId={update.id} title={title} onClose={() => panel.discuss(null)}
+          onClick={event => panel.discuss(<UpdateDiscussion key={update.id} locationId={locationId} updateId={update.id} title={title} onClose={() => panel.discuss(null)}
             diff={(was, now) => <DiffText parts={diffWords(was, now)} view="changes" />} />, event.currentTarget)}>Discuss with AI</Button>}
       </div> : !canDecide ? <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">An owner or admin can review this update.</p> : null}
   </section>;

@@ -927,6 +927,12 @@ test("Ask AI has a labelled scope and composer with opt-in all-subjects search",
   assert.match(html, /<option value="all">All subjects<\/option>/);
   assert.match(html, /<label[^>]*>Question for Ask AI<\/label><textarea/);
   assert.match(html, /<button[^>]*type="submit"[^>]*disabled="">Send<\/button>/);
+  assert.ok(html.indexOf("data-assistant-options") > html.indexOf("data-assistant-field"));
+  assert.ok(html.indexOf("Search scope") > html.indexOf("data-assistant-options"));
+  const restricted = renderToStaticMarkup(<StudioTenantProvider locationId="kb-test">
+    <KnowledgeAsk locationId="kb-test" subjectId={statementId} setup={null} canLearn={false} setupAction={<button>Subject setup</button>} />
+  </StudioTenantProvider>);
+  assert.doesNotMatch(restricted, /Learn from a source|Subject setup/);
   const discussion = renderToStaticMarkup(<StudioTenantProvider locationId="kb-test">
     <KnowledgeAsk locationId="kb-test" subjectId={statementId} discussionId={evidenceId} setup={null} />
   </StudioTenantProvider>);

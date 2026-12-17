@@ -12,10 +12,11 @@ export function SubjectKnowledgeChat(props: { locationId: string; subjectId: str
   const [local, setLocal] = useState<{ id: number; text: string } | undefined>();
   // Other controls (Learn project overview) send through the panel; with no panel the button keeps its own message.
   const send = (text: string) => panel ? panel.send(text) : setLocal(value => ({ id: (value?.id ?? 0) + 1, text }));
-  return <div className="flex min-h-0 flex-1 flex-col">
-    {props.canLearn && (!props.setup || props.setup.status === "failed") && <div className="flex justify-end px-3 pt-2">
-      <Button type="button" size={null} variant={null} className="studio-action studio-action-compact" onClick={() => send("Set up this subject")}>Subject setup</Button>
-    </div>}
-    <KnowledgeAsk {...props} autoSend={panel ? panel.outbox ?? undefined : local} />
-  </div>;
+  const setupAction = props.canLearn && (!props.setup || props.setup.status === "failed") ?
+    <Button type="button" size={null} variant={null} className="studio-action studio-action-compact" onClick={event => {
+      const menu = event.currentTarget.closest("details");
+      if (menu) menu.open = false;
+      send("Set up this subject");
+    }}>Subject setup</Button> : null;
+  return <KnowledgeAsk {...props} setupAction={setupAction} autoSend={panel ? panel.outbox ?? undefined : local} />;
 }

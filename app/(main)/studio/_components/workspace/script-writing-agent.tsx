@@ -45,7 +45,7 @@ export function ScriptWritingAgent({ locationId, data, onClose, focus, focusStal
           <button type="button" className="fm-btn" onClick={clearFocus}>Clear outdated selection</button>
         </div> : null}
         <div inert={focusStale} className={showAudience ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-          <AgentChat locationId={locationId} source={null} initialTurns={data.turns} provider={provider} onProvider={setProvider} scope={data.scope}
+          <AgentChat key={`${data.scope}:${sessionKey}`} locationId={locationId} source={null} initialTurns={data.turns} provider={provider} onProvider={setProvider} scope={data.scope}
             focus={focus} draftPrompt={prompt} onPromptHandled={onPromptHandled} scriptEditor={{ startApply, endApply, onApplied, clearFocus, onSent, onPlanClip: onClose, showAudience: () => setShowAudience(true) }} />
         </div>
         <div hidden={!showAudience} className="min-h-0 flex-1 overflow-y-auto">

@@ -1,5 +1,5 @@
 "use client";
-import { AssistantOptions } from "./assistant-options";
+import { AssistantCost, AssistantOptions } from "./assistant-options";
 import { WebResearchSources } from "./web-research-sources";
 import { InternetResearchToggle, useInternetResearch } from "./internet-research-toggle";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -29,6 +29,7 @@ import { AgentEvidenceChoice, type EvidenceMode, type EvidenceSourceFocus } from
 import { RelatedYoutubeVideos } from "./related-youtube-videos";
 import { SubjectCreation } from "./subject-creation";
 import { brainstormMessage } from "@/lib/studio/video-brainstorm";
+import { useOptionalKnowledgeChatPanel } from "./knowledge-chat-panel";
 import { useDictation } from "./use-dictation";
 
 const API = "/studio/assistant/agent/api";
@@ -59,6 +60,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const { recordId, record, setRecord, setPlan, target, setTarget, sendRef, prepareMessage } = useAgentDraft();
   const [turns, setTurns] = useState(initialTurns);
   const [text, setText] = useState("");
+  const [pendingEdit, setPendingEdit] = useState<{ message: string; selection?: AgentSelection } | null>(null);
   const [comparison, setComparison] = useState<{ turnId: string; indices: number[] } | null>(null);
   // "Brainstorm this section" in the script editor leaves a prompt for this piece: show it for review once; nothing is sent until the owner does.
   useEffect(() => {
@@ -83,8 +85,15 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const endRef = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();
+  const costId = provider === "subscription" ? undefined : fieldId + "-cost";
   const settings = useRef<HTMLDetailsElement>(null);
   const dictation = useDictation(useCallback((heard: string) => setText(previous => `${previous}${previous && !/\s$/.test(previous) ? " " : ""}${heard}`.slice(0, messageLimit)), [messageLimit]));
+  const panel = useOptionalKnowledgeChatPanel();
+  const workspace = useOptionalSourceWorkspace();
+  const visible = panel?.open !== false && (!source || workspace?.creating !== false);
+  useEffect(() => {
+    if (dictation.listening && (!visible || !field.current?.getClientRects().length)) dictation.stop();
+  });
   const [resumeDismissed, setResumeDismissed] = useState(false);
   const [routeNote, setRouteNote] = useState("");
   const running = turns.find(turn => turn.status === "running");
@@ -104,6 +113,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const targetProposal = focusProposal ? proposalAnchor(focusProposal) : null;
   const focusedAnchor = useRef<string | null>(null);
   useEffect(() => {
+    if (!visible) return;
     const log = endRef.current?.parentElement;
     if (targetProposal && focusedAnchor.current !== targetProposal) {
       const proposal = document.getElementById(targetProposal);
@@ -115,7 +125,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       }
     }
     if (log) log.scrollTo({ top: log.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [turns, targetProposal, error]);
+  }, [turns, targetProposal, error, visible]);
 
   // Resume: a running turn (also after a reload) is advanced one step at a time by the origin-checked command.
   const runningId = running?.id;
@@ -177,7 +187,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       const ownMessage = stripHighlights(message);
       const asked = parseDurationRequest(ownMessage);
       const nextTarget = asked?.kind === "set" ? asked.seconds : asked?.kind === "clear" ? null : target;
-      created.current = true; pendingKey.current = null; if (!writeScript) setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null);
+      created.current = true;
+      pendingKey.current = null;
+      setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null);
       if (asked) setTarget(nextTarget);
       try { if (!writeScript && route !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
       if (scriptEditor) { scriptEditor.clearFocus(); scriptEditor.onSent(); }
@@ -225,19 +237,28 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     void changeDraft(API, { action: "apply", turnId: turn.id, index, baseText: stageDraft(record.state, stage).text }, `${turn.id}:${index}`, stage);
   }
 
-  // The Draft panel asks for scoped edits through this same send (same route, same visible consent).
-  useEffect(() => { sendRef.current = (message, selection) => void send(message, selection, null); return () => { sendRef.current = null; }; });
+  // A selection can originate outside a collapsed panel. Show the route before sending.
+  useEffect(() => {
+    sendRef.current = (message, selection) => {
+      setResearchOpen(false);
+      if (settings.current) settings.current.open = false;
+      setPendingEdit({ message, selection });
+      panel?.show();
+    };
+    return () => { sendRef.current = null; };
+  }, [panel, sendRef]);
   useEffect(() => {
     prepareMessage.current = message => {
       const next = [text.trim(), message].filter(Boolean).join("\n\n");
       if (sending || running || next.length > messageLimit) return false;
       setText(next);
       setResearchOpen(false);
+      panel?.show();
       requestAnimationFrame(() => field.current?.focus());
       return true;
     };
     return () => { prepareMessage.current = null; };
-  }, [text, sending, running, prepareMessage]);
+  }, [text, sending, running, prepareMessage, panel]);
   const handledPrompt = useRef<{ nonce: number; message: string } | null>(null);
   useEffect(() => {
     if (!draftPrompt || handledPrompt.current?.nonce === draftPrompt.nonce) return;
@@ -273,7 +294,6 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   }
 
   const last = turns.at(-1);
-  const workspace = useOptionalSourceWorkspace();
   const videoBrief = source ? workspace?.videoBrief : null;
   const attachedBrief = workspace?.videoBriefCurrent && source && videoBrief?.sourceId === source.id
     && source.version === videoBrief.command.sourceVersion ? videoBrief : null;
@@ -282,7 +302,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   useEffect(() => { if (attachedBrief) setResearchOpen(false); }, [attachedBrief]);
 
   async function sendComposer() {
-    if (!briefBlocked) await send(composerMessage, undefined, attachedBrief);
+    if (!briefBlocked && await send(composerMessage, undefined, attachedBrief)) {
+      setText(current => current === text ? "" : current);
+    }
   }
   /** One click into the existing Related videos search with the assistant's phrase; the owner stays in control of picking, saving and transcribing. */
   useEffect(() => { if (researchOpen) researchHeading.current?.focus(); }, [researchOpen, researchPhrase]);
@@ -337,20 +359,20 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       </div>
       <RelatedYoutubeVideos anchorId={recordId} draftResearch={{ phrase: researchPhrase, onChooseEvidence: chooseResearchEvidence }} />
     </div> : null}
-    <div hidden={researchOpen} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite" aria-label="Conversation">
+    <div hidden={researchOpen} className="min-h-24 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite" aria-label="Conversation">
       {resume && !resumeDismissed && turns.length === 0 && !record ? <div className="mr-6 space-y-2 rounded-lg bg-form-soft p-3" role="group" aria-label="Earlier draft from this source">
         <p><strong>You already started a draft from this source:</strong> {resume.title}. {resume.turns ? `${resume.turns} earlier ${resume.turns === 1 ? "exchange" : "exchanges"}. ` : ""}Last changed {new Date(resume.updatedAt).toLocaleDateString()}.</p>
         <div className="flex flex-wrap gap-2"><Button asChild className="min-h-10"><Link href={resume.href}>Resume that draft</Link></Button>
           <Button type="button" variant="outline" className="min-h-10" onClick={() => { setResumeDismissed(true); const url = new URL(window.location.href); url.searchParams.set("new", "1"); window.history.replaceState(null, "", url); field.current?.focus(); }}>Start new</Button></div>
         <p className="text-xs text-muted-foreground">Starting new never changes the earlier draft.</p>
       </div> : null}
-      <div className="mr-6 space-y-2 rounded-lg bg-muted p-3">
+      {!turns.length ? <div className="mr-6 space-y-2 rounded-lg bg-muted p-3">
         <p>{scriptEditor ? <>Ask for ideas or revisions using your saved script. Review a proposal before using it.</> : source ? <>I’m looking at <strong>{source.title}</strong>. {source.hasText ? "I can read its saved text and any approved findings, and compare ideas with your draft." : "It has no saved transcript or description, so I can only work from what you tell me."} Tell me what you want to make, or start from a suggestion. Nothing goes into your draft until you choose <strong>Use</strong>.</> : <>Tell me what you want to make, or tap Start for me. I’ll ask only what I need. Nothing goes into your draft until you choose <strong>Use</strong>.</>}</p>
-        {turns.length === 0 ? <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {starters.map(starter => <Button key={starter} type="button" variant="outline" className="h-auto min-h-9 whitespace-normal py-1.5 text-left text-xs" disabled={sending} onClick={() => starter === "Suggest video ideas" || starter === "Start for me" ? prepareCreativeMessage(startIdeas) : prepareCreativeMessage(starter)}>{starter}</Button>)}
           {!source && !scriptEditor ? <Button type="button" variant="outline" className="min-h-9 text-xs" onClick={() => field.current?.focus()}>I have my own idea</Button> : null}
-        </div> : null}
-      </div>
+        </div>
+      </div> : null}
       {turns.map(turn => <div key={turn.id} className="space-y-3">
         <div className="ml-6 whitespace-pre-wrap break-words rounded-lg bg-primary/10 p-3">
           {turn.message.length > 700 ? <details className="group">
@@ -462,30 +484,45 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       {error ? <p role="alert" className="mr-6 rounded-lg bg-muted p-3 text-form-danger">{error}</p> : null}
       <div ref={endRef} />
     </div>
-    <div hidden={researchOpen} className="relative shrink-0 space-y-2 border-t p-3">
+    <div hidden={researchOpen} className="shrink-0 space-y-1 border-t p-3">
       {!scriptEditor && (record || turns.length > 0) ? <Link className="inline-flex min-h-9 items-center text-sm font-medium text-primary underline"
         href={`/studio/content/${recordId}?mode=script&brief=open`}>Open script editor</Link> : null}
+      {pendingEdit && <div className="space-y-1 rounded-lg bg-muted p-2 text-xs">
+        <p>{pendingEdit.message}</p>
+        <p className="truncate" title={pendingEdit.selection?.text}>{pendingEdit.selection?.text}</p>
+        <Button type="button" size="sm" disabled={sending || Boolean(running)} aria-describedby={costId}
+          onClick={async () => {
+            if (await send(pendingEdit.message, pendingEdit.selection, null)) setPendingEdit(current => current === pendingEdit ? null : current);
+          }}>Send edit request</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setPendingEdit(null)}>Cancel</Button>
+      </div>}
       {focus ? <div className="flex items-center justify-between gap-2 text-xs">
         <span className="min-w-0 truncate" title={focus.selection.text}>Focus: {focus.label} · “{focus.selection.text}”</span>
         <Button type="button" variant="ghost" size="sm" onClick={scriptEditor?.clearFocus}>Clear focus</Button>
       </div> : null}
       {attachedBrief ? <div className="flex items-center justify-between gap-1 text-xs">
         <span className="truncate" title={attachedBrief.title}>{attachedBrief.title}</span>
-        <button type="button" className="min-h-9 shrink-0 px-1 text-primary" onClick={() => { if (settings.current) settings.current.open = true; }}>Review brief</button>
+        <button type="button" className="min-h-9 shrink-0 px-1 text-primary" onClick={() => {
+          if (!settings.current) return;
+          settings.current.open = true;
+          const review = settings.current.querySelector<HTMLDetailsElement>("[data-review-brief]");
+          if (review) { review.open = true; review.querySelector("summary")?.focus(); }
+        }}>Review brief</button>
       </div> : videoBrief ? <p role="status" className="text-xs">Reopen the brief in Knowledge or remove it in Assistant settings.</p> : null}
       {internetResearch && webReady && provider !== "openai" ? <p className="text-xs font-medium">Web research on for this message</p> : null}
       {evidenceMode !== "automatic" && !attachedBrief ? <p className="text-xs">{evidenceMode === "none" ? "No source passages" : `${evidenceIds.length} passages selected`}</p> : null}
       {attachedBrief && focus ? <p role="status" className="text-xs text-form-muted">Remove the brief to edit the selected script text.</p> : null}
       <label htmlFor={`${fieldId}-msg`} className="sr-only">Message</label>
-      <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={messageLimit} disabled={Boolean(running) || sending}
+      <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field aria-describedby={costId} value={text} rows={2} maxLength={messageLimit} disabled={Boolean(running) || sending}
         placeholder={running ? "Working on your last message…" : focus ? "What should change in this block?" : scriptEditor ? "What would you like to change in this script?" : "What do you want to make? Or give feedback."}
         onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat && !briefBlocked) void sendComposer(); }}
         className="block w-full resize-none rounded-md border bg-background p-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:text-sm" />
+      {costId && <AssistantCost provider={provider} id={costId} />}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" className="min-h-10" disabled={sending || Boolean(running) || !composerMessage.trim() || briefBlocked || !attachedBrief && evidenceMode === "selected" && evidenceIds.length === 0} onClick={() => void sendComposer()}>{sending ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="mr-2 h-4 w-4" />}Send</Button>
+        <Button type="button" aria-describedby={costId} className="min-h-10" disabled={sending || Boolean(running) || !composerMessage.trim() || briefBlocked || !attachedBrief && evidenceMode === "selected" && evidenceIds.length === 0} onClick={() => void sendComposer()}>{sending ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="mr-2 h-4 w-4" />}Send</Button>
         {dictation.supported ? <Button type="button" variant="outline" size="icon" className="h-10 w-10" onClick={dictation.toggle} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate"}>{dictation.listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
-        <AssistantOptions menuRef={settings} provider={provider}>
+        <AssistantOptions menuRef={settings}>
           <StudioTextProviderChoice studioAgent compact provider={provider} onChange={chooseRoute} />
           {routeNote ? <p role="status" className="text-xs text-form-notice">{routeNote}</p> : null}
           <p className="text-xs text-muted-foreground">Each message may use up to four model calls on this route. Saved source text is read only when needed.</p>
@@ -504,7 +541,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
             <p>{attachedBrief.title}</p>
             {attachedBrief.brainstorm ? <p className="text-xs text-form-muted">{text.trim() ? "Your message will include the selected source and your feedback." : brainstormMessage}</p> : null}
             <p className="text-xs text-form-muted">Include this selection when you send a message. Remove it to use other source evidence.</p>
-            <details>
+            <details data-review-brief>
               <summary className="cursor-pointer">Review brief</summary>
               <p className="mt-1 whitespace-pre-wrap">{videoCreativeText(attachedBrief.command.creative)}</p>
             </details>

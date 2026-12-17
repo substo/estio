@@ -30,12 +30,6 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
-} from "@/components/ui/popover";
-
 interface Block {
     type: "hero" | "text" | "form" | "features" | "feature-section" | "testimonials" | "pricing" | "accordion" | "stats" | "gallery" | "cta" | "featured-properties" | "trusted-partners" | "categories";
     [key: string]: any;
@@ -480,7 +474,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
 
     const handleRefine = async (index: number) => {
         const instruction = instructions[index];
-        if (!instruction) return;
+        if (!instruction?.trim() || refiningState[index]) return;
 
         setRefiningState(prev => ({ ...prev, [index]: true }));
 
@@ -683,52 +677,47 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                         </span>
                                     </div>
                                     <div className="flex items-center gap-1">
-                                        <Popover>
-                                            <PopoverTrigger asChild>
-                                                <Button variant="ghost" size="icon" className="text-form-accent hover:text-form-accent hover:bg-form-soft">
+                                        <Dialog>
+                                            <DialogTrigger asChild>
+                                                <Button type="button" variant="ghost" size="icon" aria-label={`${ASK_AI} about section ${index + 1}`} title={ASK_AI} className="size-11 text-form-accent hover:bg-form-soft">
                                                     <Sparkles className="w-4 h-4" />
                                                 </Button>
-                                            </PopoverTrigger>
-                                            <PopoverContent className="w-80 p-0" align="end">
-                                                <div className="bg-form-soft p-4 rounded-xl">
-                                                    <div className="flex items-center gap-2 mb-3 text-form-accent">
-                                                        <Sparkles className="w-4 h-4" />
-                                                        <span className="text-sm font-semibold">{ASK_AI}</span>
-                                                    </div>
-
-                                                    <div className="space-y-3">
-                                                        <p className="text-xs text-form-accent">
-                                                            Ask me to modify this {block.type} block.
-                                                        </p>
-                                                        <Textarea
-                                                            placeholder='e.g. "Make the headline punchier" or "Switch to dark theme"'
-                                                            className="bg-form-surface text-sm resize-none h-24 focus-visible:ring-form-line"
-                                                            value={instructions[index] || ""}
-                                                            onChange={(e) => setInstructions(prev => ({ ...prev, [index]: e.target.value }))}
-                                                        />
-                                                        <Button
-                                                            size="sm"
-                                                            variant="secondary"
-                                                            className="w-full"
-                                                            disabled={refiningState[index] || !instructions[index]}
-                                                            onClick={() => handleRefine(index)}
-                                                        >
-                                                            {refiningState[index] ? (
-                                                                <>
-                                                                    <Loader2 className="w-3 h-3 mr-2 animate-spin" />
-                                                                    Refining...
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <Send className="w-3 h-3 mr-2" />
-                                                                    Generate Changes
-                                                                </>
-                                                            )}
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                            </PopoverContent>
-                                        </Popover>
+                                            </DialogTrigger>
+                                            <DialogContent className="max-h-[90dvh] overflow-y-auto">
+                                                <DialogHeader>
+                                                    <DialogTitle>{ASK_AI}</DialogTitle>
+                                                    <DialogDescription>Describe the change to section {index + 1} ({block.type}). Generating changes may use a paid API.</DialogDescription>
+                                                </DialogHeader>
+                                                <Textarea
+                                                    aria-label="Change instructions"
+                                                    disabled={refiningState[index]}
+                                                    placeholder='e.g. "Make the headline punchier" or "Switch to dark theme"'
+                                                    className="bg-form-surface text-sm resize-none h-24 focus-visible:ring-form-line"
+                                                    value={instructions[index] || ""}
+                                                    onChange={(e) => setInstructions(prev => ({ ...prev, [index]: e.target.value }))}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    className="w-full"
+                                                    disabled={refiningState[index] || !instructions[index]?.trim()}
+                                                    onClick={() => handleRefine(index)}
+                                                >
+                                                    {refiningState[index] ? (
+                                                        <>
+                                                            <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                                                            Refining...
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Send className="w-3 h-3 mr-2" />
+                                                            Generate Changes
+                                                        </>
+                                                    )}
+                                                </Button>
+                                            </DialogContent>
+                                        </Dialog>
                                         <Button variant="ghost" size="icon" onClick={() => moveBlock(index, -1)} disabled={index === 0}>
                                             <ChevronUp className="w-4 h-4" />
                                         </Button>

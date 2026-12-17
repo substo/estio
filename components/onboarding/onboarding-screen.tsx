@@ -1,5 +1,6 @@
 "use client";
-import { ASK_AI } from "@/lib/branding/ask-ai";
+import { KnowledgeChatPanel, type AssistantPanelHandle } from "@/app/(main)/studio/_components/knowledge-chat-panel";
+import { PAID_CONNECTION_KINDS } from "@/lib/ai/workflow-capabilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Circle, ExternalLink, Loader2, Lock, Minus, Pencil, Send, Sparkles } from "lucide-react";
@@ -17,14 +18,14 @@ const host = (url: string) => { try { return new URL(url).hostname.replace(/^www
 
 /**
  * Business onboarding: a timeline of topics that fills in as research and answers arrive, beside a chat that asks one
- * thing at a time and offers what research found to confirm, edit or skip. Phones and portrait tablets switch between
- * the two with tabs. Without an AI connection the chat is locked and explains what to connect.
+ * thing at a time and offers what research found to confirm, edit or skip. On phones the chat opens over the timeline. Without an AI connection the chat is locked and explains what to connect.
  */
 export function OnboardingScreen({ initialView, locationId, connect, homeHref, updateMode }: Props) {
   const [view, setView] = useState(initialView);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [editing, setEditing] = useState<Editing>(null), [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<"chat" | "profile">("chat");
+  const assistant = useRef<AssistantPanelHandle>(null);
+  const mayCharge = view.ai.sources.some(source => source.ready && PAID_CONNECTION_KINDS.includes(source.kind));
   const chatInput = useRef<HTMLTextAreaElement>(null), chatEnd = useRef<HTMLDivElement>(null);
   const locked = view.openMode === "locked" || (!view.ai.available && view.canEdit);
   const current = useMemo(() => currentTopic(view.topics), [view.topics]);
@@ -39,7 +40,10 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
   }, [locationId]);
   // Poll while research runs; stop when it is idle.
   useEffect(() => { if (!view.researching) return; const t = setInterval(() => void load(), 3000); return () => clearInterval(t); }, [view.researching, load]);
-  useEffect(() => { chatEnd.current?.scrollIntoView({ block: "nearest" }); }, [view.messages.length]);
+  useEffect(() => {
+    const log = chatEnd.current?.parentElement;
+    if (log && view.messages.length) log.scrollTop = log.scrollHeight;
+  }, [view.messages.length]);
 
   async function command(body: Record<string, unknown>, after?: () => void) {
     setBusy(true); setError("");
@@ -52,7 +56,7 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
     finally { setBusy(false); }
   }
   const later = () => { document.cookie = `${ONBOARDING_LATER_COOKIE}=${encodeURIComponent(locationId)}; path=/; SameSite=Lax`; window.location.assign(homeHref); };
-  const edit = (topic: string, field: string) => { setSelected(topic); setEditing({ topic, field }); setTab("profile"); };
+  const edit = (topic: string, field: string) => { setSelected(topic); setEditing({ topic, field }); };
 
   const brandWebsite = view.topics.find(topic => topic.id === "online")?.fields.find(field => field.key === "website")?.value;
 
@@ -68,54 +72,54 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
     onSave={(topic, field, value) => command(typeof value === "object" && value && "fieldState" in value ? { action: "field-state", topic, field, status: value.fieldState } : { action: "edit", topic, field, value }, () => setEditing(null))}
     onConfirm={(topic, field) => command({ action: "confirm", topic, field })} />;
 
-  const chat = <section aria-label={ASK_AI} className="flex min-h-0 flex-1 flex-col rounded-[var(--form-radius-block)] bg-[var(--form-soft)]">
-    <h2 className="fm-h4 hidden px-4 pb-1 pt-3 lg:block">{ASK_AI}</h2>
-    <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
+  const chat = <div className="flex min-h-0 flex-1 flex-col">
+    <div className="min-h-24 flex-1 space-y-3 overflow-y-auto p-3" role="log" aria-label="Conversation" aria-live="polite">
       {view.messages.map(m => <Message key={m.id} role={m.role} text={m.text} />)}
       {locked ? <ConnectCard links={connect} canEdit={view.canEdit} />
         : !view.canEdit ? <p className="fm-panel fm-body" style={{ background: "var(--form-surface)" }}>Only an admin of this {view.app === "substo" ? "brand" : "location"}, signed in as themselves, can fill in the business profile.</p>
         : !started ? <StartCard busy={busy} defaultName={String(view.topics.find(t => t.id === "business")?.fields.find(f => f.key === "name")?.value ?? "")} onStart={(values) => command({ action: "start", ...values }, () => chatInput.current?.focus())} />
         : current ? <TopicPrompt topic={current} busy={busy}
             onConfirmAll={() => command({ action: "confirm-topic", topic: current.id }, () => chatInput.current?.focus())}
-            onEdit={field => edit(current.id, field)} onSkip={() => command({ action: "skip", topic: current.id }, () => chatInput.current?.focus())} />
+            onEdit={field => assistant.current?.reveal(() => edit(current.id, field))} onSkip={() => command({ action: "skip", topic: current.id }, () => chatInput.current?.focus())} />
         : <Summary view={view} busy={busy} onFinish={() => command({ action: "finish" })} onResearch={() => command({ action: "start" })} />}
       {started && !locked && <ResearchProgress topics={view.topics} researching={view.researching} note={view.researchNote} />}
       <div ref={chatEnd} />
     </div>
-    <form className="flex items-end gap-2 p-3" onSubmit={async e => {
+    {error && <p role="alert" className="fm-note px-3">{error}</p>}
+    {view.canEdit && !locked && mayCharge && <p className="px-3 text-xs text-form-notice">Research and answers can use a paid API.</p>}
+    <form className="flex shrink-0 items-end gap-2 border-t p-3" onSubmit={async e => {
       e.preventDefault(); const text = chatInput.current?.value.trim(); if (!text) return;
-      if (await command({ action: "say", text, ...(current ? { topic: current.id } : {}) })) { chatInput.current!.value = ""; chatInput.current!.focus(); }
+      if (await command({ action: "say", text, ...(current ? { topic: current.id } : {}) }) && chatInput.current) {
+        chatInput.current.value = "";
+        if (chatInput.current.getClientRects().length) chatInput.current.focus();
+      }
     }}>
       <label htmlFor="onboarding-answer" className="sr-only">Your answer</label>
-      <textarea id="onboarding-answer" ref={chatInput} rows={2} maxLength={2000} disabled={locked || !view.canEdit || !started || busy}
+      <textarea data-assistant-field id="onboarding-answer" ref={chatInput} rows={2} maxLength={2000} disabled={locked || !view.canEdit || !started || busy}
         placeholder={locked ? "Connect an AI to start" : !started ? "Fill in the form above to start" : "Answer in your own words…"}
-        className="fm-field flex-1 resize-y" style={{ background: "var(--form-surface)" }}
-        onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+        className="fm-field min-w-0 flex-1 resize-y" style={{ background: "var(--form-surface)" }}
+        onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
       <FormButton type="submit" variant="primary" size="icon" loading={busy} disabled={locked || !view.canEdit || !started} aria-label="Send answer" icon={<Send aria-hidden="true" />} />
     </form>
-  </section>;
+  </div>;
 
-  return <main className="fm-page lg:h-[calc(100dvh-4.5rem)]" style={{ width: "min(94%, 84rem)", display: "flex", flexDirection: "column", gap: "0.75rem", paddingBlock: "1.25rem" }}>
-    <header className="fm-page-head">
-      <div className="flex flex-wrap items-center gap-3">
-      <h1 className="fm-title fm-title--compact">Business profile</h1>
-      <span className="fm-tag">{view.status === "done" ? "Complete" : !started ? "Not started" : `${view.completeness.confirmed} of ${view.completeness.total} topics done`}</span>
-      {view.researching && <span className="fm-meta inline-flex items-center gap-1" role="status"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Researching</span>}
-      </div>
-      <div className="flex gap-2">
-        {view.status !== "done" && !updateMode && <FormButton variant="ghost" size="sm" onClick={later}>Later</FormButton>}
-        {(view.status === "done" || updateMode) && <FormButtonLink variant="ghost" size="sm" href={homeHref}>Back</FormButtonLink>}
-      </div>
-    </header>
-    {error && <p role="alert" className="fm-panel fm-panel--danger fm-body">{error}</p>}
-    <div role="tablist" aria-label="Onboarding views" className="fm-tabs lg:hidden">
-      {(["chat", "profile"] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-        className="fm-tab">{t === "chat" ? ASK_AI : "Profile"}</button>)}
-    </div>
-    <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className={`${tab === "profile" ? "" : "hidden"} min-h-0 lg:block lg:overflow-y-auto`}>{timeline}</div>
-      <div className={`${tab === "chat" ? "flex" : "hidden"} min-h-[28rem] flex-col lg:flex lg:min-h-0`}>{chat}</div>
-    </div>
+  return <main className="fm-page" style={{ width: "min(94%, 84rem)", display: "flex", flexDirection: "column", gap: "0.75rem", paddingBlock: "1.25rem" }}>
+    <KnowledgeChatPanel control={assistant} contextKey={`${view.app}:${locationId}:onboarding`}
+      description="Business profile" initiallyOpen={!updateMode && initialView.openMode !== "none"} openOnDesktop chat={chat}
+      toolbar={<header className="fm-page-head min-w-0 flex-auto">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="fm-title fm-title--compact">Business profile</h1>
+          <span className="fm-tag">{view.status === "done" ? "Complete" : !started ? "Not started" : `${view.completeness.confirmed} of ${view.completeness.total} topics done`}</span>
+          {view.researching && <span className="fm-meta inline-flex items-center gap-1" role="status"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Researching</span>}
+        </div>
+        <div className="flex gap-2">
+          {view.status !== "done" && !updateMode && <FormButton variant="ghost" size="sm" onClick={later}>Later</FormButton>}
+          {(view.status === "done" || updateMode) && <FormButtonLink variant="ghost" size="sm" href={homeHref}>Back</FormButtonLink>}
+        </div>
+      </header>}>
+      {error && <p role="alert" className="fm-panel fm-panel--danger fm-body">{error}</p>}
+      {timeline}
+    </KnowledgeChatPanel>
   </main>;
 }
 
@@ -136,13 +140,13 @@ function ConnectCard({ links, canEdit }: { links: ConnectLink[]; canEdit: boolea
 function StartCard({ busy, defaultName, onStart }: { busy: boolean; defaultName: string; onStart: (values: Record<string, string>) => void }) {
   return <form className="fm-panel" style={{ gap: "0.9rem", background: "var(--form-surface)" }} onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); onStart(Object.fromEntries(Array.from(f.entries()).map(([k, v]) => [k, String(v).trim()]))); }}>
     <p className="fm-body">Tell me what you are building. Research follows your stage and setup. You confirm every suggestion.</p>
-    <div className="grid gap-3 sm:grid-cols-3">
-      <Field label="Stage"><select name="stage" autoFocus required className="fm-field"><option value="">Choose stage</option><option value="starting">Starting from scratch</option><option value="operating">Already operating</option></select></Field>
+    <div className="grid min-w-0 gap-3">
+      <Field label="Stage"><select data-assistant-field name="stage" required className="fm-field"><option value="">Choose stage</option><option value="starting">Starting from scratch</option><option value="operating">Already operating</option></select></Field>
       <Field label="Identity"><select name="kind" required className="fm-field"><option value="">Choose identity</option><option value="business">Business</option><option value="personal_brand">Personal brand</option></select></Field>
       <Field label="Presence"><select name="presence" required className="fm-field"><option value="">Choose presence</option><option value="online">Online</option><option value="physical">Physical</option><option value="both">Both</option></select></Field>
     </div>
     <Field label="Describe your business or personal brand"><textarea name="summary" required maxLength={2000} rows={3} className="fm-field" /></Field>
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid min-w-0 gap-3">
       <Field label="Business name"><input name="name" defaultValue={defaultName} maxLength={200} autoComplete="organization" className="fm-field" /></Field>
       <Field label="Website"><input name="website" maxLength={2048} inputMode="url" placeholder="example.com" autoComplete="url" className="fm-field" /></Field>
     </div>

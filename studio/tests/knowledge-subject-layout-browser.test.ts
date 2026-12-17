@@ -288,6 +288,32 @@ test("subject actions and a pending topic fit without widening the document", { 
             await dialog.waitFor({ state: "hidden" });
             await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Ask AI");
           }
+          if (theme === "light" && (width === 320 || width === 1280)) {
+            await ask.click();
+            const field = page.getByRole("textbox", { name: "Question for Ask AI" });
+            await field.fill("Subject draft");
+            const menu = page.locator("[data-assistant-options]:visible > summary");
+            await menu.press("Enter");
+            const scope = page.getByRole("combobox", { name: "Search scope" });
+            assert.equal(await scope.inputValue(), "topic");
+            await scope.selectOption("all");
+            await page.keyboard.press("Escape");
+            await page.keyboard.press("Escape");
+            await ask.waitFor();
+            const discuss = page.getByRole("button", { name: "Discuss with AI" });
+            await discuss.click();
+            await page.getByText("Discuss this proposal").waitFor();
+            assert.equal(await field.inputValue(), "");
+            assert.equal(await menu.count(), 0);
+            await field.fill("Proposal draft");
+            await page.getByRole("button", { name: "Back to review" }).click();
+            await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Discuss with AI");
+            if (width < 1024) await ask.click();
+            assert.equal(await field.inputValue(), "Subject draft");
+            assert.match(await menu.innerText(), /All subjects/);
+            await field.press("Escape");
+            await ask.waitFor();
+          }
           await page.getByRole("link", { name: "Open saved position" }).click();
           await page.getByTestId("evidence-quote").getByText("Library loans last sixteen days.").waitFor();
           await assertPageWidth(page, width);

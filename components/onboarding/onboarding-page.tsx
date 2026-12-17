@@ -9,5 +9,6 @@ export async function OnboardingPage({ locationId, homeHref, updateMode }: { loc
   const actor = await onboardingActor(locationId);
   if (!actor) notFound();
   const view = await getOnboardingView(actor);
-  return <OnboardingScreen initialView={view} locationId={locationId} connect={connectLinks(actor.app)} homeHref={homeHref} updateMode={updateMode} />;
+  return <OnboardingScreen key={`${actor.app}:${locationId}:${actor.clerkUserId}:${view.canEdit}`}
+    initialView={view} locationId={locationId} connect={connectLinks(actor.app)} homeHref={homeHref} updateMode={updateMode} />;
 }
