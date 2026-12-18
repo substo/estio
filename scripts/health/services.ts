@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, readFileSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, readFileSync, constants, statSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { z } from "zod";
+import { memory } from "./memory";
 import { read } from "../../lib/platform-health/state";
 import { fresh, roles, release, service, type Service, type Sample } from "../../lib/platform-health/report";
 
@@ -10,6 +11,8 @@ const names = {
   studio: "estio-studio-worker",
   scraper: "estio-scrape-worker",
   relay: "estio-viewing-live-relay",
+  "crm-blue": "estio-crm-blue",
+  "crm-green": "estio-crm-green",
 };
 const manifest = z.object({
   revision: z.string().regex(/^[0-9a-f]{40}$/),
@@ -67,15 +70,8 @@ export function tail(path: string, old: Positions, next: Positions) {
   }
 }
 export function classify(text: string) {
-  const readings = [
-    ...text.matchAll(/\[process\] pid=\d+ uptimeS=\d+ rssMb=(\d+) heapMb=(\d+)\/\d+ loopLagP99Ms=(\d+)/g),
-  ];
-  const last = readings.at(-1);
   return {
-    peak: readings.length ? Math.max(...readings.map((x) => Number(x[2]))) : null,
-    heap: last ? Number(last[2]) : null,
-    rss: last ? Number(last[1]) : null,
-    lag: last ? Number(last[3]) : null,
+    ...memory(text),
     exhausted: text.match(/FATAL ERROR:.*(?:heap limit|heap out of memory)/gi)?.length ?? 0,
     errors:
       text.match(
@@ -91,6 +87,39 @@ export function changes(old: Service | undefined, since: number, restarts: numbe
     changed && !!releaseAt && since >= releaseAt - 10 * 60000 && since <= releaseAt + 3 * 60000 && restarts === 0;
   return { planned, crashes: !old || planned ? 0 : Math.max(changed ? 1 : 0, restarts - old.restarts) };
 }
+export function slotPhase(slot: string, online: boolean, live: Sample["release"], drainingFor?: string): Service["phase"] {
+  if (!live) return "unknown";
+  if (slot === live.slot) return "serving";
+  if (!online) return "inactive";
+  if (live.revision === drainingFor) return "draining";
+  return "candidate";
+}
+
+function slotDetails(role: string, live: Sample["release"], pid: number, online: boolean) {
+  const slot = role.replace(/^crm-/, "");
+  if (slot !== "blue" && slot !== "green") return {};
+  const root = "/home/martin/estio-app-" + slot + "/.next/";
+  let drainingFor;
+  try {
+    drainingFor = readFileSync(root + "estio-draining", "utf8").trim().slice(0, 8);
+  } catch { /* No published drain marker. */ }
+  const phase = slotPhase(slot, online, live, drainingFor);
+  if (!role.startsWith("crm-") || !online) return { phase };
+  let queueState: Service["queueState"] = "unknown";
+  try {
+    const file = root + "crm-state";
+    const value = readFileSync(file, "utf8").trim();
+    if (fresh(statSync(file).mtimeMs, Date.now(), 15000)) {
+      if (value === pid + " active") queueState = "active";
+      if (value === pid + " paused") {
+        queueState = statSync(root + "legacy-crm", {throwIfNoEntry:false}) && live &&
+          fresh(live.at, Date.now(), 20 * 60000) ? "handover" : "paused";
+      }
+    }
+  } catch { /* Unknown readiness must not count as active. */ }
+  return { phase, queueState };
+}
+
 export function services(previous: Sample | null, live: Sample["release"], old: Positions) {
   const next: Positions = {};
   // PM2 CLI starts a daemon if none exists. Refuse missing daemon state.
@@ -112,7 +141,8 @@ export function services(previous: Sample | null, live: Sample["release"], old: 
     truncated = false;
   const services = roles.map((role) => {
     const name = names[role],
-      p = list.find((v: { name: string }) => v.name === name)?.pm2_env;
+      entry = list.find((v: { name: string }) => v.name === name),
+      p = entry?.pm2_env;
     const prior = previous?.services?.find((v) => v.role === role);
     const since = p?.pm_uptime ?? 0,
       restarts = p?.restart_time ?? 0;
@@ -133,14 +163,19 @@ export function services(previous: Sample | null, live: Sample["release"], old: 
     estioErrors += counts.estio;
     substoErrors += counts.substo;
     if (p && incomplete) truncated = true;
+    const delta = changes(prior, since, restarts, live?.at);
+    const revision = p?.ESTIO_WEB_REVISION;
     return service.parse({
+      ...slotDetails(role, live, entry?.pid, p?.status === "online"),
+      ...(typeof revision === "string" && /^[a-f0-9]{40}$/.test(revision) ? {processRevision: revision.slice(0, 8)} : {}),
+      ...(delta.crashes && Number.isInteger(p?.exit_code) ? { exitCode: p.exit_code } : {}),
       role,
       since,
       online: p?.status === "online",
       restarts,
       incomplete,
       ...counts,
-      ...changes(prior, since, restarts, live?.at),
+      ...delta,
     });
   });
   return { next, metrics: { services, estioErrors, substoErrors, truncated } };

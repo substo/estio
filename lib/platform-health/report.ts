@@ -3,14 +3,29 @@ import { z } from "zod";
 export const minute = 60_000,
   day = 1440 * minute,
   interval = 5 * minute;
-export const roles = ["blue", "green", "studio", "scraper", "relay"] as const;
+export const roles = ["blue", "green", "studio", "scraper", "relay", "crm-blue", "crm-green"] as const;
 export type Role = (typeof roles)[number];
 const count = z.number().finite().nonnegative();
 const pct = count.max(100);
 const slot = z.enum(["blue", "green"]);
 const revision = z.string().regex(/^[a-f0-9]{8}$/);
 export const release = z.object({ slot, revision, at: count });
+export const workloads = ["api", "page", "cron", "whatsapp", "sms", "lid", "contacts", "property"] as const;
+const diagnostics = {
+  work: z.array(z.object({ name: z.enum(workloads), started: count, active: count, peak: count })).max(8).optional(),
+  phase: z.enum(["serving", "draining", "candidate", "inactive", "unknown"]).optional(),
+  processRevision: revision.optional(),
+  pid: count.optional(),
+  limit: count.optional(),
+  gcCount: count.optional(),
+  gcMs: count.optional(),
+  exitCode: z.number().int().optional(),
+  peakPid: count.optional(),
+  peakAt: count.optional(),
+};
 export const service = z.object({
+  ...diagnostics,
+  queueState: z.enum(["active", "paused", "handover", "unknown"]).optional(),
   role: z.enum(roles),
   online: z.boolean(),
   since: count,
@@ -76,6 +91,7 @@ export const actions = {
   services: "Process list or serving release unavailable. Check PM2 and the manifest.",
   web: "Active web slot offline. Check release and service readiness.",
   studio: "Studio worker offline. Check readiness and leases before restarting.",
+  crm: "CRM queues unavailable. Check the serving worker and queue handoff.",
   scraper: "Scraper offline. Check queue connectivity.",
   relay: "Viewing relay offline. Verify the relay service.",
   crash: "Unexpected restart. Review service history and heap pressure.",
@@ -96,7 +112,7 @@ export const sample = z.object({
   release: release.nullable(),
   host: host.nullable(),
   db: database.nullable(),
-  services: z.array(service).max(5).nullable(),
+  services: z.array(service).max(roles.length).nullable(),
   estio: z.boolean(),
   substo: z.boolean(),
   redis: z.boolean(),
@@ -130,6 +146,13 @@ export function issues(s: Sample, prior: Sample | null, media: boolean, backups:
       if (!s.services.some((v) => v.role === role && v.online))
         keys.push(role === s.release.slot ? "web" : (role as Issue));
     }
+  if (s.release && s.services) {
+    const crm = s.services.find(v => v.role === "crm-" + s.release?.slot);
+    const legacy = s.services.find(v => (v.role === "blue" || v.role === "green") && v.role !== s.release?.slot);
+    const handover = crm?.queueState === "handover" && legacy?.online && legacy.phase === "draining";
+    const unexpected = s.services.some(v => v.role !== crm?.role && v.queueState === "active");
+    if (!crm?.online || (crm.queueState !== "active" && !handover) || unexpected) keys.push("crm");
+  }
   if (s.services?.some((v) => v.crashes >= 3)) keys.push("loop");
   else if (s.services?.some((v) => v.crashes)) keys.push("crash");
   if (s.services?.some((v) => v.exhausted || (v.online && (v.peak ?? 0) >= 1500))) keys.push("heap");
@@ -196,6 +219,7 @@ const event = z.object({
   revision: revision.nullable(),
 });
 const activity = z.object({
+  ...diagnostics,
   at: count,
   since: count.optional(),
   restarts: count.optional(),
@@ -237,7 +261,10 @@ export function advance(last: Report | null, s: Sample, keys: Issue[], failures:
   points.push(project(s));
   const recent = (s.services ?? [])
     .filter((p) => p.crashes || p.errors || p.exhausted || p.planned || (p.peak ?? 0) >= 1500)
-    .map((p) => activity.parse({ ...p, at: s.at, revision: s.release?.revision ?? null }));
+    .map((p) => activity.parse({
+      ...p, at: s.at,
+      revision: p.processRevision ?? (p.phase && p.phase !== "serving" ? null : s.release?.revision ?? null),
+    }));
   const activityLog = [...recent, ...(last?.activity ?? []).filter((v) => v.at > s.at - 7 * day)].slice(0, 80);
   return {
     latest: s,

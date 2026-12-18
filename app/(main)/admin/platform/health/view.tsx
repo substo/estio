@@ -50,6 +50,8 @@ const names = {
   studio: "Studio worker",
   scraper: "Scraper",
   relay: "Viewing relay",
+  "crm-blue": "CRM worker (blue)",
+  "crm-green": "CRM worker (green)",
 };
 function age(at: number, now: number) {
   return now >= at ? Math.floor((now - at) / minute) + " min ago" : "clock mismatch";
@@ -102,7 +104,7 @@ function Host({ s }: { s: Sample }) {
             <summary>Pressure thresholds</summary>
             <p>
               Check two samples at 90% CPU or a load of 1.5 per core. Check available memory below 10%, swap at 80%
-              or a web heap at 1,500 MiB.
+              or a process heap at 1,500 MiB.
             </p>
           </details>
         </>
@@ -176,19 +178,13 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
       ) : (
         s.services.map((p) => {
           const web = p.role === "blue" || p.role === "green";
-          const state =
-            web && s.release
-              ? p.role === s.release.slot
-                ? " · active"
-                : p.online
-                  ? " · draining or starting"
-                  : " · inactive"
-              : "";
+          const state = p.phase ? " · " + p.phase : web && s.release?.slot === p.role ? " · serving" : "";
           return (
             <details key={p.role}>
               <summary>
                 {names[p.role]}
                 {state} · {p.online ? "Online" : "Offline"}
+                {p.queueState && " · queues " + p.queueState}
                 {p.crashes ? " · " + p.crashes + " restarts" : p.planned ? " · release restart" : ""}
               </summary>
               <p>
@@ -199,8 +195,20 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
                 <p>
                   Heap {p.heap} MiB · Peak sample {p.peak} MiB · Resident memory {p.rss} MiB · Event loop p99{" "}
                   {p.lag} ms
+                  {p.pid && " · Last PID " + p.pid}
+                  {p.peakPid && " · Peak PID " + p.peakPid}
+                  {p.limit && " · Peak process heap limit " + p.limit + " MiB"}
+                  {p.gcMs !== undefined && " · " + p.gcCount + " garbage collections in " + p.gcMs + " ms"}
                 </p>
               )}
+              {p.work?.length ? (
+                <>
+                  <p>Heap samples cover the whole process while each workload ran. Workloads can overlap.</p>
+                  {p.work.map(w => <p key={w.name}>
+                    {w.name} · {w.started} started · {w.active} active at last sample · Peak {w.peak} MiB
+                  </p>)}
+                </>
+              ) : null}
               {p.incomplete && <p>Partial log coverage for this interval.</p>}
             </details>
           );
@@ -211,8 +219,10 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
           <summary>Recent restarts and error signals</summary>
           {events.slice(0, 20).map((e) => (
             <p key={e.at + e.role}>
-              {time(e.at)} · {names[e.role]} · {e.revision ?? "Unknown release"} ·{" "}
+              {time(e.at)} · {names[e.role]}{e.phase && " · " + e.phase} · {e.revision ?? "Unknown release"} ·{" "}
               {e.planned ? "Release restart" : e.crashes + " unexpected restarts"} · {e.errors} errors ·{" "}
+              {e.work?.map(w => <span key={w.name}>{w.name} · {w.started} started · Process peak {w.peak} MiB · </span>)}
+              {e.exitCode !== undefined && "PM2 exit code " + e.exitCode + " · "}
               {e.exhausted} heap failures{e.peak !== null ? " · Peak sample " + e.peak + " MiB" : ""}
             </p>
           ))}

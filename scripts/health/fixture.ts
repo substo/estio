@@ -39,7 +39,8 @@ export function sample(at = now): Sample {
     },
     services: roles.map((role) => ({
       role,
-      online: role !== "blue",
+      online: role !== "blue" && role !== "crm-blue",
+      queueState: role === "crm-green" ? "active" : undefined,
       crashes: 0,
       planned: false,
       errors: 0,

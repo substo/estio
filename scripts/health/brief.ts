@@ -29,6 +29,7 @@ const labels: Record<Issue, string> = {
   services: "Service status unknown",
   web: "Active web process offline",
   studio: "Studio worker offline",
+  crm: "CRM queues unavailable",
   scraper: "Scraper offline",
   relay: "Viewing relay offline",
   crash: "Unexpected restart",
@@ -89,8 +90,8 @@ export const brief = sample
       .pick({ connections: true, limit: true, locks: true, slow: true, waiting: true, latency: true })
       .nullable(),
     services: z
-      .array(service.pick({ role: true, crashes: true, errors: true, exhausted: true, peak: true }))
-      .max(5),
+      .array(service.pick({ role: true, crashes: true, errors: true, exhausted: true, phase: true, peak: true }))
+      .max(7),
     events: z.array(checks).max(48),
     activity: report.shape.activity.element.array().max(8).optional(),
     backups: z.array(backupIssue).max(16),
@@ -220,7 +221,7 @@ export function describe(b: Brief, kind: Kind, prior: string) {
   for (const p of b.services)
     lines.push(
       `${p.role} had ${p.crashes} unexpected restarts, ${p.errors} errors, ${p.exhausted} heap failures` +
-        (p.peak === null ? "." : `, peak heap ${p.peak} MiB.`),
+        (p.peak === null ? "." : `, peak heap ${p.peak} MiB.`) + (p.phase ? ` Slot state: ${p.phase}.` : ""),
     );
   if (b.release)
     lines.push(`Active release ${b.release.revision} (${b.release.slot}), published ${utc(b.release.at)}.`);
@@ -276,6 +277,7 @@ export function withBrief<T extends object>(receipt: T, r: Report | null, now: n
   const fits = () => Buffer.byteLength(JSON.stringify(value)) <= 4096;
   if (fits()) return value;
   health.events = health.events.filter((e) => e.end === null || fresh(e.end, now, 60 * minute));
+  if (!fits()) for (const a of health.activity ?? []) delete a.work;
   while (health.activity?.length && !fits()) health.activity.pop();
   if (!fits()) for (const e of health.events) delete e.onset;
   if (!fits()) for (const e of health.events) delete e.probes;

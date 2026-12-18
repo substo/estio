@@ -20,7 +20,7 @@ const metrics: [keyof Point, string, ((n: number) => string)?][] = [
   ["db", "Database", bytes],
   ["load", "Load"],
   ["swap", "Swap", bytes],
-  ["heap", "Web heap", (v) => v + " MiB"],
+  ["heap", "Serving web heap", (v) => v + " MiB"],
   ["connections", "Connections"],
   ["active", "Active queries"],
   ["waits", "Waiting"],

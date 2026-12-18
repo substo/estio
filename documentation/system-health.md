@@ -113,3 +113,13 @@ Use [platform recovery](platform-recovery.md), [unified recovery](unified-databa
 ## Rollback and acceptance
 
 Disable optional sending first. Preserve private state and any uncertain delivery records. Revert the change through a new canonical release and its guarded cron installer. Keep backup schedules and retention in place. No schema reversal is required. After a successful release verify the current manifest, both public site probes, authenticated Estio page, Substo denial, active and draining slots, and two consecutive samples. Confirm media progress after the next batch. Never exercise external sending merely to smoke-test a release.
+
+## Web and CRM worker memory
+
+The serving web heap graph follows the published slot. The service details show both web slots, CRM workers and other monitored processes. A drain marker identifies the previous slot after publication. An unconfirmed switch has unknown status. Each process can still raise a heap or restart alert. A missing or stale CRM acknowledgment raises a separate alert. During the first handoff, the previous web process must remain online until its embedded consumers retire.
+
+The process sampler reports an interval peak, the PID for that peak, its V8 heap limit, the most recent PID and aggregate garbage collection time. It groups web work into page, API and cron requests. The five CRM categories cover contact classification, property imports, WhatsApp contact resolution, WhatsApp outbound messages and SMS. Each workload peak measures the whole process while that category ran. Concurrent categories can share the same memory. Do not add these peaks or assign a crash to one request from these samples.
+
+Compare the peak PID with the last PID, PM2 counter change and exit code, kernel kill delta, workload counts and both probes. A PM2 exit code can describe a wrapper. A periodic sample can miss the final allocation. An unmatched fatal signature has no exact exit attribution. Use an isolated synthetic replay to investigate a repeating workload. Never capture message contents, request paths, job payloads or heap dumps in the health report.
+
+See [worker handoff and validation](2026-12-18/web-memory-drain.md).
