@@ -74,3 +74,12 @@ The dedicated thread was settled at 17:40 UTC. The old readiness check rejected 
 - The installed T3 CLI sends a turn to the existing thread. The local T3 runtime clears settlement on turn dispatch. The Mac watcher now accepts a settled thread only with a matching project root binding. No extra message or separate reopen command is needed.
 - All 36 tests in `scripts/health/*.test.ts` passed. Synthetic checks covered settlement, quiet samples, a missed short incident, duplicate reports, a repeat incident, recovery and blocked states. The gated TypeScript check covered the Mac monitor and investigation tests. The bundled watcher passed the Node syntax check.
 - Verify installation from the canonical checkout. Preserve the private bindings, activation time and delivery record. Confirm the next natural alert after settlement starts a run in the same thread. No live alert, replay or model call was used for this test.
+
+## Confirmation before website alerts
+
+The server collector, Mac backup monitor and optional independent watcher now share the same website checks. A failed request starts one retry after five seconds. The collector records both failure reasons at incident onset and retains any available slot change evidence. A successful retry leaves unrelated issues intact. Neither deployment status nor a successful check of the other site suppresses a confirmed failure.
+
+- All 41 System Health tests and three PostgreSQL handover tests passed. The new synthetic cases cover normal checks, transient failures, simultaneous outages, HTTP errors, timeouts, redirects, invalid and oversized responses, recovery and the private T3 projection. No live alert, failure or model turn was used.
+- Two simulated sites returned immediate HTTP 503 responses. Four calls with real timers completed in 5,012 ms. The two sites retried in parallel. With both attempts timing out, the request and retry budgets total 17 seconds on the server and 29 seconds on the Mac. Healthy sites make one request each.
+- The gated TypeScript check passed for the collector, both watchers and probe tests. The Mac bundle passed Node syntax validation. Git whitespace checks passed.
+- Release verification requires the guarded canonical deployment, normal website checks, a scheduled sample and a Mac watcher installation with the existing private state. Confirm live failure evidence on the next natural incident. To roll back, revert this change through the canonical release and reinstall the previous Mac watcher. No data migration or schedule change is needed.
