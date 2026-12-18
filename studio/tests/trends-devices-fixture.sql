@@ -1,11 +1,11 @@
 -- Studio Trends phase 5 device consent fixture: Locations, people, Mac devices and Android relay stand-ins.
--- Applied after crm-fixture.sql, every Studio migration through 20261219304000_studio_trends_mac_browser and crm-fixture-writes.sql.
+-- Applied after crm-fixture.sql, every Studio migration through 20261219305000_studio_trends_relay and crm-fixture-writes.sql.
 -- Synthetic data only. No network, no providers, no real devices.
 \o /dev/null
 -- Stand-ins for the CRM tables the Android identity reads (Prisma owns the real ones). Only the columns the migration reads exist.
 create table public."SmsRelayDevice" (
   id text primary key, "locationId" text not null references public."Location"(id) on delete cascade, label text not null,
-  platform text not null default 'android', paired boolean not null default false, "tunnelRevokedAt" timestamp(3),
+  platform text not null default 'android', paired boolean not null default false, "tunnelRevokedAt" timestamp(3), "appVersion" text,
   status text not null default 'offline', "createdAt" timestamp(3) not null default current_timestamp
 );
 create table public."DeviceTunnelBinding" (
@@ -61,20 +61,33 @@ insert into studio.studio_devices(id, location_id, app, name, token_hash, reques
   ('d0000000-0000-4000-8000-0000000000c6', 'dv-conc', 'estio', 'Concurrency Mac 6', repeat('a', 63) || 'b', gen_random_uuid(), 'dc_owner', clock_timestamp(), 'macOS', '{"trendsBrowser":{"protocolVersion":1,"operations":["local_browser_share","local_browser_read"],"profileId":"11111111-1111-4111-8111-111111111111","profile":"ready"}}'),
   ('d0000000-0000-4000-8000-0000000000c1', 'dv-conc', 'estio', 'Concurrency Mac', repeat('c', 64), gen_random_uuid(), 'dc_owner', clock_timestamp(), 'macOS', '{"trendsBrowser":{"protocolVersion":1,"operations":["local_browser_share","local_browser_read"],"profileId":"11111111-1111-4111-8111-111111111111","profile":"ready"}}');
 
+-- Macs for the relay: one that reports trendsRelay protocol 1, one that reports nothing, one that reports protocol 0 (too old to count).
+insert into studio.studio_devices(id, location_id, app, name, token_hash, request_id, created_by, seen_at, platform, report) values
+  ('d0000000-0000-4000-8000-000000000011', 'dv-est-a', 'estio', 'Relay Mac', repeat('1', 63) || '2', gen_random_uuid(), 'dv_owner', clock_timestamp(), 'macOS', '{"trendsBrowser":{"protocolVersion":1,"operations":["local_browser_share","local_browser_read"],"profileId":"11111111-1111-4111-8111-111111111111","profile":"ready"},"trendsRelay":{"protocolVersion":1}}'),
+  ('d0000000-0000-4000-8000-000000000012', 'dv-est-a', 'estio', 'Plain Mac', repeat('1', 63) || '3', gen_random_uuid(), 'dv_owner', clock_timestamp(), 'macOS', '{"trendsBrowser":{"protocolVersion":1,"operations":["local_browser_share","local_browser_read"],"profileId":"11111111-1111-4111-8111-111111111111","profile":"ready"}}'),
+  ('d0000000-0000-4000-8000-000000000013', 'dv-est-a', 'estio', 'Admin relay Mac', repeat('1', 63) || '4', gen_random_uuid(), 'dv_admin', clock_timestamp(), 'macOS', '{"trendsRelay":{"protocolVersion":1}}');
+
 -- Android relays: a paired online one, an offline one, an iPhone, one in another Location, one with a revoked tunnel.
-insert into public."SmsRelayDevice"(id, "locationId", label, platform, paired, "tunnelRevokedAt") values
-  ('android-dv-a-0001', 'dv-est-a', 'Office Android', 'android', true, null),
-  ('android-dv-a-0002', 'dv-est-a', 'Offline Android', 'android', true, null),
-  ('ios-dv-a-000001', 'dv-est-a', 'Office iPhone', 'ios', true, null),
-  ('android-dv-b-0001', 'dv-est-b', 'B Android', 'android', true, null),
-  ('android-dv-a-0003', 'dv-est-a', 'Revoked Android', 'android', true, current_timestamp),
-  ('android-dv-a-0004', 'dv-est-a', 'Unbound Android', 'android', true, null);
+insert into public."SmsRelayDevice"(id, "locationId", label, platform, paired, "tunnelRevokedAt", "appVersion") values
+  ('android-dv-a-0001', 'dv-est-a', 'Office Android', 'android', true, null, '1.1'),
+  ('android-dv-a-0002', 'dv-est-a', 'Offline Android', 'android', true, null, '1.1'),
+  ('ios-dv-a-000001', 'dv-est-a', 'Office iPhone', 'ios', true, null, '1.1'),
+  ('android-dv-b-0001', 'dv-est-b', 'B Android', 'android', true, null, '1.1'),
+  ('android-dv-a-0003', 'dv-est-a', 'Revoked Android', 'android', true, current_timestamp, '1.1'),
+  ('android-dv-a-0004', 'dv-est-a', 'Unbound Android', 'android', true, null, '1.1'),
+  -- Online Androids that cannot carry relay streams: an older app, and one that never reported a version.
+  ('android-dv-a-0005', 'dv-est-a', 'Old app Android', 'android', true, null, '1.0'),
+  ('android-dv-a-0006', 'dv-est-a', 'Silent Android', 'android', true, null, null),
+  ('android-dv-a-0007', 'dv-est-a', 'Newer Android', 'android', true, null, '2.0.1-beta');
 insert into public."DeviceTunnelBinding"(id, "deviceId", "locationId", status, "lastSeenAt") values
   ('bind-dv-a-0001', 'android-dv-a-0001', 'dv-est-a', 'online', current_timestamp at time zone 'UTC'),
   ('bind-dv-a-0002', 'android-dv-a-0002', 'dv-est-a', 'offline', (current_timestamp at time zone 'UTC') - interval '10 minutes'),
   ('bind-dv-a-0003', 'ios-dv-a-000001', 'dv-est-a', 'online', current_timestamp at time zone 'UTC'),
   ('bind-dv-b-0001', 'android-dv-b-0001', 'dv-est-b', 'online', current_timestamp at time zone 'UTC'),
-  ('bind-dv-a-0004', 'android-dv-a-0003', 'dv-est-a', 'online', current_timestamp at time zone 'UTC');
+  ('bind-dv-a-0004', 'android-dv-a-0003', 'dv-est-a', 'online', current_timestamp at time zone 'UTC'),
+  ('bind-dv-a-0005', 'android-dv-a-0005', 'dv-est-a', 'online', current_timestamp at time zone 'UTC'),
+  ('bind-dv-a-0006', 'android-dv-a-0006', 'dv-est-a', 'online', current_timestamp at time zone 'UTC'),
+  ('bind-dv-a-0007', 'android-dv-a-0007', 'dv-est-a', 'online', current_timestamp at time zone 'UTC');
 
 -- Match the existing runtime privileges for the tables the services above read; the Trends device tables get none.
 do $$ begin

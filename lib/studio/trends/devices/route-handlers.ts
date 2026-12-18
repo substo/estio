@@ -6,9 +6,10 @@
  *   POST /api/studio/trends/devices                          one command (session)
  *   POST /api/studio/device/trends-lease                     the Mac's own renew or stop (device token, no session)
  *   POST /api/studio/device/trends-share                     the Mac's Send to Trends: one URL (device token, no session)
+ *   POST /api/studio/device/trends-relay-token               the Mac's relay tunnel token for one active relay lease (device token, no session)
  */
 import { guardMutation, readBoundedJson, respond } from "../route-guard";
-import { deviceCommandSchema, deviceFailure, deviceLeaseSchema, deviceShareSchema, readScope, type DeviceFailure } from "./policy";
+import { deviceCommandSchema, deviceFailure, deviceLeaseSchema, deviceRelayTokenSchema, deviceShareSchema, readScope, type DeviceFailure } from "./policy";
 import type { TrendsShareService } from "./share";
 import type { DeviceService } from "./service";
 import type { DeviceStore } from "./store";
@@ -80,6 +81,43 @@ export function createDeviceShareRouteHandlers(deps: { service: Pick<TrendsShare
         if (!command.success) return BAD_REQUEST();
         const result = await deps.service.share(device, command.data);
         return result.ok ? respond(result.data) : respondFailure(result.error);
+      } catch { return respondFailure(deviceFailure("unavailable")); }
+    },
+  };
+}
+
+/**
+ * The paired Mac asks for a tunnel token for one relay lease. The device token is checked first. The SQL then confirms that the lease is a
+ * `device_relay` lease of exactly this Mac, still active, at its grant version, with every switch and the Mac's reported relay capability.
+ * The token is bound to that lease, version, Mac, Location and app, lives 60 seconds and works once. The server opens no route here: the
+ * Mac connects the token to the gateway, and the app opens the listener separately (lib/device-tunnel/trends-relay.ts).
+ */
+export function createDeviceRelayTokenRouteHandlers(deps: {
+  store: Pick<DeviceStore, "relayTokenLease">;
+  authority: DeviceAuthority;
+  /** Signs a token for the lease. Throws when the gateway secret is missing. */
+  issue: (claims: { leaseId: string; grantVersion: number; deviceId: string; locationId: string; app: "estio" | "substo"; protocol: number }) => string;
+  /** The gateway's public WebSocket URL for Mac relay sockets, or null when the gateway is not configured. */
+  gatewayUrl: () => string | null;
+  protocol: number;
+}) {
+  return {
+    async token(request: Request): Promise<Response> {
+      try {
+        const device = await deps.authority.authenticate(request);
+        if (!device) return respond({ error: "Device authentication required.", reason: "unauthorized" }, 401);
+        const read = await readBoundedJson(request);
+        if (!read.ok) return read.response;
+        const command = deviceRelayTokenSchema.safeParse(read.value);
+        if (!command.success) return BAD_REQUEST();
+        const result = await deps.store.relayTokenLease({ tokenHash: device.tokenHash, app: device.app, locationId: device.locationId, leaseId: command.data.leaseId });
+        if (!result.ok) return respondFailure(result.error);
+        const gatewayUrl = deps.gatewayUrl();
+        if (!gatewayUrl) return respondFailure(deviceFailure("unavailable"));
+        const { lease, principal } = result.data;
+        // Every identifier comes from the SQL answer, never from the request body.
+        const token = deps.issue({ leaseId: lease.id, grantVersion: lease.grantVersion, deviceId: lease.deviceId, locationId: principal.locationId, app: principal.app, protocol: deps.protocol });
+        return respond({ token, gatewayUrl, leaseId: lease.id, grantVersion: lease.grantVersion, platform: result.data.platform, destinations: result.data.grant.destinations, leaseExpiresAt: lease.expiresAt, expiresInSeconds: 60 });
       } catch { return respondFailure(deviceFailure("unavailable")); }
     },
   };

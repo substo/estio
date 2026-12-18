@@ -69,10 +69,12 @@ import { trendsBrowserCapability } from "../lib/studio/trends/devices/companion"
 import { readProfileIdentitySync, trendsBrowserProfile } from "../lib/studio/companion/trends-browser-profile";
 import { runTrendsBrowser, runTrendsSend } from "../lib/studio/companion/trends-browser-command";
 import { createTrendsDeviceApi } from "../lib/studio/companion/trends-browser-api";
+import { runTrendsRelay } from "../lib/studio/companion/trends-relay-command";
+import { TRENDS_RELAY_PROTOCOL_VERSION } from "../lib/studio/trends/devices/relay-policy";
 
-const version = "studio-companion-109";
+const version = "studio-companion-110";
 const rediscoverMs = 10 * 60_000;
-const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login | trends-browser | trends-send [--url <https link>]\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
+const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
   youtube_browser_missing: "Google Chrome was not found on this Mac. Install it, then run youtube-login again.",
   trends_browser_missing: "Google Chrome was not found on this Mac. Install it, then run trends-browser again.",
@@ -98,6 +100,21 @@ function parseArgs(args: string[]) {
 export async function main(argv = process.argv.slice(2), deps: { pairing?: PairingDeps } = {}) {
   const [command, ...rest] = argv;
   if (command === "setup") throw new Error("setup_replaced");
+  if (command === "trends-relay") {
+    // Lets Studio's Trends listener use this Mac's network for ONE active relay lease of this Mac. Stops when the lease ends. See trends-relay-command.ts.
+    if (rest.length !== 2 || rest[0] !== "--lease" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(rest[1])) throw new Error("invalid_arguments");
+    const { credentials } = await loadCredentials().catch(error => {
+      throw error instanceof Error && error.message === "keychain_write_failed" ? error : new Error("not_paired");
+    });
+    const stop = new AbortController();
+    const onSignal = () => stop.abort();
+    process.on("SIGINT", onSignal); process.on("SIGTERM", onSignal);
+    try {
+      const result = await runTrendsRelay({ api: createTrendsDeviceApi(credentials), appOrigin: credentials.origin, leaseId: rest[1].toLowerCase(), signal: stop.signal });
+      if (!result.ok && result.reason !== "cancelled") process.exitCode = 1;
+    } finally { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal); }
+    return;
+  }
   if (command === "trends-browser" || command === "trends-send") {
     // A separate Chrome profile for Trends, signed in by hand. Send to Trends sends one chosen URL and nothing else.
     const url = rest[0] === "--url" && rest.length === 2 ? rest[1] : undefined;
@@ -196,7 +213,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let knowledgeT3Conversations: Awaited<ReturnType<typeof knowledgeT3ConversationCapability>> = "unavailable";
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
     let knowledgeProjectRoots = await projectRootInventory(await allowedRepositories());
-    const capabilities = () => ({ trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
+    const capabilities = () => ({ trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), trendsRelay: { protocolVersion: TRENDS_RELAY_PROTOCOL_VERSION }, ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
       knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels, knowledgeResourceVersion: companionResourceVersion, knowledgeBackgroundWait: resources.waitReason(),
       videoSynthesisVersion: 1, knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, subjectCreationVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), sourceCommentsVersion: 1, videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,

@@ -50,6 +50,12 @@ import {
 import { createDeviceTunnelBridgeControlClient } from "../lib/device-tunnel/bridge-control-client";
 import { DeviceTunnelGatewayDrainController } from "../lib/device-tunnel/gateway-drain-control";
 import { redactOperationalIdentifier } from "../lib/device-tunnel/operational-redaction";
+import { createStudioDb } from "../lib/studio/db";
+import { createDeviceStore } from "../lib/studio/trends/devices/store";
+import { readTrendsRelayCapability } from "../lib/studio/trends/devices/relay-policy";
+import { createStoreRelayAuthority } from "../lib/device-tunnel/trends-relay-authority";
+import { createTrendsRelayManager, type RelayFrame, type TrendsRelayRoute } from "../lib/device-tunnel/trends-relay";
+import { verifyTrendsRelayToken } from "../lib/device-tunnel/trends-relay-token";
 
 const PORT = Math.max(Number(process.env.DEVICE_TUNNEL_GATEWAY_PORT || 3220), 1);
 const INTERNAL_SECRET = String(process.env.DEVICE_TUNNEL_INTERNAL_SECRET || "").trim();
@@ -126,6 +132,11 @@ type ConnectedDevice = {
     /** Streams opened by the Studio listener; excluded from WhatsApp send-proof byte counters. */
     studioStreamIds: Set<string>;
     studioProxy: { server: ReturnType<typeof createTcpServer>; port: number; idleTimer: NodeJS.Timeout } | null;
+    /**
+     * The Trends relay's view of this tunnel (subtask 3). Its streams live in `trendsRelays`, never in `streams` or `studioStreamIds`, so
+     * they cannot move WhatsApp send-proof counters and the WhatsApp and Studio listeners are untouched.
+     */
+    trendsRoute: TrendsRelayRoute;
     streamHealth: DeviceTunnelStreamHealth;
     streams: Map<string, Socket>;
     pendingOpen: Map<string, NodeJS.Timeout>;
@@ -143,6 +154,19 @@ type ConnectedDevice = {
 };
 
 const devicesByBridgeSession = new Map<string, ConnectedDevice>();
+/**
+ * The restricted Trends relay (subtask 3). It confirms every lease through the Studio SQL fence with this process's own database client.
+ * The Trends switches (STUDIO_TRENDS_DEVICES_*, STUDIO_TRENDS_REMOTE_EXECUTION_VERIFIED) are read from this process's environment for the
+ * same fence. A gateway that does not have them refuses every Trends lease. That is the safe direction.
+ */
+const trendsDeviceStore = createDeviceStore({ db: createStudioDb(db as any) });
+const trendsRelays = createTrendsRelayManager({
+    authority: createStoreRelayAuthority(trendsDeviceStore),
+    log: (event, detail) => console.info("[Device Tunnel] Trends relay", { event, ...(detail || {}) }),
+});
+/** A paired Mac's relay socket, by lease id. One socket per lease. */
+type MacRelayRoute = TrendsRelayRoute & { ws: WebSocket; openDeadline: NodeJS.Timeout | null };
+const macRelayRoutes = new Map<string, MacRelayRoute>();
 const leaseStore = createPrismaDeviceTunnelLeaseStore(db as any);
 const configuredJtiCacheEntries = Number(process.env.DEVICE_TUNNEL_JTI_CACHE_MAX_ENTRIES || 10_000);
 const consumedTunnelJtis = new BoundedJtiReplayCache(
@@ -350,6 +374,8 @@ async function disconnectDevice(device: ConnectedDevice, reason: string) {
     const isCurrentConnection = devicesByBridgeSession.get(device.bridgeSessionId) === device;
     if (isCurrentConnection) devicesByBridgeSession.delete(device.bridgeSessionId);
     device.renewalFence.fence();
+    // A lost or replaced tunnel ends every Trends listener on it at once and stops the phone's Trends leases. No fallback, no reopen.
+    void trendsRelays.routeLost(device.trendsRoute, isCurrentConnection ? "route_lost" : "route_changed");
     for (const streamId of Array.from(device.streams.keys())) closeStream(device, streamId, false);
     device.proxyServer.close();
     closeStudioProxy(device);
@@ -488,6 +514,7 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
         proxyGeneration: randomUUID(),
         studioStreamIds: new Set<string>(),
         studioProxy: null,
+        trendsRoute: undefined as unknown as TrendsRelayRoute,
         streamHealth: new DeviceTunnelStreamHealth(3),
     };
     const proxyServer = createSocksProxy(base);
@@ -502,6 +529,17 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
     // that same object. Copying here leaves the proxy with the initial
     // leaseExpiresAt and makes every new stream fail once the first TTL elapses.
     device = attachLiveDeviceTunnelProxyState(base, { proxyServer, proxyPort: address.port });
+    device.trendsRoute = {
+        kind: "android_relay",
+        deviceId: binding.deviceId,
+        locationId: binding.locationId,
+        boundLeaseId: null,
+        // Set from the phone's hello. 0 until it reports the capability. An app without it never carries Trends streams.
+        relayProtocol: 0,
+        isOpen: () => ws.readyState === WebSocket.OPEN && devicesByBridgeSession.get(device.bridgeSessionId) === device,
+        send: (frame: RelayFrame) => sendFrame(device, frame as TunnelFrame),
+        bufferedAmount: () => ws.bufferedAmount,
+    };
 
     devicesByBridgeSession.set(device.bridgeSessionId, device);
     const forwardedFor = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
@@ -567,6 +605,11 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
             return ws.close(1003, "Invalid frame");
         }
         const streamId = String(frame.streamId || "");
+        if (frame.type === "hello") {
+            device.trendsRoute.relayProtocol = readTrendsRelayCapability((frame as { trendsRelay?: unknown }).trendsRelay)?.protocolVersion ?? 0;
+        }
+        // A Trends stream's frames never reach the WhatsApp code below: no send-proof counter, no WhatsApp stream map.
+        if (streamId && trendsRelays.handleFrame(device.trendsRoute, frame as RelayFrame)) return;
         if (frame.type === "hello" || frame.type === "pong") {
             const observed = await (db as any).deviceTunnelBinding.updateMany({
                 where: {
@@ -619,6 +662,63 @@ async function acceptDevice(ws: WebSocket, req: IncomingMessage) {
     ws.on("close", () => void disconnectDevice(device, "Device tunnel disconnected"));
     ws.on("error", () => void disconnectDevice(device, "Device tunnel websocket failed"));
     ws.send(JSON.stringify({ type: "ready", bindingId: binding.id, gatewayNodeId: GATEWAY_NODE_ID }));
+}
+
+/**
+ * A paired Mac's relay socket (subtask 3). The Mac proves a 60-second, single-use token the app issued for one active device_relay lease
+ * of exactly that Mac. The gateway repeats the SQL fence, then waits for the app to open the listener. No WhatsApp state is involved.
+ */
+async function acceptMacRelay(ws: WebSocket, req: IncomingMessage) {
+    const claims = verifyTrendsRelayToken(extractBearer(req));
+    if (!consumedTunnelJtis.consume(claims.jti, claims.exp)) throw new Error("Relay token was already used");
+    const fence = await createStoreRelayAuthority(trendsDeviceStore).verify({
+        locationId: claims.locationId, leaseId: claims.leaseId, expectedVersion: claims.grantVersion, deviceKind: "mac_companion", deviceId: claims.deviceId,
+    });
+    if (!fence.ok || fence.check.principal.app !== claims.app) throw new Error("Relay lease is not usable");
+    const previous = macRelayRoutes.get(claims.leaseId);
+    if (previous) {
+        // A second socket for the same lease replaces the first: the old listener closes and the lease never reopens.
+        macRelayRoutes.delete(claims.leaseId);
+        void trendsRelays.routeLost(previous, "route_changed");
+        previous.ws.close(4001, "Replaced");
+    }
+    const route: MacRelayRoute = {
+        kind: "mac_companion",
+        deviceId: claims.deviceId,
+        locationId: claims.locationId,
+        boundLeaseId: claims.leaseId,
+        // The token was issued only after the SQL fence confirmed the Mac's reported capability.
+        relayProtocol: claims.protocol,
+        ws,
+        openDeadline: null,
+        isOpen: () => ws.readyState === WebSocket.OPEN && macRelayRoutes.get(claims.leaseId) === route,
+        send: (frame: RelayFrame) => {
+            if (ws.readyState !== WebSocket.OPEN) throw new Error("Relay socket is closed");
+            const serialized = JSON.stringify(frame);
+            if (Buffer.byteLength(serialized) > MAX_FRAME_BYTES) throw new Error("Tunnel frame exceeds configured limit");
+            ws.send(serialized);
+        },
+        bufferedAmount: () => ws.bufferedAmount,
+    };
+    macRelayRoutes.set(claims.leaseId, route);
+    // The app must open the listener soon after the Mac connects, or the socket closes.
+    route.openDeadline = setTimeout(() => { if (macRelayRoutes.get(claims.leaseId) === route && !trendsRelays.carries(route)) ws.close(4008, "No listener"); }, 60_000);
+    route.openDeadline.unref?.();
+    ws.on("message", (raw) => {
+        if (raw instanceof Buffer && raw.length > MAX_FRAME_BYTES) return ws.close(1009, "Frame too large");
+        let frame: RelayFrame;
+        try { frame = JSON.parse(raw.toString()); } catch { return ws.close(1003, "Invalid frame"); }
+        if (frame.type === "hello" || frame.type === "pong" || frame.type === "ping") return;
+        trendsRelays.handleFrame(route, frame);
+    });
+    const gone = () => {
+        if (route.openDeadline) clearTimeout(route.openDeadline);
+        if (macRelayRoutes.get(claims.leaseId) === route) macRelayRoutes.delete(claims.leaseId);
+        void trendsRelays.routeLost(route, "route_lost");
+    };
+    ws.on("close", gone);
+    ws.on("error", gone);
+    ws.send(JSON.stringify({ type: "ready", leaseId: claims.leaseId }));
 }
 
 const server = createHttpServer(async (req, res) => {
@@ -784,6 +884,58 @@ const server = createHttpServer(async (req, res) => {
             ...(device.ownership ? { ownership: device.ownership } : {}),
         });
     }
+    if (url.pathname === "/trends/relay/open" && req.method === "POST") {
+        // The restricted Trends relay. Opens a loopback SOCKS listener for one active device_relay lease. See lib/device-tunnel/trends-relay.ts.
+        if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
+        const body = await readSmallJson(req).catch(() => null) as { leaseId?: unknown; grantVersion?: unknown; deviceKind?: unknown; deviceId?: unknown; locationId?: unknown } | null;
+        const leaseId = typeof body?.leaseId === "string" ? body.leaseId : "";
+        const grantVersion = Number(body?.grantVersion);
+        const deviceId = typeof body?.deviceId === "string" ? body.deviceId : "";
+        const locationId = typeof body?.locationId === "string" ? body.locationId : "";
+        if (!leaseId || !deviceId || !locationId || locationId.length > 255 || deviceId.length > 64 || (body?.deviceKind !== "android_relay" && body?.deviceKind !== "mac_companion")) {
+            return json(res, 400, { available: false, reason: "invalid_request" });
+        }
+        if (drainController.isDraining) return json(res, 503, { available: false, reason: "gateway_draining" });
+        let route: TrendsRelayRoute | undefined;
+        if (body.deviceKind === "android_relay") {
+            const device = Array.from(devicesByBridgeSession.values()).find(item => item.deviceId === deviceId && item.locationId === locationId && item.ws.readyState === WebSocket.OPEN);
+            if (device && !await hasCurrentRuntimeOwnership(device)) {
+                void disconnectDevice(device, "Runtime ownership was fenced");
+                return json(res, 503, { available: false, reason: "route_closed" });
+            }
+            route = device?.trendsRoute;
+        } else {
+            const mac = macRelayRoutes.get(leaseId);
+            route = mac && mac.deviceId === deviceId && mac.locationId === locationId ? mac : undefined;
+        }
+        if (!route) return json(res, 503, { available: false, reason: "route_closed" });
+        const opened = await trendsRelays.open({ leaseId, expectedVersion: grantVersion, route });
+        if (!opened.ok) {
+            const status = opened.reason === "invalid_request" ? 400 : opened.reason === "lease_closed" ? 410 : opened.reason === "route_closed" || opened.reason === "unavailable" || opened.reason === "listen_failed" ? 503 : 409;
+            return json(res, status, { available: false, reason: opened.reason });
+        }
+        const macRoute = macRelayRoutes.get(leaseId);
+        if (macRoute === route) {
+            if (macRoute.openDeadline) { clearTimeout(macRoute.openDeadline); macRoute.openDeadline = null; }
+            opened.relay.onClose(() => { if (macRelayRoutes.get(leaseId) === macRoute) macRelayRoutes.delete(leaseId); macRoute.ws.close(1000, "Lease closed"); });
+        }
+        return json(res, 200, {
+            available: true, reused: opened.reused, proxyHost: opened.relay.proxyHost, proxyPort: opened.relay.proxyPort, leaseId, platform: opened.relay.platform,
+            closesAt: new Date(opened.relay.closesAt).toISOString(), gatewayGeneration: GATEWAY_GENERATION,
+        });
+    }
+    if (url.pathname === "/trends/relay/close" && req.method === "POST") {
+        if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
+        const body = await readSmallJson(req).catch(() => null) as { leaseId?: unknown } | null;
+        const leaseId = typeof body?.leaseId === "string" ? body.leaseId : "";
+        if (!leaseId || leaseId.length > 64) return json(res, 400, { error: "Invalid request" });
+        return json(res, 200, { closed: trendsRelays.closeLease(leaseId, "requested") });
+    }
+    const relayStatusMatch = url.pathname.match(/^\/trends\/relay\/([0-9a-fA-F-]{36})$/);
+    if (relayStatusMatch && req.method === "GET") {
+        if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
+        return json(res, 200, { ...trendsRelays.status(relayStatusMatch[1].toLowerCase()), gatewayGeneration: GATEWAY_GENERATION });
+    }
     if (url.pathname === "/studio/egress" && req.method === "POST") {
         // Studio's read-only YouTube search borrows the Location's connected device network on an isolated listener.
         if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
@@ -815,9 +967,10 @@ const server = createHttpServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
-    if (url.pathname !== "/v1/device" || drainController.isDraining) return socket.destroy();
+    if ((url.pathname !== "/v1/device" && url.pathname !== "/v1/trends-device") || drainController.isDraining) return socket.destroy();
     wss.handleUpgrade(req, socket, head, (ws) => {
-        void acceptDevice(ws, req).catch((error) => {
+        const accept = url.pathname === "/v1/device" ? acceptDevice(ws, req) : acceptMacRelay(ws, req);
+        void accept.catch((error) => {
             console.warn("[Device Tunnel] Rejected device connection", { code: "TUNNEL_CONNECTION_REJECTED" });
             ws.close(4003, "Unauthorized tunnel connection");
         });
@@ -923,6 +1076,8 @@ const drainController = new DeviceTunnelGatewayDrainController({
         draining,
     }).catch(() => false),
     fenceConnectedSessions: async () => {
+        trendsRelays.closeAll("gateway_draining");
+        for (const route of macRelayRoutes.values()) route.ws.close(1001, "Gateway draining");
         await Promise.all(Array.from(devicesByBridgeSession.values()).map((device) => (
             disconnectDevice(device, "Gateway node is draining")
         )));

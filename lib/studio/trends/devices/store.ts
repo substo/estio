@@ -17,6 +17,7 @@ import {
   type GrantView, type LeaseView, LEASE_TTL,
 } from "./policy";
 import { MIN_TRENDS_BROWSER_PROTOCOL } from "./companion";
+import { MIN_ANDROID_TRENDS_RELAY_VERSION, MIN_TRENDS_RELAY_PROTOCOL } from "./relay-policy";
 import { deviceSwitches, operationDenial, remoteVerified } from "./switches";
 
 export interface Principal { app: TrendsApp; locationId: string; userId: string }
@@ -35,6 +36,18 @@ export interface DeviceStoreDeps {
   env?: Record<string, string | undefined>;
   /** The oldest Mac companion protocol accepted for local browser work. Defaults to MIN_TRENDS_BROWSER_PROTOCOL. */
   minCompanionProtocol?: number;
+  /** The oldest Mac relay protocol and Android app version accepted for `device_relay`. Defaults to the relay-policy constants. */
+  minRelayProtocol?: number;
+  minAndroidRelayVersion?: string;
+}
+
+/** What the SQL fence tells the gateway about a relay lease that is usable right now. */
+export interface RelayLeaseCheck {
+  principal: { app: TrendsApp; locationId: string; userId: string };
+  lease: LeaseView;
+  grant: { id: string; version: number; platforms: TrendsPlatform[]; destinations: string[]; expiresAt: string };
+  platform: TrendsPlatform;
+  serverNow: string;
 }
 
 /** What the SQL tells a paired Mac about its own Send to Trends grant. */
@@ -68,6 +81,7 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
   const { db } = deps;
   const env = () => deps.env ?? process.env;
   const minProtocol = () => deps.minCompanionProtocol ?? MIN_TRENDS_BROWSER_PROTOCOL;
+  const relayMin = () => ({ p_min_relay_protocol: deps.minRelayProtocol ?? MIN_TRENDS_RELAY_PROTOCOL, p_min_android_relay_version: deps.minAndroidRelayVersion ?? MIN_ANDROID_TRENDS_RELAY_VERSION });
   const who = (p: Principal) => ({ p_location_id: p.locationId, p_app: p.app, p_user: p.userId });
   async function call<T extends object>(fn: string, args: Record<string, unknown>, forbidden: "not_member" | "device_unauthorized" = "not_member"): Promise<StoreResult<T>> {
     try { return outcome(await db.call<SqlOutcome<T>>(fn, args)); } catch (error) { return failed(sqlDenial(error, forbidden)); }
@@ -112,14 +126,14 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
       call<{ reused: boolean; lease: LeaseView }>("studio_trends_device_lease_open", {
         ...who(p), p_grant_id: input.grantId, p_expected_version: input.expectedVersion, p_session_id: input.sessionId, p_platform: input.platform,
         p_ttl_seconds: input.ttlSeconds ?? LEASE_TTL.default, p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()),
-        p_min_companion_protocol: minProtocol(),
+        p_min_companion_protocol: minProtocol(), ...relayMin(),
       }),
 
     /** Heartbeat and usage. Re-checks everything; a failed check stops the lease and says why. Bytes and requests are what the caller moved since the last call. */
     renewLease: (p: Principal, input: { leaseId: string } & UsageReport) =>
       call<{ lease: LeaseView }>("studio_trends_device_lease_renew", {
         ...who(p), p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0,
-        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()), p_min_companion_protocol: minProtocol(),
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()), p_min_companion_protocol: minProtocol(), ...relayMin(),
       }),
 
     /** The owner stops a lease, or a Location admin stops anyone's. `ended` marks a finished job rather than a user stop. Never depends on a switch. */
@@ -163,10 +177,33 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
     deviceRenew: (input: { tokenHash: string; app: TrendsApp; locationId: string; leaseId: string } & UsageReport) =>
       call<{ lease: LeaseView }>("studio_trends_device_lease_renew_by_device", {
         p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0,
-        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()), p_min_companion_protocol: minProtocol(),
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()), p_min_companion_protocol: minProtocol(), ...relayMin(),
       }, "device_unauthorized"),
     deviceStop: (input: { tokenHash: string; app: TrendsApp; leaseId: string }) =>
       call<{ changed: boolean; lease: LeaseView }>("studio_trends_device_lease_stop_by_device", { p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId }, "device_unauthorized"),
+
+    /**
+     * The gateway's fence for a relay lease. Reads only; changes nothing. Ok only when the lease is a `device_relay` lease of exactly this
+     * device kind and id in this Location, not stopped or expired, its grant is unrevoked and at `expectedVersion`, the owner is a member,
+     * the switches and remote verification allow it, the device is online and capable (Mac protocol, Android app version), and the account
+     * connection is unchanged. A denial says why (`lease_stopped`, `version_stale`, `device_offline`, `companion_update_required`, ...).
+     * The principal in the answer is the lease owner, for `renewLease` and `stopLease`.
+     */
+    relayVerify: (input: { locationId: string; leaseId: string; expectedVersion: number; deviceKind: DeviceKind; deviceId: string }) =>
+      call<RelayLeaseCheck>("studio_trends_device_relay_lease_verify", {
+        p_location_id: input.locationId, p_lease_id: input.leaseId, p_expected_version: input.expectedVersion, p_device_kind: input.deviceKind,
+        p_device_id: input.deviceId, p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()), ...relayMin(),
+      }),
+
+    /**
+     * The paired Mac names a relay lease with its device token hash. Ok only when the lease belongs to exactly this Mac and passes the same
+     * fence as `relayVerify`. Used to issue a short-lived tunnel token. A bad token is `device_unauthorized`.
+     */
+    relayTokenLease: (input: { tokenHash: string; app: TrendsApp; locationId: string; leaseId: string }) =>
+      call<RelayLeaseCheck>("studio_trends_device_relay_token_lease", {
+        p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId, p_remote_verified: remoteVerified(env()),
+        p_allowed_operations: allowedOperations(input.locationId, env()), ...relayMin(),
+      }, "device_unauthorized"),
 
     /**
      * Send to Trends, step 1: the active `local_browser_share` grant of the Mac that owns this token hash. Reads only. The caller validates the

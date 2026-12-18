@@ -1,5 +1,5 @@
 -- Runtime privileges of the app role for the Trends device tables and functions. Needs the estio_app role (cluster A only).
--- Run after every Studio migration through 20261219304000_studio_trends_mac_browser.
+-- Run after every Studio migration through 20261219305000_studio_trends_relay.
 DO $$
 DECLARE r text; fn text;
 BEGIN
@@ -17,9 +17,11 @@ BEGIN
     'studio.studio_trends_device_grant_create(text,text,text,text,text,text,text,text[],text[],timestamptz,bigint,integer,integer)',
     'studio.studio_trends_device_grant_update(text,text,text,uuid,bigint,text[],text[],timestamptz)',
     'studio.studio_trends_device_grant_revoke(text,text,text,uuid,bigint)',
-    'studio.studio_trends_device_lease_open(text,text,text,uuid,bigint,text,text,integer,boolean,text[],integer)',
-    'studio.studio_trends_device_lease_renew(text,text,text,uuid,bigint,integer,boolean,text[],integer)',
-    'studio.studio_trends_device_lease_renew_by_device(text,text,uuid,bigint,integer,boolean,text[],integer)',
+    'studio.studio_trends_device_lease_open(text,text,text,uuid,bigint,text,text,integer,boolean,text[],integer,integer,text)',
+    'studio.studio_trends_device_lease_renew(text,text,text,uuid,bigint,integer,boolean,text[],integer,integer,text)',
+    'studio.studio_trends_device_lease_renew_by_device(text,text,uuid,bigint,integer,boolean,text[],integer,integer,text)',
+    'studio.studio_trends_device_relay_lease_verify(text,uuid,bigint,text,text,boolean,text[],integer,text)',
+    'studio.studio_trends_device_relay_token_lease(text,text,uuid,boolean,text[],integer,text)',
     'studio.studio_trends_device_share_grant(text,text)',
     'studio.studio_trends_device_share_submit(text,text,uuid,bigint,uuid,text,text,text,text,text,text,text,text[],integer)',
     'studio.studio_trends_device_lease_stop(text,text,text,uuid,bigint,integer,text)',
@@ -49,7 +51,13 @@ BEGIN
     'studio.studio_trends_device_companion_lease_check(text,text,uuid,integer)',
     'studio.studio_trends_device_lease_open_v1(text,text,text,uuid,bigint,text,text,integer,boolean,text[])',
     'studio.studio_trends_device_lease_renew_v1(text,text,text,uuid,bigint,integer,boolean,text[])',
-    'studio.studio_trends_device_lease_renew_by_device_v1(text,text,uuid,bigint,integer,boolean,text[])'
+    'studio.studio_trends_device_lease_renew_by_device_v1(text,text,uuid,bigint,integer,boolean,text[])',
+    'studio.studio_trends_device_version_at_least(text,text)',
+    'studio.studio_trends_device_relay_denial(text,text,text,text,integer,text)',
+    'studio.studio_trends_device_relay_lease_check(text,text,uuid,integer,text)',
+    'studio.studio_trends_device_lease_open_v2(text,text,text,uuid,bigint,text,text,integer,boolean,text[],integer)',
+    'studio.studio_trends_device_lease_renew_v2(text,text,text,uuid,bigint,integer,boolean,text[],integer)',
+    'studio.studio_trends_device_lease_renew_by_device_v2(text,text,uuid,bigint,integer,boolean,text[],integer)'
   ] LOOP
     IF has_function_privilege('estio_app', fn, 'EXECUTE') OR has_function_privilege('public', fn, 'EXECUTE')
       OR has_function_privilege('service_role', fn, 'EXECUTE') THEN
@@ -58,7 +66,7 @@ BEGIN
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='studio' AND p.proname LIKE 'studio\_trends\_device\_%' AND p.prokind='f' AND NOT p.prosecdef
-      AND p.proname NOT IN ('studio_trends_device_destinations_ok','studio_trends_device_deny','studio_trends_device_grant_json','studio_trends_device_lease_json')) THEN
+      AND p.proname NOT IN ('studio_trends_device_destinations_ok','studio_trends_device_deny','studio_trends_device_grant_json','studio_trends_device_lease_json','studio_trends_device_version_at_least')) THEN
     RAISE EXCEPTION 'A Trends device function is not security definer';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

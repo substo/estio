@@ -1,4 +1,5 @@
 import { readTrendsBrowserCapability } from "./trends/devices/companion";
+import { readTrendsRelayCapability } from "./trends/devices/relay-policy";
 import { correctionCheck } from "./transcript-correction-policy";
 import { readKnowledgeFailureUsage } from "./knowledge-failure-usage";
 import { knowledgeMaintenanceVersion } from "./knowledge-maintenance-policy";
@@ -183,6 +184,9 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   // Trends local browser (phase 5): protocol version, operations and the dedicated profile id. Whitelisted shape only.
   const trendsBrowser = readTrendsBrowserCapability(v.trendsBrowser);
   if (trendsBrowser) result.trendsBrowser = trendsBrowser;
+  // Trends relay (phase 5, subtask 3): the protocol version only. The server refuses a relay lease for a Mac that does not report it.
+  const trendsRelay = readTrendsRelayCapability(v.trendsRelay);
+  if (trendsRelay) result.trendsRelay = trendsRelay;
   if (v.deviceAiRouteVersion === 1) result.deviceAiRouteVersion = 1;
   if (v.nativeSubscriptionVersion === 1) {
     result.nativeSubscriptionVersion = 1;

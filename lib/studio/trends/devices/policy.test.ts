@@ -30,14 +30,14 @@ test("a destination must sit inside a selected platform's hosts", () => {
   assert.deepEqual(destinationsOutsidePlatforms(["instagram.com", "www.instagram.com", "scontent.cdninstagram.com"], ["instagram"]), []);
   assert.deepEqual(destinationsOutsidePlatforms(["instagram.com", "youtube.com"], ["instagram"]), ["youtube.com"]);
   assert.deepEqual(destinationsOutsidePlatforms(["notinstagram.com"], ["instagram"]), ["notinstagram.com"]);
-  assert.deepEqual(allowedDestinations(["instagram", "youtube"]).sort(), ["cdninstagram.com", "instagram.com", "youtube.com", "ytimg.com"]);
+  assert.deepEqual(allowedDestinations(["instagram", "youtube"]).sort(), ["accounts.google.com", "cdninstagram.com", "fbcdn.net", "ggpht.com", "gstatic.com", "instagram.com", "youtube.com", "yt3.googleusercontent.com", "ytimg.com"]);
 });
 
 test("local work has no destinations; routed work defaults to the platform's own", () => {
   assert.deepEqual(resolveDestinations("local_browser_read", ["youtube"], undefined), { ok: true, destinations: [] });
   const local = resolveDestinations("local_browser_share", ["youtube"], ["youtube.com"]);
   assert.equal(local.ok, false);
-  assert.deepEqual(resolveDestinations("device_relay", ["tiktok"], undefined), { ok: true, destinations: ["tiktok.com", "tiktokcdn.com"] });
+  assert.deepEqual(resolveDestinations("device_relay", ["tiktok"], undefined), { ok: true, destinations: ["tiktok.com", "tiktokcdn.com", "tiktokcdn-us.com", "ttwstatic.com"] });
   const narrower = resolveDestinations("cloud_browser", ["tiktok"], ["tiktok.com"]);
   assert.deepEqual(narrower, { ok: true, destinations: ["tiktok.com"] });
   const outside = resolveDestinations("device_relay", ["tiktok"], ["example.com"]);
@@ -72,7 +72,7 @@ test("grant input takes the operation's default limits and honors lower ones", (
   assert.equal(built.ok, true);
   if (built.ok) {
     assert.deepEqual(built.input.limits, OPERATION_LIMITS.device_relay);
-    assert.deepEqual(built.input.destinations, ["instagram.com", "cdninstagram.com"]);
+    assert.deepEqual(built.input.destinations, ["instagram.com", "cdninstagram.com", "fbcdn.net"]);
   }
   const lower = buildGrantInput({ operation: "device_relay", deviceKind: "mac_companion", platforms: ["instagram"], limits: { bytes: 1000 } }, NOW);
   assert.equal(lower.ok && lower.input.limits.bytes, 1000);

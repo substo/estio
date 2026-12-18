@@ -1,5 +1,5 @@
 -- Studio Trends phase 5 device consent: real SQL assertions. Every check raises on failure (psql runs with ON_ERROR_STOP).
--- Run after every Studio migration through 20261219304000_studio_trends_mac_browser, crm-fixture-writes.sql and trends-devices-fixture.sql.
+-- Run after every Studio migration through 20261219305000_studio_trends_relay, crm-fixture-writes.sql and trends-devices-fixture.sql.
 -- Runs as the database owner, so it also works on a cluster without the app role or the legacy roles.
 -- No network, no providers, no real devices. Ciphertexts below are inert test strings.
 create schema dt;
@@ -635,6 +635,145 @@ begin
   perform dt.ok('hook lease', dt.open('l_hook', 'dv-est-a', 'estio', 'dv_dual', 'g_hook', 'session-hook-001', 'tiktok'));
   perform dt.ok('hook revoke', studio.studio_trends_device_grant_revoke('dv-est-a', 'estio', 'dv_dual', dt.gid('g_hook'), null));
   perform dt.eq('hook saw the stop', (select count(*) from dt.hook_log where reason = 'grant_revoked' and dt.gid('l_hook') = any(lease_ids))::text, '1');
+end $$;
+
+
+-- ---- M. The restricted relay (subtask 3): capability, the gateway fence and the Mac token check -----------------------------------
+create function dt.verify(p_lease text, p_loc text, p_kind text, p_device text, p_version bigint default null, p_verified boolean default true,
+  p_ops text[] default null, p_min_proto int default 1, p_min_android text default '1.1') returns jsonb language sql as $$
+  select studio.studio_trends_device_relay_lease_verify(p_loc, dt.gid(p_lease),
+    coalesce(p_version, (select grant_version from studio.studio_trends_device_leases where id = dt.gid(p_lease))), p_kind, p_device, p_verified,
+    coalesce(p_ops, dt.ops()), p_min_proto, p_min_android) $$;
+select dt.fresh();
+do $$
+declare r jsonb; v_before text; v_renews int;
+begin
+  -- Version comparison.
+  perform dt.eq('1.1 >= 1.1', studio.studio_trends_device_version_at_least('1.1', '1.1')::text, 'true');
+  perform dt.eq('1.10 >= 1.9', studio.studio_trends_device_version_at_least('1.10', '1.9')::text, 'true');
+  perform dt.eq('1.0 < 1.1', studio.studio_trends_device_version_at_least('1.0', '1.1')::text, 'false');
+  perform dt.eq('2 >= 1.1', studio.studio_trends_device_version_at_least('2', '1.1')::text, 'true');
+  perform dt.eq('suffix ignored', studio.studio_trends_device_version_at_least('2.0.1-beta', '1.1')::text, 'true');
+  perform dt.eq('null version', studio.studio_trends_device_version_at_least(null, '1.1')::text, 'false');
+  perform dt.eq('text version', studio.studio_trends_device_version_at_least('latest', '1.1')::text, 'false');
+  perform dt.eq('bad minimum', studio.studio_trends_device_version_at_least('1.1', 'x')::text, 'false');
+  -- Capability by device.
+  perform dt.eq('android 1.1', coalesce(studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-a-0001', 1, '1.1'), 'ok'), 'ok');
+  perform dt.eq('android 2.0.1-beta', coalesce(studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-a-0007', 1, '1.1'), 'ok'), 'ok');
+  perform dt.eq('android 1.0', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-a-0005', 1, '1.1'), 'companion_update_required');
+  perform dt.eq('android silent', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-a-0006', 1, '1.1'), 'companion_update_required');
+  perform dt.eq('iphone never', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'ios-dv-a-000001', 1, '1.1'), 'companion_update_required');
+  perform dt.eq('other location', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-b-0001', 1, '1.1'), 'companion_update_required');
+  perform dt.eq('unknown android', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-a-9999', 1, '1.1'), 'companion_update_required');
+  perform dt.eq('unknown kind', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'ios', 'ios-dv-a-000001', 1, '1.1'), 'companion_update_required');
+  perform dt.eq('minimum raised', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'android_relay', 'android-dv-a-0001', 1, '1.2'), 'companion_update_required');
+  perform dt.eq('mac protocol 1', coalesce(studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'mac_companion', dt.mac(11), 1, '1.1'), 'ok'), 'ok');
+  perform dt.eq('mac protocol 1, minimum 2', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'mac_companion', dt.mac(11), 2, '1.1'), 'companion_update_required');
+  perform dt.eq('mac without trendsRelay', studio.studio_trends_device_relay_denial('dv-est-a', 'estio', 'mac_companion', dt.mac(12), 1, '1.1'), 'companion_update_required');
+  perform dt.eq('mac with other app', studio.studio_trends_device_relay_denial('dv-est-a', 'substo', 'mac_companion', dt.mac(11), 1, '1.1'), 'companion_update_required');
+
+  -- Lease open refuses a device that cannot relay, and an iPhone, and tells only the owner.
+  perform dt.ok('old android grant', dt.grant('relay_old', 'dv-est-a', 'estio', 'dv_admin', 'android_relay', 'android-dv-a-0005', 'device_relay', array['youtube'], array['youtube.com']));
+  perform dt.denied('old android open', dt.open('x', 'dv-est-a', 'estio', 'dv_admin', 'relay_old', 'session-rv-old1', 'youtube'), 'companion_update_required');
+  perform dt.ok('silent android grant', dt.grant('relay_silent', 'dv-est-a', 'estio', 'dv_admin', 'android_relay', 'android-dv-a-0006', 'device_relay', array['youtube'], array['youtube.com']));
+  perform dt.denied('silent android open', dt.open('x', 'dv-est-a', 'estio', 'dv_admin', 'relay_silent', 'session-rv-old2', 'youtube'), 'companion_update_required');
+  perform dt.ok('plain mac grant', dt.grant('relay_plain', 'dv-est-a', 'estio', 'dv_owner', 'mac_companion', dt.mac(12), 'device_relay', array['instagram'], array['instagram.com']));
+  perform dt.denied('plain mac open', dt.open('x', 'dv-est-a', 'estio', 'dv_owner', 'relay_plain', 'session-rv-plain', 'instagram'), 'companion_update_required');
+  perform dt.denied('another user learns nothing new', dt.open('x', 'dv-est-a', 'estio', 'dv_owner2', 'relay_plain', 'session-rv-plain', 'instagram'), 'not_owner');
+  -- Local browser leases never ask for the relay capability.
+  perform dt.ok('local lease on the plain mac', (select dt.grant('plain_read', 'dv-est-a', 'estio', 'dv_owner', 'mac_companion', dt.mac(12), 'local_browser_read', array['youtube'], '{}')));
+  perform dt.ok('local lease opens', dt.open('l_plain_read', 'dv-est-a', 'estio', 'dv_owner', 'plain_read', 'session-rv-local', 'youtube'));
+
+  -- The gateway fence on an Android lease.
+  perform dt.ok('android relay grant', dt.grant('relay_rv', 'dv-est-a', 'estio', 'dv_admin', 'android_relay', 'android-dv-a-0001', 'device_relay', array['youtube'], array['youtube.com']));
+  perform dt.ok('android relay lease', dt.open('l_rv', 'dv-est-a', 'estio', 'dv_admin', 'relay_rv', 'session-rv-android', 'youtube'));
+  select count(*), max(renew_count) into v_renews, v_renews from studio.studio_trends_device_leases where id = dt.gid('l_rv');
+  v_before := (select renew_count::text || ':' || used_bytes::text || ':' || expires_at::text from studio.studio_trends_device_leases where id = dt.gid('l_rv'));
+  r := dt.ok('verify android', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001'));
+  perform dt.eq('principal app', r->'principal'->>'app', 'estio');
+  perform dt.eq('principal user is the lease owner', r->'principal'->>'userId', 'dv_admin');
+  perform dt.eq('principal location', r->'principal'->>'locationId', 'dv-est-a');
+  perform dt.eq('platform', r->>'platform', 'youtube');
+  perform dt.eq('destinations', r->'grant'->'destinations'::text->>0, 'youtube.com');
+  perform dt.eq('limits carried', r->'lease'->'limits'->>'requests', '100');
+  perform dt.eq('verify changes nothing', (select renew_count::text || ':' || used_bytes::text || ':' || expires_at::text from studio.studio_trends_device_leases where id = dt.gid('l_rv')), v_before);
+  perform dt.denied('wrong device id', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0002'), 'lease_not_found');
+  perform dt.denied('wrong device kind', dt.verify('l_rv', 'dv-est-a', 'mac_companion', dt.mac(2)), 'lease_not_found');
+  perform dt.denied('wrong location', dt.verify('l_rv', 'dv-est-b', 'android_relay', 'android-dv-a-0001'), 'lease_not_found');
+  perform dt.denied('wrong grant version', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001', (select grant_version + 1 from studio.studio_trends_device_leases where id = dt.gid('l_rv'))), 'version_stale');
+  perform dt.denied('remote not verified', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001', null, false), 'remote_execution_unverified');
+  perform dt.denied('operation off', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001', null, true, array['local_browser_share']), 'operation_disabled');
+  perform dt.denied('no list', studio.studio_trends_device_relay_lease_verify('dv-est-a', dt.gid('l_rv'), dt.gver('relay_rv'), 'android_relay', 'android-dv-a-0001', true, null, 1, '1.1'), 'operation_disabled');
+  perform dt.denied('minimum raised', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001', null, true, null, 1, '1.2'), 'companion_update_required');
+  perform dt.eq('verify stopped nothing', dt.lstate('l_rv'), 'active');
+  -- A local lease is not a relay lease.
+  perform dt.denied('local lease', dt.verify('l_plain_read', 'dv-est-a', 'mac_companion', dt.mac(12)), 'lease_not_found');
+  -- Device state.
+  update public."DeviceTunnelBinding" set "lastSeenAt" = (current_timestamp at time zone 'UTC') - interval '2 minutes' where "deviceId" = 'android-dv-a-0001';
+  r := dt.denied('tunnel offline', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001'), 'device_offline');
+  perform dt.eq('why offline', r->>'why', 'tunnel_offline');
+  perform dt.fresh();
+  update public."SmsRelayDevice" set "tunnelRevokedAt" = current_timestamp where id = 'android-dv-a-0001';
+  perform dt.denied('tunnel revoked', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001'), 'device_unsupported');
+  update public."SmsRelayDevice" set "tunnelRevokedAt" = null where id = 'android-dv-a-0001';
+  perform dt.ok('verify again', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001'));
+  -- An outdated app stops the lease at the next renewal.
+  update public."SmsRelayDevice" set "appVersion" = '1.0' where id = 'android-dv-a-0001';
+  perform dt.denied('verify sees the old app', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001'), 'companion_update_required');
+  perform dt.denied('renew stops the lease', dt.renew('l_rv', 'dv-est-a', 'estio', 'dv_admin'), 'companion_update_required');
+  perform dt.eq('stopped as outdated', dt.lstate('l_rv'), 'companion_outdated');
+  perform dt.denied('verify after stop', dt.verify('l_rv', 'dv-est-a', 'android_relay', 'android-dv-a-0001', (select grant_version from studio.studio_trends_device_leases where id = dt.gid('l_rv'))), 'lease_stopped');
+  update public."SmsRelayDevice" set "appVersion" = '1.1' where id = 'android-dv-a-0001';
+  -- A revoked grant and a changed grant.
+  perform dt.ok('second android lease', dt.open('l_rv2', 'dv-est-a', 'estio', 'dv_admin', 'relay_rv', 'session-rv-android2', 'youtube'));
+  perform dt.ok('grant narrowed', studio.studio_trends_device_grant_update('dv-est-a', 'estio', 'dv_admin', dt.gid('relay_rv'), dt.gver('relay_rv'), array['youtube'], array['youtube.com'], clock_timestamp() + interval '3 days'));
+  perform dt.denied('verify after a grant change', dt.verify('l_rv2', 'dv-est-a', 'android_relay', 'android-dv-a-0001'), 'lease_stopped');
+  perform dt.denied('renew after a grant change', dt.renew('l_rv2', 'dv-est-a', 'estio', 'dv_admin'), 'lease_stopped');
+  perform dt.eq('stopped as changed', dt.lstate('l_rv2'), 'grant_changed');
+  perform dt.ok('third android lease', dt.open('l_rv3', 'dv-est-a', 'estio', 'dv_admin', 'relay_rv', 'session-rv-android3', 'youtube'));
+  perform dt.ok('revoke', studio.studio_trends_device_grant_revoke('dv-est-a', 'estio', 'dv_admin', dt.gid('relay_rv'), null));
+  perform dt.denied('verify after revoke', dt.verify('l_rv3', 'dv-est-a', 'android_relay', 'android-dv-a-0001', (select grant_version from studio.studio_trends_device_leases where id = dt.gid('l_rv3'))), 'lease_stopped');
+  -- iPhone: a grant for it is refused and nothing can open.
+  perform dt.denied('iphone grant', dt.grant('x', 'dv-est-a', 'estio', 'dv_admin', 'android_relay', 'ios-dv-a-000001', 'device_relay', array['youtube'], array['youtube.com']), 'device_unsupported');
+  perform dt.eq('no lease on the iphone', (select count(*) from studio.studio_trends_device_leases where device_id = 'ios-dv-a-000001')::text, '0');
+end $$;
+
+select dt.fresh();
+do $$
+declare r jsonb; v_mac text := dt.mac(11);
+begin
+  -- A Mac that reports the capability.
+  perform dt.ok('relay mac grant', dt.grant('relay_mac', 'dv-est-a', 'estio', 'dv_owner', 'mac_companion', v_mac, 'device_relay', array['instagram'], array['instagram.com']));
+  perform dt.ok('relay mac lease', dt.open('l_mac', 'dv-est-a', 'estio', 'dv_owner', 'relay_mac', 'session-rv-mac-1', 'instagram'));
+  r := dt.ok('verify mac', dt.verify('l_mac', 'dv-est-a', 'mac_companion', v_mac));
+  perform dt.eq('mac platform', r->>'platform', 'instagram');
+  -- Token check: the right Mac, a lease of another device, a bad token.
+  r := dt.ok('token lease', studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '2', 'estio', dt.gid('l_mac'), true, dt.ops(), 1, '1.1'));
+  perform dt.eq('token lease names the Mac lease', r->'lease'->>'deviceId', v_mac);
+  perform dt.denied('another Mac', studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '4', 'estio', dt.gid('l_mac'), true, dt.ops(), 1, '1.1'), 'lease_not_found');
+  perform dt.denied('android lease with a Mac token', studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '2', 'estio', dt.gid('l_rv3'), true, dt.ops(), 1, '1.1'), 'lease_not_found');
+  perform dt.err('token of another app', format($q$select studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '2', 'substo', '%s', true, dt.ops(), 1, '1.1')$q$, dt.gid('l_mac')), '42501');
+  perform dt.err('unknown token', format($q$select studio.studio_trends_device_relay_token_lease('9' || repeat('0', 63), 'estio', '%s', true, dt.ops(), 1, '1.1')$q$, dt.gid('l_mac')), '42501');
+  perform dt.err('short token', format($q$select studio.studio_trends_device_relay_token_lease('abc', 'estio', '%s', true, dt.ops(), 1, '1.1')$q$, dt.gid('l_mac')), '22023');
+  perform dt.denied('token not verified', studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '2', 'estio', dt.gid('l_mac'), false, dt.ops(), 1, '1.1'), 'remote_execution_unverified');
+  perform dt.denied('token minimum raised', studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '2', 'estio', dt.gid('l_mac'), true, dt.ops(), 2, '1.1'), 'companion_update_required');
+  -- Renewal by the Mac passes; once the Mac stops reporting the capability the renewal stops the lease.
+  perform dt.ok('mac renews', studio.studio_trends_device_lease_renew_by_device(repeat('1', 63) || '2', 'estio', dt.gid('l_mac'), 0, 0, true, dt.ops()));
+  update studio.studio_devices set report = report - 'trendsRelay' where id = v_mac::uuid;
+  perform dt.denied('mac renews without the capability', studio.studio_trends_device_lease_renew_by_device(repeat('1', 63) || '2', 'estio', dt.gid('l_mac'), 0, 0, true, dt.ops()), 'companion_update_required');
+  perform dt.eq('mac lease stopped as outdated', dt.lstate('l_mac'), 'companion_outdated');
+  update studio.studio_devices set report = report || '{"trendsRelay":{"protocolVersion":1}}'::jsonb where id = v_mac::uuid;
+  -- Revoking the Mac stops the relay lease with the existing trigger.
+  perform dt.ok('mac lease again', dt.open('l_mac2', 'dv-est-a', 'estio', 'dv_owner', 'relay_mac', 'session-rv-mac-2', 'instagram'));
+  update studio.studio_devices set revoked_at = clock_timestamp() where id = v_mac::uuid;
+  perform dt.eq('revoke stops the relay lease', dt.lstate('l_mac2'), 'device_revoked');
+  perform dt.err('revoked token', format($q$select studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '2', 'estio', '%s', true, dt.ops(), 1, '1.1')$q$, dt.gid('l_mac2')), '42501');
+end $$;
+
+-- Nothing the relay SQL does changes the SMS, WhatsApp or tunnel rows (the appVersion edits above are restored).
+select dt.fresh();
+do $$ begin
+  perform dt.eq('relay SQL left the SMS and tunnel rows alone', dt.untouched(), (select digest from dt.baseline));
 end $$;
 
 select 'Studio Trends device consent SQL assertions passed' as result;

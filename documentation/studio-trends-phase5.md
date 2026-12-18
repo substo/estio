@@ -46,7 +46,7 @@ All default off. Values are allowlists of Location IDs unless noted. Subtask 1 f
 | --- | --- | --- | --- | --- |
 | 1 | Device consent: grants, leases, stop and disconnect | done (local, not pushed) | claude-sonnet-5-5 high | `2e914967` |
 | 2 | Mac companion: dedicated browser profile and Send to Trends | done (local, not pushed) | claude-sonnet-5-5 | `89bc5f21` |
-| 3 | Restricted relay: gateway listener, Mac and Android clients | pending | | |
+| 3 | Restricted relay: gateway listener, Mac and Android clients | done (local, not pushed) | claude-sonnet-5-5 | see `git log`: "Add Studio Trends restricted device relay" |
 | 4 | Cloud browser: isolated session bound to a device route | pending | | |
 | 5 | Import and process: intents, evidence versions, Knowledge review | pending | | |
 | 6 | UI: Trends processing dialog and device controls in both apps | pending | | |
@@ -218,3 +218,106 @@ Changed: `lib/studio/devices-policy.ts`, `lib/studio/trends/devices/{policy,stor
 - Direct SQL callers of open and renew use the switch default of 1 for the operation switch.
 - The SQL assertion file for the role-free cluster has no new section for subtask 2. The TypeScript database test covers the profile trigger, negotiation and share on the main cluster.
 - The UI label for `mac_browser` is not set (subtask 6).
+
+### Subtask 3 record: restricted device relay
+
+Status: done in this checkout. Not pushed, not deployed. No switch is on. `STUDIO_TRENDS_REMOTE_EXECUTION_VERIFIED` stays off, so every relay lease and every relay token refuse. The gateway, the paired Mac companion and every Android phone were not restarted or installed.
+
+#### Versions
+
+| Item | Value |
+| --- | --- |
+| Companion version string | `studio-companion-110` (was `studio-companion-109`) |
+| `trends_relay` protocol version | `1` (`TRENDS_RELAY_PROTOCOL_VERSION`, `lib/studio/trends/devices/relay-policy.ts`) |
+| Server minimum Mac protocol | `1` (`MIN_TRENDS_RELAY_PROTOCOL`) |
+| Android app (`SIMRELAY_VERSION_CODE` / `NAME`) | `2` / `1.1` (was `1` / `1.0`), in `SIMRelay/simrelay-android/gradle.properties` |
+| Server minimum Android app | `1.1` (`MIN_ANDROID_TRENDS_RELAY_VERSION`; SQL `studio_trends_device_version_at_least`) |
+| Migration | `20261219305000_studio_trends_relay` (additive) |
+
+The Mac reports `trendsRelay: { protocolVersion }` in its heartbeat. The Android app reports its `VERSION_NAME` as `app_version` in every heartbeat and `trendsRelay: { protocolVersion }` in its `hello` frame. SQL refuses a relay lease (`companion_update_required`) for a Mac with no or a lower protocol, and for an Android device whose reported app version is missing or below the minimum. An open lease for a device that falls below the minimum is stopped at its next renewal (`companion_outdated`). Older apps keep working for WhatsApp, SMS and every other job. iPhone and SMS-only devices have no routing capability: the SQL never offers or opens `device_relay` for them (assertions in `studio/tests/trends-devices-assertions.sql`, section M).
+
+#### Destination list per platform
+
+The list lives in `PLATFORM_DESTINATIONS` (`lib/studio/trends/devices/policy.ts`) and is embedded in Kotlin (`TrendsRelayPolicy.kt`). A test compares the two. A stream may open only to a host inside BOTH the grant's destinations and this list.
+
+| Platform | Suffixes | Why |
+| --- | --- | --- |
+| instagram | `instagram.com`, `cdninstagram.com`, `fbcdn.net` | Pages and API, image and video CDN, Meta's shared static CDN used by instagram pages. |
+| facebook | `facebook.com`, `fbcdn.net` | Pages and API, Meta's shared CDN. |
+| tiktok | `tiktok.com`, `tiktokcdn.com`, `tiktokcdn-us.com`, `ttwstatic.com` | Pages and API, video CDN (global and US), static assets. |
+| youtube | `youtube.com`, `ytimg.com`, `accounts.google.com`, `gstatic.com`, `ggpht.com`, `yt3.googleusercontent.com` | Pages and player API, thumbnails, sign-in (host only, not `google.com`), static assets, avatars. |
+
+Left out on purpose: `googlevideo.com` (the video bytes of YouTube; the first use of the relay is a read of public pages, and the bulk media would be the most abusable and costly path; subtask 4 may ask for it with an owner decision) and bare `google.com`. The first two lists are unverified on a real device. Platform hosts change; a real run may need more suffixes. Each change must edit the TypeScript list, the Kotlin list and a test.
+
+#### What was built
+
+- **Gateway listener** (`lib/device-tunnel/trends-relay.ts`, wired in `scripts/device-tunnel-gateway.ts`). It is separate from the WhatsApp listener and the Studio YouTube listener. `createTrendsRelayManager({ authority })` opens a SOCKS5 listener on `127.0.0.1` with an ephemeral port for one lease, only after the server fence (`studio_trends_device_relay_lease_verify`) confirms the lease is active for `device_relay` on that exact device, at that grant version. It repeats the fence every 3 s (read only) and reports usage through `renewLease` every 30 s. It ends the lease with `stopLease` when it closes. It closes on a stop, revoke, expiry, version change, route disconnect or route change, a drain, two failed fences in a row, an idle listener, or a usage cap. A closed lease id is remembered and never reopens. Its streams never touch the WhatsApp stream map or send-proof counters (`handleFrame` runs before that code; a contract test pins the order).
+- **Per stream limits.** SOCKS CONNECT only (BIND and UDP ASSOCIATE get a refusal), domain name only (no IPv4 or IPv6 literal), port 443 only, no early data, host inside the lease's suffixes, `localhost`, `*.internal`, `*.local` and metadata names refused, 16 streams, 60 s stream idle, 5 min listener idle, 48 KiB frames, a byte cap per stream of the lease's remaining bytes (at most 128 MiB).
+- **Frames.** The gateway's `open` frame is `{ type: "open", streamId, host, port: 443, listener: "trends", platform, maxBytes }`. An `open` without the tag is a WhatsApp open and is unchanged.
+- **Android disconnect.** `lib/studio/trends/devices/android-disconnect.ts` calls `deviceStore.disconnectDevice` (both apps, `device_revoked`, grants revoked) after the CRM unlink in both call sites (`app/api/sms-relay/devices/[deviceId]/route.ts`, `app/(main)/settings/integrations/sms-relay/actions.ts`). It is best effort, loads the Studio store lazily and logs codes only. The gateway also calls `disconnectDevice` (grants kept, reason `device_disconnected`) when an Android tunnel route drops while a Trends listener is open. WhatsApp semantics are unchanged.
+- **Mac relay client** (`lib/studio/companion/trends-relay.ts`, command `trends-relay --lease <uuid>`). The Mac asks `POST /api/studio/device/trends-relay-token` for a 60 s, single-use HS256 token (audience `trends-relay-gateway`, bound to lease, grant version, device, Location, app and protocol) and connects to `wss://…/v1/trends-device`. The gateway checks the token, consumes its id and runs the fence before it accepts the socket. The client resolves DNS itself, requires EVERY answer to be public (private, loopback, link-local, carrier-grade NAT `100.64/10`, unique-local, site-local, multicast, metadata `169.254.169.254`, IPv4 hidden in IPv6 mapped, compatible, 6to4 or NAT64, Teredo and documentation ranges), dials the validated address (not the name again), and has no fallback dial. NAT64 of a public IPv4 is allowed (IPv6-only networks). The command stops on a server stop or denial, expiry, sleep or clock jump (`createLeaseRunner`), and Ctrl+C. It accepts a gateway URL only if it is `wss`, ends in `/v1/trends-device`, and sits on the app host, a subdomain, or the shared gateway domain `estio.co`.
+- **Android client** (`TrendsRelayPolicy.kt`, `DeviceTunnelClient.kt`). A Trends stream is accepted only with `listener = "trends"`, a known platform, a host inside the app's own embedded list, port 443, no IP literal and at most 16 Trends streams. The WhatsApp list (`whatsapp.com`, `whatsapp.net`, `fbcdn.net`) is unchanged for untagged opens, and any other tag is refused. All streams now also refuse addresses in CGNAT `100.64/10`, ULA `fc00::/7`, link-local, NAT64 mapping to a private IPv4, 6to4 to a private IPv4 and `169.254.169.254`. For Trends, one non-public DNS answer refuses the stream. Each Trends stream counts bytes in both directions against `min(frame maxBytes, 128 MiB)` and closes at the cap.
+- **App side binding.** `lib/device-tunnel/trends-relay-client.ts` (see below).
+
+#### Fencing of the test hooks
+
+`createTrendsRelayClient(options, testOnly?)` takes `{ resolve, dial }` as a second constructor argument only. No environment variable, command-line flag or companion command passes it. The constructor throws when `NODE_ENV` is `production`. A test reads `trends-relay-command.ts` and `scripts/studio-companion.ts` and fails if either mentions the hooks. Without the hooks the client uses the system resolver and the validated-address dial. In the end-to-end test the fixture TCP server is reachable only through the dial hook, so its accept counter also counts any direct connection.
+
+#### Files
+
+New: `prisma/migrations/20261219305000_studio_trends_relay/migration.sql`; `app/api/studio/device/trends-relay-token/route.ts`; `lib/studio/trends/devices/{relay-policy,android-disconnect}.ts`; `lib/device-tunnel/{trends-relay,trends-relay-authority,trends-relay-token,trends-relay-client}.ts`; `lib/device-tunnel/trends-relay.testkit.ts`; `lib/studio/companion/{trends-relay,trends-relay-command}.ts`; `SIMRelay/simrelay-android/app/src/main/java/com/estio/simrelay/TrendsRelayPolicy.kt`; tests `lib/device-tunnel/{trends-relay,trends-relay.e2e,trends-relay-token,trends-relay-client,trends-relay-gateway-contract,trends-relay-android-drift}.test.ts`, `lib/studio/companion/{trends-relay,trends-relay-command}.test.ts`, `lib/studio/trends/devices/{relay-token-route,android-disconnect}.test.ts`, `SIMRelay/simrelay-android/app/src/test/java/com/estio/simrelay/TrendsRelayPolicyTest.kt`.
+
+Changed: `scripts/device-tunnel-gateway.ts`, `scripts/studio-companion.ts`, `scripts/test-studio-trends-devices.sh`, `middleware.ts` (allowlist adds `trends-relay-token`), `lib/studio/devices-policy.ts` (+test), `lib/studio/companion/trends-browser-api.ts`, `lib/studio/trends/devices/{policy,store,route-handlers}.ts` (+tests), `app/api/sms-relay/devices/[deviceId]/route.ts`, `app/(main)/settings/integrations/sms-relay/actions.ts`, `studio/tests/trends-devices-{fixture,assertions,runtime-assertions}.sql`, `SIMRelay/simrelay-android/{gradle.properties,README.md}`, `SIMRelay/simrelay-android/app/src/main/java/com/estio/simrelay/DeviceTunnelClient.kt`.
+
+#### API for subtask 4 (bind a cloud browser to the relay)
+
+Server side, same host as the gateway. Needs `DEVICE_TUNNEL_INTERNAL_SECRET` (and `DEVICE_TUNNEL_GATEWAY_URL`, default `http://127.0.0.1:3220`).
+
+```ts
+import { createTrendsRelayGatewayClient } from "@/lib/device-tunnel/trends-relay-client";
+const relay = createTrendsRelayGatewayClient();
+const bound = await relay.open({ leaseId, grantVersion, deviceKind, deviceId, locationId }); // lease from deviceStore.openLease
+if (bound.ok) { /* launch the browser with --proxy-server=socks5://127.0.0.1:${bound.proxyPort}; the SOCKS request carries the NAME, the device resolves it */ }
+await relay.status(leaseId);  // { state: "open" | "closed" | "unknown" }, closed is final for that lease
+await relay.close(leaseId);   // closes the listener and every stream now
+```
+
+- Gateway HTTP (internal secret header `x-device-tunnel-secret`): `POST /trends/relay/open`, `POST /trends/relay/close`, `GET /trends/relay/<leaseId>`. Open answers `{ available, reused, proxyHost: "127.0.0.1", proxyPort, leaseId, platform, closesAt }` or `{ available: false, reason }` (`lease_closed` 410, `route_closed` 503, `companion_update_required`, `destination_not_allowed`, …).
+- The close signal. The listener closes, and every new or running browser connection fails, as soon as the lease stops, expires, the route drops, or the gateway drains. The app notices by `relay.status(leaseId)` returning `closed` (poll about every 5 s; the user stop reaches the gateway within one 3 s fence tick) and by its own `deviceStore.renewLease` denial. In the library, `createTrendsRelayManager().open(...)` returns `RelayHandle` with `closed: Promise<{ reason }>` and `onClose(cb)`.
+- A cloud browser must launch with host resolution disabled (as `createPuppeteerEgressBrowser` does for YouTube), so no name resolves on the server.
+- A Mac relay lease needs the Mac to run `trends-relay --lease <id>` first (the gateway's `open` answers `route_closed` until the Mac socket is attached). An Android lease needs the phone online with app 1.1 or newer.
+- The gateway process needs the `STUDIO_TRENDS_*` switch variables in its own environment. Without them it refuses every Trends lease. This is the safe direction.
+- Direct library use: `createTrendsRelayManager`, `createStoreRelayAuthority`, `issueTrendsRelayToken`, `verifyTrendsRelayToken` in `lib/device-tunnel/`; `effectiveSuffixes`, `relayHostIssue`, `relayAddressIssue`, `allPublic` in `relay-policy.ts`; `deviceStore.relayVerify` and `deviceStore.relayTokenLease`.
+
+#### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `bash scripts/test-studio-trends-devices.sh` | Pass. 217 Studio migrations applied through `20261219305000_studio_trends_relay`. SQL assertions (new section M), runtime privilege assertions, concurrency scenarios and the role-free cluster pass. `devices.db.test.ts` 6 of 6 and `mac-browser.db.test.ts` 11 of 11 pass. |
+| `LC_ALL=C node_modules/.bin/tsx --test --test-timeout=30000 lib/device-tunnel/*.test.ts` | 133 tests: 132 pass, 1 fail. The one failure is `operator-route-authorization.test.ts` "Clerk middleware still protects dashboard/forum and tenant admin/API paths". It fails at `HEAD` too (see gaps). All 42 new tests in this folder pass: `trends-relay` 23, `trends-relay.e2e` 4, `trends-relay-token` 3, `trends-relay-client` 3, `trends-relay-gateway-contract` 5, `trends-relay-android-drift` 4. |
+| `tsx --test lib/studio/companion/trends-relay.test.ts lib/studio/companion/trends-relay-command.test.ts lib/studio/trends/devices/android-disconnect.test.ts` | 18 of 18 pass (Mac client 10, command and token API 5, Android disconnect 3). |
+| Subtask 1 and 2 regression: `tsx --test lib/studio/trends/devices/{policy,route-handlers,service,store,switches,share,companion,browser-read,relay-token-route}.test.ts lib/studio/devices-policy.test.ts lib/studio/devices-http.test.ts lib/studio/companion/{companion,http-queue,route,trends-browser,trends-browser-lease,trends-browser-chrome}.test.ts` | 185 of 185 pass. |
+| `cd SIMRelay/simrelay-android && ANDROID_HOME=/Users/martingreen/Library/Android/sdk ./gradlew testDebugUnitTest --console=plain --no-daemon` | `BUILD SUCCESSFUL in 2m 58s`, 25 tasks executed. Online (not offline). `TrendsRelayPolicyTest` 8 of 8 and `DeviceTunnelRoutingTest` 8 of 8 pass. Nothing was installed. The run changed tracked build files under `SIMRelay/simrelay-android/{.gradle,app/build}`; they were restored with `git checkout` and the new untracked ones removed, so they are not in the commit. |
+| `node_modules/.bin/tsc -p <temporary tsconfig, target ES2020>` over the gateway script, `scripts/studio-companion.ts`, `middleware.ts`, the token route, the sms-relay unlink call sites, every new and changed relay, companion and device file and all new tests | 0 diagnostics. |
+| `npm run typecheck`, `npm run build` | Not run (targeted `tsc` only, as in subtasks 1 and 2). `scripts/local-heavy-work.py status` showed another deploy running in `~/Projects/Estio-release`; it was not touched. |
+
+What the tests prove, in the end-to-end test (`trends-relay.e2e.test.ts`: gateway manager, real `ws` socket, real Mac client, local fixture, injected resolver and dial): an allowed host reaches the fixture only through the Mac client (one dial, to the validated address, on 443); killing the relay closes the client's connection, the listener refuses new connections, the lease ends with usage, the lease never reopens, and the fixture accept count and the dial count do not move afterwards (no direct or fallback connection). Hosts outside the grant, other platforms' hosts, `google.com`, port 80 and 8443, IP literals (also as a name), `localhost`, `*.internal`, metadata names, SOCKS BIND and UDP ASSOCIATE, and DNS answers in private, loopback, link-local, carrier-grade NAT, unique-local and NAT64-to-private ranges never reach the fixture. A server-side lease stop closes a running stream within one fence tick. A dead Mac socket closes the listener and calls `routeLost`.
+
+#### Not tested: needs a real Android phone or Mac
+
+- Real cellular routing through an Android phone. Real carrier DNS (including IPv6-only and NAT64 networks) and a real Trends page load through a phone.
+- Real DNS on a Mac. Tests use a fake resolver and a local fixture.
+- Real Mac sleep and wake. Tests use a fake clock jump. A real socket lost during sleep.
+- The Android client on a device: OkHttp socket behaviour, `Network.getAllByName`, battery and Doze limits, Play rollout of 1.1. Only the policy classes have unit tests. `DeviceTunnelClient` itself has no instrumented test.
+- The `wss://` path through Cloudflare and Caddy to `/v1/trends-device`.
+- The facebook, tiktok and youtube host lists on real pages.
+
+#### Open gaps
+
+- Caddy. The existing rule `handle_path /device-tunnel/*` (Caddyfile) already forwards `/device-tunnel/v1/trends-device` to the gateway as `/v1/trends-device`. No Caddy change was needed or made. It was not tested through Caddy and Cloudflare.
+- The gateway process needs the Studio database connection and the `STUDIO_TRENDS_*` switches in its environment. It reads the Studio SQL directly (`createStudioDb`), not the app over HTTP.
+- A user stop in Studio closes the listener at the next fence (up to 3 s). The optional gateway `close` endpoint is not called by the stop service yet. Subtask 4 or 6 may call `relay.close` for an immediate close.
+- `sweepExpiredLeases` is still not scheduled.
+- `lib/device-tunnel/operator-route-authorization.test.ts` has one failing test ("Clerk middleware still protects dashboard/forum and tenant admin/API paths"). It fails at `HEAD` too (its regex expects an older `createRouteMatcher` list; `middleware.ts` at `HEAD` already has `/studio(.*)` in it). Not caused by this subtask and not fixed here.
+- The usage cap: the byte cap per lease comes from the grant's limits. The Mac relay reports usage from the gateway, not from the Mac.
+- `googlevideo.com` is not allowed (see the table).

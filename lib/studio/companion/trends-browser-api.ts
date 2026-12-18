@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { appOrigin, deviceTokenPattern, type DeviceCredentials } from "./config";
+import { TRENDS_PLATFORMS, type TrendsPlatform } from "../trends/contract";
 
 export interface TrendsApiOptions { fetcher?: typeof fetch; timeoutMs?: number }
 
@@ -12,6 +13,10 @@ export type ShareOutcome =
   | { ok: true; contenderId: string; created: boolean; state: string }
   | { ok: false; kind: "denied"; status: number; reason: string; linkReason?: string }
   | { ok: false; kind: "unreachable" };
+export type RelayTokenOutcome =
+  | { kind: "ok"; token: string; gatewayUrl: string; platform: TrendsPlatform; destinations: string[]; leaseExpiresAt: number }
+  | { kind: "denied"; reason: string }
+  | { kind: "unreachable" };
 export type RenewOutcome =
   | { kind: "ok"; expiresAt: number }
   | { kind: "denied"; reason: string }
@@ -19,6 +24,10 @@ export type RenewOutcome =
 
 const shareBody = z.object({ contenderId: z.string().uuid(), created: z.boolean(), state: z.string().max(40) });
 const leaseBody = z.object({ lease: z.object({ expiresAt: z.string().max(40), stoppedAt: z.string().max(40).nullable().optional() }) });
+const relayTokenBody = z.object({
+  token: z.string().min(20).max(4096), gatewayUrl: z.string().url().max(512), platform: z.enum(TRENDS_PLATFORMS), destinations: z.array(z.string().max(253)).min(1).max(20),
+  leaseExpiresAt: z.string().max(40), expiresInSeconds: z.number().int().min(1).max(600),
+});
 const failureBody = z.object({ reason: z.string().max(60).optional(), detail: z.object({ linkReason: z.string().max(60).optional() }).passthrough().optional() }).passthrough();
 
 const MAX_BYTES = 64 * 1024;
@@ -41,7 +50,7 @@ async function readBounded(response: Response): Promise<unknown> {
 export function createTrendsDeviceApi(credentials: DeviceCredentials, options: TrendsApiOptions = {}) {
   const origin = appOrigin(credentials.origin);
   if (!deviceTokenPattern.test(credentials.token)) throw new Error("invalid_device_token");
-  async function post(path: "trends-share" | "trends-lease", body: unknown): Promise<{ status: number; json: unknown } | null> {
+  async function post(path: "trends-share" | "trends-lease" | "trends-relay-token", body: unknown): Promise<{ status: number; json: unknown } | null> {
     try {
       const response = await (options.fetcher ?? fetch)(`${origin}/api/studio/device/${path}`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
@@ -74,6 +83,18 @@ export function createTrendsDeviceApi(credentials: DeviceCredentials, options: T
         const parsed = leaseBody.safeParse(reply.json);
         const expiresAt = parsed.success ? Date.parse(parsed.data.lease.expiresAt) : NaN;
         return parsed.success && !parsed.data.lease.stoppedAt && Number.isFinite(expiresAt) ? { kind: "ok", expiresAt } : { kind: "denied", reason: "invalid_response" };
+      }
+      return { kind: "denied", reason: denial(reply.status, reply.json).reason };
+    },
+    /** A 60-second, single-use tunnel token for one active relay lease of this Mac. The server decides; a denial is final for this lease. */
+    async relayToken(leaseId: string): Promise<RelayTokenOutcome> {
+      const reply = await post("trends-relay-token", { leaseId });
+      if (!reply || reply.status >= 500 || reply.status === 429) return { kind: "unreachable" };
+      if (reply.status >= 200 && reply.status < 300) {
+        const parsed = relayTokenBody.safeParse(reply.json);
+        const expires = parsed.success ? Date.parse(parsed.data.leaseExpiresAt) : NaN;
+        if (!parsed.success || !Number.isFinite(expires)) return { kind: "denied", reason: "invalid_response" };
+        return { kind: "ok", token: parsed.data.token, gatewayUrl: parsed.data.gatewayUrl, platform: parsed.data.platform, destinations: parsed.data.destinations, leaseExpiresAt: expires };
       }
       return { kind: "denied", reason: denial(reply.status, reply.json).reason };
     },

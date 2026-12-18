@@ -157,3 +157,25 @@ test("disconnect and sweep call the system functions", async () => {
   assert.equal(calls[1].fn, "studio_trends_device_sweep");
   assert.equal(calls[1].args.p_limit, 200);
 });
+
+test("relay fence and token calls carry the switches and the server's minimum versions; lease calls carry them too", async () => {
+  const { db, calls } = fakeDb({ ok: true });
+  const env = { ...ON, [DEVICE_SWITCH_NAMES.device_relay]: "1", [DEVICE_SWITCH_NAMES.remoteVerified]: "1" };
+  const store = createDeviceStore({ db, env });
+  await store.relayVerify({ locationId: "loc_a", leaseId: GRANT, expectedVersion: 3, deviceKind: "android_relay", deviceId: "android-1" });
+  await store.relayTokenLease({ tokenHash: "h".repeat(64), app: "estio", locationId: "loc_a", leaseId: GRANT });
+  await store.renewLease(P, { leaseId: GRANT, bytes: 5, requests: 1 });
+  assert.deepEqual(calls.map(call => call.fn), ["studio_trends_device_relay_lease_verify", "studio_trends_device_relay_token_lease", "studio_trends_device_lease_renew"]);
+  for (const call of calls) {
+    assert.equal(call.args.p_min_relay_protocol, 1, call.fn);
+    assert.equal(call.args.p_min_android_relay_version, "1.1", call.fn);
+    assert.equal(call.args.p_remote_verified, true, call.fn);
+    assert.ok((call.args.p_allowed_operations as string[]).includes("device_relay"), call.fn);
+  }
+  assert.deepEqual(Object.keys(calls[0].args).sort(), ["p_allowed_operations", "p_device_id", "p_device_kind", "p_expected_version", "p_lease_id", "p_location_id", "p_min_android_relay_version", "p_min_relay_protocol", "p_remote_verified"]);
+  // With the verification switch off the gateway fence says so to the database: it refuses there.
+  const off = fakeDb({ ok: true });
+  await createDeviceStore({ db: off.db, env: { ...ON, [DEVICE_SWITCH_NAMES.device_relay]: "1" } }).relayVerify({ locationId: "loc_a", leaseId: GRANT, expectedVersion: 1, deviceKind: "mac_companion", deviceId: "d" });
+  assert.equal(off.calls[0].args.p_remote_verified, false);
+  assert.equal((off.calls[0].args.p_allowed_operations as string[]).includes("device_relay"), true);
+});

@@ -36,14 +36,24 @@ export const MAX_ACTIVE_LEASES = { perGrant: 3, perAccount: 6 } as const;
 
 /**
  * Destination suffixes a routed operation may reach, by platform. A destination matches itself and its subdomains. This is the ceiling a
- * grant can name; the relay and cloud browser (later subtasks) enforce the granted subset again at connection time. No private network,
- * link-local, loopback or metadata name can appear here or pass `destinationIssue`.
+ * grant can name and the final list the relay enforces (subtask 3), together with the granted subset, at every stream. The Android app
+ * embeds the same lists (TrendsRelayPolicy.kt); a test compares the two files. No private network, link-local, loopback or metadata
+ * name can appear here or pass `destinationIssue`. Port 443 only. Nothing generic (no `google.com`, no `googlevideo.com`).
+ *
+ * Why each entry:
+ *   instagram  instagram.com (pages, login)  cdninstagram.com (images)  fbcdn.net (Instagram media is also served from fbcdn hosts)
+ *   facebook   facebook.com (pages, login)  fbcdn.net (static files and images)
+ *   tiktok     tiktok.com (pages, login)  tiktokcdn.com and tiktokcdn-us.com (static files, images)  ttwstatic.com (login and page assets)
+ *   youtube    youtube.com (pages)  ytimg.com (thumbnails)  accounts.google.com (the Google sign-in page, one exact host, not google.com)
+ *              gstatic.com (sign-in page assets)  ggpht.com and yt3.googleusercontent.com (channel pictures)
+ *              Left out on purpose: googlevideo.com. The relay carries pages and sign-in, never video downloads (YouTube's developer policies).
+ * A page that needs another host fails closed. Add a host only after a real-device check shows it is required and safe.
  */
 export const PLATFORM_DESTINATIONS: Record<TrendsPlatform, readonly string[]> = {
-  instagram: ["instagram.com", "cdninstagram.com"],
+  instagram: ["instagram.com", "cdninstagram.com", "fbcdn.net"],
   facebook: ["facebook.com", "fbcdn.net"],
-  tiktok: ["tiktok.com", "tiktokcdn.com"],
-  youtube: ["youtube.com", "ytimg.com"],
+  tiktok: ["tiktok.com", "tiktokcdn.com", "tiktokcdn-us.com", "ttwstatic.com"],
+  youtube: ["youtube.com", "ytimg.com", "accounts.google.com", "gstatic.com", "ggpht.com", "yt3.googleusercontent.com"],
 };
 
 const HOST = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
@@ -174,6 +184,10 @@ export const deviceLeaseSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop"), leaseId: uuid }).strict(),
 ]);
 export type DeviceLeaseCommand = z.infer<typeof deviceLeaseSchema>;
+
+/** Body of the Mac's request for a relay tunnel token (device token, no user session): the one lease it wants to carry. */
+export const deviceRelayTokenSchema = z.object({ leaseId: uuid }).strict();
+export type DeviceRelayTokenCommand = z.infer<typeof deviceRelayTokenSchema>;
 
 /**
  * Body of the Mac's Send to Trends call (device token, no user session). One URL and an idempotency key. Unknown fields, such as a
