@@ -64,3 +64,13 @@ The earlier prompt prohibited tools and asked for a short summary. The existing 
 - The focused suite passed 75 tests. Cases covered login methods, status-only requests, provider failures, missing windows, model limits, invalid and stale samples, privacy, the 1 KiB Mac heartbeat budget, backup isolation and both model tiers.
 - Synthetic server rendering passed for a valid sample, absent owner, missing first reading, stale sample, unavailable providers and unmatched identity. The private project and thread files matched. No historic incident, email, model job or failure simulation ran as a live test.
 - Six simulated page requests checked access to the subscription file. Only the matching sole owner reached the read. The focused TypeScript check passed for the page, monitors, collector and investigation tests. The wider check included other health jobs and their dependencies. All 20 diagnostics matched existing file positions and error codes in the previous repository check. No changed file had a diagnostic.
+
+## Settled incident thread on the Mac
+
+The private receipt retained the Substo failure at 19:17 UTC and recovery at 19:22 UTC. The release changed at 19:20 UTC. The home check stored only a boolean. Deployment overlap cannot establish the cause or the duration of user impact.
+
+The dedicated thread was settled at 17:40 UTC. The old readiness check rejected that state. All other checks passed. The owner requested automatic reopening for future incidents. We advanced only the private project activation time to 19:48:17 UTC before reopening the thread. The delivery record and original thread binding stayed unchanged. The last run still started at 16:52 UTC.
+
+- The installed T3 CLI sends a turn to the existing thread. The local T3 runtime clears settlement on turn dispatch. The Mac watcher now accepts a settled thread only with a matching project root binding. No extra message or separate reopen command is needed.
+- All 36 tests in `scripts/health/*.test.ts` passed. Synthetic checks covered settlement, quiet samples, a missed short incident, duplicate reports, a repeat incident, recovery and blocked states. The gated TypeScript check covered the Mac monitor and investigation tests. The bundled watcher passed the Node syntax check.
+- Verify installation from the canonical checkout. Preserve the private bindings, activation time and delivery record. Confirm the next natural alert after settlement starts a run in the same thread. No live alert, replay or model call was used for this test.

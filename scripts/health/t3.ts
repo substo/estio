@@ -47,7 +47,9 @@ export function ready(raw: unknown, b: Binding) {
       activeRunId: z.null(),
       pendingRequestCount: z.literal(0),
       archived: z.literal(false),
-      settled: z.literal(false),
+      // T3 reopens a settled thread on send. Only allow this for the enrolled
+      // project root. Quiet polls must never change sidebar state.
+      settled: b.projectId ? z.boolean() : z.literal(false),
       snoozed: z.literal(false),
     }),
   });
