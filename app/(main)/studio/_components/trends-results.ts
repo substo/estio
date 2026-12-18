@@ -41,13 +41,23 @@ export function trendsResultsHref({ filters, segment, channelRecordId }: TrendsR
 export const explanationDeadline = (value: RecommendationExplanation) =>
   Math.min(Date.parse(value.evidenceExpiresAt), Date.parse(value.freshUntil));
 
-export function nextEvidenceDeadline(page: RecommendationPage | null, now: number) {
+export function nextEvidenceDeadline(page: RecommendationPage | null) {
   if (!page) return Infinity;
   const deadlines = [
     ...[...page.items, ...page.topPicks].flatMap(({ recommendation }) => recommendation ? [explanationDeadline(recommendation)] : []),
     ...page.patterns.map(pattern => Date.parse(pattern.evidenceExpiresAt)),
   ];
-  return Math.min(Infinity, ...deadlines.filter(deadline => deadline > now));
+  return Math.min(Infinity, ...deadlines.map(deadline => Number.isFinite(deadline) ? deadline : 0));
+}
+
+export function stripExpiredEvidence(page: RecommendationPage, now: number): RecommendationPage {
+  const isCurrent = (entry: RecommendationEntry) => entry.recommendation && explanationDeadline(entry.recommendation) > now;
+  return {
+    ...page,
+    items: page.items.map(entry => isCurrent(entry) ? entry : { ...entry, recommendation: null }),
+    topPicks: page.topPicks.filter(isCurrent),
+    patterns: page.patterns.filter(pattern => Date.parse(pattern.evidenceExpiresAt) > now),
+  };
 }
 
 export function groupEntries(entries: RecommendationEntry[]) {

@@ -12,7 +12,7 @@ import type { RecommendationEntry, RecommendationPage } from "@/lib/studio/trend
 import { TrendsPatterns } from "./trends-patterns";
 import { TrendsPreferences } from "./trends-preferences";
 import {
-  explanationDeadline, groupEntries, nextEvidenceDeadline, recommendationPath, trendsResultsHref, withoutEvidence,
+  explanationDeadline, groupEntries, nextEvidenceDeadline, recommendationPath, stripExpiredEvidence, trendsResultsHref, withoutEvidence,
   type TrendsResultsQuery, type TrendsSegment,
 } from "./trends-results";
 import { trendsApi } from "./trends-api";
@@ -56,6 +56,11 @@ function prepare(page: RecommendationPage, query: TrendsResultsQuery): Recommend
   return { ...page, topPicks, items: groupEntries(page.items.filter(entry => !featured.has(entry.item.id))) };
 }
 
+function replaceReviewedItem(entry: RecommendationEntry, item: ContenderItem): RecommendationEntry {
+  const eligible = item.review.state === "new" || item.review.state === "shortlisted";
+  return { item, recommendation: eligible ? entry.recommendation : null };
+}
+
 export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery, initial, initialError, initialPost, postError, prefill, coverage }: {
   locationId: string; locationName: string; tenantWord: string;
   initialQuery: TrendsResultsQuery; initial: RecommendationPage | null; initialError?: string | null;
@@ -65,6 +70,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
   const [page, setPage] = useState(() => initial ? prepare(initial, initialQuery) : null);
   const [facets, setFacets] = useState(initial?.facets ?? EMPTY_FACETS);
   const [clock, setClock] = useState(Date.now);
+  const [evidenceExpired, setEvidenceExpired] = useState(false);
   const [loading, setLoading] = useState<"list" | "more" | null>(null);
   const [listError, setListError] = useState(initialError ?? "");
   const [active, setActive] = useState<ContenderItem | null>(initialPost ?? null);
@@ -89,10 +95,16 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
 
   // Stage a single local wake-up for the next permission or freshness deadline.
   // Expiry only changes the display. It never requests another page.
-  const deadline = nextEvidenceDeadline(page, clock);
+  const deadline = nextEvidenceDeadline(page);
   useEffect(() => {
     if (!Number.isFinite(deadline)) return;
-    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(2_147_483_647, Math.max(0, deadline - Date.now())));
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setClock(now);
+      if (now < deadline) return;
+      setPage(current => current ? stripExpiredEvidence(current, now) : null);
+      setEvidenceExpired(true);
+    }, Math.min(2_147_483_647, Math.max(0, deadline - Date.now())));
     return () => window.clearTimeout(timer);
   }, [deadline, clock]);
 
@@ -104,7 +116,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
   }, []);
 
   const patch = useCallback((updated: ContenderItem) => {
-    const replace = (entry: RecommendationEntry) => entry.item.id === updated.id ? { ...entry, item: updated } : entry;
+    const replace = (entry: RecommendationEntry) => entry.item.id === updated.id ? replaceReviewedItem(entry, updated) : entry;
     setPage(current => current ? { ...current, items: current.items.map(replace), topPicks: current.topPicks.map(replace) } : current);
     setActive(current => (current?.id === updated.id ? updated : current));
   }, []);
@@ -132,7 +144,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
     const nextPage = prepare(result.data, next);
     function reconcile(entry: RecommendationEntry): RecommendationEntry {
       const updated = reviewed.current.get(entry.item.id);
-      if (updated && updated.review.version > entry.item.review.version) return { ...entry, item: updated };
+      if (updated && updated.review.version > entry.item.review.version) return replaceReviewedItem(entry, updated);
       return seenSent.current.has(entry.item.id) ? { ...entry, item: { ...entry.item, seen: true } } : entry;
     }
     nextPage.items = nextPage.items.map(reconcile);
@@ -146,6 +158,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
       return { ...nextPage, items: [...previous, ...nextPage.items] };
     });
     setClock(Date.now());
+    setEvidenceExpired(false);
     setFacets(nextPage.facets);
     setLoading(null);
     if (nextPage.reset) setNotice("Results changed. Trends replaced the earlier list.");
@@ -232,7 +245,9 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
       if (target && result.current?.state) changed({ ...target, review: { ...target.review, state: result.current.state as ContenderItem["review"]["state"], version: result.current.version } });
       setNotice("A teammate changed this. The latest state is shown.");
     } else setNotice(result.error);
-    window.setTimeout(() => focusCard(id), 0);
+    window.setTimeout(() => {
+      if (!focusCard(id)) heading.current?.focus({ preventScroll: true });
+    }, 0);
   }
 
   function added(result: IntakeResult) {
@@ -315,7 +330,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
     </div>
     <SegmentedControl label="Review state" options={STATES} value={filters.state} onChange={state => applyFilters({ state })} className="trends-states" />
     {fallback ? <p className="fm-meta" role="status">{fallback}</p> : null}
-    {expired ? <p className="fm-meta" role="status">Some comparisons expired. Show new picks or open Latest.</p> : null}
+    {expired || evidenceExpired ? <p className="fm-meta" role="status">Some comparisons expired. Show new picks or open Latest.</p> : null}
     <TrendsTopPicks picks={picks} onOpen={openCard} />
     <TrendsPatterns patterns={patterns} locationId={locationId} postHref={id => trendsResultsHref(query, id)} onOpen={openPost}
       onReturnFocus={() => heading.current?.focus({ preventScroll: true })}

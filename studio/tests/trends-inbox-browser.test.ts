@@ -829,6 +829,14 @@ test("Top picks scroll with buttons, arrow keys and touch scrolling, and render 
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       await expectFocus(page, uuid(1), "focus is on the expected card");
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Dismiss", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await row.locator(`button[data-contender-id="${uuid(1)}"]`).waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await page.getByText("Dismissal undone.").waitFor();
+      assert.equal(await row.locator(`button[data-contender-id="${uuid(1)}"]`).count(), 0);
       await expectNoTimers(page);
       await opened.context.close();
     }

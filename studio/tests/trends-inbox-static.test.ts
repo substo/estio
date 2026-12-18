@@ -50,9 +50,12 @@ test("Trends components make no background requests: no polling, timers that rep
   const inbox = code(`${studio}/trends-inbox.tsx`);
   const callbacks = [...inbox.matchAll(/window\.setTimeout\(([^\n]+)/g)].map(([, callback]) => callback);
   assert.equal(callbacks.length, 3);
-  assert.ok(callbacks.some(callback => callback.startsWith("() => setClock(Date.now())")));
+  const expiry = inbox.match(/window\.setTimeout\(\(\) => \{([\s\S]*?)\n    \}, Math\.min/)?.[1];
+  assert.ok(expiry);
+  assert.match(expiry, /stripExpiredEvidence\(current, now\)/);
+  assert.doesNotMatch(expiry, /\b(load|trendsApi|fetch)\s*\(/);
   assert.ok(callbacks.some(callback => callback.startsWith("applyTextFilters, 400)")));
-  assert.ok(callbacks.some(callback => callback.startsWith("() => focusCard(id), 0)")));
+  assert.match(inbox, /window\.setTimeout\(\(\) => \{\n\s*if \(!focusCard\(id\)\) heading\.current\?\.focus/);
   assert.equal((inbox.match(/window\.clearTimeout\(timer\)/g) ?? []).length, 2);
   assert.match(code(`${studio}/trends-view.tsx`), /listTrendsRecommendations\(locationId, recommendationQuery\(resultsQuery\)\)/);
   assert.match(inbox, /trendsApi<RecommendationPage>\(locationId, recommendationPath\(next, cursor\)\)/);

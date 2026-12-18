@@ -41,6 +41,8 @@ The guarded API-stage typecheck after the canonical merge reported 237 diagnosti
 
 All 14 inbox and monitoring browser fixtures passed on the serial rerun after merge `9ed35160`. The Substo mobile keyboard fixture timed out in the initial combined run. It passed on its own and in the full serial rerun.
 
+See the [Phase 4 browser verification](2026-12-18-trends-phase4/ui-verification.md) for the ranked, unranked, channel, keyboard and mobile layouts. The guarded UI-stage typecheck reported the same 237 diagnostics across the same 64 files as the API-stage run.
+
 ## Migration and activation
 
 Apply the Phase 2 and 3 migrations first. The Phase 4 migrations follow them in this order.
@@ -51,6 +53,8 @@ Apply the Phase 2 and 3 migrations first. The Phase 4 migrations follow them in 
 4. `20261219302000_studio_trends_recommendation_preferences_feedback` adds personal and team rule storage and versioned feedback.
 
 The original Trends allowlist and Location opt-in still apply. The recommendations and patterns switches have separate allowlists. Both default off. Enable a switch only for an approved test Location. Confirm current provider permissions for the app, operation, fields, data scope, consent and retention before enabling a real pilot. A verified ranking grant is required for scores. Patterns and creative matching need the additional verified `patterns` field. [Activation controls](2026-12-18-trends-phase4/recommendations-api.md#activation)
+
+Known cohort, creator and region coverage depends on the provider. The current connectors supply no confirmed per-post market or linked cross-account creator IDs. Historical Phase 3 rows have no time-fenced format or author snapshot. Ordinary YouTube uploads and TikTok videos have no verified format classification in this reader. The pilot gain floors and ranking quality require permissioned data. [Evidence limits](2026-12-18-trends-phase4/ranking-evidence.md)
 
 If the ranked views must stop, turn off their switches and leave the retention sweep running. Keep the existing Trends inbox switch available for Latest and Shortlisted. Leave the additive migrations in place if application code rolls back. The original observation commit signature remains available. Keep import links, decisions, saved sources and user notes. Follow the [canonical release workflow](release-workflow.md) for rollback of the application.
 
