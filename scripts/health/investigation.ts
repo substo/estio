@@ -1,34 +1,8 @@
 import { fresh, minute, type Issue } from "../../lib/platform-health/report";
-import { providers, type CapacityMap } from "./allowance";
+import { routes, type CapacityMap } from "../../lib/platform-health/subscriptions";
 import type { Brief } from "./brief";
 
 const complex: Issue[] = ["oom", "loop", "critical", "heap", "postgres", "web", "backups"];
-const models = {
-  codex: { hard: "gpt-6.3-astra", medium: "gpt-6.2-sol" },
-  claude: { hard: "claude-opus-5-5", medium: "claude-sonnet-5-5" },
-} as const;
-export function routes(usage: CapacityMap, level: "hard" | "medium") {
-  return providers
-    .flatMap((p) => {
-      const u = usage[p];
-      if (!u) return [];
-      const shared = [u.session, u.daily, u.weekly].filter((n): n is number => n !== undefined);
-      const specific = p === "codex" ? (level === "hard" ? u.astra : u.sol) : level === "hard" ? u.opus : u.sonnet;
-      if (!shared.length) return [];
-      const remaining = Math.min(...shared, specific ?? 100);
-      if (!Number.isFinite(remaining) || remaining <= 3 || remaining > 100) return [];
-      return [
-        {
-          providerInstanceId: p === "codex" ? "codex" : "claudeAgent",
-          model: models[p][level],
-          options: p === "codex" ? { reasoningEffort: "high" } : { effort: "high" },
-          remaining,
-        },
-      ];
-    })
-    .sort((a, b) => b.remaining - a.remaining);
-}
-
 export function relevant(b: Brief, through: number) {
   return b.events.filter((e) => e.end === null || (e.end > through && fresh(e.end, b.at, 60 * minute)));
 }

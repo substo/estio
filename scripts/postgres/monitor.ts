@@ -5,7 +5,8 @@ import { PrismaClient } from "@prisma/client";
 import { drill, fresh, hour, issueText, macKey, macReport, path, problemsAt, receipt, retention, snapshotKey, type Snapshot } from "../../lib/platform-backups/policy";
 import { readJson, save, status, timestamp } from "../../lib/platform-backups/state";
 import { withBrief } from "../health/brief";
-import { loadReport } from "../../lib/platform-health/state";
+import { reportedAllowance } from "../../lib/platform-health/subscriptions";
+import { folder, loadReport } from "../../lib/platform-health/state";
 import { storage } from "./monitor-storage";
 
 const db = new PrismaClient();
@@ -75,6 +76,8 @@ async function main() {
       const mac=macReport.parse(JSON.parse(await (await store.get(macKey,1024)).transformToString()));
       briefs=mac.briefs===true && fresh(mac.at,Date.now(),hour/2);
       s.macAt=mac.at;
+      const allowance=briefs && reportedAllowance(mac.allowance,Date.parse(mac.at),Date.now());
+      if (allowance) await save("allowance.json",allowance,folder).catch(()=>{});
       if (latest && mac.at > latest.verifiedAt && mac.digest!==latest.sha256) s.problems.push("mirror");
     } catch { /* Absence is visible in the dashboard. */ }
     if (!fresh(s.macAt,Date.now(),hour)) s.problems.push("mac");

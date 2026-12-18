@@ -5,7 +5,7 @@ import { readJson, save } from "../../lib/platform-backups/state";
 import { actions, fresh, minute, type Issue } from "../../lib/platform-health/report";
 import { read } from "../../lib/platform-health/state";
 import { brief, describe, openChecks, type Brief } from "./brief";
-import { readCapacity, type CapacityMap } from "./allowance";
+import { routingCapacity, type Allowance, type CapacityMap } from "../../lib/platform-health/subscriptions";
 import { investigation, relevant } from "./investigation";
 
 const dir = homedir() + "/.config/estio/backup-monitor";
@@ -21,7 +21,12 @@ export const projectBinding = z
   .object({ projectId: id, threadId: id, since: z.number().int().positive() })
   .strict();
 type Binding = z.infer<typeof binding> & { projectId?: string };
-export const enabledThread = () => read(binding, dir + "/health-thread.json", 512);
+export async function enabledThread() {
+  const config = await read(binding, dir + "/health-thread.json", 512);
+  const project = await read(projectBinding, dir + "/health-project.json", 512);
+  if (!config || !project || project.threadId !== config.threadId) return null;
+  return { ...config, projectId: project.projectId, since: Math.max(config.since, project.since) };
+}
 const state = z.object({
   threadId: id,
   through: z.number(),
@@ -99,7 +104,12 @@ export function cli(args: string[], input?: string) {
   const home = homedir();
   return execFileSync(home + "/.t3/bin/t3", ["thread", ...args, "--json"], {
     cwd: home,
-    env: { HOME: home, PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", LANG: "en_US.UTF-8" },
+    env: {
+      NODE_ENV: "production",
+      HOME: home,
+      PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+      LANG: "en_US.UTF-8",
+    },
     input,
     encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"],
@@ -107,10 +117,16 @@ export function cli(args: string[], input?: string) {
     maxBuffer: 131072,
   });
 }
-export async function postToThread(config: Binding, raw: unknown) {
-  const project = await read(projectBinding, dir + "/health-project.json", 512);
-  if (!project || project.threadId !== config.threadId) throw Error("Incident project binding unavailable");
-  const bound = { ...config, projectId: project.projectId, since: Math.max(config.since, project.since) };
+export async function postToThread(config: Required<Binding>, raw: unknown, sample: Allowance | null) {
+  const bound = await enabledThread();
+  if (
+    !bound ||
+    bound.threadId !== config.threadId ||
+    bound.projectId !== config.projectId ||
+    bound.model !== config.model ||
+    bound.since !== config.since
+  )
+    throw Error("Incident project binding changed");
   const name = "health-delivery.json";
   const previous = await readJson(name, dir)
     .then((data) => state.parse(data))
@@ -128,6 +144,6 @@ export async function postToThread(config: Binding, raw: unknown) {
     (prompt) => {
       cli(["send", config.threadId, "-"], prompt);
     },
-    readCapacity,
+    async () => routingCapacity(sample, Date.now()),
   );
 }
