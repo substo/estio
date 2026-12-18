@@ -66,3 +66,50 @@ Before writing, check every trigger on `studio.studio_records` insert (search in
 - Unit tests for the pure modules and the enrichment guard.
 - Browser fixtures (Playwright, installed Chrome, esbuild bundle like `studio/tests/creator-memory-browser.test.ts`): desktop 1280 and mobile 390, both editions, populated, empty, filtered-empty, denied and disabled states, keyboard review (open card, shortlist, dismiss, undo, import, focus return), conflict reload, intake with share pre-fill and destination confirmation, no horizontal overflow.
 - Regressions: existing Library tests, phase 1 trends tests, strict typecheck through `npm run typecheck` after `python3 scripts/local-heavy-work.py status`.
+
+## Release report (2026-12-18)
+
+**State: implemented, tested on fixtures and disposable databases, pushed. Not deployed.** Release hold: phase 1 (`b218534c`) merged into `release/studio-go-live`, but its production deployment failed on a database timeout. No deploy request was sent for phase 2. The database is moving to plain PostgreSQL on Hetzner. Phase 2 must follow a successful phase 1 deployment, in order.
+
+### What was built
+
+| Part | Files |
+| --- | --- |
+| Data | `prisma/migrations/20261219295000_studio_trends_review_inbox` (7 tables, 5 commands, 2 internal helpers). Additive. Portable: legacy API roles are granted or revoked only where they exist. Needs PostgreSQL 15 or later (`ON DELETE SET NULL (column)`). |
+| Server | `lib/studio/trends/{opt-in,share-intake,inbox-policy,inbox-service,inbox,route-guard,route-handlers}.ts`, `app/api/studio/trends/**`. The actor always comes from the session. Impersonation cannot write. Platform admins without a membership row are not members. |
+| Guard | `library-auto-enrich.tsx` skips `link_only` sources and marks its requests `automatic`. `importStudioLibrary` returns early with no fetch, save or summary for an automatic request on a `linkOnly` source. `RelatedYoutubeVideos` does not search by itself on a `linkOnly` source. Explicit **Add source** is unchanged. |
+| Library | `library/page.tsx` branches to Trends before any Library query. Tabs: Imported · Trends (only when the kill switch allows the Location) · Watched channels. New `trends-*.tsx` components, `trends-inbox.css`, and `share_target` in `public/manifest.webmanifest`. |
+
+### Tests (all on the tested commit)
+
+| Command | Result |
+| --- | --- |
+| `bash scripts/test-studio-trends-inbox.sh` | Pass. 206 Studio migrations applied in order on disposable PostgreSQL 17.10. SQL assertions (65-call denial matrix and record/job counts around every action), 8 concurrency scenarios, 13 service tests with real SQL, migration evidence including a cluster without the legacy roles. |
+| `npx tsx --test lib/studio/trends/*.test.ts lib/studio/trends/probes/*.test.ts "app/(main)/studio/_components/library-auto-enrich.test.ts" lib/studio/library-import*.test.ts lib/studio/library-presentation.test.ts studio/tests/trends-inbox-static.test.ts` | 299 tests: 286 pass, 0 fail, 13 skipped (the DB tests, which run in the script above). |
+| `npx tsx --test studio/tests/trends-inbox-browser.test.ts` | 8 of 8 pass. Both editions at 1280×800 and 390×844. See [browser evidence](2026-12-18-trends-phase2/browser-evidence.md). |
+| `NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck` | No errors in phase 2 files. 236 earlier errors remain in unrelated tracked files (`tmp/`, `SIMRelay`, `lib/device-tunnel`, `scripts/whatsapp-web-bridge-service.ts`). The default heap runs out of memory. |
+
+Evidence: [migration](2026-12-18-trends-phase2/migration-evidence.md), [browser](2026-12-18-trends-phase2/browser-evidence.md). Idle network: the Trends view makes no API call on load and no request in a 5 s idle window at both widths and in both editions. No `setInterval` or `EventSource` runs. A static test confirms the Trends branch never mounts `LibraryAutoEnrich`, `AutoRefresh` or saved-source search.
+
+Earlier failures that are not phase 2 work: `library-browse.test.tsx` and `library-cards.test.tsx` fail on a `server-only` import (`form-polish-tracker.md`). `scripts/test-studio-library-bin-search.sh` stops at `20261219280000_studio_transcript_correction_batches` because its migration filter leaves out the Knowledge v2 chain.
+
+### Flags and activation (for the keeper, after a successful phase 1 deployment)
+
+Trends stays off after deploy. Nothing monitors, fetches or processes. To turn on the inbox for one test Location:
+
+1. Deploy through the canonical release. `prisma migrate deploy` applies `20261219295000_studio_trends_review_inbox`.
+2. Add `STUDIO_TRENDS_ENABLED=1` and `STUDIO_TRENDS_LOCATION_IDS=<location id>[,<id>…]` to the server env file. Restart the web process. This is the server kill switch.
+3. As an admin of that Location, open `/studio/library?view=trends` and select **Turn on Trends inbox**. Members then see the inbox.
+4. To stop: an admin selects **Turn off Trends** (data kept), or remove the Location from `STUDIO_TRENDS_LOCATION_IDS`, or unset `STUDIO_TRENDS_ENABLED`. Saved contenders, decisions and imported sources stay.
+
+Smoke on estio.co and substo.com: `/studio/library` (Imported unchanged, no Trends tab while the kill switch is off), `/studio/library?view=trends` (the "not available" state while off), `/studio/library?view=channels` (unchanged).
+
+### Rollback
+
+Revert the phase 2 commits and redeploy. The migration is additive. Its tables can stay. A reverted app never reads them. Sources imported from Trends remain ordinary Library sources.
+
+### Remaining live checks and limits
+
+- Signed-in Next.js navigation, the real Origin check, `router.refresh()`, Safari, Firefox, dark mode, a screen reader and a real phone share sheet were not tested. The browser tests use fixtures.
+- The production migration ledger and a migration on the future plain-PostgreSQL server are not tested. The real `KW010` erasure guard is covered only by a stand-in trigger.
+- No platform API capability is verified (phase 1). Trends shows **Latest** only. Top picks render only when observations support them (phase 3 and 4).
