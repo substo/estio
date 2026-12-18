@@ -5,7 +5,7 @@ const THREAD = "ytd-comment-thread-renderer";
 const COMMENT = "ytd-comment-view-model, ytd-comment-renderer";
 const REPLIES = "ytd-comment-replies-renderer";
 const NEXT = "ytd-continuation-item-renderer";
-const TOP_NEXT = `:scope > #sections > #contents > ${NEXT}`;
+const TOP_NEXT = `${NEXT}:not(${THREAD} *)`;
 const REPLY_BUTTON = "#more-replies button, #more-replies [role=button], #expander button[aria-expanded=false]";
 const WAIT_MS = 12_000;
 
@@ -169,7 +169,7 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
       .filter({ visible: true }).first();
     if (preferNewest && await sort.isVisible()) {
       await sort.click({ timeout: 3_000 }).catch(() => {});
-      const newest = page.getByText(/^Newest first$/i).filter({ visible: true }).first();
+      const newest = page.getByText(/^Newest(?: first)?$/i).filter({ visible: true }).first();
       if (await newest.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)) {
         const previous = await threads.first().elementHandle({ timeout: 3_000 }).catch(() => null);
         await newest.click({ timeout: 3_000 }).then(async () => {
@@ -243,6 +243,10 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
     }
     if (missedIds) return stop("interrupted", "Some comments or replies did not have a YouTube ID.");
     if (result.unresolved_reply_threads) return stop("interrupted", "Some replies could not be loaded.");
+    const displayedCount = parseVisibleCount(result.displayed_count);
+    if (live && displayedCount !== null && comments.length < displayedCount) {
+      return stop("limited", `YouTube reports ${displayedCount} comments and replies. This view returned ${comments.length}.`);
+    }
     await flush();
     return result;
   } catch {

@@ -12,6 +12,7 @@ export type SourceDetailsState = {
   mode: SourceDetailsMode;
   status: "idle" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
   error: string | null;
+  waitingForMac: string | null;
   meta: SourceDetailsMetadata | null;
   rows: SourceDetailsRow[];
   fetchedComments: number;

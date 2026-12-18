@@ -1,12 +1,13 @@
 import { chromium } from "playwright";
 import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { readSourceDetailsMeta, SOURCE_DETAILS_LIMIT, type SourceDetailsBatch, type SourceDetailsMetadata } from "../source-details-policy";
 import { canonicalYoutubeVideo } from "../video-transcription-policy";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { parseYoutubeSourceMeta, youtubeSourceMetadataTemplate } from "../youtube-source-meta";
 import type { DeviceCredentials } from "./config";
-import { deviceCall } from "./http-queue";
+import { deviceCall, deviceFailureDetails } from "./http-queue";
 import { CompanionProcessError, runNativeProcess, type ProcessRunner } from "./process";
 import type { VideoLease } from "./video-api";
 import { baseYtDlp, classifyYtDlpFailure, type createYoutubePacing } from "./video-transcribe";
@@ -20,6 +21,7 @@ export function createSourceDetailsHandler(deps: {
   enabled: () => boolean;
   pacing: ReturnType<typeof createYoutubePacing>;
   save: (lease: VideoLease, batch: SourceDetailsBatch) => Promise<boolean>;
+  log?: (event: Record<string, unknown>) => void;
   run?: ProcessRunner;
   collect?: typeof collectInChrome;
 }): StudioJobHandler {
@@ -36,12 +38,28 @@ export function createSourceDetailsHandler(deps: {
     const session = { counted: false };
     const signal = context.signal;
     const lease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
+    const report = (event: string, fields: Record<string, unknown>) => deps.log?.({ event, jobId: job.id, ...fields });
     const save = async (batch: SourceDetailsBatch) => {
-      signal.throwIfAborted();
-      const accepted = await deps.save(lease, batch).catch(() => {
-        throw new StudioJobError("source_details_save_failed", "Studio could not save the latest batch. Earlier saved details and comments are still available.", false);
-      });
-      if (!accepted) throw new StudioJobError("worker_lease_lost", "Your Mac lost the job lease.", false);
+      const batchKind = batch.rows ? "rows" : batch.meta ? "metadata" : "outcome";
+      // Saves are fenced by the lease and idempotent by YouTube ID, including lost responses.
+      for (let attempt = 1; ; attempt++) {
+        signal.throwIfAborted();
+        const accepted = await deps.save(lease, batch).catch(error => {
+          const failure = deviceFailureDetails(error);
+          const retry = attempt < 3 && (failure.kind === "timeout" || failure.kind === "transport" ||
+            (failure.status !== undefined && [502, 503, 504].includes(failure.status)));
+          report("source_details_batch_error", { attempt, batchKind, rows: batch.rows?.length, retry, ...failure });
+          if (retry) return null;
+          throw new StudioJobError("source_details_save_failed", "Studio could not save the latest batch. Earlier saved details and comments are still available.", false);
+        });
+        if (accepted === null) {
+          await delay(1000 * attempt, undefined, { signal });
+          continue;
+        }
+        if (!accepted) throw new StudioJobError("worker_lease_lost", "Your Mac lost the job lease.", false);
+        report("source_details_batch_saved", { batchKind, rows: batch.rows?.length });
+        return;
+      }
     };
     const stopForLimit = (kind: "rate_limited" | "bot_check") => {
       deps.pacing.block(kind);
@@ -82,8 +100,13 @@ export function createSourceDetailsHandler(deps: {
 
     if (meta) await save({ meta });
     if (limitWarning) throw limitWarning;
+    let rowsSent = 0;
     const result: Collection = meta?.commentCount === 0 ? { status: "reached_end", reason: "YouTube reports no comments for this video.", unresolved_reply_threads: 0 }
-      : await paced(() => (deps.collect ?? collectInChrome)(chrome, video, signal, rows => save({ rows }), stopForLimit, commentsOnly));
+      : await paced(() => (deps.collect ?? collectInChrome)(chrome, video, signal, async rows => {
+        await save({ rows });
+        rowsSent += rows.length;
+      }, stopForLimit, commentsOnly));
+    report("source_details_collected", { outcome: result.status, rowsSent, unresolvedReplyThreads: result.unresolved_reply_threads });
     const reason = [metadataError, result.reason].filter(Boolean).join(" ").slice(0, 300);
     await save({ outcome: metadataError && result.status === "reached_end" ? "interrupted" : result.status, ...(reason ? { reason } : {}), unresolved: result.unresolved_reply_threads });
     return { sourceDetailsDone: true };

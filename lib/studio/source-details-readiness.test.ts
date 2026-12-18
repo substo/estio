@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { companionResourceVersion } from "./companion/capacity";
+import { sourceDetailsMacWait, type SourceDetailsMac } from "./source-details-readiness";
+
+const now = Date.parse("2026-12-18T13:00:00Z");
+const ready: SourceDetailsMac = {
+  seenAt: new Date(now - 1000).toISOString(),
+  processingEnabled: true,
+  paused: false,
+  allowedKinds: ["studio.source_details"],
+  report: { handlers: ["studio.source_details"], sourceDetailsReady: true, sourceCommentsVersion: 1 },
+};
+
+test("a queued fetch explains when the assigned Mac is offline or draining", () => {
+  assert.match(sourceDetailsMacWait(null, "comments", now) ?? "", /offline/);
+  assert.match(sourceDetailsMacWait({ ...ready, seenAt: new Date(now - 90_000).toISOString() }, "comments", now) ?? "", /offline/);
+  assert.match(sourceDetailsMacWait({ ...ready, report: { ...ready.report, draining: true } }, "comments", now) ?? "", /offline/);
+});
+
+test("a queued fetch distinguishes a ready Mac from a local processing hold", () => {
+  assert.equal(sourceDetailsMacWait(ready, "comments", now), null);
+  assert.match(sourceDetailsMacWait({ ...ready, paused: true }, "comments", now) ?? "", /paused/);
+  assert.match(sourceDetailsMacWait({ ...ready, report: { ...ready.report, knowledgeResourceVersion: companionResourceVersion,
+    knowledgeBackgroundWait: "memory_pressure" } }, "comments", now) ?? "", /Waiting for memory/);
+  assert.match(sourceDetailsMacWait({ ...ready, report: { ...ready.report, sourceCommentsVersion: undefined } }, "comments", now) ?? "", /update/);
+});

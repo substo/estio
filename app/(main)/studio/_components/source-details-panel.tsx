@@ -59,11 +59,12 @@ export function SourceDetailsPanel({ locationId, recordId, initial, canFetch, yo
         method: "POST", headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ recordId, requestId: requestId.current[mode], mode }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => null);
       if (!response.ok) {
         if (response.status < 500) delete requestId.current[mode];
-        throw new Error(result.error ?? "The fetch could not start.");
+        throw new Error(result?.error ?? "Studio could not confirm the fetch. Try again.");
       }
+      if (!result) throw new Error("Studio could not confirm the fetch. Try again.");
       delete requestId.current[mode];
       setDetails(result);
       setPollError("");
@@ -83,14 +84,17 @@ export function SourceDetailsPanel({ locationId, recordId, initial, canFetch, yo
     </Button>;
   };
   const status = (mode: SourceDetailsMode) => {
+    if (submitting === mode) return <p role="status" className="text-sm text-muted-foreground">Sending fetch request…</p>;
     const current = details?.mode === mode ? details : null;
-    const error = (message?.mode === mode ? message.text : "") || current?.error;
+    const error = (message?.mode === mode ? message.text : "") || current?.error ||
+      (current?.status === "failed" ? "The fetch failed. Try again."
+        : current?.status === "cancelled" ? "The fetch was cancelled." : null);
     const counts = sourceDetailsCount(current?.fetchedComments ?? 0, current?.fetchedReplies ?? 0);
     const result = mode === "comments"
       ? `Saved ${counts} from this fetch.`
       : "Fetch finished.";
     const text = error || (current ? pollError ||
-      (current.status === "queued" ? "Waiting for your paired Mac. You can keep using this page."
+      (current.status === "queued" ? `Fetch queued. ${current.waitingForMac ?? "Waiting for your paired Mac."}`
         : current.status === "running" ? `Loading on your Mac · ${counts} added`
         : current.status === "succeeded" ? [result, current.reason].filter(Boolean).join(" ") : "") : "");
     return text ? <p role={error ? "alert" : "status"} className="text-sm text-muted-foreground">{text}</p> : null;

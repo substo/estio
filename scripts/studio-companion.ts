@@ -66,7 +66,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob, readCompanionResources } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-107";
+const version = "studio-companion-108";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -310,7 +310,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const textRun = createSubscriptionTextRunHandler({ log, adapter: p => adapters[p], usage: usageNow, enabled: () => gate().processing, config: () => settings.config, configVersion: () => settings.appliedVersion });
     const youtubePacing = createYoutubePacing();
     const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => gate().processing,
-      tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials) });
+      tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials), log });
     /** The tools were discovered when the Mac last refreshed (and a job is only claimed when they are ready), so a job starts at once; only a missing tool is looked for again. */
     const freshVideoTools = async () => {
       const known = videoTools;

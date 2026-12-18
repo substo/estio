@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
+import { z } from "zod";
 import type { SourceDetailsBatch, SourceDetailsRow } from "../source-details-policy";
 import { readDeviceCommand } from "../devices-policy";
 import type { StudioJob } from "../worker/queue";
@@ -9,6 +10,7 @@ import { createYoutubePacing } from "./video-transcribe";
 import type { VideoTools } from "./video-tools";
 import { collectYoutubeComments } from "./youtube-comments";
 import { findChrome } from "./youtube-search";
+import { deviceCall } from "./http-queue";
 
 const job: StudioJob = {
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -63,6 +65,48 @@ test("a comments-only job saves comments without running yt-dlp or writing metad
   assert.ok(batches.every(batch => !batch.meta));
 });
 
+test("retries the same batch after a proxy reset and keeps HTTP details out of the user-facing result", async () => {
+  const bodies: unknown[] = [];
+  const logs: Record<string, unknown>[] = [];
+  const handler = createSourceDetailsHandler({
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    log: event => { logs.push(event); },
+    save: (lease, batch) => deviceCall("https://substo.com", null, "source_details_batch", { ...lease, ...batch }, z.boolean(), {
+      fetcher: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return bodies.length === 1 ? new Response("Private upstream error", { status: 502 }) : Response.json({ ok: true, data: true });
+      },
+    }),
+    collect: async (_chrome, _video, _signal, publish) => {
+      await publish([row]);
+      return { status: "reached_end", unresolved_reply_threads: 0 };
+    },
+  });
+  assert.deepEqual(await handler({ ...job, payload: { ...job.payload, mode: "comments" } }, context()), { sourceDetailsDone: true });
+  assert.equal(bodies.length, 3);
+  assert.deepEqual(bodies[0], bodies[1]);
+  assert.equal(logs[0].status, 502);
+  assert.equal(logs[0].retry, true);
+  assert.ok(!JSON.stringify(logs).includes("Private upstream error"));
+  assert.ok(logs.some(event => event.event === "source_details_collected" && event.rowsSent === 1));
+});
+
+test("reports a rejected batch without retrying a permanent HTTP error", async () => {
+  let requests = 0;
+  const handler = createSourceDetailsHandler({
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    save: (lease, batch) => deviceCall("https://substo.com", null, "source_details_batch", { ...lease, ...batch }, z.boolean(), {
+      fetcher: async () => { requests++; return new Response("Private upstream error", { status: 400 }); },
+    }),
+    collect: async (_chrome, _video, _signal, publish) => {
+      await publish([row]);
+      return { status: "reached_end", unresolved_reply_threads: 0 };
+    },
+  });
+  await assert.rejects(handler({ ...job, payload: { ...job.payload, mode: "comments" } }, context()), /Earlier saved/);
+  assert.equal(requests, 1);
+});
+
 test("a 429 warning saves available metadata and blocks another fetch before it touches YouTube", async () => {
   const batches: SourceDetailsBatch[] = [];
   const pacing = createYoutubePacing({ jitterMs: () => 0 });
@@ -101,7 +145,7 @@ test("publishes a visible thread before opening replies and publishes the reply 
       <ytd-comment-thread-renderer>${comment("parent111", "First comment")}
         <ytd-comment-replies-renderer><div id="more-replies"><button id="open">1 reply</button></div></ytd-comment-replies-renderer>
       </ytd-comment-thread-renderer>
-      <ytd-continuation-item-renderer><button id="next">More comments</button></ytd-continuation-item-renderer>
+      <div data-layout="page"><ytd-continuation-item-renderer><button id="next">More comments</button></ytd-continuation-item-renderer></div>
       </div></div></ytd-comments>`);
     await page.evaluate(({ reply, next }) => {
       document.getElementById("open")!.onclick = () => {
@@ -127,5 +171,36 @@ test("publishes a visible thread before opening replies and publishes the reply 
     assert.equal(batches[1].next, undefined);
     assert.equal(batches[1].rows[0].parentId, "parent111");
     assert.equal(batches[2].rows[0].id, "parent222");
+  } finally { await browser.close(); }
+});
+
+test("selects YouTube's Newest option and reports when the view returns fewer rows than advertised", async t => {
+  const executablePath = await findChrome();
+  if (!executablePath) return t.skip("Chrome is not installed");
+  const browser = await chromium.launch({ executablePath });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<ytd-comments>
+      <ytd-comments-header-renderer><span id="count">2 Comments</span>
+      <div id="sort-menu"><button aria-label="Sort by">Sort by</button></div></ytd-comments-header-renderer>
+      <button id="newest" hidden>Newest</button>
+      <ytd-comment-thread-renderer><ytd-comment-view-model data-comment-id="topfirst"><div id="content-text">Top</div></ytd-comment-view-model></ytd-comment-thread-renderer>
+    </ytd-comments>`);
+    await page.evaluate(() => {
+      const option = document.querySelector<HTMLButtonElement>("#newest")!;
+      document.querySelector<HTMLButtonElement>("#sort-menu button")!.onclick = () => { option.hidden = false; };
+      option.onclick = () => {
+        option.hidden = true;
+        const old = document.querySelector("ytd-comment-thread-renderer")!;
+        old.outerHTML = '<ytd-comment-thread-renderer><ytd-comment-view-model data-comment-id="newest1x"><div id="content-text">Recent</div></ytd-comment-view-model></ytd-comment-thread-renderer>';
+      };
+    });
+    const result = await collectYoutubeComments(page, "dQw4w9WgXcQ", 250, undefined, true, {
+      rows: async () => {}, signal: new AbortController().signal,
+    });
+    assert.equal(result.order, "newest_first");
+    assert.deepEqual(result.comments.map(row => row.comment_id), ["newest1x"]);
+    assert.equal(result.status, "limited");
+    assert.match(result.reason ?? "", /reports 2 .* returned 1/);
   } finally { await browser.close(); }
 });
