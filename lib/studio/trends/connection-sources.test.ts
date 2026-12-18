@@ -11,7 +11,7 @@ const SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 function fakeDb(rows: unknown[]) {
   const queries: { sql: string; values: unknown[] }[] = [];
   const db: StudioDb = {
-    async call() { throw new Error("call not expected"); },
+    async call<T>(fn: string) { if (fn === "studio_trends_connection_shared_locations") return [] as T; throw new Error("call not expected"); },
     async rows<T>(query: Prisma.Sql) { queries.push({ sql: query.sql, values: query.values }); return rows as T[]; },
     async one() { throw new Error("one not expected"); },
   };
@@ -24,7 +24,10 @@ const q = (over: Record<string, unknown> = {}) => ({ app: "estio" as const, plat
 test("connectionOwnerFromId parses the youtube format and rejects the rest", () => {
   assert.deepEqual(connectionOwnerFromId("google_youtube:estio:user_1"), { app: "estio", platform: "youtube", ownerUserId: "user_1" });
   assert.deepEqual(connectionOwnerFromId("google_youtube:substo:user:with:colons"), { app: "substo", platform: "youtube", ownerUserId: "user:with:colons" });
-  for (const bad of ["", "conn_ig_1", "google_youtube", "google_youtube:estio", "google_youtube:estio:", "google_youtube:other:u", "instagram:estio:u", null, 5, "x".repeat(300)]) {
+  assert.deepEqual(connectionOwnerFromId("meta_instagram:estio:user_1"), { app: "estio", platform: "instagram", ownerUserId: "user_1" });
+  assert.deepEqual(connectionOwnerFromId("meta_facebook:substo:user_1"), { app: "substo", platform: "facebook", ownerUserId: "user_1" });
+  assert.deepEqual(connectionOwnerFromId("tiktok:estio:user:1"), { app: "estio", platform: "tiktok", ownerUserId: "user:1" });
+  for (const bad of ["", "conn_ig_1", "google_youtube", "google_youtube:estio", "google_youtube:estio:", "google_youtube:other:u", "instagram:estio:u", "meta_threads:estio:u", "tiktok:estio:", "tiktok:estio: ", "tiktok:estio:u\u0000", null, 5, "x".repeat(300)]) {
     assert.equal(connectionOwnerFromId(bad), null, String(bad));
   }
 });
@@ -73,14 +76,13 @@ test("the youtube source ignores other platforms", async () => {
   assert.equal(queries.length, 0);
 });
 
-test("instagram, facebook and tiktok have no connection source yet", async () => {
-  const { db, queries } = fakeDb([row()]);
-  const source = defaultConnectionSource(db);
+test("the provider source loads nothing from a row without the platform's account type, and never for youtube", async () => {
+  const { db } = fakeDb([row()]);
+  const source = defaultConnectionSource(db, () => ({ clientId: "client-1", productAccess: [] }));
   for (const platform of ["instagram", "facebook", "tiktok"] as const) {
-    assert.equal(await source.load(q({ platform })), null, platform);
-    assert.equal(await unconfiguredConnectionSource.load(q({ platform })), null, platform);
+    assert.equal(await source.load(q({ platform, connectionId: `${platform === "tiktok" ? "tiktok" : `meta_${platform}`}:estio:user_1` })), null, platform);
   }
-  assert.equal(queries.length, 0);
+  assert.equal(await unconfiguredConnectionSource.load(q({ platform: "instagram" })), null);
 });
 
 test("youtubeConnectionId builds the id format", () => {

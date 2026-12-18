@@ -2,7 +2,7 @@
 
 import "./trends-inbox.css";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { FormButton, formButtonClass } from "@/components/form/button";
 import { SearchField, SegmentedControl, type Segment } from "@/components/form/controls";
 import { EmptyState } from "@/components/form/content";
@@ -36,7 +36,7 @@ function writeUrl(filters: InboxFilters) {
   } catch { /* The address is a convenience only. */ }
 }
 
-export function TrendsInbox({ locationId, locationName, tenantWord, filters: initialFilters, initial, initialError, prefill, picks }: {
+export function TrendsInbox({ locationId, locationName, tenantWord, filters: initialFilters, initial, initialError, prefill, picks, coverage }: {
   locationId: string; locationName: string;
   /** "location" or "brand": the edition's word for the place that owns the inbox. */
   tenantWord: string;
@@ -44,6 +44,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, filters: ini
   prefill?: SharePrefill | null;
   /** Never supplied in phase 2: there are no observations to pick from. */
   picks?: ContenderItem[];
+  coverage?: ReactNode;
 }) {
   const [filters, setFilters] = useState(initialFilters);
   const [items, setItems] = useState(initial?.items ?? []);
@@ -195,6 +196,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, filters: ini
           onCloseFocus={event => { const id = focusAfterAdd.current; focusAfterAdd.current = null; if (id && focusCard(id)) event.preventDefault(); }} />
       </div>
     </div>
+    {coverage}
     <TrendsTopPicks picks={picksList} onOpen={openItem} />
     <div className="trends-filters" role="group" aria-label="Filters">
       {select("Platform", filters.platform ?? "", PLATFORMS.map(value => [value, platformLabel(value)]), value => applyFilters({ platform: value as InboxFilters["platform"] }), "All platforms")}

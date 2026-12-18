@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Studio Trends phase 3: channel monitoring (2026-12-18, release candidate)
+
+Estio and Substo can prepare monitors in Watched channels and manage them in Schedules. Trends shows coverage and the last successful check. Trends stays off by default. Scheduled reads require verified permissions and explicit consent. Production provider permissions remain unverified. The Phase 3 release waits for confirmed deployment of Phase 2, including its runtime grant migration. See [the Phase 3 handoff](studio-trends-phase3.md#phase-3-integration-handoff) and [release verification](2026-12-18-trends-phase3/release-integration.md).
+
 ## System Health (18 December 2026, release candidate)
 
 Estio platform administrators can monitor both sites from [System Health](system-health.md). The collector uses private local reports. Independent recovery, external watcher activation and real message delivery require separate evidence. See [test results](2026-12-18/system-health.md).

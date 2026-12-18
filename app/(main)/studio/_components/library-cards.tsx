@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Bookmark, Globe, Instagram, Users, Youtube, Music2, Facebook, Linkedin } from "lucide-react";
 import { LibraryItemActions } from "./library-item-menu";
@@ -20,7 +20,7 @@ function SourceImage({ src, title, channel }: { src: string | null; title: strin
   if (src && !failed) return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={`h-full w-full ${channel ? "object-cover" : "object-contain"}`} />;
   return <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-form-tile-blue text-form-muted">{channel ? <Users aria-hidden="true" className="h-7 w-7" /> : <Bookmark aria-hidden="true" className="h-7 w-7" />}<span className="max-w-full truncate px-4 text-xs">{title}</span></div>;
 }
-export function LibraryCard({ record, locationId }: { record: LibraryCardRecord; locationId?: string }) {
+export function LibraryCard({ record, locationId, monitoring }: { record: LibraryCardRecord; locationId?: string; monitoring?: ReactNode }) {
   const item = libraryPresentation(record);
   const channel = record.kind === "channel";
   const media = <SourceImage key={item.thumbnail} src={item.thumbnail} title={record.title} channel={channel} />;
@@ -35,11 +35,12 @@ export function LibraryCard({ record, locationId }: { record: LibraryCardRecord;
       {item.summary ? <div className="space-y-1"><p className="text-xs font-medium text-form-muted">{item.summaryLabel}</p><p className="line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-form-muted">{item.summary}</p></div> : null}
       {item.statusMessage ? <p className="text-xs leading-relaxed text-form-muted">{item.statusMessage}</p> : !item.summary ? <p className="text-xs text-form-muted">{item.summaryStatus === "failed" ? "Summary unavailable" : "No summary yet"}</p> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-form-muted"><Link href={`/studio/library/${record.id}`} className="fm-link">Details & notes</Link>{channel ? <span>Watched channel</span> : null}{record.archived ? <span>Archived</span> : null}{locationId ? <LibraryItemActions className="ml-auto" locationId={locationId} recordId={record.id} title={record.title} archived={record.archived} /> : null}</div>
+      {monitoring}
     </div>
   </article>;
 }
-export function LibraryCards({ records, channels = false, locationId }: { records: LibraryCardRecord[]; channels?: boolean; locationId?: string }) {
-  if (channels) return <div className="grid gap-4 md:grid-cols-2">{records.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} />)}</div>;
+export function LibraryCards({ records, channels = false, locationId, monitoring }: { records: LibraryCardRecord[]; channels?: boolean; locationId?: string; monitoring?: Record<string, ReactNode> }) {
+  if (channels) return <div className="grid gap-4 md:grid-cols-2">{records.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} monitoring={monitoring?.[record.id]} />)}</div>;
   const landscape = records.filter(record => !libraryPresentation(record).portrait);
   const portrait = records.filter(record => libraryPresentation(record).portrait);
   return <div className="space-y-8">

@@ -15,7 +15,7 @@ import { parseInboxFilters } from "../../lib/studio/trends/inbox-policy";
 
 const origin = "https://trends.fixture.invalid";
 const LOCATION = "loc_fixture";
-const EVIDENCE = "documentation/2026-12-18-trends-phase2";
+const EVIDENCE = process.env.STUDIO_TRENDS_BROWSER_EVIDENCE_DIR ?? "documentation/2026-12-18-trends-phase2";
 const STUDIO = "./app/(main)/studio/_components";
 
 type Edition = { app: "estio" | "substo"; name: string; word: string };
@@ -77,7 +77,8 @@ const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOStr
 interface Item {
   id: string; platform: string; linkKind: string; externalId: string | null; canonicalUrl: string; format: string; author: string | null;
   topic: string | null; language: string | null; market: string | null; createdAt: string; createdBy: string | null;
-  originSummary: { count: number; latest: "paste" | "share" | null };
+  provenance?: "manual_link" | "scheduled_monitor";
+  originSummary: { count: number; latest: "paste" | "share" | "monitor" | null; hasMonitor?: true };
   review: { state: string; version: number; decidedAt: string | null; decidedBy: string | null; dismissReason: string | null; sourceRecordId: string | null; sourceAvailable: boolean; sourceArchived: boolean };
   seen: boolean;
 }
@@ -208,6 +209,8 @@ const config = (edition: Edition, api: FakeApi, over: Partial<Cfg> & { accessOve
 
 interface Opened { page: Page; context: BrowserContext; api: FakeApi; appRequests: () => number }
 async function open(browser: Browser, width: number, cfg: Cfg, api: FakeApi, search = ""): Promise<Opened> {
+  // Compile the fixture before the page navigation timeout starts.
+  await assets();
   const mobile = width < 500;
   const context = await browser.newContext({ viewport: { width, height: mobile ? 844 : 800 }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
   await context.route("**/*", route => api.route(route));
@@ -726,5 +729,33 @@ test("Top picks scroll with buttons, arrow keys and touch scrolling, and render 
       await expectNoTimers(page);
       await opened.context.close();
     }
+  } finally { await browser.close(); }
+});
+
+
+test("monitor origins identify automated intake without implying manual submissions", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const itemId = uuid(1);
+    const api = new FakeApi([item(1, {
+      platform: "youtube",
+      canonicalUrl: "https://www.youtube.com/watch?v=fixture0001",
+      provenance: "scheduled_monitor",
+      originSummary: { count: 1, latest: "monitor", hasMonitor: true },
+    })]);
+    const { page, context } = await open(browser, 390, config(SUBSTO, api), api);
+    try {
+      const card = page.locator(".trends-card[data-contender-id='" + itemId + "']");
+      await card.getByText(/Found by monitoring/).waitFor();
+      assert.doesNotMatch(await card.innerText(), /Pasted|Shared|Added by Maria/);
+      await tabToCard(page, itemId);
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("region", { name: "Where this link came from" }).getByText(/Found by monitoring/).waitFor();
+      assert.doesNotMatch(await dialog.innerText(), /added by hand|Pasted|Shared/);
+      await page.keyboard.press("Escape");
+      await expectFocus(page, itemId, "focus returns to the monitored card");
+      assert.deepEqual(api.calls("POST", /.*/).map(call => call.path), ["seen"]);
+    } finally { await context.close(); }
   } finally { await browser.close(); }
 });
