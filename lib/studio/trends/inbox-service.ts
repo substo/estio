@@ -234,7 +234,7 @@ export function createTrendsInbox(deps: TrendsInboxDeps) {
     if (filters.platform) where.push(Prisma.sql`c.platform = ${filters.platform}`);
     const creator = filters.q ? escapeLike(filters.q.replace(/^@+/, "").toLowerCase()) : "";
     if (creator) where.push(Prisma.sql`lower(c.author) like ${`%${creator}%`} escape '\\'`);
-    if (filters.since) where.push(Prisma.sql`c.created_at >= now() - make_interval(hours => ${INBOX_SINCE_HOURS[filters.since]})`);
+    if (filters.since) where.push(Prisma.sql`c.created_at >= now() - make_interval(hours => ${INBOX_SINCE_HOURS[filters.since]}::int)`);
     if (filters.topic) where.push(Prisma.sql`lower(c.topic) = lower(${filters.topic})`);
     if (filters.market) where.push(Prisma.sql`lower(c.market) = lower(${filters.market})`);
     if (filters.language) where.push(Prisma.sql`c.language = ${filters.language}`);
