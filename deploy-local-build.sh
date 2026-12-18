@@ -502,7 +502,8 @@ ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$SERVER_SECRET_ENV_FILE" "$
     server_env="$2"
     studio_env="$3"
     studio_activation="$4"
-    overlays=()
+    # Runtime passwords stay on the host. Missing configuration must never select the old database.
+    overlays=(/root/.config/estio/postgres/runtime.env)
     if [ -f "$server_env" ]; then overlays+=("$server_env"); fi
     if [ -n "$studio_activation" ]; then
         if [ ! -f "$studio_env" ]; then echo "❌ Studio secret overlay disappeared before merge."; exit 1; fi
@@ -511,6 +512,7 @@ ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$SERVER_SECRET_ENV_FILE" "$
     if [ "${#overlays[@]}" -gt 0 ]; then
         node "$target_dir/scripts/ops/merge-secret-env.js" "$target_dir/.env" "${overlays[@]}" --runtime-owner
     fi
+    (cd "$target_dir" && node --env-file=.env scripts/postgres/connection.cjs)
 MERGE_SECRET_ENV
 # The settings KMS location must survive the overlay merge exactly as .env.prod sets it.
 for KMS_KEY in GCP_KMS_KEY_PATH GCP_KMS_CREDENTIALS_FILE; do
@@ -547,7 +549,13 @@ ssh $SSH_OPTS $SERVER /bin/bash -s << ENDSSH
 
     case "\$PRISMA_SCHEMA_SYNC_MODE" in
         migrate-only)
-            npx prisma@"\$PRISMA_CLI_VERSION" migrate deploy
+            (
+                set -a
+                . /root/.config/estio/postgres/migrate.env
+                set +a
+                node -e 'const u=new URL(process.env.DIRECT_URL);if(u.protocol!=="postgresql:"||u.host!=="127.0.0.1:5432"||u.pathname!=="/estio"||u.username!=="estio_owner"||u.searchParams.has("host"))process.exit(1)'
+                npx prisma@"\$PRISMA_CLI_VERSION" migrate deploy
+            )
             ;;
         db-push)
             npx prisma@"\$PRISMA_CLI_VERSION" db push --skip-generate
@@ -799,6 +807,9 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     echo "✅ Post-switch soak checks passed"
     python3 /usr/local/lib/estio/deploy-guard.py publish "$DEPLOY_TOKEN" "$RELEASE_REVISION" "$(cat .next/BUILD_ID)" "$BUILD_SOURCE_HASH" "$TARGET_COLOR"
     RELEASE_COMMITTED=1
+    if [ -f /home/martin/.deploy-state/postgres-claims-held ]; then
+        mv /home/martin/.deploy-state/postgres-claims-held /home/martin/.deploy-state/postgres-claims-released-"$DEPLOY_TOKEN"
+    fi
 
     if [ "\$DEPLOY_RUNTIME_SCOPE" != "web-viewing" ]; then
     echo "🧠 Ensuring dedicated scraping worker is running (\$SCRAPE_WORKER_APP_NAME)..."
@@ -1382,6 +1393,7 @@ DRAIN_EOF
     # Studio schedules are part of the release: the guarded deploy installs/refreshes only the Studio bin purge and Studio schedules crontab entries (idempotent, other
     # entries untouched). DEPLOY_CRON_RUN_ONCE=studio-bin-purge|studio-schedules also runs that job once and prints its log, as the hand-run check.
     echo "📅 Ensuring the Studio bin purge cron entry..."
+    bash "\$SYMLINK_PATH/scripts/install-cron.sh" --postgres-backup-only || record_post_cutover_failure "PostgreSQL backup cron failed"
     bash "\$SYMLINK_PATH/scripts/install-cron.sh" --studio-bin-purge-only || record_post_cutover_failure "Studio bin purge cron entry could not be installed"
     echo "📅 Ensuring the Studio schedules cron entry (delivers deferred Knowledge notices)..."
     bash "\$SYMLINK_PATH/scripts/install-cron.sh" --studio-schedules-only || record_post_cutover_failure "Studio schedules cron entry could not be installed"

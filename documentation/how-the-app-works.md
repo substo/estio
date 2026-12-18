@@ -90,7 +90,7 @@ All business details (contact, offer, market, brand voice and look, competitors,
 
 ## Data and hosting
 
-- **CRM database** (Prisma/Postgres): accounts, Locations, teams, and all CRM data for both apps.
+- **CRM database** (Prisma and PostgreSQL 17 on Hetzner, [operations](postgres-handover.md)): accounts, Locations, teams, and all CRM data for both apps.
 - **Studio target:** the same CRM database/pool, in schema `studio`, with Location foreign keys and canonical same-realm team authority. The old Studio Supabase project remains the frozen fallback after cutover; production cutover completed on October 28. Both projects remain Free; R2 keys are preserved.
 - **Media** is in Cloudflare R2.
 - **Shared settings** for CRM and Studio live at `/settings` and use the active Location. Both products pin a Settings button at the bottom of the sidebar. Settings expands in the existing product sidebar, including when a settings page is open. Website destinations expand in the CRM sidebar. AI connections and fallback are at `/settings/ai`. Devices at `/settings/computer` groups Macs by connectivity and shows SIM Relay devices for Estio admins. Account → My connections opens `/account/connections` in the Settings shell. Its grants belong to the signed-in account; business integrations use the Location.

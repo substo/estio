@@ -2,6 +2,7 @@
 import { createKnowledgeSynthesisHandler } from "../lib/studio/worker/knowledge-synthesis";
 import { createBrandProfileHandler } from "../lib/studio/worker/brand-profile";
 import { createYoutubeDiscoveryHandler, productionYoutubeDiscoveryDeps } from "../lib/studio/worker/youtube-discovery";
+import { holdClaims } from "./postgres/claim-hold";
 import os from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
 import { studioReadinessRequired, STUDIO_WORKER_HANDLERS } from "../lib/studio/readiness";
@@ -50,7 +51,7 @@ async function main() {
   const { default: prisma } = await import("../lib/db");
   const { createStudioDb } = await import("../lib/studio/db");
   const db = createStudioDb(prisma);
-  const queue = createDbStudioQueue(db);
+  const queue = holdClaims(createDbStudioQueue(db), prisma);
   const handlers = { ...studioJobHandlers };
   handlers["studio.brand_profile"] = createBrandProfileHandler(db);
   handlers["studio.idea_review"] = createIdeaReviewHandler(productionIdeaReviewDeps(db));

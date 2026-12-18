@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## PostgreSQL handover (18 December 2026)
+
+The release uses a private loopback database, server-only migration credentials and verified encrypted off-host backups. See [handover](postgres-handover.md), [backup operations](postgres-backups.md) and [local development](postgres-development.md). The release manifest and live checks establish deployment status. The historical October snapshots remain recovery evidence.
+
 ## Studio Trends phase 1: access audit and capability checks (2026-12-18, release candidate)
 
 Server-only code under `lib/studio/trends` adds the evidence register, a default-deny capability policy, read-only official-API connectors, redacted probes (`scripts/studio-trends-probe.ts`) and authority wiring for app, Location, membership, connection, permissions, fields, provenance, route and retention. Trends is opt-in and off (`STUDIO_TRENDS_ENABLED` and `STUDIO_TRENDS_LOCATION_IDS` unset). No route, UI, schedule or migration was added. No API capability is verified: neither app has Meta or TikTok app credentials for these products, and no YouTube probe key is configured. Only manual public links are granted. Blocked cases, probe procedure, pending live checks and the phase 2–5 handoff: [studio-trends-phase1.md](studio-trends-phase1.md). Plan: [studio-trends-plan.md](studio-trends-plan.md).

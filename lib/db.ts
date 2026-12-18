@@ -1,16 +1,10 @@
+import { databaseUrl } from './database-url';
 import { PrismaClient } from '@prisma/client';
 
 const prismaClientSingleton = () => {
-    let url = process.env.DATABASE_URL;
-
-    if (url) {
-        // Fix for Supabase transaction pooler "prepared statement already exists" error
-        if (!url.includes('pgbouncer=true')) {
-            url += (url.includes('?') ? '&' : '?') + 'pgbouncer=true';
-        }
-    } else {
-        console.error("DATABASE_URL is missing!");
-    }
+    const localOnly = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    if (localOnly && process.env.DIRECT_URL) databaseUrl(process.env.DIRECT_URL, true);
+    const url = process.env.DATABASE_URL ? databaseUrl(process.env.DATABASE_URL, localOnly) : undefined;
 
     return new PrismaClient({
         datasources: {

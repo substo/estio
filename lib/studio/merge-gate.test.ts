@@ -4,9 +4,10 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, unlinkSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { createStudioDb } from "./db";
 import { assertStudioMergeReady } from "./merge-gate";
 const sha=(v:string|Buffer)=>createHash("sha256").update(v).digest("hex");
-test("all producer database entry points fail closed; verified identity and schema required; freeze is immediate",()=>{
+test("all producer database entry points fail closed; verified identity and schema required; freeze is immediate",async()=>{
  const dir=mkdtempSync(path.join(os.tmpdir(),'studio-gate-')), file=path.join(dir,'ready.json');
  const env={NODE_ENV:'production' as const,DATABASE_URL:'postgresql://fixture.invalid/crm',STUDIO_MERGE_STATE_FILE:file};
  try {
@@ -19,8 +20,26 @@ test("all producer database entry points fail closed; verified identity and sche
   }
   writeFileSync(file,JSON.stringify(valid));assert.doesNotThrow(()=>assertStudioMergeReady(env));
   unlinkSync(file);assert.throws(()=>assertStudioMergeReady(env));
-  const db=readFileSync('lib/studio/db.ts','utf8');assert.equal((db.match(/assertStudioMergeReady\(\);/g)||[]).length,3);
-  const deploy=readFileSync('deploy-local-build.sh','utf8');assert.ok(deploy.indexOf('assertStudioMergeReady()')<deploy.indexOf('PROCESS_ROLE=web pm2 start'));
-  const worker=readFileSync('scripts/studio-deploy-readiness.sh','utf8');assert.ok(worker.indexOf('assertStudioMergeReady()')<worker.indexOf('pm2 delete'));
+  const previous = process.env;
+  try {
+   process.env = {...previous,...env};
+   let attempts = 0;
+   const client = createStudioDb({$queryRaw: (()=>{attempts++;throw new Error("query reached")}) as never});
+   const probes = [()=>client.call("test"),()=>client.rows({} as never),()=>client.one({} as never)];
+   for (const probe of probes) {
+    await assert.rejects(probe(),/not_verified_or_frozen/);
+    writeFileSync(file,JSON.stringify(valid));
+    await assert.rejects(probe(),/Studio database request failed/);
+    writeFileSync(file,JSON.stringify({...valid,database:"wrong"}));
+    await assert.rejects(probe(),/not_verified_or_frozen/);
+    unlinkSync(file);
+    await assert.rejects(probe(),/not_verified_or_frozen/);
+   }
+   assert.equal(attempts,3);
+  } finally {process.env=previous;}
+  for(const [name,start] of [["deploy-local-build.sh","PROCESS_ROLE=web pm2 start"],["scripts/studio-deploy-readiness.sh","pm2 delete"]]) {
+   const source=readFileSync(name,"utf8");
+   assert.ok(source.includes("assertStudioMergeReady()") && source.indexOf("assertStudioMergeReady()") < source.indexOf(start));
+  }
  } finally {rmSync(dir,{recursive:true,force:true});}
 });

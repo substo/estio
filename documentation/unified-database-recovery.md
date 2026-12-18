@@ -31,7 +31,7 @@ frozen dumps, checksums, copy receipt and mapping evidence. After live writes,
 rollback requires preserving/reconciling those writes as described in
 `studio-merge-cutover.md`; the old frozen source is not a current backup.
 
-No recurring database backup scheduler is installed by this command. Agree retention
+The [off-host backup job](postgres-backups.md) runs separately through the owned cron installer. The export command alone installs no scheduler. Agree retention
 and cadence before adding one to the existing operations workflow; avoid repeated
 large dumps against the free-plan egress budget.
 

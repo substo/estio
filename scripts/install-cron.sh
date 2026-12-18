@@ -36,6 +36,29 @@ if [ "${1:-}" = "--disk-maintenance-only" ]; then
     exit
 fi
 
+# Install separately after the PostgreSQL backup service and age recipient are ready.
+install_postgres_backup() (
+    set -e
+    live_script=/home/martin/estio-app/scripts/postgres/backup-offsite.sh
+    if [ "$(id -u)" -ne 0 ] || [ ! -x /usr/bin/flock ] || [ ! -r "$live_script" ]; then
+        echo "PostgreSQL backup scheduling requires root, flock and the live backup script." >&2
+        exit 1
+    fi
+    cron_file=$(mktemp /etc/cron.d/.estio-postgres-backup.XXXXXX)
+    trap 'rm -f -- "$cron_file"' EXIT
+    printf '%s\n' \
+        "17 2,14 * * * root /usr/bin/timeout --kill-after=30s 4h /bin/bash $live_script >/dev/null" \
+        "47 * * * * root /bin/bash $live_script --check-age" \
+        > "$cron_file"
+    chmod 0644 "$cron_file"
+    mv -fT -- "$cron_file" /etc/cron.d/estio-postgres-backup
+)
+
+if [ "${1:-}" = "--postgres-backup-only" ]; then
+    install_postgres_backup
+    exit
+fi
+
 # The Studio bin purge entry, installed alone. The guarded deploy (deploy-local-build.sh) runs this on every release so the schedule can never be forgotten:
 # it replaces only that one entry by name, leaves every other crontab line untouched, and points at the live symlink so a blue/green switch keeps working.
 install_studio_bin_purge() {
