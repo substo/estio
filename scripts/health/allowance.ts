@@ -1,85 +1,125 @@
-import { execFile } from "node:child_process";
-import { homedir } from "node:os";
-import { promisify } from "node:util";
+import { homedir, tmpdir } from "node:os";
 import { z } from "zod";
-import { fresh, minute } from "../../lib/platform-health/report";
+import { readNativeUsage } from "../../lib/studio/companion/native-usage";
+import { runNativeProcess, type ProcessRunner } from "../../lib/studio/companion/process";
+import { claudeLoginMethod } from "../../lib/studio/companion/providers";
+import { minute } from "../../lib/platform-health/report";
+import {
+  allowance,
+  type Allowance,
+  type Capacity,
+  type CapacityMap,
+} from "../../lib/platform-health/subscriptions";
 
-export const providers = ["codex", "claude"] as const;
-export type Provider = (typeof providers)[number];
-export type Capacity = {
-  session?: number;
-  daily?: number;
-  weekly?: number;
-  opus?: number;
-  sonnet?: number;
-  astra?: number;
-  sol?: number;
-};
-export type CapacityMap = Partial<Record<Provider, Capacity>>;
-const window = z.object({
-  usedPercent: z.number().min(0).max(100),
-  isSyntheticPlaceholder: z.boolean().nullish(),
-  windowMinutes: z.number().int().positive().nullish(),
-  resetsAt: z.string().nullish(),
-  title: z.string().nullish(),
-});
-const payload = z.object({
-  provider: z.enum(providers),
-  source: z.string(),
-  diagnostic: z.never().nullish(),
-  error: z.never().nullish(),
-  usage: z.object({
-    updatedAt: z.string(),
-    primary: window.nullish(),
-    secondary: window.nullish(),
-    tertiary: window.nullish(),
-    extraRateWindows: z
-      .array(z.object({ title: z.string(), window, usageKnown: z.boolean().nullish() }))
-      .max(32)
-      .nullish(),
-  }),
-});
-
-// Only numeric allowance leaves this adapter. Never estimate percentages from tokens or costs.
-export function capacity(raw: unknown, provider: Provider, now: number): Capacity {
-  const parsed = z.array(payload).length(1).safeParse(raw);
-  if (!parsed.success) return {};
-  const [row] = parsed.data;
-  if (
-    row.provider !== provider ||
-    ![provider, provider + "-cli", "cli"].includes(row.source) ||
-    !fresh(Date.parse(row.usage.updatedAt), now, 3 * minute)
-  )
-    return {};
+// Use Estio's existing account RPC. A weekly-only account must not get a fabricated session limit.
+async function codexCapacity(run: ProcessRunner): Promise<Capacity> {
+  const { codex } = await readNativeUsage(run);
   const out: Capacity = {};
-  function add(w: z.infer<typeof window> | null | undefined, key: keyof Capacity) {
-    if (!w || w.isSyntheticPlaceholder || (w.resetsAt != null && !(Date.parse(w.resetsAt) > now))) return;
-    out[key] = Math.min(out[key] ?? 100, 100 - w.usedPercent);
+  for (const w of codex?.windows ?? []) {
+    const duration = /^(\d+) min$/.exec(w.label);
+    const mins = duration ? Number(duration[1]) : null;
+    const k = mins === 10080 ? "weekly" : mins === 1440 ? "daily" : mins && mins < 1440 ? "session" : null;
+    if (k) out[k] = Math.min(out[k] ?? 100, w.remaining);
   }
-  const u = row.usage;
-  for (const [w, fallback] of [
-    [u.primary, "session"],
-    [u.secondary, "weekly"],
-  ] as const) {
-    const duration = w?.windowMinutes;
-    if (duration == null) add(w, fallback);
-    else if (duration === 1440) add(w, "daily");
-    else if (duration === 10080) add(w, "weekly");
-    else if (duration < 1440) add(w, "session");
-  }
-  function model(title: string, w: z.infer<typeof window>) {
-    for (const k of ["opus", "sonnet", "astra", "sol"] as const)
-      if (new RegExp("\\b" + k + "\\b", "i").test(title)) add(w, k);
-  }
-  if (u.tertiary?.title) model(u.tertiary.title, u.tertiary);
-  for (const e of u.extraRateWindows ?? []) if (e.usageKnown !== false) model(e.title, e.window);
   return out;
 }
 
-const run = promisify(execFile);
-async function probe(provider: Provider) {
+const requestId = "estio-plan-limits";
+const request =
+  JSON.stringify({
+    type: "control_request",
+    request_id: requestId,
+    request: { subtype: "get_usage", skip_behaviors: true },
+  }) + "\n";
+const window = z.object({ utilization: z.number().min(0).max(100).nullish(), resets_at: z.string().nullish() });
+const limits = z.object({
+  five_hour: window.nullish(),
+  one_day: window.nullish(),
+  seven_day: window.nullish(),
+  seven_day_sonnet: window.nullish(),
+  seven_day_opus: window.nullish(),
+  model_scoped: z
+    .array(window.extend({ display_name: z.string().max(120) }))
+    .max(32)
+    .nullish(),
+});
+const reply = z.object({
+  type: z.literal("control_response"),
+  response: z.object({
+    subtype: z.literal("success"),
+    request_id: z.literal(requestId),
+    response: z.object({
+      subscription_type: z.string().min(1),
+      rate_limits_available: z.literal(true),
+      rate_limits: limits,
+    }),
+  }),
+});
+
+function response(stdout: string) {
+  for (const line of stdout.split("\n")) {
+    if (!line.includes(requestId)) continue;
+    try {
+      const data = JSON.parse(line);
+      if (data?.type === "control_response" && data.response?.request_id === requestId) return data;
+    } catch {
+      /* Wait for the rest of the line. */
+    }
+  }
+  return null;
+}
+export function parseClaudeCapacity(stdout: string, now = Date.now()): Capacity {
+  const result = reply.safeParse(response(stdout));
+  if (!result.success) return {};
+  const data = result.data.response.response.rate_limits;
+  const out: Capacity = {};
+  function add(key: keyof Capacity, w?: z.infer<typeof window> | null) {
+    if (w?.utilization == null || (w.resets_at != null && !(Date.parse(w.resets_at) > now))) return;
+    // The control reply reports percent used (0–100), unlike streamed rate-limit events.
+    out[key] = Math.min(out[key] ?? 100, 100 - w.utilization);
+  }
+  add("session", data.five_hour);
+  add("daily", data.one_day);
+  add("weekly", data.seven_day);
+  add("opus", data.seven_day_opus);
+  add("sonnet", data.seven_day_sonnet);
+  for (const w of data.model_scoped ?? []) {
+    if (/\bopus\b/i.test(w.display_name)) add("opus", w);
+    if (/\bsonnet\b/i.test(w.display_name)) add("sonnet", w);
+  }
+  return out;
+}
+
+async function claudeCapacity(run: ProcessRunner): Promise<Capacity> {
+  const options = { command: "claude", cwd: tmpdir(), maxOutputBytes: 128 * 1024 };
+  const auth = await run({ ...options, args: ["auth", "status", "--json"] });
+  if (claudeLoginMethod(JSON.parse(auth.stdout)) !== "claudeai") return {};
+  const { stdout } = await run({
+    ...options,
+    args: [
+      "--print",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--restricted",
+      "--strict-mcp-config",
+      "--tools",
+      "",
+      "--no-session-persistence",
+      "--settings",
+      JSON.stringify({ disableAllHooks: true, remoteControlAtStartup: false }),
+    ],
+    input: request,
+    until: (output) => response(output) !== null,
+  });
+  return parseClaudeCapacity(stdout);
+}
+
+export async function readCapacity(runner: ProcessRunner = runNativeProcess): Promise<CapacityMap> {
   const home = homedir();
-  const support = home + "/Library/Application Support/QuotaCell";
+  // launchd has a minimal PATH. Never pass the backup watcher's storage environment to a CLI.
   const env = {
     HOME: home,
     PATH: home + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
@@ -87,34 +127,25 @@ async function probe(provider: Provider) {
     LOGNAME: process.env.LOGNAME,
     TMPDIR: process.env.TMPDIR,
     LANG: "en_US.UTF-8",
-    TERM: "xterm-256color",
-    CODEXBAR_CONFIG: support + "/backend.json",
-    CODEXBAR_DISABLE_KEYCHAIN_ACCESS: "1",
   };
-  const options = {
-    cwd: support,
-    env,
-    maxBuffer: 131072,
-    timeout: 45000,
-    killSignal: "SIGKILL" as const,
-    encoding: "utf8" as const,
-  };
-  const auth = provider === "codex" ? ["login", "status"] : ["auth", "status", "--json"];
-  const status = await run(home + "/.local/bin/" + provider, auth, { ...options, timeout: 10000 });
-  if (provider === "codex") {
-    if (!/logged in using chatgpt/i.test(status.stdout + status.stderr)) return {};
-  } else {
-    const account = JSON.parse(status.stdout);
-    if (account.loggedIn !== true || account.authMethod !== "claude.ai") return {};
-  }
-  const result = await run(
-    home + "/Applications/QuotaCell.app/Contents/Helpers/CodexBarCLI",
-    ["usage", "--provider", provider, "--source", "cli", "--format", "json", "--no-credits"],
-    options,
-  );
-  return capacity(JSON.parse(result.stdout), provider, Date.now());
+  const run: ProcessRunner = (spec) => runner({ ...spec, env, timeoutMs: 20000 });
+  const started = Date.now();
+  const [codex, claude] = await Promise.all([
+    codexCapacity(run).catch(() => ({})),
+    claudeCapacity(run).catch(() => ({})),
+  ]);
+  const elapsed = Date.now() - started;
+  return elapsed >= 0 && elapsed < 3 * minute ? { codex, claude } : {};
 }
-export async function readCapacity(): Promise<CapacityMap> {
-  const [codex, claude] = await Promise.all(providers.map((p) => probe(p).catch(() => ({}))));
-  return { codex, claude };
+
+export async function sampleAllowance(
+  probe: () => Promise<CapacityMap> = readCapacity,
+): Promise<Allowance | null> {
+  const at = Date.now();
+  try {
+    const { codex = {}, claude = {} } = await probe();
+    return allowance.parse({ at, codex, claude });
+  } catch {
+    return null;
+  }
 }

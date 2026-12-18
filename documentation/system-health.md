@@ -54,7 +54,15 @@ For a new incident the watcher sends validated measurements, incident times, rec
 
 The parent checks local tracked source at the reported revision. It requests one diagnostic child for a new incident group, including an incident first seen after recovery. It updates the previous diagnosis on simple recovery. It must report impact, evidence, cause and confidence, mitigation, a durable fix, verification and rollback. When evidence is insufficient, it identifies the missing measurement. Neither parent nor child has authorization to change files, connect to production, access logs, deploy, contact others or make repairs. Approval mode and prompt instructions do not provide a complete sandbox.
 
-The Mac checks subscription login and uses the installed QuotaCell helper with CLI sources and helper Keychain access disabled. It starts no model for the quota probes. Only the aggregate remaining percentage and approved targets enter the prompt. The tightest reported session, daily, weekly or relevant model limit determines rank. A five-hour window is a session. Missing windows remain unknown. Synthetic values, expired windows and observations older than three minutes do not count. A provider needs at least one valid shared reading above the 3% reserve and no applicable lower limit.
+### AI subscriptions
+
+The enrolled Mac checks the two native subscription logins every ten minutes. Estio reads Codex through `account/rateLimits/read`. It uses Claude Code's restricted `get_usage` control request with behavior analysis disabled. The checks send no model prompt. They require the provider CLIs and existing ChatGPT and claude.ai logins. They need no quota helper, API key or additional service. A missing CLI, incompatible response or timeout leaves that provider unknown. Each provider has two commands with a twenty-second deadline each. The two providers run concurrently.
+
+The private Mac heartbeat carries only the sample time and remaining percentages for these checks. The server validates this optional field separately. It keeps the latest valid sample in a private `allowance.json` file. No account names, email addresses, transcripts, CLI output or credentials enter that file. A bad sample cannot invalidate a backup check. No tenant API or database table receives these readings.
+
+Open **System Health → AI subscriptions** with the matching sole Estio platform administrator account. The page checks the saved owner identity even when Gmail alerts are off. It shows the last sample, including reported model limits, and the preferred models at that time. A missing daily limit is unknown. A five-hour window is a session. The page hides percentages after thirty minutes. If readings stop, check the signed-in Mac, both login methods, the two binding files and the normal backup check-in. Allow two ten-minute cycles after installation. Keep raw login output private.
+
+Incident routing uses the same local sample. It never uses the server cache. The watcher rejects expired windows and samples older than three minutes. The tightest reported session, daily, weekly or applicable model limit determines rank. Each provider needs a shared reading. Every applicable limit must exceed the 3% reserve. Only the aggregate remaining percentage and approved targets enter the investigation prompt.
 
 | Difficulty | Codex High | Claude High |
 | --- | --- | --- |
@@ -65,7 +73,7 @@ Complex cases include suspected memory exhaustion, crash loops, unexplained rest
 
 Healthy checks and email tests do not start turns. The Mac forwards changes in the set of open checks, including recoveries. It can summarize short incidents that closed within the last hour. It skips samples older than twenty minutes. It combines changes while busy or rate limited. It permits four attempts per rolling hour, at least ten minutes apart. It checks thread settings and pending requests before sending. Keep the thread dedicated because its state could change between the check and submission. No new thread starts automatically.
 
-To stop T3 delivery, move the local binding file out of the monitor directory. Preserve the delivery record. The next Mac check stops requesting summaries. A previous request expires in thirty minutes. Keep Gmail and the backup watcher running. For a full rollback, use the normal guarded release procedure and reinstall the previous reviewed Mac watcher.
+To stop T3 delivery, move the local binding file out of the monitor directory. Preserve the delivery record. The next Mac check stops requesting summaries and collecting subscription readings. A previous request expires in thirty minutes. Keep Gmail and the backup watcher running. For a full rollback, use the normal guarded release procedure and reinstall the previous reviewed Mac watcher.
 
 ### Independent watcher
 

@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, issues, minute } from "../../lib/platform-health/report";
-import { capacity } from "./allowance";
 import { brief, describe, summarize, withBrief } from "./brief";
-import { investigation, routes } from "./investigation";
+import { routes } from "../../lib/platform-health/subscriptions";
+import { investigation } from "./investigation";
 import { forward, ready } from "./t3";
 import { releaseObservation } from "./services";
 import { sample, now } from "./fixture";
@@ -17,39 +17,6 @@ const usage = { claude: { weekly: 38, session: 11 }, codex: { weekly: 22 } };
 const incident = advance(null, { ...sample(), substo: false }, ["substo"]);
 const recovery = advance(incident, sample(now + 10 * minute), []);
 
-test("QuotaCell keeps per-provider windows distinct and strips account fields, synthetic windows and expired data", () => {
-  const data = {
-    provider: "claude",
-    source: "claude",
-    usage: {
-      updatedAt: time,
-      accountEmail: "private@example.test",
-      primary: { windowMinutes: 300, usedPercent: 22 },
-      secondary: { usedPercent: 71, windowMinutes: 10080 },
-      tertiary: { title: "Sonnet", usedPercent: 93 },
-      extraRateWindows: [{ title: "Opus", usageKnown: false, window: { usedPercent: 90 } }],
-    },
-  };
-  assert.deepEqual(capacity([data], "claude", now), { session: 78, weekly: 29, sonnet: 7 });
-  assert.deepEqual(capacity([data], "codex", now), {});
-  assert.deepEqual(capacity([data], "claude", now + 4 * minute), {});
-  assert.deepEqual(capacity([{ ...data, diagnostic: "error" }], "claude", now), {});
-  assert.deepEqual(capacity([{ ...data, source: "web" }], "claude", now), {});
-  const row = {
-    provider: "codex",
-    source: "codex-cli",
-    usage: {
-      updatedAt: time,
-      primary: { windowMinutes: 1440, usedPercent: 25 },
-      secondary: { windowMinutes: 10080, usedPercent: 0, isSyntheticPlaceholder: true },
-    },
-  };
-  assert.deepEqual(capacity([row], "codex", now), { daily: 75 });
-  assert.deepEqual(
-    capacity([{ ...row, usage: { ...row.usage, primary: { usedPercent: 0, resetsAt: time } } }], "codex", now),
-    {},
-  );
-});
 test("the tightest reported window ranks only eligible high-effort models by difficulty", () => {
   const medium = routes(usage, "medium");
   assert.deepEqual(
