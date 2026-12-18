@@ -31,7 +31,7 @@ export const issueText = {
 export type Issue = keyof typeof issueText;
 export const issue = z.custom<Issue>(v => typeof v === "string" && Object.hasOwn(issueText, v));
 export const drill = z.object({ at: iso, tables: z.number().int().positive(), migrations: z.number().int().positive(), media: z.number().int().nonnegative() });
-export const macReport = z.object({ at: iso, digest: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
+export const macReport = z.object({ briefs: z.unknown().optional(), at: iso, digest: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
 export const heartbeat = z.object({ at: iso, latest: receipt.nullable(), problems: z.array(issue) });
 export const snapshot = heartbeat.extend({
   free: z.number().nonnegative(), dbBytes: z.number().nonnegative(), macAt: iso.nullable(),

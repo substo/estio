@@ -1,3 +1,4 @@
+import { summarize } from "./brief";
 import { phoneOwner } from "./phone";
 import { mailOwner } from "./owner";
 import { publish } from "./heartbeat";
@@ -94,12 +95,10 @@ export async function collect(verified: boolean) {
     ...(processes?.metrics ?? { services: null, estioErrors: 0, substoErrors: 0, truncated: true }),
   });
   const inventoryDue = media !== null || (last?.points[0]?.at ?? at) <= at - 15 * 60000;
-  const keys = issues(
-    s,
-    last?.latest ?? null,
-    inventoryDue && mediaProblem(media, at),
-    problemsAt(backup.data, at, backup.running ?? backup.pending).some((k) => !["mac", "review"].includes(k)),
+  const backupProblems = problemsAt(backup.data, at, backup.running ?? backup.pending).filter(
+    (k) => !["mac", "review"].includes(k),
   );
+  const keys = issues(s, last?.latest ?? null, inventoryDue && mediaProblem(media, at), backupProblems.length > 0);
   const report = advance(last, s, keys);
   const write = async () => {
     report.duration = Date.now() - at;
@@ -122,7 +121,9 @@ export async function collect(verified: boolean) {
   } else report.notifyFailed = true;
   await write();
   if (verified && pg) {
-    await mailOwner(keys).catch(() => console.error("Gmail status unavailable"));
+    await mailOwner(keys, () => summarize(report, backupProblems)).catch(() =>
+      console.error("Gmail status unavailable"),
+    );
     await phoneOwner(keys).catch(() => console.error("Phone settings unavailable"));
   }
 }

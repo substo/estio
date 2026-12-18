@@ -34,3 +34,16 @@ NODE_OPTIONS=--max-old-space-size=6144 npm run typecheck
 Have the keeper check both domains, release identity, signed-in navigation, anonymous and Substo denial, collector freshness, two timed samples, statement deltas, media progress and bounded collection duration. Preserve unrelated active releases. Do not send test messages or run real restores during acceptance.
 
 Owner-controlled off-host key recovery, an independent always-on watcher, real Google authorization, phone authorization, separately recoverable media, actual sign-in, KMS access and full replacement recovery remain unverified. Follow [System Health operations](../system-health.md).
+
+## Release and owner follow-up
+
+The keeper deployed f5a26297. Both public sites responded. Signed-in Estio navigation worked and anonymous and Substo access failed as required. The 14:27 and 14:32 UTC samples passed. The 14:34 media pass checked 12 Substo objects. The 14:37 UTC sample took 974 ms with no open incidents. Gmail accepted the owner's test at 14:37 UTC. The owner confirmed inbox receipt. This supersedes the pending Google and smoke checks above. It does not certify external outage coverage or recovery.
+
+## Incident summaries, local candidate
+
+The follow-up enriches owner Gmail and optionally forwards a short, validated snapshot to one dedicated T3 thread. The owner approved both improvements. No new email or live T3 incident occurred during these checks.
+
+- The focused suite passed 57 tests, including nine new cases in `scripts/health/brief.test.ts`. The mocks cover owner Gmail, incident duration, readings, trend gaps, private heartbeat compatibility, T3 status gates, prompt input filtering, rate limits, a lost response and short incidents.
+- The synthetic Substo failure snapshot with a prior sample occupied 572 bytes. Building and size-checking 1,000 packets averaged 0.044 ms each on the Mac. This excludes network time, model work and loading the report. The optional packet must fit the existing 4 KiB total receipt limit.
+- The bundled Mac monitor passed the Node syntax check. The installed T3 CLI returned thread status with zero messages under the limited environment. The owner approved one dedicated scratch thread. Its private Mac binding matched the idle Codex thread under approval-required mode. This check started no model turn. Installation of the updated watcher and live delivery remain release checks.
+- The gated TypeScript check passed for the collector, both backup monitors, the brief tests and their dependencies. Git whitespace checks passed.
