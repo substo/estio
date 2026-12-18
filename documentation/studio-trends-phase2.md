@@ -2,7 +2,7 @@
 
 18 December 2026 · Estio and Substo · Plan: [studio-trends-plan.md](studio-trends-plan.md) · Delivery: [studio-trends-delivery.md](studio-trends-delivery.md) phase 2 · Prerequisite: [phase 1](studio-trends-phase1.md) at `b218534c`.
 
-This page is the build contract for phase 2. It becomes the phase record when the release report is added at the end.
+This page records the Phase 2 contract and release evidence.
 
 ## Scope in one paragraph
 
@@ -15,6 +15,8 @@ No monitors, schedules, observations, scores, browser routes, media access or pr
 ## 1. Data (migration `20261219295000_studio_trends_review_inbox`)
 
 Additive, in schema `studio`, following the existing Studio migration conventions (`BEGIN/COMMIT`, `SET search_path=''` functions, `REVOKE ALL … FROM PUBLIC`, `GRANT EXECUTE … TO service_role`, Location FKs with `ON DELETE CASCADE`).
+
+Apply `20261219295500_studio_trends_inbox_runtime_reads` after the inbox migration and before Phase 3's `20261219296000_studio_trends_connections`. The private PostgreSQL restore grants reads to `estio_app` on Studio tables that exist at restore time. The follow-up grants `SELECT` on the six new tables the inbox reads directly. The alias table stays private. The five membership-fenced commands use the original `service_role` grants, which `estio_app` inherits. Phase 3 can repeat the six read grants in `20261219298000_studio_trends_runtime_reads`.
 
 | Table | Purpose and key rules |
 | --- | --- |
@@ -69,13 +71,13 @@ Before writing, check every trigger on `studio.studio_records` insert (search in
 
 ## Release report (2026-12-18)
 
-**State: implemented, tested on fixtures and disposable databases, pushed. Not deployed.** Release hold: phase 1 (`b218534c`) merged into `release/studio-go-live`, but its production deployment failed on a database timeout. No deploy request was sent for phase 2. The database is moving to plain PostgreSQL on Hetzner. Phase 2 must follow a successful phase 1 deployment, in order.
+**State: Phase 2 release candidate.** The verified private PostgreSQL handover shipped `0969fe10`, which includes Phase 1 (`b218534c`). The earlier Phase 1 timeout is historical. The owner cleared the hold for Phase 2. This candidate merges canonical `f5a26297` and the Phase 2 inbox at `46a65265`.
 
 ### What was built
 
 | Part | Files |
 | --- | --- |
-| Data | `prisma/migrations/20261219295000_studio_trends_review_inbox` (7 tables, 5 commands, 2 internal helpers). Additive. Portable: legacy API roles are granted or revoked only where they exist. Needs PostgreSQL 15 or later (`ON DELETE SET NULL (column)`). |
+| Data | `20261219295000_studio_trends_review_inbox` adds seven tables, five commands and two internal helpers. `20261219295500_studio_trends_inbox_runtime_reads` adds six reads for the private runtime role. Both migrations handle absent roles. PostgreSQL 15 or later supports `ON DELETE SET NULL (column)`. |
 | Server | `lib/studio/trends/{opt-in,share-intake,inbox-policy,inbox-service,inbox,route-guard,route-handlers}.ts`, `app/api/studio/trends/**`. The actor always comes from the session. Impersonation cannot write. Platform admins without a membership row are not members. |
 | Guard | `library-auto-enrich.tsx` skips `link_only` sources and marks its requests `automatic`. `importStudioLibrary` returns early with no fetch, save or summary for an automatic request on a `linkOnly` source. `RelatedYoutubeVideos` does not search by itself on a `linkOnly` source. Explicit **Add source** is unchanged. |
 | Library | `library/page.tsx` branches to Trends before any Library query. Tabs: Imported · Trends (only when the kill switch allows the Location) · Watched channels. New `trends-*.tsx` components, `trends-inbox.css`, and `share_target` in `public/manifest.webmanifest`. |
@@ -84,25 +86,27 @@ Before writing, check every trigger on `studio.studio_records` insert (search in
 
 | Command | Result |
 | --- | --- |
-| `bash scripts/test-studio-trends-inbox.sh` | Pass. 206 Studio migrations applied in order on disposable PostgreSQL 17.10. SQL assertions (65-call denial matrix and record/job counts around every action), 8 concurrency scenarios, 13 service tests with real SQL, migration evidence including a cluster without the legacy roles. |
-| `npx tsx --test lib/studio/trends/*.test.ts lib/studio/trends/probes/*.test.ts "app/(main)/studio/_components/library-auto-enrich.test.ts" lib/studio/library-import*.test.ts lib/studio/library-presentation.test.ts studio/tests/trends-inbox-static.test.ts` | 299 tests: 286 pass, 0 fail, 13 skipped (the DB tests, which run in the script above). |
+| `bash scripts/test-studio-trends-inbox.sh` | Passed on disposable PostgreSQL 17.10. The filtered chain applied 208 migrations through the runtime grant. Passed the 65-call denial matrix, eight concurrency scenarios and all 13 service tests as `estio_app`. The separate migration runner passed the same 13 service tests on a role-free cluster. |
+| `npx tsx --test lib/studio/trends/*.test.ts lib/studio/trends/probes/*.test.ts "app/(main)/studio/_components/library-auto-enrich.test.ts" lib/studio/library-import*.test.ts lib/studio/library-presentation.test.ts studio/tests/trends-inbox-static.test.ts scripts/postgres/handover.test.ts` | 289 passed and 13 DB tests ran separately. Includes the PostgreSQL claim hold checks. |
 | `npx tsx --test studio/tests/trends-inbox-browser.test.ts` | 8 of 8 pass. Both editions at 1280×800 and 390×844. See [browser evidence](2026-12-18-trends-phase2/browser-evidence.md). |
-| `NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck` | No errors in phase 2 files. 236 earlier errors remain in unrelated tracked files (`tmp/`, `SIMRelay`, `lib/device-tunnel`, `scripts/whatsapp-web-bridge-service.ts`). The default heap runs out of memory. |
+| `NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck` | The guarded repository typecheck reported 236 diagnostics. All 63 files with diagnostics are outside the Phase 2 diff. |
 
 Evidence: [migration](2026-12-18-trends-phase2/migration-evidence.md), [browser](2026-12-18-trends-phase2/browser-evidence.md). Idle network: the Trends view makes no API call on load and no request in a 5 s idle window at both widths and in both editions. No `setInterval` or `EventSource` runs. A static test confirms the Trends branch never mounts `LibraryAutoEnrich`, `AutoRefresh` or saved-source search.
 
 Earlier failures that are not phase 2 work: `library-browse.test.tsx` and `library-cards.test.tsx` fail on a `server-only` import (`form-polish-tracker.md`). `scripts/test-studio-library-bin-search.sh` stops at `20261219280000_studio_transcript_correction_batches` because its migration filter leaves out the Knowledge v2 chain.
 
-### Flags and activation (for the keeper, after a successful phase 1 deployment)
+### Deployment and later activation
 
-Trends stays off after deploy. Nothing monitors, fetches or processes. To turn on the inbox for one test Location:
+Keep Trends off for this deployment. Leave the environment and Location settings as they are for the keeper smoke.
 
-1. Deploy through the canonical release. `prisma migrate deploy` applies `20261219295000_studio_trends_review_inbox`.
-2. Add `STUDIO_TRENDS_ENABLED=1` and `STUDIO_TRENDS_LOCATION_IDS=<location id>[,<id>…]` to the server env file. Restart the web process. This is the server kill switch.
-3. As an admin of that Location, open `/studio/library?view=trends` and select **Turn on Trends inbox**. Members then see the inbox.
-4. To stop: an admin selects **Turn off Trends** (data kept), or remove the Location from `STUDIO_TRENDS_LOCATION_IDS`, or unset `STUDIO_TRENDS_ENABLED`. Saved contenders, decisions and imported sources stay.
+1. Deploy through the canonical release. Confirm that `prisma migrate deploy` applies the inbox migration and then the runtime read migration.
+2. Verify signed-in smoke on Estio and Substo before any rollout.
 
 Smoke on estio.co and substo.com: `/studio/library` (Imported unchanged, no Trends tab while the kill switch is off), `/studio/library?view=trends` (the "not available" state while off), `/studio/library?view=channels` (unchanged).
+
+For a separately authorized rollout, set `STUDIO_TRENDS_ENABLED=1` and `STUDIO_TRENDS_LOCATION_IDS=<location id>[,<id>…]` in the server environment and restart the web process. Open the Trends view as an admin of an allowed Location and select **Turn on Trends inbox**.
+
+To stop the rollout, select **Turn off Trends**, remove the Location from the allowlist or unset `STUDIO_TRENDS_ENABLED`. Saved contenders, decisions and imported sources stay.
 
 ### Rollback
 
@@ -111,5 +115,5 @@ Revert the phase 2 commits and redeploy. The migration is additive. Its tables c
 ### Remaining live checks and limits
 
 - Signed-in Next.js navigation, the real Origin check, `router.refresh()`, Safari, Firefox, dark mode, a screen reader and a real phone share sheet were not tested. The browser tests use fixtures.
-- The production migration ledger and a migration on the future plain-PostgreSQL server are not tested. The real `KW010` erasure guard is covered only by a stand-in trigger.
+- The keeper verifies the production migration ledger during deployment. The local tests cover the `KW010` erasure guard with a stand-in trigger.
 - No platform API capability is verified (phase 1). Trends shows **Latest** only. Top picks render only when observations support them (phase 3 and 4).

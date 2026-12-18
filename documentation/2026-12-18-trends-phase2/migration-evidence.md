@@ -1,8 +1,19 @@
 # Studio Trends phase 2: migration evidence
 
-18 December 2026 · migration `prisma/migrations/20261219295000_studio_trends_review_inbox/migration.sql` · contract: [studio-trends-phase2.md](../studio-trends-phase2.md)
+18 December 2026 · Phase 2 migrations `20261219295000_studio_trends_review_inbox` and `20261219295500_studio_trends_inbox_runtime_reads` · contract: [studio-trends-phase2.md](../studio-trends-phase2.md)
 
-All runs use temporary PostgreSQL 17 clusters on private Unix sockets, created and deleted by the script. They use synthetic data, no network, no provider and no production or Supabase database. Both `DATABASE_URL` and `DIRECT_URL` are set to the disposable URL for the TypeScript test, and the test refuses any other host.
+The runners create and delete temporary PostgreSQL 17 clusters. They use synthetic data, private Unix sockets and `LC_ALL=C`. Both `DATABASE_URL` and `DIRECT_URL` point to the disposable socket for the service tests. The tests verify the socket and database marker before changing fixtures.
+
+## Private PostgreSQL runtime verification
+
+The canonical merge adds the Knowledge watch collector migration before the inbox. The main runner applies 208 migrations in the filtered chain. It checks the permissions after applying the runtime grant migration once and again after reapplying it.
+
+- `estio_app` has SELECT on settings, contenders, origins, reviews, review events and seen state. Direct alias reads, table writes, sequence access and privilege delegation are denied.
+- The runtime inherits EXECUTE on exactly five inbox commands from `service_role`. Internal helpers stay private. The fixture checks the login and confirms it lacks superuser and bypass-RLS privileges.
+- All 13 inbox service tests passed with the restricted runtime login. An owner client sets up and inspects fixtures. The real service uses `estio_app` for all inbox operations in both editions.
+- The SQL runner passed the 65-call denial matrix and all eight concurrency scenarios. Missing-role checks preserve existing ACLs and confirm that a runtime role without `service_role` receives only its reads.
+
+The grant migration sorts before `20261219296000_studio_trends_connections`. Phase 3's `20261219298000_studio_trends_runtime_reads` repeats the six grants and adds its own permissions.
 
 ## Command
 
@@ -16,8 +27,8 @@ bash scripts/test-studio-trends-migration.sh # the evidence below only
 ```
 command: bash scripts/test-studio-trends-migration.sh (also run at the end of bash scripts/test-studio-trends-inbox.sh)
 PostgreSQL server: PostgreSQL 17.10 (Homebrew) on aarch64-apple-darwin24.6.0, compiled by Apple clang version 17.0.0 (clang-1700.6.4.2), 64-bit
-Studio migrations in the filtered ordered list: 206 (of 296 migration directories; the rest are CRM-only and touch no Studio object)
-applied before the new migration: 205 ordered (base 20261028100000_studio_schema through 20261219294000_studio_source_comments)
+Studio migrations through the inbox schema in the filtered ordered list: 207
+applied before the new migration: 206 ordered (base 20261028100000_studio_schema through 20261219295000_knowledge_watch_collectors)
 Trends objects before: 0 tables, 0 indexes and sequences, 0 functions
 forced failure before COMMIT: rejected (division by zero); Trends objects after: 0 tables, 0 indexes and sequences, 0 functions
 apply: command tags in order: BEGIN COMMIT (first BEGIN before the first CREATE TABLE, one COMMIT at the end); warnings: 0
@@ -25,18 +36,21 @@ Trends objects after: 7 tables, 19 indexes and sequences, 8 functions
 privileges on cluster A (roles present): 5 of 8 functions executable by service_role; PUBLIC executable: 0; anon/authenticated table privileges: 0
 second apply of the raw file: rejected with: relation "studio_trends_settings" already exists
 schema after the rejected second apply is identical to after the first (catalog digest equal): yes
+grant migration with service_role but no estio_app: ACLs unchanged
 cluster B roles anon/authenticated/service_role present: 0
-restored the pre-migration schema into B: 1053 studio functions, 166 studio tables; Trends objects before: 0 tables, 0 indexes and sequences, 0 functions
+restored the pre-migration schema into B: 1054 studio functions, 166 studio tables; Trends objects before: 0 tables, 0 indexes and sequences, 0 functions
 apply on B: command tags: BEGIN COMMIT ; errors: 0; Trends objects after: 7 tables, 19 indexes and sequences, 8 functions
 B: legacy roles still absent after the migration: 0 present; function ACL has only the owner: 1 distinct ACL value(s)
-inbox service test on the role-free cluster: ℹ pass 13 ℹ fail 0 
+grant migration with neither estio_app nor the legacy roles: ACLs unchanged
+inbox service test on the role-free cluster: ℹ pass 13 ℹ fail 0
+grant migration with estio_app but no service_role: table reads granted and commands remain closed
 Supabase-specific features in the migration: none found
 role names in the migration: 125:'anon' 125:'authenticated' 125:'service_role' 381:'service_role'  (all inside IF EXISTS (SELECT 1 FROM pg_roles ...) guards)
 ```
 
 ## What this shows
 
-- **Order and count.** The runner applies the base Studio migration, then the 205 earlier Studio/Knowledge/AI-route migrations in timestamp order, then the new one last (206 in the filtered list; 296 directories exist, the others are CRM-only and touch no Studio object).
+- **Order and count.** The migration runner applies 206 ordered migrations before the inbox schema. The main runner follows the inbox schema with the runtime grant migration.
 - **Transaction.** The file has its own `BEGIN` … `COMMIT`. Applied without `--single-transaction`, as Prisma sends it, psql reports one `BEGIN` and one `COMMIT`. A copy with `SELECT 1/0` inserted before `COMMIT` fails and leaves zero Trends tables, indexes and functions: the whole file is one atomic unit.
 - **Second application.** The raw file run a second time is rejected (`relation "studio_trends_settings" already exists`) and the catalog digest (tables and function bodies) is identical afterwards. This is not an idempotent migration (no `IF NOT EXISTS`); that is the normal rule for these migrations. Prisma `migrate deploy` never re-applies a recorded migration, so the second apply cannot happen through Prisma.
 - **Privileges.** Where the legacy roles exist, `service_role` can execute the five public functions (`set_enabled`, `submit_link`, `decide`, `mark_seen`, `import_link`), the two helpers and the trigger function are private, and `PUBLIC`, `anon` and `authenticated` have nothing.

@@ -5,12 +5,13 @@
 #      (no owners, no grants), the new migration is applied, and the TypeScript inbox service test runs against it.
 # Prints "EVIDENCE:" lines. No credentials, network, providers or production database: only private Unix sockets of temporary clusters.
 set -euo pipefail
-export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export LC_ALL=C
 cd "$(dirname "$0")/.."
 for pg in /opt/homebrew/opt/postgresql@17/bin /usr/lib/postgresql/17/bin; do [ -x "$pg/initdb" ] && PATH="$pg:$PATH"; done
 for binary in initdb pg_ctl psql pg_dump; do command -v "$binary" >/dev/null; done
 [[ "$(pg_ctl --version)" == *" 17."* ]] || { echo "PostgreSQL 17 is required" >&2; exit 1; }
 new=20261219295000_studio_trends_review_inbox
+reads=prisma/migrations/20261219295500_studio_trends_inbox_runtime_reads/migration.sql
 port_a=55472; port_b=55473
 dir_a=$(mktemp -d "${TMPDIR:-/tmp}/estio-trends-inbox.XXXXXX"); dir_b=$(mktemp -d "${TMPDIR:-/tmp}/estio-trends-inbox.XXXXXX")
 cleanup() {
@@ -34,10 +35,10 @@ read -r -a run_b_admin <<<"$(psql_for "$dir_b" $port_b template1)"
 # ---- A. The chain through the migration before the new one --------------------------------------------------------------------
 start_cluster "$dir_a" $port_a
 "${run_a[@]}" --quiet --file=studio/tests/crm-fixture.sql --file=prisma/migrations/20261028100000_studio_schema/migration.sql --file=studio/tests/crm-fixture-writes.sql >"$dir_a/setup.log"
-all=$(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|knowledge_|brand_profile|ai_route|crm_ai_route)' | sort)
-# Later phase migrations (phase 3 connections and monitoring) sort after this one and are applied by their own scripts.
-before=$(grep -v "^$new\$" <<<"$all" | grep -v '^20261028100000_' | awk -v n="$new" '$0 < n' || true)
+all=$(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|knowledge_|brand_profile|ai_route|crm_ai_route)' | sort | awk -v end="$new" '$0 <= end')
+before=$(grep -v "^$new\$" <<<"$all" | grep -v '^20261028100000_' || true)
 case "$all" in *"$new"*) ;; *) echo "new migration is missing from the list" >&2; exit 1 ;; esac
+[ "$(tail -1 <<<"$all")" = "$new" ] || { echo "the new migration is not the last Studio migration" >&2; exit 1; }
 "${run_a[@]}" --quiet --command='CREATE TABLE public.settings_documents (scope_type text, scope_id text, domain text, payload jsonb)' >>"$dir_a/setup.log"
 applied=1
 for migration in $before; do
@@ -51,7 +52,7 @@ done
 trends_objects="select (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='studio' and c.relname like 'studio\_trends\_%' and c.relkind='r') || ' tables, ' || (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='studio' and c.relname like 'studio\_trends\_%' and c.relkind in ('i','S')) || ' indexes and sequences, ' || (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='studio' and p.proname like 'studio\_trends\_%') || ' functions'"
 evidence "command: bash scripts/test-studio-trends-migration.sh (also run at the end of bash scripts/test-studio-trends-inbox.sh)"
 evidence "PostgreSQL server: $("${run_a[@]}" -qAt -c 'select version()')"
-evidence "Studio migrations in the filtered ordered list: $(wc -l <<<"$all" | tr -d ' ') (of $(ls prisma/migrations | grep -c '^[0-9]') migration directories; the rest are CRM-only and touch no Studio object)"
+evidence "Studio migrations through the inbox schema in the filtered ordered list: $(wc -l <<<"$all" | tr -d ' ')"
 evidence "applied before the new migration: $applied ordered (base 20261028100000_studio_schema through $(tail -1 <<<"$before"))"
 evidence "Trends objects before: $("${run_a[@]}" -qAt -c "$trends_objects")"
 pg_dump --host="$dir_a/socket" --port=$port_a --username=studio_test --dbname=postgres --no-owner --no-privileges --no-comments --file="$dir_a/pre-migration.sql"
@@ -78,6 +79,14 @@ evidence "second apply of the raw file: rejected with: $(grep -m1 -o 'relation "
 evidence "schema after the rejected second apply is identical to after the first (catalog digest equal): $([ "$(snapshot)" = "$snap_once" ] && echo yes || echo NO)"
 [ "$(snapshot)" = "$snap_once" ]
 
+# The follow-up grants must leave the existing ACLs intact when estio_app is absent.
+acl_sql="select relname, relacl from pg_class where relnamespace='studio'::regnamespace and relname like 'studio\_trends\_%' order by relname;
+select oid::regprocedure, proacl from pg_proc where pronamespace='studio'::regnamespace and proname like 'studio\_trends\_%' order by proname"
+acl_before=$("${run_a[@]}" -qAt -c "$acl_sql")
+"${run_a[@]}" --quiet --file="$reads"
+[ "$("${run_a[@]}" -qAt -c "$acl_sql")" = "$acl_before" ]
+evidence "grant migration with service_role but no estio_app: ACLs unchanged"
+
 # ---- B. A plain PostgreSQL cluster without the legacy API roles ----------------------------------------------------------------
 start_cluster "$dir_b" $port_b
 roles_b=$("${run_b_admin[@]}" -qAt -c "select count(*) from pg_roles where rolname in ('anon','authenticated','service_role')")
@@ -92,12 +101,24 @@ evidence "restored the pre-migration schema into B: $("${run_b[@]}" -qAt -c "sel
 "${run_b[@]}" --file="prisma/migrations/$new/migration.sql" >"$dir_b/apply.out" 2>"$dir_b/apply.err"
 evidence "apply on B: command tags: $(grep -E '^(BEGIN|COMMIT|ROLLBACK)$' "$dir_b/apply.out" | tr '\n' ' '); errors: $(grep -c ERROR "$dir_b/apply.err" || true); Trends objects after: $("${run_b[@]}" -qAt -c "$trends_objects")"
 evidence "B: legacy roles still absent after the migration: $("${run_b[@]}" -qAt -c "select count(*) from pg_roles where rolname in ('anon','authenticated','service_role')") present; function ACL has only the owner: $("${run_b[@]}" -qAt -c "select count(distinct p.proacl::text) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='studio' and p.proname like 'studio\_trends\_%' and p.prokind='f'") distinct ACL value(s)"
+acl_before=$("${run_b[@]}" -qAt -c "$acl_sql")
+"${run_b[@]}" --quiet --file="$reads"
+[ "$("${run_b[@]}" -qAt -c "$acl_sql")" = "$acl_before" ]
+evidence "grant migration with neither estio_app nor the legacy roles: ACLs unchanged"
 "${run_b[@]}" --quiet --file=studio/tests/trends-inbox-fixture.sql >>"$dir_b/setup.log"
 "${run_b[@]}" --quiet --command="CREATE TABLE public.estio_disposable_marker (port int NOT NULL); INSERT INTO public.estio_disposable_marker VALUES ($port_b)" >>"$dir_b/setup.log"
 url_b="postgresql://studio_test@localhost:$port_b/trends_service?host=$dir_b/socket"
-STUDIO_TEST_DATABASE_URL="$url_b" STUDIO_TEST_PORT="$port_b" DATABASE_URL="$url_b" DIRECT_URL="$url_b" \
-  npx tsx --test lib/studio/trends/inbox-service.db.test.ts >"$dir_b/service-test.out" 2>&1 || { tail -40 "$dir_b/service-test.out" >&2; echo "inbox service test failed on the role-free cluster" >&2; exit 1; }
+STUDIO_TEST_DATABASE_URL="$url_b" STUDIO_TEST_FIXTURE_DATABASE_URL= STUDIO_TEST_PORT="$port_b" DATABASE_URL="$url_b" DIRECT_URL="$url_b" \
+  ./node_modules/.bin/tsx --test lib/studio/trends/inbox-service.db.test.ts >"$dir_b/service-test.out" 2>&1 || { tail -40 "$dir_b/service-test.out" >&2; echo "inbox service test failed on the role-free cluster" >&2; exit 1; }
 evidence "inbox service test on the role-free cluster: $(grep -E '^ℹ (pass|fail) ' "$dir_b/service-test.out" | tr '\n' ' ')"
+
+# An app role without service_role can receive the reads. The migration must not open the commands.
+"${run_b[@]}" --quiet --command='CREATE ROLE estio_app' --file="$reads"
+[ "$("${run_b[@]}" -qAt -c "
+  SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role')
+    AND has_table_privilege('estio_app', 'studio.studio_trends_settings', 'SELECT')
+    AND NOT has_function_privilege('estio_app', 'studio.studio_trends_set_enabled(text,text,text,boolean,bigint)', 'EXECUTE')")" = t ]
+evidence "grant migration with estio_app but no service_role: table reads granted and commands remain closed"
 
 # Supabase- or role-specific features the migration would need (any hit is listed, none is expected).
 hits=$(grep -nEi 'supabase|auth\.(uid|jwt|role)|storage\.|pgsodium|pg_net|pg_graphql|vault\.|extensions\.|realtime|postgrest|\bpublication\b|row level security|create policy' "prisma/migrations/$new/migration.sql" || true)
