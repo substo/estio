@@ -46,6 +46,7 @@ export interface StudioDeviceSummary {
 type DeviceRow = Omit<StudioDeviceSummary, "last_seen_at" | "capabilities" | "online" | "busy" | "status" | "processingEnabled" | "paused" | "config" | "commands" | "research"> & {
   seen_at: string | null; report: Record<string, unknown>; processing_enabled: boolean; paused: boolean; desired_config: Record<string, unknown>;
   config_version: number; applied_config_version: number; config_status: StudioDeviceSummary["config"]["status"]; config_report: Record<string, unknown>;
+  paired_by_viewer: boolean;
 };
 export const hashStudioDeviceToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -66,7 +67,8 @@ function safeConfigReport(value: Record<string, unknown>): StudioDeviceSummary["
 
 export async function getStudioDevices(locationId: string) {
   const access = await getStudioAccess(locationId); if (!access) return null;
-  const rows = await studioDb.rows<DeviceRow>(Prisma.sql`select id,name,platform,created_at,revoked_at,seen_at,release,started_at,allowed_kinds,report,processing_enabled,paused,desired_config,config_version,applied_config_version,config_status,config_report from studio.studio_devices t where location_id = ${access.locationId} and app = ${access.app} and revoked_at is null order by seen_at desc nulls last, created_at desc, id limit 100`);
+  const rows = await studioDb.rows<DeviceRow>(Prisma.sql`select id,name,platform,created_at,revoked_at,seen_at,release,started_at,allowed_kinds,report,processing_enabled,paused,desired_config,config_version,applied_config_version,config_status,config_report,
+    created_by = ${access.userId} as paired_by_viewer from studio.studio_devices t where location_id = ${access.locationId} and app = ${access.app} and revoked_at is null order by seen_at desc nulls last, created_at desc, id limit 100`);
   const active = rows.map(row => row.id);
   const [running, commands] = active.length ? await Promise.all([
     studioDb.rows<{ device_id: string }>(Prisma.sql`select device_id from studio.studio_jobs t where location_id = ${access.locationId} and device_id = any(string_to_array(${active.join(",")}, ',')::uuid[]) and status = ${'running'} limit 100`),
@@ -74,7 +76,7 @@ export async function getStudioDevices(locationId: string) {
   ]) : [[], []];
   const busy = new Set(running.map(job => job.device_id));
   const now = Date.now();
-  return { canManage: canManageStudioAi(access) && !(await auth()).actor, devices: rows.map((row): StudioDeviceSummary => {
+  return { canManage: canManageStudioAi(access) && !(await auth()).actor, ownedDeviceIds: rows.filter(row => row.paired_by_viewer).map(row => row.id), devices: rows.map((row): StudioDeviceSummary => {
     const online = !row.revoked_at && deviceOnline(row.seen_at, row.report, now);
     const status: StudioDeviceStatus = row.revoked_at ? "revoked" : row.paused ? "paused" : !online ? "offline" : busy.has(row.id) ? "busy" : "online";
     const latest: StudioDeviceCommandSummary[] = [];

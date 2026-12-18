@@ -5,6 +5,8 @@
 import { LINK_MESSAGES } from "@/lib/studio/trends/inbox-policy";
 import type { ContenderItem, ContenderState } from "@/lib/studio/trends/inbox-service";
 
+export const trendsDevicesHref = "/settings/computer?from=studio&trends=1#trends-devices";
+
 export const PLATFORM_LABELS: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube" };
 export const FORMAT_LABELS: Record<string, string> = {
   reel: "Reel", short: "Short", long_video: "Video", video: "Video", live: "Live", image: "Photo", carousel: "Carousel", story: "Story", text: "Post", unknown: "Post",
@@ -49,7 +51,7 @@ export function relativeTime(iso: string, now = Date.now()): string {
 }
 
 export function originAction(origin: NonNullable<ContenderItem["originSummary"]["latest"]>): string {
-  return { paste: "Pasted", share: "Shared", monitor: "Found by monitoring" }[origin];
+  return { paste: "Pasted", share: "Shared", monitor: "Found by monitoring", mac_browser: "Sent from a Mac" }[origin];
 }
 
 export function originLabel(summary: ContenderItem["originSummary"]): string {

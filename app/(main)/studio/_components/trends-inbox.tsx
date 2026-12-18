@@ -19,7 +19,7 @@ import { trendsApi } from "./trends-api";
 import { TrendsCard } from "./trends-card";
 import { TrendsDetailDialog } from "./trends-detail-dialog";
 import { TrendsIntakeDialog, type IntakeResult, type SharePrefill } from "./trends-intake-dialog";
-import { languageLabel, matchesFilters, platformLabel, stateLabel } from "./trends-presentation";
+import { languageLabel, matchesFilters, platformLabel, stateLabel, trendsDevicesHref } from "./trends-presentation";
 import { TrendsTopPicks } from "./trends-top-picks";
 
 const SEGMENTS: readonly Segment<TrendsSegment>[] = [
@@ -61,10 +61,12 @@ function replaceReviewedItem(entry: RecommendationEntry, item: ContenderItem): R
   return { item, recommendation: eligible ? entry.recommendation : null };
 }
 
-export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery, initial, initialError, initialPost, postError, prefill, coverage }: {
+export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery, initial, initialError, initialPost, postError, prefill, coverage,
+  processingEnabled = false, deviceSettingsAvailable = false }: {
   locationId: string; locationName: string; tenantWord: string;
   initialQuery: TrendsResultsQuery; initial: RecommendationPage | null; initialError?: string | null;
   initialPost?: ContenderItem | null; postError?: string; prefill?: SharePrefill | null; coverage?: ReactNode;
+  processingEnabled?: boolean; deviceSettingsAvailable?: boolean;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(() => initial ? prepare(initial, initialQuery) : null);
@@ -340,7 +342,10 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
       }} />
     <div className="trends-heading">
       <h2 className="fm-h3" ref={heading} tabIndex={-1}>{title}</h2>
-      <FormButton variant="secondary" size="sm" aria-disabled={loading !== null} onClick={showNew}>Show new picks</FormButton>
+      <div className="trends-actions">
+        {deviceSettingsAvailable ? <Link prefetch={false} className="fm-link" href={trendsDevicesHref}>Trends device settings</Link> : null}
+        <FormButton variant="secondary" size="sm" aria-disabled={loading !== null} onClick={showNew}>Show new picks</FormButton>
+      </div>
     </div>
     <div role="status" aria-live="polite" className="grid gap-2">
       {undo ? <p className="trends-note"><span>Dismissed.</span><FormButton variant="link" size="sm" loading={undoPending} onClick={() => void undoDismiss()}>Undo</FormButton></p> : null}
@@ -366,7 +371,7 @@ export function TrendsInbox({ locationId, locationName, tenantWord, initialQuery
     {nextCursor ? <div className="trends-footer" style={{ justifyContent: "center" }}><FormButton variant="secondary" loading={loading === "more"} disabled={loading === "list"}
       onClick={() => void load(query, nextCursor)}>Load more</FormButton></div> : null}
     {coverage}
-    <TrendsDetailDialog locationId={locationId} item={active} recommendation={selectedEvidence} onClose={() => {
+    <TrendsDetailDialog locationId={locationId} tenantWord={tenantWord} processingEnabled={processingEnabled} item={active} recommendation={selectedEvidence} onClose={() => {
       setActive(null);
       if (initialPost) writeUrl(query);
     }} onChange={changed} onDismissed={dismissed}

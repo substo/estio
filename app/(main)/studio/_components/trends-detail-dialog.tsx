@@ -10,6 +10,7 @@ import type { RecommendationExplanation } from "@/lib/studio/trends/ranking/reco
 import { TrendsEvidence } from "./trends-evidence";
 import { TrendsFeedback } from "./trends-feedback";
 import { trendsApi } from "./trends-api";
+import { TrendsProcessingDialog, type ProcessingRecovery } from "./trends-processing-dialog";
 import {
   creatorName, DISMISS_REASONS, formatLabel, languageLabel, originAction, originLabel, platformLabel, relativeTime, stateLabel, urlHostPath,
 } from "./trends-presentation";
@@ -23,8 +24,9 @@ const withReview = (item: ContenderItem, state: string, version: number): Conten
  * The card detail Dialog. Nothing is fetched until it opens. The original link opens in a new tab.
  * Decisions update the card in place (the parent keeps list order). Import link saves one Library source and starts no work.
  */
-export function TrendsDetailDialog({ locationId, item, recommendation, onClose, onChange, onDismissed, onCloseFocus }: {
+export function TrendsDetailDialog({ locationId, tenantWord, processingEnabled, item, recommendation, onClose, onChange, onDismissed, onCloseFocus }: {
   locationId: string; item: ContenderItem | null; onClose: () => void;
+  tenantWord: string; processingEnabled: boolean;
   recommendation: RecommendationExplanation | null;
   /** The card changed (decision, import, or the latest state after a conflict). */
   onChange: (item: ContenderItem) => void;
@@ -35,17 +37,27 @@ export function TrendsDetailDialog({ locationId, item, recommendation, onClose, 
 }) {
   const primary = useRef<HTMLElement | null>(null);
   const lastId = useRef<string | null>(null);
+  // Keep the exact confirmation across dialog closures. Keep pasted text in this page's memory only.
+  const [recoveries, setRecoveries] = useState<Record<string, ProcessingRecovery>>({});
   if (item) lastId.current = item.id;
   return <FormDialog open={Boolean(item)} onOpenChange={next => { if (!next) onClose(); }} wide
     title={item ? creatorName(item) : "Link"} description={item ? `${platformLabel(item.platform)} ${formatLabel(item.format).toLowerCase()} · ${urlHostPath(item.canonicalUrl)}` : undefined}
     initialFocus={primary}
     onCloseAutoFocus={event => { if (lastId.current && onCloseFocus(lastId.current)) event.preventDefault(); }}>
-    {item ? <DetailBody key={item.id} locationId={locationId} item={item} recommendation={recommendation} primary={primary} onChange={onChange} onDismissed={onDismissed} /> : null}
+    {item ? <DetailBody key={item.id} locationId={locationId} tenantWord={tenantWord} processingEnabled={processingEnabled}
+      recovery={recoveries[item.id]} onRecovery={(request, unresolved) => setRecoveries(current => {
+        if (!unresolved && current[item.id]?.body.requestId !== request.body.requestId) return current;
+        const updated = { ...current };
+        if (unresolved) updated[item.id] = request;
+        else delete updated[item.id];
+        return updated;
+      })} item={item} recommendation={recommendation} primary={primary} onChange={onChange} onDismissed={onDismissed} /> : null}
   </FormDialog>;
 }
 
-function DetailBody({ locationId, item, recommendation, primary, onChange, onDismissed }: {
+function DetailBody({ locationId, tenantWord, processingEnabled, recovery, onRecovery, item, recommendation, primary, onChange, onDismissed }: {
   locationId: string; item: ContenderItem; recommendation: RecommendationExplanation | null; primary: { current: HTMLElement | null };
+  tenantWord: string; processingEnabled: boolean; recovery?: ProcessingRecovery; onRecovery: (request: ProcessingRecovery, unresolved: boolean) => void;
   onChange: (item: ContenderItem) => void; onDismissed: (item: ContenderItem) => void;
 }) {
   const [detail, setDetail] = useState<ContenderDetail | null>(null);
@@ -132,6 +144,18 @@ function DetailBody({ locationId, item, recommendation, primary, onChange, onDis
   const originItem = detail ?? item;
   const foundByMonitor = originItem.provenance === "scheduled_monitor";
   const origin = originLabel(originItem.originSummary);
+  const processing = (processingEnabled || recovery) && item.linkKind === "post" ? (
+    <TrendsProcessingDialog locationId={locationId} contenderId={id} tenantWord={tenantWord} disabled={busy}
+      recovery={recovery} onRecovery={onRecovery}
+      onImported={result => {
+        if (current.current.review.version <= result.version) {
+          const updated = withReview(current.current, result.state, result.version);
+          onChange({ ...updated, review: { ...updated.review, sourceRecordId: result.recordId, sourceAvailable: result.intent.sourceAvailable } });
+        }
+        void loadDetail().then(fresh => { if (fresh) onChange(fresh); });
+      }}
+      onConflict={() => { void loadDetail().then(fresh => { if (fresh) onChange(fresh); }); }} />
+  ) : null;
   return <div ref={root} className="grid gap-4">
     <div><a ref={focusRef("original")} href={item.canonicalUrl} target="_blank" rel="noopener noreferrer" className={formButtonClass({ variant: "secondary" })}>
       Open original post <ArrowUpRight aria-hidden="true" /><span className="fm-sr"> (opens in a new tab)</span></a></div>
@@ -173,17 +197,20 @@ function DetailBody({ locationId, item, recommendation, primary, onChange, onDis
       </> : null}
       {canUndo ? <FormButton variant="ghost" loading={pending === "restore"} disabled={busy} onClick={() => void decide("restore")}>Undo</FormButton> : null}
     </div> : null}
-    {canImport ? <div className="grid gap-1">
-      <div><FormButton ref={focusRef("import")} variant={canShortlist ? "secondary" : "primary"} loading={pending === "import"} disabled={busy} onClick={() => void importLink()}>Import link</FormButton></div>
-      <p className="fm-meta">{review.state === "imported" ? "The source was removed. Importing again creates a new source." : "Saves this link as one source in Imported."} Nothing is transcribed or summarized.</p>
+    {canImport || hasSource || processing ? <div className="grid gap-1">
+      <div className="trends-actions">
+        {canImport ? <FormButton ref={focusRef("import")} variant={canShortlist ? "secondary" : "primary"}
+          loading={pending === "import"} disabled={busy} onClick={() => void importLink()}>Import link</FormButton> : null}
+        {hasSource ? <Link prefetch={false} ref={focusRef("source")} href={`/studio/library/${review.sourceRecordId}`}
+          className={formButtonClass({ variant: "primary" })}>Open source</Link> : null}
+        {processing}
+      </div>
+      {canImport ? <p className="fm-meta">{review.state === "imported" ? "The source was removed. Importing again creates a new source." : "Import link saves one source in Imported."} Nothing is transcribed or summarized.</p> : null}
+      {hasSource ? <p className="fm-meta">This link is in Imported{review.sourceArchived ? " (archived)" : ""}.</p> : null}
     </div> : null}
     <TrendsFeedback locationId={locationId} contenderId={id} reviewVersion={review.version} reloadReview={async () => {
       const fresh = await loadDetail();
       if (fresh) onChange(fresh);
     }} />
-    {hasSource ? <div className="grid gap-1">
-      <p className="fm-meta">This link is in Imported{review.sourceArchived ? " (archived)" : ""}. Nothing is transcribed or summarized until you ask.</p>
-      <div><Link prefetch={false} ref={focusRef("source")} href={`/studio/library/${review.sourceRecordId}`} className={formButtonClass({ variant: "primary" })}>Open source</Link></div>
-    </div> : null}
   </div>;
 }

@@ -12,6 +12,10 @@ import { chromium, type Browser, type BrowserContext, type Page, type Route } fr
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 import type { ContenderItem } from "../../lib/studio/trends/inbox-service";
+import { createTrendsProcessingHandlers } from "../../lib/studio/trends/processing-route-handlers";
+import type { ProcessingConfirmation, ProcessingPlanInput } from "../../lib/studio/trends/processing-policy";
+import { createDeviceRouteHandlers } from "../../lib/studio/trends/devices/route-handlers";
+import { buildSummary, deviceFailure, OPERATION_LIMITS, type DeviceCommand, type GrantView } from "../../lib/studio/trends/devices/policy";
 import type { RecommendationPage, RecommendationExplanation, RecommendationPattern, RecommendationQuery } from "../../lib/studio/trends/ranking/recommendations";
 import type { RankingPreferenceBoard } from "../../lib/studio/trends/ranking/preferences";
 import type { RankingFeedbackState } from "../../lib/studio/trends/ranking/commands";
@@ -57,20 +61,36 @@ function assets() {
       "../../_components/computer-readiness": `export function ComputerReadiness() { return null; }`,
       "./library-add-dialog": `export function LibraryAddDialog() { return null; }`,
       "./library-item-menu": `export function LibraryItemActions() { return null; }`,
+      "@clerk/nextjs/server": `export async function auth() { return {}; }`,
+      "../_components/context": `export async function requireSettingsContext() {
+        const cfg = window.__CFG__;
+        return { ...cfg.access.access, access: cfg.access.access };
+      }`,
+      "@/lib/platform/profile": `export async function getPlatformProfile() { return null; }`,
+      "@/lib/studio/devices": `export async function getStudioDevices() { return window.__CFG__.computers; }`,
+      "./companion-settings": `export function CompanionSettings() { return "Existing companion settings"; }`,
+      "./mobile-devices": `export function MobileDevices() { return "Existing mobile settings"; }`,
     } as Record<string, string>;
     const bundle = await build({
       stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
         import { createRoot } from "react-dom/client";
         import StudioLibraryPage from "./app/(main)/studio/(tenant)/library/page";
         import { TrendsView } from "./app/(main)/studio/_components/trends-view";
+        import DevicesPage from "./app/(main)/settings/computer/page";
+        import { StudioUploadTranscripts } from "./app/(main)/studio/_components/studio-uploads";
         const cfg = window.__CFG__;
         const root = createRoot(document.querySelector("#root"));
         const searchParams = { ...cfg.query, ...Object.fromEntries(new URLSearchParams(location.search)) };
-        StudioLibraryPage({ params: Promise.resolve({}), searchParams: Promise.resolve(searchParams) })
-          .then(async element => root.render(element.type === TrendsView ? await TrendsView(element.props) : element));
+        if (location.pathname === "/studio/content") {
+          root.render(<StudioUploadTranscripts uploads={cfg.footage ?? []} />);
+        } else {
+          const read = location.pathname === "/settings/computer" ? DevicesPage : StudioLibraryPage;
+          read({ params: Promise.resolve({}), searchParams: Promise.resolve(searchParams) })
+            .then(async element => root.render(element.type === TrendsView ? await TrendsView(element.props) : element));
+        }
       ` },
       outfile: "/virtual/fixture.js", bundle: true, write: false, jsx: "automatic", platform: "browser", logLevel: "silent",
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      define: { "process.env.NODE_ENV": JSON.stringify("production"), "process.env": "__fixtureEnv" },
       plugins: [{
         name: "fixture-modules",
         setup(plugin) {
@@ -95,7 +115,7 @@ interface Item {
   id: string; platform: ContenderItem["platform"]; linkKind: string; externalId: string | null; canonicalUrl: string; format: string; author: string | null;
   topic: string | null; language: string | null; market: string | null; createdAt: string; createdBy: string | null;
   provenance?: "manual_link" | "scheduled_monitor";
-  originSummary: { count: number; latest: "paste" | "share" | "monitor" | null; hasMonitor?: true };
+  originSummary: ContenderItem["originSummary"];
   review: { state: string; version: number; decidedAt: string | null; decidedBy: string | null; dismissReason: string | null; sourceRecordId: string | null; sourceAvailable: boolean; sourceArchived: boolean };
   seen: boolean;
 }
@@ -133,6 +153,7 @@ class FakeApi {
   items: Item[]; log: Recorded[] = []; stray: string[] = []; opts: ApiOptions; pageRequests = 0;
   recommendations?: (query: URLSearchParams) => RecommendationReply;
   preferences?: RankingPreferenceBoard;
+  phase5?: (route: Route, path: string, url: URL) => Promise<void>;
   conflictPreference = false;
   conflictSplit = false;
   conflictFeedback = false;
@@ -172,13 +193,14 @@ class FakeApi {
     if (url.origin !== origin) { this.stray.push(request.url()); return route.abort(); }
     if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "application/javascript", body: (await assets()).js });
     if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: (await assets()).css });
-    if (url.pathname === "/studio/library") {
+    if (url.pathname === "/studio/library" || url.pathname === "/settings/computer" || url.pathname === "/studio/content") {
       return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>' });
     }
     if (!url.pathname.startsWith("/api/studio/trends/")) { this.stray.push(request.url()); return route.abort(); }
     const path = url.pathname.slice("/api/studio/trends/".length);
     const body = request.method() === "POST" ? request.postDataJSON() : undefined;
     this.log.push({ method: request.method(), path, query: url.searchParams, tenant: request.headers()["x-studio-tenant"], body });
+    if (this.phase5 && (path === "devices" || /^contenders\/[^/]+\/processing$/.test(path))) return this.phase5(route, path, url);
     const json = (status: number, payload: unknown) => route.fulfill({ status, contentType: "application/json", headers: { "Cache-Control": "no-store" }, body: JSON.stringify(payload) });
     let match: RegExpMatchArray | null;
     if (request.method() === "GET" && path === "recommendations") {
@@ -285,6 +307,9 @@ interface Cfg {
   locationId: string; query: Record<string, string>; access: any; list: RecommendationPage;
   items: Item[]; channelPages?: Partial<Record<RecommendationQuery["sort"], RecommendationPage>>;
   channelRecords?: object[]; monitorBoard?: object; clock?: boolean;
+  env?: Record<string, string>;
+  footage?: { original_filename: string; id: string; transcript: { text: string; model: string } }[];
+  computers?: { canManage: boolean; ownedDeviceIds: string[]; devices: { id: string; name: string; online: boolean; capabilities: object }[] };
 }
 const access = (edition: Edition, over: Record<string, unknown> = {}) => ({
   access: { app: edition.app, userId: "user_1", locationId: LOCATION, locationName: edition.name, role: "ADMIN" },
@@ -309,7 +334,7 @@ async function open(browser: Browser, width: number, cfg: Cfg, api: FakeApi, sea
   page.setDefaultTimeout(6000);
   page.on("pageerror", error => console.error("PAGE ERROR:", error.message));
   page.on("console", message => { if (message.type() === "error") console.error("CONSOLE ERROR:", message.text()); });
-  await page.addInitScript({ content: `window.__CFG__ = ${JSON.stringify(cfg)}; window.__intervals = 0; window.__eventSources = 0; window.__serverQueries = [];
+  await context.addInitScript({ content: `window.__CFG__ = ${JSON.stringify(cfg)}; window.__fixtureEnv = window.__CFG__.env || {}; window.__intervals = 0; window.__eventSources = 0; window.__serverQueries = [];
     const setIntervalOriginal = window.setInterval; window.setInterval = function () { window.__intervals++; return setIntervalOriginal.apply(window, arguments); };
     if (window.EventSource) { const Original = window.EventSource; window.EventSource = function () { window.__eventSources++; return new Original(...arguments); }; }` });
   const requests: string[] = [];
@@ -1230,6 +1255,424 @@ test("Phase 4 applies versioned preferences, feedback corrections, and pattern s
         assert.equal(api.calls("POST", /^monitors$|\/import$/).length, 0);
         api.assertTenantHeader();
       } finally { await context.close(); }
+    }
+  } finally { await browser.close(); }
+});
+
+// Phase 5 T6 exercises the browser UI through the real request handlers with synthetic stores.
+const phase5Env = {
+  STUDIO_TRENDS_ENABLED: "1", STUDIO_TRENDS_LOCATION_IDS: LOCATION, STUDIO_TRENDS_PROCESSING_ENABLED: "1",
+  STUDIO_TRENDS_DEVICES_ENABLED: "1", STUDIO_TRENDS_DEVICES_LOCATION_IDS: LOCATION,
+};
+const SOURCE = uuid(120);
+const MAC = uuid(121);
+const LEGACY_MAC = uuid(122);
+const EVIDENCE_VERSION = "a".repeat(64);
+const PHASE5_VIEWPORTS: [Edition, number][] = [[ESTIO, 1280], [ESTIO, 390], [SUBSTO, 1280], [SUBSTO, 390]];
+
+function phase5Fixture(edition: Edition, api: FakeApi, options: {
+  processingOff?: boolean; denied?: boolean; noRoutes?: boolean; saved?: boolean;
+  lost?: "transport" | "503"; conflict?: boolean; devicesOff?: boolean; historicalLease?: boolean;
+} = {}) {
+  const identity = access(edition, { member: !options.denied });
+  const plan: ProcessingPlanInput = {
+    post: true, expectedVersion: 1, source: options.saved ? {
+      recordId: SOURCE, archived: false, reference: true, evidenceVersion: EVIDENCE_VERSION, recordVersion: 3, pending: false,
+    } : null,
+    routes: options.noRoutes ? [] : [
+      { deviceId: MAC, kind: "device_codex", model: "fixture-model", deviceLabel: "Review Mac", readiness: "mac_offline" },
+      { deviceId: MAC, kind: "device_claude", model: null, deviceLabel: "Review Mac", readiness: "ready" },
+    ],
+    intent: null,
+  };
+  if (options.saved) Object.assign(api.items[0].review, { state: "imported", sourceAvailable: true, sourceRecordId: SOURCE });
+  const receipts = new Map<unknown, ProcessingConfirmation>();
+  let lose = options.lost;
+  let conflict = options.conflict;
+  const processing = createTrendsProcessingHandlers({
+    getAccess: async () => identity, isImpersonating: async () => false, enabled: () => !options.processingOff,
+    db: { async call<T>(procedure: string, args: Record<string, unknown> = {}) {
+      assert.equal(args.p_app, edition.app);
+      assert.equal(args.p_location_id, LOCATION);
+      assert.equal(args.p_user, "user_1");
+      if (procedure === "studio_trends_processing_plan") return plan as T;
+      assert.equal(procedure, "studio_trends_confirm_processing");
+      const prior = receipts.get(args.p_request_id);
+      if (prior) return { ...prior, reused: true } as T;
+      if (conflict) {
+        conflict = false;
+        plan.expectedVersion++;
+        if (plan.source) {
+          plan.source.recordVersion++;
+          plan.source.evidenceVersion = "b".repeat(64);
+        }
+        api.items[0].review.version = plan.expectedVersion;
+        throw { code: "TP002" };
+      }
+      assert.equal(args.p_expected_version, plan.expectedVersion);
+      assert.equal(args.p_confirm_rights, true);
+      assert.equal(args.p_evidence_version, plan.source?.evidenceVersion ?? null);
+      assert.equal(args.p_record_version, plan.source?.recordVersion ?? null);
+      assert.equal(args.p_record_id, plan.source?.recordId ?? null);
+      const selectedRoute = plan.routes.find(route => route.deviceId === args.p_device_id && route.kind === args.p_route_kind && route.model === args.p_model);
+      assert.ok(selectedRoute);
+      const { deviceId, kind, model, readiness } = selectedRoute;
+      plan.source ??= { recordId: SOURCE, recordVersion: 1, evidenceVersion: EVIDENCE_VERSION, archived: false, reference: true, pending: false };
+      plan.intent = {
+        jobId: uuid(123), recordId: SOURCE, sourceAvailable: true, evidenceCurrent: true, evidenceVersion: plan.source.evidenceVersion!,
+        selectedRoute: { deviceId, kind, model },
+        state: readiness === "mac_offline" ? "waiting_for_mac" : "queued", reason: readiness === "mac_offline" ? "mac_offline" : null,
+      };
+      plan.expectedVersion++;
+      Object.assign(api.items[0].review, { state: "imported", version: plan.expectedVersion, sourceAvailable: true, sourceRecordId: SOURCE });
+      const receipt: ProcessingConfirmation = { recordId: SOURCE, reused: false, state: "imported", version: plan.expectedVersion, intent: plan.intent };
+      receipts.set(args.p_request_id, receipt);
+      return receipt as T;
+    } },
+  });
+
+  const shareGrant: GrantView = {
+    id: uuid(125), app: edition.app, connectionId: null, deviceKind: "mac_companion", deviceId: MAC, operation: "local_browser_share",
+    platforms: ["youtube"], destinations: [], limits: OPERATION_LIMITS.local_browser_share, version: 1, createdAt: ago(1),
+    expiresAt: ago(-1), revokedAt: null, revokeReason: null, status: "active", mine: true,
+    device: { label: "Review Mac", found: true, supported: true, online: false, why: "no_heartbeat" }, leases: [],
+  };
+  const remote: GrantView = {
+    ...shareGrant, id: uuid(128), deviceId: uuid(129), deviceKind: "android_relay", operation: "cloud_browser", mine: false,
+    device: { label: "Fixture Android", found: true, supported: true, online: true, why: "ok" },
+    limits: OPERATION_LIMITS.cloud_browser,
+    leases: [{
+      id: uuid(126), grantId: uuid(128), operation: "cloud_browser", platform: "youtube", deviceKind: "android_relay", deviceId: uuid(129),
+      sessionId: "fixture_lease", grantVersion: 1, ttlSeconds: 600, openedAt: ago(0), lastRenewedAt: ago(0),
+      expiresAt: ago(-1), renewCount: 1, stoppedAt: null, stopReason: null,
+      usage: { bytes: 2048, seconds: 8, requests: 2 }, limits: OPERATION_LIMITS.cloud_browser,
+    }],
+  };
+  const grants = options.historicalLease ? [remote] : options.devicesOff ? [shareGrant] : [];
+  const devices = createDeviceRouteHandlers({
+    async summary(locationId, scope) {
+      assert.equal(locationId, LOCATION);
+      if (options.denied) return { ok: false, error: deviceFailure("not_member") };
+      return { ok: true, data: buildSummary({ role: "ADMIN", trendsEnabled: true, grants: grants.filter(grant => scope === "location" || grant.mine) }, {
+        devices: !options.devicesOff, remoteExecutionVerified: false,
+        operations: { local_browser_share: !options.devicesOff, local_browser_read: false, device_relay: false, cloud_browser: false },
+      }) };
+    },
+    async command(locationId, command: DeviceCommand) {
+      assert.equal(locationId, LOCATION);
+      if (command.action === "create") {
+        assert.equal(command.operation, "local_browser_share");
+        assert.equal(command.deviceId, MAC);
+        grants.push({ ...shareGrant, platforms: command.platforms });
+      } else if (command.action === "stop_lease") {
+        const lease = remote.leases[0];
+        assert.equal(command.leaseId, lease.id);
+        remote.leases = [];
+        return { ok: true, data: { changed: true, lease } };
+      } else if (command.action === "revoke") {
+        const grant = grants.find(entry => entry.id === command.grantId);
+        assert.ok(grant && grant.version === command.expectedVersion);
+        grants.splice(grants.indexOf(grant), 1);
+      } else assert.fail(`Unrequested device command: ${command.action}`);
+      return { ok: true, data: { stoppedLeases: 0 } };
+    },
+  });
+  api.phase5 = async (route, path, url) => {
+    const browserRequest = route.request();
+    const method = browserRequest.method();
+    const headers = await browserRequest.allHeaders();
+    assert.equal(headers["x-studio-tenant"], LOCATION);
+    const request = new Request(url, { method, headers, body: browserRequest.postData() ?? undefined });
+    const contenderId = path.split("/")[1];
+    const response = path === "devices"
+      ? await (method === "POST" ? devices.command : devices.summary)(request, LOCATION)
+      : await (method === "POST" ? processing.post(request, LOCATION, contenderId) : processing.get(LOCATION, contenderId));
+    if (method === "POST" && path.endsWith("/processing") && response.ok && lose) {
+      const mode = lose;
+      lose = undefined;
+      if (mode === "transport") return route.abort("connectionreset");
+      return route.fulfill({ status: 503, body: "Fixture gateway response loss" });
+    }
+    return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+  };
+
+  return {
+    plan, receipts,
+    config: config(edition, api, {
+      env: { ...phase5Env, ...(options.processingOff ? { STUDIO_TRENDS_PROCESSING_ENABLED: "0" } : {}),
+        ...(options.devicesOff ? { STUDIO_TRENDS_DEVICES_ENABLED: "0" } : {}) },
+      computers: { canManage: true, ownedDeviceIds: [MAC, LEGACY_MAC], devices: [
+        { id: MAC, name: "Review Mac", online: false, capabilities: { trendsBrowser: { protocolVersion: 1, operations: ["local_browser_share"] } } },
+        { id: LEGACY_MAC, name: "Older Mac", online: true, capabilities: {} },
+        { id: uuid(130), name: "Another account’s Mac", online: true, capabilities: { trendsBrowser: { protocolVersion: 1, operations: ["local_browser_share"] } } },
+      ] },
+      footage: [{ original_filename: "authorized.mov", id: uuid(131), transcript: { text: "A fixture transcript from the uploaded video.", model: "parakeet-local" } }],
+    }),
+  };
+}
+
+test("Phase 5 T6 uses explicit rights, offline funding, keyboard recovery and current-evidence status in both editions", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const [edition, width] of PHASE5_VIEWPORTS) {
+      const post = item(1, { originSummary: { count: 1, latest: "mac_browser" } });
+      const api = new FakeApi([post]);
+      const fixture = phase5Fixture(edition, api, { lost: edition.app === "estio" ? "503" : "transport" });
+      const { page, context } = await open(browser, width, fixture.config, api);
+      const card = page.locator(`[data-contender-id="${post.id}"]`);
+      await card.waitFor();
+      assert.match(await card.innerText(), /Sent from a Mac/);
+      const filters = page.getByRole("group", { name: "Filters" });
+      assert.ok((await filters.boundingBox())!.y < (await card.boundingBox())!.y);
+      assert.ok((await card.boundingBox())!.y < page.viewportSize()!.height);
+      await tabToCard(page, post.id);
+      await page.keyboard.press("Enter");
+      const detail = page.getByRole("dialog", { name: "@creator1" });
+      await detail.getByRole("button", { name: "Import link", exact: true }).waitFor();
+      assert.equal(api.calls("GET", /processing$/).length, 0);
+      await detail.getByRole("button", { name: "Import and process", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Import and process" });
+      await dialog.getByLabel("Paste a transcript").waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "Confirm and request summary" }).isDisabled(), true);
+      await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.closest('[role="dialog"]')?.querySelector("h2")?.textContent), "Import and process"));
+      for (const key of ["Tab", "Shift+Tab"]) {
+        for (let step = 0; step < 10; step++) {
+          await page.keyboard.press(key);
+          assert.equal(await page.evaluate(() => document.activeElement?.closest('[role="dialog"]')?.querySelector("h2")?.textContent), "Import and process");
+        }
+      }
+      await dialog.getByLabel("Paste a transcript").fill("A synthetic transcript that can be used in a summary.");
+      await dialog.getByLabel("Mac, subscription and model").selectOption({ label: "Review Mac · Codex · fixture-model" });
+      await dialog.getByText("Mac offline. The request will wait for this Mac.").waitFor();
+      await dialog.getByText(/Funding uses your personal subscription/).waitFor();
+      const confirmation = dialog.getByRole("button", { name: "Confirm and request summary" });
+      assert.equal(await confirmation.isDisabled(), true);
+      const upload = dialog.getByText("Get a transcript from authorized footage");
+      await upload.focus();
+      await page.keyboard.press("Enter");
+      const contentLink = dialog.getByRole("link", { name: "Open Content" });
+      assert.equal(await contentLink.getAttribute("href"), "/studio/content");
+      await dialog.getByText(`That job uses this ${edition.word}’s OpenAI key`, { exact: false }).waitFor();
+      const [content] = await Promise.all([page.waitForEvent("popup"), contentLink.click()]);
+      const disclosure = content.getByText("Footage transcripts");
+      await disclosure.focus();
+      await content.keyboard.press("Enter");
+      await content.getByText("authorized.mov").focus();
+      await content.keyboard.press("Enter");
+      const transcript = content.getByRole("textbox", { name: "Transcript" });
+      assert.equal(await transcript.inputValue(), "A fixture transcript from the uploaded video.");
+      assert.equal(await transcript.getAttribute("readonly"), "");
+      await content.close();
+      await upload.focus();
+      await page.keyboard.press("Enter");
+      await dialog.getByRole("checkbox", { name: /I have the right/ }).focus();
+      await page.keyboard.press("Space");
+      assert.equal(await confirmation.isEnabled(), true);
+      await expectNoOverflow(page, `${edition.app} processing dialog`);
+      assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      await shot(page, `${edition.app}-${width}-t6-processing`);
+      await confirmation.focus();
+      await page.keyboard.press("Enter");
+      await dialog.getByRole("alert").filter({ hasText: "could not confirm the response" }).waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await eventually(async () => assert.equal(await activeText(page), "Recover processing request"));
+      await page.keyboard.press("Escape");
+      await detail.waitFor({ state: "hidden" });
+      await expectFocus(page, post.id, "Focus returns to the Trends card after response loss");
+      await page.keyboard.press("Enter");
+      await detail.getByRole("button", { name: "Recover processing request" }).focus();
+      await page.keyboard.press("Enter");
+      const retry = dialog.getByRole("button", { name: "Retry same request" });
+      await eventually(async () => assert.equal(await retry.isEnabled(), true));
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await dialog.getByRole("heading", { name: "Waiting for the selected Mac" }).waitFor();
+      await dialog.getByText("This request uses the current transcript.").waitFor();
+      assert.equal(fixture.receipts.size, 1);
+      const [first, second] = api.calls("POST", /processing$/);
+      assert.deepEqual(first.body, second.body);
+      assert.deepEqual(first.body.evidence, { type: "paste_transcript", recordId: null, recordVersion: null, transcript: "A synthetic transcript that can be used in a summary." });
+      assert.deepEqual(first.body.route, { deviceId: MAC, kind: "device_codex", model: "fixture-model" });
+      assert.equal(await dialog.getByRole("link", { name: "Open source", exact: true }).getAttribute("href"), `/studio/library/${SOURCE}`);
+      assert.equal(await dialog.getByRole("link", { name: "Review Knowledge in Library" }).getAttribute("href"), `/studio/library/${SOURCE}#knowledge`);
+      fixture.plan.intent = { ...fixture.plan.intent!, state: "failed", reason: "summary_execution_uncertain" };
+      await dialog.getByRole("button", { name: "Refresh status" }).click();
+      await dialog.getByRole("heading", { name: "Processing failed" }).waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "Confirm and request summary" }).count(), 0);
+      fixture.plan.intent = { ...fixture.plan.intent!, state: "ready", reason: null };
+      await dialog.getByRole("button", { name: "Refresh status" }).click();
+      await dialog.getByRole("heading", { name: "Summary ready" }).waitFor();
+      fixture.plan.intent.evidenceCurrent = false;
+      await dialog.getByRole("button", { name: "Refresh status" }).click();
+      await dialog.getByRole("heading", { name: "Previous summary" }).waitFor();
+      await dialog.getByText("This request used an earlier version of the evidence.").waitFor();
+      fixture.plan.intent.sourceAvailable = false;
+      fixture.plan.source = null;
+      await dialog.getByRole("button", { name: "Refresh status" }).click();
+      await dialog.getByText("The Library source is unavailable.").waitFor();
+      assert.equal(await dialog.getByRole("link", { name: "Open source" }).count(), 0);
+      assert.equal(await dialog.getByRole("link", { name: /Knowledge/ }).count(), 0);
+      assert.equal(api.calls("POST", /import$|knowledge|lease|cloud-browser/).length, 0);
+      assert.equal(api.calls("POST", /processing$/).length, 2);
+      await expectNoTimers(page);
+      api.assertTenantHeader();
+      await context.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test("Phase 5 T6 refreshes saved transcript conflicts and keeps link-only and unavailable states independent", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const api = new FakeApi([item(1)]);
+    const fixture = phase5Fixture(SUBSTO, api, { saved: true, conflict: true });
+    const { page, context } = await open(browser, 390, { ...fixture.config, query: { view: "trends", state: "all" }, list: api.recent(new URLSearchParams("state=all")) }, api);
+    await page.locator(".trends-card").click();
+    await page.getByRole("button", { name: "Import and process" }).click();
+    const dialog = page.getByRole("dialog", { name: "Import and process" });
+    await dialog.getByText(/current Library transcript and any saved correction/).waitFor();
+    assert.equal(await dialog.getByLabel("Paste a transcript").count(), 0);
+    const select = dialog.getByLabel("Mac, subscription and model");
+    const rights = dialog.getByRole("checkbox", { name: /I have the right/ });
+    const confirm = dialog.getByRole("button", { name: "Confirm and request summary" });
+    await select.selectOption({ label: "Review Mac · Claude Code · Native default" });
+    await rights.check();
+    await confirm.click();
+    await dialog.getByRole("alert").filter({ hasText: "transcript changed" }).waitFor();
+    await select.waitFor();
+    assert.equal(await confirm.isDisabled(), true);
+    assert.equal(await rights.isChecked(), false);
+    await select.selectOption({ label: "Review Mac · Claude Code · Native default" });
+    await rights.check();
+    await confirm.click();
+    await dialog.getByRole("heading", { name: "Queued for the selected Mac" }).waitFor();
+    const [before, after] = api.calls("POST", /processing$/).map(call => call.body);
+    assert.notEqual(before.requestId, after.requestId);
+    assert.deepEqual(before.evidence, { type: "saved_transcript", evidenceVersion: EVIDENCE_VERSION, recordVersion: 3, recordId: SOURCE });
+    assert.deepEqual(after.evidence, { type: "saved_transcript", evidenceVersion: "b".repeat(64), recordVersion: 4, recordId: SOURCE });
+    assert.deepEqual(after.route, { deviceId: MAC, kind: "device_claude", model: null });
+    await context.close();
+
+    for (const [edition, width] of PHASE5_VIEWPORTS) {
+      const emptyApi = new FakeApi([]);
+      for (const off of [false, true]) {
+        const empty = phase5Fixture(edition, emptyApi, { processingOff: off, devicesOff: off });
+        const emptyPage = await open(browser, width, empty.config, emptyApi);
+        await emptyPage.page.getByRole("button", { name: "Add your first link" }).waitFor();
+        assert.equal(await emptyPage.page.getByRole("link", { name: "Trends device settings" }).count(), off ? 0 : 1);
+        await expectNoOverflow(emptyPage.page, `${edition.app} empty with switches ${off ? "off" : "on"}`);
+        await emptyPage.context.close();
+      }
+
+      const offApi = new FakeApi([item(1)]);
+      const off = phase5Fixture(edition, offApi, { processingOff: true, devicesOff: true });
+      const offPage = await open(browser, width, off.config, offApi);
+      await offPage.page.locator(".trends-card").click();
+      assert.equal(await offPage.page.getByRole("button", { name: "Import and process" }).count(), 0);
+      await offPage.page.getByRole("button", { name: "Import link", exact: true }).click();
+      await offPage.page.getByRole("link", { name: "Open source", exact: true }).waitFor();
+      assert.equal(offApi.calls("POST", /import$/).length, 1);
+      assert.equal(offApi.calls("GET", /processing$/).length, 0);
+      await offPage.context.close();
+
+      for (const deny of [false, true]) {
+        const blockedApi = new FakeApi([item(1)]);
+        const blocked = phase5Fixture(edition, blockedApi, { noRoutes: true, denied: deny });
+        const blockedPage = await open(browser, width, blocked.config, blockedApi);
+        await blockedPage.page.locator(".trends-card").click();
+        await blockedPage.page.getByRole("button", { name: "Import and process" }).click();
+        const blockedDialog = blockedPage.page.getByRole("dialog", { name: "Import and process" });
+        await blockedDialog.getByText(deny ? `You are not a member of this ${edition.word}.` : /Pair your Mac and enable/).waitFor();
+        assert.equal(await blockedDialog.getByRole("button", { name: "Confirm and request summary" }).count(), 0);
+        assert.equal(blockedApi.calls("POST", /processing$/).length, 0);
+        await blockedPage.context.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
+
+test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in Computer settings", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const [edition, width] of PHASE5_VIEWPORTS) {
+      const api = new FakeApi([item(1)]);
+      const fixture = phase5Fixture(edition, api, { historicalLease: true });
+      const { page, context } = await open(browser, width, fixture.config, api);
+      const entry = page.getByRole("link", { name: "Trends device settings" });
+      assert.equal(await entry.getAttribute("href"), "/settings/computer?from=studio&trends=1#trends-devices");
+      await entry.focus();
+      await page.keyboard.press("Enter");
+      const panel = page.locator("#trends-devices");
+      const pairedMac = panel.getByLabel("Paired Mac");
+      await pairedMac.waitFor();
+      assert.match(await pairedMac.innerText(), /Review Mac · Offline/);
+      assert.doesNotMatch(await pairedMac.innerText(), /Older Mac|Another account’s Mac/);
+      await panel.getByText(/Update the companion/).waitFor();
+      await panel.getByText(/capability policy blocks cloud visits/).waitFor();
+      await pairedMac.selectOption(MAC);
+      const platform = panel.getByRole("checkbox", { name: "YouTube" });
+      await platform.focus();
+      await page.keyboard.press("Space");
+      await panel.getByRole("button", { name: "Allow link sharing" }).focus();
+      await page.keyboard.press("Enter");
+      await panel.getByText(/Selected route · Your permission · Offline/).waitFor();
+      await panel.getByText("Limit of 20 sends per 10 minutes").waitFor();
+      const how = panel.getByText("Send a link from your Mac", { exact: true });
+      await how.focus();
+      await page.keyboard.press("Enter");
+      await panel.getByText(/npm run start:studio-companion -- trends-send/).waitFor();
+      const disconnect = panel.getByRole("button", { name: "Disconnect Send to Trends" });
+      await disconnect.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("alertdialog", { name: "Disconnect Send to Trends" });
+      await dialog.waitFor();
+      await eventually(async () => assert.equal(await activeText(page), "Cancel"));
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await inDialog(page), true);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await eventually(async () => assert.equal(await activeText(page), "Disconnect Send to Trends"));
+      await page.keyboard.press("Enter");
+      await dialog.getByRole("button", { name: "Disconnect Send to Trends" }).focus();
+      await page.keyboard.press("Enter");
+      await panel.getByText("Trends permission removed.", { exact: true }).waitFor();
+      await eventually(async () => assert.equal(await activeText(page), "Trends permission removed."));
+      const scope = panel.getByLabel("Permission scope");
+      await scope.selectOption("location");
+      assert.match(await scope.innerText(), new RegExp(`This ${edition.word}`));
+      await panel.getByText(/Cloud document visit · Fixture Android/).waitFor();
+      await panel.getByText(/2 KiB of 100 MiB · 8 of 3600 seconds · 2 of 4000 requests/).waitFor();
+      assert.equal(await panel.getByRole("button", { name: /sign in|open browser|start session/i }).count(), 0);
+      await expectNoOverflow(page, `${edition.app} Computer settings`);
+      await shot(page, `${edition.app}-${width}-t6-devices`);
+      await panel.getByRole("button", { name: "Stop session" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Stop session" }).click();
+      await panel.getByText("Trends session stopped.").waitFor();
+      assert.equal(await panel.getByRole("button", { name: "Stop session" }).count(), 0);
+      assert.deepEqual(api.calls("POST", /^devices$/).map(call => call.body.action), ["create", "revoke", "stop_lease"]);
+      await page.getByRole("link", { name: "Mobile" }).click();
+      await page.getByText("Existing mobile settings").waitFor();
+      assert.equal(await page.locator("#trends-devices").count(), 0);
+      api.assertTenantHeader();
+      await context.close();
+
+      for (const denied of [false, true]) {
+        const closedApi = new FakeApi([]);
+        const closed = phase5Fixture(edition, closedApi, { devicesOff: true, denied });
+        const closedPage = await open(browser, width, closed.config, closedApi);
+        await closedPage.page.goto(`${origin}/settings/computer?from=studio`);
+        const disclosure = closedPage.page.locator("#trends-devices summary");
+        await disclosure.waitFor();
+        assert.equal(closedApi.calls("GET", /^devices$/).length, 0);
+        await disclosure.focus();
+        await closedPage.page.keyboard.press("Space");
+        await closedPage.page.getByText(denied ? `You need to be a member of this ${edition.word}.` : `Trends device access is off for this ${edition.word}.`).waitFor();
+        assert.equal(await closedPage.page.getByRole("button", { name: "Allow link sharing" }).count(), 0);
+        assert.equal(await closedPage.page.getByRole("button", { name: "Disconnect Send to Trends" }).count(), denied ? 0 : 1);
+        await closedPage.context.close();
+      }
     }
   } finally { await browser.close(); }
 });

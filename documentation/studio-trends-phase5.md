@@ -52,7 +52,7 @@ All switches default off. Only the exact value `1` turns a switch on. The device
 | 3 | Restricted relay: gateway listener, Mac and Android clients | done (local, not pushed) | claude-sonnet-5-5 | see `git log`: "Add Studio Trends restricted device relay" |
 | 4 | Cloud browser: isolated session bound to a device route | runtime wired and fixture-tested locally; enablement blocked | gpt-6.2-sol high | see `git log`: "Bind Studio Trends cloud visits to owner device leases" |
 | 5 | Import and process: intents, evidence versions, Knowledge review | implemented and fixture-tested locally | gpt-6.2-sol high | see `git log`: "Add rights-aware Studio Trends processing" |
-| 6 | UI: Trends processing dialog and device controls in both apps | pending | | |
+| 6 | UI: Trends processing dialog and device controls in both apps | implemented and fixture-tested locally | gpt-6.2-sol high | see `git log` for "Add Studio Trends processing and device controls" |
 | 7 | Proof, migration rehearsal and operator documentation | pending | | |
 
 ## Subtask records
@@ -370,3 +370,11 @@ Migration `20261219307000_studio_trends_processing` adds confirmation receipts a
 The focused suite passed 151 tests. The PostgreSQL 17 rehearsal passed all seven runtime tests and applied 14 Trends migrations without the runtime or legacy roles. Targeted strict TypeScript passed.
 
 Live Mac, subscription and signed-in UI acceptance remain open. Linked media access remains blocked by the capability register.
+
+### Subtask 6 record
+
+The shared Trends review shows Import and process beside Import link or Open source. The dialog checks transcript availability, requires rights and shows the selected Mac subscription, model, funding and readiness. It recovers a lost confirmation using the original request body. It refreshes conflicts and checks whether the summary applies to the current evidence. Knowledge review opens a separate Library tab. The existing Content upload and Mac transcription path now exposes the finished text under Details.
+
+Settings → Computer discloses the current account’s Trends permissions. Admins can choose the Location or Brand scope. The controls show selected routes, online state and session usage. They allow local Mac link sharing, stop and revoke. Remote routes and cloud visits stay disabled. The original Mac, WhatsApp and SMS controls remain in their existing views.
+
+The filtered Chrome run passed all three T6 cases in both editions at 1280 × 800 and 390 × 844. Targeted strict TypeScript and `git diff --check` passed. No migration or switch change was required. The [T6 evidence record](2026-12-18-trends-phase5/t6-ui.md) contains the commands, fixture limits and T7 smoke paths. Signed-in acceptance, real companion and phone checks, authorized uploads and real subscription execution remain open.

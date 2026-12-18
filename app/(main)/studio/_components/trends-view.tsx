@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formButtonClass } from "@/components/form/button";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
+import { deviceSwitches } from "@/lib/studio/trends/devices/switches";
+import { trendsProcessingLocations } from "@/lib/studio/trends/processing-policy";
 import { isUuid } from "@/lib/studio/trends/inbox-policy";
 import { getContender, getTrendsInboxAccess } from "@/lib/studio/trends/inbox";
 import { listTrendsRecommendations } from "@/lib/studio/trends/ranking/recommendations-runtime";
@@ -66,7 +68,8 @@ export async function TrendsView({ locationId, query, coverage }: { locationId: 
     prefill = { url: share.url ?? share.candidate ?? "", origin: "share", error: share.reason ? SHARE_MESSAGES[share.reason] ?? SHARE_MESSAGES.no_link : null };
   }
   return frame(<>
-    <TrendsInbox key={JSON.stringify([locationId, resultsQuery, prefill, postId])} locationId={locationId} locationName={locationName} tenantWord={tenantWord}
+    <TrendsInbox key={JSON.stringify([app, locationId, access.access.userId, resultsQuery, prefill, postId])} locationId={locationId} locationName={locationName} tenantWord={tenantWord}
+      processingEnabled={trendsProcessingLocations().has(locationId)} deviceSettingsAvailable={deviceSwitches(locationId).devices}
       initialQuery={resultsQuery} initial={initial} initialError={initialError} initialPost={initialPost}
       postError={postId && !initialPost ? "This supporting post is unavailable." : undefined} prefill={prefill} coverage={coverage} />
     {access.isAdmin ? <TrendsTurnOff locationId={locationId} settingsVersion={access.settingsVersion} monitoring={Boolean(coverage)} /> : null}

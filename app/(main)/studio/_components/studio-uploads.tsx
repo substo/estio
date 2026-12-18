@@ -29,3 +29,19 @@ export function StudioUploads({ locationId, uploads }: { locationId: string; upl
     })}
   </section>;
 }
+
+export function StudioUploadTranscripts({ uploads }: { uploads: StudioRecordUpload[] }) {
+  const ready = uploads.filter(upload => upload.transcript?.text.trim());
+  if (!ready.length) return null;
+  return <details className="space-y-2 text-sm">
+    <summary className="cursor-pointer font-medium">Footage transcripts</summary>
+    {ready.map(upload => <details key={upload.id} className="space-y-2 rounded-lg border p-3">
+      <summary className="cursor-pointer break-words">{upload.original_filename}</summary>
+      <p className="fm-meta">{upload.transcript?.model}</p>
+      <label className="grid gap-1">
+        Transcript
+        <textarea readOnly rows={6} className="fm-field resize-y" value={upload.transcript?.text ?? ""} />
+      </label>
+    </details>)}
+  </details>;
+}

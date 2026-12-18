@@ -10,10 +10,12 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { formButtonClass } from "@/components/form/button";
 import { ListRow } from "@/components/form/content";
-import { listPendingStudioUploads } from "@/lib/studio/uploads";
+import { listPendingStudioUploads, listStudioRecordUploads } from "@/lib/studio/uploads";
+import { trendsProcessingLocations } from "@/lib/studio/trends/processing-policy";
 import { notFound } from "next/navigation";
 import { StudioAttachments } from "../../../_components/studio-attachments";
 import { StudioUploadForm } from "../../../_components/studio-upload-form";
+import { StudioUploadTranscripts } from "../../../_components/studio-uploads";
 import { readProposalFocus } from "@/lib/studio/citation-navigation";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { getStudioContentRecord } from "@/lib/studio/content";
@@ -76,6 +78,11 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
   const script = typeof record.payload.script === "string" ? record.payload.script : "";
   const storyboard = script.trim() ? await getStoryboard(locationId, recordId, script).catch(() => null) : null;
   const clips = script.trim() ? await getClipSuggestions(locationId, recordId).catch(() => ({ suggestions: [], videos: [] })) : { suggestions: [], videos: [] };
+  const showTrendsTranscripts = !session.actor && trendsProcessingLocations().has(locationId);
+  // The storyboard read can finish saving a Mac transcript after the initial record read.
+  const transcriptUploads = showTrendsTranscripts && uploads.some(upload =>
+    !upload.transcript && clips.videos.some(video => video.uploadId === upload.id && video.transcribed))
+    ? await listStudioRecordUploads(locationId, recordId) : uploads;
   const assets = uploads.map(u => ({ id: u.id, name: u.original_filename, contentType: u.content_type, byteSize: Number(u.byte_size), createdAt: new Date(u.created_at).toISOString(), status: u.status,
     note: u.transcript ? `Transcribed · ${Math.round(u.transcript.duration_seconds / 60)} min` : null }));
   const pending = pendingUploads.map(u => ({ id: u.id, name: u.original_filename, byteSize: Number(u.byte_size) }));
@@ -107,6 +114,7 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
       {links.length ? <section aria-labelledby="linked-records" style={{ display: "grid", gap: "0.5rem" }}><h2 id="linked-records" className="fm-h3">Linked research and content</h2>
         <div className="fm-list">{links.map(linked => <ListRow key={linked.id} href={`/studio/${linked.kind === "content" ? "content" : "library"}/${linked.id}`} title={linked.title} sub={linked.kind === "content" ? "Content piece" : "Research source"} />)}</div></section> : null}
       <StudioAttachments locationId={locationId} files={files} />
+      {showTrendsTranscripts ? <StudioUploadTranscripts uploads={transcriptUploads} /> : null}
     </div>
   );
   return (
