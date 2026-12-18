@@ -45,9 +45,12 @@ install_postgres_backup() (
         exit 1
     fi
     install -d -m 0700 /var/lib/estio-postgres-backup
+    install -d -m 0700 /var/lib/estio-system-health
     cron_file=$(mktemp /etc/cron.d/.estio-postgres-backup.XXXXXX)
     trap 'rm -f -- "$cron_file"' EXIT
     printf '%s\n' \
+        "2-59/5 * * * * root /usr/bin/flock -n /run/estio-health-sample.lock /usr/bin/timeout -k 5 85 /bin/bash /home/martin/estio-app/scripts/health/run.sh sample >/dev/null 2>&1 || /usr/bin/logger -t estio-health sample-failed" \
+        "4-59/10 * * * * root /usr/bin/flock -n /run/estio-health-media.lock /usr/bin/timeout -k 5 85 /bin/bash /home/martin/estio-app/scripts/health/run.sh media >/dev/null 2>&1 || /usr/bin/logger -t estio-health media-failed" \
         "17 2,14 * * * root /usr/bin/timeout --kill-after=30s 4h /bin/bash $live_script >/dev/null" \
         "31 4 1,15 * * root /usr/bin/timeout --kill-after=90s 4h /bin/bash $live_script --drill >/dev/null" \
         "47 * * * * root /bin/bash $live_script --check-age" \

@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## System Health (18 December 2026, release candidate)
+
+Estio platform administrators can monitor both sites from [System Health](system-health.md). The collector uses private local reports. Independent recovery, external watcher activation and real message delivery require separate evidence. See [test results](2026-12-18/system-health.md).
+
 ## Platform backups (18 December 2026)
 
 Estio platform administrators can open **Platform → Backups & recovery**. The [operator guide](platform-recovery.md) describes the scheduled checks, Mac copies and outstanding full-host recovery gates. A fresh export restored into a separate private PostgreSQL cluster at 12:31 UTC with 301 tables, 295 completed migrations and 1,475 media references.

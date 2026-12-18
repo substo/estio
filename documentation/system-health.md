@@ -1,0 +1,69 @@
+# System Health for Estio and Substo
+
+Open **Estio → Platform → System Health**. Check the sample time before acting. Each page request and alert action checks the Estio host and the current non-impersonating platform administrator. Substo retains its own login. No cross-realm lookup by email grants access. The page has no SQL, shell, restore or deletion controls.
+
+## Operating the checks
+
+The owned deploy runs `scripts/install-cron.sh --postgres-backup-only` through the live release. It installs two additional lines in the managed cron file. Keep the existing backup, age, Mac and drill jobs. Use the canonical keeper for deployment and any schedule change.
+
+| Job | UTC minutes | Limit |
+| --- | --- | --- |
+| System sample | 02, 07, 12 and every five minutes thereafter | One lock, 85 seconds, five more before kill |
+| Studio media | 04, 14 and every ten minutes thereafter | Separate lock and same timeout |
+
+The jobs use the existing protected PM2 and backup runtime. Root owns `/var/lib/estio-system-health` with mode 0700. Reports use private atomic replacements. Restrict changes to the deployment inputs and live symlink. The app reads typed reports and checks owner connection metadata. Only the scheduled job reads system logs or issues probes. The report holds up to 2,016 points, 100 incidents and 80 process events. Closed events expire after seven days. Active incidents keep their start. The page rejects malformed, linked and oversized reports. Refresh for the current UTC age. A gap over ten minutes marks the report stale. Missing coverage cannot establish uptime.
+
+- Inspect cron and the `estio-health` journal tag after a missing sample. Check the service receipt and manifest under the maintenance lease. Avoid exporting the report directory. Its resume state contains internal identifiers.
+- Check disk below 8 GiB. Hold deployment and drills below 5 GiB. Follow [server disk maintenance](server_maintenance.md). Keep the 8 GiB reserve and additional drill headroom. Never open a dump to diagnose the dashboard.
+- Compare CPU, one-minute load, available memory, swap, service peaks, event-loop lag and kernel kills. CPU needs consecutive readings on one boot. Two high readings trigger pressure. PM2 replacements near publication with zero restart count suggest a planned restart. Overlapping slots can be starting or draining. A count increase of three in one sample indicates a possible loop. Check the manifest and PM2 before acting. Avoid raising the heap without identifying the retained work.
+- Check Estio health and the Substo HTML root separately. Substo rejects Estio health and version endpoints by design. Both sites share a web process. Request error markers distinguish their hosts. A marker counts a framework error, not necessarily a customer-visible failure. Process counts can include multiple lines for one failure. The collector reads at most 128 KiB per stream for each of five processes. The first sample skips historical lines. Rotation, gaps and missing logs reduce coverage. Never copy raw lines into incident evidence.
+- Check PostgreSQL client pressure at 80%, active runtime statements over five seconds and lock waits. Database counters cover all roles. Active details and fingerprints cover the app login. The runtime receipt must match. Independent read-only psql sessions have 1.5-second statement and 300 ms lock timeouts. No database grant changes are required.
+- The extension call disables text at source. Up to 256 cumulative high-work entries form a baseline. The page shows up to five interval fingerprints with mean time at least 250 ms or three or more calls with 1,024 blocks read or 10,000 rows. A restart, counter reset, entry replacement or stale baseline starts a new comparison. Missing privileges leave this panel unavailable. Low-volume outliers may fall outside the sample. Correlate repeat reads with workload and query plans before suggesting caching.
+- Each media batch takes up to 12 references in UUID order. A private cursor resumes the next batch. A completed pass rolls over and checks new rows on the next pass. Changes during a pass can affect counts. Errors and missing objects remain distinct. The latest complete pass remains visible during the next pass. Review gaps longer than 25 minutes and passes over three days.
+- Each store gets at most 12 metadata reads and two whole-object samples per batch, one per realm. Samples require a known SHA-256 and a size from 1 byte to 256 KiB. File sizes describe the checked references. This excludes unreferenced objects, Cloudflare Images and messaging attachments. A source checksum cannot prove recoverability from another store. No copy, deletion, retention lock or bulk download runs here.
+- To monitor an existing independent R2 replica, verify cost headroom and read-only access first. Use a separate account with matching keys. Configure `HEALTH_COPY_ACCOUNT_ID`, `HEALTH_COPY_BUCKET`, `HEALTH_COPY_ACCESS_KEY` and `HEALTH_COPY_SECRET` privately. Same-account replicas fail closed. An absent replica stays unverified.
+
+## Owner alerts
+
+The Estio platform inbox and [Mac fallback](platform-recovery.md) remain available. Neither guarantees delivery during a database outage. The Mac needs a signed-in, awake session. Check incident history after any delivery gap.
+
+### Google
+
+1. Confirm the sole Estio platform administrator's Google integration under **Settings → Integrations → Google**. Connecting Google also starts the existing Gmail sync. Use the administrator's own mailbox. A different Google account fails the Gmail profile check.
+2. Select **Enable Gmail alerts** under System Health only after owner approval. This binds the internal user and mailbox. A role, account or mailbox change blocks delivery. No browser field can supply a recipient or message. **Disable** stops future local submissions.
+3. Select **Send me a test** only with approval. The next sample checks the request. Incident changes take priority. Test requests expire in ten minutes. Review the acceptance timestamp and confirm actual inbox receipt. An accepted API request does not guarantee delivery.
+4. The monitor resolves the encrypted user grant only on a send. It refreshes access with the existing Google OAuth client. It compares Gmail's profile to the administrator address and submits only fixed text. No refresh token goes into health state. A missing grant, KMS access or database blocks this path.
+5. The Gmail state machine compares the sorted open checks with the last accepted set. It limits attempts to four per rolling hour, ten minutes apart. Tests have a one-hour cooldown. Incident retries back off up to one hour. Recovered conditions supersede unsent changes. An ambiguous timeout can still duplicate a submission. Review delivery evidence before intervention.
+
+### Independent watcher
+
+A second always-on machine must survive loss of the server and database. Do not copy production credentials or activate a new service without authorization. Use a separate approved Google grant for the same owner mailbox with profile and send access. Use an existing private, dedicated heartbeat bucket with separate credentials. Never give the watcher production media, database or backup access.
+
+- Set `HEALTH_R2_ACCOUNT`, `HEALTH_R2_BUCKET`, `HEALTH_R2_ACCESS` and `HEALTH_R2_SECRET` privately for the two participants. Restrict access to the heartbeat channel. The server writes `host.json` with UTC time and fixed issue codes. The watcher writes `watcher.json` with delivery metadata.
+- Place the independent grant in `~/.config/estio/health-watcher/google.json` with fields `owner`, `clientId`, `clientSecret` and `refreshToken`. Use a 0700 directory and 0600 file owned by the watcher. Keep the state directory on persistent local storage.
+- On the approved external Linux host, schedule `node --import tsx scripts/health/watch.ts` from the reviewed checkout every five minutes under a single exclusive lock and a 60-second timeout. Set `HEALTH_WATCHER=approved` on both hosts only for the coordinated change. This selects the independent sender and disables local Gmail submissions. The watcher probes both public sites directly. A missing, invalid or 15-minute-old signal triggers an incident even if PostgreSQL and the primary host are unavailable.
+- Use `--test` only with separate test approval. Verify acceptance and human receipt. Rehearse a missed heartbeat and recovery with a test channel before relying on coverage. A stale watcher receipt leaves coverage unconfirmed. Stop the independent job before returning to the local sender.
+
+### Optional linked phones
+
+Pair the device in the correct Estio workspace. Check **SMS devices** or **WhatsApp settings** there. Device counts alone never enroll a recipient. Neither a Substo user nor a second Estio administrator can inherit the enrollment. Verify the destination privately, confirm no additional SMS cost and obtain explicit consent for the workspace and reminder. SMS creates an ordinary outbound message in the approved owner conversation. Its members can see the generic reminder. No incident details go there.
+
+Use the protected operator file `/root/.config/estio/health-phone.json` with mode 0600. The strict enrollment in `scripts/health/phone.ts` requires `approved`, the identity digest from the approved owner's local settings, `location` and the owner's matching E.164 `phone`. Configure only the intended routes. SMS requires `sms.device`, `sms.conversation` and confirmed `sms.noAdditionalCost`. WhatsApp requires the exact linked `whatsapp.session`. Activate with `HEALTH_PHONE=approved` through reviewed release configuration. Leave it unset otherwise.
+
+The job checks owner identity, workspace admin membership and a linked device. It uses the SMS outbox sweeper or WhatsApp Web Bridge. Each channel sends only an incident or recovery reminder, at least 30 minutes apart. A pending attempt blocks automatic resubmission. Verify the relay acknowledgement or bridge outcome privately before resolving any uncertain attempt under maintenance control. Queued and submitted states do not prove receipt. Never replay a delivery on a recovery host.
+
+## Independent recovery rehearsal
+
+Use [platform recovery](platform-recovery.md), [unified recovery](unified-database-recovery.md) and [erasure recovery](knowledge-erasure-recovery.md). Keep production and the replacement isolated. Never use a stale Supabase copy.
+
+1. Use the Mac watcher's encrypted R2 retrieval and matching digest-named JSON receipt. Compare the receipt against trusted backup evidence independently. Preserve a second owner-controlled key copy away from the server. Never place the private identity on the production server.
+2. Prepare a private, encrypted scratch directory with mode 0700. Keep 25 GiB plus 4 GiB headroom. Size the actual restore separately. Use an unprivileged user on an isolated machine with Python 3.11+, age, PostgreSQL 17 tools, required extensions and reviewed application dependencies. Deny external egress except the authenticated original primary check. Do not install application services, consumers, cron, Clerk callbacks or mail delivery.
+3. Run `python3 scripts/health/rehearse.py RECEIPT IDENTITY SCRATCH`. Only paths go in the command. The tool verifies the downloaded size and SHA-256, decrypts, checks each permitted regular file and fully decodes the dump. It caps ciphertext and the decrypted tar at 1 GiB each. It checks distinct Clerk credentials and runtime configuration presence offline. This cannot prove sign-in or key access.
+4. For a trusted inactive installation, set a private `PGSERVICEFILE` with an operator-verified service for the original primary. Append its service name to the command. The target is always a new local socket-only cluster. The drill checks both schemas, migration history, realm membership, archived function grants and the current primary before and after the checks. It starts no app or worker. It stops the cluster and leaves protected scratch evidence. Review and dispose of private scratch under recovery policy.
+5. The tool rejects active erasure configuration. Missing primary evidence blocks the inactive restore. Never substitute a clone. Use authenticated journal replay under the separate freeze procedure after activation. Do not enable the journal as part of this test.
+6. Record UTC time, elapsed milliseconds and the snapshot age at rehearsal start. The age bounds the snapshot interval under test. Actual data loss requires reconciling later writes. Measure retrieval, provisioning, configuration, sign-in, KMS key use, media bytes, job isolation, DNS and service restoration separately. Target a 12-hour nominal backup interval and a four-hour rehearsal. Never treat a successful staging restore as permission to serve traffic.
+7. For a real approved rehearsal only, have the keeper validate the sanitized JSON and atomically install it under the maintenance lease as `rehearsal.json` in the protected health directory. The page displays it only for the current encrypted digest. Do not import fixture reports. If a rehearsal fails, retain private evidence and keep the replacement offline.
+
+## Rollback and acceptance
+
+Disable optional sending first. Preserve private state and any uncertain delivery records. Revert the change through a new canonical release and its guarded cron installer. Keep backup schedules and retention in place. No schema reversal is required. After a successful release verify the current manifest, both public site probes, authenticated Estio page, Substo denial, active and draining slots, and two consecutive samples. Confirm media progress after the next batch. Never exercise external sending merely to smoke-test a release.

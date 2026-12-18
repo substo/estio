@@ -20,6 +20,8 @@ trap 'pg_ctl -D "$root/db" -m immediate -w stop >/dev/null' EXIT
 unset PGSERVICE PGHOSTADDR PGOPTIONS
 export PGHOST="$root/socket" PGPORT=55443 PGUSER=drill PGDATABASE=postgres
 psql -X -v ON_ERROR_STOP=1 > "$root/setup.log" <<'SQL'
+-- Standalone archives contain policies bound to these roles. Never grant login.
+create role estio_owner nologin; create role estio_app nologin; create role estio_backup nologin;
 create role anon; create role authenticated; create role service_role; create role authenticator;
 create role supabase_auth_admin; create role supabase_storage_admin;
 SQL
@@ -64,6 +66,40 @@ elif [[ -z "$watermark" ]]; then
 fi
 if [[ -z "$live_service" ]]; then
   "${journal[@]}" replay ${watermark:+"$watermark"} > "$root/erasure-replay.json"
+fi
+# Only in the isolated standalone rehearsal. Check archived signatures without
+# executing any service routine. Roll back the grant probe before inventory.
+if [[ -n "$live_service" && -f "$archive_dir/service-functions.tsv" ]]; then
+  grep -Eq '  service-functions.tsv$' "$archive_dir/SHA256SUMS"
+  (
+    cd "$archive_dir"
+    psql -X -v ON_ERROR_STOP=1 > "$root/grants.log" <<'SQL'
+BEGIN;
+DO $$ BEGIN
+ IF inet_server_addr() IS NOT NULL OR current_setting('listen_addresses')<>'' OR current_database()<>'restored'
+ THEN RAISE EXCEPTION 'Unsafe grant probe'; END IF;
+END $$;
+CREATE TEMP TABLE allowed(signature text PRIMARY KEY);
+\copy allowed FROM 'service-functions.tsv'
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT FROM allowed) OR EXISTS (
+   SELECT FROM allowed a LEFT JOIN pg_proc p ON p.oid=to_regprocedure(a.signature)
+   WHERE p.oid IS NULL OR p.pronamespace<>'studio'::regnamespace OR p.prokind<>'f'
+ ) THEN RAISE EXCEPTION 'Invalid grant inventory'; END IF;
+END $$;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA studio FROM PUBLIC;
+GRANT USAGE ON SCHEMA studio TO service_role;
+GRANT service_role TO estio_app;
+SELECT format('GRANT EXECUTE ON FUNCTION %s TO service_role',p.oid::regprocedure)
+FROM pg_proc p JOIN allowed ON p.oid=to_regprocedure(signature) \gexec
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM allowed WHERE NOT has_function_privilege('estio_app',to_regprocedure(signature),'EXECUTE'))
+ OR has_table_privilege('estio_app','public._prisma_migrations','UPDATE')
+ THEN RAISE EXCEPTION 'Grant verification failed'; END IF;
+END $$;
+ROLLBACK;
+SQL
+  )
 fi
 psql -X -At -v ON_ERROR_STOP=1 > "$root/inventory.tsv" <<'SQL'
 select format('select %L, count(*), md5(coalesce(string_agg(to_jsonb(t)::text,E''\n'' order by to_jsonb(t)::text),'''')) from %I.%I t;',schemaname||'.'||tablename,schemaname,tablename)

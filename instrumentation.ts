@@ -62,3 +62,10 @@ export async function register() {
         }
     }
 }
+
+// Keep error evidence independent of request paths, headers, payloads and messages.
+export const onRequestError: import("next").Instrumentation.onRequestError = (_error, request, context) => {
+    const host = String(request.headers.host || "").toLowerCase().split(":")[0];
+    const site = /^(www\.)?estio\.co$/.test(host) ? "estio" : /^(www\.)?substo\.com$/.test(host) ? "substo" : "other";
+    console.error("[health-error]", site, context.routeType);
+};

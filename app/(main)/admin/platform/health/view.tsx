@@ -1,0 +1,525 @@
+import type { z } from "zod";
+import { Activity, Database, HardDrive, Server, ShieldCheck, Bell, RefreshCw } from "lucide-react";
+import { Crumbs, FormPage, FormButton, FormButtonLink } from "@/components/form";
+import { actions, fresh, minute, type Report, type Sample } from "@/lib/platform-health/report";
+import {
+  mediaProblem,
+  type delivery,
+  type MediaReport,
+  type rehearsal,
+  type phoneStatus,
+} from "@/lib/platform-health/evidence";
+import { problemsAt, type Snapshot } from "@/lib/platform-backups/policy";
+import { bytes, time, Trends } from "./trends";
+import styles from "./health.module.css";
+
+type Props = {
+  report: Report | null;
+  now: number;
+  range?: string;
+  result?: string;
+  backup: Snapshot | null;
+  media: MediaReport | null;
+  watcher: z.infer<typeof delivery> | null;
+  gmail: z.infer<typeof delivery> | null;
+  drill: z.infer<typeof rehearsal> | null;
+  ownerState: {
+    google: boolean;
+    sms: number;
+    whatsapp: number;
+    enabled: boolean;
+    external: boolean;
+    phone: boolean;
+    smsLog: z.infer<typeof phoneStatus> | null;
+    waLog: z.infer<typeof phoneStatus> | null;
+  } | null;
+  change: (form: FormData) => Promise<void>;
+};
+const names = {
+  blue: "Blue",
+  green: "Green",
+  studio: "Studio worker",
+  scraper: "Scraper",
+  relay: "Viewing relay",
+};
+function age(at: number, now: number) {
+  return now >= at ? Math.floor((now - at) / minute) + " min ago" : "clock mismatch";
+}
+function Metrics({ items }: { items: [string, React.ReactNode][] }) {
+  return (
+    <dl>
+      {items.map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{value ?? "Unknown"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+function Host({ s }: { s: Sample }) {
+  const h = s.host;
+  return (
+    <section className={styles.card}>
+      <h2>
+        <Server />
+        Shared server
+      </h2>
+      {!h ? (
+        <p>Host readings unavailable.</p>
+      ) : (
+        <>
+          <Metrics
+            items={[
+              [
+                "CPU · 1 min load",
+                (h.cpu === null ? "Warming up" : h.cpu + "%") +
+                  " · " +
+                  h.load.toFixed(2) +
+                  " / " +
+                  h.cores +
+                  " cores",
+              ],
+              ["Memory available", bytes(h.available) + " of " + bytes(h.memory)],
+              ["Swap used", bytes(h.swapped) + " of " + bytes(h.swap)],
+              ["Disk used", bytes(h.disk - h.free) + " of " + bytes(h.disk)],
+              ["Free space", bytes(h.free)],
+              ["Kernel memory kills", h.oom],
+              ["Redis", s.redis ? "Responding" : "Unreachable"],
+            ]}
+          />
+          <p>Disk warning below 8 GiB. Critical below 5 GiB. Keep extra space for restore drills.</p>
+          <details>
+            <summary>Pressure thresholds</summary>
+            <p>
+              Check two samples at 90% CPU or a load of 1.5 per core. Check available memory below 10%, swap at 80%
+              or a web heap at 1,500 MiB.
+            </p>
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+function DatabasePanel({ d }: { d: Sample["db"] }) {
+  return (
+    <section className={styles.card}>
+      <h2>
+        <Database />
+        PostgreSQL
+      </h2>
+      {!d ? (
+        <p>Connection or aggregate check failed. Check the local service and runtime receipt.</p>
+      ) : (
+        <>
+          <Metrics
+            items={[
+              ["Connection check", d.latency + " ms"],
+              ["Database size", bytes(d.bytes)],
+              ["Client connections", d.connections + " / " + d.limit],
+              ["Active · waiting · locks", d.active + " · " + d.waiting + " · " + d.locks],
+              ["Running over 5 s", d.slow],
+              ["Transactions · blocks read", (d.transactions ?? "—") + " · " + (d.reads ?? "—")],
+            ]}
+          />
+          <details>
+            <summary>Slow and repeated reads</summary>
+            <p>Check connections at 80% capacity. Review lock waits and queries running over 5 seconds.</p>
+            <p>Activity covers the app role. Totals cover the database. Changes use the previous sample.</p>
+            {d.reset && <p>Statistics reset. A new baseline has started.</p>}
+            {!d.statements ? (
+              <p>Statement statistics unavailable. Check extension access.</p>
+            ) : d.baseline ? (
+              <p>Collecting a baseline.</p>
+            ) : d.statements.length ? (
+              d.statements.map((v) => (
+                <p key={v.id}>
+                  <b>{v.id}</b> · {v.calls} calls · {v.ms} ms mean · {v.blocks} blocks read · {v.rows} rows
+                </p>
+              ))
+            ) : (
+              <p>No qualifying changes among the sampled statements.</p>
+            )}
+            <p>
+              Review repeated reads and query plans before adding a cache. Fingerprints exclude SQL and arguments.
+            </p>
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
+  return (
+    <section className={styles.card}>
+      <h2>
+        <Activity />
+        Applications and workers
+      </h2>
+      <p>
+        {s.release
+          ? "Release " + s.release.revision + " · " + time(s.release.at) + " UTC"
+          : "Serving release unknown"}{" "}
+        · Request errors · Estio {s.estioErrors} · Substo {s.substoErrors}
+      </p>
+      {!s.services ? (
+        <p>PM2 status unavailable.</p>
+      ) : (
+        s.services.map((p) => {
+          const web = p.role === "blue" || p.role === "green";
+          const state =
+            web && s.release
+              ? p.role === s.release.slot
+                ? " · active"
+                : p.online
+                  ? " · draining or starting"
+                  : " · inactive"
+              : "";
+          return (
+            <details key={p.role}>
+              <summary>
+                {names[p.role]}
+                {state} · {p.online ? "Online" : "Offline"}
+                {p.crashes ? " · " + p.crashes + " restarts" : p.planned ? " · release restart" : ""}
+              </summary>
+              <p>
+                Started {time(p.since)} UTC · PM2 restarts {p.restarts} · Unexpected {p.crashes} · Errors{" "}
+                {p.errors} · Heap failures {p.exhausted}
+              </p>
+              {p.heap !== null && (
+                <p>
+                  Heap {p.heap} MiB · Peak sample {p.peak} MiB · Resident memory {p.rss} MiB · Event loop p99{" "}
+                  {p.lag} ms
+                </p>
+              )}
+              {p.incomplete && <p>Partial log coverage for this interval.</p>}
+            </details>
+          );
+        })
+      )}
+      {events.length > 0 && (
+        <details>
+          <summary>Recent restarts and error signals</summary>
+          {events.slice(0, 20).map((e) => (
+            <p key={e.at + e.role}>
+              {time(e.at)} · {names[e.role]} · {e.revision ?? "Unknown release"} ·{" "}
+              {e.planned ? "Release restart" : e.crashes + " unexpected restarts"} · {e.errors} errors ·{" "}
+              {e.exhausted} heap failures{e.peak !== null ? " · Peak sample " + e.peak + " MiB" : ""}
+            </p>
+          ))}
+        </details>
+      )}
+      {s.truncated && <p>Log counts can be incomplete after startup, rotation or a burst of errors.</p>}
+    </section>
+  );
+}
+function Storage({ media, backup, now }: Props) {
+  const current = media?.current ?? media?.last;
+  return (
+    <section className={styles.card}>
+      <h2>
+        <HardDrive />
+        Storage and media
+      </h2>
+      <p>
+        {backup && !problemsAt(backup, now).some((k) => ["storage", "monitor"].includes(k))
+          ? backup.total + " scheduled database archives · " + bytes(backup.stored)
+          : "Archive inventory unavailable"}
+      </p>
+      <p>
+        Studio R2 · {mediaProblem(media, now) ? "Check needed" : "Sampling"} · Last pass {time(current?.at)} UTC
+      </p>
+      {current &&
+        (["estio", "substo"] as const).map((key) => {
+          const source = current[key].source;
+          return (
+            <details key={key}>
+              <summary>
+                {key === "estio" ? "Estio" : "Substo"} · {source.found} of {source.checked} checked files found
+              </summary>
+              {[current, media?.current ? media.last : null].map((s, i) =>
+                s ? (
+                  <div key={i}>
+                    <b>
+                      {i || !media?.current ? "Last complete pass" : "In progress"} · {time(s.start)} –{" "}
+                      {time(s.at)}
+                    </b>
+                    {(["source", "copy"] as const).map((k) => {
+                      const c = s[key][k];
+                      return k === "copy" && !s.mirror ? null : (
+                        <p key={k}>
+                          {k === "source" ? "Source" : "Separate copy"} · {bytes(c.bytes)} · {c.checked} checked ·{" "}
+                          {c.missing} missing · {c.errors} unknown · {c.mismatch} mismatches · {c.verified} SHA-256
+                          samples matched · {time(c.verifiedAt)}
+                        </p>
+                      );
+                    })}
+                  </div>
+                ) : null,
+              )}
+            </details>
+          );
+        })}
+      {!current?.mirror && <p>Independent media copies and restore samples are unverified.</p>}
+      <p>
+        Each pass checks referenced Studio files. Totals exclude unreferenced files, CRM images and messaging
+        attachments.
+      </p>
+    </section>
+  );
+}
+function Recovery({ backup: b, drill: r, now }: Props) {
+  return (
+    <section className={styles.card}>
+      <h2>
+        <ShieldCheck />
+        Recovery · incomplete
+      </h2>
+      <Metrics
+        items={[
+          ["R2 encrypted read-back", time(b?.latest?.verifiedAt)],
+          ["Mac check-in", time(b?.macAt)],
+          ["Staging restore", time(b?.drill?.at)],
+          ["Latest independent verification", time(r?.at)],
+        ]}
+      />
+      {b?.drill && (
+        <p>
+          {b.drill.tables} tables · {b.drill.migrations} migrations · {b.drill.media} media references.{" "}
+          {problemsAt(b, now).includes("drill") ? "Drill overdue or failed." : ""}
+        </p>
+      )}
+      {r ? (
+        <p>
+          Archive {r.stage} in {Math.ceil(r.elapsed / 1000)} s. Snapshot age at start {Math.ceil(r.age / minute)}{" "}
+          min. Configuration {r.config ? "present" : "incomplete"}.
+        </p>
+      ) : (
+        <p>Independent decryption of the current archive has no confirmed result.</p>
+      )}
+      <p>
+        {b && !problemsAt(b, now).includes("monitor") && b.journalActive === false
+          ? "Erasure journal inactive. Keep the primary available for verification."
+          : "Verify the erasure journal and current primary."}{" "}
+        Keep restored data isolated.
+      </p>
+      <details>
+        <summary>Replacement host checklist</summary>
+        <ol>
+          <li>Fence workers, cron, mail and webhooks. Preserve the primary and the last confirmed write time.</li>
+          <li>
+            Recover the owner key off host. Verify the encrypted receipt, hashes and both schemas on a private
+            socket.
+          </li>
+          <li>
+            Verify erasure evidence, runtime grants, KMS access, both Clerk realms and independent media samples.
+          </li>
+          <li>
+            Measure recovery time and reconcile lost writes. Targets are 4 hours and a 12-hour backup interval.
+          </li>
+        </ol>
+        <p>
+          Replacement infrastructure, key escrow, sign-in, media recovery and actual loss remain unverified. Never
+          publish a drill.
+        </p>
+      </details>
+    </section>
+  );
+}
+const responses = new Map([
+  ["enable", "Gmail alerts enabled. Use a test to verify delivery."],
+  ["disable", "Gmail alerts disabled."],
+  ["test", "Test requested. The next check applies incident priority and rate limits."],
+  ["failure", "Could not save your request. Check the monitor."],
+]);
+function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: Props) {
+  const d = o?.external ? watcher : gmail;
+  return (
+    <section id="alerts" className={styles.card}>
+      <h2>
+        <Bell />
+        Owner alerts
+      </h2>
+      {result && responses.has(result) && <p role="status">{responses.get(result)}</p>}
+      <p>
+        Estio admin inbox ·{" "}
+        {!report
+          ? "No evidence"
+          : report.notifyFailed
+            ? "Delivery unavailable"
+            : "Last alert " + time(report?.delivered)}
+        . The Mac fallback needs an awake, signed-in Mac.
+      </p>
+      <p>
+        {o?.external && fresh(watcher?.at, now, 15 * minute)
+          ? "Independent watcher reported " + time(watcher?.at) + " UTC."
+          : "Independent coverage unavailable. Host or database loss can prevent email."}
+      </p>
+      {!o ? (
+        <p>Owner settings unavailable. Check the sole Estio platform administrator.</p>
+      ) : (
+        <>
+          <p>
+            Gmail ·{" "}
+            {o.external
+              ? "Independent watcher"
+              : !o.google
+                ? "Connect the administrator’s Google account"
+                : o.enabled
+                  ? "Enabled"
+                  : "Off"}{" "}
+            · Last accepted {d?.lastKind ?? ""} {time(d?.lastAccepted)}
+          </p>
+          {o.enabled && !o.external && !fresh(d?.at, now) && (
+            <p>Gmail monitor unavailable or waiting for the next check.</p>
+          )}
+          {d?.failed && (
+            <p>Delivery failed. Verify the connected mailbox matches the administrator. Attempts {d.attempts}.</p>
+          )}
+          {d?.retry && <p>Next eligible attempt {time(d.retry)} UTC.</p>}
+          {!o.external && (
+            <div className={styles.row}>
+              {!o.google && (
+                <FormButtonLink size="sm" href="/settings/integrations/google">
+                  Google settings
+                </FormButtonLink>
+              )}
+              <form action={change}>
+                {(o.google || o.enabled) && (
+                  <FormButton type="submit" size="sm" name="choice" value={o.enabled ? "disable" : "enable"}>
+                    {o.enabled ? "Disable" : "Enable"} Gmail alerts
+                  </FormButton>
+                )}
+                {o.enabled && o.google && (
+                  <FormButton type="submit" size="sm" name="choice" value="test">
+                    Send me a test
+                  </FormButton>
+                )}
+              </form>
+            </div>
+          )}
+          <p>
+            Only the matching administrator mailbox can send and receive alerts. Gmail acceptance does not confirm
+            inbox receipt.
+          </p>
+          <p>
+            Estio workspaces · {o.sms} linked SMS devices online · {o.whatsapp} WhatsApp sessions ready.{" "}
+            {!o.phone ? "Phone delivery is off." : "Phone reminders require a pinned owner and workspace."}
+          </p>
+          {o.phone &&
+            [o.smsLog, o.waLog].map((v, i) =>
+              v ? (
+                <p key={i}>
+                  {i ? "WhatsApp" : "SMS"} · {v.pending ? "Check before retrying" : i ? "Submitted" : "Queued"} ·{" "}
+                  {time(v.at)}
+                </p>
+              ) : null,
+            )}
+          <div className={styles.row}>
+            <FormButtonLink size="sm" href="/settings/integrations/sms-relay">
+              SMS devices
+            </FormButtonLink>
+            <FormButtonLink size="sm" href="/settings/integrations/whatsapp">
+              WhatsApp settings
+            </FormButtonLink>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+export function Health(props: Props) {
+  const { report: r, now, range } = props;
+  const s = r?.latest,
+    active = r?.events.filter((e) => !e.end) ?? [],
+    live = fresh(s?.at, now);
+  return (
+    <FormPage width="page" className={styles.page}>
+      <Crumbs items={[{ label: "Platform", href: "/admin/platform" }, { label: "System Health" }]} />
+      <header className="fm-page-head">
+        <div>
+          <h1 className="fm-title fm-title--compact">System Health</h1>
+          <p>Estio and Substo · All times UTC</p>
+        </div>
+        <div className={styles.row}>
+          <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
+          <FormButtonLink href="/admin/platform/health" icon={<RefreshCw size={15} />}>
+            Refresh
+          </FormButtonLink>
+        </div>
+      </header>
+      <section className={styles.hero}>
+        <div>
+          <h2>
+            {!s
+              ? "No report available"
+              : !live
+                ? "Report out of date"
+                : active.length
+                  ? active.length === 1
+                    ? "One check needs attention"
+                    : active.length + " checks need attention"
+                  : "Live checks passing"}
+          </h2>
+          <p>{s ? time(s.at) + " · " + age(s.at, now) : "Waiting for the first valid sample."}</p>
+        </div>
+        {(["estio", "substo"] as const).map((key) => (
+          <div key={key}>
+            <b>{key === "estio" ? "Estio" : "Substo"}</b>
+            <p>{!live ? "Unknown" : s?.[key] ? "Responding" : "Probe failed"}</p>
+          </div>
+        ))}
+      </section>
+      {(!live || active.length > 0) && (
+        <section className={styles.notice} aria-label="Needs attention">
+          {!live && <b>Check the five-minute collector and cron. Treat previous readings as historical.</b>}
+          {active.map((e) => (
+            <p key={e.key}>
+              {actions[e.key]} · Since {time(e.start)}
+            </p>
+          ))}
+        </section>
+      )}
+      <div className={styles.row}>
+        {s && <a href="#history">Incidents</a>}
+        <a href="#storage">Storage and recovery</a>
+        <a href="#alerts">Alerts</a>
+      </div>
+      {s && r && (
+        <>
+          <Trends points={r.points} now={now} range={range} />
+          <div className={styles.columns}>
+            <Host s={s} />
+            <DatabasePanel d={s.db} />
+          </div>
+          <div className={styles.columns}>
+            <Services s={s} events={r.activity} />
+            <section id="history" className={styles.card}>
+              <h2>Incidents</h2>
+              {r.events.length ? (
+                r.events.slice(0, 12).map((e) => (
+                  <div key={e.key + e.start}>
+                    <b>
+                      {time(e.start)} → {e.end ? time(e.end) : "Open"}
+                    </b>
+                    <p>
+                      {actions[e.key]} · {e.revision ?? "Unknown release"}
+                    </p>
+                  </div>
+                ))
+              ) : (
+                <p>No recorded incidents in the available samples.</p>
+              )}
+              <p>Up to 12 recent incidents · 7 days retained · Sample took {r.duration} ms</p>
+            </section>
+          </div>
+        </>
+      )}
+      <div id="storage" className={styles.columns}>
+        <Storage {...props} />
+        <Recovery {...props} />
+      </div>
+      <Alerts {...props} />
+    </FormPage>
+  );
+}
