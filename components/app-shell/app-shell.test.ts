@@ -107,19 +107,26 @@ test("AppHeader binds the tenant selector and product switch to the rendered pro
   }
 });
 
-test("tenant widgets wait for a tenant and AI spend keeps a fixed slot for location admins only", () => {
+test("tenant widgets wait for a tenant and the shared badge admits members without spend", () => {
   const { AppHeader } = loadHeader();
   const productConfig = { homeHref: "/studio", targets: { crm: { href: "/admin" }, studio: { href: "/studio" } }, navGroups: [] };
-  const names = (overrides: Record<string, unknown>) => describeHeader(AppHeader({ app: "substo", product: "studio", activeLocationId: "a", studioLocationId: "a", locations: [], platformLoginLocations: null, canViewAiUsage: true, canCheckMac: true, productConfig, ...overrides })).items;
+  const render = (overrides: Record<string, unknown>) => AppHeader({ app: "substo", product: "studio", activeLocationId: "a", studioLocationId: "a", locations: [], platformLoginLocations: null, canViewAiUsage: true, canCheckMac: true, productConfig, ...overrides });
+  const names = (overrides: Record<string, unknown>) => describeHeader(render(overrides)).items;
   assert.equal(names({ studioLocationId: null }).includes("MacChip"), false);
   assert.equal(names({ studioLocationId: "b" }).includes("MacChip"), false);
   assert.equal(names({ canCheckMac: false }).includes("MacChip"), false);
   assert.equal(names({ product: "crm", studioLocationId: null }).includes("MacChip"), true);
   assert.deepEqual(names({ activeLocationId: null }).filter((item) => /Bell|AICost|MacChip/.test(item)), []);
-  assert.deepEqual(names({ canViewAiUsage: false }).filter((item) => /Bell|AICost/.test(item)), ["AdminNotificationBell"]);
+  for (const app of ["estio", "substo"]) {
+    const member = render({ app, canViewAiUsage: false });
+    const usageBadges: any[] = [];
+    walk(member, node => { if (node.type === widgets.AICostBadge) usageBadges.push(node); });
+    assert.equal(usageBadges.length, 1);
+    assert.equal(usageBadges[0].props.showSpend, false);
+  }
   const source = read("components/app-shell/app-header.tsx");
   assert.match(source, /AI_USAGE_SLOT_CLASS = "flex w-10 justify-end .*min-w-\[13rem\]"/);
-  assert.match(read("components/ai-cost-badge.tsx"), /h-8 w-full [^"]*w-\[13rem\][^"]*animate-pulse/);
+  assert.match(read("components/ai-cost-badge.tsx"), /h-8 w-10 [^"]*animate-pulse[^"]*w-\[13rem\]/);
   assert.match(read("components/mode-toggle.tsx"), /<Skeleton className="w-10 h-10 rounded-full"\/>/);
 });
 
@@ -182,6 +189,7 @@ test("Mac control requires an authorized admin membership on the current edition
   for (const app of ["estio", "substo"]) {
     let host = app;
     const { getAppShellData } = uiModule("components/app-shell/app-shell-data.ts", {
+      "@clerk/nextjs/server": { auth: async () => ({ userId: "user", sessionId: "session" }) },
       "@/lib/auth/host-brand": { getHostBrandConfig: () => ({}), resolveHostBrand: () => host },
       "next/headers": { headers: async () => new Map() },
       "@/lib/location-config/service": { getLocationConfig: async () => null },

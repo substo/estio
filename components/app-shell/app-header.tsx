@@ -99,9 +99,9 @@ export function AppHeader({
         ) : null}
         {tenantWidgets ? <AdminNotificationBell /> : null}
         {activeLocationId && canCheckMac && macScopeMatches ? <MacChip key={activeLocationId} locationId={activeLocationId} product={product} /> : null}
-        {tenantWidgets && canViewAiUsage ? (
-          <div className={AI_USAGE_SLOT_CLASS}>
-            <AICostBadge />
+        {tenantWidgets ? (
+          <div className={canViewAiUsage ? AI_USAGE_SLOT_CLASS : "empty:hidden"}>
+            <AICostBadge showSpend={canViewAiUsage} />
           </div>
         ) : null}
         {config?.auth?.enabled ? <UserProfile /> : null}

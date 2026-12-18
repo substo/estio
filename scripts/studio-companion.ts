@@ -41,7 +41,8 @@ import type { StudioJobHandler } from "../lib/studio/worker/handlers";
 
 import { companionResourceVersion, createCapacityTracker, createCompanionResourceAdmission } from "../lib/studio/companion/capacity";
 import { readNativeUsage } from "../lib/studio/companion/native-usage";
-import { nativeSubscriptionBlocked, nativeSubscriptionReady } from "../lib/studio/subscription-readiness";
+import { readClaudeAllowance } from "../lib/studio/companion/claude-allowance";
+import { nativeSubscriptionBlocked, nativeSubscriptionReady, nativeSubscriptionSignedIn } from "../lib/studio/subscription-readiness";
 import { createLibrarySummaryHandler } from "../lib/studio/companion/library-summary";
 import { createKnowledgeDiscoveryHandler } from "../lib/studio/companion/knowledge-discovery";
 import { createKnowledgeTriageHandler } from "../lib/studio/companion/knowledge-triage";
@@ -181,6 +182,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const localKnowledgeReady = () => knowledgeOllamaModels.length > 0;
 
     const tracker = createCapacityTracker(() => readNativeUsage(undefined, controller.signal));
+    let claudeUsage: Awaited<ReturnType<typeof readClaudeAllowance>>;
+    let nextClaudeUsage = 0;
     const usageNow = async () => tracker.snapshot();
     let chromePath: string | null = await findChrome();
     let youtubeSignedIn: boolean | undefined;
@@ -217,7 +220,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
       knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels, knowledgeResourceVersion: companionResourceVersion, knowledgeBackgroundWait: resources.waitReason(),
       videoSynthesisVersion: 1, knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, subjectCreationVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), sourceCommentsVersion: 1, videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
-      nativeSubscriptionVersion: 1, nativeRetryAt: nativeRetryAt(), capacity: capacity(), usage: tracker.snapshot(), processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) });
+      nativeSubscriptionVersion: 1, nativeRetryAt: nativeRetryAt(), capacity: capacity(), usage: tracker.snapshot(), claudeUsage, processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) });
     const checkKnowledgeClis = async () => {
       if (once || !settings.config.features.text || !gate().processing) return;
       await admission.check(providers, provider => !resources.waitReason() && capacity()[provider], controller.signal, (provider, cliVersion, result) => {
@@ -246,6 +249,10 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const runCommand = (cmd: ProviderCommand) => {
       if (handled.has(cmd.id) || active.has(cmd.provider) || controller.signal.aborted) return;
       handled.add(cmd.id);
+      if (cmd.provider === "claude") {
+        claudeUsage = undefined;
+        nextClaudeUsage = 0;
+      }
       log({ event: "provider_command_started", kind: cmd.kind, provider: cmd.provider });
       const task = executeProviderCommand(cmd, { signal: controller.signal, readiness: provider => adapters[provider].readiness(),
         post: status => postCommandStatus(credentials, workerId, status) })
@@ -319,6 +326,12 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
         nextCliCheck = now + 60_000;
         return async () => {
           await tracker.usage();
+          if (Date.now() >= nextClaudeUsage && !active.has("claude") && nativeSubscriptionSignedIn("claude", providers.claude)) {
+            const provider = providers.claude;
+            nextClaudeUsage = Date.now() + 5 * 60_000;
+            const reading = await readClaudeAllowance(undefined, controller.signal).catch(() => undefined);
+            if (provider === providers.claude && !active.has("claude")) claudeUsage = reading;
+          }
           knowledgeT3Conversations = await knowledgeT3ConversationCapability();
           await checkKnowledgeClis();
           pulse();

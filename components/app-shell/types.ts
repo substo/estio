@@ -19,6 +19,7 @@ export type AppShellData = {
   lightUrl?: string
   /** Location-wide AI spend is admin-only; known up front so its header slot never pops in or out. */
   canViewAiUsage: boolean
+  aiUsageSessionId: string | null
   canCheckMac: boolean
   locationAdmin: boolean
   tenantHost: boolean

@@ -1,4 +1,5 @@
 import "server-only";
+import { auth } from "@clerk/nextjs/server";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { headers } from "next/headers";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
@@ -20,9 +21,10 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
 }): Promise<AppShellData> {
   const location = resolution.location;
   const platformAdmin = await getPlatformAdminContext();
-  const [siteConfig, platformLoginLocations] = await Promise.all([
+  const [siteConfig, platformLoginLocations, session] = await Promise.all([
     location ? getLocationConfig(location.id) : null,
     platformAdmin ? listPlatformLocationLoginOptions(platformAdmin.internalUserId) : null,
+    auth(),
   ]);
   const platformMaster = resolution.availableLocations.find((option) => option.isPlatformMaster);
   const platformAccess = location?.access === "platform" && platformMaster && !impersonation
@@ -30,6 +32,7 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     : null;
   const theme = siteConfig?.theme as { logo?: { url?: string; lightUrl?: string } } | null | undefined;
   const host = resolveHostBrand((await headers()).get("host"), getHostBrandConfig());
+  const canViewAiUsage = Boolean(location) && !session.actor && canAccessAiUsageView("location", resolution.role === "ADMIN");
   return {
     app,
     activeLocationId: location?.id ?? null,
@@ -40,7 +43,9 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     logoUrl: theme?.logo?.url,
     lightUrl: theme?.logo?.lightUrl,
     // Same rule as getLocationAiUsageSummary: location-wide spend is for location admins.
-    canViewAiUsage: Boolean(location) && canAccessAiUsageView("location", resolution.role === "ADMIN"),
+    canViewAiUsage,
+    aiUsageSessionId: !session.actor && session.userId === resolution.clerkUserId
+      && (canViewAiUsage || (host === app && location?.access === "member")) ? session.sessionId : null,
     locationAdmin: resolution.role === "ADMIN",
     tenantHost: host === "tenant",
     canCheckMac: host === app && resolution.status === "authorized" && Boolean(resolution.clerkUserId)

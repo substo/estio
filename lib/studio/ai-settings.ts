@@ -3,7 +3,6 @@ import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess } from "./access";
 import { canManageStudioAi, keyHint, verifyLocationAiKey, type LocationAiKeyProvider, type readSpendingLimits } from "./ai-settings-policy";
 import { studioDb } from "./studio-db";
-import { getLocationAiBudget } from "@/lib/ai/routing-service";
 import db from "@/lib/db";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
@@ -22,14 +21,11 @@ async function openAiKeySummary(locationId: string) {
 
 export class StudioAiSettingsError extends Error {}
 
-/** Read-only summary for any workspace member; the key itself is never returned. Budget is the shared Location AI cap. */
+/** Read-only key summary for any workspace member. */
 export async function getStudioAiSettings(locationId: string) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const [openai, budget] = await Promise.all([openAiKeySummary(access.locationId), getLocationAiBudget(access.locationId)]);
-  return { access, canManage: canManageStudioAi(access), encryptionReady: true,
-    openai,
-    monthlyBudgetMicros: budget.capMicros, spentMicros: budget.spentMicros, heldMicros: budget.heldMicros };
+  return { access, encryptionReady: true, openai: await openAiKeySummary(access.locationId) };
 }
 
 async function requireManager(locationId: string) {

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { useAiUsage } from "@/components/ai-usage/context";
+import { SubscriptionUsageDetails } from "@/components/ai-usage/subscriptions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { AiClientConnection, AiConnectionStatus } from "@/lib/ai/connections-model";
@@ -182,7 +184,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     </Section> : null}
     <div className="space-y-6" inert={saving}>
       <ModelsSection chain={chain} taskDefaults={taskDefaults} kinds={kinds} canManage={canManage} onChange={edit(setTaskDefaults)} />
-      <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget.capMicros} paidFallbackEnabled={routing.budget.limits?.paidFallbackEnabled} onChange={edit(setChain)} announce={setAnnouncement} />
+      <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget?.capMicros} paidFallbackEnabled={routing.budget?.limits?.paidFallbackEnabled} onChange={edit(setChain)} announce={setAnnouncement} />
       <section aria-labelledby="knowledge-embeddings" className="space-y-2">
         <h2 id="knowledge-embeddings" className="scroll-mt-20 text-sm font-semibold">Knowledge embeddings</h2>
         <label className="flex items-center gap-2 text-sm">
@@ -304,7 +306,7 @@ function ModelsSection({ chain, taskDefaults, kinds, canManage, onChange }: {
 }
 
 function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackEnabled, onChange, announce }: {
-  chain: AiRouteStep[]; saved: boolean; kinds: Record<AiConnectionKind, KindSummary>; canManage: boolean; capMicros: number; paidFallbackEnabled?: boolean;
+  chain: AiRouteStep[]; saved: boolean; kinds: Record<AiConnectionKind, KindSummary>; canManage: boolean; capMicros?: number; paidFallbackEnabled?: boolean;
   onChange: (next: AiRouteStep[]) => void; announce: (message: string) => void;
 }) {
   const id = useId();
@@ -353,10 +355,10 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackE
       })}
     </ol> : <p role="alert" className="text-sm text-destructive">The order is empty, so no AI request can run. Add a connection.</p>}
     {canManage ? <p id={`${id}-keys`} className="text-xs text-muted-foreground">Keyboard: Alt + Up or Down arrow moves the focused step.</p> : null}
-    {hasPaid && capMicros > 0 && paidFallbackEnabled === false
+    {hasPaid && capMicros !== undefined && capMicros > 0 && paidFallbackEnabled === false
       ? <p className="text-sm text-form-notice">Allow paid fallback under Usage &amp; limits to use the API steps in this order.</p>
       : null}
-    {hasPaid && capMicros <= 0 ? <p className="text-sm text-form-notice">The monthly cap is $0, so paid steps are skipped. Set a cap under Usage &amp; limits.</p> : null}
+    {hasPaid && capMicros === 0 ? <p className="text-sm text-form-notice">The monthly cap is $0, so paid steps are skipped. Set a cap under Usage &amp; limits.</p> : null}
     {canManage ? <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
       {addable.length ? <div className="space-y-1">
         <Label htmlFor={`${id}-add`}>Add a connection</Label>
@@ -385,37 +387,33 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackE
 }
 
 function UsageSection({ routing, canManage, budgetForm }: { routing: LocationAiRoutingView; canManage: boolean; budgetForm?: React.ReactNode }) {
-  const { capMicros, spentMicros, heldMicros } = routing.budget;
-  const used = spentMicros + heldMicros;
-  const percent = capMicros > 0 ? Math.min(100, Math.round((used / capMicros) * 100)) : 0;
-  const subscriptions = routing.connections.filter(c => !c.paid && c.status !== "not_connected" && (c.scope !== "device" || c.mine !== false));
-  return <Section id="ai-usage" title="Usage & limits" description="Review API spending and subscription usage. Spending periods follow UTC.">
+  const { scopeMatches, data } = useAiUsage();
+  const budget = scopeMatches && canManage && (!data || data.spend || data.spendUnavailable) ? routing.budget : null;
+  return <Section id="ai-usage" title="Usage & limits" description="Review subscription usage and API spending. Spending periods follow UTC.">
+    {budget ? <SpendingLimits budget={budget}>{budgetForm}</SpendingLimits>
+      : <p className="text-sm text-form-muted">Location admins can view spending and manage limits.</p>}
+    <SubscriptionUsageDetails />
+  </Section>;
+}
+
+function SpendingLimits({ budget, children }: { budget: NonNullable<LocationAiRoutingView["budget"]>; children?: React.ReactNode }) {
+  const { capMicros, spentMicros, heldMicros, limits } = budget;
+  const percent = capMicros > 0 ? Math.min(100, Math.round(((spentMicros + heldMicros) / capMicros) * 100)) : 0;
+  return <>
     <div className="space-y-2">
       <p className="text-sm"><span className="font-medium">{formatUsdMicros(spentMicros)}</span> spent{heldMicros ? <>, <span className="font-medium">{formatUsdMicros(heldMicros)}</span> held for pending or unconfirmed calls</> : null} of <span className="font-medium">{formatUsdMicros(capMicros)}</span> this month</p>
-      {capMicros > 0 ? <Progress value={percent} aria-label={`${percent}% of the monthly cap used`} className="h-2" /> : <p className="text-sm text-muted-foreground">No cap set: paid steps are skipped.</p>}
+      {capMicros > 0 ? <Progress value={percent} aria-label={`${percent}% of the monthly cap used`} className="h-2" /> : <p className="text-sm text-muted-foreground">No cap set. Paid steps are skipped.</p>}
     </div>
-    {routing.budget.limits ? <div className="space-y-1 text-sm">
-      <p>{formatUsdMicros(routing.budget.todaySpentMicros ?? 0)} spent today{routing.budget.limits.dailyMicros == null ? "" : ` of ${formatUsdMicros(routing.budget.limits.dailyMicros)}`}</p>
+    {limits ? <div className="space-y-1 text-sm">
+      <p>{formatUsdMicros(budget.todaySpentMicros ?? 0)} spent today{limits.dailyMicros == null ? "" : ` of ${formatUsdMicros(limits.dailyMicros)}`}</p>
       {[
-        { name: "OpenAI", used: routing.budget.openaiUsedMicros ?? 0, cap: routing.budget.limits.openaiMonthlyMicros },
-        { name: "Gemini", used: routing.budget.geminiUsedMicros ?? 0, cap: routing.budget.limits.geminiMonthlyMicros },
+        { name: "OpenAI", used: budget.openaiUsedMicros ?? 0, cap: limits.openaiMonthlyMicros },
+        { name: "Gemini", used: budget.geminiUsedMicros ?? 0, cap: limits.geminiMonthlyMicros },
       ].filter(provider => provider.used > 0 || provider.cap !== null).map(provider => <p key={provider.name}>
         {provider.name} · {formatUsdMicros(provider.used)} spent or held{provider.cap === null ? "" : ` of ${formatUsdMicros(provider.cap)}`}
       </p>)}
-      <p>Paid fallback {routing.budget.limits.paidFallbackEnabled ? "allowed for supported tasks" : "off"}</p>
+      <p>Paid fallback {limits.paidFallbackEnabled ? "allowed for supported tasks" : "off"}</p>
     </div> : null}
-    {canManage ? budgetForm : null}
-    <div className="space-y-2">
-      <h3 className="text-sm font-medium">Subscriptions</h3>
-      {subscriptions.length ? <ul className="space-y-1 text-sm">
-        {subscriptions.map(c => {
-          const reset = formatReset(c.usageResetsAt ?? c.resetsAt);
-          return <li key={c.id} className="flex flex-wrap items-center gap-2">
-            <span>{c.label}</span>
-            <span className="text-muted-foreground">{c.remainingPercent !== undefined ? `${Math.round(c.remainingPercent)}% left` : "Remaining not reported"}{reset ? ` · resets ${reset}` : ""}</span>
-          </li>;
-        })}
-      </ul> : <p className="text-sm text-muted-foreground">No subscription is connected yet.</p>}
-    </div>
-  </Section>;
+    {children}
+  </>;
 }

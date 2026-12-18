@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { AiClientConnection } from "@/lib/ai/connections-model";
 import type { LocationAiRoutingView } from "@/lib/ai/routing-service";
 import { LocationAiSettingsView as LocationAiSettings, type LocationAiSettingsProps } from "./location-ai-settings-view";
+import { AiUsageContext, type AiUsageContextValue } from "@/components/ai-usage/context";
 import {
   addStep, defaultChain, kindsForFamily, missingKinds, moveStep, removeStep, routingPayload, sameRouting, setTaskModel, summarizeKinds,
 } from "./settings-model";
@@ -19,9 +20,8 @@ const conn = (c: Partial<AiClientConnection> & Pick<AiClientConnection, "id" | "
 const populated: AiClientConnection[] = [
   conn({ id: "gemini_key", kind: "gemini_key", status: "not_connected", reason: "Not saved", label: "Google Gemini API key" }),
   conn({ id: "openai_key", kind: "openai_key", status: "ready", label: "OpenAI API key", models: [{ id: "gpt-5.5", label: "GPT-5.5" }] }),
-  conn({ id: "chatgpt_subscription", kind: "chatgpt_subscription", status: "ready", label: "ChatGPT subscription", models: [{ id: "gpt-5.5", label: "GPT-5.5" }],
-    remainingPercent: 60, usageResetsAt: "2026-11-20T17:00:00Z" }),
-  conn({ id: "device_codex:d1", kind: "device_codex", status: "limit_reached", reason: "Codex limit reached", resetsAt: "2026-11-20T18:00:00Z", remainingPercent: 0,
+  conn({ id: "chatgpt_subscription", kind: "chatgpt_subscription", status: "ready", label: "ChatGPT subscription", models: [{ id: "gpt-5.5", label: "GPT-5.5" }] }),
+  conn({ id: "device_codex:d1", kind: "device_codex", status: "limit_reached", reason: "Codex limit reached", resetsAt: "2026-11-20T18:00:00Z",
     label: "Codex (ChatGPT) on Studio Mac", deviceId: "d1", mine: true, models: [{ id: "gpt-5.5", label: "gpt-5.5" }], modelsSource: "reported" }),
   conn({ id: "device_claude:d2", kind: "device_claude", status: "ready", label: "Claude on Teammate Mac", mine: false, models: [{ id: "opus", label: "Opus" }] }),
 ];
@@ -29,10 +29,20 @@ const view = (over: Partial<LocationAiRoutingView> = {}): LocationAiRoutingView 
   connections: populated, chain: defaultChain(), taskDefaults: {}, saved: false, version: 3,
   budget: { capMicros: 25_000_000, spentMicros: 5_000_000, heldMicros: 10_000, month: "2026-11-01" }, canManage: true, ...over,
 });
-const render = (props: Partial<LocationAiSettingsProps> = {}) => renderToStaticMarkup(createElement(LocationAiSettings, {
-  locationId: "loc_1", routing: view(), openAiKey: { keyHint: "abcd" }, encryptionReady: true, links: { computer: "/settings/computer", gemini: "/settings/integrations/gemini" },
-  keyForm: createElement("p", null, "KEY_FORM"), budgetForm: createElement("p", null, "Save cap"), ...props,
-}));
+const usageContext: AiUsageContextValue = {
+  status: "ready", scopeMatches: true, refresh: () => {},
+  data: { spend: null, spendUnavailable: true, subscriptions: [
+    { provider: "chatgpt", state: "current", windows: [{ label: "7-day window", remaining: 60, resetsAt: "2026-11-20T17:00:00Z" }] },
+    { provider: "codex", state: "current", deviceName: "Studio Mac", windows: [{ label: "5-hour window", remaining: 0 }] },
+    { provider: "claude", state: "stale", deviceName: "Studio Mac", windows: [] },
+  ] },
+};
+const render = (props: Partial<LocationAiSettingsProps> = {}, context = usageContext) => renderToStaticMarkup(
+  createElement(AiUsageContext.Provider, { value: context }, createElement(LocationAiSettings, {
+    locationId: "loc_1", routing: view(), openAiKey: { keyHint: "abcd" }, encryptionReady: true, links: { computer: "/settings/computer", gemini: "/settings/integrations/gemini" },
+    keyForm: createElement("p", null, "KEY_FORM"), budgetForm: createElement("p", null, "Save cap"), ...props,
+  })),
+);
 
 test("order editing: move, bounds, add, remove", () => {
   const chain = defaultChain();
@@ -80,25 +90,33 @@ test("populated admin view shows all four sections, statuses, paid marks and the
   assert.match(html, /href="\/settings\/computer"/);
   assert.match(html, /href="\/settings\/computer#computer-d1"/);
   assert.match(html, /\$5\.00<\/span> spent/);
-  assert.match(html, /60% left · resets .*17:00 UTC/);
+  assert.match(html, /7-day window/);
+  assert.match(html, /40% used · 60% left/);
+  assert.match(html, /17:00 UTC/);
+  assert.match(html, /100% used · 0% left/);
+  assert.match(html, /The last reading expired/);
   assert.match(html, /Save order and models/);
   assert.match(html, /key ending …abcd/);
   assert.doesNotMatch(html, /Teammate Mac/);
 });
 
 test("read-only view for non-admins has no editing controls", () => {
-  const html = render({ routing: view({ canManage: false }) });
+  const subscriptions = usageContext.data!.subscriptions!.filter(subscription => subscription.provider === "codex");
+  const html = render({ routing: view({ canManage: false, budget: null }) }, {
+    ...usageContext, data: { spend: null, spendUnavailable: false, subscriptions },
+  });
   assert.match(html, /Only a Location admin/);
-  assert.doesNotMatch(html, /Save order and models|Move Codex|Save cap|Add key|Restore default/);
+  assert.match(html, /100% used · 0% left/);
+  assert.doesNotMatch(html, /Save order and models|Move Codex|Save cap|Add key|Restore default|\$5\.00|40% used/);
 });
 
 test("empty Location: nothing connected, no cap, empty order", () => {
   const html = render({ openAiKey: null, links: { computer: "/settings/computer" },
-    routing: view({ connections: [], chain: [], saved: true, budget: { capMicros: 0, spentMicros: 0, heldMicros: 0, month: "2026-11-01" } }) });
+    routing: view({ connections: [], chain: [], saved: true, budget: { capMicros: 0, spentMicros: 0, heldMicros: 0, month: "2026-11-01" } }) }, { ...usageContext, data: { ...usageContext.data!, subscriptions: [] } });
   assert.match(html, /Set up your Mac/);
   assert.match(html, /Managed in Estio settings/);
   assert.match(html, /The order is empty/);
-  assert.match(html, /No cap set: paid steps are skipped/);
+  assert.match(html, /No cap set\. Paid steps are skipped/);
   assert.match(html, /No subscription is connected yet/);
   assert.match(html, /Nothing in the fallback order can run this/);
 });
@@ -132,7 +150,7 @@ test("scheduled comparisons disclose the Location, account and quota separately 
 
 test("paid fallback status and daily spending appear independently of subscription quota", () => {
   const routing = view();
-  const html = render({ routing: { ...routing, budget: { ...routing.budget, todaySpentMicros: 0,
+  const html = render({ routing: { ...routing, budget: { ...routing.budget!, todaySpentMicros: 0,
     limits: { dailyMicros: 2_500_000, openaiMonthlyMicros: 8_000_000, geminiMonthlyMicros: 0, paidFallbackEnabled: false },
   } } });
   assert.match(html, /Paid fallback off/);
