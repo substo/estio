@@ -27,3 +27,9 @@ Before a target runtime start, a failed move can return to the original deployme
 Follow [unified recovery](unified-database-recovery.md), [erasure recovery](knowledge-erasure-recovery.md) and [off-host backups](postgres-backups.md). Inactive erasure verification still requires the authoritative primary. Never certify a replacement from an old inactive watermark alone. Protect and activate the authenticated external erasure journal under its own procedure before allowing permanent erasures. Keep R2 media, Clerk settings, KMS access and deployment secrets separately recoverable.
 
 Development uses the [private Mac cluster](postgres-development.md). Run the start command after a Mac reboot. Refresh the schema-only baseline after migrations. The local cluster contains synthetic data only.
+
+## Runtime privilege verification
+
+Stage `dispatch-grants.sql` alongside `runtime-grants.sql`. The latter includes it during a fresh restore. The import scheduler uses a backend-only function. Three notification tables allow changes only to delivery fields. The Library, YouTube and device lookups need row locks. Their update policies reject new row versions. Do not grant the service role or browser additional privileges. The erasure administration functions remain restricted.
+
+Run `psql -Xw -v ON_ERROR_STOP=1 -f scripts/postgres/verify-dispatch.sql` as cluster administrator against a populated isolated restore. The probe rolls back. Check the next scheduled Studio run for HTTP 200 and zero unconfirmed imports. A healthy worker alone does not test the notification dispatchers.

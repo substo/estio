@@ -59,4 +59,4 @@ COMMIT;
 ANALYZE;
 SQL
 } | "${sql[@]}"
-"${sql[@]}" -v db="$db" < /root/.config/estio/postgres/runtime-grants.sql
+"${sql[@]}" -v db="$db" -f /root/.config/estio/postgres/runtime-grants.sql

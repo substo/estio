@@ -15,3 +15,6 @@ FROM pg_proc WHERE pronamespace='studio'::regnamespace AND prokind='f'
  'studio_knowledge_destination_paths','studio_knowledge_is_library_video','studio_knowledge_raw_source_version',
  'studio_knowledge_topic_key','studio_knowledge_topic_scope','studio_knowledge_video_claim_current',
  'studio_video_destination_current','studio_video_destination_mode')) \gexec
+
+-- Run through psql -f so the relative include resolves on the maintenance host.
+\ir dispatch-grants.sql
