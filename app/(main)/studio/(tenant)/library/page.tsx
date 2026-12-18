@@ -4,7 +4,7 @@ import { listStudioLibrary } from "@/lib/studio/library";
 import { LIBRARY_PLATFORMS } from "@/lib/studio/library-presentation";
 import { ComputerReadiness } from "../../_components/computer-readiness";
 import { LibraryBrowse } from "../../_components/library-browse";
-import { isTrendsRequest, TrendsView } from "../../_components/trends-view";
+import { isTrendsRequest, TrendsView, type TrendsQuery } from "../../_components/trends-view";
 import { searchStudio } from "@/lib/studio/library-search";
 import { isSearching, readSearchRequest } from "@/lib/studio/library-search-policy";
 import { getTrendsInboxAccess } from "@/lib/studio/trends/inbox";
@@ -16,16 +16,17 @@ import { TrendsMonitorCoverage, WatchedChannelMonitoring } from "../../_componen
 export const dynamic = "force-dynamic";
 
 export default async function StudioLibraryPage({ params, searchParams }: {
-  params: Promise<{}>; searchParams: Promise<{ page?: string; view?: string; platform?: string; archived?: string; q?: string; in?: string; type?: string; since?: string;
-    share_url?: string | string[]; share_text?: string | string[]; share_title?: string | string[] }>;
+  params: Promise<{}>; searchParams: Promise<TrendsQuery & {
+    page?: string; view?: string; platform?: string; archived?: string; q?: string; in?: string; type?: string; since?: string;
+  }>;
 }) {
   const { locationId } = await studioRouteParams(params);
   const query = await searchParams;
   // Trends branches first: it lists no saved sources, runs no search and mounts no enrichment or readiness polling.
   if (isTrendsRequest(query)) {
     const status = await monitors.list(locationId);
-    const coverage = status.ok ? <TrendsMonitorCoverage board={status.data} /> :
-      status.error.status === 503 ? <TrendsMonitorCoverage board={null} error={status.error.message} /> : null;
+    const coverage = status.ok && status.data ? <TrendsMonitorCoverage board={status.data} /> :
+      !status.ok && status.error.status === 503 ? <TrendsMonitorCoverage board={null} error={status.error.message} /> : null;
     return <TrendsView locationId={locationId} query={query} coverage={coverage} />;
   }
   const view = query.view === "channels" ? "channels" : "sources";

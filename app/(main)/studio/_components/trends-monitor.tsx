@@ -9,6 +9,8 @@ import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
   AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { DEFAULT_INBOX_FILTERS } from "@/lib/studio/trends/inbox-policy";
+import { trendsResultsHref } from "./trends-results";
 import type { TrendsScope } from "@/lib/studio/trends/contract";
 import type { MonitorCommand, MonitorPreferences } from "@/lib/studio/trends/monitor-policy";
 import type { MonitorActionResult, MonitorBoard, MonitorOptions, MonitorRow } from "@/lib/studio/trends/monitor-service";
@@ -80,6 +82,10 @@ export function WatchedChannelMonitoring({ workspace, channelRecordId, channelTi
       <Summary row={row} />
       {board.canManage && row.status !== "revoked" ? <MonitorControl {...workspace} channelRecordId={channelRecordId} channelTitle={channelTitle} initial={row} /> : null}
     </div>)}
+    {board.enabled && !archived ? <nav className="flex flex-wrap gap-3" aria-label={`Trends for ${channelTitle}`}>
+      <Link className="fm-link" prefetch={false} href={trendsResultsHref({ channelRecordId, segment: "recommended", filters: DEFAULT_INBOX_FILTERS })}>Best recent</Link>
+      <Link className="fm-link" prefetch={false} href={trendsResultsHref({ channelRecordId, segment: "latest", filters: DEFAULT_INBOX_FILTERS })}>Latest</Link>
+    </nav> : null}
     {!board.enabled && !rows.length ? <p className="fm-meta">Turn on Trends to set up monitoring.</p> : null}
     {board.enabled && !board.canManage && !rows.length ? <p className="fm-meta">Ask a {tenantWord} admin to set up monitoring.</p> : null}
     {board.enabled && board.canManage && !archived && scopes.size < 2 ? <MonitorControl {...workspace} channelRecordId={channelRecordId}

@@ -1,5 +1,6 @@
 /* Studio Trends inbox. Built on the Form tokens (components/form/tokens.css) and fm-* components. */
 .trends-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
+.trends-states { width: fit-content; max-width: 100%; flex-wrap: wrap; }
 .trends-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .trends-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }
 .trends-filters .fm-field, .trends-filters .fm-search { flex: 0 1 auto; max-width: 100%; }
@@ -12,7 +13,7 @@
 .trends-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
 .trends-item { min-width: 0; }
 .trends-card {
-  display: flex; gap: 0.75rem; width: 100%; height: 100%; min-width: 0; padding: 0.75rem; border: 0; border-radius: var(--form-radius-block);
+  position: relative; display: flex; gap: 0.75rem; width: 100%; height: 100%; min-width: 0; padding: 0.75rem; border: 0; border-radius: var(--form-radius-block);
   background: var(--form-soft); color: var(--form-ink); text-align: left; font: inherit; cursor: pointer;
   transition: background-color var(--form-duration) var(--form-ease-out);
 }
@@ -46,3 +47,21 @@
 .trends-picks-row:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 
 .trends-footer { display: flex; justify-content: flex-end; }
+
+.trends-evidence {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--form-line);
+  border-radius: var(--form-radius-field);
+  background: var(--form-surface);
+  color: var(--form-body);
+  font: var(--form-weight-text) var(--form-text-small) / 1.4 var(--form-font);
+  overflow-wrap: anywhere;
+}
+.trends-evidence--compact { margin-top: 0.2rem; }
+.trends-evidence strong { color: var(--form-ink); }
+.trends-definition { color: var(--form-muted); }
+.trends-pattern { display: grid; align-content: start; justify-items: start; gap: 0.5rem; min-width: 0; overflow-wrap: anywhere; }
+.trends-preference-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.75rem; min-width: 0; }
+.trends-preference-grid textarea.fm-field { height: auto; min-height: 3.25rem; resize: vertical; }

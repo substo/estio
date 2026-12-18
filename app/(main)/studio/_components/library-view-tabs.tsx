@@ -21,6 +21,6 @@ export function libraryViewHref(view: LibraryView, platform = "", showArchived =
 export function LibraryViewTabs({ active, trendsAvailable, platform = "", showArchived = false }: { active: LibraryView; trendsAvailable: boolean; platform?: string; showArchived?: boolean }) {
   return <nav aria-label="Library views" className="fm-tabs">
     {libraryViewTabs(trendsAvailable).map(tab => <Link key={tab.value} href={libraryViewHref(tab.value, tab.value === "sources" || tab.value === "channels" ? platform : "", showArchived)}
-      aria-current={active === tab.value ? "page" : undefined} className="fm-tab">{tab.label}</Link>)}
+      prefetch={active === "trends" ? false : undefined} aria-current={active === tab.value ? "page" : undefined} className="fm-tab">{tab.label}</Link>)}
   </nav>;
 }

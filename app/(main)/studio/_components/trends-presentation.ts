@@ -1,6 +1,6 @@
 /**
  * Studio Trends inbox: wording and small formatters shared by the client components. Pure; no network.
- * Nothing here ranks or scores a link. Phase 2 has no observations, so no metric is ever shown.
+ * Scoring and evidence authorization stay on the server.
  */
 import { LINK_MESSAGES } from "@/lib/studio/trends/inbox-policy";
 import type { ContenderItem, ContenderState } from "@/lib/studio/trends/inbox-service";

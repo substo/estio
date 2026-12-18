@@ -6,6 +6,9 @@ import { ArrowUpRight } from "lucide-react";
 import { FormButton, formButtonClass } from "@/components/form/button";
 import { FormDialog } from "@/components/form/overlays";
 import type { ContenderDetail, ContenderItem, ContenderState } from "@/lib/studio/trends/inbox-service";
+import type { RecommendationExplanation } from "@/lib/studio/trends/ranking/recommendations";
+import { TrendsEvidence } from "./trends-evidence";
+import { TrendsFeedback } from "./trends-feedback";
 import { trendsApi } from "./trends-api";
 import {
   creatorName, DISMISS_REASONS, formatLabel, languageLabel, originAction, originLabel, platformLabel, relativeTime, stateLabel, urlHostPath,
@@ -20,8 +23,9 @@ const withReview = (item: ContenderItem, state: string, version: number): Conten
  * The card detail Dialog. Nothing is fetched until it opens. The original link opens in a new tab.
  * Decisions update the card in place (the parent keeps list order). Import link saves one Library source and starts no work.
  */
-export function TrendsDetailDialog({ locationId, item, onClose, onChange, onDismissed, onCloseFocus }: {
+export function TrendsDetailDialog({ locationId, item, recommendation, onClose, onChange, onDismissed, onCloseFocus }: {
   locationId: string; item: ContenderItem | null; onClose: () => void;
+  recommendation: RecommendationExplanation | null;
   /** The card changed (decision, import, or the latest state after a conflict). */
   onChange: (item: ContenderItem) => void;
   /** A dismiss succeeded: the parent closes the dialog and offers an inline Undo. */
@@ -36,12 +40,12 @@ export function TrendsDetailDialog({ locationId, item, onClose, onChange, onDism
     title={item ? creatorName(item) : "Link"} description={item ? `${platformLabel(item.platform)} ${formatLabel(item.format).toLowerCase()} · ${urlHostPath(item.canonicalUrl)}` : undefined}
     initialFocus={primary}
     onCloseAutoFocus={event => { if (lastId.current && onCloseFocus(lastId.current)) event.preventDefault(); }}>
-    {item ? <DetailBody key={item.id} locationId={locationId} item={item} primary={primary} onChange={onChange} onDismissed={onDismissed} /> : null}
+    {item ? <DetailBody key={item.id} locationId={locationId} item={item} recommendation={recommendation} primary={primary} onChange={onChange} onDismissed={onDismissed} /> : null}
   </FormDialog>;
 }
 
-function DetailBody({ locationId, item, primary, onChange, onDismissed }: {
-  locationId: string; item: ContenderItem; primary: { current: HTMLElement | null };
+function DetailBody({ locationId, item, recommendation, primary, onChange, onDismissed }: {
+  locationId: string; item: ContenderItem; recommendation: RecommendationExplanation | null; primary: { current: HTMLElement | null };
   onChange: (item: ContenderItem) => void; onDismissed: (item: ContenderItem) => void;
 }) {
   const [detail, setDetail] = useState<ContenderDetail | null>(null);
@@ -123,13 +127,13 @@ function DetailBody({ locationId, item, primary, onChange, onDismissed }: {
   const canImport = review.state === "new" || review.state === "shortlisted" || review.state === "dismissed" || (review.state === "imported" && !review.sourceAvailable);
   const hasSource = review.state === "imported" && review.sourceAvailable && review.sourceRecordId;
   // The first available action takes initial focus.
-  const first = canShortlist ? "shortlist" : canImport ? "import" : hasSource ? "source" : null;
+  const first = canShortlist ? "shortlist" : canImport ? "import" : hasSource ? "source" : "original";
   const focusRef = (name: string) => (node: HTMLElement | null) => { if (first === name) primary.current = node; };
   const originItem = detail ?? item;
   const foundByMonitor = originItem.provenance === "scheduled_monitor";
   const origin = originLabel(originItem.originSummary);
   return <div ref={root} className="grid gap-4">
-    <div><a href={item.canonicalUrl} target="_blank" rel="noopener noreferrer" className={formButtonClass({ variant: "secondary" })}>
+    <div><a ref={focusRef("original")} href={item.canonicalUrl} target="_blank" rel="noopener noreferrer" className={formButtonClass({ variant: "secondary" })}>
       Open original post <ArrowUpRight aria-hidden="true" /><span className="fm-sr"> (opens in a new tab)</span></a></div>
     <dl className="trends-facts">
       <dt>Platform</dt><dd>{platformLabel(item.platform)} · {formatLabel(item.format)}</dd>
@@ -142,7 +146,10 @@ function DetailBody({ locationId, item, primary, onChange, onDismissed }: {
       {item.language ? <><dt>Language</dt><dd>{languageLabel(item.language)}</dd></> : null}
       {item.market ? <><dt>Market</dt><dd>{item.market}</dd></> : null}
     </dl>
-    {!foundByMonitor && !originItem.originSummary.hasMonitor ? <p className="fm-meta">No observations yet. This link was added by hand.</p> : null}
+    {recommendation ? <section aria-label="Recommendation evidence"><TrendsEvidence evidence={recommendation} /></section>
+      : <p className="fm-meta">{!foundByMonitor && !originItem.originSummary.hasMonitor
+        ? "No observations yet. This link was added by hand."
+        : "No comparison is available in this list. It may need more current, permitted observations."}</p>}
     {detailError ? <p className="trends-error" role="alert">Details could not load. {detailError} <button type="button" className="fm-link" onClick={() => void loadDetail()}>Try again</button></p> : null}
     {detail?.origins.length ? <section aria-label="Where this link came from" className="grid gap-1">
       <h3 className="fm-h4">Origins</h3>
@@ -170,9 +177,13 @@ function DetailBody({ locationId, item, primary, onChange, onDismissed }: {
       <div><FormButton ref={focusRef("import")} variant={canShortlist ? "secondary" : "primary"} loading={pending === "import"} disabled={busy} onClick={() => void importLink()}>Import link</FormButton></div>
       <p className="fm-meta">{review.state === "imported" ? "The source was removed. Importing again creates a new source." : "Saves this link as one source in Imported."} Nothing is transcribed or summarized.</p>
     </div> : null}
+    <TrendsFeedback locationId={locationId} contenderId={id} reviewVersion={review.version} reloadReview={async () => {
+      const fresh = await loadDetail();
+      if (fresh) onChange(fresh);
+    }} />
     {hasSource ? <div className="grid gap-1">
       <p className="fm-meta">This link is in Imported{review.sourceArchived ? " (archived)" : ""}. Nothing is transcribed or summarized until you ask.</p>
-      <div><Link ref={focusRef("source")} href={`/studio/library/${review.sourceRecordId}`} className={formButtonClass({ variant: "primary" })}>Open source</Link></div>
+      <div><Link prefetch={false} ref={focusRef("source")} href={`/studio/library/${review.sourceRecordId}`} className={formButtonClass({ variant: "primary" })}>Open source</Link></div>
     </div> : null}
   </div>;
 }

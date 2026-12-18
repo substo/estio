@@ -3,19 +3,20 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { FormButton } from "@/components/form/button";
+import type { RecommendationEntry } from "@/lib/studio/trends/ranking/recommendations";
 import type { ContenderItem } from "@/lib/studio/trends/inbox-service";
 import { TrendsCard } from "./trends-card";
 
 /**
  * A horizontally scrollable row with previous and next buttons and arrow-key movement. No autoplay.
- * Rendered only when the server supplies picks. Phase 2 never does: it has no observations, so nothing is ranked.
+ * Rendered only while the server-supplied picks have current evidence.
  */
-export function TrendsTopPicks({ picks, onOpen }: { picks: readonly ContenderItem[] | null | undefined; onOpen: (item: ContenderItem) => void }) {
+export function TrendsTopPicks({ picks, onOpen }: { picks: readonly RecommendationEntry[] | null | undefined; onOpen: (item: ContenderItem) => void }) {
   if (!picks?.length) return null;
   return <PicksRow picks={picks} onOpen={onOpen} />;
 }
 
-function PicksRow({ picks, onOpen }: { picks: readonly ContenderItem[]; onOpen: (item: ContenderItem) => void }) {
+function PicksRow({ picks, onOpen }: { picks: readonly RecommendationEntry[]; onOpen: (item: ContenderItem) => void }) {
   const row = useRef<HTMLUListElement>(null);
   const [edge, setEdge] = useState({ start: true, end: true });
   const measure = useCallback(() => {
@@ -45,7 +46,7 @@ function PicksRow({ picks, onOpen }: { picks: readonly ContenderItem[]; onOpen: 
     cards[next]?.focus();
     cards[next]?.scrollIntoView({ inline: "nearest", block: "nearest" });
   };
-  return <section aria-label="Top picks" className="grid gap-2">
+  return <section aria-label="Top picks" className="grid min-w-0 gap-2">
     <div className="trends-picks-head">
       <h2 className="fm-h3">Top picks</h2>
       <div className="trends-actions">
@@ -54,7 +55,7 @@ function PicksRow({ picks, onOpen }: { picks: readonly ContenderItem[]; onOpen: 
       </div>
     </div>
     <ul ref={row} className="trends-picks-row" onScroll={measure} onKeyDown={onKeyDown}>
-      {picks.map(item => <TrendsCard key={item.id} item={item} onOpen={onOpen} />)}
+      {picks.map(({ item, recommendation }) => <TrendsCard key={item.id} item={item} recommendation={recommendation} onOpen={onOpen} />)}
     </ul>
   </section>;
 }

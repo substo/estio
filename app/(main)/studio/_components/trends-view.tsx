@@ -3,12 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formButtonClass } from "@/components/form/button";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
-import { parseInboxFilters, type RawFilters } from "@/lib/studio/trends/inbox-policy";
-import { getTrendsInboxAccess, listContenders } from "@/lib/studio/trends/inbox";
+import { isUuid } from "@/lib/studio/trends/inbox-policy";
+import { getContender, getTrendsInboxAccess } from "@/lib/studio/trends/inbox";
+import { listTrendsRecommendations } from "@/lib/studio/trends/ranking/recommendations-runtime";
+import type { RecommendationPage } from "@/lib/studio/trends/ranking/recommendations";
 import { pickShareLink } from "@/lib/studio/trends/share-intake";
 import { LibraryViewTabs } from "./library-view-tabs";
 import { SHARE_MESSAGES } from "./trends-presentation";
-import { TrendsInbox, type TrendsPage } from "./trends-inbox";
+import { TrendsInbox } from "./trends-inbox";
+import { readTrendsResults, recommendationQuery } from "./trends-results";
 import { TrendsOptIn, TrendsTurnOff } from "./trends-settings";
 import type { SharePrefill } from "./trends-intake-dialog";
 
@@ -32,7 +35,7 @@ export async function TrendsView({ locationId, query, coverage }: { locationId: 
       {body}
     </main>
   </div>;
-  const back = <div><Link href="/studio/library?view=sources" className={formButtonClass({ variant: "secondary" })}>Back to Imported</Link></div>;
+  const back = <div><Link prefetch={false} href="/studio/library?view=sources" className={formButtonClass({ variant: "secondary" })}>Back to Imported</Link></div>;
   if (!access.available) return frame(<><section className="fm-panel" aria-label="Trends is not available">
     <h2 className="fm-h3">Trends is not available for this {tenantWord}</h2>
     <p className="fm-body">Your saved sources are in Imported.</p>{back}
@@ -43,14 +46,18 @@ export async function TrendsView({ locationId, query, coverage }: { locationId: 
   </section>);
   if (!access.enabled) return frame(<><TrendsOptIn locationId={locationId} tenantWord={tenantWord} isAdmin={access.isAdmin} settingsVersion={access.settingsVersion} monitoring={Boolean(coverage)} />{coverage}</>);
 
-  const filters = parseInboxFilters(query as RawFilters);
-  let initial: TrendsPage | null = null;
+  const resultsQuery = readTrendsResults(query);
+  let initial: RecommendationPage | null = null;
   let initialError: string | null = null;
+  const postId = typeof query.post === "string" && isUuid(query.post) ? query.post.toLowerCase() : null;
+  const opened = postId ? getContender(locationId, postId).catch(() => null) : null;
   try {
-    const result = await listContenders(locationId, filters, null);
-    if (result.ok) initial = { items: result.items, nextCursor: result.nextCursor, facets: result.facets };
-    else initialError = result.error.message;
+    const result = await listTrendsRecommendations(locationId, recommendationQuery(resultsQuery));
+    if (result.ok) initial = result.data;
+    else initialError = result.error.message.replace(/\bLocation\b/g, tenantWord);
   } catch { initialError = "Trends could not load the inbox. Try again later."; }
+  const post = await opened;
+  const initialPost = initial && post?.ok ? post.contender : null;
 
   // A shared link fills the Add link dialog. Nothing is saved until the person confirms.
   let prefill: SharePrefill | null = null;
@@ -59,8 +66,9 @@ export async function TrendsView({ locationId, query, coverage }: { locationId: 
     prefill = { url: share.url ?? share.candidate ?? "", origin: "share", error: share.reason ? SHARE_MESSAGES[share.reason] ?? SHARE_MESSAGES.no_link : null };
   }
   return frame(<>
-    <TrendsInbox key={JSON.stringify([locationId, filters, prefill])} locationId={locationId} locationName={locationName} tenantWord={tenantWord}
-      filters={filters} initial={initial} initialError={initialError} prefill={prefill} coverage={coverage} />
+    <TrendsInbox key={JSON.stringify([locationId, resultsQuery, prefill, postId])} locationId={locationId} locationName={locationName} tenantWord={tenantWord}
+      initialQuery={resultsQuery} initial={initial} initialError={initialError} initialPost={initialPost}
+      postError={postId && !initialPost ? "This supporting post is unavailable." : undefined} prefill={prefill} coverage={coverage} />
     {access.isAdmin ? <TrendsTurnOff locationId={locationId} settingsVersion={access.settingsVersion} monitoring={Boolean(coverage)} /> : null}
   </>);
 }

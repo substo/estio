@@ -3,6 +3,8 @@
 import { forwardRef } from "react";
 import { Facebook, Instagram, Link2, Music2, Youtube } from "lucide-react";
 import type { ContenderItem } from "@/lib/studio/trends/inbox-service";
+import type { RecommendationExplanation } from "@/lib/studio/trends/ranking/recommendations";
+import { TrendsEvidence } from "./trends-evidence";
 import { creatorName, formatLabel, languageLabel, originLabel, platformLabel, relativeTime, stateLabel, urlHostPath } from "./trends-presentation";
 
 const ICONS = { instagram: Instagram, tiktok: Music2, facebook: Facebook, youtube: Youtube } as const;
@@ -13,9 +15,9 @@ export function TrendsPlatformIcon({ platform }: { platform: string }) {
 
 /**
  * One contender as a card. The whole card is one button that opens the detail dialog.
- * There is no thumbnail, rank or metric: phase 2 fetches nothing about the post, so a neutral placeholder stands in.
+ * The feed supplies relative comparisons. The card uses a local placeholder for the post image.
  */
-export const TrendsCard = forwardRef<HTMLButtonElement, { item: ContenderItem; onOpen: (item: ContenderItem) => void }>(function TrendsCard({ item, onOpen }, ref) {
+export const TrendsCard = forwardRef<HTMLButtonElement, { item: ContenderItem; recommendation?: RecommendationExplanation | null; onOpen: (item: ContenderItem) => void }>(function TrendsCard({ item, recommendation, onOpen }, ref) {
   const origin = originLabel(item.originSummary);
   return <li className="trends-item">
     <button ref={ref} type="button" className="trends-card" data-contender-id={item.id} aria-haspopup="dialog" onClick={() => onOpen(item)}>
@@ -31,6 +33,7 @@ export const TrendsCard = forwardRef<HTMLButtonElement, { item: ContenderItem; o
           {item.provenance === "scheduled_monitor" ? "Found by monitoring" : `Added by ${item.createdBy ?? "a teammate"}`} · <span suppressHydrationWarning>{relativeTime(item.createdAt)}</span>
           {origin && (item.provenance !== "scheduled_monitor" || item.originSummary.latest !== "monitor") ? ` · ${origin}` : ""}
         </span>
+        {recommendation ? <TrendsEvidence evidence={recommendation} compact /> : null}
         {item.topic || item.language || item.market ? <span className="trends-chips">
           {item.topic ? <span className="trends-chip">{item.topic}</span> : null}
           {item.language ? <span className="trends-chip">{languageLabel(item.language)}</span> : null}

@@ -1,5 +1,5 @@
 /**
- * Studio Trends phase 2: static guards for the Library Trends view.
+ * Studio Trends static guards for the Library Trends view.
  * The Trends branch must not list saved sources, search, enrich, refresh or poll. These checks read source text, so they
  * catch a later edit that wires one of them back in. The browser test proves the behaviour; this one keeps the structure.
  */
@@ -46,10 +46,17 @@ test("Trends components make no background requests: no polling, timers that rep
     // The only network call is the shared helper, and it is only called from event handlers and effects tied to a person's action.
     if (!path.endsWith("trends-api.ts")) assert.doesNotMatch(source, /\bfetch\(/, `${path} calls fetch directly`);
   }
-  // The only timers are one-shot: a debounce for typing and one focus hop.
+  // Every inbox timeout only expires evidence, applies typed filters, or returns focus after undo.
   const inbox = code(`${studio}/trends-inbox.tsx`);
-  assert.equal((inbox.match(/setTimeout/g) ?? []).length, 2);
-  assert.match(inbox, /window\.clearTimeout\(timer\)/);
+  const callbacks = [...inbox.matchAll(/window\.setTimeout\(([^\n]+)/g)].map(([, callback]) => callback);
+  assert.equal(callbacks.length, 3);
+  assert.ok(callbacks.some(callback => callback.startsWith("() => setClock(Date.now())")));
+  assert.ok(callbacks.some(callback => callback.startsWith("applyTextFilters, 400)")));
+  assert.ok(callbacks.some(callback => callback.startsWith("() => focusCard(id), 0)")));
+  assert.equal((inbox.match(/window\.clearTimeout\(timer\)/g) ?? []).length, 2);
+  assert.match(code(`${studio}/trends-view.tsx`), /listTrendsRecommendations\(locationId, recommendationQuery\(resultsQuery\)\)/);
+  assert.match(inbox, /trendsApi<RecommendationPage>\(locationId, recommendationPath\(next, cursor\)\)/);
+  assert.match(inbox, /cursor && !nextPage\.reset/);
 });
 
 test("every Trends API call carries the tenant header and bypasses caches", () => {
