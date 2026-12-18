@@ -16,27 +16,23 @@ import { FIXTURE_REGISTER, YT_API_KEY, ytPlaylist, ytVideo } from "./test-suppor
 import { createTrendsMonitorHandler } from "./worker";
 
 const url = process.env.STUDIO_TEST_DATABASE_URL;
-function localUrl(raw: string) {
+const fixtureUrl = process.env.STUDIO_TEST_FIXTURE_DATABASE_URL;
+function localUrl(raw: string, role: string) {
   const local = new URL(raw);
+  assert.equal(local.username, role);
   assert.equal(local.hostname, "localhost");
   assert.equal(local.port, process.env.STUDIO_TEST_PORT);
   assert.equal(local.pathname, "/trends_service");
   assert.match(local.searchParams.get("host") ?? "", /^\/.*\/estio-trends-monitor\.[^/]+\/socket$/);
-  assert.equal(process.env.DATABASE_URL, raw);
-  assert.equal(process.env.DIRECT_URL, raw);
+  assert.equal(process.env.DATABASE_URL, url);
+  assert.equal(process.env.DIRECT_URL, url);
   assert.equal(process.env.LC_ALL, "C");
   return raw;
 }
-const client = url ? new PrismaClient({ datasources: { db: { url: localUrl(url) } } }) : null;
+const client = url ? new PrismaClient({ datasources: { db: { url: localUrl(fixtureUrl!, "studio_test") } } }) : null;
 const db = createStudioDb(client!);
-const runtimeClient = url ? new PrismaClient({ datasources: { db: { url: runtimeUrl(url) } } }) : null;
+const runtimeClient = url ? new PrismaClient({ datasources: { db: { url: localUrl(url, "estio_app") } } }) : null;
 const runtimeDb = createStudioDb(runtimeClient!);
-
-function runtimeUrl(raw: string) {
-  const local = new URL(localUrl(raw));
-  local.username = "estio_app";
-  return local.href;
-}
 const dbTest = url ? test : test.skip;
 const ESTIO = "mon-est-a";
 const SUBSTO = "mon-sub-a";

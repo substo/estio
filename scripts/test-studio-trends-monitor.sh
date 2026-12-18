@@ -10,6 +10,11 @@ for pg in /opt/homebrew/opt/postgresql@17/bin /usr/lib/postgresql/17/bin; do [ -
 for binary in initdb pg_ctl psql; do command -v "$binary" >/dev/null; done
 [[ "$(pg_ctl --version)" == *" 17."* ]] || { echo "PostgreSQL 17 is required" >&2; exit 1; }
 port=55491
+inbox_migration=20261219295000_studio_trends_review_inbox
+inbox_reads=20261219295500_studio_trends_inbox_runtime_reads
+monitor_reads=20261219298000_studio_trends_runtime_reads
+ranking_evidence=20261219299000_studio_trends_ranking_evidence
+ranking_metadata=20261219300000_studio_trends_ranking_metadata
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/estio-trends-monitor.XXXXXX")
 cleanup() { pg_ctl -D "$test_dir/db" -m immediate -w stop >/dev/null 2>&1 || true; rm -rf "$test_dir"; }
 trap cleanup EXIT
@@ -18,37 +23,27 @@ mkdir "$test_dir/socket"
 pg_ctl -D "$test_dir/db" -l "$test_dir/server.log" -o "-k $test_dir/socket -h '' -p $port" -w start >/dev/null
 run=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql --no-psqlrc --host="$test_dir/socket" --port=$port --username=studio_test --dbname=postgres --set=ON_ERROR_STOP=1)
 "${run[@]}" --quiet --file=studio/tests/crm-fixture.sql --file=prisma/migrations/20261028100000_studio_schema/migration.sql --file=studio/tests/crm-fixture-writes.sql >"$test_dir/setup.log"
-"${run[@]}" --quiet --command='CREATE ROLE estio_app LOGIN; GRANT service_role TO estio_app; GRANT USAGE ON SCHEMA studio TO service_role;' >>"$test_dir/setup.log"
-# Every Studio migration in timestamp order, including ranking evidence (see scripts/test-studio-trends-inbox.sh).
+# Apply every Studio migration in order, including ranking evidence and metadata.
 migrations=$(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|knowledge_|brand_profile|ai_route|crm_ai_route)' | sort | grep -v '^20261028100000_')
-for required in 20261219295000_studio_trends_review_inbox 20261219296000_studio_trends_connections 20261219297000_studio_trends_monitoring 20261219298000_studio_trends_runtime_reads 20261219299000_studio_trends_ranking_evidence 20261219300000_studio_trends_ranking_metadata; do
-  case "$migrations" in *"$required"*) ;; *) echo "$required is missing from the migration list" >&2; exit 1 ;; esac
+for required in "$inbox_migration" "$inbox_reads" 20261219296000_studio_trends_connections 20261219297000_studio_trends_monitoring "$monitor_reads" "$ranking_evidence" "$ranking_metadata"; do
+  grep -qx "$required" <<<"$migrations" || { echo "$required is missing from the migration list" >&2; exit 1; }
 done
 "${run[@]}" --quiet --command='CREATE TABLE public.settings_documents (scope_type text, scope_id text, domain text, payload jsonb)' >>"$test_dir/setup.log"
 for migration in $migrations; do
   case "$migration" in
     20261219221000_*) "${run[@]}" --quiet --command='CREATE SCHEMA test_vector; CREATE EXTENSION vector WITH SCHEMA test_vector' >>"$test_dir/setup.log" ;;
     20261219267000_*) "${run[@]}" --quiet --file=studio/tests/knowledge-phase7-website-fixture.sql >>"$test_dir/setup.log" ;;
+    "$inbox_migration") "${run[@]}" --quiet --file=studio/tests/trends-inbox-private-restore-fixture.sql >>"$test_dir/setup.log" ;;
   esac
   "${run[@]}" --quiet --single-transaction --file="prisma/migrations/$migration/migration.sql" >>"$test_dir/setup.log" 2>"$test_dir/error.log" || { echo "migration failed: $migration" >&2; tail -5 "$test_dir/error.log" >&2; exit 1; }
+  if [ "$migration" = "$inbox_reads" ]; then
+    "${run[@]}" --quiet --file=studio/tests/trends-inbox-runtime-assertions.sql >>"$test_dir/setup.log"
+    echo 'Phase 2 runtime privileges passed before applying Phase 3.'
+  fi
 done
 "${run[@]}" --quiet --file=studio/tests/trends-monitor-fixture.sql >>"$test_dir/setup.log"
-# Match the canonical restore's privileges on the pre-existing Studio tables the monitor service reads.
+# Match the existing lock-only privilege on Studio records.
 "${run[@]}" --quiet >>"$test_dir/setup.log" <<'SQL'
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO estio_app;
-DO $$
-DECLARE target regclass;
-BEGIN
-  FOREACH target IN ARRAY ARRAY['studio.studio_records'::regclass, 'studio.studio_jobs'::regclass,
-    'studio.platform_profile_deletions'::regclass, 'studio.platform_google_youtube_connections'::regclass,
-    'studio.platform_youtube_schedule_authorizations'::regclass, 'studio.studio_schedule_recurring'::regclass,
-    'studio.studio_schedules'::regclass] LOOP
-    EXECUTE format('GRANT SELECT ON %s TO estio_app', target);
-    IF (SELECT relrowsecurity FROM pg_class WHERE oid = target) THEN
-      EXECUTE format('CREATE POLICY estio_server_read ON %s FOR SELECT TO estio_app USING (true)', target);
-    END IF;
-  END LOOP;
-END $$;
 GRANT UPDATE (id) ON studio.studio_records TO estio_app;
 CREATE POLICY estio_lock_only ON studio.studio_records FOR UPDATE TO estio_app USING (true) WITH CHECK (false);
 SQL
@@ -68,11 +63,13 @@ service_tests=(lib/studio/trends/monitoring/*.db.test.ts lib/studio/trends/ranki
 if [ "${#service_tests[@]}" = 0 ]; then
   echo "No monitoring or ranking database tests found."
 else
-  service_url="postgresql://studio_test@localhost:$port/trends_service?host=$test_dir/socket"
+  service_url="postgresql://estio_app@localhost:$port/trends_service?host=$test_dir/socket"
+  fixture_url="postgresql://studio_test@localhost:$port/trends_service?host=$test_dir/socket"
   for service_test in "${service_tests[@]}"; do
     "${admin[@]}" --command='DROP DATABASE IF EXISTS trends_service' \
       --command='CREATE DATABASE trends_service TEMPLATE trends_service_seed' >>"$test_dir/setup.log"
-    STUDIO_TEST_DATABASE_URL="$service_url" STUDIO_TEST_PORT="$port" DATABASE_URL="$service_url" DIRECT_URL="$service_url" npx tsx --test "$service_test"
+    STUDIO_TEST_DATABASE_URL="$service_url" STUDIO_TEST_FIXTURE_DATABASE_URL="$fixture_url" STUDIO_TEST_PORT="$port" \
+      DATABASE_URL="$service_url" DIRECT_URL="$service_url" ./node_modules/.bin/tsx --test "$service_test"
   done
 fi
 echo 'Studio Trends monitoring disposable PostgreSQL 17 tests passed.'

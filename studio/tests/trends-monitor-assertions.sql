@@ -680,7 +680,7 @@ begin
   perform mt.eq('permission pauses with the given reason', (r->>'pauseReason')||'|'||mt.reason('yt4'), 'scope_missing|scope_missing');
   perform mt.start('yt4');
   -- A committed run cannot be failed afterwards.
-  perform mt.reset('yt4'); run := mt.arm('yt4'); perform mt.commit(run); 
+  perform mt.reset('yt4'); run := mt.arm('yt4'); perform mt.commit(run);
   perform mt.eq('fail after commit', mt.fail(run,'upstream',true)->>'outcome', 'already_committed');
   perform mt.complete(run);
 end $$;

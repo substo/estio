@@ -99,4 +99,3 @@ export const instagramAdapter: MonitorAdapter = async (grant, request, deps) => 
     };
   });
 };
-

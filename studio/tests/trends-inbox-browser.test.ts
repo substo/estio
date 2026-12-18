@@ -15,7 +15,7 @@ import { parseInboxFilters } from "../../lib/studio/trends/inbox-policy";
 
 const origin = "https://trends.fixture.invalid";
 const LOCATION = "loc_fixture";
-const EVIDENCE = "documentation/2026-12-18-trends-phase2";
+const EVIDENCE = process.env.STUDIO_TRENDS_BROWSER_EVIDENCE_DIR ?? "documentation/2026-12-18-trends-phase2";
 const STUDIO = "./app/(main)/studio/_components";
 
 type Edition = { app: "estio" | "substo"; name: string; word: string };
@@ -209,6 +209,8 @@ const config = (edition: Edition, api: FakeApi, over: Partial<Cfg> & { accessOve
 
 interface Opened { page: Page; context: BrowserContext; api: FakeApi; appRequests: () => number }
 async function open(browser: Browser, width: number, cfg: Cfg, api: FakeApi, search = ""): Promise<Opened> {
+  // Compile the fixture before the page navigation timeout starts.
+  await assets();
   const mobile = width < 500;
   const context = await browser.newContext({ viewport: { width, height: mobile ? 844 : 800 }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
   await context.route("**/*", route => api.route(route));

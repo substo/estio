@@ -6,7 +6,7 @@ import { createStudioDb, type StudioDb } from "../../db";
 import { createDbStudioQueue } from "../../worker/queue";
 import { prismaActorSource } from "../actor";
 import { createTrendsAuthority } from "../authority";
-import { studioOptInSource } from "../opt-in";
+import { combinedOptInSource, envOptInSource, studioOptInSource } from "../opt-in";
 import { buildClaimCaps } from "./budget";
 import { dispatchTrendsMonitors } from "./dispatch";
 import { FIXTURE_REGISTER, YT_API_KEY, YT_CHANNEL, ytPlaylist, ytVideo } from "./test-support";
@@ -14,29 +14,36 @@ import { createYoutubeTrendsWebhook, reconcileYoutubeSubscriptions } from "./web
 import { createTrendsMonitorHandler } from "./worker";
 
 const url = process.env.STUDIO_TEST_DATABASE_URL;
+const fixtureUrl = process.env.STUDIO_TEST_FIXTURE_DATABASE_URL;
 
-function disposableUrl(raw: string): string {
+function disposableUrl(raw: string, role: string): string {
   const local = new URL(raw);
+  assert.equal(local.username, role);
   assert.equal(local.hostname, "localhost");
   assert.equal(local.port, process.env.STUDIO_TEST_PORT);
   assert.equal(local.pathname, "/trends_service");
   assert.match(local.searchParams.get("host") ?? "", /^\/.*\/estio-trends-monitor\.[^/]+\/socket$/);
-  assert.equal(process.env.DATABASE_URL, raw);
-  assert.equal(process.env.DIRECT_URL, raw);
+  assert.equal(process.env.DATABASE_URL, url);
+  assert.equal(process.env.DIRECT_URL, url);
+  assert.equal(process.env.LC_ALL, "C");
   return raw;
 }
 
-const client = url ? new PrismaClient({ datasources: { db: { url: disposableUrl(url) } } }) : null;
-const db = createStudioDb(client!);
+const client = url ? new PrismaClient({ datasources: { db: { url: disposableUrl(fixtureUrl!, "studio_test") } } }) : null;
+const runtimeClient = url ? new PrismaClient({ datasources: { db: { url: disposableUrl(url, "estio_app") } } }) : null;
+const db = createStudioDb(runtimeClient!);
 const queue = createDbStudioQueue(db);
 const dbTest = url ? test : test.skip;
 
 before(async () => {
-  if (!client) return;
-  const [marker] = await client.$queryRaw<Array<{ port: number }>>`select port from public.estio_disposable_marker`;
-  assert.equal(marker?.port, Number(process.env.STUDIO_TEST_PORT));
+  if (!runtimeClient) return;
+  const [runtime] = await runtimeClient.$queryRaw<Array<{ role: string; port: number; local: boolean; restricted: boolean }>>`
+    select current_user::text as role, port, inet_server_addr() is null as local,
+      not (rolsuper or rolbypassrls) as restricted
+    from public.estio_disposable_marker join pg_roles on rolname = current_user`;
+  assert.deepEqual(runtime, { role: "estio_app", port: Number(process.env.STUDIO_TEST_PORT), local: true, restricted: true });
 });
-after(async () => client?.$disconnect());
+after(async () => { await Promise.all([client?.$disconnect(), runtimeClient?.$disconnect()]); });
 
 const ESTIO = { p_location_id: "mon-est-a", p_app: "estio", p_user: "mn_admin_a" } as const;
 const SUBSTO = { p_location_id: "mon-sub-a", p_app: "substo", p_user: "mn_sub_admin" } as const;
@@ -44,10 +51,10 @@ const scope = "rival_public";
 const evidence = FIXTURE_REGISTER.filter(e => e.platform === "youtube" && e.scope === scope &&
   ["monitor.schedule", "post.read_public_metadata", "post.read_public_metrics"].includes(e.operation));
 const fields = [...new Set(evidence.flatMap(e => e.allowedFields))];
-const authority = (verified: boolean) => createTrendsAuthority({
-  actors: prismaActorSource(client!, db),
+const authority = (verified: boolean, optIn = studioOptInSource(db)) => createTrendsAuthority({
+  actors: prismaActorSource(runtimeClient!, db),
   connections: { async load() { throw new Error("Public YouTube cannot load a user connection."); } },
-  optIn: studioOptInSource(db),
+  optIn,
   ...(verified ? { register: FIXTURE_REGISTER } : {}),
 });
 const noNetwork = async (): Promise<Response> => assert.fail("Unexpected provider call");
@@ -74,8 +81,27 @@ async function createMonitor(who: typeof ESTIO | typeof SUBSTO, channelRecord: s
 
 const sideEffects = () => client!.$queryRaw`
   select (select count(*) from studio.studio_records) as sources,
-    (select count(*) from studio.studio_jobs where kind <> 'studio.trends_monitor') as other_jobs
+    (select jsonb_agg(to_jsonb(j) order by j.id) from studio.studio_jobs j where j.kind <> 'studio.trends_monitor') as other_jobs,
+    (select jsonb_agg(to_jsonb(s) order by s.id) from studio.studio_schedules s) as schedules,
+    (select jsonb_agg(to_jsonb(s) order by s.schedule_id) from studio.studio_schedule_recurring s) as recurring_schedules
 `;
+
+dbTest("default switches leave both Locations off and the schedule sweep creates no Trends jobs", async () => {
+  const schedule = "ca000000-0000-4000-8000-000000000001";
+  await client!.$executeRaw`insert into studio.studio_schedules (location_id, id, preset_id, focus, interval_hours, daily_time, updated_by)
+    values (${ESTIO.p_location_id}, ${schedule}::uuid, 'youtube-discovery', '', 24, '10:00', ${ESTIO.p_user})`;
+  await client!.$executeRaw`insert into studio.studio_schedule_recurring
+    (location_id, schedule_id, enabled, actor_app, authorized_by, schedule_version, selection, snapshot, next_run_at)
+    values (${ESTIO.p_location_id}, ${schedule}::uuid, true, 'estio', ${ESTIO.p_user}, 1, '{}', '{}', now())`;
+  const before = await sideEffects();
+  const env = {};
+  const optIn = combinedOptInSource(envOptInSource(env), studioOptInSource(db));
+  assert.deepEqual(await optIn.read("estio", ESTIO.p_location_id), { enabled: false });
+  assert.deepEqual(await optIn.read("substo", SUBSTO.p_location_id), { enabled: false });
+  const result = await dispatchTrendsMonitors(db, { authority: authority(true, optIn), env, fetcher: noNetwork });
+  assert.deepEqual([result.claimed, result.allowed, result.unconfirmed], [0, 0, 0]);
+  assert.deepEqual(await sideEffects(), before);
+});
 
 dbTest("the production register cancels a real queued run before any provider call", async () => {
   const before = await sideEffects();
