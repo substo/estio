@@ -510,8 +510,14 @@ begin
     where n.nspname='studio' and p.proname like 'studio\_trends\_%' and has_function_privilege('public',p.oid,'execute'))::text,'0');
   perform trends_test.eq('service_role commands',(select string_agg(p.proname,',' order by p.proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='studio' and p.proname like 'studio\_trends\_%' and has_function_privilege('service_role',p.oid,'execute')
-    -- Phase 3 connection commands are asserted by studio/tests/trends-connections-assertions.sql.
-    and p.proname not in ('studio_trends_share_connection','studio_trends_connection_shared_locations')),
+    -- Phase 3 connection commands are asserted by studio/tests/trends-connections-assertions.sql, monitoring commands by
+    -- studio/tests/trends-monitor-assertions.sql (they are granted to service_role only where it exists, and are no inbox command).
+    and p.proname not in ('studio_trends_share_connection','studio_trends_connection_shared_locations',
+      'studio_trends_set_preferences','studio_trends_begin_run','studio_trends_claim_due_monitors','studio_trends_commit_page','studio_trends_dispatch_denied',
+      'studio_trends_fail_run','studio_trends_monitor_list','studio_trends_monitor_pause','studio_trends_monitor_refresh','studio_trends_monitor_resume',
+      'studio_trends_monitor_revoke','studio_trends_monitor_save','studio_trends_monitor_start','studio_trends_observation_series','studio_trends_purge_expired',
+      'studio_trends_record_youtube_notification','studio_trends_youtube_subscription_lookup','studio_trends_youtube_subscription_mark',
+      'studio_trends_youtube_subscription_save','studio_trends_youtube_subscriptions_due')),
     'studio_trends_decide,studio_trends_import_link,studio_trends_mark_seen,studio_trends_set_enabled,studio_trends_submit_link');
   perform trends_test.eq('tables closed to anon, authenticated and service_role',(select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='studio' and c.relname like 'studio\_trends\_%' and c.relkind='r'
