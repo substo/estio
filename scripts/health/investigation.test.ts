@@ -157,22 +157,75 @@ test("provider probe failure still produces diagnosis and never leaks raw errors
   assert.doesNotMatch(text, /private diagnostic/);
   assert.equal(brief.safeParse({ ...summarize(incident), activity: [{ role: "unknown" }] }).success, false);
 });
-test("moving an enrolled thread outside Estio or into another checkout blocks routing", () => {
-  const thread = {
-    ...config,
-    runtimeMode: "approval-required",
-    providerInstanceId: "codex",
-    activeRunId: null,
-    pendingRequestCount: 0,
-    status: "completed",
-    archived: false,
-    settled: false,
-    snoozed: false,
-    worktreePath: null,
-  };
-  assert.ok(ready({ thread }, config));
-  assert.equal(ready({ thread: { ...thread, projectId: "scratch" } }, config), false);
-  assert.equal(ready({ thread: { ...thread, worktreePath: "other" } }, config), false);
+const enrolled = {
+  ...config,
+  runtimeMode: "approval-required",
+  providerInstanceId: "codex",
+  activeRunId: null,
+  pendingRequestCount: 0,
+  status: "completed",
+  archived: false,
+  settled: true,
+  snoozed: false,
+  worktreePath: null,
+};
+test("settling the enrolled root thread preserves every other delivery guard", () => {
+  for (const settled of [false, true]) {
+    const thread = { ...enrolled, settled };
+    assert.ok(ready({ thread }, config));
+    for (const change of [
+      { projectId: "scratch" },
+      { worktreePath: "other" },
+      { threadId: "other" },
+      { model: "other" },
+      { providerInstanceId: "other" },
+      { runtimeMode: "full-access" },
+      { status: "running" },
+      { activeRunId: "busy" },
+      { pendingRequestCount: 1 },
+      { archived: true },
+      { snoozed: true },
+      { settled: undefined },
+      { settled: "false" },
+    ])
+      assert.equal(ready({ thread: { ...thread, ...change } }, config), false);
+  }
+});
+test("a settled thread receives a missed short incident once and stays quiet until another incident", async () => {
+  let prior: Parameters<typeof forward>[2] = null;
+  const prompts: string[] = [];
+  let checks = 0;
+  const run = (r: typeof incident) =>
+    forward(
+      config,
+      summarize(r),
+      prior,
+      r.latest.at,
+      async (s) => {
+        prior = s;
+      },
+      () => {
+        checks++;
+        return ready({ thread: enrolled }, config);
+      },
+      (p) => prompts.push(p),
+      async () => usage,
+    );
+  await run(advance(null, sample(), []));
+  assert.equal(checks, 0);
+  await run(recovery);
+  await run(recovery);
+  await run(advance(recovery, sample(now + 20 * minute), []));
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /delegate_task/);
+  assert.equal(checks, 2);
+  const repeat = advance(recovery, { ...sample(now + 30 * minute), substo: false }, ["substo"]);
+  await run(repeat);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /delegate_task/);
+  await run(advance(repeat, sample(now + 40 * minute), []));
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[2], /Do not launch another child/);
 });
 test("a recovered pressure incident retains the original CPU sample, separate from current readings", () => {
   const hot = sample();
