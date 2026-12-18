@@ -2,6 +2,8 @@
 
 Estio and Substo use the same Trends inbox, account authority and observation store. Phase 4 adds recommendations to that inbox. See the [product plan](studio-trends-plan.md), [delivery order](studio-trends-delivery.md) and [monitoring read contract](studio-trends-phase3.md#phase-4-read-contract).
 
+Latest led the synthetic historical replay. It found five useful cards and four of six later breakouts. Phase 4 and the simple same-format median each found four useful cards and two later breakouts at the same depth. Each method showed 11 cards across three windows. Keep Latest as the production default while the ranking and pattern switches are off. [Historical replay](2026-12-18-trends-phase4/historical-replay.md)
+
 ## Integration base
 
 The Phase 4 task merges canonical release `f5a26297341a03c523614d62097b07182087c1de` and Phase 3 `78fc3a461f75e28eaf4bcb3ec93d868cc50d103d`. Merge `e1534c11` adds canonical revision `52236e53` with the Phase 2 private runtime grants. Merge `9ed35160` includes Phase 3 release integration `614b5357df0827f7aff52c609e821e6a386d1632` and Phase 4 evidence commit `18bfe6b0`. The hosted worker uses the canonical claim hold and registers `studio.trends_monitor`. Earlier migration files match the Phase 3 integration branch byte for byte.
@@ -42,6 +44,8 @@ The guarded API-stage typecheck after the canonical merge reported 237 diagnosti
 All 14 inbox and monitoring browser fixtures passed on the serial rerun after merge `9ed35160`. The Substo mobile keyboard fixture timed out in the initial combined run. It passed on its own and in the full serial rerun.
 
 See the [Phase 4 browser verification](2026-12-18-trends-phase4/ui-verification.md) for the ranked, unranked, channel, keyboard and mobile layouts. The guarded UI-stage typecheck reported the same 237 diagnostics across the same 64 files as the API-stage run.
+
+The final focused run passed 547 tests. Its 41 database-only cases ran through the disposable suites. The final UI rerun passed all 19 Chrome fixtures. The focused UI and replay compiler checks passed. The database checks passed 24 monitoring and ranking service tests, 13 inbox service tests and eight connection service cases across two role layouts. They also passed the Phase 2 and 3 SQL and concurrency checks. The four additive Phase 4 migrations applied in order and the Prisma check found no pending migrations on repeat.
 
 ## Migration and activation
 
