@@ -233,6 +233,8 @@ export const TRENDS_DENY_REASONS = [
   "missing_permission",
   "missing_product_access",
   "field_not_permitted",
+  "evidence_changed",
+  "grant_mismatch",
 ] as const;
 export type TrendsDenyReason = typeof TRENDS_DENY_REASONS[number];
 
