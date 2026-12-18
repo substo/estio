@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
-import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, type SourceDetailsMode, type SourceDetailsState } from "./source-details-policy";
+import { readSourceDetailsCount, readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, type SourceDetailsMode, type SourceDetailsState } from "./source-details-policy";
 import { sourceDetailsMacWait, type SourceDetailsMac } from "./source-details-readiness";
 import { studioDb } from "./studio-db";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
@@ -21,7 +21,7 @@ async function source(locationId: string, recordId: string) {
 
 export async function readSourceDetails(access: StudioAccess, recordId: string, sourceUrl: string): Promise<SourceDetailsState> {
   const video = canonicalYoutubeVideo(sourceUrl);
-  const data = await studioDb.one<{ mode: SourceDetailsMode; status: SourceDetailsState["status"]; error: string | null; result: Record<string, unknown> | null; meta: unknown; rows: unknown; mac: SourceDetailsMac | null }>(Prisma.sql`
+  const data = await studioDb.one<{ mode: SourceDetailsMode; status: SourceDetailsState["status"]; error: string | null; result: Record<string, unknown> | null; meta: unknown; rows: unknown; mac: SourceDetailsMac | null; reported_count: unknown }>(Prisma.sql`
     with matching as not materialized (
       select status, last_error_message, lease_expires_at, result, created_at, id, device_id, payload->>'mode' as mode
       from studio.studio_jobs where location_id=${access.locationId} and kind='studio.source_details'
@@ -48,6 +48,9 @@ export async function readSourceDetails(access: StudioAccess, recordId: string, 
         'processingEnabled',d.processing_enabled,'allowedKinds',d.allowed_kinds,'report',d.report) end as mac,
       result - 'meta' as result,
       (select result->'meta' from matching where result ? 'meta' order by created_at desc,id desc limit 1) as meta,
+      (select coalesce(result->'reportedCommentCount',result#>'{meta,commentCount}') from matching
+        where jsonb_typeof(coalesce(result->'reportedCommentCount',result#>'{meta,commentCount}'))='number'
+        order by created_at desc,id desc limit 1) as reported_count,
       (select jsonb_agg(data order by position) from saved) as rows
       from (values (1)) seed(n) left join latest on true
       left join studio.studio_devices d on latest.status='queued' and d.id=latest.device_id
@@ -62,6 +65,7 @@ export async function readSourceDetails(access: StudioAccess, recordId: string, 
     mode,
     status: data?.status ?? "idle", error: data?.error ?? null, meta: readSourceDetailsMeta(data?.meta), rows,
     waitingForMac: data?.status === "queued" ? sourceDetailsMacWait(data.mac, mode) : null,
+    reportedCommentCount: readSourceDetailsCount(data?.reported_count),
     fetchedComments, fetchedReplies, outcome: readSourceDetailsOutcome(latest?.outcome),
     reason: typeof latest?.reason === "string" ? latest.reason : null,
   };

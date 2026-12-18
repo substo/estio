@@ -82,8 +82,10 @@ BEGIN
         WHERE (location_id,record_id,video_id)=(loc,source_id,'dQw4w9WgXcQ'))
       IS DISTINCT FROM ARRAY['First','Reply','From import','New reply','New comment']
  THEN RAISE EXCEPTION 'Comment identity, ordering, or per-run count failed: %',outcome; END IF;
- PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"outcome":"reached_end","unresolved":0}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"outcome":"reached_end","unresolved":0,"reportedCommentCount":5}');
  PERFORM studio.studio_source_details_device_command(h,'substo','complete',lease||'{"result":{"sourceDetailsDone":true}}');
+ IF (SELECT result->>'reportedCommentCount' FROM studio.studio_jobs WHERE id=j AND status='succeeded') IS DISTINCT FROM '5'
+ THEN RAISE EXCEPTION 'The reported YouTube count did not persist'; END IF;
  j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid(),'comments')->>'jobId')::uuid;
  claim:=studio.studio_source_details_device_command(h,'substo','claim',base);
  lease:=jsonb_build_object('workerId','mac','jobId',j,'leaseToken',claim#>>'{0,lease_token}');

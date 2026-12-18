@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { SourceDetailsBatch, SourceDetailsRow } from "../source-details-policy";
 import { readDeviceCommand } from "../devices-policy";
 import type { StudioJob } from "../worker/queue";
+import { StudioJobError } from "../worker/handlers";
 import { createSourceDetailsHandler } from "./source-details";
 import { createYoutubePacing } from "./video-transcribe";
 import type { VideoTools } from "./video-tools";
@@ -63,6 +64,53 @@ test("a comments-only job saves comments without running yt-dlp or writing metad
   assert.equal(batches.length, 2);
   assert.deepEqual(batches.flatMap(batch => batch.rows ?? []).map(item => item.id), ["parent", "parent.reply"]);
   assert.ok(batches.every(batch => !batch.meta));
+});
+
+test("uses a bounded yt-dlp fallback after a partial Chrome collection and keeps the original row", async () => {
+  const batches: SourceDetailsBatch[] = [];
+  const original = { ...row, id: "original" };
+  const extractorRows = Array.from({ length: 60 }, (_, index) => ({
+    id: `comment-${index}`, parent: index === 0 ? original.id : "root", text: "A new row",
+  }));
+  const handler = createSourceDetailsHandler({
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    run: async request => {
+      assert.ok(request.args.includes("--skip-download") && request.args.includes("--write-comments"));
+      assert.ok(request.args.includes("youtube:comment_sort=new;max_comments=250,250,250,50"));
+      assert.equal(request.args.at(-1), job.payload.url);
+      return { stdout: JSON.stringify({ comment_count: 61, comments: [
+        { id: original.id, parent: "root", text: "Different text" }, ...extractorRows,
+      ] }), stderr: "" };
+    },
+    save: async (_lease, batch) => { batches.push(batch); return true; },
+    collect: async (_chrome, _video, _signal, publish) => {
+      await publish([original]);
+      return { status: "limited", unresolved_reply_threads: 0 };
+    },
+  });
+  assert.deepEqual(await handler({ ...job, payload: { ...job.payload, mode: "comments" } }, context()), { sourceDetailsDone: true });
+  const rows = batches.flatMap(batch => batch.rows ?? []);
+  assert.equal(rows.length, 61);
+  assert.deepEqual(rows[0], original);
+  assert.equal(rows[1].parentId, original.id);
+  assert.ok(batches.every(batch => (batch.rows?.length ?? 0) <= 8 && !batch.meta));
+  assert.deepEqual(batches.at(-1), { outcome: "reached_end", unresolved: 0, reportedCommentCount: 61 });
+});
+
+test("fails visibly when Chrome is unavailable and yt-dlp finds no rows despite a positive count", async () => {
+  const batches: SourceDetailsBatch[] = [];
+  const handler = createSourceDetailsHandler({
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    run: async () => ({ stdout: '{"comment_count":57,"comments":[]}', stderr: "" }),
+    save: async (_lease, batch) => { batches.push(batch); return true; },
+    collect: async () => {
+      throw new StudioJobError("source_details_browser", "The page failed to load.", false);
+    },
+  });
+  await assert.rejects(handler({ ...job, payload: { ...job.payload, mode: "comments" } }, context()), /YouTube returned no comments/);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].outcome, "unavailable");
+  assert.equal(batches[0].reportedCommentCount, 57);
 });
 
 test("retries the same batch after a proxy reset and keeps HTTP details out of the user-facing result", async () => {
@@ -130,6 +178,8 @@ test("rejects oversized batches and malformed reply references", () => {
   assert.throws(() => readDeviceCommand("source_details_batch", { ...lease, rows: Array(9).fill(row) }));
   assert.throws(() => readDeviceCommand("source_details_batch", { ...lease, rows: [{ ...row, parentId: "parent" }] }));
   assert.throws(() => readDeviceCommand("source_details_batch", { ...lease, outcome: "unexpected", unresolved: 0 }));
+  assert.equal(readDeviceCommand("source_details_batch", { ...lease, outcome: "reached_end", unresolved: 0, reportedCommentCount: 61 }).reportedCommentCount, 61);
+  assert.throws(() => readDeviceCommand("source_details_batch", { ...lease, outcome: "reached_end", unresolved: 0, reportedCommentCount: -1 }));
 });
 
 test("publishes a visible thread before opening replies and publishes the reply before loading the next page", async t => {

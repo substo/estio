@@ -11,3 +11,13 @@
 ## Checks
 
 The focused tests cover a proxy reset, replay of the same batch, a permanent rejection, an offline or resource-blocked Mac, the new sort label, wrapped comment pagination and partial results. The persistence schema and record-scoped YouTube ID uniqueness are unchanged. Production release and post-release counts belong to the release smoke check.
+
+## Release smoke and follow-up
+
+Release `a10645ee` served from green with Companion 108. The two signed-in fetches for the first video returned `unavailable` and left all 28 saved IDs intact. The second video's first fetch failed to read the page. Its repeat first waited for Mac resources, then failed at the companion's hourly request limit. Both records retained their previous counts.
+
+A read-only call to the Mac's installed yt-dlp returned 62 unique IDs for `9Wwi9zzH5kA`, including 21 replies. It returned 95 unique IDs for `14dHmsTnBpk`, including 28 replies. Both calls used a bounded comment request with no media download. The second video’s older number in Studio was 57.
+
+Companion 109 uses the bounded extractor when Chrome returns an incomplete or unavailable result. The extractor shares the existing YouTube request limit. Replaying both captures through the new companion handler and device parser with a local test writer kept totals at 62 and 95 on the repeat. Every reply had a saved parent. The PostgreSQL fixture verified the existing record-scoped insert and persisted the reported YouTube count. The reports contain aggregate counts only. Raw captures were stored in temporary directories during the check.
+
+Verification includes 94 focused tests and the disposable PostgreSQL 17 suite. The follow-up live save and duplicate smoke still need the new release and companion version.

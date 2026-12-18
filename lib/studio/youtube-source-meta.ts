@@ -35,13 +35,17 @@ export function commentsFailureReason(stderr: string, commentCount: number | nul
   return "YouTube returned no comments for this video (they may be turned off or temporarily unavailable).";
 }
 
-export function parseYoutubeSourceMeta(json: Record<string, unknown>, stderr = ""): SourceMeta {
-  const raw = Array.isArray(json.comments) ? json.comments as Array<Record<string, unknown>> : null;
-  const comments = (raw ?? []).filter(c => c && text(c.text, 10) &&
-    (c.parent == null || c.parent === "root" || (youtubeCommentId(c.id) && youtubeCommentId(c.parent)))).slice(0, SOURCE_COMMENT_LIMIT).map((c): SourceComment => ({
+export function parseYoutubeSourceComments(value: unknown, limit = SOURCE_COMMENT_LIMIT): SourceComment[] {
+  const raw = Array.isArray(value) ? value as Array<Record<string, unknown>> : [];
+  return raw.filter(c => c && text(c.text, 10) &&
+    (c.parent == null || c.parent === "root" || (youtubeCommentId(c.id) && youtubeCommentId(c.parent)))).slice(0, limit).map((c): SourceComment => ({
     ...identity(c.id, c.parent === "root" ? undefined : c.parent),
     author: text(c.author, 80) || "Unknown", text: text(c.text, 600), likes: count(c.like_count), replies: count(c.reply_count), at: count(c.timestamp),
     pinned: c.is_pinned === true, byUploader: c.author_is_uploader === true }));
+}
+
+export function parseYoutubeSourceMeta(json: Record<string, unknown>, stderr = ""): SourceMeta {
+  const comments = parseYoutubeSourceComments(json.comments);
   const commentCount = count(json.comment_count);
   const chapters = (Array.isArray(json.chapters) ? json.chapters as Array<Record<string, unknown>> : []).flatMap(c => { const start = count(c.start_time); const title = text(c.title, 120); return start !== null && title ? [{ start, title }] : []; }).slice(0, 60);
   return {

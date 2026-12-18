@@ -12,7 +12,7 @@ import { codeResult } from "./knowledge-code-policy";
 import { CONVERSATION_RESULT_BYTES, conversationResult } from "./knowledge-conversations-policy";
 import { readWebResearchSources } from "./knowledge-consumer-policy";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
-import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, SOURCE_DETAILS_BATCH } from "./source-details-policy";
+import { readSourceDetailsCount, readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, SOURCE_DETAILS_BATCH } from "./source-details-policy";
 import { readSourceMeta } from "./youtube-source-meta";
 import { StudioCommandError } from "./command-error";
 import { isTimelineSnapshot } from "./workspace/timeline";
@@ -532,9 +532,12 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
       return { ...out, rows };
     }
     const outcome = readSourceDetailsOutcome(v.outcome);
+    const reported = readSourceDetailsCount(v.reportedCommentCount);
     valid(outcome !== null && (v.reason === undefined || typeof v.reason === "string" && v.reason.length <= 300)
+      && (v.reportedCommentCount === undefined || reported !== null)
       && Number.isSafeInteger(v.unresolved) && Number(v.unresolved) >= 0 && Number(v.unresolved) <= 250);
-    return { ...out, outcome, reason: v.reason ?? null, unresolved: v.unresolved };
+    return { ...out, outcome, reason: v.reason ?? null, unresolved: v.unresolved,
+      ...(reported === null ? {} : { reportedCommentCount: reported }) };
   }
   if (operation === "video_correction_plan") return out;
   if (operation === "video_correction_check") {

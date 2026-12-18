@@ -173,7 +173,7 @@ export function CommentsSection({ meta, mac, details, action, status }: {
       && textIdentity(item) === textIdentity(row))) thread.push(row);
     replies.set(parentId, thread);
   }
-  const total = details?.meta?.commentCount ?? meta?.commentCount;
+  const total = details?.reportedCommentCount ?? details?.meta?.commentCount ?? meta?.commentCount;
   const replyCount = Array.from(replies.values()).reduce((count, thread) => count + thread.length, 0);
   const reason = meta?.commentsError === "Use Fetch details to load YouTube comments."
     ? "No comments saved yet. Use Fetch comments to load them."
