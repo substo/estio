@@ -299,7 +299,7 @@ CREATE FUNCTION studio.studio_trends_import_link(p_location_id text, p_app text,
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   rv studio.studio_trends_reviews%rowtype; c studio.studio_trends_contenders%rowtype;
-  v_urls text[]; v_video text; v_re text; v_source uuid; v_reused boolean:=true; v_title text; v_platform text; v_payload jsonb;
+  v_urls text[]; v_video text; v_re text; v_source uuid; v_reused boolean:=true; v_title text; v_platform text; v_payload jsonb; v_kind text; v_format text;
 BEGIN
   PERFORM studio.studio_trends_require_member(p_location_id,p_app,p_user,false);
   PERFORM studio.studio_trends_require_enabled(p_location_id);
@@ -339,10 +339,14 @@ BEGIN
     v_reused:=false; v_source:=gen_random_uuid();
     v_platform:=CASE c.platform WHEN 'instagram' THEN 'Instagram' WHEN 'tiktok' THEN 'TikTok' WHEN 'facebook' THEN 'Facebook' ELSE 'YouTube' END;
     v_title:=left(CASE WHEN c.author IS NOT NULL THEN c.author||' on '||v_platform ELSE v_platform||' link' END,180);
-    v_payload:=jsonb_strip_nulls(jsonb_build_object('url',c.canonical_url,'platform',c.platform,'format',c.format,'channelName',c.author,
+    -- Library vocabulary: a profile is a channel; post formats use the Library's own labels. The raw value stays as trendsFormat.
+    v_kind:=CASE WHEN c.link_kind='profile' THEN 'channel' ELSE 'reference' END;
+    v_format:=CASE WHEN c.link_kind='profile' THEN 'channel' WHEN c.format IN ('short','reel') THEN c.format
+      WHEN c.format IN ('long_video','live') OR c.platform='youtube' THEN 'video' ELSE 'post' END;
+    v_payload:=jsonb_strip_nulls(jsonb_build_object('url',c.canonical_url,'platform',c.platform,'format',v_format,'trendsFormat',c.format,'channelName',c.author,
       'summaryStatus','not_generated','linkOnly',true,'trendsContenderId',c.id,
       'importEvidence',jsonb_build_object('origin','studio_trends','enrichmentStatus','link_only')));
-    PERFORM studio.studio_save_record(p_location_id,v_source,'reference',v_title,v_payload,0,p_user);
+    PERFORM studio.studio_save_record(p_location_id,v_source,v_kind,v_title,v_payload,0,p_user);
   END IF;
 
   INSERT INTO studio.studio_trends_review_events(location_id,contender_id,action,from_state,to_state,actor)

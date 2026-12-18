@@ -335,7 +335,7 @@ begin
   perform trends_test.eq('import new result',jsonb_build_object('reused',r->'reused','state',r->'state','version',r->'version')::text,'{"state": "imported", "reused": false, "version": 2}');
   perform trends_test.eq('source row',(select concat_ws('|',kind,title,version,created_by_clerk_user_id,(deleted_at is null)::text,archived::text) from studio.studio_records where location_id='trends-est-a' and id=v_rid),'reference|maker on Instagram|1|tr_member_a|true|false');
   perform trends_test.eq('source payload exact',(select payload::text from studio.studio_records where location_id='trends-est-a' and id=v_rid),
-    jsonb_build_object('url','https://www.instagram.com/p/CODEI1/','format','reel','platform','instagram','linkOnly',true,'channelName','maker','trendsContenderId',v,
+    jsonb_build_object('url','https://www.instagram.com/p/CODEI1/','format','reel','trendsFormat','reel','platform','instagram','linkOnly',true,'channelName','maker','trendsContenderId',v,
       'summaryStatus','not_generated','importEvidence',jsonb_build_object('origin','studio_trends','enrichmentStatus','link_only'))::text);
   perform trends_test.eq('review points at the source',(select concat_ws('|',state,previous_state,source_record_id,decided_by) from studio.studio_trends_reviews where location_id='trends-est-a' and contender_id=v),'imported|new|'||v_rid||'|tr_member_a');
   perform trends_test.eq('import event',(select count(*) from studio.studio_trends_review_events where location_id='trends-est-a' and contender_id=v and action='import' and from_state='new' and to_state='imported')::text,'1');
@@ -514,6 +514,21 @@ begin
   perform trends_test.eq('tables closed to anon, authenticated and service_role',(select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='studio' and c.relname like 'studio\_trends\_%' and c.relkind='r'
     and (has_table_privilege('anon',c.oid,'select') or has_table_privilege('authenticated',c.oid,'select') or has_table_privilege('service_role',c.oid,'select')))::text,'0');
+end $$;
+
+-- Library vocabulary on import: a profile becomes a channel; long videos and YouTube posts are "video"; other posts are "post".
+do $$
+declare v uuid; r jsonb;
+begin
+  v:=trends_test.mk('fmt_profile','https://www.instagram.com/fmt.profile/','fmt.profile','instagram','profile','fmt.profile','unknown');
+  r:=trends_test.act('import profile',format('studio.studio_trends_import_link(''trends-est-a'',''estio'',''tr_member_a'',%L,1)',v),1);
+  perform trends_test.eq('profile imports as a channel',(select kind||'|'||(payload->>'format')||'|'||(payload->>'trendsFormat') from studio.studio_records where location_id='trends-est-a' and id=(r->>'recordId')::uuid),'channel|channel|unknown');
+  v:=trends_test.mk('fmt_yt','https://www.youtube.com/watch?v=FmtVideo001','FmtVideo001','youtube','post',null,'unknown');
+  r:=trends_test.act('import youtube',format('studio.studio_trends_import_link(''trends-est-a'',''estio'',''tr_member_a'',%L,1)',v),1);
+  perform trends_test.eq('youtube post is a video',(select kind||'|'||(payload->>'format') from studio.studio_records where location_id='trends-est-a' and id=(r->>'recordId')::uuid),'reference|video');
+  v:=trends_test.mk('fmt_fb','https://www.facebook.com/fmtpage/posts/FmtPost01','FmtPost01','facebook','post','fmtpage','unknown');
+  r:=trends_test.act('import facebook post',format('studio.studio_trends_import_link(''trends-est-a'',''estio'',''tr_member_a'',%L,1)',v),1);
+  perform trends_test.eq('facebook post is a post',(select kind||'|'||(payload->>'format') from studio.studio_records where location_id='trends-est-a' and id=(r->>'recordId')::uuid),'reference|post');
 end $$;
 
 select 'Studio Trends review inbox SQL assertions passed' as result;
