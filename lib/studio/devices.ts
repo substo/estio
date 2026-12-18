@@ -80,8 +80,14 @@ export async function getStudioDevices(locationId: string) {
     for (const { device_id, ...command } of commands) if (device_id === row.id && !latest.some(c => c.provider === command.provider))
       latest.push({ ...command, display: safeDisplay(command.display) });
     const capabilities = safeDeviceCapabilities(row.report);
+    const research = deviceResearchReadiness({ revoked: Boolean(row.revoked_at), paused: row.paused, processingEnabled: row.processing_enabled,
+      allowedKinds: row.allowed_kinds, seenAt: row.seen_at, capabilities }, now);
     delete capabilities.knowledgeConversationCheckouts;
     delete capabilities.knowledgeProjectCandidates;
+    delete capabilities.capacity;
+    delete capabilities.usage;
+    delete capabilities.claudeUsage;
+    delete capabilities.nativeRetryAt;
     return {
       id: row.id, name: row.name, platform: row.platform ?? (typeof capabilities.platform === "string" ? capabilities.platform : null),
       created_at: row.created_at, revoked_at: row.revoked_at, last_seen_at: row.seen_at, release: row.release, started_at: row.started_at,
@@ -89,8 +95,7 @@ export async function getStudioDevices(locationId: string) {
       config: { version: row.config_version, value: row.config_version > 0 ? row.desired_config as unknown as StudioDeviceConfig : defaultDeviceConfig,
         appliedVersion: row.applied_config_version, status: row.config_status, report: safeConfigReport(row.config_report) },
       commands: latest,
-      research: deviceResearchReadiness({ revoked: Boolean(row.revoked_at), paused: row.paused, processingEnabled: row.processing_enabled,
-        allowedKinds: row.allowed_kinds, seenAt: row.seen_at, capabilities }, now),
+      research,
     };
   }) };
 }

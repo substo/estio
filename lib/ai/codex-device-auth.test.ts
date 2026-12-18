@@ -41,3 +41,11 @@ test("rate-limit status is reduced to safe display fields", () => {
         secondary: null,
     });
 });
+
+test("a missing or invalid percentage stays unknown and a missing reset stays unset", () => {
+    assert.equal(sanitizeChatGptUsageLimits({ primary: { usedPercent: null }, secondary: { usedPercent: 101 } }), null);
+    assert.deepEqual(sanitizeChatGptUsageLimits({ primary: { usedPercent: 0, resetsAt: null, windowDurationMins: null } }), {
+        primary: { usedPercent: 0, resetsAt: null, windowDurationMins: null },
+        secondary: null,
+    });
+});

@@ -20,6 +20,7 @@ import { relatedResultSchema } from "./related-search-policy";
 import { readFramesReserve, readFramesVerify, readTranscriptChunk, readVideoResult, VIDEO_LIMITS, VIDEO_TOOL_NAMES } from "./video-transcription-policy";
 import { NATIVE_REJECTION_BACKOFF_MS, reportedSubscriptionLimit } from "./subscription-readiness";
 import { usageSpec } from "../build/contract";
+import { claudeAllowanceSchema } from "./claude-allowance";
 import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -196,6 +197,9 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     const usage = usageSpec.safeParse(Object.fromEntries(Object.entries(v.usage as Record<string, unknown>).filter(([k]) => k === "codex" || k === "claudeAgent")));
     if (usage.success && Object.keys(usage.data).length) result.usage = usage.data;
   }
+  // Claude's display snapshot must never affect native job eligibility.
+  const claudeUsage = claudeAllowanceSchema.safeParse(v.claudeUsage);
+  if (claudeUsage.success) result.claudeUsage = claudeUsage.data;
   const metrics = safeDeviceMetrics(v.metrics);
   if (metrics) result.metrics = metrics;
   if (Array.isArray(v.handlers)) result.handlers = v.handlers.filter((x, i, all) => (DEVICE_WORK_KINDS as readonly unknown[]).includes(x) && all.indexOf(x) === i);

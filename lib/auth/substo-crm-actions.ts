@@ -29,6 +29,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     "deleteContactTask"
   ],
   "_actions/ai-usage.ts": [
+    "getHeaderAiUsage",
     "getLocationAiUsageSummary",
     "getCurrentUserAiUsageSummary"
   ],

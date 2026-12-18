@@ -166,7 +166,7 @@ export function assembleAiConnections(input: AiConnectionInputs, now = Date.now(
 
 /** Browser-safe view: never another person's id; `mine` tells the UI which Mac subscriptions belong to the viewer. */
 export function toClientConnection(connection: AiConnection, viewerUserId: string | null) {
-  const { ownerUserId, ...rest } = connection;
+  const { ownerUserId, remainingPercent, usageResetsAt, ...rest } = connection;
   return { ...rest, ...(connection.scope === "device" ? { mine: !!viewerUserId && ownerUserId === viewerUserId } : {}) };
 }
 export type AiClientConnection = ReturnType<typeof toClientConnection>;

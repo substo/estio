@@ -6,13 +6,15 @@ import db from "@/lib/db";
 import { studioUsageQuery } from "@/lib/ai/studio-usage-query";
 import { usagePeriodStarts } from "@/lib/ai/usage-periods";
 import { getLocationContext } from "@/lib/auth/location-context";
+import { resolveActiveLocation } from "@/lib/auth/active-location";
 import { resolveAuthenticatedDbUserId } from "@/lib/auth/current-user";
 import {
     buildAiUsageSummaryScope,
     canAccessAiUsageView,
 } from "@/lib/ai/usage-summary-scope";
 import { auth } from "@clerk/nextjs/server";
-import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
+import { loadSubscriptionUsage } from "@/lib/ai/subscription-usage-store";
+import type { SubscriptionUsage } from "@/lib/ai/subscription-usage";
 import {
     PropertyAccessDeniedError,
     requirePropertyInActiveLocation,
@@ -263,17 +265,32 @@ async function getAiUsageSummary(
 
 export async function getLocationAiUsageSummary(): Promise<LocationAiUsageSummary | null> {
     await assertCrmActionAllowed("_actions/ai-usage.ts", "getLocationAiUsageSummary");
-    const [{ userId }, location] = await Promise.all([
-        auth(),
-        getLocationContext(),
+    const [session, active] = await Promise.all([auth(), resolveActiveLocation()]);
+    if (!session.userId || session.actor || !active.location || !canAccessAiUsageView("location", active.role === "ADMIN")) return null;
+    return getAiUsageSummary(active.location.id);
+}
+
+export type HeaderAiUsage = {
+    spend: LocationAiUsageSummary | null;
+    spendUnavailable: boolean;
+    subscriptions: SubscriptionUsage[] | null;
+};
+
+/** Expected scope fences late requests from a header rendered before a session or Location switch. */
+export async function getHeaderAiUsage(scope: { app: "estio" | "substo"; locationId: string; sessionId: string }): Promise<HeaderAiUsage | null> {
+    await assertCrmActionAllowed("_actions/ai-usage.ts", "getHeaderAiUsage");
+    const session = await auth();
+    if (!session.userId || session.actor || !scope?.sessionId || scope.sessionId !== session.sessionId) return null;
+    const active = await resolveActiveLocation();
+    const location = active.location;
+    if (!location || active.status !== "authorized" || location.id !== scope.locationId || location.authRealm !== scope.app) return null;
+
+    const canViewSpend = canAccessAiUsageView("location", active.role === "ADMIN");
+    const [spend, subscriptions] = await Promise.all([
+        canViewSpend ? getAiUsageSummary(location.id).catch(() => null) : null,
+        location.access === "member" || canViewSpend ? loadSubscriptionUsage(location.id).catch(() => null) : [],
     ]);
-
-    if (!userId || !location?.id) return null;
-
-    const isLocationAdmin = await verifyUserIsLocationAdmin(userId, location.id);
-    if (!canAccessAiUsageView("location", isLocationAdmin)) return null;
-
-    return getAiUsageSummary(location.id);
+    return { spend, spendUnavailable: canViewSpend && !spend, subscriptions };
 }
 
 /**
