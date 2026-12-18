@@ -2,7 +2,7 @@
 
 Phase 5 connects real browsers and devices to Trends and adds optional processing. See the [product plan](studio-trends-plan.md), the [delivery order](studio-trends-delivery.md#phase-5--connect-real-browsers-and-add-optional-processing) and the [Phase 4 handoff](studio-trends-phase4.md#phase-5-handoff).
 
-Status: in progress. Nothing in this phase is enabled in production. Every new switch defaults off.
+Status: integrated and verified locally through T7. Publication and real-account acceptance remain open. Every new switch defaults off.
 
 ## Integration base
 
@@ -27,7 +27,7 @@ Branch `t3/studio-phase-five-delivery` fast-forwarded to Phase 4 `9c48581bf681d7
 
 Owner routing, updated 18 December 2026 (replaces the earlier Claude-only pause). Use Claude first: Opus 5.5 high for orchestration and complex work, Sonnet 5.5 high for bounded subtasks. When Claude reaches a usage limit, or a visible reading shows less than 10% remaining (five-hour or weekly), continue with Codex `gpt-6.2-sol` high; use `gpt-6.3-astra` high only for exceptional complexity. After a weekly limit, stay on OpenAI until the weekly reset or confirmed replenishment; a daily or five-hour reset is not evidence. Do not retry Claude during that lockout. Never infer a percentage. If the limit type is unclear, record the provider message. Pass this rule to anyone assigning subtasks.
 
-Baseline note: `lib/device-tunnel/operator-route-authorization.test.ts` ("Clerk middleware still protects …") already fails at Phase 4 `9c48581b`. Phase 5 did not cause it.
+Baseline note: `54121918` fixed the route-list assumption in the Clerk middleware regression test. The test passed at T7.
 
 ## Switches
 
@@ -53,7 +53,7 @@ All switches default off. Only the exact value `1` turns a switch on. The device
 | 4 | Cloud browser: isolated session bound to a device route | runtime wired and fixture-tested locally; enablement blocked | gpt-6.2-sol high | see `git log`: "Bind Studio Trends cloud visits to owner device leases" |
 | 5 | Import and process: intents, evidence versions, Knowledge review | implemented and fixture-tested locally | gpt-6.2-sol high | see `git log`: "Add rights-aware Studio Trends processing" |
 | 6 | UI: Trends processing dialog and device controls in both apps | implemented and fixture-tested locally | gpt-6.2-sol high | see `git log` for "Add Studio Trends processing and device controls" |
-| 7 | Proof, migration rehearsal and operator documentation | pending | | |
+| 7 | Proof, migration rehearsal and operator documentation | local checks complete, rollout gates open | gpt-6.2-sol high | see `git log` for "Verify Studio Trends Phase 5 integration" |
 
 ## Subtask records
 
@@ -378,3 +378,13 @@ The shared Trends review shows Import and process beside Import link or Open sou
 Settings → Computer discloses the current account’s Trends permissions. Admins can choose the Location or Brand scope. The controls show selected routes, online state and session usage. They allow local Mac link sharing, stop and revoke. Remote routes and cloud visits stay disabled. The original Mac, WhatsApp and SMS controls remain in their existing views.
 
 The filtered Chrome run passed all three T6 cases in both editions at 1280 × 800 and 390 × 844. Targeted strict TypeScript and `git diff --check` passed. No migration or switch change was required. The [T6 evidence record](2026-12-18-trends-phase5/t6-ui.md) contains the commands, fixture limits and T7 smoke paths. Signed-in acceptance, real companion and phone checks, authorized uploads and real subscription execution remain open.
+
+### Subtask 7 record
+
+Candidate `c9c44701` retains T6 `995473e6` and canonical release `d2c4d3f5`. It keeps Mac companion version 110, both Trends protocols and private subscription allowance reporting. The five Phase 5 SQL files retain their original contents.
+
+Prisma applied all five Phase 5 migrations in order. A second deploy found no pending migrations. The separate role-free rehearsal applied all 14 Trends migrations and also produced a no-op on repeat. Processing and device ACL checks used `estio_app`. Targeted strict TypeScript passed for 116 files. All 22 Chrome UI fixtures passed. Direct calls to the processing and Devices routes passed in both editions with synthetic sessions and real SQL.
+
+The [verification record](2026-12-18-trends-phase5/t7-verification.md) lists the exact checks and two wider baseline test failures. The [operator notes](2026-12-18-trends-phase5/t7-operator-notes.md) list migration order, versions, distribution, stop and rollback steps, and smoke paths.
+
+T4 remains an anonymous, document-only visit. Interactive sign-in, Linux production isolation, platform capability, and real Mac and Android acceptance remain open. Real pairing, uploads, processing and signed-in UI acceptance are also open. Keep the new switches off. The parent thread owns publication and release handoff.
