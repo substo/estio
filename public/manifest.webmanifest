@@ -17,5 +17,14 @@
       "sizes": "48x48",
       "type": "image/x-icon"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/studio/library",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
 }
