@@ -32,3 +32,11 @@ The watch regression covered successful and failed parents, an active lease, a d
 ## Handoff
 
 Production cancellation and release approval remain pending. The three historical jobs remain queued. Keep the two failed receipts. No duplicate schedule is needed. The enabled watch already has eight failures and a 640-minute delay. At inspection its next eligibility was 22:44:31 UTC on 18 December. Companion 106 will still honor the old stop. Coordinate deployment through the keeper and update only an idle Mac after approval. Verify the actual provider, usage, cursor chain, pending review quotes and duplicate prevention on natural runs before closing phase 5.
+
+## Standalone PostgreSQL permissions
+
+The disposable PostgreSQL 17 restore in `scripts/postgres/restore.sh` creates `service_role`. Older development fixtures also create `anon` and `authenticated`. An unconditional revoke failed with a missing role on the standalone fixture.
+
+The revised migration revokes public access unconditionally. It revokes explicit grants only for roles that exist. No compatibility roles or memberships are necessary.
+
+A socket-only PostgreSQL 17 regression used four synthetic role sets. It tested the standalone restore, an additional authenticated role, both legacy client roles and a minimal installation without the service role. Each test granted default execution privileges before applying the migration as the schema owner. Only the owner kept direct access. An application update retired a watch token, cancelled the matching unclaimed job and wrote exactly one cancellation event. Each fixture rolled back.

@@ -24,7 +24,19 @@ BEGIN
   RETURN NULL;
 END $$;
 
-REVOKE ALL ON FUNCTION studio.studio_retire_conversation_collector() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION studio.studio_retire_conversation_collector() FROM PUBLIC;
+-- Standalone restores can omit the older client roles. Revoke explicit
+-- grants where present, including grants inherited from default privileges.
+DO $revoke$
+DECLARE grantee text;
+BEGIN
+  FOR grantee IN SELECT rolname FROM pg_catalog.pg_roles
+    WHERE rolname IN ('anon', 'authenticated', 'service_role', 'estio_app')
+  LOOP
+    EXECUTE pg_catalog.format(
+      'REVOKE ALL ON FUNCTION studio.studio_retire_conversation_collector() FROM %I', grantee);
+  END LOOP;
+END $revoke$;
 
 CREATE TRIGGER studio_retire_conversation_collector
 AFTER UPDATE OF target ON studio.studio_knowledge_watches
