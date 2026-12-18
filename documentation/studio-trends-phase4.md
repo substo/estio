@@ -25,6 +25,8 @@ The canonical Phase 2 runner also passed after merge `e1534c11`. It verified `es
 
 See the [ranking evidence contract](2026-12-18-trends-phase4/ranking-evidence.md) for the read permissions, expiry and pagination checks. The disposable scan returned all 20,017 eligible observations.
 
+See [scoring](2026-12-18-trends-phase4/ranking-score.md) for the age-matched lift and pace rules, and [patterns](2026-12-18-trends-phase4/ranking-patterns.md) for creator independence, stable-panel coverage and split decisions.
+
 After merge `9ed35160`, the monitoring runner checked Phase 2 privileges before it applied the Phase 3 and Phase 4 migrations. The SQL assertions, six concurrency scenarios, four monitor service tests, four worker tests and six ranking evidence tests passed. The two ranking migrations also applied in a database without legacy roles. A separate disposable Prisma rehearsal marked the existing Phase 3 schema as applied, deployed the two Phase 4 migrations in order and found no pending migrations on a repeat deploy. The replay and worker suites ran against the upgraded test database.
 
 The guarded repository typecheck ran with a 4608 MiB Node heap. It reported 236 diagnostics across 63 files. None came from the Phase 4 evidence changes. The focused run passed 503 tests and skipped 31 cases that need the database runner.

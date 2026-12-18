@@ -32,3 +32,5 @@ export const decideContender = inbox.decideContender;
 export const importContenderLink = inbox.importContenderLink;
 export const markContendersSeen = inbox.markContendersSeen;
 export const setTrendsEnabled = inbox.setTrendsEnabled;
+export const readRankingCandidates = inbox.readRankingCandidates;
+export const hydrateRankingContenders = inbox.hydrateRankingContenders;

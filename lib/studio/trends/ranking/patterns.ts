@@ -34,6 +34,7 @@ export interface RankingPatternTopic {
 export interface RankingPatternRules {
   topics?: readonly RankingPatternTopic[];
   confirmations?: ReadonlyMap<string, RankingPatternConfirmation>;
+  excludedTopics?: readonly string[];
 }
 
 /** A member's decision about one post in the event they opened. */
@@ -285,6 +286,10 @@ export function evaluateRankingPatterns(
   });
   const current = windows[RULES.priorWindows];
   const rules = topicRules(options.topics ?? []);
+  const exclusions = new Set((options.excludedTopics ?? []).map(normalizePatternPhrase));
+  for (const rule of rules) {
+    if (exclusions.has(normalizePatternPhrase(rule.label))) for (const phrase of rule.phrases) exclusions.add(phrase);
+  }
   const splits = windows.map(window => splitIndex(options.splits ?? [], window.end));
 
   // Use any still-permitted observation in the comparison span as a conservative cache fence.
@@ -299,7 +304,7 @@ export function evaluateRankingPatterns(
     const [example] = currentLane;
     const partition = example.partition;
     const matching = lanes.map(lane => groupBy(lane.posts.flatMap(post =>
-      topicsFor(post, rules).map(topic => ({ post, topic })),
+      topicsFor(post, rules).filter(topic => !exclusions.has(normalizePatternPhrase(topic.label))).map(topic => ({ post, topic })),
     ), entry => entry.topic.id));
     const comparisonPosts = lanes.flatMap(lane => lane.posts);
     const laneExpiry = deadline(comparisonPosts);

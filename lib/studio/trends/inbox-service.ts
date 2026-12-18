@@ -83,6 +83,20 @@ export interface InboxFacets {
   platforms: TrendsPlatform[];
 }
 
+export interface InboxListOptions {
+  asOf?: string;
+  channelRecordId?: string;
+  excludeIds?: readonly string[];
+}
+
+export interface RankingCandidate {
+  id: string;
+  topic: string | null;
+  language: string | null;
+  market: string | null;
+  createdAt: string;
+}
+
 export interface SubmitCommand {
   url: unknown;
   origin: "paste" | "share";
@@ -228,21 +242,38 @@ export function createTrendsInbox(deps: TrendsInboxDeps) {
     return { topics: row?.topics ?? [], languages: row?.languages ?? [], markets: row?.markets ?? [], platforms: row?.platforms ?? [] };
   }
 
-  async function listContenders(locationId: string, filters: InboxFilters, cursor: string | null | undefined, limit?: number): Promise<Result<{ items: ContenderItem[]; nextCursor: string | null; facets: InboxFacets }>> {
+  const channelFilter = (channelRecordId: string) => Prisma.sql`exists (
+    select 1 from studio.studio_trends_origins o
+    join studio.studio_trends_monitors m on m.location_id = o.location_id and m.id = o.monitor_id
+    join studio.studio_records ch on ch.location_id = m.location_id and ch.id = m.channel_record_id
+      and ch.kind = 'channel' and ch.deleted_at is null
+    where o.location_id = c.location_id and o.contender_id = c.id and m.app = c.app
+      and m.channel_record_id = ${channelRecordId}::uuid)`;
+
+  function inboxWhere(ctx: TrendsInboxAccess, filters: InboxFilters, options: InboxListOptions) {
+    const where = [Prisma.sql`c.location_id = ${ctx.access.locationId} and c.app = ${ctx.access.app}`];
+    if (filters.state !== "all") where.push(Prisma.sql`r.state = ${filters.state}`);
+    if (filters.platform) where.push(Prisma.sql`c.platform = ${filters.platform}`);
+    const creator = filters.q ? escapeLike(filters.q.replace(/^@+/, "").toLowerCase()) : "";
+    if (creator) where.push(Prisma.sql`lower(c.author) like ${`%${creator}%`} escape '\\'`);
+    const asOf = options.asOf ? Prisma.sql`${options.asOf}::timestamptz` : Prisma.sql`now()`;
+    if (options.asOf) where.push(Prisma.sql`c.created_at <= ${asOf}`);
+    if (filters.since) where.push(Prisma.sql`c.created_at >= ${asOf} - make_interval(hours => ${INBOX_SINCE_HOURS[filters.since]}::int)`);
+    if (filters.topic) where.push(Prisma.sql`lower(c.topic) = lower(${filters.topic})`);
+    if (filters.market) where.push(Prisma.sql`lower(c.market) = lower(${filters.market})`);
+    if (filters.language) where.push(Prisma.sql`c.language = ${filters.language}`);
+    if (options.channelRecordId) where.push(channelFilter(options.channelRecordId));
+    return where;
+  }
+
+  async function listContenders(locationId: string, filters: InboxFilters, cursor: string | null | undefined, limit?: number, options: InboxListOptions = {}): Promise<Result<{ items: ContenderItem[]; nextCursor: string | null; facets: InboxFacets }>> {
     const gate = await readContext(locationId);
     if (!gate.ok) return gate;
     const { ctx } = gate;
     const size = clampInboxLimit(limit);
     const position = decodeInboxCursor(cursor);
-    const where = [Prisma.sql`c.location_id = ${ctx.access.locationId}`];
-    if (filters.state !== "all") where.push(Prisma.sql`r.state = ${filters.state}`);
-    if (filters.platform) where.push(Prisma.sql`c.platform = ${filters.platform}`);
-    const creator = filters.q ? escapeLike(filters.q.replace(/^@+/, "").toLowerCase()) : "";
-    if (creator) where.push(Prisma.sql`lower(c.author) like ${`%${creator}%`} escape '\\'`);
-    if (filters.since) where.push(Prisma.sql`c.created_at >= now() - make_interval(hours => ${INBOX_SINCE_HOURS[filters.since]}::int)`);
-    if (filters.topic) where.push(Prisma.sql`lower(c.topic) = lower(${filters.topic})`);
-    if (filters.market) where.push(Prisma.sql`lower(c.market) = lower(${filters.market})`);
-    if (filters.language) where.push(Prisma.sql`c.language = ${filters.language}`);
+    const where = inboxWhere(ctx, filters, options);
+    if (options.excludeIds?.length) where.push(Prisma.sql`c.id <> all(${options.excludeIds}::uuid[])`);
     // The cursor text is PostgreSQL's own created_at::text, so no microsecond is lost in the comparison.
     if (position) where.push(Prisma.sql`(c.created_at, c.id) < (${position.t}::timestamptz, ${position.id}::uuid)`);
     const rows = await db.rows<ContenderRow>(Prisma.sql`${contenderSelect(ctx)}
@@ -255,6 +286,31 @@ export function createTrendsInbox(deps: TrendsInboxDeps) {
       nextCursor: rows.length > size && last ? encodeInboxCursor({ t: last.createdAtText, id: last.id }) : null,
       facets: await facets(ctx),
     };
+  }
+
+  const rankable = Prisma.sql`c.link_kind = 'post' and c.visibility = 'visible' and c.deleted_at_provider is null
+    and (c.provenance = 'manual_link' or c.monitor_delete_by > clock_timestamp()) and r.state in ('new', 'shortlisted')`;
+
+  async function readRankingCandidates(ctx: TrendsInboxAccess, ids: readonly string[], filters: InboxFilters, options: InboxListOptions) {
+    const where = inboxWhere(ctx, filters, options);
+    const candidates: RankingCandidate[] = [];
+    // Filtering uses narrow rows. Every batch is bounded and every evidence-backed ID is considered.
+    for (let start = 0; start < ids.length; start += 250) {
+      candidates.push(...await db.rows<RankingCandidate>(Prisma.sql`
+        select c.id, c.topic, c.language, c.market, c.created_at::text as "createdAt"
+        from studio.studio_trends_contenders c
+        join studio.studio_trends_reviews r on r.location_id = c.location_id and r.contender_id = c.id
+        where c.id = any(${ids.slice(start, start + 250)}::uuid[]) and ${rankable} and ${Prisma.join(where, " and ")}`));
+    }
+    return candidates;
+  }
+
+  async function hydrateRankingContenders(ctx: TrendsInboxAccess, ids: readonly string[], filters: InboxFilters, options: InboxListOptions) {
+    if (!ids.length) return [];
+    const where = inboxWhere(ctx, filters, options);
+    const rows = await db.rows<ContenderRow>(Prisma.sql`${contenderSelect(ctx)}
+      where c.id = any(${ids}::uuid[]) and ${rankable} and ${Prisma.join(where, " and ")}`);
+    return rows.map(toItem);
   }
 
   async function getContender(locationId: string, id: string): Promise<Result<{ contender: ContenderDetail }>> {
@@ -375,7 +431,7 @@ export function createTrendsInbox(deps: TrendsInboxDeps) {
     }
   }
 
-  return { getTrendsInboxAccess, listContenders, getContender, submitContender, decideContender, importContenderLink, markContendersSeen, setTrendsEnabled };
+  return { getTrendsInboxAccess, listContenders, readRankingCandidates, hydrateRankingContenders, getContender, submitContender, decideContender, importContenderLink, markContendersSeen, setTrendsEnabled };
 }
 
 export type TrendsInbox = ReturnType<typeof createTrendsInbox>;

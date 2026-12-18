@@ -25,6 +25,8 @@ export interface RankingEvidenceQuery {
   asOf: string;
   /** Request a separate score.derive grant for pattern comparisons. */
   includePatterns?: boolean;
+  /** A feed can recheck the SQL snapshot just before serving derived results. */
+  confirmBeforeReturn?: boolean;
   filters?: {
     platform?: TrendsPlatform;
     channel?: string;
@@ -102,7 +104,7 @@ export interface RankingEvidenceObservation {
 }
 
 export type RankingEvidenceResult =
-  | { ok: true; observations: RankingEvidenceObservation[] }
+  | { ok: true; observations: RankingEvidenceObservation[]; confirm?: () => Promise<boolean> }
   | { ok: false; reason: "unavailable" };
 
 export type RankingEvidenceReader = (
@@ -170,7 +172,7 @@ type ScanPage = { observed_at: string | null; id: string | null; version: string
 /** Internal write fence. Never expose page signatures to a client. */
 export type RankingEvidenceScanProof = { asOf: string; pageSize: number; pages: readonly ScanPage[] };
 type RankingEvidenceScanResult =
-  | { ok: true; observations: RankingEvidenceObservation[]; proof: RankingEvidenceScanProof }
+  | (Extract<RankingEvidenceResult, { ok: true }> & { proof: RankingEvidenceScanProof })
   | Extract<RankingEvidenceResult, { ok: false }>;
 
 const UNAVAILABLE = { ok: false, reason: "unavailable" } as const;
@@ -195,7 +197,7 @@ async function authorizeSource(
   if (!ranking.allowed || !isIssuedGrant(ranking.grant)) return null;
   const patterns = includePatterns ? await authority.authorize({
     ...target, operation: "score.derive", provenance: "derived_score", fields: ["patterns"],
-  }) : null;
+  }).catch(() => null) : null;
 
   const requirements = grantRequirements({
     platform: row.platform, accountType: row.account_type, scope: row.scope, externalAccountId: row.channel,
@@ -387,8 +389,15 @@ function createRankingEvidenceScanReader(deps: ReaderDependencies): (
       const sources = new Map(await Promise.all([...bySource].map(async ([id, row]) =>
         [id, await authorizeSource(deps.authority, access, row, query.includePatterns === true)] as const,
       )));
-      if (!await deps.db.call<boolean>("studio_trends_validate_ranking_scan", { ...args, p_pages: pages })
-        || !(await deploymentOptIn.read(access.app, access.locationId)).enabled) return UNAVAILABLE;
+      const confirm = async () => {
+        try {
+          return await deps.db.call<boolean>("studio_trends_validate_ranking_scan", { ...args, p_pages: pages })
+            && (await deploymentOptIn.read(access.app, access.locationId)).enabled;
+        } catch {
+          return false;
+        }
+      };
+      if (!await confirm()) return UNAVAILABLE;
 
       const now = new Date();
       const observations = rows.flatMap(row => {
@@ -398,6 +407,7 @@ function createRankingEvidenceScanReader(deps: ReaderDependencies): (
       });
       return rows.length && !observations.length ? UNAVAILABLE : {
         ok: true, observations, proof: { asOf, pageSize: PAGE_SIZE, pages },
+        ...(query.confirmBeforeReturn ? { confirm } : {}),
       };
     } catch {
       // A failed page invalidates the scan. Callers can keep using the Phase 2 inbox.
@@ -410,7 +420,7 @@ export function createRankingEvidenceReader(deps: ReaderDependencies): RankingEv
   const scan = createRankingEvidenceScanReader(deps);
   return async (access, query) => {
     const result = await scan(access, query);
-    return result.ok ? { ok: true, observations: result.observations } : result;
+    return result.ok ? { ok: true, observations: result.observations, ...(result.confirm ? { confirm: result.confirm } : {}) } : result;
   };
 }
 
@@ -439,7 +449,7 @@ async function readProductionScan(access: RankingEvidenceAccess, query: RankingE
 
 export const readTrendsRankingEvidence: RankingEvidenceReader = async (access, query) => {
   const result = await readProductionScan(access, query);
-  return result.ok ? { ok: true, observations: result.observations } : result;
+  return result.ok ? { ok: true, observations: result.observations, ...(result.confirm ? { confirm: result.confirm } : {}) } : result;
 };
 
 export function readTrendsRankingPatternScan(access: RankingEvidenceAccess, asOf: string): Promise<RankingEvidenceScanResult> {

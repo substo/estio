@@ -116,6 +116,14 @@ DATABASE_URL="$ranking_url" DIRECT_URL="$ranking_url" "${run_b[@]}" --quiet \
   where n.nspname='studio' and p.proname in ('studio_trends_read_pattern_splits','studio_trends_pattern_split_receipt','studio_trends_split_pattern')
   and not exists (select 1 from aclexplode(p.proacl) a where a.grantee<>p.proowner and a.privilege_type='EXECUTE')")" = 3 ]
 evidence 'Pattern split migration applied without optional roles and grants execution only to the owner.'
+DATABASE_URL="$ranking_url" DIRECT_URL="$ranking_url" "${run_b[@]}" --quiet \
+  --file=prisma/migrations/20261219302000_studio_trends_recommendation_preferences_feedback/migration.sql >>"$dir_b/setup.log"
+[ "$("${run_b[@]}" -qAt -c "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='studio' and p.proname in ('studio_trends_read_ranking_preferences','studio_trends_set_ranking_preferences',
+    'studio_trends_read_feedback','studio_trends_record_feedback')
+  and not exists (select 1 from aclexplode(p.proacl) a where a.grantee<>p.proowner and a.privilege_type='EXECUTE')")" = 4 ]
+evidence 'Ranking preferences and feedback migration applied without optional roles. Only the owner can execute its entry points.'
+
 evidence "replaced T1 hook pauses monitors on B: $("${run_b[@]}" -qAt -c "select (prosrc like '%connection_revoked%')::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='studio' and p.proname='studio_trends_connections_revoked'")"
 
 # Supabase- or role-specific features the migration would need (any hit is listed, none is expected).
