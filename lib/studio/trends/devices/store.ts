@@ -16,6 +16,7 @@ import {
   DEVICE_OPERATIONS, deviceFailure, isDenialCode, type DeviceFailure, type DeviceKind, type DeviceOperation, type GrantInput, type GrantList,
   type GrantView, type LeaseView, LEASE_TTL,
 } from "./policy";
+import { MIN_TRENDS_BROWSER_PROTOCOL } from "./companion";
 import { deviceSwitches, operationDenial, remoteVerified } from "./switches";
 
 export interface Principal { app: TrendsApp; locationId: string; userId: string }
@@ -32,6 +33,15 @@ type SqlOutcome<T> = ({ ok: true } & T) | { ok: false; reason: string; [key: str
 export interface DeviceStoreDeps {
   db: Pick<StudioDb, "call">;
   env?: Record<string, string | undefined>;
+  /** The oldest Mac companion protocol accepted for local browser work. Defaults to MIN_TRENDS_BROWSER_PROTOCOL. */
+  minCompanionProtocol?: number;
+}
+
+/** What the SQL tells a paired Mac about its own Send to Trends grant. */
+export interface ShareGrant { grantId: string; version: number; ownerUserId: string; locationId: string; deviceId: string; platforms: TrendsPlatform[]; limitRequests: number }
+/** The validated link a Mac sends. Produced by parseTrendsLink; the evidence id by the Phase 1 authority. */
+export interface ShareLink {
+  platform: TrendsPlatform; linkKind: "post" | "profile" | "short_link"; externalId: string | null; canonicalUrl: string; format: string; author: string | null; evidenceId: string;
 }
 
 /** SQLSTATE → denial. The database message text is never used. */
@@ -57,6 +67,7 @@ const allowedOperations = (locationId: string, env: Record<string, string | unde
 export function createDeviceStore(deps: DeviceStoreDeps) {
   const { db } = deps;
   const env = () => deps.env ?? process.env;
+  const minProtocol = () => deps.minCompanionProtocol ?? MIN_TRENDS_BROWSER_PROTOCOL;
   const who = (p: Principal) => ({ p_location_id: p.locationId, p_app: p.app, p_user: p.userId });
   async function call<T extends object>(fn: string, args: Record<string, unknown>, forbidden: "not_member" | "device_unauthorized" = "not_member"): Promise<StoreResult<T>> {
     try { return outcome(await db.call<SqlOutcome<T>>(fn, args)); } catch (error) { return failed(sqlDenial(error, forbidden)); }
@@ -101,13 +112,14 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
       call<{ reused: boolean; lease: LeaseView }>("studio_trends_device_lease_open", {
         ...who(p), p_grant_id: input.grantId, p_expected_version: input.expectedVersion, p_session_id: input.sessionId, p_platform: input.platform,
         p_ttl_seconds: input.ttlSeconds ?? LEASE_TTL.default, p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()),
+        p_min_companion_protocol: minProtocol(),
       }),
 
     /** Heartbeat and usage. Re-checks everything; a failed check stops the lease and says why. Bytes and requests are what the caller moved since the last call. */
     renewLease: (p: Principal, input: { leaseId: string } & UsageReport) =>
       call<{ lease: LeaseView }>("studio_trends_device_lease_renew", {
         ...who(p), p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0,
-        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()),
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()), p_min_companion_protocol: minProtocol(),
       }),
 
     /** The owner stops a lease, or a Location admin stops anyone's. `ended` marks a finished job rather than a user stop. Never depends on a switch. */
@@ -151,10 +163,32 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
     deviceRenew: (input: { tokenHash: string; app: TrendsApp; locationId: string; leaseId: string } & UsageReport) =>
       call<{ lease: LeaseView }>("studio_trends_device_lease_renew_by_device", {
         p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0,
-        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()),
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()), p_min_companion_protocol: minProtocol(),
       }, "device_unauthorized"),
     deviceStop: (input: { tokenHash: string; app: TrendsApp; leaseId: string }) =>
       call<{ changed: boolean; lease: LeaseView }>("studio_trends_device_lease_stop_by_device", { p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId }, "device_unauthorized"),
+
+    /**
+     * Send to Trends, step 1: the active `local_browser_share` grant of the Mac that owns this token hash. Reads only. The caller validates the
+     * link as the grant's owner before step 2. A bad token is `device_unauthorized`.
+     */
+    async shareGrant(input: { tokenHash: string; app: TrendsApp }): Promise<StoreResult<ShareGrant>> {
+      const result = await call<ShareGrant>("studio_trends_device_share_grant", { p_token_hash: input.tokenHash, p_app: input.app }, "device_unauthorized");
+      return result;
+    },
+
+    /**
+     * Send to Trends, step 2: one validated link into the grant's Location inbox, origin `mac_browser`. The SQL repeats every check (grant,
+     * version, switch, platform, owner, membership, Trends on, companion version) and writes through the shared intake function. It creates
+     * a contender and a review row only: no source, no job, no fetch.
+     */
+    shareSubmit: (input: { tokenHash: string; app: TrendsApp; locationId: string; grantId: string; expectedVersion: number; requestKey: string; link: ShareLink }) =>
+      call<{ contenderId: string; created: boolean; state: string; version: number }>("studio_trends_device_share_submit", {
+        p_token_hash: input.tokenHash, p_app: input.app, p_grant_id: input.grantId, p_expected_version: input.expectedVersion, p_request_key: input.requestKey,
+        p_platform: input.link.platform, p_link_kind: input.link.linkKind, p_external_id: input.link.externalId, p_canonical_url: input.link.canonicalUrl,
+        p_format: input.link.format, p_author: input.link.author, p_evidence_id: input.link.evidenceId,
+        p_allowed_operations: allowedOperations(input.locationId, env()), p_min_companion_protocol: minProtocol(),
+      }, "device_unauthorized"),
 
     /**
      * Trusted server code saw a device go away (an Android tunnel revoke, a Mac disconnect the database did not see). Stops every lease on

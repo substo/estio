@@ -5,7 +5,9 @@ import { hashStudioDeviceToken } from "../../devices";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "../../schedule-authority";
 import { studioDb } from "../../studio-db";
 import { getTrendsInboxAccess } from "../inbox";
+import { defaultTrendsAuthority } from "../authority";
 import type { DeviceAuthority } from "./route-handlers";
+import { createTrendsShareService } from "./share";
 import { createDeviceService } from "./service";
 import { createDeviceStore } from "./store";
 
@@ -17,6 +19,8 @@ import { createDeviceStore } from "./store";
  * `trendsDevices` is the session service behind /api/studio/trends/devices.
  */
 export const deviceStore = createDeviceStore({ db: studioDb });
+/** Send to Trends from a paired Mac: the Phase 1 authority and the shared intake, as the grant's owner. */
+export const trendsShare = createTrendsShareService({ store: deviceStore, authority: defaultTrendsAuthority() });
 export const trendsDevices = createDeviceService({
   store: deviceStore,
   getAccess: getTrendsInboxAccess,

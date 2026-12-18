@@ -5,9 +5,11 @@
  *   GET  /api/studio/trends/devices?scope=mine|location     summary for the active Location (session)
  *   POST /api/studio/trends/devices                          one command (session)
  *   POST /api/studio/device/trends-lease                     the Mac's own renew or stop (device token, no session)
+ *   POST /api/studio/device/trends-share                     the Mac's Send to Trends: one URL (device token, no session)
  */
 import { guardMutation, readBoundedJson, respond } from "../route-guard";
-import { deviceCommandSchema, deviceFailure, deviceLeaseSchema, readScope, type DeviceFailure } from "./policy";
+import { deviceCommandSchema, deviceFailure, deviceLeaseSchema, deviceShareSchema, readScope, type DeviceFailure } from "./policy";
+import type { TrendsShareService } from "./share";
 import type { DeviceService } from "./service";
 import type { DeviceStore } from "./store";
 
@@ -56,6 +58,27 @@ export function createDeviceLeaseRouteHandlers(deps: { store: Pick<DeviceStore, 
         const result = command.data.action === "renew"
           ? await deps.store.deviceRenew({ tokenHash: device.tokenHash, app: device.app, locationId: device.locationId, leaseId: command.data.leaseId, bytes: command.data.bytes, requests: command.data.requests })
           : await deps.store.deviceStop({ tokenHash: device.tokenHash, app: device.app, leaseId: command.data.leaseId });
+        return result.ok ? respond(result.data) : respondFailure(result.error);
+      } catch { return respondFailure(deviceFailure("unavailable")); }
+    },
+  };
+}
+
+/**
+ * The paired Mac sends one URL to the inbox. The body holds a URL and a request key only; a Location, app or account in it is ignored.
+ * The device token is checked first, so an unauthenticated caller learns nothing about the body rules.
+ */
+export function createDeviceShareRouteHandlers(deps: { service: Pick<TrendsShareService, "share">; authority: DeviceAuthority }) {
+  return {
+    async share(request: Request): Promise<Response> {
+      try {
+        const device = await deps.authority.authenticate(request);
+        if (!device) return respond({ error: "Device authentication required.", reason: "unauthorized" }, 401);
+        const read = await readBoundedJson(request);
+        if (!read.ok) return read.response;
+        const command = deviceShareSchema.safeParse(read.value);
+        if (!command.success) return BAD_REQUEST();
+        const result = await deps.service.share(device, command.data);
         return result.ok ? respond(result.data) : respondFailure(result.error);
       } catch { return respondFailure(deviceFailure("unavailable")); }
     },

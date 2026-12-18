@@ -1,5 +1,5 @@
 -- Runtime privileges of the app role for the Trends device tables and functions. Needs the estio_app role (cluster A only).
--- Run after every Studio migration through 20261219303000_studio_trends_device_grants.
+-- Run after every Studio migration through 20261219304000_studio_trends_mac_browser.
 DO $$
 DECLARE r text; fn text;
 BEGIN
@@ -17,9 +17,11 @@ BEGIN
     'studio.studio_trends_device_grant_create(text,text,text,text,text,text,text,text[],text[],timestamptz,bigint,integer,integer)',
     'studio.studio_trends_device_grant_update(text,text,text,uuid,bigint,text[],text[],timestamptz)',
     'studio.studio_trends_device_grant_revoke(text,text,text,uuid,bigint)',
-    'studio.studio_trends_device_lease_open(text,text,text,uuid,bigint,text,text,integer,boolean,text[])',
-    'studio.studio_trends_device_lease_renew(text,text,text,uuid,bigint,integer,boolean,text[])',
-    'studio.studio_trends_device_lease_renew_by_device(text,text,uuid,bigint,integer,boolean,text[])',
+    'studio.studio_trends_device_lease_open(text,text,text,uuid,bigint,text,text,integer,boolean,text[],integer)',
+    'studio.studio_trends_device_lease_renew(text,text,text,uuid,bigint,integer,boolean,text[],integer)',
+    'studio.studio_trends_device_lease_renew_by_device(text,text,uuid,bigint,integer,boolean,text[],integer)',
+    'studio.studio_trends_device_share_grant(text,text)',
+    'studio.studio_trends_device_share_submit(text,text,uuid,bigint,uuid,text,text,text,text,text,text,text,text[],integer)',
     'studio.studio_trends_device_lease_stop(text,text,text,uuid,bigint,integer,text)',
     'studio.studio_trends_device_lease_stop_by_device(text,text,uuid)',
     'studio.studio_trends_device_stop_all(text,text,text,text,text)',
@@ -41,7 +43,13 @@ BEGIN
     'studio.studio_trends_device_connection_check(text,text,text)',
     'studio.studio_trends_device_leases_stopped(text,uuid[],text)',
     'studio.studio_trends_device_enabled(text)',
-    'studio.studio_trends_device_studio_device_release()'
+    'studio.studio_trends_device_studio_device_release()',
+    'studio.studio_trends_device_profile_changed()',
+    'studio.studio_trends_device_companion_denial(text,text,text,text,integer)',
+    'studio.studio_trends_device_companion_lease_check(text,text,uuid,integer)',
+    'studio.studio_trends_device_lease_open_v1(text,text,text,uuid,bigint,text,text,integer,boolean,text[])',
+    'studio.studio_trends_device_lease_renew_v1(text,text,text,uuid,bigint,integer,boolean,text[])',
+    'studio.studio_trends_device_lease_renew_by_device_v1(text,text,uuid,bigint,integer,boolean,text[])'
   ] LOOP
     IF has_function_privilege('estio_app', fn, 'EXECUTE') OR has_function_privilege('public', fn, 'EXECUTE')
       OR has_function_privilege('service_role', fn, 'EXECUTE') THEN

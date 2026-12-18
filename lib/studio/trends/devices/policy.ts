@@ -71,7 +71,8 @@ export type DeviceDenialCode =
   | "not_member" | "role_required" | "impersonating" | "wrong_realm" | "not_owner" | "device_not_owned"
   | "device_unsupported" | "device_offline" | "grant_not_found" | "grant_exists" | "grant_expired" | "grant_revoked"
   | "version_stale" | "limit_reached" | "platform_not_granted" | "destination_not_allowed" | "session_in_use"
-  | "lease_not_found" | "lease_stopped" | "lease_expired" | "connection_unavailable" | "device_unauthorized" | "invalid_request" | "unavailable";
+  | "lease_not_found" | "lease_stopped" | "lease_expired" | "connection_unavailable" | "device_unauthorized" | "companion_update_required"
+  | "invalid_link" | "not_permitted" | "invalid_request" | "unavailable";
 
 const DENIALS: Record<DeviceDenialCode, { status: number; message: string }> = {
   devices_disabled: { status: 403, message: "Device access is not turned on for this Location. Ask the Studio operator to enable it." },
@@ -100,6 +101,9 @@ const DENIALS: Record<DeviceDenialCode, { status: number; message: string }> = {
   lease_expired: { status: 409, message: "This session timed out. Start new work to continue." },
   connection_unavailable: { status: 409, message: "The linked account connection changed or was removed. Reconnect it and give the permission again." },
   device_unauthorized: { status: 401, message: "This device is not paired or was revoked. Pair it again in Settings." },
+  companion_update_required: { status: 409, message: "Update the Studio companion on this Mac, then try again." },
+  invalid_link: { status: 400, message: "Send a public link to a post or profile on a supported platform." },
+  not_permitted: { status: 403, message: "This browser read is not permitted for this platform and field." },
   invalid_request: { status: 400, message: "Check the details and try again." },
   unavailable: { status: 503, message: "Device access could not finish this request. Try again later." },
 };
@@ -170,6 +174,13 @@ export const deviceLeaseSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop"), leaseId: uuid }).strict(),
 ]);
 export type DeviceLeaseCommand = z.infer<typeof deviceLeaseSchema>;
+
+/**
+ * Body of the Mac's Send to Trends call (device token, no user session). One URL and an idempotency key. Unknown fields, such as a
+ * Location, an app or an account a client might add, are dropped: the server takes those from the device and its grant.
+ */
+export const deviceShareSchema = z.object({ url: z.string().min(1).max(2048), requestKey: uuid });
+export type DeviceShareCommand = z.infer<typeof deviceShareSchema>;
 
 export const readScope = (value: string | null): "mine" | "location" => value === "location" ? "location" : "mine";
 

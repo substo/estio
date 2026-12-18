@@ -1,5 +1,5 @@
 -- Studio Trends phase 5 device consent: real SQL assertions. Every check raises on failure (psql runs with ON_ERROR_STOP).
--- Run after every Studio migration through 20261219303000_studio_trends_device_grants, crm-fixture-writes.sql and trends-devices-fixture.sql.
+-- Run after every Studio migration through 20261219304000_studio_trends_mac_browser, crm-fixture-writes.sql and trends-devices-fixture.sql.
 -- Runs as the database owner, so it also works on a cluster without the app role or the legacy roles.
 -- No network, no providers, no real devices. Ciphertexts below are inert test strings.
 create schema dt;
@@ -275,10 +275,10 @@ begin
   update studio.studio_devices set seen_at = clock_timestamp(), paused = true where id = dt.mac(6)::uuid;
   r := dt.denied('paused mac', dt.open('x', 'dv-est-a', 'estio', 'dv_removed', 'rm_grant', 'session-off-3', 'youtube'), 'device_offline');
   perform dt.eq('why paused', r->>'why', 'paused');
-  update studio.studio_devices set paused = false, report = '{"draining": true}' where id = dt.mac(6)::uuid;
+  update studio.studio_devices set paused = false, report = (select report || '{"draining": true}'::jsonb from studio.studio_devices where id = dt.mac(6)::uuid) where id = dt.mac(6)::uuid;
   r := dt.denied('draining mac', dt.open('x', 'dv-est-a', 'estio', 'dv_removed', 'rm_grant', 'session-off-3', 'youtube'), 'device_offline');
   perform dt.eq('why draining', r->>'why', 'draining');
-  update studio.studio_devices set report = '{}' where id = dt.mac(6)::uuid;
+  update studio.studio_devices set report = report - 'draining' where id = dt.mac(6)::uuid;
 end $$;
 
 -- ---- D. Renewal -------------------------------------------------------------------------------------------------------------

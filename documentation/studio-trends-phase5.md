@@ -41,7 +41,7 @@ All default off. Values are allowlists of Location IDs unless noted. Subtask 1 f
 | # | Scope | Status | Model | Commit |
 | --- | --- | --- | --- | --- |
 | 1 | Device consent: grants, leases, stop and disconnect | done (local, not pushed) | claude-sonnet-5-5 high | `2e914967` |
-| 2 | Mac companion: dedicated browser profile and Send to Trends | pending | | |
+| 2 | Mac companion: dedicated browser profile and Send to Trends | done (local, not pushed) | claude-sonnet-5-5 | see Subtask 2 record |
 | 3 | Restricted relay: gateway listener, Mac and Android clients | pending | | |
 | 4 | Cloud browser: isolated session bound to a device route | pending | | |
 | 5 | Import and process: intents, evidence versions, Knowledge review | pending | | |
@@ -140,3 +140,77 @@ Concurrency scenarios: same-session double open; one session across two grants; 
 - No audit or events table. Subtask 6 can read grant and lease rows.
 - The remote execution flag stays false. Nothing in subtask 1 can open a relay or cloud lease.
 - Studio device-token calls for Estio re-check the approving ADMIN. Substo has no such re-check, as for other Substo device routes.
+
+### Subtask 2 record: Mac companion local browser
+
+Status: done in this checkout. Not pushed, not deployed. No switch is on. The paired Mac companion was not restarted.
+
+#### Versions
+
+| Item | Value |
+| --- | --- |
+| Companion version string | `studio-companion-109` (was `studio-companion-108`) |
+| `trends_browser` protocol version | `1` (`TRENDS_BROWSER_PROTOCOL_VERSION`) |
+| Server minimum | `1` (`MIN_TRENDS_BROWSER_PROTOCOL`, `lib/studio/trends/devices/companion.ts`) |
+| Operations reported | `local_browser_share`, `local_browser_read` |
+| Migration | `20261219304000_studio_trends_mac_browser` |
+
+Older companions keep working for every existing job. Only a lease open, a renewal or a share for `local_browser_*` checks the version.
+
+#### What was built
+
+- **Negotiation.** The heartbeat report carries `trendsBrowser: { protocolVersion, operations, profileId, profile }`. `safeDeviceCapabilities` whitelists it. SQL `studio_trends_device_companion_denial` returns `companion_update_required` when the object is missing or the version is below the minimum. It fails closed. A raised minimum stops an active browser lease with `companion_outdated`. The open, renew and renew-by-device functions are wrapped. The wrappers take `p_min_companion_protocol` (default 1).
+- **Dedicated profile.** The `trends-browser` command starts system Chrome with its own `--user-data-dir` (default `~/Library/Application Support/Estio Studio/trends-browser`, env `STUDIO_TRENDS_PROFILE`). It uses `--remote-debugging-pipe`, no TCP port. It refuses the personal Chrome, Chromium, Edge, Brave and YouTube profile paths. It never copies cookies or profiles. The user signs in by hand. A random profile id lives in `estio-trends-profile.json` (mode 0600, folder 0700). SQL trigger `studio_trends_device_profile_changed` runs when a heartbeat reports a different or missing id after an earlier one. It revokes that Mac's `local_browser_*` grants (`profile_changed`) and stops their leases. A first report does not fire it.
+- **Send to Trends.** The `trends-send [--url <https link>]` command reads the URL of the active tab of the dedicated window only. The tab is chosen by visibility and focus. The URL comes from the browser's target list, not from the page. It posts `{ url, requestKey }` to `POST /api/studio/device/trends-share` and nothing else. It sends no other tab, history, cookie, HTML or screenshot. One retry reuses the same request key.
+- **Share route.** `POST /api/studio/device/trends-share`. The Mac token authenticates. Request `{ url, requestKey }`. Unknown fields are dropped. Response `{ contenderId, created, state }`. App and Location come from the device and its active `local_browser_share` grant. A Location in the body is ignored. The URL goes through Phase 2 link intake (`parseTrendsLink`, `authorizeManualLink` as the grant owner, `studio_trends_submit_link`). The result is one inbox contender with origin `mac_browser` and `studio_trends_origins.device_id`. A duplicate reuses the contender. No source, no job, no import, no fetch. Limit: the grant's `limit_requests` per device per 10 minutes. Denials: `companion_update_required` (409), `invalid_link` (400), `not_permitted` (403), plus the existing device denials. Credentials, private hosts, `http` and root-only URLs are refused.
+- **Approved reads.** Only the plumbing exists. `createLeaseRunner` opens a lease, renews it with usage, stops it and cancels it. `authorizeBrowserRead` refuses with `not_permitted` unless the operation is `local_browser_read`, the switch is on, the grant holds the platform, the route is enabled and the Phase 1 register allows the field. No reader exists. Today every read returns `not_permitted` with `why: route_not_enabled`. The register has no `local_browser` entry. `TRENDS_ENABLED_ROUTES` does not include the route. No scraping was written.
+- **Lifecycle.** `createLeaseRunner` returns `{ ok: true, value }` or `{ ok: false, reason }` with `server_stopped`, `expired`, `sleep`, `profile_changed`, `cancelled` or `already_stopped`. A clock jump past `maxClockGapMs` counts as sleep. The work stops. The runner never resumes. A stopped lease id never runs again. A fresh lease needs a fresh approval. SIGTERM closes the pipe, stops the lease and removes the control socket. The companion never types credentials and never solves challenges.
+- **Origin value.** `mac_browser` is now allowed in the origins check, `studio_trends_submit_link` and the Phase 3 purge (kept as a person origin). The TypeScript `ContenderOrigin` type in `lib/studio/trends/inbox-service.ts` includes it. The UI label is subtask 6.
+
+#### Files
+
+New: `prisma/migrations/20261219304000_studio_trends_mac_browser/migration.sql`; `app/api/studio/device/trends-share/route.ts`; `lib/studio/trends/devices/{companion,browser-read,share}.ts`; `lib/studio/companion/trends-browser-{profile,api,chrome,lease,send,command}.ts`; tests `lib/studio/trends/devices/{companion,browser-read,share}.test.ts`, `lib/studio/trends/devices/mac-browser.db.test.ts`, `lib/studio/companion/trends-browser{,-lease,-chrome}.test.ts`.
+
+Changed: `lib/studio/devices-policy.ts`, `lib/studio/trends/devices/{policy,store,route-handlers,devices}.ts`, `lib/studio/trends/inbox-service.ts`, `middleware.ts` (allowlist adds `trends-share`), `scripts/studio-companion.ts`, `scripts/test-studio-trends-devices.sh`, `studio/tests/trends-devices-{fixture,assertions,runtime-assertions}.sql`.
+
+#### API for subtasks 3 to 6
+
+- `lib/studio/trends/devices/companion.ts`: `companionAllows(report, operation, min)`, `trendsBrowserCapability`, `readTrendsBrowserCapability`, `MIN_TRENDS_BROWSER_PROTOCOL`, `TRENDS_BROWSER_PROTOCOL_VERSION`, `isTrendsBrowserOperation`, `isProfileId`.
+- `lib/studio/trends/devices/browser-read.ts`: `authorizeBrowserRead`, `createBrowserReadHandler({ context, readers })`, `BrowserReader`. Subtask 5 adds a reader and a register entry.
+- `lib/studio/trends/devices/share.ts`: `createTrendsShareService`. Wiring `trendsShare` in `devices.ts`. Store: `deviceStore.shareGrant`, `deviceStore.shareSubmit`. `openLease` and `deviceRenew` now pass the minimum version.
+- `lib/studio/companion/trends-browser-lease.ts`: `createLeaseRunner`, `UsageMeter`, `hasStopped`. `trends-browser-api.ts`: `createTrendsDeviceApi(credentials)` with `share`, `renew`, `stop`. `trends-browser-chrome.ts`: `launchTrendsBrowser`, `selectActiveTab`.
+
+#### Design notes
+
+- The server sends no command to the Mac. The existing pattern only has provider login and logout. The companion opens a lease when a local command asks for it. Subtask 5 decides how an approved read starts.
+- The profile trigger fires only when a heartbeat carries a `trendsBrowser` object with a different or missing id after an earlier id.
+
+#### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `bash scripts/test-studio-trends-devices.sh` | Pass. All Studio migrations applied. SQL assertions, runtime privilege assertions and concurrency scenarios 1–8 pass. Role-free cluster passes. `devices.db.test.ts` 6 of 6 and `mac-browser.db.test.ts` 11 of 11 pass as `estio_app`. |
+| `LC_ALL=C node_modules/.bin/tsx --test lib/studio/trends/devices/{policy,route-handlers,service,store,switches,share,companion,browser-read}.test.ts lib/studio/devices-policy.test.ts lib/studio/devices-http.test.ts lib/studio/companion/{companion,http-queue,route,trends-browser,trends-browser-lease,trends-browser-chrome}.test.ts` | 179 tests: 179 pass, 0 fail. |
+| Subtask 2 files alone | companion + browser-read 7; share 8; lease 12; chrome 7 (includes the real headless Chrome test); trends-browser 13. All pass. |
+| Real Chrome test | System Chrome headless, temp profile under `/tmp/estio-tb-*`, two tabs, fake local server. The server received only `{ url, requestKey }` for the selected tab. The profile was removed. |
+| `LC_ALL=C node_modules/.bin/tsx --test lib/studio/trends/inbox-service*.test.ts` | 30 tests: 17 pass, 0 fail, 13 skip (database variables). |
+| `bash scripts/test-studio-trends-inbox.sh`, `-monitor-migration.sh`, `-monitor.sh` | All pass (regression: the migration patches `submit_link` and the purge). |
+| `node_modules/.bin/tsc -p <temporary tsconfig>` over all changed server and companion files, the new tests, `scripts/studio-companion.ts` and `middleware.ts` | 0 diagnostics. |
+| `npm run typecheck` | Not run. Subtask 1 recorded a heap overrun for the full repository. |
+
+#### Not tested: needs a real Mac
+
+- Real platform sign-in in the dedicated window.
+- Real sleep and wake. Tests use a fake clock jump.
+- LaunchAgent restart and rollout of `studio-companion-109`.
+- A live heartbeat that carries `trendsBrowser` to production.
+- Headful window behaviour, Chrome quit and focus or visibility rules beyond headless.
+- A real `https` tab send end to end. The Chrome test uses a local `http` page with an injected check. The production `https` check is tested separately and returns `not_https`.
+- `trends-send` with Keychain credentials.
+
+#### Open gaps
+
+- `sweepExpiredLeases` is still not scheduled.
+- Direct SQL callers of open and renew use the switch default of 1 for the operation switch.
+- The SQL assertion file for the role-free cluster has no new section for subtask 2. The TypeScript database test covers the profile trigger, negotiation and share on the main cluster.
+- The UI label for `mac_browser` is not set (subtask 6).

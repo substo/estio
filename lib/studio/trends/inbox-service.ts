@@ -37,7 +37,7 @@ export interface TrendsInboxAccess {
 export type ContenderState = "new" | "shortlisted" | "dismissed" | "imported";
 export type DismissReason = "off_topic" | "already_seen" | "low_quality" | "other";
 
-type ContenderOrigin = "paste" | "share" | "monitor";
+type ContenderOrigin = "paste" | "share" | "monitor" | "mac_browser";
 
 export interface ContenderItem {
   id: string;
