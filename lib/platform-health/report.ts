@@ -180,7 +180,15 @@ export function project(s: Sample): Point {
     substo: s.substoErrors + Number(!s.substo),
   };
 }
+// Never store response bodies, redirect targets or exception text.
+const probeFailure = z.union([
+  z.number().int().min(100).max(599),
+  z.enum(["timeout", "network error", "invalid response"]),
+]);
+export type ProbeFailure = z.infer<typeof probeFailure>;
+export type ProbeFailures = Partial<Record<"estio" | "substo", [ProbeFailure, ProbeFailure]>>;
 const event = z.object({
+  probes: z.tuple([probeFailure, probeFailure]).optional(),
   switching: switchEvidence.optional(),
   key: issue,
   start: count,
@@ -209,7 +217,7 @@ export const report = z.object({
   duration: count,
 });
 export type Report = z.infer<typeof report>;
-export function advance(last: Report | null, s: Sample, keys: Issue[]): Report {
+export function advance(last: Report | null, s: Sample, keys: Issue[], failures: ProbeFailures = {}): Report {
   const events = (last?.events ?? [])
     .filter((e) => e.end === null || e.end > s.at - 7 * day)
     .map((e) => (e.end === null && !keys.includes(e.key) ? { ...e, end: s.at } : e));
@@ -220,7 +228,8 @@ export function advance(last: Report | null, s: Sample, keys: Issue[]): Report {
         start: s.at,
         end: null,
         revision: s.release?.revision ?? null,
-        ...(s.switching && (key === "services" || key === "crash" || key === "loop")
+        ...(key === "estio" || key === "substo" ? { probes: failures[key] } : {}),
+        ...(s.switching && ["services", "crash", "loop", "estio", "substo"].includes(key)
           ? { switching: s.switching }
           : {}),
       });

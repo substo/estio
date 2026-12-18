@@ -19,7 +19,8 @@ import { folder, loadReport, read } from "../../lib/platform-health/state";
 import { save, status } from "../../lib/platform-backups/state";
 import { problemsAt } from "../../lib/platform-backups/policy";
 import { baseline, postgres, runtimeQuery } from "./postgres";
-import { machine, online, redis, ticks } from "./host";
+import { checkSites } from "./probe";
+import { machine, redis, ticks } from "./host";
 import { cursors, services, serving } from "./services";
 
 const previous = z.object({ at: z.number(), ticks: ticks.nullable(), pg: baseline.nullable(), logs: cursors });
@@ -70,14 +71,13 @@ function safe<T>(fn: () => T) {
 }
 export async function collect(verified: boolean) {
   const at = Date.now();
-  const [last, base, observation, media, backup, estio, substo, cache] = await Promise.all([
+  const [last, base, observation, media, backup, sites, cache] = await Promise.all([
     loadReport(),
     read(previous, folder + "/baseline.json", 131072),
     serving().catch(() => null),
     read(mediaReport, folder + "/inventory.json"),
     status(),
-    online("estio"),
-    online("substo"),
+    checkSites(),
     redis(),
   ]);
   const release = observation?.release ?? null;
@@ -92,8 +92,8 @@ export async function collect(verified: boolean) {
     host: system?.host ?? null,
     db: pg?.db ?? null,
     redis: cache,
-    estio,
-    substo,
+    estio: sites.estio,
+    substo: sites.substo,
     ...(processes?.metrics ?? { services: null, estioErrors: 0, substoErrors: 0, truncated: true }),
   });
   const inventoryDue = media !== null || (last?.points[0]?.at ?? at) <= at - 15 * 60000;
@@ -101,7 +101,7 @@ export async function collect(verified: boolean) {
     (k) => !["mac", "review"].includes(k),
   );
   const keys = issues(s, last?.latest ?? null, inventoryDue && mediaProblem(media, at), backupProblems.length > 0);
-  const report = advance(last, s, keys);
+  const report = advance(last, s, keys, sites.failures);
   const write = async () => {
     report.duration = Date.now() - at;
     await save("report.json", report, folder);

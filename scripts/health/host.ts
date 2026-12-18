@@ -52,33 +52,3 @@ export function redis() {
       .once("data", (v) => done(v.toString() === "+PONG\r\n"));
   });
 }
-export async function online(site: "estio" | "substo") {
-  try {
-    const r = await fetch(site === "estio" ? "https://estio.co/api/health" : "https://substo.com/", {
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(6000),
-    });
-    if (site === "estio" && r.ok && Number(r.headers.get("content-length")) <= 2048) {
-      const reader = r.body?.getReader();
-      if (!reader) return false;
-      const chunks: Uint8Array[] = [];
-      let bytes = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.length;
-        if (bytes > 2048) {
-          await reader.cancel();
-          return false;
-        }
-        chunks.push(value);
-      }
-      return JSON.parse(Buffer.concat(chunks).toString()).status === "ok";
-    }
-    await r.body?.cancel();
-    return site === "substo" && r.ok && !!r.headers.get("content-type")?.includes("text/html");
-  } catch {
-    return false;
-  }
-}

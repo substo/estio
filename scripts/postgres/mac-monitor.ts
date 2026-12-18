@@ -9,6 +9,7 @@ import { readJson, save } from "../../lib/platform-backups/state";
 import { enabledThread, postToThread } from "../health/t3";
 import { sampleAllowance } from "../health/allowance";
 import { reportedAllowance } from "../../lib/platform-health/subscriptions";
+import { checkSites } from "../health/probe";
 import { storage } from "./monitor-storage";
 
 const dir=homedir()+"/Backups/estio/automatic";
@@ -31,18 +32,11 @@ async function copy(store:Store,r:Receipt) {
     await link(temp,file);
   } finally { await rm(temp,{force:true}); }
 }
-async function online(host:string) {
-  try {
-    const response=await fetch("https://"+host,{signal:AbortSignal.timeout(12000),redirect:"error",cache:"no-store"});
-    if (host.startsWith("estio")) return response.ok && (await response.json()).status==="ok";
-    await response.body?.cancel(); return response.ok;
-  } catch { return false; }
-}
 async function run() {
   if(process.platform!=="darwin") throw Error("Mac only");
   await mkdir(dir,{recursive:true,mode:0o700});
   const previous=await readJson("monitor.json",dir).catch(()=>null) as {digest?:string;issues?:string;notified?:string;since?:string}|null;
-  const [estio,substo]=await Promise.all([online("estio.co/api/health"),online("substo.com/")]);
+  const {estio,substo}=await checkSites(12000);
   const problems:string[]=[];
   if(!estio) problems.push("Estio");
   if(!substo) problems.push("Substo");

@@ -7,7 +7,7 @@ import { delivery } from "../../lib/platform-health/evidence";
 import { read } from "../../lib/platform-health/state";
 import { channel, signal } from "./heartbeat";
 import { dispatch, initial, state, problems } from "./alerts";
-import { online } from "./host";
+import { checkSites } from "./probe";
 
 async function watch() {
   const dir = homedir() + "/.config/estio/health-watcher";
@@ -27,7 +27,7 @@ async function watch() {
     });
   const last = exists ? await read(state, file) : initial;
   if (!last) throw Error();
-  const [estio, substo] = await Promise.all([online("estio"), online("substo")]);
+  const { estio, substo } = await checkSites();
   let store,
     beat = null;
   try {

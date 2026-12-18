@@ -70,7 +70,7 @@ const onset = report.shape.points.element
   })
   .partial();
 const checks = report.shape.events.element
-  .pick({ key: true, start: true, end: true, switching: true })
+  .pick({ key: true, start: true, end: true, switching: true, probes: true })
   .extend({ revision: report.shape.events.element.shape.revision.optional(), onset: onset.optional() });
 export const brief = sample
   .pick({
@@ -162,13 +162,24 @@ export function describe(b: Brief, kind: Kind, prior: string) {
       : []),
     "",
   ];
+  function addProbes(e: Brief["events"][number]) {
+    if (!e.probes || (e.key !== "estio" && e.key !== "substo")) return;
+    const [first, second] = e.probes.map((reason) => {
+      if (typeof reason === "number") return "returned HTTP " + reason;
+      if (reason === "timeout") return "timed out";
+      return reason === "network error" ? "failed with a network error" : "returned an invalid response";
+    });
+    lines.push(`The first check ${first}. The retry after five seconds ${second}.`);
+  }
   for (const [i, e] of open.entries()) {
     lines.push(`${i + 1}. ${actions[e.key]} First seen ${utc(e.start)}.`);
+    addProbes(e);
     if (e.key === "backups") for (const k of b.backups) lines.push("- " + issueText[k] + ".");
   }
   for (const e of cleared) {
     const duration = Math.round((e.end! - e.start) / minute);
     lines.push(`Cleared at ${utc(e.end!)} - ${labels[e.key]} (observed for ${duration} min).`);
+    addProbes(e);
   }
   if (kind === "recovery") lines.push("Check for a repeat before closing the incident.");
   const h = b.host,
@@ -267,6 +278,7 @@ export function withBrief<T extends object>(receipt: T, r: Report | null, now: n
   health.events = health.events.filter((e) => e.end === null || fresh(e.end, now, 60 * minute));
   while (health.activity?.length && !fits()) health.activity.pop();
   if (!fits()) for (const e of health.events) delete e.onset;
+  if (!fits()) for (const e of health.events) delete e.probes;
   while (!fits() && health.events.at(-1)?.end != null) health.events.pop();
   return fits() ? value : receipt;
 }
