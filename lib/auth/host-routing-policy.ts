@@ -7,6 +7,7 @@ function isPathOrNested(pathname: string, root: string): boolean {
   return pathname === root || pathname.startsWith(`${root}/`);
 }
 
+export const YOUTUBE_TRENDS_WEBHOOK_PATH = "/api/webhooks/youtube-trends";
 export const CLERK_PROFILE_WEBHOOK_PATH = "/api/webhooks/clerk-profile";
 
 export type SubstoRouteKind = "root" | "auth" | "studio" | "settings" | "studio-api" | "crm" | "crm-api" | "profile" | "webhook" | "site" | "blocked";
@@ -16,7 +17,7 @@ export function classifySubstoRoute(pathname: string): SubstoRouteKind {
   // The platform site has one URL: its root-level path. Its internal route is refused.
   if (isPlatformSiteDirectPath(pathname)) return "blocked";
   if (isSubstoSitePath(pathname)) return "site";
-  if (pathname === CLERK_PROFILE_WEBHOOK_PATH) return "webhook";
+  if (pathname === CLERK_PROFILE_WEBHOOK_PATH || pathname === YOUTUBE_TRENDS_WEBHOOK_PATH) return "webhook";
   if (pathname === "/") return "root";
   if (isPathOrNested(pathname, "/sign-in") || isPathOrNested(pathname, "/sign-up")) return "auth";
   if (isPathOrNested(pathname, "/account/connections")) return "profile";

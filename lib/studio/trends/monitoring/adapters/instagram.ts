@@ -73,7 +73,7 @@ export const instagramAdapter: MonitorAdapter = async (grant, request, deps) => 
 
     if (deps.insightsGrant !== undefined && assembled.posts.length) {
       // Owner-only Insights: a separate grant, separate metric names, and a failure here never costs the public page.
-      const ids = assembled.posts.map(p => p.externalId as string).slice(0, INSIGHTS_MEDIA_PER_RUN);
+      const ids = assembled.posts.map(p => p.externalId as string).slice(0, Math.min(INSIGHTS_MEDIA_PER_RUN, Math.max(0, m.reservedCalls - 1)));
       try {
         const insights = await readOnce(deps.insightsGrant, { mediaIds: ids }, ctx);
         for (const o of insights.observations) {

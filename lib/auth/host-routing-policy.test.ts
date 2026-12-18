@@ -138,17 +138,23 @@ test("Substo sign-in returns may target only its own profile connections or Stud
   assert.equal(safeAuthRedirect("/account/billing", "substo"), "/studio");
 });
 
-test("exact profile webhook bypasses browser auth readiness on first-party realms only", async () => {
- const previous = process.env.SUBSTO_APP_HOSTS;
- process.env.SUBSTO_APP_HOSTS = "studio.example.com";
- try {
-  for (const host of ["estio.co", "studio.example.com"]) {
-   const response = await middleware(new NextRequest(`https://${host}/api/webhooks/clerk-profile`, { method: "POST", headers: { host } }), undefined);
-   assert.ok(response); assert.equal(response.status, 200); assert.equal(response.headers.get("x-middleware-next"), "1");
-  }
-  const response = await middleware(new NextRequest("https://customer.example/api/webhooks/clerk-profile", { method: "POST", headers: { host: "customer.example" } }), undefined);
-  assert.ok(response); assert.equal(response.status, 404);
- } finally { if (previous === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = previous; }
+test("exact signed webhooks bypass browser authentication only on first-party realms", async () => {
+  const previous = process.env.SUBSTO_APP_HOSTS;
+  process.env.SUBSTO_APP_HOSTS = "studio.example.com";
+  try {
+    for (const path of ["/api/webhooks/clerk-profile", "/api/webhooks/youtube-trends"]) {
+      assert.equal(classifySubstoRoute(path), "webhook");
+      assert.equal(classifySubstoRoute(path + "/nested"), "blocked");
+      for (const host of ["estio.co", "studio.example.com"]) {
+        const response = await middleware(new NextRequest(`https://${host}${path}`, { method: "POST", headers: { host } }), undefined);
+        assert.equal(response?.status, 200);
+        assert.equal(response?.headers.get("x-middleware-next"), "1");
+      }
+      const host = "customer.example";
+      const response = await middleware(new NextRequest(`https://${host}${path}`, { method: "POST", headers: { host } }), undefined);
+      assert.equal(response?.status, 404);
+    }
+  } finally { if (previous === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = previous; }
 });
 
 test("the coding reader reaches bearer authentication only on first-party hosts", async () => {

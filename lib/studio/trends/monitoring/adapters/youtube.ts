@@ -63,8 +63,9 @@ export const youtubeAdapter: MonitorAdapter = async (grant, request, deps) => {
   if (deps.insightsGrant !== undefined) throw new MonitorAdapterError("grant_mismatch");
   const own = m.scope === "own_account";
   checkGrant(grant, request, { platform: "youtube", operation: own ? "account.read_own_media" : "post.read_public_metrics", scope: m.scope });
+  if (!isYoutubeChannelId(m.externalAccountId)) throw new MonitorAdapterError("missing_input");
+  const expectedChannelId = m.externalAccountId;
   if (!own) {
-    if (!isYoutubeChannelId(m.externalAccountId)) throw new MonitorAdapterError("missing_input");
     if (deps.metadataGrant !== undefined) checkGrant(deps.metadataGrant, request, { platform: "youtube", operation: "post.read_public_metadata", scope: "rival_public" });
   }
   const meta = own ? undefined : deps.metadataGrant;
@@ -84,12 +85,14 @@ export const youtubeAdapter: MonitorAdapter = async (grant, request, deps) => {
 
     // ---- Own channel: one grant reads everything. ----
     if (own) {
-      const result = await readOnce(grant, observe ? { videoIds: due } : { cursor: request.cursor, limit: OWN_PAGE }, ctx);
-      const assembled = assemblePage({ platform: "youtube", result, allowedFields: grant.allowedFields, formatOf, expectedFields: EXPECTED, ...(observe ? { keepIds: new Set(due) } : {}) });
+      const ids = unique([...due, ...notified]);
+      const result = await readOnce(grant, observe ? { videoIds: ids, expectedChannelId }
+        : { cursor: request.cursor, limit: OWN_PAGE, additionalVideoIds: notified, expectedChannelId }, ctx);
+      const assembled = assemblePage({ platform: "youtube", result, allowedFields: grant.allowedFields, formatOf, expectedFields: EXPECTED, ...(observe ? { keepIds: new Set(ids) } : {}) });
       const publishedMs = publishedMsOf(result.posts);
       return {
         posts: assembled.posts, observations: assembled.observations,
-        removedExternalIds: observe ? due.filter(id => !assembled.returnedIds.has(id)) : [],
+        removedExternalIds: (observe ? ids : notified).filter(id => !assembled.returnedIds.has(id)),
         hiddenCount: assembled.hiddenCount, missingCount: assembled.missingCount, droppedFields: result.droppedFields,
         nextCursor: cursorOut(request, result.nextCursor, publishedMs), calls: ctx.counter.count(),
       };
@@ -100,18 +103,18 @@ export const youtubeAdapter: MonitorAdapter = async (grant, request, deps) => {
     let providerNext: string | null = null;
     let pageIds: string[] = [];
     if (!observe && meta) {
-      const page = await readOnce(meta, { channelId: m.externalAccountId, cursor: request.cursor, limit: 50 - notified.length }, ctx);
+      const page = await readOnce(meta, { channelId: m.externalAccountId, expectedChannelId, cursor: request.cursor, limit: 50 - notified.length, additionalVideoIds: notified }, ctx);
       providerNext = page.nextCursor;
       pageIds = page.posts.map(p => p.externalId).filter((id): id is string => id !== null);
       metaParts.push(page);
     }
     // Notified videos the page does not already hold. They are new to this run, so they need metadata too.
-    const extras = meta ? notified.filter(id => !pageIds.includes(id)) : [];
-    if (extras.length && meta) metaParts.push(await readOnce(meta, { videoIds: extras }, ctx));
+    const extras = observe && meta ? notified : [];
+    if (extras.length && meta) metaParts.push(await readOnce(meta, { videoIds: extras, expectedChannelId }, ctx));
     const metadata = mergeResults(metaParts.length ? metaParts : [{ grantEvidenceId: meta?.evidenceId ?? grant.evidenceId, posts: [], observations: [], droppedFields: [], nextCursor: null }]);
 
     const countIds = unique(observe ? [...due, ...extras] : [...pageIds, ...extras]).slice(0, MAX_DUE_IDS);
-    const counts = countIds.length ? await readOnce(grant, { videoIds: countIds }, ctx) : null;
+    const counts = countIds.length ? await readOnce(grant, { videoIds: countIds, expectedChannelId }, ctx) : null;
     const countReturned = new Set((counts?.posts ?? []).map(p => p.externalId).filter((id): id is string => id !== null));
 
     const posts = assemblePage({ platform: "youtube", result: { ...metadata, observations: [] }, allowedFields: meta?.allowedFields ?? [], formatOf, expectedFields: EXPECTED });
@@ -126,7 +129,7 @@ export const youtubeAdapter: MonitorAdapter = async (grant, request, deps) => {
     }
     // Asked for but not returned: private or deleted. Reported removed, never a count of zero.
     const asked = observe ? [...due, ...extras] : extras;
-    const removed = asked.filter(id => countIds.includes(id) && !countReturned.has(id));
+    const removed = (observe ? asked : notified).filter(id => !countReturned.has(id));
     const dropped = unique([...metadata.droppedFields, ...(counts?.droppedFields ?? [])]).filter(name => !allowedNames.includes(name)).sort();
     const publishedMs = publishedMsOf(metadata.posts);
     return {

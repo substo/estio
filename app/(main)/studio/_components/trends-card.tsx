@@ -28,7 +28,8 @@ export const TrendsCard = forwardRef<HTMLButtonElement, { item: ContenderItem; o
         <span className="trends-card-title">{creatorName(item)}{item.seen ? null : <><span className="trends-dot" aria-hidden="true" /><span className="fm-sr">New to you</span></>}</span>
         <span className="trends-card-url">{urlHostPath(item.canonicalUrl)}</span>
         <span className="trends-card-meta">
-          Added by {item.createdBy ?? "a teammate"} · <span suppressHydrationWarning>{relativeTime(item.createdAt)}</span>{origin ? ` · ${origin}` : ""}
+          {item.provenance === "scheduled_monitor" ? "Found by monitoring" : `Added by ${item.createdBy ?? "a teammate"}`} · <span suppressHydrationWarning>{relativeTime(item.createdAt)}</span>
+          {origin && (item.provenance !== "scheduled_monitor" || item.originSummary.latest !== "monitor") ? ` · ${origin}` : ""}
         </span>
         {item.topic || item.language || item.market ? <span className="trends-chips">
           {item.topic ? <span className="trends-chip">{item.topic}</span> : null}

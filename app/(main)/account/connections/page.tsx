@@ -1,3 +1,4 @@
+import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -27,11 +28,12 @@ export default async function ProfileConnectionsPage({ searchParams }: { searchP
   catch (error) { if (isStudioProviderUnavailable(error)) return <StudioUnavailable />; throw error; }
   const shell = await getStudioShellData();
   const brand = result.profile.brand === "estio" ? "Estio" : "Substo";
+  const vocabulary = crmVocabulary(result.profile.brand);
   const content = <SettingsPage
     title="My connections"
     lead={<>Accounts you authorise {brand} to use for your profile.{result.profile.brand === "estio" && shell?.activeLocationId ? <> <Link href="/settings/integrations" className="fm-link">Location integrations</Link></> : null}</>}>
     <SettingsCard title="Google · YouTube"
-      help="Read-only access to your subscriptions. It is private to your profile; Studio uses it only when you choose to discover related videos.">
+      help={`Use this connection to read subscriptions for personal discovery. Share it with a ${vocabulary.tenant} below to let its admins use it for approved Trends monitoring.`}>
       <div className="fm-set-row">
         <div className="fm-set-text">
           <span className={result.connectedAt ? "fm-tag fm-tag--ok" : "fm-tag"}>{result.connectedAt ? "Connected" : "Not connected"}</span>
@@ -46,10 +48,10 @@ export default async function ProfileConnectionsPage({ searchParams }: { searchP
       </form> : <p className="fm-meta">Google OAuth and encrypted profile storage must be configured before connecting.</p>}
       {result.connectedAt ? <form action="/account/connections/google-youtube/remove" method="post" className="space-y-3">
         <FormButton type="submit" variant="ghost">Remove connection</FormButton>
-        <p className="fm-meta">Removal deletes this profile’s saved YouTube credential and pending consent requests. It leaves your research notes and other Google integrations unchanged. To revoke the app’s Google grant, use <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className="fm-link">Google account permissions</a>.</p>
+        <p className="fm-meta">Removal deletes the saved YouTube credential and pending consent. It also stops its team shares. Your research notes and other Google integrations stay available. To revoke the app’s Google grant, use <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className="fm-link">Google account permissions</a>.</p>
       </form> : null}
     </SettingsCard>
-    <TrendsConnectionCards data={trends} status={query.trends} brand={brand} />
+    <TrendsConnectionCards data={trends} status={query.trends} brand={brand} tenant={vocabulary.tenant} tenants={vocabulary.tenants} tenantsTitle={vocabulary.tenantsTitle} />
     <p className="fm-meta">Planned: Threads, LinkedIn, X and more.</p>
   </SettingsPage>;
   if (!shell) return content;

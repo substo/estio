@@ -37,6 +37,8 @@ export interface TrendsInboxAccess {
 export type ContenderState = "new" | "shortlisted" | "dismissed" | "imported";
 export type DismissReason = "off_topic" | "already_seen" | "low_quality" | "other";
 
+type ContenderOrigin = "paste" | "share" | "monitor";
+
 export interface ContenderItem {
   id: string;
   platform: TrendsPlatform;
@@ -52,7 +54,8 @@ export interface ContenderItem {
   createdAt: string;
   /** Display name of the person who added it, or null. Never an email address. */
   createdBy: string | null;
-  originSummary: { count: number; latest: "paste" | "share" | null };
+  provenance: "manual_link" | "scheduled_monitor";
+  originSummary: { count: number; latest: ContenderOrigin | null; hasMonitor?: true };
   review: {
     state: ContenderState;
     version: number;
@@ -69,7 +72,7 @@ export interface ContenderItem {
 }
 
 export interface ContenderDetail extends ContenderItem {
-  origins: Array<{ origin: "paste" | "share"; createdAt: string; actorName: string | null }>;
+  origins: Array<{ origin: ContenderOrigin; createdAt: string; actorName: string | null }>;
   events: Array<{ action: string; fromState: string | null; toState: string; reason: string | null; actorName: string | null; createdAt: string }>;
 }
 
@@ -121,14 +124,14 @@ const DISPLAY_NAME = (user: string) => Prisma.raw(`(select nullif(case when strp
 interface ContenderRow {
   id: string; platform: TrendsPlatform; linkKind: ContenderItem["linkKind"]; externalId: string | null; canonicalUrl: string; format: string;
   author: string | null; topic: string | null; language: string | null; market: string | null; createdAt: string; createdAtText: string;
-  createdBy: string | null; originCount: number; latestOrigin: "paste" | "share" | null;
+  createdBy: string | null; provenance: ContenderItem["provenance"]; originCount: number; latestOrigin: ContenderOrigin | null; hasMonitor: boolean;
   state: ContenderState; version: number | string; decidedAt: string | null; decidedBy: string | null; dismissReason: DismissReason | null;
   sourceRecordId: string | null; sourceAvailable: boolean; sourceArchived: boolean; seen: boolean;
 }
 
-const toItem = ({ createdAtText: _text, originCount, latestOrigin, state, version, decidedAt, decidedBy, dismissReason, sourceRecordId, sourceAvailable, sourceArchived, seen, ...row }: ContenderRow): ContenderItem => ({
+const toItem = ({ createdAtText: _text, originCount, latestOrigin, hasMonitor, state, version, decidedAt, decidedBy, dismissReason, sourceRecordId, sourceAvailable, sourceArchived, seen, ...row }: ContenderRow): ContenderItem => ({
   ...row,
-  originSummary: { count: Number(originCount) || 0, latest: latestOrigin },
+  originSummary: { count: Number(originCount) || 0, latest: latestOrigin, ...(hasMonitor ? { hasMonitor: true as const } : {}) },
   review: { state, version: Number(version), decidedAt, decidedBy, dismissReason, sourceRecordId, sourceAvailable: sourceAvailable === true, sourceArchived: sourceArchived === true },
   seen: seen === true,
 });
@@ -192,9 +195,11 @@ export function createTrendsInbox(deps: TrendsInboxDeps) {
   /** The shared contender select. Names come from the same realm and are never emails. */
   const contenderSelect = (ctx: TrendsInboxAccess) => Prisma.sql`
     select c.id, c.platform, c.link_kind as "linkKind", c.external_id as "externalId", c.canonical_url as "canonicalUrl", c.format, c.author,
-      c.topic, c.language, c.market, c.created_at as "createdAt", c.created_at::text as "createdAtText", cb.name as "createdBy",
+      c.topic, c.language, c.market, c.provenance, c.created_at as "createdAt", c.created_at::text as "createdAtText", cb.name as "createdBy",
       (select count(*)::int from studio.studio_trends_origins o where o.location_id = c.location_id and o.contender_id = c.id) as "originCount",
       (select o.origin from studio.studio_trends_origins o where o.location_id = c.location_id and o.contender_id = c.id order by o.id desc limit 1) as "latestOrigin",
+      exists (select 1 from studio.studio_trends_origins o where o.location_id = c.location_id
+        and o.contender_id = c.id and o.origin = 'monitor') as "hasMonitor",
       r.state, r.version, r.decided_at as "decidedAt", dn.name as "decidedBy", r.dismiss_reason as "dismissReason", r.source_record_id as "sourceRecordId",
       (s.id is not null and s.deleted_at is null) as "sourceAvailable", coalesce(s.archived and s.deleted_at is null, false) as "sourceArchived",
       exists (select 1 from studio.studio_trends_seen z where z.location_id = c.location_id and z.contender_id = c.id and z.clerk_user_id = ${ctx.access.userId}) as seen
@@ -261,7 +266,7 @@ export function createTrendsInbox(deps: TrendsInboxDeps) {
     if (!item) return fail(mapTrendsStoreError({ code: "P0002" }, "read"));
     const loc = ctx.access.locationId;
     const [origins, events] = await Promise.all([
-      db.rows<{ origin: "paste" | "share"; createdAt: string; actorName: string | null }>(Prisma.sql`
+      db.rows<ContenderDetail["origins"][number]>(Prisma.sql`
         select o.origin, o.created_at as "createdAt", an.name as "actorName" from studio.studio_trends_origins o
         left join lateral (select ${DISPLAY_NAME("u")} as name from public."User" u where u."clerkId" = o.actor and u."authRealm"::text = ${ctx.access.app} limit 1) an on true
         where o.location_id = ${loc} and o.contender_id = ${id}::uuid order by o.id asc limit ${EVENT_LIMIT}`),

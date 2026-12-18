@@ -135,7 +135,7 @@ CREATE TABLE studio.studio_trends_monitor_runs (
   consent_version bigint NOT NULL CHECK (consent_version > 0),
   connection_id text,
   connection_version uuid,
-  -- The calls reserved at claim, and the budget rows they were reserved on: [{"key","cap"}], in key order.
+  -- The reserved budget keys and caps, with the Pacific date on the shared YouTube project row.
   budget_day date NOT NULL,
   budget_keys jsonb NOT NULL CHECK (jsonb_typeof(budget_keys) = 'array'),
   reserved_units integer NOT NULL CHECK (reserved_units >= 0),
@@ -164,6 +164,16 @@ CREATE TABLE studio.studio_trends_budget_usage (
   PRIMARY KEY (location_id, day, budget_key)
 );
 CREATE INDEX studio_trends_budget_usage_key_idx ON studio.studio_trends_budget_usage (day, budget_key);
+
+-- Provider-wide daily usage of one app, summed over every Location: key `global:<app>:<provider>` (provider google, meta or tiktok). It lives in
+-- its own table, with no Location column, so the tenant keys of studio_trends_budget_usage keep their composite (location_id, day, budget_key)
+-- primary key and Location foreign key. The YouTube project has a shared Pacific-day key across both apps.
+CREATE TABLE studio.studio_trends_app_usage (
+  day date NOT NULL,
+  budget_key text NOT NULL CHECK (budget_key = 'global:youtube_project' OR budget_key ~ '^global:(estio|substo):(google|meta|tiktok)$'),
+  units integer NOT NULL DEFAULT 0 CHECK (units >= 0),
+  PRIMARY KEY (day, budget_key)
+);
 
 -- ---- Contenders and origins: additive widening ---------------------------------------------------------------------------------
 
@@ -289,7 +299,7 @@ CREATE INDEX studio_trends_notifications_pending_idx ON studio.studio_trends_not
 CREATE INDEX studio_trends_notifications_received_idx ON studio.studio_trends_notifications (received_at);
 
 REVOKE ALL ON studio.studio_trends_monitors, studio.studio_trends_monitor_consents, studio.studio_trends_monitor_cursors,
-  studio.studio_trends_monitor_runs, studio.studio_trends_budget_usage, studio.studio_trends_observations, studio.studio_trends_observation_plan,
+  studio.studio_trends_monitor_runs, studio.studio_trends_budget_usage, studio.studio_trends_app_usage, studio.studio_trends_observations, studio.studio_trends_observation_plan,
   studio.studio_trends_youtube_subscriptions, studio.studio_trends_notifications FROM PUBLIC;
 -- Portable PostgreSQL: the legacy API roles are revoked only where they exist.
 DO $$
@@ -298,7 +308,7 @@ BEGIN
   FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=r) THEN
       EXECUTE format('REVOKE ALL ON studio.studio_trends_monitors, studio.studio_trends_monitor_consents, studio.studio_trends_monitor_cursors,
-        studio.studio_trends_monitor_runs, studio.studio_trends_budget_usage, studio.studio_trends_observations, studio.studio_trends_observation_plan,
+        studio.studio_trends_monitor_runs, studio.studio_trends_budget_usage, studio.studio_trends_app_usage, studio.studio_trends_observations, studio.studio_trends_observation_plan,
         studio.studio_trends_youtube_subscriptions, studio.studio_trends_notifications FROM %I', r);
     END IF;
   END LOOP;
@@ -362,19 +372,30 @@ CREATE FUNCTION studio.studio_trends_usage_add(p_location_id text, p_day date, p
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v integer;
 BEGIN
+  IF p_key LIKE 'global:%' THEN
+    INSERT INTO studio.studio_trends_app_usage AS a (day,budget_key,units) VALUES (p_day,p_key,greatest(0,p_delta))
+      ON CONFLICT (day,budget_key) DO UPDATE SET units = greatest(0, a.units + p_delta) RETURNING a.units INTO v;
+    RETURN v;
+  END IF;
   INSERT INTO studio.studio_trends_budget_usage AS u (location_id,day,budget_key,units) VALUES (p_location_id,p_day,p_key,greatest(0,p_delta))
     ON CONFLICT (location_id,day,budget_key) DO UPDATE SET units = greatest(0, u.units + p_delta) RETURNING u.units INTO v;
   RETURN v;
 END $$;
 
+-- Base discovery cost. Optional Instagram Insights can use spare units.
+CREATE FUNCTION studio.studio_trends_min_daily_budget(p_platform text, p_scope text) RETURNS integer
+LANGUAGE sql IMMUTABLE SET search_path='' AS $$
+  SELECT CASE WHEN p_platform='youtube' THEN 3 WHEN p_platform='facebook' AND p_scope='own_account' THEN 2 ELSE 1 END
+$$;
+
 -- Settles a run's reserved calls against the calls actually used. Enforcing raises TR002 when a key would pass its cap.
 CREATE FUNCTION studio.studio_trends_budget_settle(p_run studio.studio_trends_monitor_runs, p_calls integer, p_enforce boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE k jsonb; v_delta integer:=p_calls - p_run.reserved_units; v_units integer; v_total bigint;
+DECLARE k jsonb; v_delta integer:=greatest(p_calls,p_run.calls_used) - p_run.reserved_units; v_units integer; v_total bigint;
 BEGIN
   IF v_delta = 0 THEN RETURN; END IF;
   FOR k IN SELECT x FROM jsonb_array_elements(p_run.budget_keys) x LOOP
-    v_units := studio.studio_trends_usage_add(p_run.location_id, p_run.budget_day, k->>'key', v_delta);
+    v_units := studio.studio_trends_usage_add(p_run.location_id, coalesce((k->>'day')::date,p_run.budget_day), k->>'key', v_delta);
     IF p_enforce AND v_delta > 0 AND jsonb_typeof(k->'cap') = 'number' THEN
       -- A connection can be shared by several Locations, so its cap counts every Location's units of the day.
       IF (k->>'key') LIKE 'connection:%' THEN
@@ -394,7 +415,7 @@ BEGIN
       AND (x.status='queued' OR (p_include_running AND x.status='running')) ORDER BY x.id FOR UPDATE
   LOOP
     UPDATE studio.studio_trends_monitor_runs x SET status='cancelled', error_code=p_reason, finished_at=now() WHERE x.location_id=r.location_id AND x.id=r.id;
-    IF r.status='queued' THEN PERFORM studio.studio_trends_budget_settle(r,0,false); END IF;
+    PERFORM studio.studio_trends_budget_settle(r,0,false);
     IF r.job_id IS NOT NULL THEN
       UPDATE studio.studio_jobs b SET status='cancelled', finished_at=pg_catalog.clock_timestamp(), updated_at=pg_catalog.clock_timestamp(),
           last_error_code='trends_run_cancelled', last_error_message=NULL
@@ -483,8 +504,12 @@ BEGIN
     OR cardinality(v_fields) > 40 OR array_position(v_fields,NULL) IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(v_fields) f WHERE f !~ '^[a-z][A-Za-z0-9_.]{0,59}$')
     OR NOT studio.studio_trends_text_list_ok(v_langs,10,12) OR EXISTS (SELECT 1 FROM unnest(v_langs) l WHERE l !~ '^[a-z]{2,3}(-[A-Z]{2})?$')
     OR NOT studio.studio_trends_text_list_ok(v_markets,20,80) OR NOT studio.studio_trends_text_list_ok(v_topics,20,80)
-    OR v_cad NOT BETWEEN 60 AND 1440 OR v_budget NOT BETWEEN 1 AND 10000 THEN
+    OR v_cad NOT BETWEEN 60 AND 1440 OR v_budget > 10000 OR v_budget < 1 THEN
     RAISE EXCEPTION 'invalid_monitor' USING ERRCODE='22023';
+  END IF;
+  -- One run reserves several calls; a smaller daily budget could never run. Say so clearly, with the minimum.
+  IF v_budget < studio.studio_trends_min_daily_budget(p_platform,p_scope) THEN
+    RAISE EXCEPTION 'daily_budget_too_low' USING ERRCODE='22023', DETAIL=jsonb_build_object('minimum',studio.studio_trends_min_daily_budget(p_platform,p_scope),'given',v_budget)::text;
   END IF;
   IF p_connection_id IS NOT NULL THEN
     ref := studio.studio_trends_parse_connection_id(p_connection_id);
@@ -547,6 +572,9 @@ BEGIN
     OR cardinality(m.fields) = 0 OR (m.connection_id IS NULL) <> (p_connection_version IS NULL) THEN
     RAISE EXCEPTION 'invalid_start' USING ERRCODE='22023';
   END IF;
+  IF m.daily_call_budget < studio.studio_trends_min_daily_budget(m.platform,m.scope) THEN
+    RAISE EXCEPTION 'daily_budget_too_low' USING ERRCODE='22023', DETAIL=jsonb_build_object('minimum',studio.studio_trends_min_daily_budget(m.platform,m.scope),'given',m.daily_call_budget)::text;
+  END IF;
   PERFORM 1 FROM studio.studio_records r WHERE r.location_id=p_location_id AND r.id=m.channel_record_id AND r.kind='channel' AND r.deleted_at IS NULL FOR KEY SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'channel_not_found' USING ERRCODE='55000'; END IF;
   IF m.connection_id IS NOT NULL THEN
@@ -605,6 +633,9 @@ BEGIN
     OR c.daily_call_budget IS DISTINCT FROM m.daily_call_budget OR c.connection_id IS DISTINCT FROM m.connection_id THEN
     RAISE EXCEPTION 'consent_required' USING ERRCODE='55000';
   END IF;
+  IF m.daily_call_budget < studio.studio_trends_min_daily_budget(m.platform,m.scope) THEN
+    RAISE EXCEPTION 'daily_budget_too_low' USING ERRCODE='22023', DETAIL=jsonb_build_object('minimum',studio.studio_trends_min_daily_budget(m.platform,m.scope),'given',m.daily_call_budget)::text;
+  END IF;
   PERFORM 1 FROM studio.studio_records r WHERE r.location_id=p_location_id AND r.id=m.channel_record_id AND r.kind='channel' AND r.deleted_at IS NULL FOR KEY SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'channel_not_found' USING ERRCODE='55000'; END IF;
   IF m.connection_id IS NOT NULL THEN
@@ -631,7 +662,7 @@ BEGIN
   IF m.status = 'revoked' THEN RETURN jsonb_build_object('monitorId',m.id,'status',m.status,'version',m.version,'changed',false); END IF;
   v_cancelled := studio.studio_trends_cancel_runs(p_location_id,p_monitor_id,'revoked',true);
   UPDATE studio.studio_trends_monitor_consents c SET revoked_at=now(), revoked_by=p_user
-   WHERE c.location_id=p_location_id AND c.monitor_id=p_monitor_id AND c.version=m.consent_version AND c.revoked_at IS NULL;
+   WHERE c.location_id=p_location_id AND c.monitor_id=p_monitor_id AND c.revoked_at IS NULL;
   UPDATE studio.studio_trends_monitor_cursors c SET cursor=NULL, version=c.version+1, updated_at=now() WHERE c.location_id=p_location_id AND c.monitor_id=p_monitor_id;
   UPDATE studio.studio_trends_youtube_subscriptions s SET status='revoked', updated_at=now()
    WHERE s.location_id=p_location_id AND s.monitor_id=p_monitor_id AND s.status<>'revoked';
@@ -659,7 +690,10 @@ BEGIN
   END IF;
   SELECT coalesce(u.units,0) INTO v_used FROM (SELECT 1) one LEFT JOIN studio.studio_trends_budget_usage u
     ON u.location_id=p_location_id AND u.day=v_day AND u.budget_key='monitor:'||p_monitor_id;
-  IF (m.budget_hold_until IS NOT NULL AND m.budget_hold_until > now()) OR v_used >= m.daily_call_budget THEN
+  IF m.budget_hold_until > now() THEN
+    RETURN jsonb_build_object('monitorId',m.id,'outcome','budget','until',m.budget_hold_until);
+  END IF;
+  IF v_used + studio.studio_trends_min_daily_budget(m.platform,m.scope) > m.daily_call_budget THEN
     RETURN jsonb_build_object('monitorId',m.id,'outcome','budget','until',((v_day+1)::timestamp AT TIME ZONE 'UTC'));
   END IF;
   UPDATE studio.studio_trends_monitors x SET next_run_at=now(), updated_at=now() WHERE x.location_id=p_location_id AND x.id=p_monitor_id RETURNING * INTO m;
@@ -735,11 +769,15 @@ BEGIN
   IF p_run.status NOT IN ('queued','running') THEN RAISE EXCEPTION 'run_not_active' USING ERRCODE='42501'; END IF;
   IF m.status <> 'active' THEN RAISE EXCEPTION 'monitor_not_active' USING ERRCODE='42501'; END IF;
   IF m.consent_version <> p_run.consent_version OR NOT EXISTS (SELECT 1 FROM studio.studio_trends_monitor_consents c
-      WHERE c.location_id=m.location_id AND c.monitor_id=m.id AND c.version=p_run.consent_version AND c.revoked_at IS NULL) THEN
+      WHERE c.location_id=m.location_id AND c.monitor_id=m.id AND c.version=p_run.consent_version AND c.revoked_at IS NULL
+      AND c.connection_id IS NOT DISTINCT FROM p_run.connection_id AND c.connection_version IS NOT DISTINCT FROM p_run.connection_version
+      AND c.fields=m.fields AND c.route=m.route AND c.daily_call_budget=m.daily_call_budget) THEN
     RAISE EXCEPTION 'consent_changed' USING ERRCODE='TR001';
   END IF;
+  IF m.connection_id IS DISTINCT FROM p_run.connection_id THEN RAISE EXCEPTION 'consent_changed' USING ERRCODE='TR001'; END IF;
+  PERFORM 1 FROM studio.studio_records x WHERE x.location_id=m.location_id AND x.id=m.channel_record_id AND x.kind='channel' AND x.deleted_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'channel_removed' USING ERRCODE='42501'; END IF;
   IF p_run.connection_id IS NOT NULL THEN
-    IF m.connection_id IS DISTINCT FROM p_run.connection_id THEN RAISE EXCEPTION 'consent_changed' USING ERRCODE='TR001'; END IF;
     v := studio.studio_trends_connection_version(m.app,p_run.connection_id);
     IF v IS NULL THEN RAISE EXCEPTION 'connection_unavailable' USING ERRCODE='42501'; END IF;
     IF v <> p_run.connection_version THEN RAISE EXCEPTION 'connection_version_changed' USING ERRCODE='TR001'; END IF;
@@ -751,35 +789,61 @@ BEGIN
   RETURN m;
 END $$;
 
+-- Reserve one actual outbound request before it starts. Attempts share the same reservation.
+-- Token refreshes use the same authority and lease fence and do not consume Data API quota.
+CREATE FUNCTION studio.studio_trends_before_request(p_location text, p_run uuid, p_job uuid, p_worker text, p_lease uuid, p_charge boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r studio.studio_trends_monitor_runs%rowtype;
+BEGIN
+  r := studio.studio_trends_fence_lock(p_location,p_run,p_job,p_worker,p_lease);
+  PERFORM studio.studio_trends_fence_authority(r);
+  IF r.status <> 'running' THEN RAISE EXCEPTION 'run_not_active' USING ERRCODE='42501'; END IF;
+  IF p_charge THEN
+    IF r.calls_used >= r.reserved_units OR r.budget_day <> (clock_timestamp() AT TIME ZONE 'UTC')::date OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(r.budget_keys) k WHERE k->>'key'='global:youtube_project'
+        AND (k->>'day')::date <> (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date
+    ) THEN RAISE EXCEPTION 'budget_exhausted' USING ERRCODE='TR002'; END IF;
+    UPDATE studio.studio_trends_monitor_runs x SET calls_used=x.calls_used+1 WHERE x.location_id=p_location AND x.id=p_run;
+  END IF;
+  RETURN true;
+END $$;
+
 CREATE FUNCTION studio.studio_trends_claim_due_monitors(p_now timestamptz, p_limit integer, p_caps jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   m studio.studio_trends_monitors%rowtype; c studio.studio_trends_monitor_consents%rowtype; cur studio.studio_trends_monitor_cursors%rowtype;
   j studio.studio_jobs%rowtype;
-  v_day date; v_next_day timestamptz; v_calls integer; v_claimed jsonb:='[]'::jsonb; v_n integer:=0; v_paused integer:=0; v_budget integer:=0;
+  v_day date; v_next_day timestamptz; v_calls integer; v_call_ceiling integer; v_claimed jsonb:='[]'::jsonb; v_n integer:=0; v_paused integer:=0; v_budget integer:=0;
   v_reaped integer:=0; v_mode text; v_reason text; v_provider text; v_cap_conn integer; v_cap_loc integer; v_used_mon integer; v_used_conn bigint;
-  v_used_loc integer; v_keys jsonb; v_run uuid; v_next timestamptz; v_pause text;
+  v_used_loc integer; v_keys jsonb; v_run uuid; v_next timestamptz; v_pause text; v_cap_app integer; v_used_app integer; v_app_key text;
+  v_project_day date; v_cap_project integer; v_used_project integer; v_project_hold timestamptz;
+  ended_run studio.studio_trends_monitor_runs%rowtype;
 BEGIN
   IF p_now IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_caps IS NULL OR jsonb_typeof(p_caps) <> 'object' THEN
     RAISE EXCEPTION 'invalid_claim' USING ERRCODE='22023';
   END IF;
-  v_calls := coalesce((p_caps->>'callsPerRun')::integer, 1);
-  IF v_calls NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION 'invalid_claim' USING ERRCODE='22023'; END IF;
+  v_call_ceiling := coalesce((p_caps->>'callsPerRun')::integer, 1);
+  IF v_call_ceiling NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION 'invalid_claim' USING ERRCODE='22023'; END IF;
   v_cap_conn := CASE WHEN jsonb_typeof(p_caps->'connectionDaily') = 'number' THEN (p_caps->>'connectionDaily')::integer END;
   v_day := (p_now AT TIME ZONE 'UTC')::date;
   v_next_day := ((v_day + 1)::timestamp AT TIME ZONE 'UTC');
+  v_project_day := (p_now AT TIME ZONE 'America/Los_Angeles')::date;
+  v_cap_project := CASE WHEN jsonb_typeof(p_caps->'youtubeProjectDaily') = 'number' THEN (p_caps->>'youtubeProjectDaily')::integer END;
 
   -- Checks whose tolerance window has passed are missed.
   UPDATE studio.studio_trends_observation_plan p SET status='missed'
-   WHERE (p.location_id,p.contender_id,p.checkpoint_hours) IN
+   WHERE p.status='planned' AND p.window_end < p_now AND (p.location_id,p.contender_id,p.checkpoint_hours) IN
      (SELECT x.location_id,x.contender_id,x.checkpoint_hours FROM studio.studio_trends_observation_plan x WHERE x.status='planned' AND x.window_end < p_now ORDER BY x.window_end LIMIT 5000);
   -- A run whose job ended without a commit must not block its monitor for ever.
-  WITH ended AS (
-    SELECT r.location_id, r.id FROM studio.studio_trends_monitor_runs r JOIN studio.studio_jobs b ON b.id=r.job_id
-     WHERE r.status IN ('queued','running') AND b.status IN ('succeeded','failed','cancelled') ORDER BY r.created_at LIMIT 200 FOR UPDATE OF r SKIP LOCKED)
-  UPDATE studio.studio_trends_monitor_runs r SET status='failed', error_code='job_ended', finished_at=now()
-    FROM ended WHERE r.location_id=ended.location_id AND r.id=ended.id;
-  GET DIAGNOSTICS v_reaped = ROW_COUNT;
+  FOR ended_run IN
+    SELECT r.* FROM studio.studio_trends_monitor_runs r JOIN studio.studio_jobs b ON b.id=r.job_id
+     WHERE r.status IN ('queued','running') AND b.status IN ('succeeded','failed','cancelled') ORDER BY r.created_at LIMIT 200 FOR UPDATE OF r SKIP LOCKED
+  LOOP
+    PERFORM studio.studio_trends_budget_settle(ended_run,0,false);
+    UPDATE studio.studio_trends_monitor_runs r SET status='failed', error_code='job_ended', finished_at=now()
+      WHERE r.location_id=ended_run.location_id AND r.id=ended_run.id;
+    v_reaped := v_reaped + 1;
+  END LOOP;
 
   FOR m IN
     WITH cand AS (
@@ -812,25 +876,52 @@ BEGIN
     IF v_pause IS NULL AND NOT EXISTS (SELECT 1 FROM studio.studio_records r WHERE r.location_id=m.location_id AND r.id=m.channel_record_id AND r.kind='channel' AND r.deleted_at IS NULL) THEN
       v_pause := 'channel_removed';
     END IF;
+    -- A monitor whose daily budget is below one run's reservation can never run: pause it with a reason instead of skipping it every day.
+    IF v_pause IS NULL AND m.daily_call_budget < studio.studio_trends_min_daily_budget(m.platform,m.scope) THEN v_pause := 'daily_budget_too_low'; END IF;
     IF v_pause IS NOT NULL THEN
       UPDATE studio.studio_trends_monitors x SET status='paused', status_reason=v_pause, version=x.version+1, updated_at=now() WHERE x.location_id=m.location_id AND x.id=m.id;
       v_paused := v_paused + 1;
       CONTINUE;
     END IF;
 
+    v_calls := least(v_call_ceiling, m.daily_call_budget, CASE
+      WHEN m.platform='instagram' AND m.scope='own_account' AND 'account.read_own_insights'=ANY(c.operations) THEN 4
+      WHEN m.platform='youtube' AND v_mode='observe' THEN 1
+      ELSE studio.studio_trends_min_daily_budget(m.platform,m.scope) END);
     -- Budgets: monitor, connection (all Locations) and Location per provider. A missing cap is a zero cap.
     v_provider := studio.studio_trends_provider_of(m.platform);
     v_cap_loc := CASE WHEN jsonb_typeof(p_caps->'locationDaily'->v_provider) = 'number' THEN (p_caps->'locationDaily'->>v_provider)::integer END;
+    -- The provider-wide cap of the app (all Locations together). A missing cap is a zero cap, like every other cap.
+    v_cap_app := CASE WHEN jsonb_typeof(p_caps->'appDaily'->v_provider) = 'number' THEN (p_caps->'appDaily'->>v_provider)::integer END;
+    v_app_key := 'global:'||m.app||':'||v_provider;
     IF m.connection_id IS NOT NULL AND NOT pg_try_advisory_xact_lock(hashtextextended('trends-budget:'||m.app||':'||m.connection_id,0)) THEN CONTINUE; END IF;
+    IF NOT pg_try_advisory_xact_lock(hashtextextended('trends-budget:'||v_app_key,0)) THEN CONTINUE; END IF;
+    v_project_hold := NULL;
+    IF v_provider='google' THEN
+      IF NOT pg_try_advisory_xact_lock(hashtextextended('trends-budget:global:youtube_project',0)) THEN CONTINUE; END IF;
+      SELECT coalesce((SELECT a.units FROM studio.studio_trends_app_usage a WHERE a.day=v_project_day AND a.budget_key='global:youtube_project'),0) INTO v_used_project;
+      IF v_cap_project IS NULL OR v_used_project + v_calls > v_cap_project THEN
+        v_project_hold := ((v_project_day + 1)::timestamp AT TIME ZONE 'America/Los_Angeles');
+      END IF;
+    END IF;
+    SELECT coalesce((SELECT a.units FROM studio.studio_trends_app_usage a WHERE a.day=v_day AND a.budget_key=v_app_key),0) INTO v_used_app;
     SELECT coalesce((SELECT u.units FROM studio.studio_trends_budget_usage u WHERE u.location_id=m.location_id AND u.day=v_day AND u.budget_key='monitor:'||m.id),0),
            coalesce((SELECT u.units FROM studio.studio_trends_budget_usage u WHERE u.location_id=m.location_id AND u.day=v_day AND u.budget_key='location:'||v_provider),0),
            CASE WHEN m.connection_id IS NOT NULL THEN coalesce((SELECT sum(u.units) FROM studio.studio_trends_budget_usage u WHERE u.day=v_day AND u.budget_key='connection:'||m.connection_id),0) ELSE 0 END
       INTO v_used_mon, v_used_loc, v_used_conn;
+    IF m.platform='instagram' AND v_calls > 1 THEN
+      v_calls := greatest(1, least(v_calls, m.daily_call_budget - v_used_mon, v_cap_loc - v_used_loc, v_cap_app - v_used_app,
+        CASE WHEN m.connection_id IS NOT NULL THEN v_cap_conn - v_used_conn END));
+    END IF;
     IF v_used_mon + v_calls > m.daily_call_budget OR v_cap_loc IS NULL OR v_used_loc + v_calls > v_cap_loc
+      OR v_cap_app IS NULL OR v_used_app + v_calls > v_cap_app
       OR (m.connection_id IS NOT NULL AND (v_cap_conn IS NULL OR v_used_conn + v_calls > v_cap_conn)) THEN
+      v_project_hold := greatest(v_project_hold,v_next_day);
+    END IF;
+    IF v_project_hold IS NOT NULL THEN
       UPDATE studio.studio_trends_observation_plan p SET status='skipped_budget'
-       WHERE p.location_id=m.location_id AND p.monitor_id=m.id AND p.status='planned' AND p.due_at <= p_now AND p.window_end < v_next_day;
-      UPDATE studio.studio_trends_monitors x SET budget_hold_until=v_next_day, next_run_at=greatest(x.next_run_at,v_next_day), updated_at=now()
+       WHERE p.location_id=m.location_id AND p.monitor_id=m.id AND p.status='planned' AND p.due_at <= p_now AND p.window_end < v_project_hold;
+      UPDATE studio.studio_trends_monitors x SET budget_hold_until=v_project_hold, next_run_at=greatest(x.next_run_at,v_project_hold), updated_at=now()
        WHERE x.location_id=m.location_id AND x.id=m.id;
       v_budget := v_budget + 1;
       CONTINUE;
@@ -838,7 +929,11 @@ BEGIN
 
     v_keys := '[]'::jsonb;
     IF m.connection_id IS NOT NULL THEN v_keys := v_keys || jsonb_build_array(jsonb_build_object('key','connection:'||m.connection_id,'cap',v_cap_conn)); END IF;
-    v_keys := v_keys || jsonb_build_array(jsonb_build_object('key','location:'||v_provider,'cap',v_cap_loc), jsonb_build_object('key','monitor:'||m.id,'cap',m.daily_call_budget));
+    IF v_provider='google' THEN
+      v_keys := v_keys || jsonb_build_array(jsonb_build_object('key','global:youtube_project','cap',v_cap_project,'day',v_project_day));
+    END IF;
+    v_keys := v_keys || jsonb_build_array(jsonb_build_object('key',v_app_key,'cap',v_cap_app), jsonb_build_object('key','location:'||v_provider,'cap',v_cap_loc),
+      jsonb_build_object('key','monitor:'||m.id,'cap',m.daily_call_budget));
     SELECT * INTO cur FROM studio.studio_trends_monitor_cursors x WHERE x.location_id=m.location_id AND x.monitor_id=m.id;
     v_run := gen_random_uuid();
     INSERT INTO studio.studio_trends_monitor_runs(location_id,id,monitor_id,mode,cursor_in,consent_version,connection_id,connection_version,budget_day,budget_keys,reserved_units)
@@ -846,6 +941,8 @@ BEGIN
     j := studio.studio_enqueue_job(m.location_id,'studio.trends_monitor',jsonb_build_object('runId',v_run,'monitorId',m.id),'trends-monitor:'||v_run,m.started_by,3);
     UPDATE studio.studio_trends_monitor_runs r SET job_id=j.id WHERE r.location_id=m.location_id AND r.id=v_run;
     IF m.connection_id IS NOT NULL THEN PERFORM studio.studio_trends_usage_add(m.location_id,v_day,'connection:'||m.connection_id,v_calls); END IF;
+    IF v_provider='google' THEN PERFORM studio.studio_trends_usage_add(m.location_id,v_project_day,'global:youtube_project',v_calls); END IF;
+    PERFORM studio.studio_trends_usage_add(m.location_id,v_day,v_app_key,v_calls);
     PERFORM studio.studio_trends_usage_add(m.location_id,v_day,'location:'||v_provider,v_calls);
     PERFORM studio.studio_trends_usage_add(m.location_id,v_day,'monitor:'||m.id,v_calls);
     -- Idle backoff: cadence x 2^min(idle_streak,4), at most 24 h. A discover claim moves the due time at once; the commit sets the final one.
@@ -853,7 +950,7 @@ BEGIN
     UPDATE studio.studio_trends_monitors x SET next_run_at=v_next, updated_at=now() WHERE x.location_id=m.location_id AND x.id=m.id;
     v_claimed := v_claimed || jsonb_build_array(jsonb_build_object('location_id',m.location_id,'monitor_id',m.id,'run_id',v_run,'job_id',j.id,
       'started_by',m.started_by,'connection_id',m.connection_id,'connection_version',c.connection_version,'mode',v_mode,'platform',m.platform,
-      'account_type',m.account_type,'scope',m.scope,'app',m.app));
+      'account_type',m.account_type,'scope',m.scope,'app',m.app,'fields',m.fields,'operations',c.operations,'evidence_ids',c.evidence_ids));
     v_n := v_n + 1;
   END LOOP;
   RETURN jsonb_build_object('claimed',v_claimed,'skipped_budget',v_budget,'paused',v_paused,'reaped_runs',v_reaped);
@@ -868,6 +965,10 @@ BEGIN
   SELECT * INTO r FROM studio.studio_trends_monitor_runs x WHERE x.location_id=p_location_id AND x.id=p_run_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'run_missing' USING ERRCODE='P0002'; END IF;
   PERFORM 1 FROM studio.studio_trends_monitors mo WHERE mo.location_id=p_location_id AND mo.id=r.monitor_id FOR UPDATE;
+  SELECT * INTO r FROM studio.studio_trends_monitor_runs x WHERE x.location_id=p_location_id AND x.id=p_run_id FOR UPDATE;
+  IF r.status NOT IN ('queued','running') OR NOT EXISTS (
+    SELECT 1 FROM studio.studio_trends_monitors x WHERE x.location_id=p_location_id AND x.id=r.monitor_id AND x.consent_version=r.consent_version
+  ) THEN RETURN jsonb_build_object('cancelled',false); END IF;
   IF r.status = 'queued' THEN v_n := studio.studio_trends_cancel_runs(p_location_id,r.monitor_id,p_reason,false); END IF;
   IF coalesce(p_pause,false) THEN
     UPDATE studio.studio_trends_monitors x SET status='paused', status_reason=p_reason, version=x.version+1, updated_at=now()
@@ -912,7 +1013,8 @@ DECLARE
   v_age bigint; v_check integer; v_backfill boolean; v_url_re constant text:='^https://[^/?#[:space:][:cntrl:]]+([/?#][^[:space:][:cntrl:]]*)?$';
   v_found_other uuid; v_first boolean; v_ins integer; h integer; v_due timestamptz; v_wend timestamptz; v_removed text; v_nrem integer:=0;
   v_new integer:=0; v_upd integer:=0; v_conflicts integer:=0; v_obs integer:=0; v_unknown integer:=0; v_planned integer:=0; v_done integer:=0;
-  v_idle integer; v_next timestamptz; v_seen jsonb:='[]'::jsonb;
+  v_idle integer; v_next timestamptz; v_seen jsonb:='[]'::jsonb; v_evidence_ids text[];
+  v_notification_ids jsonb; v_notification_cutoff timestamptz;
 BEGIN
   IF p_expected_cursor_version IS NULL OR p_expected_cursor_version < 1
     OR (p_next_cursor IS NOT NULL AND (char_length(p_next_cursor) > 4096 OR p_next_cursor ~ '[[:cntrl:]]'))
@@ -931,6 +1033,19 @@ BEGIN
     RETURN jsonb_build_object('outcome','already_committed','reason','stale_cursor');
   END IF;
 
+  SELECT consent.evidence_ids INTO v_evidence_ids FROM studio.studio_trends_monitor_consents consent
+    WHERE consent.location_id=p_location AND consent.monitor_id=m.id AND consent.version=r.consent_version;
+  v_notification_ids := p_meta->'notifiedVideoIds';
+  v_notification_cutoff := studio.studio_trends_try_timestamptz(p_meta->>'notificationCutoff');
+  IF v_notification_ids IS NOT NULL AND (
+    m.platform <> 'youtube' OR r.mode <> 'discover' OR v_notification_cutoff IS NULL OR v_notification_cutoff > v_now
+    OR jsonb_typeof(v_notification_ids) <> 'array'
+  ) THEN RAISE EXCEPTION 'invalid_page' USING ERRCODE='22023'; END IF;
+  IF v_notification_ids IS NOT NULL AND (
+    jsonb_array_length(v_notification_ids) > 25
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_notification_ids) id WHERE id IS NULL OR id !~ '^[A-Za-z0-9_-]{11}$')
+  ) THEN RAISE EXCEPTION 'invalid_page' USING ERRCODE='22023'; END IF;
+
   -- Posts: upsert contenders, never the review state, the imported source or the user-entered topic, language and market.
   FOR post IN SELECT x FROM jsonb_array_elements(p_posts) x LOOP
     v_ext := post->>'externalId'; v_url := post->>'canonicalUrl'; v_format := coalesce(post->>'format','unknown');
@@ -946,7 +1061,7 @@ BEGIN
       OR (post ? 'publishedAt' AND jsonb_typeof(post->'publishedAt') <> 'null' AND (v_published IS NULL OR v_published > v_now + interval '5 minutes' OR v_published < timestamptz '2005-01-01'))
       OR (post ? 'displayFields' AND jsonb_typeof(post->'displayFields') NOT IN ('object','null'))
       OR v_delete_by IS NULL OR v_delete_by <= v_now OR v_delete_by > v_now + interval '400 days'
-      OR v_evidence IS NULL OR char_length(v_evidence) NOT BETWEEN 1 AND 200 OR v_evidence ~ '[[:cntrl:]]' THEN
+      OR v_evidence IS NULL OR NOT (v_evidence = ANY (v_evidence_ids)) THEN
       RAISE EXCEPTION 'invalid_post' USING ERRCODE='22023';
     END IF;
     SELECT * INTO c FROM studio.studio_trends_contenders x WHERE x.location_id=p_location AND x.platform=m.platform AND x.link_kind='post' AND x.external_id=v_ext FOR UPDATE;
@@ -975,9 +1090,9 @@ BEGIN
       v_upd := v_upd + 1;
     END IF;
     UPDATE studio.studio_trends_contenders x SET
-        author = coalesce(x.author, v_author), author_external_id = coalesce(x.author_external_id, v_author_id),
-        published_at = coalesce(v_published, x.published_at), format = CASE WHEN x.format = 'unknown' THEN v_format ELSE x.format END,
-        display_fields = v_display, display_delete_by = CASE WHEN v_display IS NULL THEN NULL ELSE v_delete_by END,
+        author = CASE WHEN x.provenance='scheduled_monitor' THEN v_author ELSE x.author END, author_external_id = v_author_id,
+        published_at = v_published, format = CASE WHEN x.provenance='scheduled_monitor' THEN v_format ELSE x.format END,
+        display_fields = v_display, display_delete_by = v_delete_by,
         visibility = v_vis, deleted_at_provider = CASE WHEN v_vis = 'removed' THEN coalesce(x.deleted_at_provider, v_now) ELSE NULL END,
         monitor_delete_by = greatest(coalesce(x.monitor_delete_by, '-infinity'::timestamptz), v_delete_by), updated_at = v_now
      WHERE x.location_id=p_location AND x.id=c.id RETURNING * INTO c;
@@ -1028,7 +1143,7 @@ BEGIN
       OR (ob ? 'value' AND jsonb_typeof(ob->'value') NOT IN ('number','null'))
       OR v_obs_at IS NULL OR v_obs_at < r.created_at - interval '5 minutes' OR v_obs_at > v_now + interval '1 minute'
       OR v_delete_by IS NULL OR v_delete_by <= v_obs_at OR v_delete_by <= v_now OR v_delete_by > v_now + interval '400 days'
-      OR v_evidence IS NULL OR char_length(v_evidence) NOT BETWEEN 1 AND 200 OR v_evidence ~ '[[:cntrl:]]' THEN
+      OR v_evidence IS NULL OR NOT (v_evidence = ANY (v_evidence_ids)) THEN
       RAISE EXCEPTION 'invalid_observation' USING ERRCODE='22023';
     END IF;
     SELECT x.* INTO c FROM studio.studio_trends_contenders x
@@ -1063,19 +1178,28 @@ BEGIN
   -- Budget, cursor, run and monitor state, in this transaction.
   PERFORM studio.studio_trends_budget_settle(r,p_calls,true);
   UPDATE studio.studio_trends_monitor_cursors x SET cursor=p_next_cursor, version=x.version+1, updated_at=v_now WHERE x.location_id=p_location AND x.monitor_id=m.id;
-  UPDATE studio.studio_trends_monitor_runs x SET status='committed', cursor_out=p_next_cursor, calls_used=p_calls, posts_seen=jsonb_array_length(p_posts),
+  UPDATE studio.studio_trends_monitor_runs x SET status='committed', cursor_out=p_next_cursor, calls_used=greatest(p_calls,r.calls_used), posts_seen=jsonb_array_length(p_posts),
       observations_written=v_obs, meta=p_meta, finished_at=v_now, started_at=coalesce(x.started_at,v_now) WHERE x.location_id=p_location AND x.id=p_run;
   v_idle := CASE WHEN r.mode <> 'discover' THEN m.idle_streak WHEN v_new > 0 THEN 0 ELSE m.idle_streak + 1 END;
   v_next := CASE WHEN r.mode <> 'discover' THEN m.next_run_at WHEN p_next_cursor IS NOT NULL THEN v_now
     ELSE v_now + least(interval '24 hours', m.cadence_minutes * interval '1 minute' * (2 ^ least(v_idle,4))) END;
   UPDATE studio.studio_trends_monitors x SET last_success_at=v_now, failure_streak=0, backoff_until=NULL, idle_streak=v_idle, next_run_at=v_next, updated_at=v_now
    WHERE x.location_id=p_location AND x.id=m.id;
-  UPDATE studio.studio_trends_notifications n SET processed_at=v_now WHERE n.location_id=p_location AND n.monitor_id=m.id AND n.processed_at IS NULL AND n.received_at <= r.created_at;
+  IF v_notification_ids IS NOT NULL THEN
+    UPDATE studio.studio_trends_notifications n SET processed_at=v_now
+     WHERE n.location_id=p_location AND n.monitor_id=m.id AND n.processed_at IS NULL AND n.received_at <= v_notification_cutoff AND v_notification_ids ? n.video_id;
+  END IF;
+  IF m.platform='youtube' AND EXISTS (SELECT 1 FROM studio.studio_trends_notifications n
+      WHERE n.location_id=p_location AND n.monitor_id=m.id AND n.processed_at IS NULL) THEN
+    UPDATE studio.studio_trends_monitors x SET next_run_at=least(x.next_run_at,v_now + interval '1 minute')
+     WHERE x.location_id=p_location AND x.id=m.id RETURNING x.next_run_at INTO v_next;
+  END IF;
   RETURN jsonb_build_object('outcome','committed','postsNew',v_new,'postsUpdated',v_upd,'postsConflicting',v_conflicts,'removed',v_nrem,
     'observationsWritten',v_obs,'observationsSkipped',v_unknown,'checksPlanned',v_planned,'checksDone',v_done,'cursorVersion',cur.version+1,'nextRunAt',v_next);
 END $$;
 
--- Record a failed run. code 'rate_limited' backs the monitor off (retry-after seconds, default 15 min, at most 24 h); 'auth' and 'permission' pause it.
+-- Record a failed run. code 'rate_limited' backs the monitor off (retry-after seconds, default 15 min, at most 24 h); 'auth', 'permission' and 'not_found'
+-- (the whole target is gone) pause it.
 -- Any other code with p_retryable backs off exponentially (5 min x 2^failures, at most 6 h). p_calls settles the reserved calls (a refund when lower).
 CREATE FUNCTION studio.studio_trends_fail_run(p_location text, p_run uuid, p_job uuid, p_worker text, p_lease uuid, p_code text, p_retryable boolean,
   p_retry_after_seconds integer, p_calls integer DEFAULT 0, p_pause_reason text DEFAULT NULL)
@@ -1091,15 +1215,17 @@ BEGIN
   IF r.status IN ('failed','cancelled') THEN RETURN jsonb_build_object('outcome','already_closed'); END IF;
   SELECT * INTO m FROM studio.studio_trends_monitors x WHERE x.location_id=p_location AND x.id=r.monitor_id;
   PERFORM studio.studio_trends_budget_settle(r,p_calls,false);
-  UPDATE studio.studio_trends_monitor_runs x SET status='failed', error_code=p_code, calls_used=p_calls, finished_at=v_now WHERE x.location_id=p_location AND x.id=p_run;
+  UPDATE studio.studio_trends_monitor_runs x SET status='failed', error_code=p_code, calls_used=greatest(p_calls,r.calls_used), finished_at=v_now WHERE x.location_id=p_location AND x.id=p_run;
   IF p_code = 'rate_limited' THEN
     v_backoff := v_now + greatest(60, least(86400, coalesce(p_retry_after_seconds, 900))) * interval '1 second';
   ELSIF coalesce(p_retryable,false) THEN
     v_backoff := v_now + CASE WHEN p_retry_after_seconds IS NOT NULL THEN least(86400, greatest(1, p_retry_after_seconds)) * interval '1 second'
       ELSE least(interval '6 hours', interval '5 minutes' * (2 ^ least(m.failure_streak,6))) END;
   END IF;
-  IF p_code IN ('auth','permission') AND m.status = 'active' THEN
-    v_pause := coalesce(p_pause_reason, CASE p_code WHEN 'auth' THEN 'connection_needs_reconnect' ELSE 'permission_denied' END);
+  -- not_found here means the whole target is gone (a deleted channel or account): retrying every cadence would only spend calls. A single removed
+  -- post is not a failure: the adapter reports it in removedExternalIds and the run commits.
+  IF p_code IN ('auth','permission','not_found') AND m.status = 'active' THEN
+    v_pause := coalesce(p_pause_reason, CASE p_code WHEN 'auth' THEN 'connection_needs_reconnect' WHEN 'not_found' THEN 'target_not_found' ELSE 'permission_denied' END);
   END IF;
   UPDATE studio.studio_trends_monitors x SET last_error_code=p_code, last_error_at=v_now, failure_streak=x.failure_streak+1,
       backoff_until=coalesce(v_backoff, x.backoff_until), next_run_at=CASE WHEN v_backoff IS NOT NULL AND x.next_run_at IS NOT NULL THEN greatest(x.next_run_at,v_backoff) ELSE x.next_run_at END,
@@ -1121,12 +1247,15 @@ BEGIN
     OR p_updated IS NULL OR p_updated > now() + interval '1 day' THEN
     RAISE EXCEPTION 'invalid_notification' USING ERRCODE='22023';
   END IF;
-  SELECT * INTO sub FROM studio.studio_trends_youtube_subscriptions s WHERE s.callback_token_hash=p_token_hash AND s.status IN ('pending','active') AND s.lease_expires_at > now();
+  SELECT * INTO sub FROM studio.studio_trends_youtube_subscriptions s WHERE s.callback_token_hash=p_token_hash AND s.status='active' AND s.lease_expires_at > now();
   IF NOT FOUND THEN RETURN jsonb_build_object('outcome','unknown_subscription'); END IF;
   SELECT * INTO m FROM studio.studio_trends_monitors x WHERE x.location_id=sub.location_id AND x.id=sub.monitor_id FOR UPDATE;
   IF m.status <> 'active' OR NOT EXISTS (SELECT 1 FROM studio.studio_trends_settings s WHERE s.location_id=m.location_id AND s.enabled) THEN
     RETURN jsonb_build_object('outcome','inactive');
   END IF;
+  PERFORM 1 FROM studio.studio_trends_youtube_subscriptions s WHERE s.location_id=m.location_id AND s.monitor_id=m.id
+    AND s.callback_token_hash=p_token_hash AND s.status='active' AND s.lease_expires_at > now() FOR SHARE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('outcome','unknown_subscription'); END IF;
   INSERT INTO studio.studio_trends_notifications(location_id,monitor_id,video_id,published_or_updated) VALUES (sub.location_id,sub.monitor_id,p_video_id,p_updated) ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS v_ins = ROW_COUNT;
   IF v_ins = 0 THEN RETURN jsonb_build_object('outcome','duplicate'); END IF;
@@ -1139,18 +1268,26 @@ END $$;
 
 -- Subscription upkeep for the worker (T4). The secret is stored only as ciphertext.
 CREATE FUNCTION studio.studio_trends_youtube_subscription_save(p_location_id text, p_monitor_id uuid, p_topic_url text, p_callback_token_hash text,
-  p_secret_cipher jsonb, p_lease_expires_at timestamptz, p_status text) RETURNS boolean
+  p_secret_cipher jsonb, p_lease_expires_at timestamptz, p_status text, p_consent_version bigint DEFAULT NULL) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m studio.studio_trends_monitors%rowtype;
 BEGIN
   IF p_status IS NULL OR p_status NOT IN ('pending','active') OR p_lease_expires_at IS NULL OR p_lease_expires_at <= now() THEN RAISE EXCEPTION 'invalid_subscription' USING ERRCODE='22023'; END IF;
   SELECT * INTO m FROM studio.studio_trends_monitors x WHERE x.location_id=p_location_id AND x.id=p_monitor_id AND x.platform='youtube' FOR SHARE;
-  IF NOT FOUND OR m.status <> 'active' THEN RETURN false; END IF;
+  IF NOT FOUND OR m.status <> 'active' OR p_topic_url IS DISTINCT FROM
+    'https://www.youtube.com/xml/feeds/videos.xml?channel_id='||m.external_account_id THEN RETURN false; END IF;
+  IF p_consent_version IS NOT NULL AND (m.consent_version <> p_consent_version OR NOT EXISTS (
+      SELECT 1 FROM studio.studio_trends_monitor_consents c JOIN studio.studio_trends_settings t ON t.location_id=c.location_id AND t.enabled
+       WHERE c.location_id=p_location_id AND c.monitor_id=p_monitor_id AND c.version=p_consent_version AND c.revoked_at IS NULL
+    )) THEN RETURN false; END IF;
   INSERT INTO studio.studio_trends_youtube_subscriptions(location_id,monitor_id,topic_url,callback_token_hash,secret_cipher,lease_expires_at,status)
     VALUES (p_location_id,p_monitor_id,p_topic_url,p_callback_token_hash,p_secret_cipher,p_lease_expires_at,p_status)
     ON CONFLICT (location_id,monitor_id) DO UPDATE SET topic_url=excluded.topic_url, callback_token_hash=excluded.callback_token_hash, secret_cipher=excluded.secret_cipher,
-      lease_expires_at=excluded.lease_expires_at, status=excluded.status, unsubscribed_at=NULL, updated_at=now();
-  RETURN true;
+      lease_expires_at=excluded.lease_expires_at, status=excluded.status, unsubscribed_at=NULL, updated_at=now()
+    WHERE p_consent_version IS NULL OR studio.studio_trends_youtube_subscriptions.status IN ('expired','revoked')
+      OR (studio.studio_trends_youtube_subscriptions.status='pending' AND studio.studio_trends_youtube_subscriptions.lease_expires_at <= now())
+      OR (studio.studio_trends_youtube_subscriptions.status='active' AND studio.studio_trends_youtube_subscriptions.lease_expires_at <= now() + interval '1 day');
+  RETURN FOUND;
 END $$;
 
 CREATE FUNCTION studio.studio_trends_youtube_subscription_lookup(p_token_hash text) RETURNS jsonb
@@ -1172,27 +1309,40 @@ BEGIN
   END IF;
   SELECT coalesce(jsonb_agg(t ORDER BY t->>'locationId', t->>'monitorId'),'[]'::jsonb) INTO v FROM (
     SELECT jsonb_build_object('locationId',m.location_id,'monitorId',m.id,'externalAccountId',m.external_account_id,
-        'action',CASE WHEN s.location_id IS NULL OR s.status IN ('expired') OR s.lease_expires_at <= p_now THEN 'subscribe' ELSE 'renew' END) AS t
+        'action',CASE WHEN s.location_id IS NULL OR s.status IN ('expired','revoked') OR s.lease_expires_at <= p_now THEN 'subscribe' ELSE 'renew' END) AS t
       FROM studio.studio_trends_monitors m
       JOIN studio.studio_trends_settings st ON st.location_id=m.location_id AND st.enabled
       LEFT JOIN studio.studio_trends_youtube_subscriptions s ON s.location_id=m.location_id AND s.monitor_id=m.id
      WHERE m.platform='youtube' AND m.status='active'
-       AND (s.location_id IS NULL OR s.status='expired' OR (s.status IN ('pending','active') AND s.lease_expires_at <= p_now + p_within_seconds * interval '1 second'))
+       AND (s.location_id IS NULL OR s.status='expired' OR (s.status='revoked' AND s.unsubscribed_at IS NOT NULL)
+         OR (s.status='pending' AND s.lease_expires_at <= p_now)
+         OR (s.status='active' AND s.lease_expires_at <= p_now + p_within_seconds * interval '1 second'))
     UNION ALL
     SELECT jsonb_build_object('locationId',s.location_id,'monitorId',s.monitor_id,'externalAccountId',m.external_account_id,'action','unsubscribe')
       FROM studio.studio_trends_youtube_subscriptions s JOIN studio.studio_trends_monitors m ON m.location_id=s.location_id AND m.id=s.monitor_id
-     WHERE s.unsubscribed_at IS NULL AND (m.status IN ('revoked','paused') OR s.status='revoked')
+     WHERE s.unsubscribed_at IS NULL AND (m.status IN ('revoked','paused') OR s.status='revoked'
+       OR NOT EXISTS (SELECT 1 FROM studio.studio_trends_settings t WHERE t.location_id=m.location_id AND t.enabled))
     LIMIT p_limit) x;
   RETURN v;
 END $$;
 
-CREATE FUNCTION studio.studio_trends_youtube_subscription_mark(p_location_id text, p_monitor_id uuid, p_status text, p_lease_expires_at timestamptz, p_unsubscribed boolean) RETURNS boolean
+CREATE FUNCTION studio.studio_trends_youtube_subscription_mark(p_location_id text, p_monitor_id uuid, p_status text, p_lease_expires_at timestamptz, p_unsubscribed boolean, p_token_hash text DEFAULT NULL) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   IF p_status IS NULL OR p_status NOT IN ('pending','active','expired','revoked') THEN RAISE EXCEPTION 'invalid_subscription' USING ERRCODE='22023'; END IF;
+  PERFORM 1 FROM studio.studio_trends_monitors m WHERE m.location_id=p_location_id AND m.id=p_monitor_id
+    AND (p_status <> 'active' OR (m.status='active' AND EXISTS (SELECT 1 FROM studio.studio_trends_settings t WHERE t.location_id=m.location_id AND t.enabled)))
+    AND (NOT coalesce(p_unsubscribed,false) OR m.status <> 'active' OR NOT EXISTS
+      (SELECT 1 FROM studio.studio_trends_settings t WHERE t.location_id=m.location_id AND t.enabled) OR EXISTS
+      (SELECT 1 FROM studio.studio_trends_youtube_subscriptions s WHERE s.location_id=m.location_id AND s.monitor_id=m.id AND s.status='revoked'))
+    FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
   UPDATE studio.studio_trends_youtube_subscriptions s SET status=p_status, lease_expires_at=coalesce(p_lease_expires_at,s.lease_expires_at),
       unsubscribed_at=CASE WHEN coalesce(p_unsubscribed,false) THEN now() ELSE s.unsubscribed_at END, updated_at=now()
-   WHERE s.location_id=p_location_id AND s.monitor_id=p_monitor_id;
+   WHERE s.location_id=p_location_id AND s.monitor_id=p_monitor_id
+     AND (p_token_hash IS NULL OR (s.callback_token_hash=p_token_hash
+       AND ((p_status='expired' AND s.status='pending')
+         OR (p_status='active' AND s.status IN ('pending','active') AND s.lease_expires_at > now()))));
   RETURN FOUND;
 END $$;
 
@@ -1203,18 +1353,21 @@ END $$;
 -- no data left, is removed together with its seen state, aliases and review rows.
 CREATE FUNCTION studio.studio_trends_purge_expired(p_now timestamptz, p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE v_missed integer; v_obs integer; v_display integer; v_cont integer; v_notes integer; v_usage integer; v_runs integer;
+DECLARE v_missed integer; v_obs integer; v_display integer; v_cont integer; v_notes integer; v_usage integer; v_app_usage integer; v_runs integer;
 BEGIN
   IF p_now IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 5000 THEN RAISE EXCEPTION 'invalid_purge' USING ERRCODE='22023'; END IF;
   UPDATE studio.studio_trends_observation_plan p SET status='missed'
-   WHERE (p.location_id,p.contender_id,p.checkpoint_hours) IN
+   WHERE p.status='planned' AND p.window_end < p_now AND (p.location_id,p.contender_id,p.checkpoint_hours) IN
      (SELECT x.location_id,x.contender_id,x.checkpoint_hours FROM studio.studio_trends_observation_plan x WHERE x.status='planned' AND x.window_end < p_now ORDER BY x.window_end LIMIT p_limit);
   GET DIAGNOSTICS v_missed = ROW_COUNT;
   DELETE FROM studio.studio_trends_observations o WHERE (o.location_id,o.id) IN
     (SELECT x.location_id,x.id FROM studio.studio_trends_observations x WHERE x.delete_by <= p_now ORDER BY x.delete_by LIMIT p_limit);
   GET DIAGNOSTICS v_obs = ROW_COUNT;
-  UPDATE studio.studio_trends_contenders c SET display_fields=NULL, display_delete_by=NULL, updated_at=now()
-   WHERE (c.location_id,c.id) IN (SELECT x.location_id,x.id FROM studio.studio_trends_contenders x WHERE x.display_fields IS NOT NULL AND x.display_delete_by <= p_now
+  UPDATE studio.studio_trends_contenders c SET display_fields=NULL, display_delete_by=NULL, updated_at=now(),
+    author=CASE WHEN c.provenance='scheduled_monitor' THEN NULL ELSE c.author END, author_external_id=NULL, published_at=NULL,
+    format=CASE WHEN c.provenance='scheduled_monitor' THEN 'unknown' ELSE c.format END
+   WHERE c.display_delete_by <= p_now AND (c.location_id,c.id) IN
+    (SELECT x.location_id,x.id FROM studio.studio_trends_contenders x WHERE x.display_delete_by <= p_now
      ORDER BY x.display_delete_by LIMIT p_limit);
   GET DIAGNOSTICS v_display = ROW_COUNT;
   WITH gone AS (
@@ -1232,11 +1385,14 @@ BEGIN
   DELETE FROM studio.studio_trends_budget_usage u WHERE (u.location_id,u.day,u.budget_key) IN
     (SELECT x.location_id,x.day,x.budget_key FROM studio.studio_trends_budget_usage x WHERE x.day < (p_now AT TIME ZONE 'UTC')::date - 8 LIMIT p_limit);
   GET DIAGNOSTICS v_usage = ROW_COUNT;
+  DELETE FROM studio.studio_trends_app_usage a WHERE (a.day,a.budget_key) IN
+    (SELECT x.day,x.budget_key FROM studio.studio_trends_app_usage x WHERE x.day < (p_now AT TIME ZONE 'UTC')::date - 8 LIMIT p_limit);
+  GET DIAGNOSTICS v_app_usage = ROW_COUNT;
   DELETE FROM studio.studio_trends_monitor_runs r WHERE (r.location_id,r.id) IN
     (SELECT x.location_id,x.id FROM studio.studio_trends_monitor_runs x WHERE x.status IN ('committed','failed','cancelled') AND x.finished_at < p_now - interval '90 days' LIMIT p_limit);
   GET DIAGNOSTICS v_runs = ROW_COUNT;
   RETURN jsonb_build_object('planMissed',v_missed,'observationsDeleted',v_obs,'displayCleared',v_display,'contendersDeleted',v_cont,
-    'notificationsDeleted',v_notes,'usageDeleted',v_usage,'runsDeleted',v_runs);
+    'notificationsDeleted',v_notes,'usageDeleted',v_usage + v_app_usage,'runsDeleted',v_runs);
 END $$;
 
 -- ---- Phase 4 query contract -------------------------------------------------------------------------------------------------------
@@ -1291,6 +1447,7 @@ REVOKE ALL ON FUNCTION studio.studio_trends_connection_version(text,text) FROM P
 REVOKE ALL ON FUNCTION studio.studio_trends_connection_usable(text,text,text,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_admin_ok(text,text,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_usage_add(text,date,text,integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION studio.studio_trends_min_daily_budget(text,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_budget_settle(studio.studio_trends_monitor_runs,integer,boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_cancel_runs(text,uuid,text,boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_connections_revoked(text,text,text[]) FROM PUBLIC;
@@ -1306,14 +1463,15 @@ REVOKE ALL ON FUNCTION studio.studio_trends_monitor_refresh(text,text,text,uuid)
 REVOKE ALL ON FUNCTION studio.studio_trends_monitor_list(text,text,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_claim_due_monitors(timestamptz,integer,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_dispatch_denied(text,uuid,text,boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION studio.studio_trends_before_request(text,uuid,uuid,text,uuid,boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_begin_run(text,uuid,uuid,text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_commit_page(text,uuid,uuid,text,uuid,bigint,text,jsonb,jsonb,integer,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_fail_run(text,uuid,uuid,text,uuid,text,boolean,integer,integer,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_record_youtube_notification(text,text,timestamptz) FROM PUBLIC;
-REVOKE ALL ON FUNCTION studio.studio_trends_youtube_subscription_save(text,uuid,text,text,jsonb,timestamptz,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION studio.studio_trends_youtube_subscription_save(text,uuid,text,text,jsonb,timestamptz,text,bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_youtube_subscription_lookup(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_youtube_subscriptions_due(timestamptz,integer,integer) FROM PUBLIC;
-REVOKE ALL ON FUNCTION studio.studio_trends_youtube_subscription_mark(text,uuid,text,timestamptz,boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION studio.studio_trends_youtube_subscription_mark(text,uuid,text,timestamptz,boolean,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_purge_expired(timestamptz,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_observation_series(text,text,text,jsonb,timestamptz) FROM PUBLIC;
 DO $$
@@ -1331,14 +1489,15 @@ BEGIN
       'studio.studio_trends_monitor_list(text,text,text,uuid)',
       'studio.studio_trends_claim_due_monitors(timestamptz,integer,jsonb)',
       'studio.studio_trends_dispatch_denied(text,uuid,text,boolean)',
+      'studio.studio_trends_before_request(text,uuid,uuid,text,uuid,boolean)',
       'studio.studio_trends_begin_run(text,uuid,uuid,text,uuid)',
       'studio.studio_trends_commit_page(text,uuid,uuid,text,uuid,bigint,text,jsonb,jsonb,integer,jsonb)',
       'studio.studio_trends_fail_run(text,uuid,uuid,text,uuid,text,boolean,integer,integer,text)',
       'studio.studio_trends_record_youtube_notification(text,text,timestamptz)',
-      'studio.studio_trends_youtube_subscription_save(text,uuid,text,text,jsonb,timestamptz,text)',
+      'studio.studio_trends_youtube_subscription_save(text,uuid,text,text,jsonb,timestamptz,text,bigint)',
       'studio.studio_trends_youtube_subscription_lookup(text)',
       'studio.studio_trends_youtube_subscriptions_due(timestamptz,integer,integer)',
-      'studio.studio_trends_youtube_subscription_mark(text,uuid,text,timestamptz,boolean)',
+      'studio.studio_trends_youtube_subscription_mark(text,uuid,text,timestamptz,boolean,text)',
       'studio.studio_trends_purge_expired(timestamptz,integer)',
       'studio.studio_trends_observation_series(text,text,text,jsonb,timestamptz)'] LOOP
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);

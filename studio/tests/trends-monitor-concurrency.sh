@@ -13,7 +13,7 @@ fail() { echo "CONCURRENCY FAILED: $*" >&2; for f in "$logs"/m-*.out "$logs"/m-*
 rm -f "$logs"/m-*.out "$logs"/m-*.err "$logs"/m-*.flag
 
 waiters_sql="(select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and pid<>pg_backend_pid())"
-caps='{"callsPerRun":1,"connectionDaily":100000,"locationDaily":{"google":100000,"meta":1,"tiktok":1}}'
+caps='{"callsPerRun":1,"youtubeProjectDaily":100000,"connectionDaily":100000,"locationDaily":{"google":100000,"meta":1,"tiktok":1},"appDaily":{"google":100000,"meta":100000,"tiktok":100000}}'
 
 # gate <name> <waiters needed> <sql that takes the lock>. Starts the holder and returns once it holds the lock.
 gate() {

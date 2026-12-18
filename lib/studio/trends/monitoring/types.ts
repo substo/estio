@@ -189,6 +189,8 @@ export interface CommitMetaJson {
   hiddenCount: number;
   missingCount: number;
   droppedFields: string[];
+  notifiedVideoIds?: string[];
+  notificationCutoff?: string;
 }
 
 /** The page-dependent arguments of `studio_trends_commit_page`. The worker adds location, run, job, worker and lease. */
@@ -225,10 +227,13 @@ export const MAX_DELETE_BY_DAYS = 399;
 export interface CommitContext {
   platform: TrendsPlatform;
   grant: CapabilityGrant;
+  postGrant?: CapabilityGrant;
+  observationGrants?: readonly CapabilityGrant[];
   /** Time of the page read: the `observedAt` of every observation. */
   now: Date;
   /** `cursorVersion` of the run input. */
   expectedCursorVersion: number;
+  notifiedVideoIds?: readonly string[];
 }
 
 /** The delete-by date every stored datum of this page carries. Throws when the grant allows no storage. */
@@ -253,10 +258,11 @@ function displayFields(post: MonitorPost, allowed: ReadonlySet<string>): CommitP
  */
 export function toCommitArgs(page: MonitorPage, ctx: CommitContext): CommitPageArgs {
   const observedAt = ctx.now.toISOString();
-  const deleteBy = pageDeleteBy(ctx.grant, observedAt);
-  const allowed = new Set(ctx.grant.allowedFields);
+  const postGrant = ctx.postGrant ?? ctx.grant;
+  const allowed = new Set(postGrant.allowedFields);
   const authorField = AUTHOR_FIELD[ctx.platform];
   const posts: CommitPostJson[] = page.posts.map(post => {
+    if (post.platform !== ctx.platform || postGrant.platform !== ctx.platform) throw new MonitorPayloadError(["posts.platform"]);
     const author = authorField && allowed.has(authorField) && typeof post.fields[authorField] === "string"
       ? (post.fields[authorField] as string).trim().slice(0, 200) || null : null;
     return {
@@ -268,17 +274,21 @@ export function toCommitArgs(page: MonitorPage, ctx: CommitContext): CommitPageA
       publishedAt: post.publishedAt,
       visibility: post.visibility,
       displayFields: displayFields(post, allowed),
-      deleteBy,
-      evidenceId: ctx.grant.evidenceId,
+      deleteBy: pageDeleteBy(postGrant, observedAt),
+      evidenceId: postGrant.evidenceId,
     };
   });
-  const observations: CommitObservationJson[] = page.observations.map(o => ({
-    externalId: o.externalPostId, metric: o.metric, value: o.value, state: o.state, precision: o.precision, definition: o.definition,
-    observedAt: o.observedAt,
-    // The grant's clock from observation time; never later than the page's own limit (SQL allows 400 days).
-    deleteBy: o.deleteBy !== null && Date.parse(o.deleteBy) < Date.parse(deleteBy) ? o.deleteBy : deleteBy,
-    evidenceId: o.evidenceId,
-  }));
+  const observations: CommitObservationJson[] = page.observations.map(o => {
+    const evidence = ctx.observationGrants?.find(grant => grant.evidenceId === o.evidenceId) ?? (ctx.grant.evidenceId === o.evidenceId ? ctx.grant : null);
+    if (!evidence || evidence.platform !== ctx.platform) throw new MonitorPayloadError(["observations.evidenceId"]);
+    const deleteBy = pageDeleteBy(evidence, o.observedAt);
+    return {
+      externalId: o.externalPostId, metric: o.metric, value: o.value, state: o.state, precision: o.precision, definition: o.definition,
+      observedAt: o.observedAt,
+      deleteBy: o.deleteBy !== null && Date.parse(o.deleteBy) < Date.parse(deleteBy) ? o.deleteBy : deleteBy,
+      evidenceId: evidence.evidenceId,
+    };
+  });
   const args: CommitPageArgs = {
     p_expected_cursor_version: ctx.expectedCursorVersion,
     p_next_cursor: page.nextCursor,
@@ -290,9 +300,10 @@ export function toCommitArgs(page: MonitorPage, ctx: CommitContext): CommitPageA
       hiddenCount: page.hiddenCount,
       missingCount: page.missingCount,
       droppedFields: page.droppedFields.slice(0, 50),
+      ...(ctx.notifiedVideoIds?.length ? { notifiedVideoIds: [...ctx.notifiedVideoIds], notificationCutoff: observedAt } : {}),
     },
   };
-  assertValidCommitArgs(args, { now: ctx.now, allowedFields: ctx.grant.allowedFields, provenance: ctx.grant.provenance, observations: page.observations });
+  assertValidCommitArgs(args, { now: ctx.now, allowedFields: postGrant.allowedFields, provenance: ctx.grant.provenance, observations: page.observations });
   return args;
 }
 
@@ -315,7 +326,7 @@ const METRIC_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const DAY_MS = 86_400_000;
 const POST_KEYS = ["externalId", "canonicalUrl", "format", "author", "authorExternalId", "publishedAt", "visibility", "displayFields", "deleteBy", "evidenceId"];
 const OBS_KEYS = ["externalId", "metric", "value", "state", "precision", "definition", "observedAt", "deleteBy", "evidenceId"];
-const META_KEYS = ["removedExternalIds", "hiddenCount", "missingCount", "droppedFields"];
+const META_KEYS = ["removedExternalIds", "hiddenCount", "missingCount", "droppedFields", "notifiedVideoIds", "notificationCutoff"];
 
 const extraKeys = (value: object, allowed: readonly string[]) => Object.keys(value).filter(k => !allowed.includes(k));
 const cleanText = (v: unknown, min: number, max: number): v is string => typeof v === "string" && v.length >= min && v.length <= max && !CONTROL.test(v);
@@ -411,6 +422,12 @@ export function validateCommitArgs(args: unknown, options: CommitValidationOptio
     if (!isInt(meta.hiddenCount) || meta.hiddenCount < 0) problems.push("p_meta.hiddenCount");
     if (!isInt(meta.missingCount) || meta.missingCount < 0) problems.push("p_meta.missingCount");
     if (!Array.isArray(meta.droppedFields) || meta.droppedFields.length > 50 || meta.droppedFields.some(x => !cleanText(x, 1, 64))) problems.push("p_meta.droppedFields");
+    if (meta.notifiedVideoIds !== undefined || meta.notificationCutoff !== undefined) {
+      if (!Array.isArray(meta.notifiedVideoIds) || meta.notifiedVideoIds.length > 25 ||
+        meta.notifiedVideoIds.some(id => typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id))) problems.push("p_meta.notifiedVideoIds");
+      const cutoff = typeof meta.notificationCutoff === "string" ? Date.parse(meta.notificationCutoff) : NaN;
+      if (!Number.isFinite(cutoff) || cutoff > now) problems.push("p_meta.notificationCutoff");
+    }
     if (JSON.stringify(meta).length > 8192) problems.push("p_meta.size");
   }
   return problems;

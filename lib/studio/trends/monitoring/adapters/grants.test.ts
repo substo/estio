@@ -189,13 +189,14 @@ test("the registry holds one adapter per platform", () => {
   assert.ok(Object.isFrozen(MONITOR_ADAPTERS));
 });
 
-test("the monitoring code has no environment switch and no fixture mode", () => {
+test("the monitoring code has no grant override or fixture mode", () => {
   const dir = join(__dirname, "..");
   const files = [...readdirSync(dir), ...readdirSync(join(dir, "adapters")).map(f => join("adapters", f))].filter(f => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith("test-support.ts"));
   assert.ok(files.length >= 10);
+  const runtimeFiles = new Set(["credentials.ts", "dispatch.ts", "websub.ts", "worker.ts"]);
   for (const file of files) {
     const text = readFileSync(join(dir, file), "utf8");
-    assert.ok(!/process\.env|import\.meta\.env/.test(text), `${file} reads the environment`);
-    assert.ok(!/fixture[\s_-]?mode/i.test(text) && !/FIXTURE_|STUDIO_TRENDS_[A-Z]/.test(text), `${file} has a fixture switch`);
+    assert.ok(runtimeFiles.has(file) || !/process\.env|import\.meta\.env/.test(text), `${file} reads the environment`);
+    assert.ok(!/fixture[\s_-]?mode/i.test(text) && !/FIXTURE_|STUDIO_TRENDS_(?:TEST|FORCE|BYPASS)/.test(text), `${file} has a fixture switch`);
   }
 });

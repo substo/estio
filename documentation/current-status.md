@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Studio Trends phase 3: channel monitoring (2026-12-18, release hold)
+
+Estio and Substo can prepare monitors in Watched channels and manage them in Schedules. Trends shows coverage and the last successful check. Scheduled reads require verified permissions and explicit consent. Production provider permissions remain unverified. The task branch includes Phases 1 and 2. See [the Phase 3 handoff](studio-trends-phase3.md#phase-3-integration-handoff).
+
 ## Studio Trends phase 2: review inbox and safe import (2026-12-18, pushed, release hold)
 
 Library gains a Trends view between Imported and Watched channels: a team inbox for public post and profile links that members paste or share, with per-member seen state, team decisions (shortlist, dismiss, undo) and **Import link**, which creates or reuses exactly one source and starts no work. Latest only; no ranking or observations. Off unless the server kill switch allows the Location and an admin turns it on. Additive migration `20261219295000_studio_trends_review_inbox`. Not deployed: phase 1's deployment failed on a database timeout, and phase 2 waits for it. Tests, activation steps and live checks: [studio-trends-phase2.md](studio-trends-phase2.md).

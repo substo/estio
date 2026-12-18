@@ -91,8 +91,9 @@ begin
     array['t.evidence.'||m.platform],array['monitor.schedule','post.read_public_metrics']);
 end $$;
 
-create function mt.caps(p_conn int default 1000, p_loc int default 1000, p_calls int default 2) returns jsonb language sql as $$
-  select jsonb_build_object('callsPerRun',p_calls,'connectionDaily',p_conn,'locationDaily',jsonb_build_object('google',p_loc,'meta',p_loc,'tiktok',p_loc)) $$;
+create function mt.caps(p_conn int default 1000, p_loc int default 1000, p_calls int default 2, p_app int default 100000) returns jsonb language sql as $$
+  select jsonb_build_object('callsPerRun',p_calls,'connectionDaily',p_conn,'locationDaily',jsonb_build_object('google',p_loc,'meta',p_loc,'tiktok',p_loc),
+    'appDaily',jsonb_build_object('google',p_app,'meta',p_app,'tiktok',p_app),'youtubeProjectDaily',100000) $$;
 -- Claim for one Location only is not possible by design; tests claim everything due and pick their own rows.
 create function mt.claim(p_now timestamptz default now(), p_limit int default 50, p_caps jsonb default null) returns jsonb language sql as $$
   select studio.studio_trends_claim_due_monitors(p_now,p_limit,coalesce(p_caps,mt.caps())) $$;
@@ -412,12 +413,14 @@ create function mt.restore_roles() returns void language sql as $$
 create function mt.used(p_key text) returns int language sql as $$
   select coalesce((select sum(units)::int from studio.studio_trends_budget_usage where day=(now() at time zone 'UTC')::date and budget_key=p_key),0) $$;
 create function mt.raw_commit(p_run uuid, p_worker text default null, p_token uuid default null, p_calls int default 1) returns jsonb language plpgsql as $$
-declare l mt.leases:=mt.lease(p_run); r studio.studio_trends_monitor_runs; v bigint;
+declare l mt.leases:=mt.lease(p_run); r studio.studio_trends_monitor_runs; v bigint; evidence jsonb;
 begin
   select * into r from studio.studio_trends_monitor_runs where id=p_run;
   select version into v from studio.studio_trends_monitor_cursors where location_id=r.location_id and monitor_id=r.monitor_id;
+  select jsonb_build_object('evidenceId',c.evidence_ids[1]) into evidence from studio.studio_trends_monitor_consents c
+    where c.location_id=r.location_id and c.monitor_id=r.monitor_id and c.version=r.consent_version;
   return studio.studio_trends_commit_page(r.location_id,p_run,l.job_id,coalesce(p_worker,l.worker),coalesce(p_token,l.token),v,null,
-    jsonb_build_array(mt.post('VIDFENCE001',now()-interval '2 hours')),jsonb_build_array(mt.ob('VIDFENCE001','views',1)),p_calls,null);
+    jsonb_build_array(mt.post('VIDFENCE001',now()-interval '2 hours') || evidence),jsonb_build_array(mt.ob('VIDFENCE001','views',1) || evidence),p_calls,null);
 end $$;
 
 -- ---- 6. Claim: indexed due work, one run per monitor, a Trends job with ids only -------------------------------------------------------------------
@@ -437,7 +440,7 @@ begin
   perform mt.eq('job idempotency key', j.idempotency_key, 'trends-monitor:'||v_run);
   select * into run from studio.studio_trends_monitor_runs where id=v_run;
   perform mt.eq('run state', run.status||'|'||run.mode||'|'||run.consent_version||'|'||run.reserved_units, 'queued|discover|2|2');
-  perform mt.eq('run keys', (select string_agg(x->>'key'||'='||(x->>'cap'),',') from jsonb_array_elements(run.budget_keys) x), 'location:google=1000,monitor:'||m.id||'=200');
+  perform mt.eq('run keys', (select string_agg(x->>'key'||'='||(x->>'cap'),',') from jsonb_array_elements(run.budget_keys) x), 'global:youtube_project=100000,global:estio:google=100000,location:google=1000,monitor:'||m.id||'=200');
   perform mt.eq('reserved on the monitor', mt.used('monitor:'||m.id)::text, '2');
   perform mt.eq('reserved on the Location', mt.used('location:google')::text, '2');
   perform mt.eq('next run is cadence away (idle 0)', ((select next_run_at from studio.studio_trends_monitors where id=m.id) = now()+interval '120 minutes')::text, 'true');
@@ -581,7 +584,7 @@ begin
   perform mt.mk('yt2',2,'mn_admin_a',60,4);
   m := mt.m('yt2');
   perform mt.due('yt2');
-  c := mt.claim(now(),50,'{"callsPerRun":1,"connectionDaily":100}');
+  c := mt.claim(now(),50,'{"callsPerRun":1,"connectionDaily":100,"appDaily":{"google":100000},"youtubeProjectDaily":100000}');
   perform mt.eq('no Location cap: nothing claimed', jsonb_array_length(c->'claimed')||'|'||(c->>'skipped_budget'), '0|1');
   m := mt.m('yt2');
   perform mt.eq('held until the next UTC day', (m.budget_hold_until=v_midnight)||'|'||(m.next_run_at>=v_midnight), 'true|true');
@@ -600,6 +603,7 @@ begin
   -- Two runs of two calls use the daily budget of four; the third is skipped.
   run := mt.arm('yt2'); perform mt.commit(run,'[]','[]',null,2); perform mt.complete(run);
   perform mt.eq('first run used 2', mt.used('monitor:'||m.id)::text, '2');
+  perform mt.eq('refresh reports too few units for discovery', studio.studio_trends_monitor_refresh('mon-est-a','estio','mn_admin_a',m.id)->>'outcome', 'budget');
   run := mt.arm('yt2'); perform mt.commit(run,'[]','[]',null,2); perform mt.complete(run);
   perform mt.eq('second run used 4', mt.used('monitor:'||m.id)::text, '4');
   perform mt.due('yt2');
@@ -612,12 +616,12 @@ end $$;
 do $$
 declare run uuid; m studio.studio_trends_monitors; n int;
 begin
-  perform mt.mk('yt3',3,'mn_admin_a',60,2);
+  perform mt.mk('yt3',3,'mn_admin_a',60,4);
   m := mt.m('yt3');
   run := mt.arm('yt3', mt.caps(1000,1000,1));
   perform mt.eq('one call reserved', mt.used('monitor:'||m.id)::text, '1');
   select count(*) into n from studio.studio_trends_contenders where external_id='VIDFENCE001';
-  perform mt.err('commit above the monitor cap', format($q$select mt.raw_commit(%L,null,null,3)$q$,run), 'TR002', 'budget_exhausted');
+  perform mt.err('commit above the monitor cap', format($q$select mt.raw_commit(%L,null,null,5)$q$,run), 'TR002', 'budget_exhausted');
   perform mt.eq('nothing was written', (select status from studio.studio_trends_monitor_runs where id=run)||'|'||(select count(*) from studio.studio_trends_contenders where external_id='VIDFENCE001')||'|'||mt.used('monitor:'||m.id)||'|'||(select version from studio.studio_trends_monitor_cursors where monitor_id=m.id),
     'running|'||n||'|1|1');
   perform mt.raw_commit(run,null,null,2);
@@ -630,7 +634,7 @@ end $$;
 do $$
 declare run uuid; m studio.studio_trends_monitors; r jsonb; c jsonb; l mt.leases; v_loc text:='mon-est-a';
 begin
-  perform mt.mk('yt4',4,'mn_admin_a',60,3);
+  perform mt.mk('yt4',4,'mn_admin_a',60,4);
   m := mt.m('yt4');
   run := mt.arm('yt4'); l := mt.lease(run);
   perform mt.err('fail: another worker', format($q$select studio.studio_trends_fail_run(%L,%L,%L,'other',%L,'upstream',true,null,0,null)$q$,v_loc,run,l.job_id,l.token),'40001','lease_lost');
@@ -865,14 +869,14 @@ begin
   perform mt.eq('consent keeps the connection version', (select connection_version::text from studio.studio_trends_monitor_consents where monitor_id=m.id and version=1), mt.cv(v_conn)::text);
   -- Connection budget: a missing cap is zero; a low cap skips; a cap with room claims.
   perform mt.due('tk1');
-  c := mt.claim(now(),50,'{"callsPerRun":2,"locationDaily":{"tiktok":1000}}');
+  c := mt.claim(now(),50,'{"callsPerRun":2,"locationDaily":{"tiktok":1000},"appDaily":{"tiktok":100000}}');
   perform mt.eq('no connection cap: skipped', jsonb_array_length(c->'claimed')||'|'||(c->>'skipped_budget'), '0|1');
   perform mt.due('tk1');
-  c := mt.claim(now(),50,'{"callsPerRun":2,"connectionDaily":1,"locationDaily":{"tiktok":1000}}');
+  c := mt.claim(now(),50,'{"callsPerRun":2,"connectionDaily":0,"locationDaily":{"tiktok":1000},"appDaily":{"tiktok":100000}}');
   perform mt.eq('connection cap below the reservation', jsonb_array_length(c->'claimed')||'|'||(c->>'skipped_budget'), '0|1');
   perform mt.due('tk1');
-  c := mt.claim(now(),50,'{"callsPerRun":2,"connectionDaily":2,"locationDaily":{"tiktok":1000}}');
-  perform mt.eq('connection cap with room', (mt.claimed(c,'tk1')->>'connection_id')||'|'||mt.used('connection:'||v_conn)||'|'||mt.used('location:tiktok'), v_conn||'|2|2');
+  c := mt.claim(now(),50,'{"callsPerRun":2,"connectionDaily":2,"locationDaily":{"tiktok":1000},"appDaily":{"tiktok":100000}}');
+  perform mt.eq('connection cap with room', (mt.claimed(c,'tk1')->>'connection_id')||'|'||mt.used('connection:'||v_conn)||'|'||mt.used('location:tiktok'), v_conn||'|1|1');
   perform mt.eq('the claim names the connection version', (mt.claimed(c,'tk1')->>'connection_version'), mt.cv(v_conn)::text);
   perform mt.disarm('tk1');
   perform mt.eq('refunded on every key', mt.used('connection:'||v_conn)||'|'||mt.used('location:tiktok')||'|'||mt.used('monitor:'||m.id), '0|0|0');
@@ -1042,7 +1046,7 @@ begin
   perform studio.studio_trends_set_enabled('mon-est-a','estio','mn_admin_a',false,mt.settings_version('mon-est-a'));
   perform mt.eq('Trends off: inactive', studio.studio_trends_record_youtube_notification(mt.h(900),'VIDOFF00001',now())->>'outcome', 'inactive');
   perform studio.studio_trends_set_enabled('mon-est-a','estio','mn_admin_a',true,mt.settings_version('mon-est-a'));
-  -- A run processes the notifications received before it was claimed.
+  -- A run processes only the notifications it reconciled.
   update studio.studio_trends_monitors set next_run_at=now()+interval '1 day' where id=m.id;
   perform mt.eq('unprocessed notifications', (select count(*) > 0 from studio.studio_trends_notifications where monitor_id=m.id and processed_at is null)::text, 'true');
 end $$;
@@ -1051,8 +1055,12 @@ do $$
 declare m studio.studio_trends_monitors:=mt.m('yt9'); run uuid;
 begin
   run := mt.arm('yt9');
-  perform mt.commit(run); perform mt.complete(run);
-  perform mt.eq('all earlier notifications are processed', (select count(*) from studio.studio_trends_notifications where monitor_id=m.id and processed_at is null)::text, '0');
+  perform mt.commit(run,'[]','[]',null,1,jsonb_build_object('notificationCutoff',now(),'notifiedVideoIds',
+    (select jsonb_agg(video_id) from (select distinct video_id from studio.studio_trends_notifications
+      where monitor_id=m.id and processed_at is null order by video_id limit 25) selected)));
+  perform mt.complete(run);
+  perform mt.eq('only the reconciled batch is processed', (select count(*) from studio.studio_trends_notifications where monitor_id=m.id and processed_at is null)::text, '8');
+  perform mt.eq('pending notifications keep the monitor due soon', ((select next_run_at from studio.studio_trends_monitors where id=m.id) <= now()+interval '1 minute')::text, 'true');
   -- Revoke ends the subscription.
   perform studio.studio_trends_monitor_revoke('mon-est-a','estio','mn_admin_a',m.id,null);
   perform mt.eq('the subscription is revoked', (select status from studio.studio_trends_youtube_subscriptions where monitor_id=m.id), 'revoked');
@@ -1113,11 +1121,14 @@ begin
   update studio.studio_trends_observations set observed_at=now() - interval '2 seconds', delete_by=now() - interval '1 second' where id=v_id;
   perform mt.eq('an expired observation is excluded', mt.series_n('{}',now()+interval '1 minute')::text, (v_all-1)::text);
   update studio.studio_trends_observations set observed_at=v_obs_at, delete_by=v_del where id=v_id;
-  -- A revoked consent hides what it collected.
+  -- Revoking a monitor closes every consent and hides the history it collected.
   perform mt.mk('yt12',12);
   perform mt.due('yt12');
   perform mt.cycle('yt12', jsonb_build_array(mt.post('VIDREVOKE01',now()-interval '90 minutes')), jsonb_build_array(mt.ob('VIDREVOKE01','views',5)), null);
   perform mt.eq('the new monitor''s data is visible', mt.series_n(jsonb_build_object('monitorId',mt.id('yt12')),now()+interval '1 minute')::text, '1');
+  perform studio.studio_trends_monitor_pause('mon-est-a','estio','mn_admin_a',mt.id('yt12'),null);
+  perform mt.start('yt12','mn_admin_a');
+  perform mt.eq('two consent versions precede revocation', (select count(*) from studio.studio_trends_monitor_consents where monitor_id=mt.id('yt12') and revoked_at is null)::text, '2');
   perform studio.studio_trends_monitor_revoke('mon-est-a','estio','mn_admin_a',mt.id('yt12'),null);
   perform mt.eq('after revoke: hidden from the series', mt.series_n(jsonb_build_object('monitorId',mt.id('yt12')),now()+interval '1 minute')::text, '0');
   perform mt.eq('after revoke: the rows are still stored until they expire', (select count(*) from studio.studio_trends_observations where monitor_id=mt.id('yt12'))::text, '1');
@@ -1172,6 +1183,9 @@ begin
   perform mt.eq('no planned check is left overdue', (select count(*) from studio.studio_trends_observation_plan where status='planned' and window_end < v_late)::text, '0');
   -- What a person decided survives.
   perform mt.eq('the shortlisted post stays', (select state from studio.studio_trends_reviews where contender_id=v_short), 'shortlisted');
+  perform mt.eq('expired provider metadata is removed from the retained link',
+    (select (author is null and author_external_id is null and published_at is null and format='unknown')::text
+      from studio.studio_trends_contenders where id=v_short), 'true');
   perform mt.eq('the pasted links stay', (select count(*) from studio.studio_trends_contenders where id in (v_man1,v_man2,v_imp))::text, '3');
   perform mt.eq('the imported one stays imported', (select state from studio.studio_trends_reviews where contender_id=v_imp), 'imported');
   perform mt.eq('only the shortlisted monitor contender remains', (select count(*) from studio.studio_trends_contenders where provenance='scheduled_monitor')::text, '1');
@@ -1214,7 +1228,7 @@ begin
   -- Privileges: nothing is open to PUBLIC; service_role holds the monitoring commands and none of the helpers.
   -- Only the functions of the monitoring migration: a cluster restored from a no-privileges dump holds earlier ones with default grants.
   perform mt.eq('public cannot execute any monitoring function', (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='studio' and p.proname = any (string_to_array('studio_trends_admin_ok,studio_trends_begin_run,studio_trends_budget_settle,studio_trends_cancel_runs,studio_trends_claim_due_monitors,studio_trends_commit_page,studio_trends_connection_usable,studio_trends_connection_version,studio_trends_connections_revoked,studio_trends_consents_append_only,studio_trends_dispatch_denied,studio_trends_fail_run,studio_trends_fence_authority,studio_trends_fence_lock,studio_trends_monitor_list,studio_trends_monitor_pause,studio_trends_monitor_refresh,studio_trends_monitor_resume,studio_trends_monitor_revoke,studio_trends_monitor_save,studio_trends_monitor_start,studio_trends_observation_series,studio_trends_provider_of,studio_trends_purge_expired,studio_trends_record_youtube_notification,studio_trends_set_preferences,studio_trends_text_list_ok,studio_trends_try_timestamptz,studio_trends_usage_add,studio_trends_youtube_subscription_lookup,studio_trends_youtube_subscription_mark,studio_trends_youtube_subscription_save,studio_trends_youtube_subscriptions_due',','))
+    where n.nspname='studio' and p.proname = any (string_to_array('studio_trends_admin_ok,studio_trends_before_request,studio_trends_begin_run,studio_trends_budget_settle,studio_trends_cancel_runs,studio_trends_claim_due_monitors,studio_trends_commit_page,studio_trends_connection_usable,studio_trends_connection_version,studio_trends_connections_revoked,studio_trends_consents_append_only,studio_trends_dispatch_denied,studio_trends_fail_run,studio_trends_fence_authority,studio_trends_fence_lock,studio_trends_monitor_list,studio_trends_monitor_pause,studio_trends_monitor_refresh,studio_trends_monitor_resume,studio_trends_monitor_revoke,studio_trends_monitor_save,studio_trends_monitor_start,studio_trends_observation_series,studio_trends_provider_of,studio_trends_purge_expired,studio_trends_record_youtube_notification,studio_trends_set_preferences,studio_trends_text_list_ok,studio_trends_try_timestamptz,studio_trends_usage_add,studio_trends_min_daily_budget,studio_trends_youtube_subscription_lookup,studio_trends_youtube_subscription_mark,studio_trends_youtube_subscription_save,studio_trends_youtube_subscriptions_due',','))
       and has_function_privilege('public',p.oid,'execute'))::text, '0');
   if exists (select 1 from pg_roles where rolname='service_role') then
     select string_agg(p.proname,',' order by p.proname) into v_names from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -1222,7 +1236,7 @@ begin
         and p.proname not in ('studio_trends_decide','studio_trends_import_link','studio_trends_mark_seen','studio_trends_set_enabled','studio_trends_submit_link',
           'studio_trends_share_connection','studio_trends_connection_shared_locations');
     perform mt.eq('service_role monitoring commands', v_names,
-      'studio_trends_begin_run,studio_trends_claim_due_monitors,studio_trends_commit_page,studio_trends_dispatch_denied,studio_trends_fail_run,studio_trends_monitor_list,'
+      'studio_trends_before_request,studio_trends_begin_run,studio_trends_claim_due_monitors,studio_trends_commit_page,studio_trends_dispatch_denied,studio_trends_fail_run,studio_trends_monitor_list,'
       ||'studio_trends_monitor_pause,studio_trends_monitor_refresh,studio_trends_monitor_resume,studio_trends_monitor_revoke,studio_trends_monitor_save,studio_trends_monitor_start,'
       ||'studio_trends_observation_series,studio_trends_purge_expired,studio_trends_record_youtube_notification,studio_trends_set_preferences,'
       ||'studio_trends_youtube_subscription_lookup,studio_trends_youtube_subscription_mark,studio_trends_youtube_subscription_save,studio_trends_youtube_subscriptions_due');
@@ -1264,6 +1278,126 @@ begin
   run := mt.arm('yt14');
   perform mt.eq('a Trends job is not fenced by erasure ids', (select status from studio.studio_jobs where id=(select job_id from studio.studio_trends_monitor_runs where id=run)), 'running');
   perform mt.disarm('yt14');
+end $$;
+
+-- ---- 21. T4 follow-ups: a gone target pauses, a budget below one run is refused, a provider-wide cap covers every Location -------------------------
+create function mt.used_app(p_key text) returns int language sql as $$
+  select coalesce((select units from studio.studio_trends_app_usage where day=(now() at time zone 'UTC')::date and budget_key=p_key),0) $$;
+do $$
+declare run uuid; r jsonb; c jsonb; m studio.studio_trends_monitors;
+begin
+  -- (a) A whole-target not_found (a deleted channel or account) pauses the monitor instead of retrying every cadence.
+  perform mt.save_yt('nf1',2,'mn_admin_a','own_account'); perform mt.start('nf1');
+  run := mt.arm('nf1');
+  r := mt.fail(run,'not_found',false,null,1); perform mt.complete(run);
+  m := mt.m('nf1');
+  perform mt.eq('not_found pauses with target_not_found', (r->>'paused')||'|'||(r->>'pauseReason')||'|'||m.status||'|'||m.status_reason||'|'||m.last_error_code, 'true|target_not_found|paused|target_not_found|not_found');
+  perform mt.eq('no backoff is needed: it is simply not claimed', (m.backoff_until is null)||'|'||(select count(*) from studio.studio_trends_monitor_runs where monitor_id=m.id and status in ('queued','running')), 'true|0');
+  perform mt.due('nf1');
+  perform mt.eq('a paused monitor is not claimed', jsonb_array_length(mt.claim()->'claimed')::text, '0');
+  perform mt.start('nf1');
+  run := mt.arm('nf1');
+  r := mt.fail(run,'not_found',false,null,0,'channel_gone'); perform mt.complete(run);
+  perform mt.eq('an explicit pause reason wins', (r->>'pauseReason')||'|'||mt.reason('nf1'), 'channel_gone|channel_gone');
+  -- A removed post is not a failure: the run commits and the monitor stays active.
+  perform mt.start('nf1');
+  run := mt.arm('nf1');
+  perform mt.commit(run,'[]','[]',null,1,'{"removedExternalIds":["VIDGONE0001"],"hiddenCount":0,"missingCount":0,"droppedFields":[]}'::jsonb); perform mt.complete(run);
+  perform mt.eq('a removed post keeps the monitor active', mt.status('nf1'), 'active');
+  perform mt.disarm('nf1');
+  update studio.studio_trends_monitors set status='paused', status_reason='test_done' where id=mt.id('nf1');
+end $$;
+
+do $$
+declare c jsonb; m studio.studio_trends_monitors; r jsonb;
+begin
+  -- (c) The daily budget must cover base discovery. Refused with a clear error at draft and at start; the claim pauses a legacy row.
+  perform mt.eq('discovery minimums are platform-specific',
+    studio.studio_trends_min_daily_budget('youtube','own_account')||'|'||
+    studio.studio_trends_min_daily_budget('facebook','own_account')||'|'||
+    studio.studio_trends_min_daily_budget('instagram','own_account'), '3|2|1');
+  perform mt.err('draft with a budget of 2',format($q$select studio.studio_trends_monitor_save('mon-est-a','estio','mn_admin_a',null,null,%L,'youtube','youtube_channel','own_account',%L,null,null,null,null,null,60,2)$q$,mt.ch(3),mt.uc(3)),
+    '22023','daily_budget_too_low','{"minimum":3,"given":2}'::jsonb);
+  perform mt.eq('a budget of 3 is accepted', (mt.save_yt('nf2',3,'mn_admin_a','own_account',null,array['title','views'],60,3)->>'status'), 'draft');
+  perform mt.err('update of a draft below the minimum',format($q$select studio.studio_trends_monitor_save('mon-est-a','estio','mn_admin_a',%L,%L,%L,'youtube','youtube_channel','own_account',%L,null,null,null,null,null,60,2)$q$,
+    mt.id('nf2'),(mt.m('nf2')).version,mt.ch(3),mt.uc(3)),'22023','daily_budget_too_low');
+  update studio.studio_trends_monitors set daily_call_budget=2 where id=mt.id('nf2');
+  perform mt.err('start refuses a budget below one run',format($q$select mt.start('nf2')$q$),'22023','daily_budget_too_low');
+  update studio.studio_trends_monitors set daily_call_budget=4 where id=mt.id('nf2');
+  perform mt.start('nf2');
+  -- A row that predates the minimum can never be claimed: the claim pauses it with a reason.
+  update studio.studio_trends_monitors set daily_call_budget=1 where id=mt.id('nf2');
+  perform mt.due('nf2');
+  c := mt.claim(now(),50,mt.caps(1000,1000,2));
+  m := mt.m('nf2');
+  perform mt.eq('the claim pauses a monitor that cannot run', (c->>'paused')||'|'||jsonb_array_length(c->'claimed')||'|'||m.status||'|'||m.status_reason, '1|0|paused|daily_budget_too_low');
+end $$;
+
+do $$
+declare run uuid; c jsonb; m studio.studio_trends_monitors; v_day date:=(now() at time zone 'UTC')::date; v_loc int:=mt.used('location:google');
+begin
+  -- (b) A provider-wide daily cap of the app, summed over every Location. Tenant keys keep their composite key and Location foreign key.
+  perform mt.eq('the app usage table has no Location column and the tenant table keeps its foreign key',
+    (select count(*) from information_schema.columns where table_schema='studio' and table_name='studio_trends_app_usage' and column_name='location_id')||'|'||
+    (select count(*) from pg_constraint where conrelid='studio.studio_trends_budget_usage'::regclass and contype='f')||'|'||
+    (select count(*) from pg_constraint where conrelid='studio.studio_trends_budget_usage'::regclass and contype='p'), '0|1|1');
+  perform mt.err('an app key outside the pattern is refused', format($q$insert into studio.studio_trends_app_usage values (%L,'global:other:google',1)$q$,v_day),'23514');
+  perform mt.save_yt('nf4',5,'mn_admin_a','own_account'); perform mt.start('nf4');
+  m := mt.m('nf4');
+  -- Other Locations already used 9 of 10 today (Substo's key is separate and must not count).
+  insert into studio.studio_trends_app_usage(day,budget_key,units) values (v_day,'global:estio:google',9),(v_day,'global:substo:google',1000)
+    on conflict (day,budget_key) do update set units=excluded.units;
+  perform mt.due('nf4');
+  c := mt.claim(now(),50,mt.caps(1000,1000,2,10));
+  perform mt.eq('app cap below the reservation: skipped', jsonb_array_length(c->'claimed')||'|'||(c->>'skipped_budget'), '0|1');
+  perform mt.eq('nothing reserved on any key', mt.used_app('global:estio:google')||'|'||mt.used('monitor:'||m.id)||'|'||mt.used('location:google'), '9|0|'||v_loc);
+  perform mt.due('nf4');
+  c := mt.claim(now(),50,jsonb_set(mt.caps(),'{appDaily}','{}'::jsonb));
+  perform mt.eq('a missing app cap is a zero cap', jsonb_array_length(c->'claimed')||'|'||(c->>'skipped_budget'), '0|1');
+  -- Exactly the room that is left: claimed, reserved on the global key, and the run remembers the cap.
+  run := mt.arm('nf4', mt.caps(1000,1000,1,10));
+  perform mt.eq('reserved on the app key', mt.used_app('global:estio:google')||'|'||mt.used_app('global:substo:google'), '10|1000');
+  perform mt.eq('the run names the app key', (select (x->>'cap') from studio.studio_trends_monitor_runs r, jsonb_array_elements(r.budget_keys) x where r.id=run and x->>'key'='global:estio:google'), '10');
+  -- Commit settles against the app cap: another Location spent the rest while this run was open.
+  update studio.studio_trends_app_usage set units=10 where day=v_day and budget_key='global:estio:google';
+  perform mt.err('commit above the app cap', format($q$select mt.raw_commit(%L,null,null,3)$q$,run), 'TR002', 'budget_exhausted');
+  perform mt.eq('the failed commit changed nothing', mt.used_app('global:estio:google')||'|'||(select status from studio.studio_trends_monitor_runs where id=run), '10|running');
+  perform mt.commit(run,'[]','[]',null,1); perform mt.complete(run);
+  perform mt.eq('a commit within the reservation is allowed', mt.used_app('global:estio:google')::text, '10');
+  -- A cancelled queued run refunds the app key too; a failure settles without enforcing.
+  perform mt.due('nf4');
+  c := mt.claim(now(),50,mt.caps(1000,1000,1,11));
+  perform mt.eq('claimed with the new room', jsonb_array_length(c->'claimed')::text, '1');
+  perform mt.eq('reserved', mt.used_app('global:estio:google')::text, '11');
+  perform mt.disarm('nf4');
+  perform mt.eq('refunded on the app key', mt.used_app('global:estio:google')::text, '10');
+  -- Retention of the app usage rows: older than eight days is purged with the tenant rows.
+  insert into studio.studio_trends_app_usage(day,budget_key,units) values (v_day-20,'global:estio:meta',5);
+  perform studio.studio_trends_purge_expired(now(),100);
+  perform mt.eq('old app usage is purged', (select count(*) from studio.studio_trends_app_usage where day < v_day-8)::text, '0');
+  update studio.studio_trends_monitors set status='paused', status_reason='test_done' where id=mt.id('nf4');
+end $$;
+
+-- An interrupted attempt keeps the requests it already started. A new attempt cannot spend them again.
+do $$
+declare m studio.studio_trends_monitors; run uuid; l mt.leases;
+begin
+  perform mt.start('nf4');
+  perform mt.reset('nf4');
+  m := mt.m('nf4');
+  run := mt.arm('nf4',mt.caps(1000,1000,3));
+  l := mt.lease(run);
+  perform mt.eq('first outbound request is permitted', studio.studio_trends_before_request(m.location_id,run,l.job_id,l.worker,l.token,true)::text, 'true');
+  perform mt.eq('an OAuth refresh uses no project units', studio.studio_trends_before_request(m.location_id,run,l.job_id,l.worker,l.token,false)::text, 'true');
+  perform mt.begin_run(run);
+  perform mt.eq('the retry still sees its consumed unit', (select calls_used from studio.studio_trends_monitor_runs where id=run)::text, '1');
+  perform studio.studio_trends_before_request(m.location_id,run,l.job_id,l.worker,l.token,true);
+  perform studio.studio_trends_before_request(m.location_id,run,l.job_id,l.worker,l.token,true);
+  perform mt.err('retry cannot exceed its reservation', format($q$select studio.studio_trends_before_request(%L,%L,%L,%L,%L,true)$q$,
+    m.location_id,run,l.job_id,l.worker,l.token),'TR002','budget_exhausted');
+  perform mt.fail(run,'budget_exhausted',false,null,0);
+  perform mt.complete(run);
+  perform mt.eq('the day ledger keeps all three charged units', mt.used('monitor:'||m.id)::text, '3');
 end $$;
 
 select 'Studio Trends monitoring SQL assertions passed' as result;

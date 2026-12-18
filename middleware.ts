@@ -5,7 +5,7 @@ import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
-import { CLERK_PROFILE_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
+import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
 import { isEstioPublicSiteRequest } from "@/lib/auth/estio-public-site-policy";
@@ -219,9 +219,8 @@ export default async function middleware(req: NextRequest, evt: any) {
   if (req.nextUrl.pathname === "/api/studio/knowledge/coding-reader") {
     return getRequestBrand(req) === "tenant" ? new NextResponse("Not Found", { status: 404 }) : NextResponse.next();
   }
-  // Exact profile-only webhook uses its realm signature, independent of browser
-  // Clerk/Studio readiness. No tenant or adjacent API path shares this bypass.
-  if (req.nextUrl.pathname === CLERK_PROFILE_WEBHOOK_PATH) {
+  // These exact webhook paths authenticate with their own signatures.
+  if (req.nextUrl.pathname === CLERK_PROFILE_WEBHOOK_PATH || req.nextUrl.pathname === YOUTUBE_TRENDS_WEBHOOK_PATH) {
     return getRequestBrand(req) === "tenant" ? new NextResponse("Not Found", { status: 404 }) : NextResponse.next();
   }
   if (getRequestBrand(req) === "substo") {

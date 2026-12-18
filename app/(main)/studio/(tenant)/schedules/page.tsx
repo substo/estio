@@ -9,6 +9,10 @@ import { scheduleFrequency, schedulePresets } from "@/lib/studio/schedule-policy
 import { Crumbs, FormPage } from "@/components/form/content";
 import { ScheduleForm } from "./schedule-form";
 
+import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
+import { monitors } from "@/lib/studio/trends/monitors";
+import { TrendsMonitorSchedules } from "../../_components/trends-monitor";
+
 export const dynamic = "force-dynamic";
 export default async function SchedulesPage({ params, searchParams }: {
   params: Promise<{  }>;
@@ -16,7 +20,7 @@ export default async function SchedulesPage({ params, searchParams }: {
 }) {
   const { locationId } = await studioRouteParams(params);
   const page = knowledgePage((await searchParams).page);
-  const result = await listStudioSchedules(locationId, page);
+  const [result, monitoring] = await Promise.all([listStudioSchedules(locationId, page), monitors.list(locationId)]);
   if (!result) notFound();
   const canEdit = !(await auth()).actor;
   const newId = randomUUID();
@@ -52,5 +56,9 @@ export default async function SchedulesPage({ params, searchParams }: {
       {page > 0 ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page - 1}`}>Previous</Link> : null}
       {result.hasMore ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page + 1}`}>Next</Link> : null}
     </nav> : null}
+    {monitoring.ok && monitoring.data ? <TrendsMonitorSchedules workspace={{
+      board: monitoring.data, locationId, locationName: result.access.locationName, tenantWord: crmVocabulary(result.access.app).tenant,
+    }} /> : null}
+    {!monitoring.ok && monitoring.error.status === 503 ? <p role="alert" className="fm-meta">{monitoring.error.message}</p> : null}
   </FormPage>;
 }

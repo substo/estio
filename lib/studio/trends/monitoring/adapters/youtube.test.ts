@@ -4,7 +4,7 @@ import { MonitorAdapterError } from "../errors";
 import { selectDueIds } from "../planner";
 import {
   HOUR, TOKEN, YT_API_KEY, YT_CHANNEL, dueCheck, failureOf, fixtureAuthority, issueGrant, jsonResponse, jsonWith, makeMonitor, makeRequest, path, recordingFetcher, router,
-  youtubeErrorBody, ytChannelsMine, ytPlaylist, ytVideosRoute, type Route, type YtItem,
+  youtubeErrorBody, ytChannelsMine, ytPlaylist, ytVideo, ytVideosRoute, type Route, type YtItem,
 } from "../test-support";
 import { MAX_NOTIFIED_IDS, mergeNotifiedVideoIds, youtubeAdapter } from "./youtube";
 
@@ -150,16 +150,27 @@ test("WebSub notifications are merged, deduped and read in the same run", async 
   function makeMonitorWith(req: typeof merged) { return req.monitor; }
 });
 
-test("a discover run with a notification the playlist does not list yet reads it as well (four calls at most)", async () => {
+test("a discover run with a notification the playlist does not list yet reads it as well (three calls at most)", async () => {
   const grants = await rivalGrants();
   const catalog = [...CATALOG, { id: id(7), ageMs: 300_000, views: 1 }];
   const { fake, result } = execute(grants, rival(), [{ match: PLAYLIST, respond: () => jsonResponse(ytPlaylist([id(1)])) }, ytVideosRoute(catalog)], { notifiedVideoIds: [id(1), id(7)] });
   const page = await result;
-  assert.equal(page.calls, 4);
+  assert.equal(page.calls, 3);
   assert.deepEqual(page.posts.map(p => p.externalId).sort(), [id(1), id(7)]);
   assert.equal(fake.calls[0].parsed.searchParams.get("maxResults"), "48", "the page shrinks by the notified ids so one call stays within 50 ids");
   const seen = fake.calls.filter(c => VIDEOS(c)).flatMap(c => c.parsed.searchParams.get("id")!.split(","));
   assert.equal(seen.filter(x => x === id(1)).length, 2, "id(1) is read once for metadata and once for counts, never twice in one batch");
+});
+
+test("the adapter refuses provider videos that belong to a different channel", async () => {
+  const grants = await rivalGrants();
+  const other = { ...ytVideo(CATALOG[0]), snippet: { channelId: "UC" + "x".repeat(22) } };
+  const page = await execute(grants, rival(), [
+    { match: PLAYLIST, respond: () => jsonResponse(ytPlaylist([])) },
+    { match: VIDEOS, respond: () => jsonResponse({ items: [other] }) },
+  ], { notifiedVideoIds: [id(1)] }).result;
+  assert.equal(page.posts.length, 0);
+  assert.equal(page.observations.length, 0);
 });
 
 test("own channel: the owner's OAuth, uploads then videos in one grant; observe by id", async () => {

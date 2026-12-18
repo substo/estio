@@ -61,11 +61,12 @@ export function createYoutubeClient(options: { http: ReadOnlyFetch }) {
     },
 
     /** The authorizing channel's latest uploads (needs an access token): ids plus the next page token. */
-    async ownUploads(auth: YoutubeAuth, pageToken?: string, maxResults = 20): Promise<{ videoIds: string[]; nextPageToken: string | null; playlistItems: JsonObject }> {
+    async ownUploads(auth: YoutubeAuth, pageToken?: string, maxResults = 20, expectedChannelId?: string): Promise<{ videoIds: string[]; nextPageToken: string | null; playlistItems: JsonObject }> {
       if (!auth || typeof auth.accessToken !== "string") throw new TrendsFetchError("blocked_request");
       const limit = assertLimit(maxResults, 20);
       const channels = await get("channels", { part: "contentDetails", mine: "true" }, auth);
-      const first = Array.isArray(channels.items) ? (channels.items[0] as JsonObject | undefined) : undefined;
+      const itemsForOwner = Array.isArray(channels.items) ? channels.items as JsonObject[] : [];
+      const first = expectedChannelId ? itemsForOwner.find(item => item?.id === expectedChannelId) : itemsForOwner[0];
       const details = first?.contentDetails as JsonObject | undefined;
       const playlistId = (details?.relatedPlaylists as JsonObject | undefined)?.uploads;
       if (typeof playlistId !== "string" || !PLAYLIST_ID_PATTERN.test(playlistId)) throw new TrendsFetchError("not_found");

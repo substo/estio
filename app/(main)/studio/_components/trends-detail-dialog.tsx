@@ -8,7 +8,7 @@ import { FormDialog } from "@/components/form/overlays";
 import type { ContenderDetail, ContenderItem, ContenderState } from "@/lib/studio/trends/inbox-service";
 import { trendsApi } from "./trends-api";
 import {
-  creatorName, DISMISS_REASONS, formatLabel, languageLabel, originLabel, platformLabel, relativeTime, stateLabel, urlHostPath,
+  creatorName, DISMISS_REASONS, formatLabel, languageLabel, originAction, originLabel, platformLabel, relativeTime, stateLabel, urlHostPath,
 } from "./trends-presentation";
 
 export const CONFLICT_TEXT = "A teammate changed this. The latest state is shown.";
@@ -125,7 +125,9 @@ function DetailBody({ locationId, item, primary, onChange, onDismissed }: {
   // The first available action takes initial focus.
   const first = canShortlist ? "shortlist" : canImport ? "import" : hasSource ? "source" : null;
   const focusRef = (name: string) => (node: HTMLElement | null) => { if (first === name) primary.current = node; };
-  const origin = originLabel(item.originSummary);
+  const originItem = detail ?? item;
+  const foundByMonitor = originItem.provenance === "scheduled_monitor";
+  const origin = originLabel(originItem.originSummary);
   return <div ref={root} className="grid gap-4">
     <div><a href={item.canonicalUrl} target="_blank" rel="noopener noreferrer" className={formButtonClass({ variant: "secondary" })}>
       Open original post <ArrowUpRight aria-hidden="true" /><span className="fm-sr"> (opens in a new tab)</span></a></div>
@@ -133,17 +135,18 @@ function DetailBody({ locationId, item, primary, onChange, onDismissed }: {
       <dt>Platform</dt><dd>{platformLabel(item.platform)} · {formatLabel(item.format)}</dd>
       <dt>Creator</dt><dd>{creatorName(item)}</dd>
       <dt>Link</dt><dd>{urlHostPath(item.canonicalUrl)}</dd>
-      <dt>Added</dt><dd>by {item.createdBy ?? "a teammate"} · <time dateTime={item.createdAt} suppressHydrationWarning>{relativeTime(item.createdAt)}</time>{origin ? ` · ${origin}` : ""}</dd>
+      <dt>Added</dt><dd>{foundByMonitor ? "by monitoring" : `by ${originItem.createdBy ?? "a teammate"}`} · <time dateTime={originItem.createdAt} suppressHydrationWarning>{relativeTime(originItem.createdAt)}</time>
+        {origin && (!foundByMonitor || originItem.originSummary.latest !== "monitor") ? ` · ${origin}` : ""}</dd>
       <dt>State</dt><dd>{stateLabel(review.state)}{review.decidedBy ? ` · by ${review.decidedBy}` : ""}{review.dismissReason ? ` · ${review.dismissReason.replace("_", " ")}` : ""}</dd>
       {item.topic ? <><dt>Topic</dt><dd>{item.topic}</dd></> : null}
       {item.language ? <><dt>Language</dt><dd>{languageLabel(item.language)}</dd></> : null}
       {item.market ? <><dt>Market</dt><dd>{item.market}</dd></> : null}
     </dl>
-    <p className="fm-meta">No observations yet. This link was added by hand.</p>
+    {!foundByMonitor && !originItem.originSummary.hasMonitor ? <p className="fm-meta">No observations yet. This link was added by hand.</p> : null}
     {detailError ? <p className="trends-error" role="alert">Details could not load. {detailError} <button type="button" className="fm-link" onClick={() => void loadDetail()}>Try again</button></p> : null}
     {detail?.origins.length ? <section aria-label="Where this link came from" className="grid gap-1">
       <h3 className="fm-h4">Origins</h3>
-      <ul className="trends-history">{detail.origins.map((entry, index) => <li key={index}>{entry.origin === "share" ? "Shared" : "Pasted"} by {entry.actorName ?? "a teammate"} · <span suppressHydrationWarning>{relativeTime(entry.createdAt)}</span></li>)}</ul>
+      <ul className="trends-history">{detail.origins.map((entry, index) => <li key={index}>{originAction(entry.origin)}{entry.origin === "monitor" ? "" : ` by ${entry.actorName ?? "a teammate"}`} · <span suppressHydrationWarning>{relativeTime(entry.createdAt)}</span></li>)}</ul>
     </section> : null}
     {detail?.events.length ? <section aria-label="Review history" className="grid gap-1">
       <h3 className="fm-h4">Review history</h3>

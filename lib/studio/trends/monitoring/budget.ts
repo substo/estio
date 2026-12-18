@@ -35,14 +35,13 @@ interface RunCost { discover: number; observe: number }
  * - Facebook own: `me/accounts` (the Page token) + one `posts` call. Rival: one public Page call.
  * - TikTok own: one `video/list` (discover) or one `video/query` (observe).
  * - YouTube own: `channels` + `playlistItems` + `videos` (discover), one `videos` (observe).
- * - YouTube public: `playlistItems` + `videos` for metadata + `videos` for metrics, plus one more `videos` for notified videos the
- *   page does not hold (discover, 4 at most); one `videos` for metrics, plus one for notified videos (observe, 2 at most).
+ * - YouTube public: `playlistItems` + `videos` for metadata + `videos` for metrics, with notified ids batched into metadata (discover, 3 at most); one `videos` for metrics (observe).
  */
 export const ADAPTER_CALL_COST: Readonly<Record<TrendsPlatform, Readonly<Record<TrendsScope, RunCost>>>> = Object.freeze({
   instagram: { own_account: { discover: 1, observe: 1 }, rival_public: { discover: 1, observe: 1 } },
   facebook: { own_account: { discover: 2, observe: 2 }, rival_public: { discover: 1, observe: 1 } },
   tiktok: { own_account: { discover: 1, observe: 1 }, rival_public: { discover: 0, observe: 0 } },
-  youtube: { own_account: { discover: 3, observe: 1 }, rival_public: { discover: 4, observe: 2 } },
+  youtube: { own_account: { discover: 3, observe: 1 }, rival_public: { discover: 3, observe: 1 } },
 });
 
 export interface CostOptions {
@@ -56,7 +55,7 @@ export function estimateRunCalls(platform: TrendsPlatform, scope: TrendsScope, m
   return base + (options.withInsights && platform === "instagram" && scope === "own_account" ? INSIGHTS_MEDIA_PER_RUN : 0);
 }
 
-/** The largest worst-case run of any adapter. `callsPerRun` in the claim caps is this value (the claim takes one number for all). */
+/** The largest worst-case run of any adapter. SQL uses this ceiling and reserves the actual adapter cost. */
 export const MAX_CALLS_PER_RUN: number = Math.max(
   ...Object.values(ADAPTER_CALL_COST).flatMap(byScope => Object.values(byScope).flatMap(c => [c.discover, c.observe])),
   ADAPTER_CALL_COST.instagram.own_account.discover + INSIGHTS_MEDIA_PER_RUN,
@@ -86,6 +85,14 @@ export function dueSelectionFor(platform: TrendsPlatform): { batchSize: number; 
 export const DEFAULT_CONNECTION_DAILY_CAP = 1000;
 /** Default daily calls per Location and provider. */
 export const DEFAULT_LOCATION_DAILY_CAPS: Readonly<Record<BudgetProvider, number>> = Object.freeze({ google: 2000, meta: 2000, tiktok: 1000 });
+/** Trends' shared budget for both apps on one YouTube project. It resets at Pacific midnight. */
+export const DEFAULT_YOUTUBE_PROJECT_DAILY_CAP = 8000;
+/** Extra per-app caps across all Locations, under `global:<app>:<provider>`. */
+export const DEFAULT_APP_DAILY_CAPS: Readonly<Record<BudgetProvider, number>> = Object.freeze({ google: 8000, meta: 10_000, tiktok: 5000 });
+/** The minimum budget covers discovery without optional Instagram Insights. */
+export function minimumDailyCallBudget(platform: TrendsPlatform, scope: TrendsScope): number {
+  return Math.max(1, estimateRunCalls(platform, scope, "discover"));
+}
 /** Default `daily_call_budget` of a new monitor (SQL default). */
 export const DEFAULT_MONITOR_DAILY_BUDGET = 100;
 
@@ -94,6 +101,9 @@ export interface ClaimCaps {
   callsPerRun: number;
   connectionDaily: number;
   locationDaily: Partial<Record<BudgetProvider, number>>;
+  /** Per provider, over every Location of the app. A provider left out has a zero cap in SQL. */
+  appDaily: Partial<Record<BudgetProvider, number>>;
+  youtubeProjectDaily: number;
 }
 
 export interface ClaimCapsOptions {
@@ -101,6 +111,9 @@ export interface ClaimCapsOptions {
   connectionDaily?: number;
   /** A number sets the cap; `false` leaves the provider out (SQL then skips every monitor of that provider). Omitted = the default. */
   locationDaily?: Partial<Record<BudgetProvider, number | false>>;
+  /** Same rule as `locationDaily`, for the app-wide daily cap of each provider. */
+  appDaily?: Partial<Record<BudgetProvider, number | false>>;
+  youtubeProjectDaily?: number;
 }
 
 const isCap = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 2_000_000_000;
@@ -122,5 +135,20 @@ export function buildClaimCaps(options: ClaimCapsOptions = {}): ClaimCaps {
     if (!isCap(value)) throw new RangeError("A Location cap must be a whole number of calls.");
     locationDaily[provider] = value;
   }
-  return { callsPerRun, connectionDaily, locationDaily };
+  const appDaily: ClaimCaps["appDaily"] = {};
+  for (const provider of ["google", "meta", "tiktok"] as const) {
+    const given = options.appDaily?.[provider];
+    if (given === false) continue;
+    const value = given ?? DEFAULT_APP_DAILY_CAPS[provider];
+    if (!isCap(value)) throw new RangeError("An app cap must be a whole number of calls.");
+    appDaily[provider] = value;
+  }
+  const youtubeProjectDaily = options.youtubeProjectDaily ?? DEFAULT_YOUTUBE_PROJECT_DAILY_CAP;
+  if (!isCap(youtubeProjectDaily)) throw new RangeError("The YouTube project cap must be a whole number of units.");
+  return { callsPerRun, connectionDaily, locationDaily, appDaily, youtubeProjectDaily };
+}
+
+/** Providers named in `STUDIO_TRENDS_STOPPED_PROVIDERS`. */
+export function parseStoppedProviders(raw = ""): BudgetProvider[] {
+  return [...new Set(raw.split(",").map(p => p.trim().toLowerCase()).filter((p): p is BudgetProvider => p === "google" || p === "meta" || p === "tiktok"))];
 }

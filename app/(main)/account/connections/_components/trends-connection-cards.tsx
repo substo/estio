@@ -5,20 +5,20 @@ import type { ProviderCardData, ShareableConnection, TrendsCardsData } from "@/l
 const dateText = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 10) : null);
 
 /** One short sentence for the `?trends=` result word. */
-export function trendsStatusMessage(status: string | undefined): { ok: boolean; text: string } | null {
+export function trendsStatusMessage(status: string | undefined, tenant = "location"): { ok: boolean; text: string } | null {
   if (!status) return null;
   const [provider, outcome] = status.split("-", 2) as [string, string];
   const name = provider === "meta" ? "Meta" : provider === "tiktok" ? "TikTok" : null;
   const messages: Record<string, { ok: boolean; text: string }> = {
     connected: { ok: true, text: `${name} connected to your profile.` },
-    removed: { ok: true, text: `Saved ${name} access removed from this profile. Its Location shares were stopped.` },
-    shared: { ok: true, text: "Shared with the Location." },
-    unshared: { ok: true, text: "Stopped sharing with the Location." },
+    removed: { ok: true, text: `Saved ${name} access removed from this profile. Its team shares were stopped.` },
+    shared: { ok: true, text: `Shared with the ${tenant}.` },
+    unshared: { ok: true, text: `Stopped sharing with the ${tenant}.` },
   };
   if (name && outcome === "connected") return messages.connected;
   if (name && outcome === "removed") return messages.removed;
   if (status === "shared" || status === "unshared") return messages[status];
-  if (status === "share-failed") return { ok: false, text: "Could not change sharing. Reconnect the account, check you still belong to the Location, and try again." };
+  if (status === "share-failed") return { ok: false, text: `Could not change sharing. Reconnect the account and check that you still belong to the ${tenant}.` };
   const failures: Record<string, string> = {
     "not-configured": `${name} is not configured on this server.`,
     "consent-required": "Tick the consent box before connecting.",
@@ -59,12 +59,12 @@ function ProviderCard({ id, title, help, card, base, consent, connectLabel }: { 
     </form> : null}
     {stored ? <form action={`${base}/remove`} method="post" className="space-y-3">
       <FormButton type="submit" variant="ghost">Remove connection</FormButton>
-      <p className="fm-meta">Removal deletes the saved access and stops every Location share of it. It does not delete your posts or notes. To revoke the app at the provider, use the provider&apos;s own account settings.</p>
+      <p className="fm-meta">Removal deletes the saved access and stops sharing with every team. Your posts and notes stay available. To revoke the app at the provider, use the provider&apos;s own account settings.</p>
     </form> : null}
   </SettingsCard>;
 }
 
-function ShareRow({ item }: { item: ShareableConnection }) {
+function ShareRow({ item, tenants }: { item: ShareableConnection; tenants: string }) {
   return <details className="fm-set-row">
     <summary className="fm-h4" style={{ cursor: "pointer" }}>{item.label}{item.locations.some(l => l.state === "shared") ? <> <span className="fm-tag fm-tag--ok">Shared</span></> : null}</summary>
     {item.locations.length ? <ul className="space-y-2" style={{ listStyle: "none", padding: 0, marginTop: "0.5rem" }}>
@@ -77,23 +77,23 @@ function ShareRow({ item }: { item: ShareableConnection }) {
           <FormButton type="submit" variant={state === "shared" ? "ghost" : "secondary"} size="sm" aria-label={`${state === "shared" ? "Stop sharing" : "Share"} ${item.label} with ${location.name}`}>{state === "shared" ? "Stop sharing" : state === "stale" ? "Share again" : "Share"}</FormButton>
         </form>
       </li>)}
-    </ul> : <p className="fm-meta">You are not a member of any Location in this app.</p>}
+    </ul> : <p className="fm-meta">You have no memberships in these {tenants}.</p>}
   </details>;
 }
 
-export function TrendsConnectionCards({ data, status, brand }: { data: TrendsCardsData; status: string | undefined; brand: string }) {
-  const message = trendsStatusMessage(status);
+export function TrendsConnectionCards({ data, status, brand, tenant, tenants, tenantsTitle }: { data: TrendsCardsData; status: string | undefined; brand: string; tenant: string; tenants: string; tenantsTitle: string }) {
+  const message = trendsStatusMessage(status, tenant);
   return <>
     {message ? <p role={message.ok ? "status" : "alert"} className={message.ok ? "fm-set-status" : "fm-set-status fm-set-status--error"}>{message.text}</p> : null}
     <ProviderCard id="meta-trends" title="Meta · Instagram and Facebook" card={data.meta} base="/account/connections/meta-trends" connectLabel="Meta"
-      help="Read access to your Instagram professional account and Facebook Pages for Studio Trends. Private to your profile until you share it with a Location."
+      help={`Read access to your Instagram professional account and Facebook Pages for Studio Trends. Share it with a ${tenant} to let its admins use it for monitoring.`}
       consent={`I authorize ${brand} to read my Instagram professional account and Facebook Pages for Studio Trends.`} />
     <ProviderCard id="tiktok-trends" title="TikTok" card={data.tiktok} base="/account/connections/tiktok-trends" connectLabel="TikTok"
-      help="Read access to your own TikTok profile and videos (Display API). Private to your profile until you share it with a Location."
+      help={`Read access to your TikTok profile and videos. Share it with a ${tenant} to let its admins use it for monitoring when a verified match is available.`}
       consent={`I authorize ${brand} to read my TikTok profile and videos for Studio Trends.`} />
-    {data.shareables.length ? <SettingsCard id="trends-sharing" title="Share with Locations"
-      help="A Location admin can start monitors with a connection only after you share it with that Location. You can stop sharing at any time. Only Locations you belong to are listed.">
-      {data.shareables.map(item => <ShareRow key={item.connectionId} item={item} />)}
+    {data.shareables.length ? <SettingsCard id="trends-sharing" title={`Share with ${tenantsTitle}`}
+      help={`Only you can share your connections. Admins can use them for approved monitoring after you share them with a ${tenant}. You can stop sharing at any time.`}>
+      {data.shareables.map(item => <ShareRow key={item.connectionId} item={item} tenants={tenants} />)}
     </SettingsCard> : null}
   </>;
 }

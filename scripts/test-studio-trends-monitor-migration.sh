@@ -5,7 +5,7 @@
 #      (no owners, no grants), the new migration is applied, and the monitoring SQL assertions run against it.
 # Prints "EVIDENCE:" lines. No credentials, network, providers or production database: only private Unix sockets of temporary clusters.
 set -euo pipefail
-export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export LC_ALL=C LANG=C
 cd "$(dirname "$0")/.."
 for pg in /opt/homebrew/opt/postgresql@17/bin /usr/lib/postgresql/17/bin; do [ -x "$pg/initdb" ] && PATH="$pg:$PATH"; done
 for binary in initdb pg_ctl psql pg_dump; do command -v "$binary" >/dev/null; done
@@ -95,6 +95,8 @@ evidence "B: legacy roles still absent after the migration: $("${run_b[@]}" -qAt
 # The full monitoring assertions (denials, consent, claim, fences, commit, retention, series, privileges) on the role-free cluster.
 "${run_b[@]}" --file=studio/tests/trends-monitor-assertions.sql >"$dir_b/assertions.out" 2>"$dir_b/assertions.err" || { tail -20 "$dir_b/assertions.err" >&2; echo "monitoring assertions failed on the role-free cluster" >&2; exit 1; }
 evidence "monitoring SQL assertions on the role-free cluster: $(grep -o 'Studio Trends monitoring SQL assertions passed' "$dir_b/assertions.out")"
+"${run_b[@]}" --quiet --file=prisma/migrations/20261219298000_studio_trends_runtime_reads/migration.sql >>"$dir_b/setup.log"
+evidence 'Runtime grant migration also applied without the app or legacy roles.'
 evidence "replaced T1 hook pauses monitors on B: $("${run_b[@]}" -qAt -c "select (prosrc like '%connection_revoked%')::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='studio' and p.proname='studio_trends_connections_revoked'")"
 
 # Supabase- or role-specific features the migration would need (any hit is listed, none is expected).

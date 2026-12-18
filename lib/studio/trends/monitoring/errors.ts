@@ -6,7 +6,7 @@
  * - any other retryable code: SQL waits `retry_after` (1 s .. 24 h) or 5 min x 2^failures (6 h cap).
  * - `auth` and `permission`: SQL pauses an active monitor, with `p_pause_reason` or `connection_needs_reconnect` /
  *   `permission_denied`.
- * - `not_found` and `invalid`: recorded, no backoff, no pause (the monitor tries again at its next scheduled time).
+ * - `not_found` pauses a monitor whose entire target is gone. An `invalid` response is recorded without a pause.
  *
  * A failure never carries provider text, URLs, tokens, ids or response bodies: only fixed codes and numbers.
  */
@@ -15,10 +15,15 @@ import { TrendsFetchError } from "../http/read-only-fetch";
 import type { TrendsPlatform } from "../contract";
 
 export type MonitorErrorCode = "rate_limited" | "transient" | "auth" | "permission" | "not_found" | "invalid";
+/**
+ * Codes the worker (not an adapter) records when it stops a run itself. None of them pauses a monitor in SQL (only auth, permission and
+ * not_found pause), none is retried by the job, and the monitor's next scheduled run is a new run.
+ */
+export type WorkerStopCode = "authority_changed" | "authority_lost" | "consent_changed" | "budget_exhausted";
 
 /** The arguments `studio_trends_fail_run` takes for a failed run (the worker adds location, run, job, worker, lease). */
 export interface MonitorFailure {
-  code: MonitorErrorCode;
+  code: MonitorErrorCode | WorkerStopCode;
   retryable: boolean;
   /** Seconds SQL should wait, or null to let SQL choose. */
   retryAfterSeconds: number | null;
@@ -114,7 +119,7 @@ const failure = (code: MonitorErrorCode, calls: number, reason: string, extra: P
  * | `unavailable` with no status or status >= 500 | transient | yes, `Retry-After` if sent | none |
  * | `auth_invalid` | auth | no | connection_needs_reconnect (user connection) or credential_invalid (API key) |
  * | `permission_denied` | permission | no | permission_denied |
- * | `not_found` | not_found | no | none |
+ * | `not_found` | not_found | no | target_not_found (SQL default) |
  * | `invalid_response` below 500, `blocked_request`, `unavailable` on 4xx | invalid | no | none |
  * | `invalid_response` on 5xx | transient | yes | none |
  * | `TrendsConnectorError` grant_invalid, unsupported_operation, invalid_input | invalid | no | none |
@@ -164,7 +169,7 @@ export function classifyMonitorError(error: unknown, context: ClassifyContext = 
 
 /** The named arguments for `studio_trends_fail_run`, ready for the worker to add location, run, job, worker and lease. */
 export function failRunArgs(f: MonitorFailure): {
-  p_code: MonitorErrorCode; p_retryable: boolean; p_retry_after_seconds: number | null; p_calls: number; p_pause_reason: string | null;
+  p_code: MonitorErrorCode | WorkerStopCode; p_retryable: boolean; p_retry_after_seconds: number | null; p_calls: number; p_pause_reason: string | null;
 } {
   return { p_code: f.code, p_retryable: f.retryable, p_retry_after_seconds: f.retryAfterSeconds, p_calls: f.calls, p_pause_reason: f.pauseReason };
 }

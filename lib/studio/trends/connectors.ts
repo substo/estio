@@ -60,6 +60,10 @@ export interface TrendsConnectorInput {
   videoIds?: readonly string[];
   /** YouTube public discovery (needs `apiKey`): the channel whose uploads playlist is read, one page at a time with `cursor`. */
   channelId?: string;
+  /** Scheduled YouTube reads accept videos only from this channel. */
+  expectedChannelId?: string;
+  /** Additional video ids to reconcile with a scheduled own uploads page. */
+  additionalVideoIds?: readonly string[];
   /** YouTube: ids whose submitted URL was /shorts/. The only way a video becomes `short`. */
   shortsVideoIds?: readonly string[];
   limit?: number;
@@ -468,6 +472,8 @@ function youtubeThumbnail(snippet: Json): string | null {
 async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, deps: TrendsConnectorDeps, http: ReturnType<typeof createReadOnlyFetch>, now: () => Date): Promise<TrendsConnectorResult> {
   const client = createYoutubeClient({ http });
   const shorts = new Set(input.shortsVideoIds ?? []);
+  const expected = input.expectedChannelId;
+  if (expected !== undefined && !uploadsPlaylistId(expected)) throw new TrendsConnectorError("invalid_input");
   if ([...shorts].some(id => !isYoutubeVideoId(id))) throw new TrendsConnectorError("invalid_input");
 
   let body: Json;
@@ -480,9 +486,10 @@ async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, d
       if (input.videoIds.length < 1 || input.videoIds.length > 50) throw new TrendsConnectorError("invalid_input");
       body = await client.videos(input.videoIds, auth);
     } else {
-      const uploads = await client.ownUploads(auth, input.cursor ?? undefined, Math.min(input.limit ?? 20, 20));
+      const uploads = await client.ownUploads(auth, input.cursor ?? undefined, Math.min(input.limit ?? 20, 20), expected);
       nextCursor = uploads.nextPageToken;
-      body = uploads.videoIds.length ? await client.videos(uploads.videoIds, auth) : { items: [] };
+      const ids = [...new Set([...uploads.videoIds, ...input.additionalVideoIds ?? []])];
+      body = ids.length ? await client.videos(ids, auth) : { items: [] };
     }
   } else {
     if (!deps.apiKey) throw new TrendsConnectorError("missing_credential");
@@ -493,7 +500,8 @@ async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, d
       if (!playlist || input.videoIds !== undefined) throw new TrendsConnectorError("invalid_input");
       const page = await client.playlistVideos(playlist, auth, input.cursor ?? undefined, Math.min(input.limit ?? 50, 50));
       nextCursor = page.nextPageToken;
-      body = page.videoIds.length ? await client.videos(page.videoIds, auth) : { items: [] };
+      const ids = [...new Set([...page.videoIds, ...input.additionalVideoIds ?? []])];
+      body = ids.length ? await client.videos(ids, auth) : { items: [] };
     } else {
       const ids = input.videoIds ?? [];
       if (ids.length < 1 || ids.length > 50) throw new TrendsConnectorError("invalid_input");
@@ -507,6 +515,7 @@ async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, d
     const id = idOf(item.id);
     if (!id || !isYoutubeVideoId(id)) continue;
     const snippet = isRecord(item.snippet) ? item.snippet : {};
+    if (expected !== undefined && snippet.channelId !== expected) continue;
     const stats = isRecord(item.statistics) ? item.statistics : {};
     const details = isRecord(item.contentDetails) ? item.contentDetails : {};
     const values: Record<string, unknown> = {};

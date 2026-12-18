@@ -513,7 +513,7 @@ begin
     -- Phase 3 connection commands are asserted by studio/tests/trends-connections-assertions.sql, monitoring commands by
     -- studio/tests/trends-monitor-assertions.sql (they are granted to service_role only where it exists, and are no inbox command).
     and p.proname not in ('studio_trends_share_connection','studio_trends_connection_shared_locations',
-      'studio_trends_set_preferences','studio_trends_begin_run','studio_trends_claim_due_monitors','studio_trends_commit_page','studio_trends_dispatch_denied',
+      'studio_trends_set_preferences','studio_trends_before_request','studio_trends_begin_run','studio_trends_claim_due_monitors','studio_trends_commit_page','studio_trends_dispatch_denied',
       'studio_trends_fail_run','studio_trends_monitor_list','studio_trends_monitor_pause','studio_trends_monitor_refresh','studio_trends_monitor_resume',
       'studio_trends_monitor_revoke','studio_trends_monitor_save','studio_trends_monitor_start','studio_trends_observation_series','studio_trends_purge_expired',
       'studio_trends_record_youtube_notification','studio_trends_youtube_subscription_lookup','studio_trends_youtube_subscription_mark',

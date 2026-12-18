@@ -30,10 +30,6 @@ export const epochSeconds = (ms: number): number => Math.floor((FIXTURE_NOW.getT
 
 // ---- Register ---------------------------------------------------------------------------------------------------------
 
-const OWN_MONITOR: ReadonlyArray<[TrendsPlatform, TrendsAccountType]> = [
-  ["instagram", "instagram_professional"], ["facebook", "facebook_page"], ["tiktok", "tiktok_user"], ["youtube", "youtube_channel"],
-];
-
 function fixtureRegister(): CapabilityEvidence[] {
   const copy: CapabilityEvidence[] = CAPABILITY_REGISTER.map(e => {
     if (e.status === "blocked") return e;
@@ -43,14 +39,7 @@ function fixtureRegister(): CapabilityEvidence[] {
     if (e.platform === "facebook" && e.scope === "own_account" && e.operation === "account.read_own_media") allowedFields = [...allowedFields, "is_hidden", "is_published"];
     return { ...e, status: "verified" as const, reviewExpiresOn: "2027-03-01", allowedFields };
   });
-  const base = CAPABILITY_REGISTER.find(e => e.platform === "instagram" && e.operation === "monitor.schedule")!;
-  for (const [platform, accountType] of OWN_MONITOR) {
-    copy.push({
-      ...base, id: `fixture.${platform}.${accountType}.own_account.monitor.schedule.api_hosted`, platform, accountType, scope: "own_account",
-      status: "verified", reviewExpiresOn: "2027-03-01", requiredGrant: { permissions: [], productAccess: [], appReview: false }, allowedFields: [],
-      connection: "required",
-    });
-  }
+  // The real register now lists the own-account monitor.schedule entries (documented_unverified); every non-blocked entry is verified above.
   return copy;
 }
 
@@ -152,13 +141,15 @@ export interface MonitorSpec {
 }
 
 export function makeMonitor(spec: MonitorSpec): MonitorRunInput {
+  const capabilities = FIXTURE_REGISTER.filter(e => e.platform === spec.platform && e.scope === spec.scope && e.routes.includes("api_hosted") && e.status === "verified");
+  const consent = capabilities.filter(e => e.operation !== "account.read_own_insights");
   const connected = spec.connected ?? !(spec.platform === "youtube" && spec.scope === "rival_public");
   return {
     runId: "run-1", monitorId: "mon-1", mode: spec.mode ?? "discover", app: "estio", platform: spec.platform,
     accountType: spec.accountType ?? ACCOUNT_TYPE[spec.platform], scope: spec.scope, externalAccountId: spec.externalAccountId,
     connectionId: connected ? CONNECTION_IDS[spec.platform] : null, connectionVersion: connected ? CONNECTION_VERSION : null, route: "api_hosted",
-    fields: [], languages: [], markets: [], topics: [], cadenceMinutes: 60, dailyCallBudget: 100, consentVersion: 2, startedBy: USER_OWNER,
-    evidenceIds: ["fixture"], operations: ["monitor.schedule"], cursor: spec.cursor ?? null, cursorVersion: 1, reservedCalls: 4,
+    fields: [...new Set(capabilities.flatMap(e => e.allowedFields))], languages: [], markets: [], topics: [], cadenceMinutes: 60, dailyCallBudget: 100, consentVersion: 2, startedBy: USER_OWNER,
+    evidenceIds: consent.map(e => e.id), operations: consent.map(e => e.operation), cursor: spec.cursor ?? null, cursorVersion: 1, reservedCalls: 4,
     dueChecks: spec.dueChecks ?? [],
   };
 }

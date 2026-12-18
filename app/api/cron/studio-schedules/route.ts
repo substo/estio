@@ -12,12 +12,16 @@ import { dispatchReadingLevels } from "@/lib/studio/knowledge-reading-levels";
 import { dispatchKnowledgeSynthesis } from "@/lib/studio/knowledge-synthesis";
 import { dispatchKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { dispatchKnowledgeTriage } from "@/lib/studio/knowledge-triage";
+import { defaultTrendsAuthority } from "@/lib/studio/trends/authority";
+import { dispatchTrendsMonitors } from "@/lib/studio/trends/monitoring/dispatch";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 export async function GET(request: Request) {
   const auth = verifyCronAuthorization(request);
   if (!auth.ok) return auth.response;
   if (!hasStudioDatabaseConfig()) return Response.json({ skipped: true, reason: "Studio is not configured." }, { headers: { "Cache-Control": "no-store" } });
+  // Retention must run even when an existing schedule or maintenance call fails.
+  const trendsSweep = dispatchTrendsMonitors(studioDb, { authority: defaultTrendsAuthority() }).catch(() => ({ unconfirmed: 1 }));
   try {
     const imports = await studioDb.call<number>("studio_import_knowledge_nudge")
       .then(async advanced => { await deliverImportNotifications(); return { advanced, unconfirmed: false }; })
@@ -37,8 +41,10 @@ export async function GET(request: Request) {
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
     const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));
-    return Response.json({ ...result, imports, discovery, triage, maintenance, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed || imports.unconfirmed || maintenance.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    const trends = await trendsSweep;
+    return Response.json({ ...result, imports, discovery, triage, maintenance, trends, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed || imports.unconfirmed || maintenance.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
+    await trendsSweep;
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }

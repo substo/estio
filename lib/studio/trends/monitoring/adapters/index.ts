@@ -28,7 +28,7 @@ export function adapterFor(platform: unknown): MonitorAdapter {
 
 export interface GrantRequirement {
   /** Where the adapter receives it: the `grant` argument, or a `deps` slot. */
-  slot: "grant" | "metadataGrant" | "insightsGrant";
+  slot: "grant" | "metadataGrant" | "insightsGrant" | "scheduleGrant";
   operation: TrendsOperation;
   scope: TrendsScope;
   accountType: TrendsAccountType;
@@ -92,4 +92,10 @@ export function grantFieldsFor(monitorFields: readonly string[], evidenceAllowed
   const allowed = new Set(evidenceAllowedFields);
   const picked = [...new Set(monitorFields)].filter(f => allowed.has(f));
   return picked.length ? picked : null;
+}
+
+/** Check scheduling and each read as separate operations. */
+export function scheduledGrantRequirements(requirements: RunRequirements): GrantRequirement[] {
+  const { scope, accountType } = requirements.grants[0];
+  return [{ slot: "scheduleGrant", operation: "monitor.schedule", scope, accountType, need: "required" }, ...requirements.grants];
 }
