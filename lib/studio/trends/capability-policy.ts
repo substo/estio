@@ -21,6 +21,13 @@ const READ_OPERATIONS: ReadonlySet<TrendsOperation> = new Set<TrendsOperation>([
   "post.read_public_metadata", "post.read_public_metrics", "account.read_own_media", "account.read_own_insights", "account.discover_public",
 ]);
 
+/** Grants this module issued. A hand-built object, even frozen, is never a grant. */
+const issuedGrants = new WeakSet<object>();
+/** True only for a grant object created by decideTrendsCapability in this process. */
+export function isIssuedGrant(grant: unknown): grant is CapabilityGrant {
+  return typeof grant === "object" && grant !== null && issuedGrants.has(grant);
+}
+
 const deny = (reason: TrendsDenyReason, detail: string): TrendsDecision => ({ allowed: false, reason, detail });
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === "string" && (list as readonly string[]).includes(value);
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 255;
@@ -141,6 +148,7 @@ export function decideTrendsCapability(request: TrendsRequest, ctx: TrendsPolicy
     decidedAt: nowIso,
     stage: request.stage,
   } as const);
+  issuedGrants.add(grant);
   return { allowed: true, grant };
 }
 
@@ -150,7 +158,7 @@ export function decideTrendsCapability(request: TrendsRequest, ctx: TrendsPolicy
  * grant does not belong to this request.
  */
 export function recheckGrant(grant: CapabilityGrant, request: TrendsRequest, ctx: TrendsPolicyContext): TrendsDecision {
-  if (!grant || grant.kind !== "trends_capability_grant" || !Object.isFrozen(grant)) return deny("grant_mismatch", "The grant is not valid.");
+  if (!isIssuedGrant(grant) || grant.kind !== "trends_capability_grant" || !Object.isFrozen(grant)) return deny("grant_mismatch", "The grant is not valid.");
   const decision = decideTrendsCapability({ ...request, stage: "commit" }, ctx);
   if (!decision.allowed) return decision;
   const next = decision.grant;
