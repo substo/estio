@@ -320,7 +320,8 @@ async function runInstagram(grant: CapabilityGrant, input: TrendsConnectorInput,
 
   // account.discover_public
   if (!input.igUserId || !input.username) throw new TrendsConnectorError("invalid_input");
-  const body = await client.businessDiscovery(input.igUserId, input.username, limit, input.cursor ?? undefined);
+  const accountIdAllowed = grant.allowedFields.includes("business_discovery.id");
+  const body = await client.businessDiscovery(input.igUserId, input.username, limit, input.cursor ?? undefined, accountIdAllowed);
   const discovery = isRecord(body.business_discovery) ? body.business_discovery : {};
   const accountKeys = ["username", "followers_count", "media_count", "media", "id"];
   const account: Json = {};
@@ -328,7 +329,8 @@ async function runInstagram(grant: CapabilityGrant, input: TrendsConnectorInput,
   const collector = new Collector(grant, now().toISOString());
   for (const name of extras(discovery, accountKeys)) collector.drop(name);
   const media = isRecord(discovery.media) ? discovery.media : {};
-  for (const item of asArray(media.data)) if (isRecord(item)) collector.addPost(instagramMediaSpec(item, "media.", null, account));
+  const accountId = accountIdAllowed ? idOf(discovery.id) : null;
+  for (const item of asArray(media.data)) if (isRecord(item)) collector.addPost(instagramMediaSpec(item, "media.", accountId, account));
   return collector.result(metaNextCursor(media.paging));
 }
 

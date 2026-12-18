@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MonitorAdapterError } from "../errors";
 import {
-  FIXTURE_NOW, HOUR, IG_OWN_ID, IG_RIVAL, TOKEN, dueCheck, failureOf, fixtureAuthority, igDiscoveryPage, igInsights, igOwnPage, issueGrant, jsonResponse, jsonWith, makeMonitor,
+  FIXTURE_NOW, FIXTURE_REGISTER, HOUR, IG_OWN_ID, IG_RIVAL, TOKEN, dueCheck, failureOf, fixtureAuthority, igDiscoveryPage, igInsights, igOwnPage, issueGrant, jsonResponse, jsonWith, makeMonitor,
   makeRequest, metaErrorBody, path, recordingFetcher, router, type Route,
 } from "../test-support";
 import { instagramAdapter } from "./instagram";
@@ -147,6 +147,23 @@ test("rival account without the caller's Instagram id or with a bad username is 
   const badName = run(grant, rival({ externalAccountId: "not a username!" }), [], {}, { callerAccountId: IG_OWN_ID });
   await assert.rejects(badName.result, MonitorAdapterError);
   assert.equal(badName.fake.calls.length, 0);
+});
+
+test("Business Discovery requests and keeps the creator id only with an explicit field grant", async () => {
+  const providerId = "17841400000000002";
+  const payload = igDiscoveryPage(ITEMS) as { business_discovery: { id?: string } };
+  payload.business_discovery.id = providerId;
+  const routes = [{ match: DISCOVERY, respond: () => jsonResponse(payload) }];
+  const deps = { callerAccountId: IG_OWN_ID };
+  const omitted = run(await rivalGrant(), rival(), routes, {}, deps);
+  assert.ok((await omitted.result).posts.every(post => post.authorExternalId === null));
+  assert.match(omitted.fake.calls[0].parsed.searchParams.get("fields")!, /\)\{username,/);
+
+  const register = FIXTURE_REGISTER.map(entry => entry.platform === "instagram" && entry.operation === "account.discover_public"
+    ? { ...entry, allowedFields: [...entry.allowedFields, "business_discovery.id"] } : entry);
+  const allowed = run(await rivalGrant(fixtureAuthority({ register })), rival(), routes, {}, deps);
+  assert.ok((await allowed.result).posts.every(post => post.authorExternalId === providerId));
+  assert.match(allowed.fake.calls[0].parsed.searchParams.get("fields")!, /\)\{id,username,/);
 });
 
 test("a personal account has no coverage and is refused before any request", async () => {

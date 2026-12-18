@@ -28,10 +28,12 @@ test("the Library page branches to Trends before it lists, searches or mounts an
   const page = code("app/(main)/studio/(tenant)/library/page.tsx");
   const branch = page.indexOf("isTrendsRequest(query)");
   assert.ok(branch > 0, "page branches on isTrendsRequest");
-  assert.match(page.slice(branch, branch + 120), /return <TrendsView/);
+  const end = page.indexOf("\n  }", branch);
+  assert.ok(end > branch, "Trends branch closes before the source views");
+  assert.match(page.slice(branch, end), /return <TrendsView/);
   for (const later of ["listStudioLibrary(locationId", "searchStudio(locationId", "<LibraryBrowse", "<ComputerReadiness"]) {
     const at = page.indexOf(later);
-    assert.ok(at > branch, `${later} comes after the Trends branch`);
+    assert.ok(at > end, `${later} comes after the Trends branch`);
   }
   // Both views read the same switch, so a request for Trends never reaches the saved-source code.
   assert.match(code(`${studio}/trends-view.tsx`), /query\.view === "trends" \|\| hasShareParams\(query\)/);

@@ -97,6 +97,19 @@ evidence "B: legacy roles still absent after the migration: $("${run_b[@]}" -qAt
 evidence "monitoring SQL assertions on the role-free cluster: $(grep -o 'Studio Trends monitoring SQL assertions passed' "$dir_b/assertions.out")"
 "${run_b[@]}" --quiet --file=prisma/migrations/20261219298000_studio_trends_runtime_reads/migration.sql >>"$dir_b/setup.log"
 evidence 'Runtime grant migration also applied without the app or legacy roles.'
+ranking_url="postgresql://studio_test@localhost:$port_b/trends_service?host=$dir_b/socket"
+DATABASE_URL="$ranking_url" DIRECT_URL="$ranking_url" "${run_b[@]}" --quiet \
+  --file=prisma/migrations/20261219299000_studio_trends_ranking_evidence/migration.sql >>"$dir_b/setup.log"
+[ "$("${run_b[@]}" -qAt -c "select count(*) from pg_proc p where p.oid='studio.studio_trends_ranking_evidence_page(text,text,text,timestamptz,jsonb,timestamptz,bigint,integer)'::regprocedure and not exists (select 1 from aclexplode(p.proacl) a where a.grantee<>p.proowner and a.privilege_type='EXECUTE')")" = 1 ]
+evidence 'Ranking evidence migration applied without optional roles and grants execution only to the owner.'
+DATABASE_URL="$ranking_url" DIRECT_URL="$ranking_url" "${run_b[@]}" --quiet \
+  --file=prisma/migrations/20261219300000_studio_trends_ranking_metadata/migration.sql >>"$dir_b/setup.log"
+[ "$("${run_b[@]}" -qAt -c "select count(*) from pg_proc p where p.oid in (
+  'studio.studio_trends_ranking_evidence_batch(text,text,text,timestamptz,jsonb,timestamptz,bigint,integer)'::regprocedure,
+  'studio.studio_trends_validate_ranking_scan(text,text,text,timestamptz,jsonb,integer,jsonb)'::regprocedure,
+  'studio.studio_trends_commit_page(text,uuid,uuid,text,uuid,bigint,text,jsonb,jsonb,integer,jsonb,jsonb)'::regprocedure
+) and not exists (select 1 from aclexplode(p.proacl) a where a.grantee<>p.proowner and a.privilege_type='EXECUTE')")" = 3 ]
+evidence 'Ranking metadata migration applied without optional roles and grants execution only to the owner.'
 evidence "replaced T1 hook pauses monitors on B: $("${run_b[@]}" -qAt -c "select (prosrc like '%connection_revoked%')::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='studio' and p.proname='studio_trends_connections_revoked'")"
 
 # Supabase- or role-specific features the migration would need (any hit is listed, none is expected).

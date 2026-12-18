@@ -12,10 +12,11 @@
  * - Idempotent retries: `already_committed` (the run or the cursor version) returns success without a write.
  * - SQL owns scheduling: a failure goes to `studio_trends_fail_run` (backoff, pause, budget settlement); the job then ends as a
  *   recorded failure, because the run is closed and the monitor's next run is a new run with a new job.
- * - The monitoring path stores monitor observations only. It starts no Library import, no media or text processing and no model call.
+ * - Monitoring stores observations and their permitted same-page metadata. It starts no Library import, media processing or model call.
  */
 import { Prisma } from "@prisma/client";
 import { createTrendsAuthority, type TrendsAuthority } from "../authority";
+import { isIssuedGrant } from "../capability-policy";
 import type { StudioDb } from "../../db";
 import { StudioDbError } from "../../db";
 import { StudioJobError, type StudioJobHandler } from "../../worker/handlers";
@@ -242,7 +243,12 @@ export function createTrendsMonitorHandler(deps: TrendsMonitorDeps): StudioJobHa
       try { args = toCommitArgs(page, { platform: monitor.platform, grant: main, postGrant: gate.grants.metadataGrant, observationGrants: issued.map(({ grant }) => grant), now: at, expectedCursorVersion: monitor.cursorVersion, notifiedVideoIds: request.notifiedVideoIds }); }
       catch { return await failRun(classifyMonitorError(new MonitorAdapterError("invalid_page"), { platform: monitor.platform, calls: page.calls, now: at })); }
       let committed: { outcome?: string; reason?: string; postsNew?: number; observationsWritten?: number };
-      try { committed = await deps.db.call(`studio_trends_commit_page`, { ...fence, ...args }); }
+      const metadataGrant = gate.grants.metadataGrant ?? main;
+      const snapshot = isIssuedGrant(metadataGrant) && args.p_posts.length && args.p_observations.length
+        ? { observedAt: at.toISOString(), operation: metadataGrant.operation,
+            evidenceId: metadataGrant.evidenceId, fields: metadataGrant.allowedFields }
+        : null;
+      try { committed = await deps.db.call("studio_trends_commit_page", { ...fence, ...args, p_snapshot: snapshot }); }
       catch (error) {
         const code = sqlCode(error);
         if (code === "40001") throw lease();

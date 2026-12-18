@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Real SQL for Studio Trends phase 3 monitoring (monitors, consent versions, claim, budgets, worker fences, commit, retention, series),
 # with every Studio migration in order on a disposable PostgreSQL 17 cluster, then the assertions and the parallel-session concurrency
-# script. Then any lib/studio/trends/monitoring/*.db.test.ts runs its real SQL against a copy of the same database (skipped when there is none).
+# script. Then the monitoring and ranking database tests run against copies of the same database.
 # No credentials, network, providers or production database: only this cluster's private Unix socket.
 set -euo pipefail
 export LC_ALL=C LANG=C
@@ -19,9 +19,9 @@ pg_ctl -D "$test_dir/db" -l "$test_dir/server.log" -o "-k $test_dir/socket -h ''
 run=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql --no-psqlrc --host="$test_dir/socket" --port=$port --username=studio_test --dbname=postgres --set=ON_ERROR_STOP=1)
 "${run[@]}" --quiet --file=studio/tests/crm-fixture.sql --file=prisma/migrations/20261028100000_studio_schema/migration.sql --file=studio/tests/crm-fixture-writes.sql >"$test_dir/setup.log"
 "${run[@]}" --quiet --command='CREATE ROLE estio_app LOGIN; GRANT service_role TO estio_app; GRANT USAGE ON SCHEMA studio TO service_role;' >>"$test_dir/setup.log"
-# Every Studio migration in timestamp order, through the Trends runtime grants (see scripts/test-studio-trends-inbox.sh).
+# Every Studio migration in timestamp order, including ranking evidence (see scripts/test-studio-trends-inbox.sh).
 migrations=$(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|knowledge_|brand_profile|ai_route|crm_ai_route)' | sort | grep -v '^20261028100000_')
-for required in 20261219295000_studio_trends_review_inbox 20261219296000_studio_trends_connections 20261219297000_studio_trends_monitoring 20261219298000_studio_trends_runtime_reads; do
+for required in 20261219295000_studio_trends_review_inbox 20261219296000_studio_trends_connections 20261219297000_studio_trends_monitoring 20261219298000_studio_trends_runtime_reads 20261219299000_studio_trends_ranking_evidence 20261219300000_studio_trends_ranking_metadata; do
   case "$migrations" in *"$required"*) ;; *) echo "$required is missing from the migration list" >&2; exit 1 ;; esac
 done
 "${run[@]}" --quiet --command='CREATE TABLE public.settings_documents (scope_type text, scope_id text, domain text, payload jsonb)' >>"$test_dir/setup.log"
@@ -62,11 +62,11 @@ if [ "${TRENDS_SERVICE_ONLY:-}" != 1 ]; then
   "${run[@]}" --file=studio/tests/trends-runtime-reads-assertions.sql --file=studio/tests/trends-monitor-assertions.sql
   bash studio/tests/trends-monitor-concurrency.sh "$test_dir/socket" "$port" "$test_dir"
 fi
-# TypeScript service tests of the monitoring worker and service: every database variable points at the disposable cluster, so nothing falls back to a .env file.
+# TypeScript monitoring and ranking database tests: every database variable points at the disposable cluster, so nothing falls back to a .env file.
 shopt -s nullglob
-service_tests=(lib/studio/trends/monitoring/*.db.test.ts)
+service_tests=(lib/studio/trends/monitoring/*.db.test.ts lib/studio/trends/ranking/*.db.test.ts)
 if [ "${#service_tests[@]}" = 0 ]; then
-  echo "No lib/studio/trends/monitoring/*.db.test.ts yet: service tests skipped."
+  echo "No monitoring or ranking database tests found."
 else
   service_url="postgresql://studio_test@localhost:$port/trends_service?host=$test_dir/socket"
   for service_test in "${service_tests[@]}"; do

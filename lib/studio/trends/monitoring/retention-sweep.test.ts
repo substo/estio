@@ -24,10 +24,10 @@ test("one step when nothing reaches the batch size", async () => {
 });
 
 test("repeats while a step finds a full batch, and adds the counts", async () => {
-  const { fake, calls } = db([{ observationsDeleted: 10 }, { observationsDeleted: 10, notificationsDeleted: 2 }, { observationsDeleted: 4 }]);
+  const { fake, calls } = db([{ metadataDeleted: 10 }, { observationsDeleted: 10, notificationsDeleted: 2 }, { observationsDeleted: 4 }]);
   const result = await runRetentionSweep(fake, { batchSize: 10, maxBatches: 5 });
   assert.equal(calls.length, 3);
-  assert.deepEqual([result.observationsDeleted, result.notificationsDeleted, result.batches, result.more], [24, 2, 3, false]);
+  assert.deepEqual([result.observationsDeleted, result.metadataDeleted, result.notificationsDeleted, result.batches, result.more], [14, 10, 2, 3, false]);
 });
 
 test("stops at the batch limit and says more work is left", async () => {

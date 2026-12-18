@@ -9,7 +9,7 @@ import type { StudioDb } from "../../db";
 
 export interface PurgeCounts {
   planMissed: number; observationsDeleted: number; displayCleared: number; contendersDeleted: number;
-  notificationsDeleted: number; usageDeleted: number; runsDeleted: number;
+  notificationsDeleted: number; usageDeleted: number; runsDeleted: number; metadataDeleted: number;
 }
 
 export interface RetentionSweepResult extends PurgeCounts {
@@ -28,12 +28,12 @@ export interface RetentionSweepOptions {
   deadline?: number;
 }
 
-const KEYS: ReadonlyArray<keyof PurgeCounts> = ["planMissed", "observationsDeleted", "displayCleared", "contendersDeleted", "notificationsDeleted", "usageDeleted", "runsDeleted"];
+const KEYS: ReadonlyArray<keyof PurgeCounts> = ["planMissed", "observationsDeleted", "displayCleared", "contendersDeleted", "notificationsDeleted", "usageDeleted", "runsDeleted", "metadataDeleted"];
 
 export async function runRetentionSweep(db: Pick<StudioDb, "call">, options: RetentionSweepOptions = {}): Promise<RetentionSweepResult> {
   const batchSize = Math.min(5000, Math.max(1, Math.floor(options.batchSize ?? 1000)));
   const maxBatches = Math.max(1, Math.floor(options.maxBatches ?? 5));
-  const total: RetentionSweepResult = { planMissed: 0, observationsDeleted: 0, displayCleared: 0, contendersDeleted: 0, notificationsDeleted: 0, usageDeleted: 0, runsDeleted: 0, batches: 0, more: false };
+  const total: RetentionSweepResult = { planMissed: 0, observationsDeleted: 0, displayCleared: 0, contendersDeleted: 0, notificationsDeleted: 0, usageDeleted: 0, runsDeleted: 0, metadataDeleted: 0, batches: 0, more: false };
   for (let i = 0; i < maxBatches; i += 1) {
     if (options.deadline !== undefined && Date.now() >= options.deadline) { total.more = true; break; }
     const step = await db.call<Partial<PurgeCounts>>("studio_trends_purge_expired", { p_now: (options.now ?? new Date()).toISOString(), p_limit: batchSize });
