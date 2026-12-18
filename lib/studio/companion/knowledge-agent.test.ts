@@ -587,3 +587,34 @@ test("an exhausted direct video lease stops before tool or provider dispatch", a
     promptVersion: knowledgeAgentVersion, runBudget,
   } }, context), (error: unknown) => error instanceof StudioJobError && error.code === "knowledge_budget_exhausted");
 });
+
+test("native context refusal narrows the scheduled exchange without retrying a model or writing coverage", async () => {
+  for (const reason of ["context_limit", "cli_output_limit"] as const) {
+    let calls = 0;
+    const reduced: string[] = [];
+    const run = createKnowledgeAgentHandler({
+      ...base,
+      conversationRecovery: {
+        collection: async () => undefined,
+        reduce: async job => { reduced.push(job.id); },
+      },
+      fetcher: async () => assert.fail("A refused native comparison must not stage coverage"),
+      adapter: () => ({
+        provider: "codex",
+        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
+        generate: async request => {
+          calls++;
+          assert.match(request.knowledgeAgent!.skill, /Reserve a call to stage coverage/);
+          throw new InvalidProviderResult(reason);
+        },
+      }),
+    });
+    await assert.rejects(run({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id,
+      sourceKind: "watch", promptVersion: knowledgeAgentVersion, watchId: id, collectionId: id,
+      runBudget: { deadline: new Date(Date.now() + 10_000).toISOString(),
+        remainingMs: 10_000, remainingTokens: 96_000, unitMs: 10_000, unitTokens: 96_000, paidMicros: 0 } } }, context),
+    { code: "knowledge_context_limit" });
+    assert.equal(calls, 1);
+    assert.deepEqual(reduced, [id]);
+  }
+});

@@ -1,8 +1,8 @@
 # Knowledge v2 delivery report
 
-**17 December 2026 · Live for internal use · Final acceptance open**
+**18 December 2026 · Live for internal use · Final acceptance open**
 
-All seven phases are live for internal use. **Video learning is partially verified.** [The two Library tests](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) have saved changes and citations. [Phase 5](2026-12-16/knowledge-v2-natural-conversation-check.md) also remains open. The automatic import saved zero of 33 conversation turns. The saved position is intact. Paste, Ask AI, correction, Undo and saved citations passed earlier live tests. Keep public launch and unattended conversation learning open.
+All seven phases are live for internal use. **Video learning is partially verified.** [The two Library tests](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) have saved changes and citations. [Phase 5](2026-12-18/knowledge-v2-watch-recovery.md) also remains open. The automatic import saved zero of 33 conversation turns. The saved position is intact. Paste, Ask AI, correction, Undo and saved citations passed earlier live tests. Keep public launch and unattended conversation learning open.
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
@@ -131,7 +131,7 @@ The [live Codex comparison](2026-12-16/knowledge-v2-natural-conversation-check.m
 ## What will close acceptance
 
 1. **Reduce repeated video input.** Populated [disposable comparisons](2026-12-16/knowledge-v2-library-comparison-companion-101.md) passed. Live model usage remains unverified. Keep the unlinked recording out of any retry.
-2. **Resolve the first exchange.** The [offline 47-read test](2026-12-16/knowledge-v2-conversation-round-budget.md) passed with synthetic receipts. The live watch still holds its original position. Verify a natural comparison after a separately reviewed Mac change. At 08:58 UTC, the next eligible check was 19:35 UTC on 16 December. Eligibility does not guarantee completion. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
+2. **Resolve the first exchange.** The [18 December investigation](2026-12-18/knowledge-v2-watch-recovery.md) traced both failures to one existing stop. Three older jobs have expired watch tokens. No replay is needed. Companion 107 passed offline checks. The release and historical cleanup await approval. The next scheduled check was due at 22:44:31 UTC on 18 December. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
 3. **Close the remaining acceptance checks** in the table under the [agreed test scope](2026-12-14/knowledge-v2-release-acceptance.md). The [quality targets](knowledge-v2-architecture.md#17-how-i-would-measure-quality) for duplicate detection, claim support and planned versus implemented features remain unproven across the full evaluation set.
 4. **Keep privacy erasure off** until separate approval and [recovery verification](knowledge-erasure-recovery.md). Ordinary source removal preserves citations. It does not erase every copy.
 

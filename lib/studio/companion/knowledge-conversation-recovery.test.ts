@@ -45,13 +45,17 @@ test("scheduled conversation recovery halves whole units and stops an unchanged 
   const one = collection();
   const recordName = createHash("sha256").update(JSON.stringify([deviceId, one.location_id, watchId])).digest("hex") + ".json";
   const stopped = createHash("sha256").update(JSON.stringify([turn])).digest("hex");
-  await writeFile(join(directory, recordName), JSON.stringify({ limit: 1, stopped }), { mode: 0o600 });
+  await writeFile(join(directory, recordName), JSON.stringify({ limit: 1, stopped, stoppedStrategy: 4 }), { mode: 0o600 });
   assert.equal((await recovery().collection(one))!.limit, 1, "A new strategy preserves the old recovery limit");
   await (await recovery().collection(one))!.record(batch([turn]), 1);
   await failed(one);
   const unchanged = (await recovery().collection(collection()))!;
   assert.equal(unchanged.limit, 1);
   await assert.rejects(() => unchanged.record(batch([turn]), 1), { code: "knowledge_context_limit" });
+
+  await writeFile(join(directory, recordName), JSON.stringify({ limit: 1, stopped, stoppedStrategy: 6 }), { mode: 0o600 });
+  const newer = (await recovery().collection(collection()))!;
+  await assert.rejects(() => newer.record(batch([turn]), 1), { code: "knowledge_context_limit" });
 
   const changed = collection();
   await (await recovery().collection(changed))!.record(batch([{ ...turn, text: "The approved gauge changed." }]), 1);

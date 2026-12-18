@@ -21,7 +21,9 @@ const plan = z.object({
   stopped: fingerprint.optional(),
   stoppedStrategy: z.number().int().positive().optional(),
 });
-const comparisonStrategy = 4;
+// Strategy 5 batches independent reads and budgets cumulative model rounds.
+// Preserve the saved one-exchange boundary and never downgrade a newer stop.
+const comparisonStrategy = 5;
 
 const positionHash = (positions: ConversationBatch["positions"]) => hash(Object.entries(positions).sort(([a], [b]) => a.localeCompare(b)));
 
@@ -63,7 +65,7 @@ export function createConversationRecovery(directory: string, deviceId: string) 
         async record(batch: ConversationBatch, exchanges: number) {
           if (!exchanges && !state.collection && !state.limit) return;
           const digest = hash(batch.turns);
-          if (exchanges === 1 && state.stopped === digest && state.stoppedStrategy === comparisonStrategy) {
+          if (exchanges === 1 && state.stopped === digest && (state.stoppedStrategy ?? 0) >= comparisonStrategy) {
             throw new StudioJobError("knowledge_context_limit",
               "The same whole exchange exceeded the comparison allowance. The saved position did not advance.", false);
           }
