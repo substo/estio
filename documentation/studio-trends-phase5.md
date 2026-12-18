@@ -23,6 +23,10 @@ Branch `t3/studio-phase-five-delivery` fast-forwarded to Phase 4 `9c48581bf681d7
 - Before a full typecheck or build, run `python3 scripts/local-heavy-work.py status` and use `npm run typecheck` / `npm run build`. Prefer targeted `tsc` and focused `vitest` runs.
 - Commit verified work with a clear message. Do not push. Record exact commands and results in this document under your subtask.
 
+## Model rule
+
+Owner update for 18 December 2026, Cyprus time: every Studio Trends subtask uses only Claude Opus 5.5 or Claude Sonnet 5.5 with high reasoning effort. No other provider or model, also when Claude is limited. If Claude is rate limited, keep the work, pause new assignments until the reset and report it.
+
 ## Switches
 
 All default off. Values are allowlists of Location IDs unless noted. Subtask 1 fixed these names. Only the exact value `1` turns a switch on. All names are in `lib/studio/trends/devices/switches.ts`.
