@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Studio Trends phase 1: access audit and capability checks (2026-12-18, release candidate)
+
+Server-only code under `lib/studio/trends` adds the evidence register, a default-deny capability policy, read-only official-API connectors, redacted probes (`scripts/studio-trends-probe.ts`) and authority wiring for app, Location, membership, connection, permissions, fields, provenance, route and retention. Trends is opt-in and off (`STUDIO_TRENDS_ENABLED` and `STUDIO_TRENDS_LOCATION_IDS` unset). No route, UI, schedule or migration was added. No API capability is verified: neither app has Meta or TikTok app credentials for these products, and no YouTube probe key is configured. Only manual public links are granted. Blocked cases, probe procedure, pending live checks and the phase 2–5 handoff: [studio-trends-phase1.md](studio-trends-phase1.md). Plan: [studio-trends-plan.md](studio-trends-plan.md).
+
 ## Studio Library YouTube comments (2026-12-17, release candidate)
 
 **Fetch comments** runs on the paired Mac and skips video metadata. **Fetch details** still fetches metadata and comments. Both actions add rows by YouTube ID per Library source and video. Saved text and thread order stay available after a repeat, partial, or failed fetch. Older imports without YouTube IDs retain their saved text. Each fetch reports how many new comments and replies it saved. The Mac reports `sourceCommentsVersion: 1` before it can accept standalone requests.
