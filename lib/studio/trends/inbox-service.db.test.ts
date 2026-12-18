@@ -16,12 +16,13 @@ import { combinedOptInSource, envOptInSource, studioOptInSource } from "./opt-in
 
 // ---- Safety: only the disposable cluster this runner created -------------------------------------------------------
 const databaseUrl = process.env.STUDIO_TEST_DATABASE_URL;
+const fixtureUrl = process.env.STUDIO_TEST_FIXTURE_DATABASE_URL;
 const port = process.env.STUDIO_TEST_PORT;
 function assertDisposableUrl(raw: string): string {
   const url = new URL(raw);
   const socket = url.searchParams.get("host");
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  // A Unix socket inside this runner's own temp directory, or a loopback address. Never a remote host.
+  // Prisma requires a hostname in the URL. The socket connects to the runner's temp directory.
   if (!loopback || !socket || !socket.startsWith("/") || !socket.includes("/estio-trends-inbox.") || !port || String(url.port) !== port) {
     throw new Error("Refusing to run: the database URL is not the disposable Unix-socket cluster of the Trends runner.");
   }
@@ -36,6 +37,17 @@ const enabled = Boolean(databaseUrl);
 const client: PrismaClient = enabled
   ? new PrismaClient({ datasources: { db: { url: assertDisposableUrl(databaseUrl!) } } })
   : (undefined as never);
+// The runtime client never uses the fixture login. Fixture writes need the owner.
+function fixtureDatabaseUrl(raw: string): string {
+  const expected = new URL(assertDisposableUrl(databaseUrl!));
+  assert.equal(expected.username, "estio_app");
+  expected.username = "studio_test";
+  assert.equal(raw, expected.href, "fixture login must use the same disposable socket and database");
+  return raw;
+}
+const fixtures = enabled && fixtureUrl
+  ? new PrismaClient({ datasources: { db: { url: fixtureDatabaseUrl(fixtureUrl) } } })
+  : client;
 const test = enabled ? baseTest : baseTest.skip;
 const db = createStudioDb(client);
 
@@ -111,43 +123,57 @@ before(async () => {
   assert.equal(marker.addr, null, "connected through a Unix socket, not a network address");
   assert.equal(String(marker.marker), port, "disposable marker table present");
   assert.equal(marker.db, "trends_service");
+  if (fixtureUrl) {
+    const role = await one(Prisma.sql`select session_user::text as login, current_user::text as role,
+      rolsuper, rolbypassrls from pg_roles where rolname = current_user`);
+    assert.deepEqual(role, { login: "estio_app", role: "estio_app", rolsuper: false, rolbypassrls: false });
+    const isDenied = (error: unknown) =>
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2010" && error.meta?.code === "42501";
+    await assert.rejects(client.$executeRaw`update studio.studio_trends_settings set enabled = false where false`, isDenied);
+    await assert.rejects(client.$queryRaw`select 1 from studio.studio_trends_contender_aliases where false`, isDenied);
+  }
   // People get display names in this disposable copy of the CRM user table (the real one has them; the stand-in did not).
-  await client.$executeRaw`alter table public."User" add column "firstName" text, add column "lastName" text, add column name text`;
-  await client.$executeRaw`update public."User" set "firstName"='Ana', "lastName"='Member' where id='estio:tr_member_a'`;
-  await client.$executeRaw`update public."User" set name='ana@example.invalid' where id='estio:tr_member_a2'`;
-  await client.$executeRaw`update public."User" set "firstName"='Ada', "lastName"='Admin' where id='estio:tr_admin_a'`;
+  await fixtures.$executeRaw`alter table public."User" add column "firstName" text, add column "lastName" text, add column name text`;
+  await fixtures.$executeRaw`update public."User" set "firstName"='Ana', "lastName"='Member' where id='estio:tr_member_a'`;
+  await fixtures.$executeRaw`update public."User" set name='ana@example.invalid' where id='estio:tr_member_a2'`;
+  await fixtures.$executeRaw`update public."User" set "firstName"='Ada', "lastName"='Admin' where id='estio:tr_admin_a'`;
   for (const loc of [LIST, FILT]) {
-    await client.$executeRaw`select public.test_location(${loc}, 'estio', ${loc})`;
-    await client.$executeRaw`select public.test_member(${loc}, 'tl_admin', 'admin')`;
-    await client.$executeRaw`select public.test_member(${loc}, 'tl_member', 'member')`;
+    await fixtures.$executeRaw`select public.test_location(${loc}, 'estio', ${loc})`;
+    await fixtures.$executeRaw`select public.test_member(${loc}, 'tl_admin', 'admin')`;
+    await fixtures.$executeRaw`select public.test_member(${loc}, 'tl_member', 'member')`;
   }
 });
-after(async () => { if (enabled) await client.$disconnect(); });
+after(async () => {
+  if (!enabled) return;
+  await client.$disconnect();
+  if (fixtures !== client) await fixtures.$disconnect();
+});
 
 // ---- Opt-in -----------------------------------------------------------------------------------------------------------
 test("combinedOptInSource: the env kill switch and the Location row must both allow", async () => {
-  await client.$executeRaw`delete from studio.studio_trends_settings`;
+  await fixtures.$executeRaw`delete from studio.studio_trends_settings`;
   const combined = combinedOptInSource(envOptInSource(env), studioOptInSource(db));
   const matrix = async () => ({ ea: (await combined.read("estio", EA)).enabled, eb: (await combined.read("estio", EB)).enabled });
   delete env.STUDIO_TRENDS_ENABLED; delete env.STUDIO_TRENDS_LOCATION_IDS;
   assert.deepEqual(await matrix(), { ea: false, eb: false }, "env off, no rows");
   setEnv(EA);
   assert.deepEqual(await matrix(), { ea: false, eb: false }, "env on for A, no rows: a missing row is off");
-  await client.$executeRaw`insert into studio.studio_trends_settings(location_id,app,enabled,updated_by_clerk_user_id) values (${EA},'estio',true,'tr_admin_a'),(${EB},'estio',true,'tr_admin_b')`;
+  await fixtures.$executeRaw`insert into studio.studio_trends_settings(location_id,app,enabled,updated_by_clerk_user_id) values (${EA},'estio',true,'tr_admin_a'),(${EB},'estio',true,'tr_admin_b')`;
   assert.deepEqual(await matrix(), { ea: true, eb: false }, "A: env on and row on; B: row on but env does not list it");
   env.STUDIO_TRENDS_ENABLED = "0";
   assert.deepEqual(await matrix(), { ea: false, eb: false }, "env kill switch off wins over rows");
   setEnv(EA, EB);
-  await client.$executeRaw`update studio.studio_trends_settings set enabled=false where location_id=${EB}`;
+  await fixtures.$executeRaw`update studio.studio_trends_settings set enabled=false where location_id=${EB}`;
   assert.deepEqual(await matrix(), { ea: true, eb: false }, "row off wins over env on");
   assert.equal((await studioOptInSource(db).read("substo", EA)).enabled, false, "the row is read for its own app only");
   assert.equal((await studioOptInSource(db).read("estio", "x".repeat(300))).enabled, false);
-  await client.$executeRaw`delete from studio.studio_trends_settings`;
+  await fixtures.$executeRaw`delete from studio.studio_trends_settings`;
 });
 
 // ---- Settings, switch and disabled results ---------------------------------------------------------------------
 test("disabled and unavailable results are typed; the admin switch is versioned and keeps data", async () => {
-  await client.$executeRaw`delete from studio.studio_trends_settings`;
+  await fixtures.$executeRaw`delete from studio.studio_trends_settings`;
   setEnv(EA, EB, SA, LIST, FILT);
   const before = await as("tr_member_a").getTrendsInboxAccess(EA);
   assert.deepEqual([before?.member, before?.isAdmin, before?.available, before?.enabled, before?.settingsVersion], [true, false, true, false, 0]);
@@ -240,7 +266,7 @@ test("tenant rejection: other Location, other realm, platform admin, removed mem
   assert.equal((await as("tr_dual", "estio").getTrendsInboxAccess(EA))?.member, true);
   // Removed membership: the write fence and the read gate both refuse.
   ok(await as("tr_removed").listContenders(EA, FILTERS(), null, 5));
-  await client.$executeRaw`delete from public."UserLocationRole" where "userId"='estio:tr_removed' and "locationId"=${EA}`;
+  await fixtures.$executeRaw`delete from public."UserLocationRole" where "userId"='estio:tr_removed' and "locationId"=${EA}`;
   bad(await as("tr_removed").listContenders(EA, FILTERS(), null, 5), 403, "not_member");
   as("tr_removed");
   bad(await sendCurrent(EA, "https://www.instagram.com/reel/Cremoved/"), 403, "not_member");
@@ -302,10 +328,10 @@ test("submit: Instagram, TikTok, Facebook and YouTube links, tracking parameters
   assert.equal((await sent("https://www.youtube.com/@CreatorName")).item?.linkKind, "profile");
 
   // Stored origins keep the normalized link only: no tracking parameter anywhere in the new tables.
-  const leaked = await one<{ n: number }>(Prisma.sql`select (
+  const [leaked] = await fixtures.$queryRaw<{ n: number }[]>`select (
     (select count(*) from studio.studio_trends_origins where location_id=${EA} and submitted_url ~* '(utm_|igsh|fbclid|si=|sender_device|is_from_webapp|feature=|__tn__|ref=)') +
     (select count(*) from studio.studio_trends_contender_aliases where location_id=${EA} and alias_url ~* '(utm_|igsh|fbclid|si=|sender_device|is_from_webapp|feature=|__tn__|ref=)') +
-    (select count(*) from studio.studio_trends_contenders where location_id=${EA} and canonical_url ~* '(utm_|igsh|fbclid|si=|sender_device|is_from_webapp|feature=|__tn__|ref=)'))::int as n`);
+    (select count(*) from studio.studio_trends_contenders where location_id=${EA} and canonical_url ~* '(utm_|igsh|fbclid|si=|sender_device|is_from_webapp|feature=|__tn__|ref=)'))::int as n`;
   assert.equal(leaked.n, 0);
   // Every contender has a phase 1 evidence id and manual provenance; every one starts "new" at version 1 with an add event.
   assert.equal((await one<{ n: number }>(Prisma.sql`select count(*)::int n from studio.studio_trends_contenders where location_id=${EA} and (provenance<>'manual_link' or evidence_id is null)`)).n, 0);
@@ -372,11 +398,11 @@ interface Seed { id: string; us: number; platform?: string; author?: string | nu
 async function seed(loc: string, anchor: string, rows: Seed[]) {
   for (const r of rows) {
     const platform = r.platform ?? "instagram";
-    await client.$executeRaw`insert into studio.studio_trends_contenders(location_id,id,app,platform,link_kind,external_id,canonical_url,format,author,evidence_id,topic,language,market,created_by_clerk_user_id,created_at,updated_at)
+    await fixtures.$executeRaw`insert into studio.studio_trends_contenders(location_id,id,app,platform,link_kind,external_id,canonical_url,format,author,evidence_id,topic,language,market,created_by_clerk_user_id,created_at,updated_at)
       values (${loc},${r.id}::uuid,'estio',${platform},${r.kind ?? "post"},${"seed" + r.id.slice(-6)},${`https://www.${platform}.com/seed/${r.id}`},'unknown',${r.author ?? null},'ev_seed',${r.topic ?? null},${r.language ?? null},${r.market ?? null},'tl_member',
         ${anchor}::timestamptz + (${String(r.us)}::bigint * interval '1 microsecond'), ${anchor}::timestamptz + (${String(r.us)}::bigint * interval '1 microsecond'))`;
-    await client.$executeRaw`insert into studio.studio_trends_reviews(location_id,contender_id,state,version,dismiss_reason) values (${loc},${r.id}::uuid,${r.state ?? "new"},1,${r.reason ?? null})`;
-    await client.$executeRaw`insert into studio.studio_trends_origins(location_id,contender_id,origin,request_key,submitted_url,actor) values (${loc},${r.id}::uuid,'paste',gen_random_uuid(),${`https://www.${platform}.com/seed/${r.id}`},'tl_member')`;
+    await fixtures.$executeRaw`insert into studio.studio_trends_reviews(location_id,contender_id,state,version,dismiss_reason) values (${loc},${r.id}::uuid,${r.state ?? "new"},1,${r.reason ?? null})`;
+    await fixtures.$executeRaw`insert into studio.studio_trends_origins(location_id,contender_id,origin,request_key,submitted_url,actor) values (${loc},${r.id}::uuid,'paste',gen_random_uuid(),${`https://www.${platform}.com/seed/${r.id}`},'tl_member')`;
   }
 }
 const D = 86_400_000_000, H = 3_600_000_000;
@@ -615,8 +641,8 @@ test("import: new, reused, archived, binned; a second click returns the same sou
 
   // 5. An existing Library source with the same URL is reused and not modified (and an edited one stays edited).
   const existing = randomUUID();
-  await client.$executeRaw`select studio.studio_save_record(${EA}, ${existing}::uuid, 'reference', 'Edited by hand', ${JSON.stringify({ url: "https://www.instagram.com/p/Cexist1/", note: "mine" })}::jsonb, 0, 'tr_admin_a')`;
-  await client.$executeRaw`update studio.studio_records set created_at=now()-interval '3 days', updated_at=now()-interval '2 days' where id=${existing}::uuid`;
+  await fixtures.$executeRaw`select studio.studio_save_record(${EA}, ${existing}::uuid, 'reference', 'Edited by hand', ${JSON.stringify({ url: "https://www.instagram.com/p/Cexist1/", note: "mine" })}::jsonb, 0, 'tr_admin_a')`;
+  await fixtures.$executeRaw`update studio.studio_records set created_at=now()-interval '3 days', updated_at=now()-interval '2 days' where id=${existing}::uuid`;
   const snap = () => one<{ row: unknown }>(Prisma.sql`select to_jsonb(r) as row from studio.studio_records r where id=${existing}::uuid`);
   const before = await snap();
   const dup = ok(await send(EA, "https://www.instagram.com/p/Cexist1/?utm_source=a"));
@@ -626,7 +652,7 @@ test("import: new, reused, archived, binned; a second click returns the same sou
 
   // 6. Archived source: reused and stays archived. The item reports it.
   const archivedId = randomUUID();
-  await client.$executeRaw`select studio.studio_save_record(${EA}, ${archivedId}::uuid, 'reference', 'Archived one', ${JSON.stringify({ url: "https://www.instagram.com/p/Carch01/", archived: true })}::jsonb, 0, 'tr_admin_a')`;
+  await fixtures.$executeRaw`select studio.studio_save_record(${EA}, ${archivedId}::uuid, 'reference', 'Archived one', ${JSON.stringify({ url: "https://www.instagram.com/p/Carch01/", archived: true })}::jsonb, 0, 'tr_admin_a')`;
   const archivedBefore = await one<{ row: unknown }>(Prisma.sql`select to_jsonb(r) as row from studio.studio_records r where id=${archivedId}::uuid`);
   const arch = ok(await send(EA, "https://www.instagram.com/p/Carch01/"));
   const archived = ok(await watched("import archived", () => as("tr_member_a").importContenderLink(EA, arch.contenderId, { expectedVersion: 1 })));
@@ -635,15 +661,15 @@ test("import: new, reused, archived, binned; a second click returns the same sou
 
   // 7. A binned source is not reused: a new source is created, and the binned one stays binned.
   const binnedId = randomUUID();
-  await client.$executeRaw`select studio.studio_save_record(${EA}, ${binnedId}::uuid, 'reference', 'Binned one', ${JSON.stringify({ url: "https://www.instagram.com/p/Cbin001/" })}::jsonb, 0, 'tr_admin_a')`;
-  await client.$executeRaw`update studio.studio_records set deleted_at=now()-interval '1 day' where id=${binnedId}::uuid`;
+  await fixtures.$executeRaw`select studio.studio_save_record(${EA}, ${binnedId}::uuid, 'reference', 'Binned one', ${JSON.stringify({ url: "https://www.instagram.com/p/Cbin001/" })}::jsonb, 0, 'tr_admin_a')`;
+  await fixtures.$executeRaw`update studio.studio_records set deleted_at=now()-interval '1 day' where id=${binnedId}::uuid`;
   const bin = ok(await send(EA, "https://www.instagram.com/p/Cbin001/"));
   const fresh = ok(await watched("import binned", () => as("tr_member_a").importContenderLink(EA, bin.contenderId, { expectedVersion: 1 }), 1));
   assert.deepEqual([fresh.reused, fresh.recordId === binnedId], [false, false]);
   assert.equal((await one<{ binned: boolean }>(Prisma.sql`select deleted_at is not null as binned from studio.studio_records where id=${binnedId}::uuid`)).binned, true);
 
   // 8. A source that is binned AFTER import leaves the review "imported" and unavailable; the next import creates a new source.
-  await client.$executeRaw`update studio.studio_records set deleted_at=now() where id=${fresh.recordId}::uuid`;
+  await fixtures.$executeRaw`update studio.studio_records set deleted_at=now() where id=${fresh.recordId}::uuid`;
   const stale = ok(await as("tr_member_a").getContender(EA, bin.contenderId)).contender;
   assert.deepEqual([stale.review.state, stale.review.sourceAvailable], ["imported", false]);
   const again = ok(await watched("import after bin", () => as("tr_member_a").importContenderLink(EA, bin.contenderId, { expectedVersion: stale.review.version }), 1));
@@ -651,7 +677,7 @@ test("import: new, reused, archived, binned; a second click returns the same sou
 
   // 9. A YouTube contender matches a Library source by video id, whatever the URL form.
   const yt = randomUUID();
-  await client.$executeRaw`select studio.studio_save_record(${EA}, ${yt}::uuid, 'reference', 'Old YouTube', ${JSON.stringify({ url: "https://youtu.be/abcDEF12345?t=3" })}::jsonb, 0, 'tr_admin_a')`;
+  await fixtures.$executeRaw`select studio.studio_save_record(${EA}, ${yt}::uuid, 'reference', 'Old YouTube', ${JSON.stringify({ url: "https://youtu.be/abcDEF12345?t=3" })}::jsonb, 0, 'tr_admin_a')`;
   const ytc = ok(await send(EA, "https://www.youtube.com/watch?v=abcDEF12345&feature=share"));
   const ytImport = ok(await watched("import youtube", () => as("tr_member_a").importContenderLink(EA, ytc.contenderId, { expectedVersion: 1 })));
   assert.deepEqual([ytImport.recordId, ytImport.reused], [yt, true]);
@@ -676,7 +702,7 @@ test("import: new, reused, archived, binned; a second click returns the same sou
 test("import: purging the source keeps the review; no studio_jobs row was created by any Trends action", async () => {
   const c = ok(await send(EA, "https://www.instagram.com/reel/Cpurge01/"));
   const imp = ok(await as("tr_member_a").importContenderLink(EA, c.contenderId, { expectedVersion: 1 }));
-  await client.$executeRaw`delete from studio.studio_records where location_id=${EA} and id=${imp.recordId}::uuid`;
+  await fixtures.$executeRaw`delete from studio.studio_records where location_id=${EA} and id=${imp.recordId}::uuid`;
   const row = ok(await as("tr_member_a").getContender(EA, c.contenderId)).contender;
   assert.deepEqual([row.review.state, row.review.sourceRecordId, row.review.sourceAvailable], ["imported", null, false]);
   const again = ok(await watched("import after purge", () => as("tr_member_a").importContenderLink(EA, c.contenderId, { expectedVersion: row.review.version }), 1));

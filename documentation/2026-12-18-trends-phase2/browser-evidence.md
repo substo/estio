@@ -2,6 +2,8 @@
 
 18 December 2026 · Test: `studio/tests/trends-inbox-browser.test.ts` (8 tests) and `studio/tests/trends-inbox-static.test.ts` (7 tests). Run with `npx tsx --test studio/tests/trends-inbox-browser.test.ts`.
 
+The release candidate that merges `f5a26297` and `46a65265` passed all eight browser tests and all seven static tests. The browser rerun used the existing synthetic fixtures at both widths.
+
 ## How it was tested
 
 Playwright with installed Chrome (`channel: "chrome"`). `esbuild` bundles the real `TrendsView` (the server decision), `TrendsInbox`, the dialogs and `TrendsTopPicks`. Only the session reads (`getTrendsInboxAccess`, `listContenders`) and `next/link`, `next/image` and `next/navigation` are replaced by fixture modules. Every `/api/studio/trends/**` call is routed to an in-memory fake that records the method, path, query, body and `X-Studio-Tenant` header. All data is synthetic. No Next.js server, no `.env`, no Supabase, no remote database and no live site were used. Any request that leaves the fixture origin fails the test.
