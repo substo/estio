@@ -39,9 +39,9 @@ test("held claims roll back real probes, propagate failures and resume after pub
 
 test("frozen handover rejects changed rows, missing ledger, and partial inventories",async()=>{
   const {compare}=await import("./verify-move.cjs");
-  const sample=["migrations|295","sequence:a|5|t","function:sample|abc","table:public._prisma_migrations|303|abc","table:studio.studio_location_members|6|def",
+  const sample=["migrations|295","view:studio.studio_location_members|6|def","sequence:a|5|t","function:sample|abc","table:public._prisma_migrations|303|abc","table:public.UserLocationRole|6|def",
     ...Array.from({length:299},(_,i)=>"table:public.demo"+i+"|0|abc")].join("\n");
   assert.match(compare(sample,sample),/^[0-9a-f]{64}$/);
   assert.throws(()=>compare(sample,sample.replace("def","abc")));
-  for(const invalid of [sample.replace("295","294"),"","migrations|295"]) assert.throws(()=>compare(invalid,invalid));
+  for(const invalid of [sample.replace("295","294"),sample.replace("view:","table:"),"","migrations|295"]) assert.throws(()=>compare(invalid,invalid));
 });

@@ -12,8 +12,8 @@ function compare(source,target) {
   const lines=source.trim().split("\n");
   if (source!==target || lines.filter(l=>l.startsWith("table:")).length!==301 ||
       !lines.includes("migrations|295") || !lines.some(l=>l.startsWith("table:public._prisma_migrations|")) ||
-      !lines.some(l=>l.startsWith("table:studio.studio_location_members|")) ||
-      !lines.some(l=>l.startsWith("function:")) || !lines.some(l=>l.startsWith("sequence:"))) {
+      !lines.some(l=>l.startsWith("table:public.UserLocationRole|")) ||
+      !lines.some(l=>l.startsWith("view:studio.studio_location_members|")) || !lines.some(l=>l.startsWith("function:")) || !lines.some(l=>l.startsWith("sequence:"))) {
     throw Error("Source and destination inventory must match the reviewed 301-table snapshot");
   }
   return sha(source);

@@ -34,5 +34,8 @@ SELECT 'constraint:'||conrelid::regclass::text||'.'||conname, contype, convalida
  encode(sha256(convert_to(pg_get_constraintdef(oid,true),'UTF8')),'hex')
  FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'studio'::regnamespace)
  ORDER BY conrelid::regclass::text COLLATE "C", conname COLLATE "C";
+SELECT 'view:studio.studio_location_members',count(*),
+ encode(sha256(coalesce(string_agg(h, ''::bytea ORDER BY h),''::bytea)),'hex')
+ FROM (SELECT sha256(convert_to(to_jsonb(t)::text,'UTF8')) AS h FROM studio.studio_location_members t) r;
 SELECT 'migrations',count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL;
 COMMIT;
