@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { Activity, Database, HardDrive, Server, ShieldCheck, Bell, RefreshCw } from "lucide-react";
+import { Activity, Gauge, Database, HardDrive, Server, ShieldCheck, Bell, RefreshCw } from "lucide-react";
 import { Crumbs, FormPage, FormButton, FormButtonLink } from "@/components/form";
 import { actions, fresh, minute, type Report, type Sample } from "@/lib/platform-health/report";
 import {
@@ -9,6 +9,14 @@ import {
   type rehearsal,
   type phoneStatus,
 } from "@/lib/platform-health/evidence";
+import {
+  displayAge,
+  providers,
+  reserve,
+  routes,
+  type Allowance,
+  type Capacity,
+} from "@/lib/platform-health/subscriptions";
 import { problemsAt, type Snapshot } from "@/lib/platform-backups/policy";
 import { bytes, time, Trends } from "./trends";
 import styles from "./health.module.css";
@@ -24,6 +32,7 @@ type Props = {
   gmail: z.infer<typeof delivery> | null;
   drill: z.infer<typeof rehearsal> | null;
   ownerState: {
+    allowance?: Allowance | null;
     google: boolean;
     sms: number;
     whatsapp: number;
@@ -332,6 +341,79 @@ const responses = new Map([
   ["test", "Test requested. The next check applies incident priority and rate limits."],
   ["failure", "Could not save your request. Check the monitor."],
 ]);
+const modelNames = {
+  "gpt-6.2-sol": "GPT-6.2 Sol",
+  "gpt-6.3-astra": "GPT-6.3 Astra",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-opus-5-5": "Claude Opus 5.5",
+};
+function preferredModel(sample: Allowance, level: "medium" | "hard") {
+  const best = routes(sample, level)[0];
+  return best ? modelNames[best.model] + " · High" : "Main agent only";
+}
+
+function Subscriptions({ sample, now }: { sample: Allowance | null; now: number }) {
+  const percent = (n?: number) => (n === undefined ? "Unknown" : Number(n.toFixed(2)) + "%");
+  return (
+    <section id="subscriptions" className={styles.card}>
+      <h2>
+        <Gauge />
+        AI subscriptions · remaining
+      </h2>
+      {!sample ? (
+        <p>Waiting for the first Mac reading. Check the incident monitor and both subscription logins.</p>
+      ) : !fresh(sample.at, now, displayAge) ? (
+        <p>Reading out of date · {time(sample.at)} UTC. Check that the signed-in Mac is awake.</p>
+      ) : (
+        <>
+          <p>
+            Mac check · {time(sample.at)} UTC · {age(sample.at, now)}
+          </p>
+          <div className={styles.columns}>
+            {providers.map((provider) => {
+              const values: Capacity = sample[provider];
+              const models = provider === "codex" ? (["astra", "sol"] as const) : (["opus", "sonnet"] as const);
+              return (
+                <div key={provider}>
+                  <b>{provider === "codex" ? "OpenAI Codex" : "Claude Code"}</b>
+                  <Metrics
+                    items={[
+                      ["Session", percent(values.session)],
+                      ["Daily", percent(values.daily)],
+                      ["Weekly", percent(values.weekly)],
+                      ...models.flatMap((k): [string, string][] =>
+                        values[k] === undefined ? [] : [[k[0].toUpperCase() + k.slice(1), percent(values[k])]],
+                      ),
+                    ]}
+                  />
+                  {values.session == null && values.daily == null && values.weekly == null && (
+                    <p>Check this subscription’s sign-in on the Mac.</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <details>
+            <summary>Incident model preferences</summary>
+            <Metrics
+              items={[
+                ["Standard", preferredModel(sample, "medium")],
+                ["Complex", preferredModel(sample, "hard")],
+              ]}
+            />
+            <p>
+              These preferences use the last sample. T3 checks model availability for each new incident. The model
+              with the most allowance left across its reported limits ranks first. A limit of {reserve}% or less
+              excludes it.
+            </p>
+          </details>
+          <p>Unknown means the provider did not report a usable limit. A session can cover five hours.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: Props) {
   const d = o?.external ? watcher : gmail;
   return (
@@ -430,6 +512,7 @@ function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: 
 }
 export function Health(props: Props) {
   const { report: r, now, range } = props;
+  const allowance = props.ownerState?.allowance;
   const s = r?.latest,
     active = r?.events.filter((e) => !e.end) ?? [],
     live = fresh(s?.at, now);
@@ -483,6 +566,7 @@ export function Health(props: Props) {
       <div className={styles.row}>
         {s && <a href="#history">Incidents</a>}
         <a href="#storage">Storage and recovery</a>
+        {allowance !== undefined && <a href="#subscriptions">AI subscriptions</a>}
         <a href="#alerts">Alerts</a>
       </div>
       {s && r && (
@@ -519,6 +603,7 @@ export function Health(props: Props) {
         <Storage {...props} />
         <Recovery {...props} />
       </div>
+      {allowance !== undefined && <Subscriptions sample={allowance} now={now} />}
       <Alerts {...props} />
     </FormPage>
   );

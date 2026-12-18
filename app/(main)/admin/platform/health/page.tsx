@@ -7,6 +7,7 @@ import { status } from "@/lib/platform-backups/state";
 import { mediaReport, delivery, rehearsal, phoneStatus } from "@/lib/platform-health/evidence";
 import { loadReport, read, folder } from "@/lib/platform-health/state";
 import { configure, identity, preferences, soleOwner } from "@/lib/platform-health/owner";
+import { allowance } from "@/lib/platform-health/subscriptions";
 import { Health } from "./view";
 
 export const dynamic = "force-dynamic";
@@ -55,11 +56,13 @@ async function channels(actor: string) {
     read(phoneStatus, folder + "/sms.json"),
     read(phoneStatus, folder + "/whatsapp.json"),
   ]);
+  const matched = setting?.identity === identity(user);
   return {
+    allowance: matched ? await read(allowance, folder + "/allowance.json", 1024) : undefined,
     google: user.googleSyncEnabled && token === 1,
     sms,
     whatsapp,
-    enabled: !!setting?.enabled && setting.identity === identity(user),
+    enabled: !!setting?.enabled && matched,
     phone: process.env.HEALTH_PHONE === "approved",
     smsLog,
     waLog,

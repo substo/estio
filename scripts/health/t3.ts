@@ -5,6 +5,8 @@ import { readJson, save } from "../../lib/platform-backups/state";
 import { actions, fresh, minute, type Issue } from "../../lib/platform-health/report";
 import { read } from "../../lib/platform-health/state";
 import { brief, describe, openChecks, type Brief } from "./brief";
+import { routingCapacity, type Allowance, type CapacityMap } from "../../lib/platform-health/subscriptions";
+import { investigation, relevant } from "./investigation";
 
 const dir = homedir() + "/.config/estio/backup-monitor";
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]{0,119}$/);
@@ -15,8 +17,16 @@ export const binding = z
     since: z.number().int().positive(),
   })
   .strict();
-type Binding = z.infer<typeof binding>;
-export const enabledThread = () => read(binding, dir + "/health-thread.json", 512);
+export const projectBinding = z
+  .object({ projectId: id, threadId: id, since: z.number().int().positive() })
+  .strict();
+type Binding = z.infer<typeof binding> & { projectId?: string };
+export async function enabledThread() {
+  const config = await read(binding, dir + "/health-thread.json", 512);
+  const project = await read(projectBinding, dir + "/health-project.json", 512);
+  if (!config || !project || project.threadId !== config.threadId) return null;
+  return { ...config, projectId: project.projectId, since: Math.max(config.since, project.since) };
+}
 const state = z.object({
   threadId: id,
   through: z.number(),
@@ -25,16 +35,11 @@ const state = z.object({
   uncertain: z.boolean(),
 });
 type State = z.infer<typeof state>;
-const instructions = [
-  "Give Martin a short System Health update in this thread. Use only the measurements below. Do not use any tools, contact anyone, change files or take action.",
-  "Lead with impact on Estio and Substo. Explain what changed, timing and urgency. Distinguish evidence from possible causes. Give one safe next check or say when no action is needed.",
-  "A failed probe does not establish an outage. A cleared reading does not prove a permanent fix. Use plain English and at most 110 words.",
-].join(" ");
-
 export function ready(raw: unknown, b: Binding) {
   const t = z.object({
     thread: z.object({
       threadId: z.literal(b.threadId),
+      ...(b.projectId ? { projectId: z.literal(b.projectId), worktreePath: z.null() } : {}),
       runtimeMode: z.literal("approval-required"),
       providerInstanceId: z.literal("codex"),
       model: z.literal(b.model),
@@ -57,25 +62,35 @@ export async function forward(
   persist: (s: State) => Promise<void>,
   available: () => boolean,
   send: (prompt: string) => void,
+  probe: () => Promise<CapacityMap> = async () => ({}),
 ) {
   const b: Brief = brief.parse(raw);
   if (!fresh(b.at, now, 20 * minute) || b.at < config.since) return;
+  b.events = b.events.filter((e) => e.start >= config.since);
   const last =
-    previous?.threadId === config.threadId
+    previous?.threadId === config.threadId && previous.through >= config.since
       ? previous
       : { threadId: config.threadId, through: config.since, open: [], attempts: [], uncertain: false };
-  if (b.at <= last.through) return;
+  const through = Math.max(last.through, config.since);
+  if (b.at <= through) return;
   const open = openChecks(b).map((e) => e.key);
-  const recent = b.events
-    .filter((e) => e.end !== null && e.end > last.through && e.end >= now - 60 * minute)
+  const recent = relevant(b, through)
+    .filter((e) => e.end !== null)
     .map((e) => e.key);
   const changed =
     open.join() !== last.open.join() ||
     recent.length > 0 ||
-    b.events.some((e) => e.end === null && e.start > last.through);
+    b.events.some((e) => e.end === null && e.start > through);
   if (!changed) return;
   const attempts = last.attempts.filter((at) => now - at < 60 * minute);
   if (attempts.length >= 4 || attempts.some((at) => now - at < 10 * minute) || !available()) return;
+  const newIncident = relevant(b, through).some(
+    (e) => e.start > through || (e.end === null && !last.open.includes(e.key)),
+  );
+  const capacity = newIncident ? await probe().catch(() => ({})) : {};
+  // Subscription checks can take seconds. Never use a stale readiness check to answer a pending prompt.
+  if (newIncident && !available()) return;
+  const instructions = investigation(b, through, capacity, !newIncident);
   const prior = [...new Set([...last.open, ...recent])].join(",");
   const { subject, lines } = describe(b, open.length ? "incident" : "recovery", prior);
   // Reserve before sending. Never repeat an ambiguous CLI submission or answer a pending approval.
@@ -89,15 +104,29 @@ export function cli(args: string[], input?: string) {
   const home = homedir();
   return execFileSync(home + "/.t3/bin/t3", ["thread", ...args, "--json"], {
     cwd: home,
-    env: { HOME: home, PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", LANG: "en_US.UTF-8" },
+    env: {
+      NODE_ENV: "production",
+      HOME: home,
+      PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+      LANG: "en_US.UTF-8",
+    },
     input,
     encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"],
-    timeout: 12000,
+    timeout: 45000,
     maxBuffer: 131072,
   });
 }
-export async function postToThread(config: Binding, raw: unknown) {
+export async function postToThread(config: Required<Binding>, raw: unknown, sample: Allowance | null) {
+  const bound = await enabledThread();
+  if (
+    !bound ||
+    bound.threadId !== config.threadId ||
+    bound.projectId !== config.projectId ||
+    bound.model !== config.model ||
+    bound.since !== config.since
+  )
+    throw Error("Incident project binding changed");
   const name = "health-delivery.json";
   const previous = await readJson(name, dir)
     .then((data) => state.parse(data))
@@ -106,14 +135,15 @@ export async function postToThread(config: Binding, raw: unknown) {
       throw e;
     });
   await forward(
-    config,
+    bound,
     raw,
     previous,
     Date.now(),
     (s) => save(name, s, dir),
-    () => ready(JSON.parse(cli(["show", config.threadId, "--messages", "0"])), config),
+    () => ready(JSON.parse(cli(["show", config.threadId, "--messages", "0"])), bound),
     (prompt) => {
       cli(["send", config.threadId, "-"], prompt);
     },
+    async () => routingCapacity(sample, Date.now()),
   );
 }

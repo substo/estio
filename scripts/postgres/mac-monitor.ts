@@ -7,6 +7,8 @@ import { pipeline } from "node:stream/promises";
 import { fresh, heartbeat, hour, macKey, snapshotKey, type Receipt } from "../../lib/platform-backups/policy";
 import { readJson, save } from "../../lib/platform-backups/state";
 import { enabledThread, postToThread } from "../health/t3";
+import { sampleAllowance } from "../health/allowance";
+import { reportedAllowance } from "../../lib/platform-health/subscriptions";
 import { storage } from "./monitor-storage";
 
 const dir=homedir()+"/Backups/estio/automatic";
@@ -45,6 +47,7 @@ async function run() {
   if(!estio) problems.push("Estio");
   if(!substo) problems.push("Substo");
   const thread=await enabledThread();
+  const sampling=thread ? sampleAllowance() : Promise.resolve(null);
   let health:unknown;
   let store, digest:string|null=null;
   try {
@@ -59,7 +62,10 @@ async function run() {
       try { await copy(store,latest.latest); digest=latest.latest.sha256; }
       catch { problems.push("encrypted copy"); }
     }
-    await store.put(macKey,{at:new Date().toISOString(),digest,...(thread?{briefs:true}:{})});
+    const sample=await sampling;
+    const at=Date.now();
+    const allowance=reportedAllowance(sample,at,at);
+    await store.put(macKey,{at:new Date(at).toISOString(),digest,...(thread?{briefs:true}:{}),...(allowance?{allowance}:{})});
     if (latest.latest && digest) await save(digest+".json",latest.latest,dir);
   } catch { problems.push("backup storage or monitor"); } finally {store?.close();}
   const issues=problems.join(", ");
@@ -74,6 +80,6 @@ async function run() {
   await save("monitor.json",{at:new Date().toISOString(),digest,issues,notified,since},dir);
   console.log("Mac check",issues||"ok");
   if (issues) process.exitCode=1;
-  if(thread && health) await postToThread(thread,health).catch(()=>console.error("T3 health summary unavailable"));
+  if(thread && health) await postToThread(thread,health,await sampling).catch(()=>console.error("T3 health summary unavailable"));
 }
 run().catch(()=>{console.error("Mac monitor failed");process.exitCode=1;});
