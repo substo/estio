@@ -3,6 +3,7 @@ import Link from "next/link";
 import { formButtonClass } from "@/components/form/button";
 import { EmptyState } from "@/components/form/content";
 import { libraryHref } from "@/lib/studio/library-presentation";
+import { LibraryViewTabs } from "./library-view-tabs";
 import { LibraryAddDialog } from "./library-add-dialog";
 import { LibraryAutoEnrich } from "./library-auto-enrich";
 import { LibraryCards, type LibraryCardRecord } from "./library-cards";
@@ -10,11 +11,13 @@ import { LibrarySearchResults } from "./library-search";
 import { LibraryToolbar } from "./library-toolbar";
 import { isSearching, readSearchRequest, type SearchRequest, type SearchResult } from "@/lib/studio/library-search-policy";
 
-const VIEWS = [{ value: "sources", label: "Videos & posts" }, { value: "channels", label: "Watched channels" }] as const;
-
-export function LibraryBrowse({ locationId, records, view, platform, page, hasNext, readiness, showArchived = false, search, results }: {
+export function LibraryBrowse({ locationId, records, view, platform, page, hasNext, readiness, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
   readiness?: ReactNode; locationId: string; records: LibraryCardRecord[]; view: "sources" | "channels"; platform: string; page: number; hasNext: boolean;
   showArchived?: boolean; search?: SearchRequest; results?: SearchResult[];
+  /** The server kill switch allows Trends for this Location: show the Trends tab. */
+  trendsAvailable?: boolean;
+  monitoring?: Record<string, ReactNode>;
+  monitoringError?: string;
 }) {
   const searching = Boolean(search && isSearching(search));
   const filteredEmpty = Boolean(platform || page > 0);
@@ -23,10 +26,11 @@ export function LibraryBrowse({ locationId, records, view, platform, page, hasNe
     <header className="fm-page-head"><h1 className="fm-title fm-title--compact">Research library</h1><LibraryAddDialog key={locationId} locationId={locationId} /></header>
     <LibraryToolbar key={JSON.stringify([view, platform, search, showArchived])} request={search ?? readSearchRequest({ archived: showArchived ? "1" : undefined })} view={view} platform={platform} />
     {searching && search ? <LibrarySearchResults request={search} results={results ?? []} locationId={locationId} view={view} platform={platform} /> : <>
-    <nav aria-label="Library views" className="fm-tabs">{VIEWS.map(tab => <Link key={tab.value} href={libraryHref(tab.value, platform, 0, showArchived)} aria-current={view === tab.value ? "page" : undefined} className="fm-tab">{tab.label}</Link>)}</nav>
+    <LibraryViewTabs active={view} trendsAvailable={trendsAvailable} platform={platform} showArchived={showArchived} />
     {readiness}
+    {monitoringError ? <p role="alert" className="fm-meta">{monitoringError}</p> : null}
     <LibraryAutoEnrich key={`${locationId}:${view}:${platform}:${page}`} locationId={locationId} records={records} />
-    {records.length ? <LibraryCards records={records} channels={view === "channels"} locationId={locationId} /> : <EmptyState
+    {records.length ? <LibraryCards records={records} channels={view === "channels"} locationId={locationId} monitoring={monitoring} /> : <EmptyState
       title={filteredEmpty ? "No sources in this view" : view === "channels" ? "Start your channel watchlist" : "Start your research collection"}
       action={<LibraryAddDialog locationId={locationId} empty />}>
       {filteredEmpty ? "Try another platform or view, or add a source." : "Save a video, post or channel to keep your inspiration together."}

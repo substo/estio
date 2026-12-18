@@ -1,0 +1,759 @@
+/**
+ * Studio Trends phase 2: browser fixtures for the Library Trends view (installed Chrome, esbuild bundle, routed fake API).
+ * No Next.js server, no signed-in session, no remote database: every response is a synthetic fixture. The server-side
+ * decision (`TrendsView`) runs for real in the browser, with the session reads replaced by fixture access data.
+ * Evidence limits are listed in documentation/2026-12-18-trends-phase2/browser-evidence.md.
+ */
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
+import postcss from "postcss";
+import tailwindcss from "tailwindcss";
+import { parseInboxFilters } from "../../lib/studio/trends/inbox-policy";
+
+const origin = "https://trends.fixture.invalid";
+const LOCATION = "loc_fixture";
+const EVIDENCE = "documentation/2026-12-18-trends-phase2";
+const STUDIO = "./app/(main)/studio/_components";
+
+type Edition = { app: "estio" | "substo"; name: string; word: string };
+const ESTIO: Edition = { app: "estio", name: "Paphos Homes", word: "location" };
+const SUBSTO: Edition = { app: "substo", name: "Night Sky Studio", word: "brand" };
+
+// ---- Bundle ---------------------------------------------------------------------------------------------------------
+
+let assetsPromise: Promise<{ js: string; css: string }> | null = null;
+function assets() {
+  assetsPromise ??= (async () => {
+    const fixture = {
+      "next/link": `import { createElement, forwardRef } from "react";
+        export default forwardRef(function Link({ href, prefetch, scroll, replace, ...props }, ref) { return createElement("a", { ref, href, ...props }); });`,
+      "next/image": `import { createElement } from "react"; export default function Image({ src, alt, priority, ...props }) { return createElement("img", { src: typeof src === "string" ? src : "", alt: alt || "", ...props }); }`,
+      "next/navigation": `export const useRouter = () => ({ refresh() { window.__refreshes = (window.__refreshes || 0) + 1; }, push() {}, replace() {} });
+        export function notFound() { throw new Error("notFound"); }`,
+      "@/lib/studio/trends/inbox": `export async function getTrendsInboxAccess() { return window.__CFG__.access; }
+        export async function listContenders() { return window.__CFG__.list; }`,
+    } as Record<string, string>;
+    const bundle = await build({
+      stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+        import { createRoot } from "react-dom/client";
+        import { TrendsView } from "${STUDIO}/trends-view";
+        import { TrendsInbox } from "${STUDIO}/trends-inbox";
+        import { parseInboxFilters } from "@/lib/studio/trends/inbox-policy";
+        const cfg = window.__CFG__;
+        const root = createRoot(document.querySelector("#root"));
+        if (cfg.mode === "picks") {
+          root.render(<div className="fm-frame"><main className="fm-page" style={{ width: "min(94%, 72rem)" }}>
+            <TrendsInbox locationId={cfg.locationId} locationName={cfg.access.access.locationName} tenantWord="location"
+              filters={parseInboxFilters({})} initial={cfg.list} picks={cfg.picks} /></main></div>);
+        } else {
+          TrendsView({ locationId: cfg.locationId, query: cfg.query }).then(element => root.render(element));
+        }
+      ` },
+      outfile: "/virtual/fixture.js", bundle: true, write: false, jsx: "automatic", platform: "browser", logLevel: "silent",
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      plugins: [{
+        name: "fixture-modules",
+        setup(plugin) {
+          plugin.onResolve({ filter: /^(next\/link|next\/image|next\/navigation|@\/lib\/studio\/trends\/inbox)$/ }, ({ path }) => ({ path, namespace: "fixture" }));
+          plugin.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents: fixture[path], resolveDir: process.cwd(), loader: "js" }));
+        },
+      }],
+    });
+    const file = (suffix: string) => bundle.outputFiles.find(output => output.path.endsWith(suffix))?.text ?? "";
+    const globals = await postcss([tailwindcss]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
+    const css = (await readFile("components/form/tokens.css", "utf8")) + globals.css + (await readFile("components/form/form.css", "utf8")) + file(".css");
+    return { js: file(".js"), css };
+  })();
+  return assetsPromise;
+}
+
+// ---- Synthetic data -------------------------------------------------------------------------------------------------
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+interface Item {
+  id: string; platform: string; linkKind: string; externalId: string | null; canonicalUrl: string; format: string; author: string | null;
+  topic: string | null; language: string | null; market: string | null; createdAt: string; createdBy: string | null;
+  provenance?: "manual_link" | "scheduled_monitor";
+  originSummary: { count: number; latest: "paste" | "share" | "monitor" | null; hasMonitor?: true };
+  review: { state: string; version: number; decidedAt: string | null; decidedBy: string | null; dismissReason: string | null; sourceRecordId: string | null; sourceAvailable: boolean; sourceArchived: boolean };
+  seen: boolean;
+}
+function item(n: number, over: Partial<Item> & { state?: string; version?: number } = {}): Item {
+  const { state = "new", version = 1, ...rest } = over;
+  return {
+    id: uuid(n), platform: "instagram", linkKind: "post", externalId: `ext${n}`, canonicalUrl: `https://www.instagram.com/reel/POST${n}/`, format: "reel",
+    author: `creator${n}`, topic: null, language: null, market: null, createdAt: ago(n), createdBy: "Maria K.", originSummary: { count: 1, latest: "paste" },
+    review: { state, version, decidedAt: null, decidedBy: null, dismissReason: null, sourceRecordId: null, sourceAvailable: false, sourceArchived: false },
+    seen: false, ...rest,
+  };
+}
+const dataset = () => [
+  item(1, { canonicalUrl: "https://www.instagram.com/reel/ABC1/", author: "paphos.homes", topic: "Paphos buyers", language: "en", market: "Cyprus", createdAt: ago(2), originSummary: { count: 1, latest: "share" } }),
+  item(2, { platform: "tiktok", canonicalUrl: "https://www.tiktok.com/@villatours/video/7001", author: "villatours", format: "unknown", createdAt: ago(5), createdBy: "Alex P.", seen: true }),
+  item(3, { platform: "youtube", canonicalUrl: "https://www.youtube.com/shorts/abcdefghijk", author: null, format: "short", createdAt: ago(26), originSummary: { count: 2, latest: "paste" } }),
+  item(4, { platform: "facebook", canonicalUrl: "https://www.facebook.com/coastalagents/posts/123", author: "coastalagents", format: "unknown", state: "shortlisted", version: 2, seen: true }),
+  item(5, { linkKind: "profile", canonicalUrl: "https://www.instagram.com/a_very_long_creator_handle_that_keeps_going_and_going_in_2026_for_testing/", author: "a_very_long_creator_handle_that_keeps_going_and_going_in_2026_for_testing", format: "unknown", createdAt: ago(60) }),
+  item(6, { platform: "tiktok", canonicalUrl: "https://www.tiktok.com/@oldnews/video/7006", author: "oldnews", format: "unknown", state: "dismissed", version: 3, seen: true }),
+];
+
+const facetsOf = (items: Item[]) => {
+  const uniq = (values: (string | null)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))].sort();
+  return { topics: uniq(items.map(entry => entry.topic)), languages: uniq(items.map(entry => entry.language)), markets: uniq(items.map(entry => entry.market)), platforms: uniq(items.map(entry => entry.platform)) };
+};
+
+interface Recorded { method: string; path: string; query: URLSearchParams; tenant: string | undefined; body: any }
+interface ApiOptions { pageSize?: number; failIntakeOnce?: boolean; conflictFor?: string[] }
+
+/** The routed fake of /api/studio/trends. It keeps decisions in memory and records every call with its tenant header. */
+class FakeApi {
+  items: Item[]; log: Recorded[] = []; stray: string[] = []; opts: ApiOptions; pageRequests = 0;
+  private intakeFailed = false; private conflicted = new Set<string>(); private nextId = 100; private previous = new Map<string, string>();
+  constructor(items: Item[], opts: ApiOptions = {}) { this.items = items; this.opts = opts; }
+
+  list(query: URLSearchParams) {
+    const filters = parseInboxFilters(query);
+    const matching = this.items.filter(entry => (filters.state === "all" || entry.review.state === filters.state)
+      && (!filters.platform || entry.platform === filters.platform) && (!filters.q || (entry.author ?? "").toLowerCase().includes(filters.q.toLowerCase())));
+    const size = this.opts.pageSize ?? 24;
+    const start = Number(query.get("cursor")?.replace("o:", "") ?? 0) || 0;
+    const page = matching.slice(start, start + size);
+    return { items: page, nextCursor: start + size < matching.length ? `o:${start + size}` : null, facets: facetsOf(this.items) };
+  }
+  calls(method: string, pattern: RegExp) { return this.log.filter(entry => entry.method === method && pattern.test(entry.path)); }
+  assertTenantHeader() {
+    assert.ok(this.log.length > 0, "the fixture made no API call");
+    for (const entry of this.log) assert.equal(entry.tenant, LOCATION, `${entry.method} ${entry.path} lacks X-Studio-Tenant`);
+    assert.deepEqual(this.stray, [], "a request left the fixture origin");
+  }
+
+  async route(route: Route) {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) { this.stray.push(request.url()); return route.abort(); }
+    if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "application/javascript", body: (await assets()).js });
+    if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: (await assets()).css });
+    if (!url.pathname.startsWith("/api/studio/trends/")) {
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>' });
+    }
+    const path = url.pathname.slice("/api/studio/trends/".length);
+    const body = request.method() === "POST" ? request.postDataJSON() : undefined;
+    this.log.push({ method: request.method(), path, query: url.searchParams, tenant: request.headers()["x-studio-tenant"], body });
+    const json = (status: number, payload: unknown) => route.fulfill({ status, contentType: "application/json", headers: { "Cache-Control": "no-store" }, body: JSON.stringify(payload) });
+    let match: RegExpMatchArray | null;
+    if (request.method() === "GET" && path === "contenders") return json(200, this.list(url.searchParams));
+    if (request.method() === "GET" && (match = path.match(/^contenders\/([^/]+)$/))) {
+      const found = this.items.find(entry => entry.id === match![1]);
+      if (!found) return json(404, { error: "This link is not in the Trends inbox.", reason: "not_found" });
+      return json(200, { contender: { ...found, origins: [{ origin: found.originSummary.latest ?? "paste", createdAt: found.createdAt, actorName: found.createdBy }],
+        events: found.review.state === "new" ? [] : [{ action: found.review.state, fromState: "new", toState: found.review.state, reason: null, actorName: "Alex P.", createdAt: ago(1) }] } });
+    }
+    if (request.method() === "POST" && path === "seen") {
+      for (const id of body.ids as string[]) { const found = this.items.find(entry => entry.id === id); if (found) found.seen = true; }
+      return json(200, { marked: body.ids.length });
+    }
+    if (request.method() === "POST" && path === "settings") return json(200, { enabled: body.enabled, version: body.expectedVersion + 1 });
+    if (request.method() === "POST" && path === "contenders") return this.intake(body, json);
+    if (request.method() === "POST" && (match = path.match(/^contenders\/([^/]+)\/(decision|import)$/))) {
+      const found = this.items.find(entry => entry.id === match![1]);
+      if (!found) return json(404, { error: "This link is not in the Trends inbox.", reason: "not_found" });
+      if ((this.opts.conflictFor ?? []).includes(found.id) && !this.conflicted.has(found.id)) {
+        this.conflicted.add(found.id);
+        found.review.state = "dismissed"; found.review.version = 5;
+        return json(409, { error: "A teammate changed this. The latest state is shown.", reason: "conflict", current: { state: "dismissed", version: 5 } });
+      }
+      if (body.expectedVersion !== found.review.version) return json(409, { error: "A teammate changed this. The latest state is shown.", reason: "conflict", current: { state: found.review.state, version: found.review.version } });
+      const before = found.review.state;
+      if (match[2] === "import") {
+        found.review = { ...found.review, state: "imported", version: found.review.version + 1, sourceRecordId: `rec-${found.id.slice(-2)}`, sourceAvailable: true };
+        return json(200, { recordId: found.review.sourceRecordId, reused: false, state: "imported", version: found.review.version, item: found });
+      }
+      const next = body.action === "shortlist" ? "shortlisted" : body.action === "dismiss" ? "dismissed" : this.previous.get(found.id) ?? "new";
+      this.previous.set(found.id, before);
+      found.review = { ...found.review, state: next, version: found.review.version + 1, dismissReason: body.action === "dismiss" ? body.reason : null };
+      return json(200, { state: next, version: found.review.version, item: found });
+    }
+    return json(404, { error: "Unknown fixture route", reason: "not_found" });
+  }
+
+  private intake(body: any, json: (status: number, payload: unknown) => Promise<void>) {
+    if (this.opts.failIntakeOnce && !this.intakeFailed && !/example\.com/.test(body.url)) {
+      this.intakeFailed = true;
+      return json(503, { error: "Trends could not finish this request. Try again later.", reason: "unavailable" });
+    }
+    if (/example\.com/.test(body.url)) return json(400, { error: "Trends accepts links from Instagram, TikTok, Facebook and YouTube.", reason: "invalid_link", linkReason: "unsupported_platform" });
+    const canonical = String(body.url).split("?")[0].replace(/\/?$/, "/").replace("/video/7001/", "/video/7001");
+    const existing = this.items.find(entry => entry.canonicalUrl === canonical || entry.canonicalUrl === body.url);
+    if (existing) return json(200, { contenderId: existing.id, created: false, state: existing.review.state, version: existing.review.version, item: existing });
+    const created = item(this.nextId++, { canonicalUrl: canonical, author: "newcreator", createdAt: new Date().toISOString(), createdBy: "You", topic: body.topic ?? null, language: body.language ?? null, market: body.market ?? null,
+      originSummary: { count: 1, latest: body.origin } });
+    this.items.unshift(created);
+    return json(201, { contenderId: created.id, created: true, state: "new", version: 1, item: created });
+  }
+}
+
+// ---- Page helpers ---------------------------------------------------------------------------------------------------
+
+interface Cfg { mode?: "picks"; locationId: string; query: Record<string, string>; access: any; list: any; picks?: Item[] }
+const access = (edition: Edition, over: Record<string, unknown> = {}) => ({
+  access: { app: edition.app, userId: "user_1", locationId: LOCATION, locationName: edition.name, role: "ADMIN" },
+  member: true, isAdmin: true, available: true, enabled: true, settingsVersion: 4, ...over,
+});
+const config = (edition: Edition, api: FakeApi, over: Partial<Cfg> & { accessOver?: Record<string, unknown> } = {}): Cfg => {
+  const { accessOver, ...rest } = over;
+  return { locationId: LOCATION, query: { view: "trends" }, access: access(edition, accessOver), list: { ok: true, ...api.list(new URLSearchParams()) }, ...rest };
+};
+
+interface Opened { page: Page; context: BrowserContext; api: FakeApi; appRequests: () => number }
+async function open(browser: Browser, width: number, cfg: Cfg, api: FakeApi, search = ""): Promise<Opened> {
+  const mobile = width < 500;
+  const context = await browser.newContext({ viewport: { width, height: mobile ? 844 : 800 }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
+  await context.route("**/*", route => api.route(route));
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", error => console.error("PAGE ERROR:", error.message));
+  page.on("console", message => { if (message.type() === "error") console.error("CONSOLE ERROR:", message.text()); });
+  await page.addInitScript({ content: `window.__CFG__ = ${JSON.stringify(cfg)}; window.__intervals = 0; window.__eventSources = 0;
+    const setIntervalOriginal = window.setInterval; window.setInterval = function () { window.__intervals++; return setIntervalOriginal.apply(window, arguments); };
+    if (window.EventSource) { const Original = window.EventSource; window.EventSource = function () { window.__eventSources++; return new Original(...arguments); }; }` });
+  const requests: string[] = [];
+  page.on("request", request => { const path = new URL(request.url()).pathname; if (!/^\/(fixture\.(js|css)|studio\/library)$/.test(path)) requests.push(`${request.method()} ${path}`); });
+  await page.goto(`${origin}/studio/library?view=trends${search}`);
+  return { page, context, api, appRequests: () => requests.length };
+}
+const noOverflow = (page: Page) => page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth);
+async function expectNoOverflow(page: Page, label: string) { assert.equal(await noOverflow(page), true, `horizontal overflow: ${label}`); }
+async function shot(page: Page, name: string) { await mkdir(EVIDENCE, { recursive: true }); await page.screenshot({ path: `${EVIDENCE}/${name}.png`, type: "png" }); }
+async function eventually(check: () => void | Promise<void>, timeout = 4000) {
+  const end = Date.now() + timeout;
+  for (;;) { try { await check(); return; } catch (error) { if (Date.now() > end) throw error; await new Promise(resolve => setTimeout(resolve, 50)); } }
+}
+const activeId = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.contenderId ?? null);
+async function expectFocus(page: Page, id: string, message: string) {
+  await eventually(async () => assert.equal(await activeId(page), id, message), 3000);
+}
+const activeText = (page: Page) => page.evaluate(() => (document.activeElement?.textContent ?? "").trim());
+const inDialog = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')));
+async function tabToCard(page: Page, id: string) {
+  for (let step = 0; step < 60; step++) {
+    await page.keyboard.press("Tab");
+    if ((await activeId(page)) === id) return;
+  }
+  throw new Error(`Tab never reached card ${id}`);
+}
+/**
+ * After a quiet period, no request may have been made. A request here would be background work.
+ * The window opens 600 ms after the last user action so the reload that action itself starts has finished.
+ */
+async function expectIdle(opened: Opened, label: string) {
+  await opened.page.waitForTimeout(600);
+  const before = opened.appRequests();
+  await opened.page.waitForTimeout(5000);
+  assert.equal(opened.appRequests(), before, `unrequested network activity: ${label}`);
+}
+async function expectNoTimers(page: Page) {
+  assert.equal(await page.evaluate(() => (window as any).__intervals), 0, "setInterval was used");
+  assert.equal(await page.evaluate(() => (window as any).__eventSources), 0, "EventSource was used");
+}
+
+const EDITIONS: [Edition, number][] = [[ESTIO, 1280], [SUBSTO, 390]];
+
+// ---- Tests ----------------------------------------------------------------------------------------------------------
+
+test("the inbox renders populated, empty and caught-up states in both editions at 1280 and 390", { timeout: 240_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const [edition, width] of [[ESTIO, 1280], [ESTIO, 390], [SUBSTO, 1280], [SUBSTO, 390]] as [Edition, number][]) {
+      const label = `${edition.app}@${width}`;
+      // Populated.
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api), api);
+        const { page } = opened;
+        await page.getByRole("heading", { name: "Latest", level: 2 }).waitFor();
+        const tabs = page.getByRole("navigation", { name: "Library views" });
+        assert.deepEqual(await tabs.getByRole("link").allTextContents(), ["Imported", "Trends", "Watched channels"], label);
+        assert.equal(await tabs.getByRole("link", { name: "Trends" }).getAttribute("aria-current"), "page");
+        assert.equal(await page.getByText("Videos & posts").count(), 0);
+        assert.equal(await page.locator(".trends-card").count(), 4, "four New links");
+        assert.equal(await page.getByRole("region", { name: "Top picks" }).count(), 0, "phase 2 supplies no picks");
+        const first = page.locator(".trends-card").first();
+        const text = (await first.innerText()).replace(/\s+/g, " ");
+        for (const part of ["Instagram", "Reel", "@paphos.homes", "instagram.com/reel/ABC1", "Added by Maria K.", "Shared", "Paphos buyers", "English", "Cyprus", "New"]) assert.ok(text.includes(part), `${label}: card lacks "${part}": ${text}`);
+        assert.equal(await first.locator(".fm-sr", { hasText: "New to you" }).count(), 1, "unseen text for screen readers");
+        assert.equal(await page.locator(".trends-card[data-contender-id='" + uuid(2) + "'] .fm-sr").count(), 0, "a seen card has no unseen text");
+        assert.ok((await page.locator(".trends-card").nth(2).innerText()).includes("Unknown creator"));
+        assert.ok(!/#\d|rank|score|views|likes|trending/i.test(await page.locator(".trends-list").innerText()), "no rank or invented metric");
+        assert.equal(await page.getByRole("radio").count(), 5);
+        assert.equal(await page.getByRole("link", { name: "Manage channels" }).getAttribute("href"), "/studio/library?view=channels");
+        for (const name of ["Topic", "Language", "Market"]) await page.getByLabel(name, { exact: true }).waitFor();
+        await expectNoOverflow(page, `${label} populated`);
+        if (edition === ESTIO && width === 1280) await shot(page, "estio-desktop-populated");
+        if (edition === SUBSTO && width === 390) await shot(page, "substo-mobile-populated");
+        await expectIdle(opened, `${label} after first render`);
+        await expectNoTimers(page);
+        assert.equal(api.log.length, 0, "the first page is server-rendered: no API call on load");
+        await opened.context.close();
+      }
+      // No contenders at all.
+      {
+        const api = new FakeApi([]);
+        const opened = await open(browser, width, config(edition, api), api);
+        const { page } = opened;
+        await page.getByText("Paste or share a post link to start your team's inbox").waitFor();
+        assert.equal(await page.locator(".trends-card").count(), 0);
+        assert.equal(await page.getByLabel("Topic", { exact: true }).count(), 0, "facet selects appear only when contenders carry values");
+        await expectNoOverflow(page, `${label} empty`);
+        assert.equal(opened.appRequests(), 0, "nothing opens or fetches on its own");
+        if (edition === ESTIO && width === 1280) await shot(page, "estio-desktop-empty");
+        await page.getByRole("button", { name: "Add your first link" }).click();
+        await page.getByRole("dialog", { name: "Add link" }).waitFor();
+        await opened.context.close();
+      }
+      // Caught up: contenders exist, none are New.
+      {
+        const api = new FakeApi(dataset().map(entry => ({ ...entry, review: { ...entry.review, state: "dismissed" } })));
+        const opened = await open(browser, width, config(edition, api), api);
+        const { page } = opened;
+        await page.getByText("You're caught up").waitFor();
+        await expectNoOverflow(page, `${label} caught up`);
+        if (edition === SUBSTO && width === 390) await shot(page, "substo-mobile-caught-up");
+        await opened.context.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
+
+test("filters update the address and the list, search waits for typing to stop, filtered-empty clears, Load more pages", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const [edition, width] of EDITIONS) {
+      const api = new FakeApi(dataset(), { pageSize: 2 });
+      const opened = await open(browser, width, config(edition, api), api);
+      const { page } = opened;
+      await page.locator(".trends-card").first().waitFor();
+      assert.equal(await page.locator(".trends-card").count(), 2, "page size 2");
+      // Load more.
+      await page.getByRole("button", { name: "Load more" }).click();
+      await eventually(async () => assert.equal(await page.locator(".trends-card").count(), 4));
+      assert.equal(api.calls("GET", /^contenders$/).at(-1)?.query.get("cursor"), "o:2");
+      assert.equal(await page.getByRole("button", { name: "Load more" }).count(), 0);
+      // Platform filter.
+      await page.getByLabel("Platform", { exact: true }).selectOption("tiktok");
+      await eventually(async () => assert.equal(await page.locator(".trends-card").count(), 1));
+      assert.ok(page.url().includes("platform=tiktok") && page.url().includes("view=trends"), page.url());
+      assert.equal(api.calls("GET", /^contenders$/).at(-1)?.query.get("platform"), "tiktok");
+      // Filtered-empty: shortlisted TikTok links do not exist.
+      await page.getByRole("radio", { name: "Shortlisted" }).click();
+      await page.getByText("No links match these filters").waitFor();
+      await expectNoOverflow(page, "filtered empty");
+      await page.getByRole("button", { name: "Clear filters" }).first().click();
+      await eventually(async () => assert.equal(await page.locator(".trends-card").count(), 2));
+      assert.ok(!page.url().includes("platform=") && !page.url().includes("state="), page.url());
+      assert.equal(await page.getByLabel("Platform", { exact: true }).inputValue(), "");
+      // Creator search: one request after typing stops.
+      const before = api.calls("GET", /^contenders$/).length;
+      await page.getByRole("searchbox", { name: "Creator" }).pressSequentially("paphos");
+      await page.waitForTimeout(1200);
+      const searches = api.calls("GET", /^contenders$/).slice(before);
+      assert.equal(searches.length, 1, "typing sends one request");
+      assert.equal(searches[0].query.get("q"), "paphos");
+      assert.equal(await page.locator(".trends-card").count(), 1);
+      assert.ok(page.url().includes("q=paphos"));
+      // Keyboard on the state control: arrow keys move and select.
+      await page.getByRole("radio", { name: "New" }).focus();
+      await page.keyboard.press("ArrowRight");
+      await eventually(async () => assert.equal(await page.getByRole("radio", { name: "Shortlisted" }).getAttribute("aria-checked"), "true"));
+      await expectNoTimers(page);
+      api.assertTenantHeader();
+      await opened.context.close();
+    }
+  } finally { await browser.close(); }
+});
+
+async function reviewFlow(browser: Browser, edition: Edition, width: number) {
+  const label = `${edition.app}@${width}`;
+  const api = new FakeApi(dataset(), { conflictFor: [uuid(5)] });
+  const opened = await open(browser, width, config(edition, api), api);
+  const { page } = opened;
+  const dialog = page.getByRole("dialog");
+  await page.locator(".trends-card").first().waitFor();
+
+  // Tab to the first card, Enter opens the dialog with a sensible first focus.
+  await tabToCard(page, uuid(1));
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  assert.equal(await activeText(page), "Shortlist", `${label}: initial focus is the first action`);
+  await eventually(() => { assert.equal(api.calls("POST", /^seen$/).length, 1); assert.equal(api.calls("GET", /^contenders\/[^/]+$/).length, 1); });
+  assert.deepEqual(api.calls("POST", /^seen$/)[0].body, { ids: [uuid(1)] });
+  const original = dialog.getByRole("link", { name: /Open original post/ });
+  assert.equal(await original.getAttribute("target"), "_blank");
+  assert.match((await original.getAttribute("rel")) ?? "", /noopener/);
+  assert.match((await original.getAttribute("rel")) ?? "", /noreferrer/);
+  assert.equal(await original.getAttribute("href"), "https://www.instagram.com/reel/ABC1/");
+  await dialog.getByText("No observations yet. This link was added by hand.").waitFor();
+  await dialog.getByRole("heading", { name: "Origins" }).waitFor();
+  const dialogText = (await dialog.innerText()).replace(/\s+/g, " ");
+  for (const part of ["Instagram · Reel", "@paphos.homes", "Paphos buyers", "English", "Cyprus", "Shared", "Import link", "Nothing is transcribed or summarized"]) assert.ok(dialogText.includes(part), `${label}: dialog lacks "${part}"`);
+  assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, "dialog does not overflow");
+  await expectNoOverflow(page, `${label} dialog open`);
+  if (edition === ESTIO) await shot(page, "estio-desktop-card-dialog"); else await shot(page, "substo-mobile-card-dialog");
+  // Tab and Shift+Tab stay inside.
+  for (let step = 0; step < 14; step++) { await page.keyboard.press("Tab"); assert.equal(await inDialog(page), true, `${label}: Tab escaped at step ${step}`); }
+  for (let step = 0; step < 14; step++) { await page.keyboard.press("Shift+Tab"); assert.equal(await inDialog(page), true, `${label}: Shift+Tab escaped at step ${step}`); }
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await expectFocus(page, uuid(1), `${label}: focus returns to the card`);
+  // Reopening does not POST seen again.
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(api.calls("POST", /^seen$/).length, 1, "seen is sent once");
+  // Shortlist by keyboard.
+  await page.getByRole("button", { name: "Shortlist" }).focus();
+  await page.keyboard.press("Enter");
+  await eventually(() => assert.equal(api.calls("POST", /decision$/).length, 1));
+  assert.deepEqual(api.calls("POST", /decision$/)[0].body, { action: "shortlist", expectedVersion: 1, reason: null });
+  await dialog.getByText("Shortlisted", { exact: false }).first().waitFor();
+  await eventually(async () => assert.equal(await inDialog(page), true));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await expectFocus(page, uuid(1), "focus is on the expected card");
+  const firstCard = page.locator(`.trends-card[data-contender-id="${uuid(1)}"]`);
+  assert.ok((await firstCard.innerText()).includes("Shortlisted"), "the card shows the new state in place");
+  assert.equal(await page.locator(".trends-card").count(), 4, "the list keeps its order and size during the visit");
+  assert.equal(await page.locator(".trends-card").first().getAttribute("data-contender-id"), uuid(1));
+  await page.getByRole("button", { name: "Show updated list" }).waitFor();
+
+  // Dismiss with a reason, inline Undo.
+  await page.keyboard.press("Tab");
+  await expectFocus(page, uuid(2), "focus is on the expected card");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await dialog.getByLabel("Reason for dismissing (optional)").focus();
+  await dialog.getByLabel("Reason for dismissing (optional)").selectOption("off_topic");
+  await page.keyboard.press("Tab");
+  assert.equal(await activeText(page), "Dismiss");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(api.calls("POST", /decision$/)[1].body, { action: "dismiss", expectedVersion: 1, reason: "off_topic" });
+  await page.getByText("Dismissed.", { exact: true }).waitFor();
+  await expectFocus(page, uuid(2), `${label}: focus returns to the dismissed card`);
+  await expectNoOverflow(page, `${label} after dismiss`);
+  await page.getByRole("button", { name: "Undo" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("Dismissal undone.").waitFor();
+  assert.deepEqual(api.calls("POST", /decision$/)[2].body, { action: "restore", expectedVersion: 2, reason: null });
+  await eventually(async () => assert.equal(await activeId(page), uuid(2)));
+  assert.ok((await page.locator(`.trends-card[data-contender-id="${uuid(2)}"]`).innerText()).includes("New"));
+  // Show updated list: the shortlisted card leaves the New list.
+  await page.getByRole("button", { name: "Show updated list" }).click();
+  await eventually(async () => assert.equal(await page.locator(".trends-card").count(), 3));
+  assert.equal(await page.getByRole("button", { name: "Show updated list" }).count(), 0);
+
+  // Import by keyboard, then Open source.
+  await page.locator(`.trends-card[data-contender-id="${uuid(3)}"]`).focus();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
+  assert.equal(await activeText(page), "Import link");
+  await page.keyboard.press("Enter");
+  await eventually(() => assert.equal(api.calls("POST", /import$/).length, 1));
+  assert.deepEqual(api.calls("POST", /import$/)[0].body, { expectedVersion: 1 });
+  const source = dialog.getByRole("link", { name: "Open source" });
+  await source.waitFor();
+  assert.equal(await source.getAttribute("href"), `/studio/library/rec-${uuid(3).slice(-2)}`);
+  await eventually(async () => assert.equal(await activeText(page), "Open source"));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await expectFocus(page, uuid(3), "focus is on the expected card");
+  assert.ok((await page.locator(`.trends-card[data-contender-id="${uuid(3)}"]`).innerText()).includes("Imported"));
+
+  // A teammate changed the link first (409): the latest state is applied, and the next action uses it.
+  await page.locator(`.trends-card[data-contender-id="${uuid(5)}"]`).focus();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.getByRole("button", { name: "Shortlist" }).focus();
+  await page.keyboard.press("Enter");
+  await dialog.getByText("A teammate changed this. The latest state is shown.").waitFor();
+  await eventually(async () => assert.ok((await dialog.innerText()).includes("Dismissed")));
+  assert.equal(api.calls("GET", /^contenders\/[^/]+$/).filter(call => call.path.endsWith(uuid(5))).length >= 2, true, "the card reloads after a conflict");
+  await page.getByRole("button", { name: "Shortlist" }).focus();
+  await page.keyboard.press("Enter");
+  await eventually(() => assert.equal(api.calls("POST", /decision$/).at(-1)?.body.expectedVersion, 5));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await expectFocus(page, uuid(5), "focus is on the expected card");
+
+  // Nothing runs in the background after the dialogs close.
+  await expectIdle(opened, `${label} after closing dialogs`);
+  await expectNoTimers(page);
+  assert.equal(await page.evaluate(() => (window as any).__refreshes ?? 0), 0, "a review never refreshes the page");
+  api.assertTenantHeader();
+  await opened.context.close();
+}
+
+test("keyboard review: open, containment, shortlist, dismiss, undo, import, conflict and focus return (desktop, estio)", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try { await reviewFlow(browser, ESTIO, 1280); } finally { await browser.close(); }
+});
+test("keyboard review: open, containment, shortlist, dismiss, undo, import, conflict and focus return (phone, substo)", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try { await reviewFlow(browser, SUBSTO, 390); } finally { await browser.close(); }
+});
+
+async function intakeFlow(browser: Browser, edition: Edition, width: number) {
+  const label = `${edition.app}@${width}`;
+  const api = new FakeApi(dataset(), { failIntakeOnce: true });
+  const shared = "Look at this https://www.instagram.com/reel/ABC123/?utm_source=ig_web_copy_link&igsh=xyz great";
+  const opened = await open(browser, width, config(edition, api, { query: { view: "trends", share_text: shared } }), api, `&share_text=${encodeURIComponent(shared)}`);
+  const { page } = opened;
+  const dialog = page.getByRole("dialog", { name: "Add link" });
+  await dialog.waitFor();
+  const field = dialog.getByLabel("Post or profile link");
+  assert.equal(await field.inputValue(), "https://www.instagram.com/reel/ABC123/", "tracking parameters are removed from the share");
+  assert.equal(await activeText(page), "", "focus is in the field");
+  assert.equal(await field.evaluate(node => node === document.activeElement), true);
+  const text = (await dialog.innerText()).replace(/\s+/g, " ");
+  assert.ok(text.includes(`Add to ${edition.name} Trends`), `${label}: destination button`);
+  assert.ok(text.includes(`the ${edition.word} ${edition.name}`), `${label}: destination names the ${edition.word}`);
+  assert.equal(api.log.length, 0, "a share saves nothing until confirmed");
+  await expectNoOverflow(page, `${label} intake dialog`);
+  if (edition === ESTIO) await shot(page, "estio-desktop-share-intake");
+  // Confirm the shared link unchanged: origin "share".
+  await dialog.getByRole("button", { name: `Add to ${edition.name} Trends` }).click();
+  // First submit fails once (503) so the dialog keeps the details and the retry reuses the key.
+  await dialog.getByText("Trends could not finish this request. Try again later.").waitFor();
+  assert.equal(await dialog.isVisible(), true, "errors stay in the dialog");
+  await dialog.getByRole("button", { name: `Add to ${edition.name} Trends` }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const posts = api.calls("POST", /^contenders$/);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].body.idempotencyKey, posts[1].body.idempotencyKey, "a retry of the same link reuses the key");
+  assert.match(posts[0].body.idempotencyKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(posts[1].body.origin, "share");
+  assert.equal(posts[1].body.url, "https://www.instagram.com/reel/ABC123/");
+  assert.equal(posts[1].body.destinationLocationId, LOCATION);
+  const top = page.locator(".trends-card").first();
+  assert.ok((await top.innerText()).includes("instagram.com/reel/ABC123"), `${label}: the new card is first`);
+  await page.getByText("Added to the inbox.").waitFor();
+  assert.ok(!page.url().includes("share_text"), "the share parameters leave the address once handled");
+
+  // A second dialog: invalid link error stays in the dialog, new key per open.
+  await page.getByRole("button", { name: "Add link" }).click();
+  await dialog.waitFor();
+  assert.equal(await field.inputValue(), "");
+  await field.fill("https://example.com/not-supported");
+  await field.press("Enter");
+  const alert = dialog.getByRole("alert");
+  await alert.waitFor();
+  assert.equal((await alert.innerText()).trim(), "Trends accepts links from Instagram, TikTok, Facebook and YouTube.");
+  assert.equal(await dialog.isVisible(), true);
+  await field.fill("https://www.instagram.com/reel/NEW456/");
+  await dialog.getByLabel("Topic (optional)").fill("Rentals");
+  await dialog.getByLabel("Language (optional)").selectOption("el");
+  await dialog.getByLabel("Market (optional)").fill("Limassol");
+  await dialog.getByRole("button", { name: `Add to ${edition.name} Trends` }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const after = api.calls("POST", /^contenders$/);
+  assert.equal(after.length, 4);
+  assert.notEqual(after[2].body.idempotencyKey, posts[0].body.idempotencyKey, "a new dialog open gets a new key");
+  assert.notEqual(after[3].body.idempotencyKey, after[2].body.idempotencyKey, "changed details get a new key");
+  assert.deepEqual([after[3].body.topic, after[3].body.language, after[3].body.market, after[3].body.origin], ["Rentals", "el", "Limassol", "paste"]);
+  assert.ok((await page.locator(".trends-card").first().innerText()).includes("NEW456"));
+  assert.ok((await page.locator(".trends-card").first().innerText()).includes("Rentals"), "chips appear");
+
+  // A link already in the inbox: say so and focus its card.
+  await page.getByRole("button", { name: "Add link" }).click();
+  await dialog.waitFor();
+  await field.fill("https://www.tiktok.com/@villatours/video/7001");
+  await field.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByText("Already in the inbox (New).").waitFor();
+  await eventually(async () => assert.equal(await activeId(page), uuid(2)));
+  await expectNoOverflow(page, `${label} after intake`);
+  await expectNoTimers(page);
+  api.assertTenantHeader();
+  await opened.context.close();
+
+  // A share without a usable link opens the dialog with a plain message and nothing saved.
+  const none = new FakeApi(dataset());
+  const bare = await open(browser, width, config(edition, none, { query: { view: "trends", share_text: "just words" } }), none, "&share_text=just%20words");
+  const bareDialog = bare.page.getByRole("dialog", { name: "Add link" });
+  await bareDialog.getByText("No link was found in what you shared. Paste the link to one post or profile.").waitFor();
+  assert.equal(none.log.length, 0);
+  await bare.context.close();
+}
+
+test("link intake with share prefill, destination, in-dialog errors, retry key and existing link (desktop, estio)", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try { await intakeFlow(browser, ESTIO, 1280); } finally { await browser.close(); }
+});
+test("link intake with share prefill, destination, in-dialog errors, retry key and existing link (phone, substo)", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try { await intakeFlow(browser, SUBSTO, 390); } finally { await browser.close(); }
+});
+
+test("disabled, member, unavailable and denied states are decided by the server and use the edition's words", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const [edition, width] of EDITIONS) {
+      const label = `${edition.app}@${width}`;
+      // Admin: opt-in card.
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api, { accessOver: { enabled: false, settingsVersion: 3 } }), api);
+        const { page } = opened;
+        await page.getByRole("heading", { name: "Turn on Trends inbox" }).waitFor();
+        const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+        assert.ok(/only keeps links your team adds/.test(text) && /Nothing is monitored, fetched or processed/.test(text), text);
+        assert.ok(text.includes(`this ${edition.word}`));
+        assert.equal(await page.locator(".trends-card").count(), 0);
+        assert.equal(await page.getByRole("link", { name: "Trends" }).count(), 1, "the Trends tab shows when the kill switch allows it");
+        await expectNoOverflow(page, `${label} opt-in`);
+        if (edition === SUBSTO) await shot(page, "substo-mobile-trends-off-admin");
+        await page.getByRole("button", { name: "Turn on Trends inbox" }).click();
+        await eventually(async () => assert.equal(await page.evaluate(() => (window as any).__refreshes), 1));
+        assert.deepEqual(api.calls("POST", /^settings$/)[0].body, { enabled: true, expectedVersion: 3 });
+        api.assertTenantHeader();
+        await opened.context.close();
+      }
+      // Member: ask an admin.
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api, { accessOver: { enabled: false, isAdmin: false, access: { ...access(edition).access, role: "USER" } } }), api);
+        await opened.page.getByText("Ask an admin to turn on Trends.").waitFor();
+        assert.equal(await opened.page.getByRole("button", { name: /Turn on/ }).count(), 0);
+        assert.equal(opened.appRequests(), 0);
+        await opened.context.close();
+      }
+      // Kill switch denies.
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api, { accessOver: { available: false, enabled: false } }), api);
+        await opened.page.getByRole("heading", { name: `Trends is not available for this ${edition.word}` }).waitFor();
+        assert.equal(await opened.page.getByRole("link", { name: "Back to Imported" }).getAttribute("href"), "/studio/library?view=sources");
+        assert.equal(await opened.page.getByRole("navigation", { name: "Library views" }).getByRole("link", { name: "Trends" }).count(), 0, "no Trends tab");
+        assert.equal(opened.appRequests(), 0);
+        await expectNoOverflow(opened.page, `${label} unavailable`);
+        await opened.context.close();
+      }
+      // Not a member (a platform admin without a membership).
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api, { accessOver: { member: false, isAdmin: false, enabled: false } }), api);
+        await opened.page.getByRole("heading", { name: `You are not a member of this ${edition.word}` }).waitFor();
+        assert.equal(await opened.page.locator(".trends-card").count(), 0);
+        await expectNoOverflow(opened.page, `${label} denied`);
+        await opened.context.close();
+      }
+      // On, admin: Turn off Trends is unobtrusive and keeps data.
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api), api);
+        const { page } = opened;
+        const trigger = page.getByRole("button", { name: "Turn off Trends" });
+        await trigger.click();
+        const alertDialog = page.getByRole("alertdialog");
+        await alertDialog.waitFor();
+        assert.ok((await alertDialog.innerText()).includes("are kept"), "says the data is kept");
+        assert.equal(await activeText(page), "Cancel");
+        await page.keyboard.press("Escape");
+        await alertDialog.waitFor({ state: "hidden" });
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Turn off Trends", "focus returns to the control");
+        await trigger.click();
+        await alertDialog.getByRole("button", { name: "Turn off Trends" }).click();
+        await eventually(async () => assert.equal(await page.evaluate(() => (window as any).__refreshes), 1));
+        assert.deepEqual(api.calls("POST", /^settings$/)[0].body, { enabled: false, expectedVersion: 4 });
+        api.assertTenantHeader();
+        await opened.context.close();
+      }
+      // On, member: no turn-off control.
+      {
+        const api = new FakeApi(dataset());
+        const opened = await open(browser, width, config(edition, api, { accessOver: { isAdmin: false } }), api);
+        await opened.page.locator(".trends-card").first().waitFor();
+        assert.equal(await opened.page.getByRole("button", { name: "Turn off Trends" }).count(), 0);
+        await opened.context.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
+
+test("Top picks scroll with buttons, arrow keys and touch scrolling, and render only when picks are supplied", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const width of [1280, 390]) {
+      const picks = [1, 2, 3, 4, 5, 6].map(n => item(n, { author: `pick${n}`, canonicalUrl: `https://www.instagram.com/reel/PICK${n}/`, seen: true }));
+      const api = new FakeApi(dataset());
+      const opened = await open(browser, width, { ...config(ESTIO, api, { mode: "picks", picks }) }, api);
+      const { page } = opened;
+      const region = page.getByRole("region", { name: "Top picks" });
+      await region.waitFor();
+      const row = region.locator(".trends-picks-row");
+      assert.equal(await row.evaluate(node => getComputedStyle(node).overflowX), "auto", "touch scrolling");
+      assert.equal(await row.locator("button[data-contender-id]").count(), 6);
+      const overflowing = await row.evaluate(node => node.scrollWidth > node.clientWidth);
+      assert.equal(overflowing, true, `${width}: the row scrolls sideways`);
+      await expectNoOverflow(page, `picks @${width}`);
+      const previous = region.getByRole("button", { name: "Previous picks" }), next = region.getByRole("button", { name: "Next picks" });
+      assert.equal(await previous.isDisabled(), true, `${width}: ${JSON.stringify(await row.evaluate(node => ({ left: node.scrollLeft, w: node.scrollWidth, c: node.clientWidth })))}`);
+      assert.equal(await next.isDisabled(), false);
+      await next.click();
+      await eventually(async () => assert.ok(await row.evaluate(node => node.scrollLeft) > 0, "Next moved the row"));
+      await eventually(async () => assert.equal(await previous.isDisabled(), false));
+      await previous.click();
+      await eventually(async () => assert.equal(await row.evaluate(node => node.scrollLeft), 0));
+      // Arrow keys move between cards; Home and End jump.
+      await row.locator("button[data-contender-id]").first().focus();
+      await page.keyboard.press("ArrowRight");
+      await expectFocus(page, uuid(2), "focus is on the expected card");
+      await page.keyboard.press("ArrowLeft");
+      await expectFocus(page, uuid(1), "focus is on the expected card");
+      await page.keyboard.press("End");
+      await expectFocus(page, uuid(6), "focus is on the expected card");
+      await eventually(async () => assert.equal(await next.isDisabled(), true));
+      await page.keyboard.press("Home");
+      await expectFocus(page, uuid(1), "focus is on the expected card");
+      // A pick opens the same dialog and focus returns to it.
+      await page.keyboard.press("Enter");
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await expectFocus(page, uuid(1), "focus is on the expected card");
+      await expectNoTimers(page);
+      await opened.context.close();
+    }
+  } finally { await browser.close(); }
+});
+
+
+test("monitor origins identify automated intake without implying manual submissions", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const itemId = uuid(1);
+    const api = new FakeApi([item(1, {
+      platform: "youtube",
+      canonicalUrl: "https://www.youtube.com/watch?v=fixture0001",
+      provenance: "scheduled_monitor",
+      originSummary: { count: 1, latest: "monitor", hasMonitor: true },
+    })]);
+    const { page, context } = await open(browser, 390, config(SUBSTO, api), api);
+    try {
+      const card = page.locator(".trends-card[data-contender-id='" + itemId + "']");
+      await card.getByText(/Found by monitoring/).waitFor();
+      assert.doesNotMatch(await card.innerText(), /Pasted|Shared|Added by Maria/);
+      await tabToCard(page, itemId);
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("region", { name: "Where this link came from" }).getByText(/Found by monitoring/).waitFor();
+      assert.doesNotMatch(await dialog.innerText(), /added by hand|Pasted|Shared/);
+      await page.keyboard.press("Escape");
+      await expectFocus(page, itemId, "focus returns to the monitored card");
+      assert.deepEqual(api.calls("POST", /.*/).map(call => call.path), ["seen"]);
+    } finally { await context.close(); }
+  } finally { await browser.close(); }
+});

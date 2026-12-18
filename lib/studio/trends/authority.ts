@@ -64,14 +64,16 @@ export function createTrendsAuthority(deps: TrendsAuthorityDeps): TrendsAuthorit
     ]);
     let connection: TrendsConnection | null = null;
     if (input.connectionId !== null) {
-      // The id names its owner. A user can never load another user's connection by id, and the
-      // answer does not reveal whether it exists. Phase 3 shared connections extend this check
-      // with a lookup of the Location share before loading a connection owned by someone else.
+      // The id names its owner. Your own connection loads by id. Another user's connection loads only through an active share
+      // with THIS Location: the share must be for the connection's current version and its owner must still be an active
+      // same-realm member of the Location (both are decided in SQL and arrive as `sharedLocationIds`). Anything else is
+      // "connection not found", so a caller cannot learn whether another user's connection exists.
       const owner = connectionOwnerFromId(input.connectionId);
-      if (owner && owner.app === input.app && owner.platform === input.platform && owner.ownerUserId === userId) {
-        connection = await deps.connections.load({
+      if (owner && owner.app === input.app && owner.platform === input.platform) {
+        const loaded = await deps.connections.load({
           app: owner.app, platform: owner.platform, ownerUserId: owner.ownerUserId, connectionId: input.connectionId,
         });
+        if (loaded && (owner.ownerUserId === userId || loaded.sharedLocationIds.includes(input.locationId))) connection = loaded;
       }
     }
     const request: TrendsRequest = { ...rest, actor: { userId, role: actor.role }, stage };
@@ -124,11 +126,12 @@ export function createTrendsAuthority(deps: TrendsAuthorityDeps): TrendsAuthorit
 export function defaultTrendsAuthority(): TrendsAuthority {
   let cached: Promise<TrendsAuthority> | null = null;
   const real = () => cached ??= (async () => {
-    const [{ prismaActorSource }, { defaultConnectionSource }, { envOptInSource }, { studioDb }, { default: prisma }] = await Promise.all([
+    const [{ prismaActorSource }, { defaultConnectionSource }, { envOptInSource, studioOptInSource, combinedOptInSource }, { studioDb }, { default: prisma }] = await Promise.all([
       import("./actor"), import("./connection-sources"), import("./opt-in"), import("../studio-db"), import("../../db"),
     ]);
     return createTrendsAuthority({
-      actors: prismaActorSource(prisma as never, studioDb), connections: defaultConnectionSource(studioDb), optIn: envOptInSource(),
+      actors: prismaActorSource(prisma as never, studioDb), connections: defaultConnectionSource(studioDb),
+      optIn: combinedOptInSource(envOptInSource(), studioOptInSource(studioDb)),
     });
   })();
   const guard = async <T>(fn: (a: TrendsAuthority) => Promise<T>, fallback: T): Promise<T> => {

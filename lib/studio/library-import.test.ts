@@ -5,20 +5,20 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { Prisma } from '@prisma/client';
 import { LibraryImportError, libraryImportTarget, validatedYoutubeCreator } from './library-import-metadata';
-function load(options: { denied?: boolean; actor?: boolean; replay?: { id: string; url: string; payload?: Record<string, unknown> }[] } = {}) {
-  let fetches = 0, reads = 0;
+function load(options: { denied?: boolean; actor?: boolean; replay?: { id: string; url: string; payload?: Record<string, unknown> }[]; linkOnly?: { id: string }[] } = {}) {
+  let fetches = 0, reads = 0, enqueues = 0, transactions = 0, metadataFetches = 0;
   const module = { exports: {} as any };
   const deps: Record<string,unknown> = {
-    'server-only': {}, './library-summary': {enqueueLibrarySummary:async()=>null}, '../google/profile-youtube-credentials': {}, './studio-db': {}, 'node:crypto': { randomUUID: () => 'record-id' }, '@prisma/client': {Prisma},
+    'server-only': {}, './library-summary': {enqueueLibrarySummary:async()=>{enqueues++;return null;}}, '../google/profile-youtube-credentials': {}, './studio-db': {}, 'node:crypto': { randomUUID: () => 'record-id' }, '@prisma/client': {Prisma},
     '@clerk/nextjs/server': { auth: async () => ({actor: options.actor ? {} : null}) },
-    '../db': {default: {$queryRaw: async () => {reads++;return options.replay ?? [];},$transaction:async(fn:any)=>fn({$queryRaw:async()=>[{id:'member'}]})}},
+    '../db': {default: {$queryRaw: async (strings:any) => {reads++;if(String(strings?.join?.('?')).includes('linkOnly'))return options.linkOnly ?? [];return options.replay ?? [];},$transaction:async(fn:any)=>{transactions++;return fn({$queryRaw:async()=>[{id:'member'}]});}}},
     './access': { getStudioAccess: async () => options.denied ? null : {locationId:'location',userId:'person',app:'substo'} },
     './merge-gate': {assertStudioMergeReady:()=>{}},
     './library-import-youtube': {readLibraryYoutubeMetadata:async()=>{fetches++;return null;}},
-    './library-import-metadata': {LibraryImportError,libraryImportTarget,validatedYoutubeCreator,fetchLibraryImportMetadata:async()=>{throw Error('unexpected fetch');}}
+    './library-import-metadata': {LibraryImportError,libraryImportTarget,validatedYoutubeCreator,fetchLibraryImportMetadata:async()=>{metadataFetches++;throw Error('unexpected fetch');}}
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/studio/library-import.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:(name:string)=>{assert.ok(name in deps,name);return deps[name];}});
-  return {run:module.exports.importStudioLibrary,counts:()=>({reads,fetches})};
+  return {run:module.exports.importStudioLibrary,counts:()=>({reads,fetches}),work:()=>({fetches,metadataFetches,enqueues,transactions})};
 }
 const command = {input:'https://youtu.be/dQw4w9WgXcQ',idempotencyKey:'03ac0352-c927-4f10-908c-1e87f4d3fa32'};
 test('denied and impersonated imports never read records or fetch external metadata', async()=>{
@@ -101,4 +101,22 @@ test('channel alias dedupe retains the original request target for same-key repl
  assert.equal((await api.run('location',{...command,input:'https://youtube.com/@creator'})).recordId,'channel');
  assert.equal(api.counts().fetches,0);
  await assert.rejects(api.run('location',{...command,input:'https://youtube.com/@different'}),(error:any)=>error.status===409);
+});
+
+test('automatic enrichment of a Trends link-only source returns it with no fetch, save, transaction or summary request',async()=>{
+  const api=load({linkOnly:[{id:'link-only'}]});
+  const result=await api.run('location',{...command,automatic:true});assert.equal(result.recordId,'link-only');assert.equal(result.summaryStatus,'not_requested');assert.deepEqual(Object.keys(result).sort(),['recordId','summaryStatus']);
+  assert.equal(JSON.stringify(api.work()),JSON.stringify({fetches:0,metadataFetches:0,enqueues:0,transactions:0}));
+});
+test('an explicit Add source (no automatic flag) never takes the link-only shortcut',async()=>{
+  const api=load({linkOnly:[{id:'link-only'}]});
+  await assert.rejects(api.run('location',command),/unexpected fetch/);
+  assert.equal(api.work().metadataFetches,1);
+  const explicitFalse=load({linkOnly:[{id:'link-only'}]});
+  await assert.rejects(explicitFalse.run('location',{...command,automatic:false}),/unexpected fetch/);
+});
+test('automatic enrichment of an ordinary source still enriches, and the link-only lookup is scoped to the Location and URL',async()=>{
+  const api=load();
+  await assert.rejects(api.run('location',{...command,automatic:true}),/unexpected fetch/);
+  assert.equal(api.work().metadataFetches,1);
 });

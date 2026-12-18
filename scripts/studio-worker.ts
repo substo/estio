@@ -21,6 +21,7 @@ import { createKnowledgeCuratorHandler } from "../lib/studio/worker/knowledge-cu
 import { createImportKnowledgeHandler } from "../lib/studio/worker/import-knowledge";
 import { runStudioWorker } from "../lib/studio/worker/runner";
 import { listenForHostedClaimWake } from "../lib/studio/worker/claim-wake";
+import { createTrendsMonitorHandler, productionTrendsMonitorDeps, TRENDS_MONITOR_JOB_KIND } from "../lib/studio/trends/monitoring/worker";
 
 // Hosted Studio worker: a pm2 process beside Next.js on Hetzner, so Studio jobs
 // run whether or not anyone's Mac is on. Environment comes from the deploy's .env.
@@ -62,6 +63,8 @@ async function main() {
   handlers["studio.import_knowledge"] = createImportKnowledgeHandler(db);
   handlers["studio.knowledge_extract"] = createKnowledgeExtractionHandler(productionKnowledgeExtractionDeps(db));
   handlers["studio.youtube_discovery"] = createYoutubeDiscoveryHandler(productionYoutubeDiscoveryDeps(db));
+  // Studio Trends monitoring: one bounded page per job, authorized and committed in SQL. Reads no provider unless a capability is verified.
+  handlers[TRENDS_MONITOR_JOB_KIND] = createTrendsMonitorHandler(productionTrendsMonitorDeps(db, prisma));
   // Related-video search through the Location's connected device network (read-only; the Mac route is preferred and handled on the Mac).
   handlers["studio.youtube_search_egress"] = createYoutubeEgressSearchHandler({ gateway: createGatewayClient(), browser: createPuppeteerEgressBrowser() });
   // Business onboarding research (both apps) runs on the same durable queue.
