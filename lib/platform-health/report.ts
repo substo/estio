@@ -88,7 +88,10 @@ export const actions = {
 } as const;
 export type Issue = keyof typeof actions;
 const issue = z.custom<Issue>((v) => typeof v === "string" && Object.hasOwn(actions, v));
+// Keep the published and linked slots separate while deployment changes traffic.
+export const switchEvidence = z.object({ published: slot, linked: slot, revision, leaseFresh: z.boolean() });
 export const sample = z.object({
+  switching: switchEvidence.optional(),
   at: count,
   release: release.nullable(),
   host: host.nullable(),
@@ -177,9 +180,17 @@ export function project(s: Sample): Point {
     substo: s.substoErrors + Number(!s.substo),
   };
 }
-const event = z.object({ key: issue, start: count, end: count.nullable(), revision: revision.nullable() });
+const event = z.object({
+  switching: switchEvidence.optional(),
+  key: issue,
+  start: count,
+  end: count.nullable(),
+  revision: revision.nullable(),
+});
 const activity = z.object({
   at: count,
+  since: count.optional(),
+  restarts: count.optional(),
   revision: revision.nullable(),
   role: z.enum(roles),
   planned: z.boolean(),
@@ -204,7 +215,15 @@ export function advance(last: Report | null, s: Sample, keys: Issue[]): Report {
     .map((e) => (e.end === null && !keys.includes(e.key) ? { ...e, end: s.at } : e));
   for (const key of keys)
     if (!events.some((e) => e.key === key && e.end === null))
-      events.unshift({ key, start: s.at, end: null, revision: s.release?.revision ?? null });
+      events.unshift({
+        key,
+        start: s.at,
+        end: null,
+        revision: s.release?.revision ?? null,
+        ...(s.switching && (key === "services" || key === "crash" || key === "loop")
+          ? { switching: s.switching }
+          : {}),
+      });
   const points = (last?.points ?? []).filter((p) => p.at > s.at - 7 * day && p.at < s.at);
   points.push(project(s));
   const recent = (s.services ?? [])

@@ -6,6 +6,10 @@ Shared by Estio and Substo. **2026-11-20 local candidate, not deployed.** The se
 
 The user's ordered preference in AI settings decides which model runs, local or cloud. No feature hard-codes a provider. The default order is connected subscriptions and local models first (free or already paid for), then any specific models the user adds, for example through OpenRouter, as fallbacks. When the Mac is offline, the next allowed option runs, or the job waits if the user allows only local. The full statement, current behaviour and the list of gaps (no OpenRouter step, local tools outside the order, fixed audio/image/embedding adapters, Mac-only Library summaries, direct scraping and feed calls) are in [how the app works](how-the-app-works.md#provider-preference-principle).
 
+## Owner System Health investigations
+
+This Mac operations workflow runs outside tenant AI routing. The bundled monitor uses [the investigation prompt](../scripts/health/investigation.ts) and [QuotaCell adapter](../scripts/health/allowance.ts). See [System Health](system-health.md) for the approved subscription models, read-only scope and fallback. The parent stays in the Estio project. The separate Studio companion and Location provider preferences do not change.
+
 ## Supported routes
 
 | Operation | Subscription route | Paid API route | Boundaries |

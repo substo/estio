@@ -51,7 +51,27 @@ const priority: Issue[] = [
   "heap",
   "errors",
 ];
-const checks = report.shape.events.element.pick({ key: true, start: true, end: true });
+// Retain the first bad sample for checks that may clear between two Mac polls.
+const onset = report.shape.points.element
+  .pick({
+    cpu: true,
+    ram: true,
+    swap: true,
+    load: true,
+    disk: true,
+    connections: true,
+    waits: true,
+    active: true,
+    heap: true,
+    errors: true,
+    restarts: true,
+    estio: true,
+    substo: true,
+  })
+  .partial();
+const checks = report.shape.events.element
+  .pick({ key: true, start: true, end: true, switching: true })
+  .extend({ revision: report.shape.events.element.shape.revision.optional(), onset: onset.optional() });
 export const brief = sample
   .pick({
     at: true,
@@ -72,12 +92,14 @@ export const brief = sample
       .array(service.pick({ role: true, crashes: true, errors: true, exhausted: true, peak: true }))
       .max(5),
     events: z.array(checks).max(48),
+    activity: report.shape.activity.element.array().max(8).optional(),
     backups: z.array(backupIssue).max(16),
     baseline: report.shape.points.element.pick({ at: true, disk: true, ram: true }).nullable(),
   })
   .refine(
     (b) =>
       b.at < 8640000000000000 &&
+      (!b.release || b.release.at < 8640000000000000) &&
       b.events.every((e) => e.start <= b.at && (e.end === null || (e.end >= e.start && e.end <= b.at))),
   );
 export type Brief = z.infer<typeof brief>;
@@ -102,6 +124,7 @@ export function summarize(r: Report, backups: BackupIssue[] = []): Brief {
   }
   return brief.parse({
     baseline,
+    activity: r.activity.filter((a) => fresh(a.at, r.latest.at, 60 * minute)).slice(0, 8),
     ...r.latest,
     events,
     backups,
@@ -188,13 +211,62 @@ export function describe(b: Brief, kind: Kind, prior: string) {
       `${p.role} had ${p.crashes} unexpected restarts, ${p.errors} errors, ${p.exhausted} heap failures` +
         (p.peak === null ? "." : `, peak heap ${p.peak} MiB.`),
     );
-  if (b.release) lines.push(`Active release ${b.release.revision} (${b.release.slot}).`);
+  if (b.release)
+    lines.push(`Active release ${b.release.revision} (${b.release.slot}), published ${utc(b.release.at)}.`);
+  const transition = [...open, ...cleared].find((e) => e.switching)?.switching;
+  if (transition) {
+    lines.push(
+      `At the alert, the live link pointed to ${transition.linked} while the manifest still named ${transition.published} (${transition.revision}).`,
+    );
+    lines.push(
+      transition.leaseFresh
+        ? "A deployment heartbeat matched. Check publication and process restart counters before treating this as a crash."
+        : "No matching recent deployment heartbeat. Verify the serving slot and release manifest.",
+    );
+  }
   return { subject, lines };
 }
 
 // An optional extension must never invalidate the backup monitor's 4 KiB receipt.
 export function withBrief<T extends object>(receipt: T, r: Report | null, now: number, backups: BackupIssue[]) {
   if (!r || !fresh(r.latest.at, now)) return receipt;
-  const value = { ...receipt, health: summarize(r, backups) };
-  return Buffer.byteLength(JSON.stringify(value)) <= 4096 ? value : receipt;
+  const health = summarize(r, backups);
+  const starts = new Map(r.points.map((p) => [p.at, p]));
+  for (const e of health.events) {
+    if (e.end !== null && !fresh(e.end, now, 60 * minute)) continue;
+    const p = starts.get(e.start);
+    if (!p) continue;
+    switch (e.key) {
+      case "memory":
+      case "oom":
+      case "heap":
+        e.onset = { ram: p.ram, swap: p.swap, heap: p.heap, restarts: p.restarts };
+        break;
+      case "disk":
+      case "critical":
+        e.onset = { disk: p.disk };
+        break;
+      case "pressure":
+        e.onset = { cpu: p.cpu, load: p.load, active: p.active };
+        break;
+      case "blocked":
+      case "connections":
+        e.onset = { connections: p.connections, active: p.active, waits: p.waits };
+        break;
+      case "crash":
+      case "loop":
+      case "errors":
+        e.onset = { restarts: p.restarts, errors: p.errors, heap: p.heap, estio: p.estio, substo: p.substo };
+        break;
+    }
+  }
+  const value = { ...receipt, health };
+  // Prefer active incidents to historical context if a receipt is near the size limit.
+  const fits = () => Buffer.byteLength(JSON.stringify(value)) <= 4096;
+  if (fits()) return value;
+  health.events = health.events.filter((e) => e.end === null || fresh(e.end, now, 60 * minute));
+  while (health.activity?.length && !fits()) health.activity.pop();
+  if (!fits()) for (const e of health.events) delete e.onset;
+  while (!fits() && health.events.at(-1)?.end != null) health.events.pop();
+  return fits() ? value : receipt;
 }

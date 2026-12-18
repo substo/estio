@@ -47,3 +47,12 @@ The follow-up enriches owner Gmail and optionally forwards a short, validated sn
 - The synthetic Substo failure snapshot with a prior sample occupied 572 bytes. Building and size-checking 1,000 packets averaged 0.044 ms each on the Mac. This excludes network time, model work and loading the report. The optional packet must fit the existing 4 KiB total receipt limit.
 - The bundled Mac monitor passed the Node syntax check. The installed T3 CLI returned thread status with zero messages under the limited environment. The owner approved one dedicated scratch thread. Its private Mac binding matched the idle Codex thread under approval-required mode. This check started no model turn. Installation of the updated watcher and live delivery remain release checks.
 - The gated TypeScript check passed for the collector, both backup monitors, the brief tests and their dependencies. Git whitespace checks passed.
+
+## Future incident investigations
+
+The earlier prompt prohibited tools and asked for a short summary. The existing thread moved into the Estio project. The original thread and four completed runs remained intact. The approved project binding passed a read-only readiness check. Its activation time prevents historical replay. No diagnostic task ran on a past incident.
+
+- The deployed workflow starts the target and replaces Studio before switching the live link. It publishes the new manifest after the soak. Sampling during that interval can produce a restart and an unknown release together. This observation does not establish a specific crash cause. Alerts remain enabled.
+- T3 reported all four requested child models with high effort support. The local QuotaCell adapter returned the Codex weekly window and Claude session and weekly windows. No calendar-day window appeared. No credential, provider account or CLI output was persisted by the adapter.
+- The focused suite passed 66 tests. The nine investigation tests cover quota validation, both model tiers, project mismatch, interrupted deployment evidence, concurrent heap failure, first-bad readings, earlier enrollment, recovery and an unavailable provider probe. The gated TypeScript check on the affected jobs and tests passed. The bundled monitor passed Node syntax validation.
+- The first real incident after activation must verify model selection, source inspection and delivery. Keep production tests passive. Do not send test messages or replay earlier incidents.
