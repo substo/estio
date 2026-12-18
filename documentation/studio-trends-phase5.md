@@ -41,7 +41,7 @@ All default off. Values are allowlists of Location IDs unless noted. Subtask 1 f
 | # | Scope | Status | Model | Commit |
 | --- | --- | --- | --- | --- |
 | 1 | Device consent: grants, leases, stop and disconnect | done (local, not pushed) | claude-sonnet-5-5 high | `2e914967` |
-| 2 | Mac companion: dedicated browser profile and Send to Trends | done (local, not pushed) | claude-sonnet-5-5 | see Subtask 2 record |
+| 2 | Mac companion: dedicated browser profile and Send to Trends | done (local, not pushed) | claude-sonnet-5-5 | `89bc5f21` |
 | 3 | Restricted relay: gateway listener, Mac and Android clients | pending | | |
 | 4 | Cloud browser: isolated session bound to a device route | pending | | |
 | 5 | Import and process: intents, evidence versions, Knowledge review | pending | | |
