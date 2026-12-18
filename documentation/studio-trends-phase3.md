@@ -219,3 +219,108 @@ Checked with the real `studio_request_knowledge_erasure` on a Library source cre
 - Test tooling note: `psql` treats a function named `begin` as the start of a `BEGIN ATOMIC` body and swallows the rest of the file into one transaction, so the assertions helper is `mt.begin_run`.
 
 Contract deviations: (1) extra columns and the four WebSub subscription helpers above; (2) `fail_run` has the extra `p_calls` and `p_pause_reason` arguments; (3) `claim_due_monitors` also returns `mode`, `platform`, `account_type`, `scope`, `app`; (4) a share removal pauses every monitor of that Location on the connection, not only those started by another admin. A bug found by the tests and fixed in the migration: a retryable failure without `retry_after` backed off one second instead of 5 minutes × 2^failures.
+
+## T3 as built: adapters, planner, budget
+
+Pure TypeScript under `lib/studio/trends/monitoring/`. No database, no network, no environment read, no flag that grants anything. Every adapter calls only the phase 1 `runTrendsConnector` with a `pre_external` grant the real policy issued; the connector's own `assertGrant` (issued by the policy, frozen, `pre_external`, `api_hosted`) runs before any request.
+
+### Files
+
+| File | Purpose |
+| --- | --- |
+| `types.ts` | `MonitorRunInput` (mirror of the `ready` begin_run JSON) with `parseMonitorRunInput`; `MonitorPageRequest`, `MonitorPage`, `MonitorAdapter`, `MonitorAdapterDeps`; `toCommitArgs(page, ctx)` (the page-dependent arguments of `studio_trends_commit_page`: `p_expected_cursor_version`, `p_next_cursor`, `p_posts`, `p_observations`, `p_calls`, `p_meta`); `validateCommitArgs` / `assertValidCommitArgs` (mirrors every SQL check and rejects unknown keys); `MonitorPayloadError` (problem paths only) |
+| `planner.ts` | checkpoints, age, backfill, due and missed checks, priority, `selectDueIds` |
+| `budget.ts` | call costs per adapter, claim caps (`buildClaimCaps`), observe batch sizes |
+| `classify.ts` | formats, visibility, sponsorship, versioned metric definitions and precision |
+| `errors.ts` | `classifyMonitorError`, `failRunArgs`, `MonitorRunError`, `MonitorAdapterError`, `PAUSE_REASONS` |
+| `adapters/{instagram,facebook,tiktok,youtube}.ts`, `adapters/index.ts` | the four adapters, `MONITOR_ADAPTERS`, `adapterFor`, `grantRequirements`, `grantFieldsFor`, `mergeNotifiedVideoIds` |
+| `adapters/shared.ts` | counting fetcher, grant and request checks, page assembly, coverage rule, horizon (extra file) |
+| `test-support.ts` | test-only: fixture register, fixture authority, grant issuing through the real policy, invented provider payloads (extra file, imported by tests only) |
+
+Additive edits to phase 1 files (all phase 1 tests stay green): `http/read-only-fetch.ts` (`TrendsFetchError.retryAfterSeconds` from the `Retry-After` header, new `parseRetryAfter`); `platforms/instagram.ts` (`businessDiscovery(..., after?)`); `platforms/tiktok.ts` (`queryVideos(ids ≤ 20)`); `platforms/youtube.ts` (`playlistVideos`, `uploadsPlaylistId`, `isYoutubeChannelId`); `connectors.ts` (input `channelId` for YouTube public discovery, `videoIds` for YouTube own reads and TikTok, Instagram discovery cursor in and out, Instagram `STORY`, Facebook `is_hidden` / `is_published` and TikTok `brand_content_toggle` carried only when the grant names them).
+
+### Adapter contract and what the worker (T4) must do
+
+`MonitorAdapter(grant, request, deps)` returns one bounded `MonitorPage`; `calls` is counted at the fetcher (exact, failed requests included). Any failure is thrown as `MonitorRunError` carrying a `MonitorFailure` (no provider text); the worker passes `failRunArgs(error.failure)` to `studio_trends_fail_run` and adds location, run, job, worker and lease. A success goes through `toCommitArgs(page, { platform, grant, now: request.now, expectedCursorVersion: monitor.cursorVersion })` and then `studio_trends_commit_page`. `grantRequirements(monitor)` lists the grants to issue (stage `pre_external`, provenance `scheduled_monitor`, route `api_hosted`) and the credential (`token` or `apiKey`); it throws `scope_refused` for a monitor no adapter serves (TikTok rival, Facebook or Instagram personal profile).
+
+`request.dueExternalIds` comes from `selectDueIds(monitor.dueChecks, now, dueSelectionFor(platform))`. `deps` adds optional `callerAccountId` (Instagram rival, and own when the monitor names a username: the connected professional account's user id from the connection's stored accounts), `metadataGrant` (YouTube public: the `post.read_public_metadata` grant; `grant` is then `post.read_public_metrics`), `insightsGrant` (Instagram own only).
+
+| Platform and scope | Grant(s) | Discover | Observe |
+| --- | --- | --- | --- |
+| Instagram own | `account.read_own_media` (+ optional `account.read_own_insights` for at most 3 media) | `media` page of 25 with `after` | newest page, only due ids kept |
+| Instagram rival professional | `account.discover_public` | Business Discovery, `media.after(cursor).limit(25)` | newest page, only due ids kept |
+| Facebook own Page | `account.read_own_media` | Page token + `posts` page of 25 | newest page, only due ids kept |
+| Facebook rival Page | `account.discover_public` (needs `page_public_content_access`) | public Page posts, no metrics, no paging | same, posts and removal only |
+| TikTok own | `account.read_own_media` | `video/list`, 20 per page | `video/query` for ≤ 20 due ids |
+| TikTok rival | none | refused (`scope_refused`) before any grant check or request | refused |
+| YouTube own | `account.read_own_media` (OAuth) | uploads playlist (`channels` + `playlistItems` + `videos`) | `videos` by id |
+| YouTube public | `post.read_public_metrics` + `post.read_public_metadata` (app API key) | `playlistItems` of `UU…` + `videos` for metadata + `videos` for counts | `videos` for counts (≤ 50 ids), metadata only for notified new ids |
+
+Behavior that applies to all adapters:
+- **Cursor.** Discover returns the provider cursor, or `null` at the end of the list or when the page's oldest post is older than 30 days (`DISCOVERY_HORIZON_DAYS`). Observe returns the saved `request.cursor` unchanged, because `commit_page` stores whatever `p_next_cursor` is. Observe never pages.
+- **Hidden and missing.** A count the provider leaves out is `hidden` with value `null`; a metric a provider did not return (insights) is `unavailable`. Neither is ever 0, and a real provider 0 stays 0. `hiddenCount` counts hidden observations; `missingCount` counts expected allowed fields that did not arrive and posts left out for having no id or no https URL.
+- **Removed.** YouTube and TikTok: a requested id the provider does not return. Instagram and Facebook (no read by id for another account): a due id absent from the newest page only when the page covers it (the list ended, or the post is newer than the page's oldest post, derived from `dueAt − checkpoint`). An id older than the page is left planned.
+- **Visibility.** Facebook `is_hidden: true` or `is_published: false` is `hidden` (only when the grant names the field). Other platforms report `visible` or `removed` (through `removedExternalIds`).
+- **Formats** from provider statements only: Instagram `REELS` → reel, `STORY` → story, `CAROUSEL_ALBUM` → carousel, `IMAGE` in the `FEED` → image, a feed `VIDEO` stays `unknown`; Facebook `/reel/` or `/reels/` in the permalink → reel, `/photo(s)` → image; YouTube `short` only when `request.shortsVideoIds` holds the id, `live` when `liveBroadcastContent` is `live`, never from duration; TikTok `unknown`.
+- **Sponsored** is `true` or `false` only for a TikTok `brand_content_toggle` the grant allows; `null` everywhere else.
+- **YouTube notifications.** `mergeNotifiedVideoIds(request, ids)` returns a new request with `notifiedVideoIds` (invalid, duplicate and already-due ids dropped; at most 25 in discover, and due plus notified ≤ 50 in observe). A notified id the playlist page does not hold is read in the same run; one the provider does not return is reported removed. A notification never writes anything by itself.
+- **Insights isolation.** The insights grant is checked as `account.read_own_insights` on an own-account monitor; a rival monitor refuses one before any request. Insights are stored as `insights_<metric>` with `instagram.insights.<metric>.v1` and their own evidence id, so they cannot collide with `likes` and `comments` in one run. An insights failure keeps the public page and adds `insights` to `droppedFields`. Facebook insights are refused (the connector has no Facebook insights read).
+
+### Metric definitions (versioned, one provider each)
+
+| Provider | Metric: definition | Precision |
+| --- | --- | --- |
+| Instagram | `likes`: `instagram.like_count.v1`; `comments`: `instagram.comments_count.v1`; own insights `insights_views`, `insights_reach`, `insights_saved`, `insights_likes`, `insights_comments`, `insights_shares`, `insights_total_interactions`: `instagram.insights.<metric>.v1` | exact |
+| Facebook | `shares`: `facebook.shares.v1`; `reactions`: `facebook.reactions_total.v1`; `comments`: `facebook.comments_total.v1` | exact |
+| TikTok | `views`: `tiktok.view_count.v1`; `likes`: `tiktok.like_count.v1`; `comments`: `tiktok.comment_count.v1`; `shares`: `tiktok.share_count.v1` | exact |
+| YouTube | `views`: `youtube.viewCount.v1`; `likes`: `youtube.likeCount.v1`; `comments`: `youtube.commentCount.v1` | exact |
+
+`withPrecision` throws `invalid_page` for a definition of another provider, and `validateCommitArgs` rejects a page that mixes providers. An unknown definition would be stored `unknown`, never `exact`. A change in what a provider counts needs a new `.v2` string in `METRIC_DEFINITIONS`.
+
+### Error mapping (what `studio_trends_fail_run` receives)
+
+| Source | `p_code` | `p_retryable` | `p_retry_after_seconds` | `p_pause_reason` |
+| --- | --- | --- | --- | --- |
+| rate limit (HTTP 429, Meta 4/17/32/613, TikTok `rate_limit_exceeded`, YouTube `quotaExceeded` and `rateLimitExceeded`) | `rate_limited` | yes | provider `Retry-After`, else Meta 3600, TikTok 60, YouTube quota until next Pacific midnight (else 60); clamped 60..86400 | none |
+| provider 5xx or network failure (`unavailable`), unusable body on 5xx | `transient` | yes | `Retry-After` if sent, else SQL decides | none |
+| `auth_invalid` (Meta 190, TikTok `access_token_invalid`, HTTP 401) | `auth` | no | none | `connection_needs_reconnect`; `credential_invalid` for a rejected YouTube API key |
+| `permission_denied` (Meta 10 and 200..299, TikTok scope codes, HTTP 403, YouTube `forbidden`) | `permission` | no | none | `permission_denied` |
+| `not_found` (Meta 100/33, TikTok `resource_not_found`, HTTP 404) | `not_found` | no | none | none |
+| 200 with an unusable body, `blocked_request`, a 4xx the provider refused (for example HTTP 400) | `invalid` | no | none | none |
+| `TrendsConnectorError` `missing_credential` | `auth` | no | none | `credential_missing` |
+| `TrendsConnectorError` `grant_invalid`, `unsupported_operation`, `invalid_input`; `MonitorAdapterError` `grant_mismatch`, `missing_input`, `invalid_page`; any other throw | `invalid` | no | none | none |
+| `MonitorAdapterError` `scope_refused` (TikTok rival, Facebook profile or group, Instagram personal, insights for a rival) | `permission` | no | none | `scope_not_permitted` |
+
+`p_calls` is the count of requests sent before the failure. Messages are fixed strings; no provider text, URL, token or id is kept.
+
+### Budget (`budget.ts`)
+
+One request is one unit. Every YouTube request this phase makes costs 1 quota unit (`search.list` is never used). Worst-case calls per run: Instagram 1 (+3 with insights), Facebook own 2 and rival 1, TikTok 1, YouTube own 3 (discover) or 1 (observe), YouTube public 4 (discover, with a notified id the page lacks) or 2 (observe). `MAX_CALLS_PER_RUN = 4` is the claim's `callsPerRun` (the claim takes one number; unused reservation is refunded at commit).
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `DEFAULT_CONNECTION_DAILY_CAP` | 1000 | calls per connection per UTC day, all Locations |
+| `DEFAULT_LOCATION_DAILY_CAPS` | google 2000, meta 2000, tiktok 1000 | calls per Location and provider per UTC day |
+| `DEFAULT_MONITOR_DAILY_BUDGET` | 100 | SQL default of `daily_call_budget` |
+| `OBSERVE_BATCH_SIZE` | youtube 50, tiktok 20, instagram 50, facebook 50 | ids one observe call can read |
+
+`buildClaimCaps()` returns exactly `{ callsPerRun, connectionDaily, locationDaily: { google, meta, tiktok } }`. `buildClaimCaps({ locationDaily: { meta: false } })` leaves a provider out, which SQL reads as a zero cap: the per-connector stop control. The defaults are Studio's own conservative numbers, not the providers' limits.
+
+Ownership: SQL owns reservation, the three daily keys, settlement, refunds, idle backoff (`cadence × 2^min(idle_streak,4)`), failure backoff and the budget hold to the next UTC midnight. TypeScript owns only the numbers passed as `p_caps` and the cost of one adapter run. No idle or backoff logic is duplicated in TypeScript.
+
+### Planner (`planner.ts`)
+
+Checkpoints 1, 3, 6, 12, 24, 48, 72, 168 h. Age = `floor(observedAt − publishedAt)` in seconds (null when unknown or negative). Checkpoint = the one whose `[0.85 h, 1.15 h]` holds the age, both ends included (integer arithmetic, same as SQL). Backfill = first observation of a post older than 4140 s. A check is due from `publishedAt + h` to `+ 1.15 h`, missed after. At first sight only checkpoints with `now <= window end` are planned. Priority for a limited run: common checkpoints before any extra sample (phase 3 plans only common ones), then the window that closes soonest, then the smaller checkpoint, then the id. `selectDueIds` returns at most `min(maxIds, batchSize × maxCalls, 50)` distinct ids plus the deferred ids and the missed checks. `planner.test.ts` uses the boundary cases of the T2 assertions (6 h old post `21600|6|true`, 30 minute old post `1800|null|false`, 65 minute observation `3900 → 1 h`, 200 minute post planned from 3 h, `3:missed` an hour later) and the window ends.
+
+### Tests (2026-12-18, no database, no network)
+
+- `npx tsx --test lib/studio/trends/*.test.ts lib/studio/trends/monitoring/*.test.ts lib/studio/trends/monitoring/adapters/*.test.ts lib/studio/trends/connections/*.test.ts lib/studio/trends/probes/*.test.ts`: 393 tests, 376 pass, 0 fail, 17 skipped (the DB test files without a disposable URL). T3 adds 92 tests: planner 10, errors 8, budget 7, classify 6, types 8, Instagram 15, Facebook 9, TikTok 6, YouTube 13, grants 10.
+- The tests inject `FIXTURE_REGISTER` (the real register with every API entry `verified`, a fixture review date, the two provider-marker fields the real register lacks, and own-account `monitor.schedule` entries) through `createTrendsAuthority({ register })` and issue real grants through the policy. A test asserts that with the production register all 144 combinations of platform, account type, scope, read or monitor operation and stage are denied, and that no monitoring source file reads the environment or has a fixture switch.
+- Strict typecheck (`NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck`, after `local-heavy-work.py status`): 236 errors, the same unrelated count as before; none in a file T3 touched.
+
+### Deviations, deferred and notes for the lead
+
+- **Register (not changed).** The production register has no own-account `monitor.schedule` entry for any platform, so an own-account scheduled read is denied with `monitor_not_permitted` even after the read operation is verified. Before an own monitor can ever run, the register owner must add `monitor.schedule` entries for `instagram_professional`, `facebook_page`, `tiktok_user` and `youtube_channel` own scope (as `documented_unverified`) and probe them. The tests add them to the fixture register only.
+- **Deviations from the contract.** `MonitorPageRequest` has two optional fields (`shortsVideoIds`, `notifiedVideoIds`); the adapter `deps` has three optional fields (`callerAccountId`, `metadataGrant`, `insightsGrant`). `http/read-only-fetch.ts` (not on the T3 list) got the additive `Retry-After` support, because the contract asks for it and the header was not exposed. Two extra files (`adapters/shared.ts`, `test-support.ts`).
+- **Deferred.** Facebook Reels edge (`/video_reels`) and Facebook public-Page metrics (the connector reads no counts for a public Page; a rival Facebook monitor records posts, visibility and removals only); Facebook insights; YouTube `short` detection beyond the caller's `/shorts/` signal; TikTok sponsored flag until a probe shows the provider field and the register lists it (`brand_content_toggle` is a placeholder name used by the fixtures); YouTube OAuth for public reads (the public path uses the app's API key).
+- **SQL notes (no change made).** (1) `commit_page` sets `display_fields = NULL` for a post sent without `displayFields`, so an observe page must not send such a post; the adapters send no post in YouTube observe runs and a full post elsewhere. (2) An observe run stores `p_next_cursor` and bumps the cursor version, so observe adapters return the saved cursor. (3) `not_found` on a whole target (a deleted channel) is recorded without backoff or pause, so the monitor retries at every cadence; `studio_trends_dispatch_denied(..., p_pause := true)` is the only way to pause it with a reason. (4) The claim takes one `callsPerRun` for every provider, so a monitor with `daily_call_budget` below 4 can never be claimed. (5) No cap protects the YouTube project quota shared by all Locations (only per Location and per connection); `quotaExceeded` backs the monitor off until the next Pacific midnight.

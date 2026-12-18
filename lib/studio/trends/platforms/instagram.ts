@@ -71,11 +71,13 @@ export function createInstagramClient(options: InstagramClientOptions) {
     },
 
     /** Business Discovery: another professional account's public profile and recent media. */
-    businessDiscovery(igUserId: string, username: string, limit = 25): Promise<JsonObject> {
+    businessDiscovery(igUserId: string, username: string, limit = 25, after?: string): Promise<JsonObject> {
       if (typeof username !== "string" || !USERNAME_PATTERN.test(username)) throw new TrendsFetchError("blocked_request");
       const count = assertLimit(limit, 25);
+      // A paging cursor goes in as `media.after(<cursor>)`; without one the request is the same as before.
+      const paging = after !== undefined ? `.after(${assertOpaqueCursor(after)})` : "";
       return get(`/${assertNumericId(igUserId)}`, {
-        fields: `business_discovery.username(${username}){username,followers_count,media_count,media.limit(${count}){${DISCOVERY_MEDIA_FIELDS}}}`,
+        fields: `business_discovery.username(${username}){username,followers_count,media_count,media${paging}.limit(${count}){${DISCOVERY_MEDIA_FIELDS}}}`,
       });
     },
   };
