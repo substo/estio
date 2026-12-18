@@ -25,7 +25,9 @@ Branch `t3/studio-phase-five-delivery` fast-forwarded to Phase 4 `9c48581bf681d7
 
 ## Model rule
 
-Owner update for 18 December 2026, Cyprus time: every Studio Trends subtask uses only Claude Opus 5.5 or Claude Sonnet 5.5 with high reasoning effort. No other provider or model, also when Claude is limited. If Claude is rate limited, keep the work, pause new assignments until the reset and report it.
+Owner routing, updated 18 December 2026 (replaces the earlier Claude-only pause). Use Claude first: Opus 5.5 high for orchestration and complex work, Sonnet 5.5 high for bounded subtasks. When Claude reaches a usage limit, or a visible reading shows less than 10% remaining (five-hour or weekly), continue with Codex `gpt-6.2-sol` high; use `gpt-6.3-astra` high only for exceptional complexity. After a weekly limit, stay on OpenAI until the weekly reset or confirmed replenishment; a daily or five-hour reset is not evidence. Do not retry Claude during that lockout. Never infer a percentage. If the limit type is unclear, record the provider message. Pass this rule to anyone assigning subtasks.
+
+Baseline note: `lib/device-tunnel/operator-route-authorization.test.ts` ("Clerk middleware still protects …") already fails at Phase 4 `9c48581b`. Phase 5 did not cause it.
 
 ## Switches
 
