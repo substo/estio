@@ -1,0 +1,173 @@
+/**
+ * Studio Trends phase 5: the device consent store. Principal-based, so the Mac browser, relay, cloud browser and processing code can call
+ * it with the account a job belongs to, and the session service can call it with the signed-in account. Not "server-only" so tests inject a
+ * database. Every method calls one SQL function (migration 20261219303000_studio_trends_device_grants), which fences membership, realm,
+ * ownership, the Trends switch, the device and the grant version again.
+ *
+ * The switches (switches.ts) are applied here: a create or update for an operation that is switched off is refused, and a lease
+ * open or renewal passes the operations the switches allow now, so the SQL refuses (and a renewal stops) the rest. A stop and a revoke
+ * never depend on a switch.
+ *
+ * Expected failures are returned as `{ ok: false, error }` with a typed code. Nothing is thrown for a denial.
+ */
+import { StudioDbError, type StudioDb } from "../../db";
+import type { TrendsApp, TrendsPlatform } from "../contract";
+import {
+  DEVICE_OPERATIONS, deviceFailure, isDenialCode, type DeviceFailure, type DeviceKind, type DeviceOperation, type GrantInput, type GrantList,
+  type GrantView, type LeaseView, LEASE_TTL,
+} from "./policy";
+import { deviceSwitches, operationDenial, remoteVerified } from "./switches";
+
+export interface Principal { app: TrendsApp; locationId: string; userId: string }
+export type StoreResult<T> = { ok: true; data: T } | { ok: false; error: DeviceFailure };
+const ok = <T>(data: T): StoreResult<T> => ({ ok: true, data });
+const failed = (error: DeviceFailure): { ok: false; error: DeviceFailure } => ({ ok: false, error });
+
+/** What the SQL returns for a grant or lease before the read adds the account, device and lease views. */
+export type GrantRecord = Omit<GrantView, "mine" | "device" | "leases">;
+export interface UsageReport { bytes?: number; requests?: number }
+
+type SqlOutcome<T> = ({ ok: true } & T) | { ok: false; reason: string; [key: string]: unknown };
+
+export interface DeviceStoreDeps {
+  db: Pick<StudioDb, "call">;
+  env?: Record<string, string | undefined>;
+}
+
+/** SQLSTATE → denial. The database message text is never used. */
+export function sqlDenial(error: unknown, forbidden: "not_member" | "device_unauthorized" = "not_member"): DeviceFailure {
+  const code = error instanceof StudioDbError ? error.code : null;
+  if (code === "42501") return deviceFailure(forbidden);
+  if (code === "22023") return deviceFailure("invalid_request");
+  if (code === "40001" || code === "40P01") return deviceFailure("version_stale");
+  return deviceFailure("unavailable");
+}
+function outcome<T extends object>(result: SqlOutcome<T> | null | undefined): StoreResult<T> {
+  if (!result || typeof result !== "object" || typeof (result as { ok?: unknown }).ok !== "boolean") return failed(deviceFailure("unavailable"));
+  if (result.ok) return ok(result as unknown as T);
+  const { ok: _ok, reason, ...detail } = result;
+  const code = isDenialCode(reason) ? reason : "unavailable";
+  return failed(deviceFailure(code, detail));
+}
+const allowedOperations = (locationId: string, env: Record<string, string | undefined>): DeviceOperation[] => {
+  const switches = deviceSwitches(locationId, env);
+  return DEVICE_OPERATIONS.filter(operation => switches.operations[operation]);
+};
+
+export function createDeviceStore(deps: DeviceStoreDeps) {
+  const { db } = deps;
+  const env = () => deps.env ?? process.env;
+  const who = (p: Principal) => ({ p_location_id: p.locationId, p_app: p.app, p_user: p.userId });
+  async function call<T extends object>(fn: string, args: Record<string, unknown>, forbidden: "not_member" | "device_unauthorized" = "not_member"): Promise<StoreResult<T>> {
+    try { return outcome(await db.call<SqlOutcome<T>>(fn, args)); } catch (error) { return failed(sqlDenial(error, forbidden)); }
+  }
+
+  return {
+    /** The caller's grants (`mine`), or every grant in the Location (`location`, a Location admin). Works while Trends is off. */
+    listGrants: (p: Principal, scope: "mine" | "location") =>
+      call<GrantList>("studio_trends_device_grants_list", { ...who(p), p_scope: scope }),
+
+    createGrant(p: Principal, input: { deviceKind: DeviceKind; deviceId: string; connectionId: string | null; grant: GrantInput }) {
+      const denied = operationDenial(input.grant.operation, p.locationId, env());
+      if (denied) return Promise.resolve(failed(denied));
+      return call<{ grant: GrantRecord }>("studio_trends_device_grant_create", {
+        ...who(p), p_connection_id: input.connectionId, p_device_kind: input.deviceKind, p_device_id: input.deviceId, p_operation: input.grant.operation,
+        p_platforms: input.grant.platforms, p_destinations: input.grant.destinations, p_expires_at: input.grant.expiresAt.toISOString(),
+        p_limit_bytes: input.grant.limits.bytes, p_limit_seconds: input.grant.limits.seconds, p_limit_requests: input.grant.limits.requests,
+      });
+    },
+
+    /** The operation is not known before the SQL runs, so the caller passes it from a prior read. */
+    updateGrant(p: Principal, input: { grantId: string; expectedVersion: number; operation: DeviceOperation; platforms: TrendsPlatform[]; destinations: string[]; expiresAt: Date }) {
+      const denied = operationDenial(input.operation, p.locationId, env());
+      if (denied) return Promise.resolve(failed(denied));
+      return call<{ grant: GrantRecord }>("studio_trends_device_grant_update", {
+        ...who(p), p_grant_id: input.grantId, p_expected_version: input.expectedVersion, p_platforms: input.platforms,
+        p_destinations: input.destinations, p_expires_at: input.expiresAt.toISOString(),
+      });
+    },
+
+    /** Never depends on a switch. Stops the grant's leases in the same transaction. */
+    revokeGrant: (p: Principal, input: { grantId: string; expectedVersion?: number | null }) =>
+      call<{ changed: boolean; stoppedLeases: number; grant: GrantRecord }>("studio_trends_device_grant_revoke", {
+        ...who(p), p_grant_id: input.grantId, p_expected_version: input.expectedVersion ?? null,
+      }),
+
+    /**
+     * Opens (or, for the same session on the same grant, returns) a lease. Needs an active, unexpired grant of this account at the
+     * expected version, an online device, current membership, the operation's switch and, for relay and cloud work, verified remote execution.
+     */
+    openLease: (p: Principal, input: { grantId: string; expectedVersion: number; sessionId: string; platform: TrendsPlatform; ttlSeconds?: number }) =>
+      call<{ reused: boolean; lease: LeaseView }>("studio_trends_device_lease_open", {
+        ...who(p), p_grant_id: input.grantId, p_expected_version: input.expectedVersion, p_session_id: input.sessionId, p_platform: input.platform,
+        p_ttl_seconds: input.ttlSeconds ?? LEASE_TTL.default, p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()),
+      }),
+
+    /** Heartbeat and usage. Re-checks everything; a failed check stops the lease and says why. Bytes and requests are what the caller moved since the last call. */
+    renewLease: (p: Principal, input: { leaseId: string } & UsageReport) =>
+      call<{ lease: LeaseView }>("studio_trends_device_lease_renew", {
+        ...who(p), p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0,
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()),
+      }),
+
+    /** The owner stops a lease, or a Location admin stops anyone's. `ended` marks a finished job rather than a user stop. Never depends on a switch. */
+    stopLease: (p: Principal, input: { leaseId: string; ended?: boolean } & UsageReport) =>
+      call<{ changed: boolean; lease: LeaseView }>("studio_trends_device_lease_stop", {
+        ...who(p), p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0, p_reason: input.ended ? "session_ended" : null,
+      }),
+
+    /** The visible stop. No device: all of the caller's leases here. A device: the caller's leases on it, or everyone's for a Location admin. */
+    stopAll: (p: Principal, input: { deviceKind?: DeviceKind; deviceId?: string } = {}) =>
+      call<{ stoppedLeases: number }>("studio_trends_device_stop_all", {
+        ...who(p), p_device_kind: input.deviceKind ?? null, p_device_id: input.deviceId ?? null,
+      }),
+
+    /**
+     * Check that a grant is usable right now without opening a lease: active, unexpired, at `expectedVersion` when given, covering the
+     * platform, switched on and, for remote work, verified. Reads only. A lease open repeats every check atomically.
+     */
+    async assertGrant(p: Principal, input: { grantId: string; expectedVersion?: number; platform?: TrendsPlatform; requireOnline?: boolean }): Promise<StoreResult<{ grant: GrantView }>> {
+      const listed = await call<GrantList>("studio_trends_device_grants_list", { ...who(p), p_scope: "mine" });
+      if (!listed.ok) return listed;
+      const grant = listed.data.grants.find(g => g.id === input.grantId);
+      if (!grant || !grant.mine) return failed(deviceFailure("grant_not_found"));
+      if (grant.status === "revoked") return failed(deviceFailure("grant_revoked"));
+      if (grant.status === "expired") return failed(deviceFailure("grant_expired"));
+      if (input.expectedVersion !== undefined && grant.version !== input.expectedVersion) return failed(deviceFailure("version_stale", { version: grant.version }));
+      if (input.platform && !grant.platforms.includes(input.platform)) return failed(deviceFailure("platform_not_granted"));
+      if (!listed.data.trendsEnabled) return failed(deviceFailure("trends_disabled"));
+      const denied = operationDenial(grant.operation, p.locationId, env());
+      if (denied) return failed(denied);
+      if ((grant.operation === "device_relay" || grant.operation === "cloud_browser") && !remoteVerified(env())) return failed(deviceFailure("remote_execution_unverified"));
+      if (!grant.device.supported) return failed(deviceFailure("device_unsupported"));
+      if (input.requireOnline !== false && !grant.device.online) return failed(deviceFailure("device_offline", { why: grant.device.why }));
+      return ok({ grant });
+    },
+
+    /**
+     * The paired Mac renews or stops its lease with its own device token hash (no user session). `locationId` comes from the token's
+     * identity, which the caller already resolved. Everything else is read from the lease.
+     */
+    deviceRenew: (input: { tokenHash: string; app: TrendsApp; locationId: string; leaseId: string } & UsageReport) =>
+      call<{ lease: LeaseView }>("studio_trends_device_lease_renew_by_device", {
+        p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId, p_bytes: input.bytes ?? 0, p_requests: input.requests ?? 0,
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()),
+      }, "device_unauthorized"),
+    deviceStop: (input: { tokenHash: string; app: TrendsApp; leaseId: string }) =>
+      call<{ changed: boolean; lease: LeaseView }>("studio_trends_device_lease_stop_by_device", { p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId }, "device_unauthorized"),
+
+    /**
+     * Trusted server code saw a device go away (an Android tunnel revoke, a Mac disconnect the database did not see). Stops every lease on
+     * it and, by default, revokes its grants. The existing Studio device revoke does this itself through a trigger.
+     */
+    disconnectDevice: (input: { app: TrendsApp; locationId: string; deviceKind: DeviceKind; deviceId: string; reason?: "device_revoked" | "device_disconnected"; revokeGrants?: boolean }) =>
+      call<{ revokedGrants: number; stoppedLeases: number }>("studio_trends_device_disconnect", {
+        p_location_id: input.locationId, p_app: input.app, p_device_kind: input.deviceKind, p_device_id: input.deviceId,
+        p_reason: input.reason ?? "device_disconnected", p_revoke_grants: input.revokeGrants ?? true,
+      }),
+
+    /** Marks expired leases stopped so their counters are final. A scheduled job calls this. */
+    sweepExpiredLeases: (limit = 200) => call<{ stoppedLeases: number }>("studio_trends_device_sweep", { p_limit: limit }),
+  };
+}
+export type DeviceStore = ReturnType<typeof createDeviceStore>;
