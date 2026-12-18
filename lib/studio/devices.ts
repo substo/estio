@@ -18,6 +18,7 @@ import { executeExportOperation, withAssemblyDownloads } from "./video-assembly-
 import { withVoiceReferences } from "./voices/device";
 import { withStoryboardAvatar } from "./avatar";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
+import { trendsProcessingLocations } from "./trends/processing-policy";
 import {
   defaultDeviceConfig, deviceOnline, deviceResearchReadiness, type DeviceResearchReadiness, formatPairingCode, isAllowedProviderLoginUrl, PAIRING_CODE_ALPHABET, safeDeviceCapabilities,
   type DeviceManagementCommand, type DeviceOperation, type DeviceProvider, type StudioDeviceConfig,
@@ -120,11 +121,18 @@ const currentEstioAdmin = (userId: string, locationId: string) => currentEstioSc
 export async function executeStudioDeviceCommand(token: string, brand: "estio" | "substo", operation: DeviceOperation, body: Record<string, unknown>,
   authorizeEstio = (locationId: string, userId: string) => authorizeEstioSchedule(studioDb, locationId, userId, currentEstioAdmin)) {
   const tokenHash = hashStudioDeviceToken(token);
+  const processingOperation = ["claim", "claim_scheduled", "extend", "complete", "fail"].includes(operation);
+  const processingLocations = processingOperation ? trendsProcessingLocations() : null;
+  const identity = brand === "estio" || processingLocations?.size
+    ? await studioDb.call<{ locationId: string; approvedBy: string } | null>("studio_device_identity", { p_token_hash: tokenHash, p_app: brand })
+    : null;
   let estioAuthorizedBy: string | null = null;
   if (brand === "estio") {
-    const identity = await studioDb.call<{ locationId: string; approvedBy: string } | null>("studio_device_identity", { p_token_hash: tokenHash, p_app: brand });
     if (!identity || !await authorizeEstio(identity.locationId, identity.approvedBy)) throw new StudioCommandError("Access denied.", 403);
     estioAuthorizedBy = identity.approvedBy;
+  }
+  if (identity && processingLocations?.has(identity.locationId)) {
+    body = { ...body, trendsProcessingAllowed: true };
   }
   if (operation === "complete" && body.result && typeof body.result === "object" && "discoverySources" in body.result) {
     const { discoverySources, ...attribution } = body.result;

@@ -31,7 +31,7 @@ Baseline note: `lib/device-tunnel/operator-route-authorization.test.ts` ("Clerk 
 
 ## Switches
 
-All default off. Values are allowlists of Location IDs unless noted. Subtask 1 fixed these names. Only the exact value `1` turns a switch on. All names are in `lib/studio/trends/devices/switches.ts`.
+All switches default off. Only the exact value `1` turns a switch on. The device settings live in `lib/studio/trends/devices/switches.ts`. The processing setting lives in `lib/studio/trends/processing-policy.ts`.
 
 | Switch | Meaning |
 | --- | --- |
@@ -41,6 +41,7 @@ All default off. Values are allowlists of Location IDs unless noted. Subtask 1 f
 | `STUDIO_TRENDS_DEVICES_DEVICE_RELAY_ENABLED` | Allows `device_relay`. |
 | `STUDIO_TRENDS_DEVICES_CLOUD_BROWSER_ENABLED` | Allows `cloud_browser`. |
 | `STUDIO_TRENDS_REMOTE_EXECUTION_VERIFIED` | Stays false. `device_relay` and `cloud_browser` leases refuse to open while it is not `1`. |
+| `STUDIO_TRENDS_PROCESSING_ENABLED` | Allows explicit transcript summarization. Requires the main Trends opt-in and its Location setting. Independent of device browser and relay switches. |
 
 ## Subtasks
 
@@ -50,7 +51,7 @@ All default off. Values are allowlists of Location IDs unless noted. Subtask 1 f
 | 2 | Mac companion: dedicated browser profile and Send to Trends | done (local, not pushed) | claude-sonnet-5-5 | `89bc5f21` |
 | 3 | Restricted relay: gateway listener, Mac and Android clients | done (local, not pushed) | claude-sonnet-5-5 | see `git log`: "Add Studio Trends restricted device relay" |
 | 4 | Cloud browser: isolated session bound to a device route | runtime wired and fixture-tested locally; enablement blocked | gpt-6.2-sol high | see `git log`: "Bind Studio Trends cloud visits to owner device leases" |
-| 5 | Import and process: intents, evidence versions, Knowledge review | pending | | |
+| 5 | Import and process: intents, evidence versions, Knowledge review | implemented and fixture-tested locally | gpt-6.2-sol high | see `git log`: "Add rights-aware Studio Trends processing" |
 | 6 | UI: Trends processing dialog and device controls in both apps | pending | | |
 | 7 | Proof, migration rehearsal and operator documentation | pending | | |
 
@@ -359,3 +360,13 @@ LC_ALL=C node_modules/.bin/tsx --test --test-timeout=30000 \
 #### Enablement blocks
 
 This checkpoint provides anonymous, document-only visits. Interactive owner sign-in and broader browser use still need a separately verified control path. Pages that need subresources can stop at the request fence. The production Linux sandbox, paired Mac and Android devices, provider terms and live platform pages still need verification. Keep remote execution disabled until those checks and the route-specific capability review pass.
+
+### Subtask 5 record
+
+The processing API previews allowed actions, transcript rights, Mac readiness, the selected subscription and funding. Explicit confirmation saves the Library source and one existing `studio.library_summary` job. Jobs use the confirmed evidence and route. Device claim and completion recheck the original authority. The requester can review the result and choose Knowledge actions on the Library source.
+
+Migration `20261219307000_studio_trends_processing` adds confirmation receipts and the lease fences. The default-off processing switch is independent of browser and relay permissions. The existing link-only import remains available. The [T6 API, states and local evidence](2026-12-18-trends-phase5/t5-processing.md) cover both apps.
+
+The focused suite passed 151 tests. The PostgreSQL 17 rehearsal passed all seven runtime tests and applied 14 Trends migrations without the runtime or legacy roles. Targeted strict TypeScript passed.
+
+Live Mac, subscription and signed-in UI acceptance remain open. Linked media access remains blocked by the capability register.

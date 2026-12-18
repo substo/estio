@@ -1,7 +1,7 @@
 /** Bundled server-owned capability guidance. No filesystem/documentation reads, credentials or tenant facts.
  * This describes implemented transports; operation admission remains in the workflow's authority/readiness gates.
  * Keep documentation/ai-workflows.md aligned when adapters change. */
-export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-17.v33";
+export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-18.v34";
 export const AI_WORKFLOW_CAPABILITIES = {
   knowledge_embedding: { routes: ["location_paired_mac_e5_onnx"], modalities: ["approved_statement_passage", "knowledge_query"],
     capability: "knowledgeEmbeddingProfile:e5-onnx-cpu-v1", order: "location_knowledge_embedding_order", paidApi: false, tools: false, whenUnavailable: "wait_for_indexing_and_read_lexically" },
@@ -27,7 +27,9 @@ export const AI_WORKFLOW_CAPABILITIES = {
   related_video_search: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["saved_source_text", "video_titles_channels_descriptions"], tools: false, paidApi: false },
   video_synthesis: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["saved_findings"], tools: false, paidApi: false },
   transcript_correction: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["saved_transcript", "verified_slide_ocr", "source_metadata"], tools: false, paidApi: false },
-  library_summary: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["description", "saved_transcript"], tools: false, paidApi: false },
+  library_summary: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["description", "saved_transcript"], tools: false, paidApi: false,
+    trendsImport: { route: "requester_paired_mac", funding: "personal_subscription", rights: "authorized_transcript",
+      modality: "saved_transcript", consent: "evidence_version_and_selected_subscription", fallback: false, knowledgeIntake: "separate_user_action" } },
   video_transcription: { routes: ["account_paired_mac_local_parakeet_then_youtube_captions"], relevanceRoute: "account_paired_mac_codex_or_claude", modalities: ["youtube_audio", "youtube_captions", "scene_frames_ocr"], speakerLabels: false, comments: false, paidApi: false, approval: "approved_channel_after_relevance_gate_else_user_action" },
   onboarding_research: { routes: ["account_paired_mac_codex_or_claude", "location_hosted_chatgpt", "location_openai_api", "location_gemini_api"], tools: "web_search_except_gemini" },
   onboarding_answer: { routes: ["location_hosted_chatgpt", "location_openai_api", "location_gemini_api"], pairedMac: false, tools: false },
