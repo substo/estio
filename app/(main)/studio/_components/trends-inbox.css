@@ -1,0 +1,48 @@
+/* Studio Trends inbox. Built on the Form tokens (components/form/tokens.css) and fm-* components. */
+.trends-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
+.trends-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.trends-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }
+.trends-filters .fm-field, .trends-filters .fm-search { flex: 0 1 auto; max-width: 100%; }
+.trends-filters select.fm-field { max-width: 11rem; }
+.trends-search { flex: 1 1 12rem; min-width: 0; }
+.trends-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.trends-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.7rem 1rem; border-radius: var(--form-radius-field); background: var(--form-soft); color: var(--form-ink); font: var(--form-weight-control) var(--form-text-control) / 1.4 var(--form-font); }
+.trends-note[data-tone="warn"] { background: color-mix(in srgb, var(--form-danger) 10%, var(--form-surface)); color: var(--form-danger); }
+
+.trends-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.trends-item { min-width: 0; }
+.trends-card {
+  display: flex; gap: 0.75rem; width: 100%; height: 100%; min-width: 0; padding: 0.75rem; border: 0; border-radius: var(--form-radius-block);
+  background: var(--form-soft); color: var(--form-ink); text-align: left; font: inherit; cursor: pointer;
+  transition: background-color var(--form-duration) var(--form-ease-out);
+}
+.trends-card:hover { background: var(--form-soft-hover); }
+.trends-card:focus-visible, .trends-pick-nav:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.trends-thumb { flex: none; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 12px; background: var(--form-tile-blue); color: var(--form-muted); }
+.trends-thumb svg { width: 1.4rem; height: 1.4rem; }
+.trends-card-body { display: grid; align-content: start; gap: 0.2rem; min-width: 0; flex: 1 1 auto; }
+.trends-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font: var(--form-weight-meta) var(--form-text-caption) / 1.3 var(--form-font); color: var(--form-muted); }
+.trends-card-title { display: flex; align-items: center; gap: 0.4rem; font: 600 var(--form-text-body) / 1.35 var(--form-font); overflow-wrap: anywhere; }
+.trends-card-url, .trends-card-meta { font: var(--form-weight-meta) var(--form-text-small) / 1.4 var(--form-font); color: var(--form-muted); overflow-wrap: anywhere; }
+.trends-dot { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #2563eb; }
+.trends-state { margin-left: auto; padding: 0.05rem 0.55rem; border-radius: var(--form-radius-pill); background: var(--form-surface); color: var(--form-ink); font: 600 var(--form-text-caption) / 1.5 var(--form-font); }
+.trends-state[data-state="shortlisted"] { background: #e6f4ea; color: #176b3a; }
+.trends-state[data-state="dismissed"] { background: #f0f0ee; color: #5f6368; }
+.trends-state[data-state="imported"] { background: #e8eefc; color: #274a9c; }
+.trends-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.15rem; }
+.trends-chip { padding: 0.05rem 0.55rem; border: 1px solid var(--form-line, #e4e4e1); border-radius: var(--form-radius-pill); font: var(--form-weight-meta) var(--form-text-caption) / 1.5 var(--form-font); color: var(--form-body); }
+
+.trends-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 1rem; margin: 0; font: var(--form-weight-text) var(--form-text-body) / 1.4 var(--form-font); }
+.trends-facts dt { color: var(--form-muted); }
+.trends-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.trends-history { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; font: var(--form-weight-text) var(--form-text-small) / 1.4 var(--form-font); color: var(--form-body); }
+.trends-decision { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.trends-error { margin: 0; padding: 0.6rem 0.85rem; border-radius: var(--form-radius-field); background: color-mix(in srgb, var(--form-danger) 10%, var(--form-surface)); color: var(--form-danger); font: var(--form-weight-control) var(--form-text-control) / 1.4 var(--form-font); }
+
+/* Top picks: a touch-scrolling row with previous and next buttons. */
+.trends-picks-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.trends-picks-row { display: flex; gap: 0.75rem; margin: 0; padding: 0.25rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: 0.25rem; -webkit-overflow-scrolling: touch; list-style: none; }
+.trends-picks-row > li { flex: 0 0 min(17rem, 78%); scroll-snap-align: start; }
+.trends-picks-row:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+.trends-footer { display: flex; justify-content: flex-end; }

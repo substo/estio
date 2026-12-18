@@ -13,7 +13,8 @@ export function enrichmentCandidates(records: LibraryCardRecord[]) {
   return records.filter(record => {
     const p = record.payload || {};
     const evidence = p.importEvidence as { fetchedAt?: unknown; enrichmentStatus?: unknown } | undefined;
-    if (evidence?.fetchedAt || evidence?.enrichmentStatus === "complete" || evidence?.enrichmentStatus === "missing_description") return false;
+    // A Trends link-only source stays link-only until a person asks for more (Add source or a summary request).
+    if (evidence?.fetchedAt || evidence?.enrichmentStatus === "complete" || evidence?.enrichmentStatus === "missing_description" || evidence?.enrichmentStatus === "link_only") return false;
     const item = libraryPresentation(record);
     // Do not count the deterministic YouTube fallback as fetched metadata.
     const actualThumbnail = safeLibraryPresentationImage(p.thumbnailUrl || p.thumbnail_url || p.thumbnail || p.imageUrl || p.image_url || p.avatarUrl || p.avatar_url);
@@ -50,7 +51,7 @@ export async function runLibraryEnrichment({ records, locationId, signal, claim,
     // One bounded retry uses the same key when the response was lost or transient.
     for (let retry = 0; retry < 2 && !signal.aborted; retry++) {
       try {
-        const response = await fetcher("/api/studio/library/import", { method: "POST", signal, headers: { "Content-Type": "application/json", "X-Studio-Tenant": locationId }, body: JSON.stringify({ input, idempotencyKey }) });
+        const response = await fetcher("/api/studio/library/import", { method: "POST", signal, headers: { "Content-Type": "application/json", "X-Studio-Tenant": locationId }, body: JSON.stringify({ input, idempotencyKey, automatic: true }) });
         if (response.status >= 500 && retry === 0) continue;
         const result = await response.json();
         if (response.ok && result.recordId && !result.error) saved++;

@@ -1,10 +1,12 @@
 /**
- * Studio Trends phase 1: opt-in source. Trends is OFF by default.
+ * Studio Trends opt-in sources. Trends is OFF by default.
  *
- * Phase 2 replaces this with the per-Location switch in Studio settings. The env pair
- * stays as a server kill switch afterwards: both the switch and the env must allow.
- * Pure: the environment is passed in.
+ * Phase 1: the env pair (STUDIO_TRENDS_ENABLED, STUDIO_TRENDS_LOCATION_IDS) is the server kill switch.
+ * Phase 2: a Location admin also turns Trends on in `studio.studio_trends_settings`. Both must allow.
+ * The environment and the database reader are passed in, so tests need no process state.
  */
+import { Prisma } from "@prisma/client";
+import type { StudioDb } from "../db";
 import type { TrendsApp, TrendsLocationOptIn } from "./contract";
 
 export interface TrendsOptInSource {
@@ -35,6 +37,34 @@ export function envOptInSource(env: Record<string, string | undefined> = process
       if (env.STUDIO_TRENDS_ENABLED !== "1") return OFF;
       if (typeof locationId !== "string" || !locationId || locationId.length > MAX_ID) return OFF;
       return parseLocationIdList(env.STUDIO_TRENDS_LOCATION_IDS).has(locationId) ? { enabled: true } : OFF;
+    },
+  };
+}
+
+/**
+ * The per-Location switch a Location admin sets (`studio.studio_trends_settings`). A missing row is off.
+ * A database error propagates: the authority turns it into a deny.
+ */
+export function studioOptInSource(db: Pick<StudioDb, "one">): TrendsOptInSource {
+  return {
+    async read(app, locationId) {
+      if (typeof locationId !== "string" || !locationId || locationId.length > MAX_ID) return OFF;
+      const row = await db.one<{ enabled: boolean }>(Prisma.sql`
+        select enabled from studio.studio_trends_settings where location_id = ${locationId} and app = ${app}`);
+      return row?.enabled === true ? { enabled: true } : OFF;
+    },
+  };
+}
+
+/**
+ * Enabled only when the env kill switch allows the Location AND the Location switch is on.
+ * The database is not read when the env already denies.
+ */
+export function combinedOptInSource(env: TrendsOptInSource, studio: TrendsOptInSource): TrendsOptInSource {
+  return {
+    async read(app, locationId) {
+      if (!(await env.read(app, locationId)).enabled) return OFF;
+      return (await studio.read(app, locationId)).enabled ? { enabled: true } : OFF;
     },
   };
 }

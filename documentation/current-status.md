@@ -14,6 +14,10 @@ Estio platform administrators can open **Platform → Backups & recovery**. The 
 
 The release uses a private loopback database, server-only migration credentials and verified encrypted off-host backups. See [handover](postgres-handover.md), [backup operations](postgres-backups.md) and [local development](postgres-development.md). The release manifest and live checks establish deployment status. The historical October snapshots remain recovery evidence.
 
+## Studio Trends phase 2: review inbox and safe import (2026-12-18, pushed, release hold)
+
+Library gains a Trends view between Imported and Watched channels: a team inbox for public post and profile links that members paste or share, with per-member seen state, team decisions (shortlist, dismiss, undo) and **Import link**, which creates or reuses exactly one source and starts no work. Latest only; no ranking or observations. Off unless the server kill switch allows the Location and an admin turns it on. Additive migration `20261219295000_studio_trends_review_inbox`. Not deployed: phase 1's deployment failed on a database timeout, and phase 2 waits for it. Tests, activation steps and live checks: [studio-trends-phase2.md](studio-trends-phase2.md).
+
 ## Studio Trends phase 1: access audit and capability checks (2026-12-18, release candidate)
 
 Server-only code under `lib/studio/trends` adds the evidence register, a default-deny capability policy, read-only official-API connectors, redacted probes (`scripts/studio-trends-probe.ts`) and authority wiring for app, Location, membership, connection, permissions, fields, provenance, route and retention. Trends is opt-in and off (`STUDIO_TRENDS_ENABLED` and `STUDIO_TRENDS_LOCATION_IDS` unset). No route, UI, schedule or migration was added. No API capability is verified: neither app has Meta or TikTok app credentials for these products, and no YouTube probe key is configured. Only manual public links are granted. Blocked cases, probe procedure, pending live checks and the phase 2–5 handoff: [studio-trends-phase1.md](studio-trends-phase1.md). Plan: [studio-trends-plan.md](studio-trends-plan.md).

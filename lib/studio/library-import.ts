@@ -12,7 +12,7 @@ import { assertStudioMergeReady } from './merge-gate';
 import { fetchLibraryImportMetadata, libraryImportTarget, LibraryImportError, validatedYoutubeCreator } from './library-import-metadata';
 
 /** Import returns an existing source without replacing its human edits or imported evidence. */
-export async function importStudioLibrary(locationId: string, command: { input: string; platform?: string; idempotencyKey: string; sourceId?: string; sourceVersion?: number }) {
+export async function importStudioLibrary(locationId: string, command: { input: string; platform?: string; idempotencyKey: string; sourceId?: string; sourceVersion?: number; automatic?: boolean }) {
   const access = await getStudioAccess(locationId);
   if (!access || (await auth()).actor) throw new LibraryImportError('Studio access denied.', 403);
   const target = libraryImportTarget(command.input, command.platform);
@@ -48,6 +48,14 @@ export async function importStudioLibrary(locationId: string, command: { input: 
     if (!sameSource(String((existing[0].payload?.importRequestSources as Record<string,string> | undefined)?.[requestKey] || existing[0].url))) throw new LibraryImportError('This import key was already used for another source.', 409);
     await db.$transaction(async tx => { await fence(tx); await link(tx, existing[0].id); });
     return finish(existing[0].id);
+  }
+  if (command.automatic) {
+    // Background enrichment never turns a Trends link-only source into fetched metadata, a summary request or a job.
+    // This lookup runs before any external request. An explicit Add source (no `automatic`) keeps the full import.
+    const videoPattern = target.videoId ? `^https?://(?:(?:www|m)[.])?(?:youtu[.]be/${target.videoId}(?:[?/#]|$)|youtube[.]com/(?:watch[?](?:[^#]*&)?v=${target.videoId}(?:[&#]|$)|(?:shorts|live|embed)/${target.videoId}(?:[?/#]|$)))` : '^$';
+    const linkOnly = await db.$queryRaw<Array<{ id: string }>>`select id from studio.studio_records where location_id=${access.locationId} and kind in ('reference','channel') and deleted_at is null and payload->>'linkOnly'='true'
+      and (source_url=${target.url} or payload->>'url'=${target.url} or (${target.videoId}::text is not null and coalesce(source_url,payload->>'url',payload->>'sourceUrl','') ~ ${videoPattern})) order by created_at,id limit 1`;
+    if (linkOnly[0]) return { recordId: linkOnly[0].id, summaryStatus: 'not_requested' };
   }
   const native = await readLibraryYoutubeMetadata(access, target).catch(() => null);
   const metadata = await fetchLibraryImportMetadata(target, undefined, native);
