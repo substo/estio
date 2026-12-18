@@ -124,11 +124,12 @@ export function createTrendsAuthority(deps: TrendsAuthorityDeps): TrendsAuthorit
 export function defaultTrendsAuthority(): TrendsAuthority {
   let cached: Promise<TrendsAuthority> | null = null;
   const real = () => cached ??= (async () => {
-    const [{ prismaActorSource }, { defaultConnectionSource }, { envOptInSource }, { studioDb }, { default: prisma }] = await Promise.all([
+    const [{ prismaActorSource }, { defaultConnectionSource }, { envOptInSource, studioOptInSource, combinedOptInSource }, { studioDb }, { default: prisma }] = await Promise.all([
       import("./actor"), import("./connection-sources"), import("./opt-in"), import("../studio-db"), import("../../db"),
     ]);
     return createTrendsAuthority({
-      actors: prismaActorSource(prisma as never, studioDb), connections: defaultConnectionSource(studioDb), optIn: envOptInSource(),
+      actors: prismaActorSource(prisma as never, studioDb), connections: defaultConnectionSource(studioDb),
+      optIn: combinedOptInSource(envOptInSource(), studioOptInSource(studioDb)),
     });
   })();
   const guard = async <T>(fn: (a: TrendsAuthority) => Promise<T>, fallback: T): Promise<T> => {

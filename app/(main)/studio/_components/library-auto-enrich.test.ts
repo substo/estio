@@ -46,3 +46,18 @@ test("persisted enrichment outcomes suppress retries across sessions even withou
     assert.deepEqual(enrichmentCandidates([record(enrichmentStatus, { importEvidence: { enrichmentStatus, enrichment: { fetchedAt: "2026-11-05" } } })]), []);
   }
 });
+
+test("link-only sources from Trends are never enrichment candidates, even though they have no metadata", () => {
+  const linkOnly = record("trends", { linkOnly: true, importEvidence: { origin: "studio_trends", enrichmentStatus: "link_only" } });
+  assert.deepEqual(enrichmentCandidates([linkOnly]), []);
+  assert.deepEqual(enrichmentCandidates([linkOnly, record("legacy")]).map(item => item.id), ["legacy"]);
+});
+
+test("every background request says it is automatic, so the server can refuse to enrich link-only sources", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetcher: typeof fetch = async (_url, init) => { bodies.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ recordId: "saved" }), { status: 200 }); };
+  await runLibraryEnrichment({ records: [record("legacy"), record("trends", { importEvidence: { enrichmentStatus: "link_only" } })], locationId: "location", signal: new AbortController().signal, claim: id => `uuid-${id}`, fetcher, progress: () => {} });
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(Object.keys(bodies[0]).sort(), ["automatic", "idempotencyKey", "input"]);
+  assert.equal(bodies[0].automatic, true);
+});

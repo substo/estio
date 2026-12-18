@@ -11,7 +11,7 @@ import { isLibraryVideo, videoDestinationConfirmation } from "@/lib/studio/video
 import { confirmVideoDestination } from "@/lib/studio/video-destinations";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { canonicalYoutubeVideo } from '@/lib/studio/video-transcription-policy';
-const schema = z.object({ input: z.string().min(1).max(2048), platform: z.string().max(40).optional(), sourceId: z.string().uuid().optional(), sourceVersion: z.number().int().nonnegative().optional(), idempotencyKey: z.string().uuid(), transcribe: z.boolean().optional(), extractKnowledge: z.boolean().optional(), subjectId: z.string().uuid().optional(), videoDestination: videoDestinationConfirmation.optional() }).strict().refine(value => Boolean(value.sourceId) === (value.sourceVersion !== undefined));
+const schema = z.object({ input: z.string().min(1).max(2048), platform: z.string().max(40).optional(), sourceId: z.string().uuid().optional(), sourceVersion: z.number().int().nonnegative().optional(), idempotencyKey: z.string().uuid(), transcribe: z.boolean().optional(), automatic: z.boolean().optional(), extractKnowledge: z.boolean().optional(), subjectId: z.string().uuid().optional(), videoDestination: videoDestinationConfirmation.optional() }).strict().refine(value => Boolean(value.sourceId) === (value.sourceVersion !== undefined));
 export const dynamic = 'force-dynamic';
 export const POST = withStudioRoute(async (request, { params }) => {
   const origin = request.headers.get('origin');
