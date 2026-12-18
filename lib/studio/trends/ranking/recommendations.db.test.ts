@@ -360,11 +360,13 @@ dbTest("bounded filtering visits every eligible ID and hydration fences expired 
   const former = firstRank.data.items[0].item.id;
   const racing = createTrendsRecommendations({
     ...defaultDeps, inbox: {
-      ...inbox, hydrateRankingContenders: async (...args) => {
-        const rows = await inbox.hydrateRankingContenders(...args);
-        await owner!.$executeRaw`UPDATE studio.studio_trends_contenders SET visibility='removed'
-          WHERE location_id='mon-est-a' AND id=${former}::uuid`;
-        return rows;
+      ...inbox, listContenders: async (...args) => {
+        const page = await inbox.listContenders(...args);
+        if (args[3] === 1) {
+          await owner!.$executeRaw`UPDATE studio.studio_trends_contenders SET visibility='removed'
+            WHERE location_id='mon-est-a' AND id=${former}::uuid`;
+        }
+        return page;
       },
     },
   });

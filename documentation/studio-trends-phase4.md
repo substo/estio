@@ -6,6 +6,8 @@ Estio and Substo use the same Trends inbox, account authority and observation st
 
 The Phase 4 task merges canonical release `f5a26297341a03c523614d62097b07182087c1de` and Phase 3 `78fc3a461f75e28eaf4bcb3ec93d868cc50d103d`. Merge `e1534c11` adds canonical revision `52236e53` with the Phase 2 private runtime grants. Merge `9ed35160` includes Phase 3 release integration `614b5357df0827f7aff52c609e821e6a386d1632` and Phase 4 evidence commit `18bfe6b0`. The hosted worker uses the canonical claim hold and registers `studio.trends_monitor`. Earlier migration files match the Phase 3 integration branch byte for byte.
 
+Merge `40d39ad5` includes canonical revision `73857a903b90acecee1841be547ab0200fde68a9` after the Phase 3 release merge. It also retains the intervening System Health work.
+
 ## Verification scope
 
 The local database checks use synthetic data, PostgreSQL 17.10 and private Unix sockets. They set `LC_ALL=C` and explicit values for `DATABASE_URL` and `DIRECT_URL`. Chrome fixtures exercise the application components with synthetic account and API responses. Production capability approval and sign-in acceptance require separate evidence for each edition.
@@ -27,8 +29,33 @@ See the [ranking evidence contract](2026-12-18-trends-phase4/ranking-evidence.md
 
 See [scoring](2026-12-18-trends-phase4/ranking-score.md) for the age-matched lift and pace rules, and [patterns](2026-12-18-trends-phase4/ranking-patterns.md) for creator independence, stable-panel coverage and split decisions.
 
+See the [recommendations API contract](2026-12-18-trends-phase4/recommendations-api.md) for feed cursors, channel views, preferences and feedback. The [API verification](2026-12-18-trends-phase4/recommendations-verification.md) covers both editions, tenant fences, persistence and fallback.
+
 After merge `9ed35160`, the monitoring runner checked Phase 2 privileges before it applied the Phase 3 and Phase 4 migrations. The SQL assertions, six concurrency scenarios, four monitor service tests, four worker tests and six ranking evidence tests passed. The two ranking migrations also applied in a database without legacy roles. A separate disposable Prisma rehearsal marked the existing Phase 3 schema as applied, deployed the two Phase 4 migrations in order and found no pending migrations on a repeat deploy. The replay and worker suites ran against the upgraded test database.
+
+After merge `40d39ad5`, a second disposable Prisma rehearsal applied all four Phase 4 migrations. The repeated deploy found no pending migrations. The full database runner passed 24 service tests and six concurrency scenarios. The independent focused run passed 540 tests and skipped 41 database-only cases. A delivery regression also passed when visibility changed after the final inbox read. The response reverted to Latest without including the affected recommendation.
 
 The guarded repository typecheck ran with a 4608 MiB Node heap. It reported 236 diagnostics across 63 files. None came from the Phase 4 evidence changes. The focused run passed 503 tests and skipped 31 cases that need the database runner.
 
+The guarded API-stage typecheck after the canonical merge reported 237 diagnostics across 64 files. The added diagnostic came from `scripts/health/t3.ts`. No diagnostic came from a Phase 4 file.
+
 All 14 inbox and monitoring browser fixtures passed on the serial rerun after merge `9ed35160`. The Substo mobile keyboard fixture timed out in the initial combined run. It passed on its own and in the full serial rerun.
+
+## Migration and activation
+
+Apply the Phase 2 and 3 migrations first. The Phase 4 migrations follow them in this order.
+
+1. `20261219299000_studio_trends_ranking_evidence` adds the scoped evidence page read.
+2. `20261219300000_studio_trends_ranking_metadata` adds forward-only snapshots, scan confirmation and snapshot expiry cleanup.
+3. `20261219301000_studio_trends_pattern_splits` adds replayable pattern split decisions.
+4. `20261219302000_studio_trends_recommendation_preferences_feedback` adds personal and team rule storage and versioned feedback.
+
+The original Trends allowlist and Location opt-in still apply. The recommendations and patterns switches have separate allowlists. Both default off. Enable a switch only for an approved test Location. Confirm current provider permissions for the app, operation, fields, data scope, consent and retention before enabling a real pilot. A verified ranking grant is required for scores. Patterns and creative matching need the additional verified `patterns` field. [Activation controls](2026-12-18-trends-phase4/recommendations-api.md#activation)
+
+If the ranked views must stop, turn off their switches and leave the retention sweep running. Keep the existing Trends inbox switch available for Latest and Shortlisted. Leave the additive migrations in place if application code rolls back. The original observation commit signature remains available. Keep import links, decisions, saved sources and user notes. Follow the [canonical release workflow](release-workflow.md) for rollback of the application.
+
+## Phase 5 handoff
+
+Use the existing provider capability and consent checks for each new observation route. Preserve the active Location and app fences, exact observation timestamps, field permissions, metric definitions and evidence deadlines. Retain the Latest review path whenever a capability denies ranking or patterns.
+
+Verify browser permissions and device isolation before enabling a browser route. Add route-specific evidence and separate media and processing permissions. A ranking or pattern result grants no automation action. The Trends browse path reads existing evidence. The existing explicit Library import remains the entry point for creating a source.

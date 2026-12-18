@@ -208,17 +208,19 @@ export function createTrendsRecommendations(deps: RecommendationDeps) {
       const lost = rankingAccessError(current, locationId);
       if (lost) return bad(lost);
       if (current?.access.userId !== access.userId || current.access.app !== access.app) return changed();
-      if ((ranks.topPicks.length || ranks.order.length || patterns.length) && confirmEvidence && !await confirmEvidence()) {
-        ranks = noRanks;
-        patterns = [];
-        rankingStatus = rankRequested ? "unavailable" : "off";
-      }
       const latestActivation = deps.activation(locationId);
       if (!latestActivation.ranking || (activation.patterns && !latestActivation.patterns)) {
         ranks = noRanks;
         rankingStatus = latestActivation.ranking ? "unavailable" : "off";
       }
       if (!latestActivation.patterns) patterns = [];
+      const confirmDelivery = async (hasRank: boolean) => {
+        if (!hasRank && !patterns.length) return true;
+        if (confirmEvidence && !await confirmEvidence()) return false;
+        const enabled = deps.activation(locationId);
+        return (!hasRank || (enabled.ranking && (!activation.patterns || enabled.patterns)))
+          && (!patterns.length || enabled.patterns);
+      };
       const finish = time(now().toISOString())!;
       patterns = patterns.filter(pattern => time(pattern.evidenceExpiresAt)! > finish);
       if (ranks.topPicks.some(row => !stillCurrent(row.explanation, finish))) {
@@ -243,8 +245,9 @@ export function createTrendsRecommendations(deps: RecommendationDeps) {
         const last = page[page.length - 1];
         const inboxPage = await inbox.listContenders(locationId, filters, null, 1, options);
         if (!inboxPage.ok) return inboxPage;
+        const approved = await confirmDelivery(Boolean(page.length || topPicks.length));
         const servedAt = time(now().toISOString())!;
-        if (page.some(row => !stillCurrent(row.explanation, servedAt)) || ranks.topPicks.some(row => !stillCurrent(row.explanation, servedAt))) {
+        if (!approved || page.some(row => !stillCurrent(row.explanation, servedAt)) || ranks.topPicks.some(row => !stillCurrent(row.explanation, servedAt))) {
           return listLatestFallback(inbox, locationId, query, asOf, limit, scope, Boolean(cursor));
         }
         const data: RecommendationPage = {
@@ -262,8 +265,9 @@ export function createTrendsRecommendations(deps: RecommendationDeps) {
         ...options, excludeIds: query.includeFeatured ? undefined : [...featured],
       });
       if (!result.ok) return result;
+      const approved = await confirmDelivery(Boolean(topPicks.length));
       const servedAt = time(now().toISOString())!;
-      if (ranks.topPicks.some(row => !stillCurrent(row.explanation, servedAt))) {
+      if (!approved || ranks.topPicks.some(row => !stillCurrent(row.explanation, servedAt))) {
         return listLatestFallback(inbox, locationId, query, asOf, limit, scope, Boolean(cursor));
       }
       const data: RecommendationPage = {
