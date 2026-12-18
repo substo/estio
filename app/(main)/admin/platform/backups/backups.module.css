@@ -1,0 +1,39 @@
+.page { display:grid; gap:1.15rem; color:var(--form-ink,#171818); font-size:.9rem; }
+.page > *, .columns > *, .summary > *, .stack > * { min-width:0 }
+.page h2,.panel summary,.row,.panel dl>div { display:flex; align-items:center; gap:.55rem; }
+.page h2,.panel summary {font-weight:600; font-size:.98rem; letter-spacing:-.015em}
+.page p,.row>span,.page dt,.panel th {color:var(--form-muted,#5f6368);font-size:.84rem;line-height:1.55}
+.page p svg {display:inline;vertical-align:-2px}
+.page strong {display:block;font-size:clamp(1.13rem,2.1vw,1.56rem);letter-spacing:-.035em;font-weight:600;line-height:1.35}
+.panel,.summary,.notice {border:1px solid var(--form-line,#e4e4e1);border-radius:1.12rem;background:var(--form-surface,#fff);padding:clamp(1rem,2vw,1.48rem)}
+.panel,.summary>div,.stack {display:flex;flex-direction:column;gap:.92rem}
+.summary,.columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
+.summary {background:#182622;color:#fff}
+.summary p {color:#cedbd5}
+.summary>div {gap:.46rem}
+.summary>div+div {border-left:1px solid #ffffff36;padding-left:1.6rem}
+.row,.panel dl>div,.panel summary {justify-content:space-between;flex-wrap:wrap}
+.page .ok,.page .warn {display:inline-block;font-size:.74rem;line-height:1.5;border-radius:4rem;padding:.2rem .65rem;font-weight:550}
+.page .ok {background:#e6f4ea;color:#176b3a}
+.page .warn,.page .notice {background:#fff3d6;color:#754604}
+.notice {border-color:#ecd395}
+.page ul,.page ol {padding-left:1.2rem;line-height:1.65;margin-top:.4rem}
+.page ul {list-style:disc}
+.page ol {list-style:decimal}
+.panel table {width:100%;font-size:.83rem;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.panel td,.panel th {text-align:left;padding:.68rem .25rem;border-bottom:1px solid var(--form-line,#e4e4e1)}
+.panel td:last-child,.panel th:last-child {text-align:right}
+.panel th {font-weight:500}
+.panel dl {display:grid;gap:.65rem}
+.panel dd {font-size:.86rem;font-weight:500}
+.panel summary {cursor:pointer;padding:.6rem 0;list-style:none}
+.panel summary::-webkit-details-marker {display:none}
+.panel details {border-top:1px solid var(--form-line,#e4e4e1);padding-top:.35rem}
+.panel details[open] svg {transform:rotate(180deg)}
+.panel details p {margin:.44rem 0}
+.panel summary:focus-visible {outline:2px solid currentColor;outline-offset:3px}
+@media (max-width: 860px) {
+  .columns,.summary {grid-template-columns:minmax(0,1fr);gap:1rem}
+  .summary>div+div {border-left:0;border-top:1px solid #ffffff36;padding:1rem 0 0}
+  .panel table,.panel th {font-size:.77rem}
+}

@@ -1,5 +1,7 @@
 # Encrypted PostgreSQL backups
 
+The [platform recovery guide](platform-recovery.md) covers the admin page, health reports, notifications, retention review, Mac watcher and full-host recovery gates.
+
 The job backs up the unified Estio database to the private Studio R2 bucket.
 It uses the S3 API and writes under `postgres-backups/estio/`. Each archive
 has a unique key under `scheduled/YYYY-MM-DD/` or `manual/YYYY-MM-DD/`
@@ -44,8 +46,9 @@ before relying on the schedule. The current schedule runs the exporter
 with the loopback service environment.
 
 Staging is private under `/var/lib/estio-postgres-backup/work`. The job
-streams tar output directly into age. It removes its generated plaintext
-before upload and clears local staging on exit. The next locked run
+streams tar output directly into age. Ordinary runs remove plaintext
+before upload. The twice-monthly drill keeps the staging export through
+verification and the isolated restore. Both modes clear staging on exit. The next locked run
 clears any staging left by a hard shutdown. Allow space for both the
 database dump and the encrypted archive during encryption. The current
 single-object upload accepts up to 4 GiB of ciphertext.
@@ -108,6 +111,16 @@ Record the archived service grants with the restore evidence. Keep separate
 recovery copies of R2 media, required application secrets and config.
 The object checksum proves transfer integrity. Verify database recovery
 with a disposable restore.
+
+## Isolated database drill
+
+The guarded installer schedules an additional backup and drill twice a month. Run the same command under a maintenance lease when needed.
+
+```bash
+sudo /bin/bash /home/martin/estio-app/scripts/postgres/backup-offsite.sh --drill
+```
+
+This drill currently requires an inactive erasure journal and a reachable primary. Review `drill.log` and `last-drill.json` in the protected state directory. Keep the separate Mac decryption test. Include `storage-config.mjs` with the upload script when staging tools outside the live checkout.
 
 ## Manual rotation and retention
 

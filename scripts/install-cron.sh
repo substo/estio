@@ -44,11 +44,15 @@ install_postgres_backup() (
         echo "PostgreSQL backup scheduling requires root, flock and the live backup script." >&2
         exit 1
     fi
+    install -d -m 0700 /var/lib/estio-postgres-backup
     cron_file=$(mktemp /etc/cron.d/.estio-postgres-backup.XXXXXX)
     trap 'rm -f -- "$cron_file"' EXIT
     printf '%s\n' \
         "17 2,14 * * * root /usr/bin/timeout --kill-after=30s 4h /bin/bash $live_script >/dev/null" \
+        "31 4 1,15 * * root /usr/bin/timeout --kill-after=90s 4h /bin/bash $live_script --drill >/dev/null" \
         "47 * * * * root /bin/bash $live_script --check-age" \
+        "*/10 * * * * root /usr/bin/flock -n /run/estio-backup-monitor.lock /usr/bin/timeout 180 /bin/bash /home/martin/estio-app/scripts/postgres/monitor.sh 2>&1 | /usr/bin/logger -t estio-backup-monitor" \
+        "*/5 * * * * root /usr/bin/flock -n /run/estio-backup-request.lock /bin/bash /home/martin/estio-app/scripts/postgres/requested-backup.sh" \
         > "$cron_file"
     chmod 0644 "$cron_file"
     mv -fT -- "$cron_file" /etc/cron.d/estio-postgres-backup

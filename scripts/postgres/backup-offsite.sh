@@ -22,8 +22,10 @@ if [[ $EUID != 0 ]]; then
 fi
 
 kind=scheduled
+drill=false
 case $#:${1:-} in
     0:) ;;
+    1:--drill) drill=true ;;
     2:--upload-existing)
         archive=${2%/}
         if [[ $archive != /* || -L "$archive" ]] || ! archive=$(realpath -e -- "$archive") ||
@@ -64,6 +66,8 @@ cleanup() {
         stage='local staging cleanup'
     fi
     if (( status != 0 )); then
+        if [[ $stage = drill ]]; then touch "$state/drill-failure"
+        elif [[ $kind = scheduled ]]; then touch "$state/last-failure"; fi
         log err "$kind backup failed during $stage (exit $status)."
     fi
     exit "$status"
@@ -125,7 +129,7 @@ fi
 
 stage='archive validation and encryption'
 /bin/bash "$script_dir/backup-archive.sh" "$archive" "$work" "$config/recipient"
-if [[ $kind = scheduled ]]; then
+if [[ $kind = scheduled && $drill = false ]]; then
     stage='plaintext cleanup'
     rm -rf -- "$export_dir"
 fi
@@ -146,3 +150,10 @@ if [[ $kind = scheduled ]]; then
 fi
 log info "Verified $kind backup $receipt"
 printf '%s\n' "$receipt"
+
+# Only rehearse a completed upload. Never download the recovery identity to the host.
+if [[ $drill = true ]]; then
+    stage=drill
+    timeout --kill-after=90s 30m /bin/bash "$script_dir/restore.sh" estio_drill "$export_dir" >"$state/drill.log" 2>&1
+    log info "Isolated database drill passed."
+fi

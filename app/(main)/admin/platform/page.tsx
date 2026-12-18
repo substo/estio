@@ -86,9 +86,12 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
         <div>
           <p className="fm-eyebrow">Estio platform</p>
           <h1 className="fm-title fm-title--compact">Platform overview</h1>
-          <p className="fm-meta">Totals across all locations. Platform work and controls are in Build.</p>
+          <p className="fm-meta">Totals across all locations. Manage shared services for Estio and Substo.</p>
         </div>
-        <FormButtonLink variant="primary" href="/admin/platform/build">Open Build</FormButtonLink>
+        <div className="flex flex-wrap gap-2">
+          <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
+          <FormButtonLink variant="primary" href="/admin/platform/build">Open Build</FormButtonLink>
+        </div>
       </header>
 
       <dl aria-label="Platform totals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -2,6 +2,10 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Platform backups (18 December 2026)
+
+Estio platform administrators can open **Platform → Backups & recovery**. The [operator guide](platform-recovery.md) describes the scheduled checks, Mac copies and outstanding full-host recovery gates. A fresh export restored into a separate private PostgreSQL cluster at 12:31 UTC with 301 tables, 295 completed migrations and 1,475 media references.
+
 ## PostgreSQL handover (18 December 2026)
 
 The release uses a private loopback database, server-only migration credentials and verified encrypted off-host backups. See [handover](postgres-handover.md), [backup operations](postgres-backups.md) and [local development](postgres-development.md). The release manifest and live checks establish deployment status. The historical October snapshots remain recovery evidence.

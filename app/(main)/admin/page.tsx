@@ -57,7 +57,7 @@ export default async function Dashboard() {
           ) : null}
           {platformAdmin ? (
             <DashboardTile href="/admin/platform" icon={<ShieldCheck style={{ width: "1.4rem", height: "1.4rem" }} />} title="Platform overview"
-              text="A simple breakdown of Locations, memberships, contacts, properties and recent activity." />
+              text="Locations, memberships, contacts, properties, backups and recovery." />
           ) : null}
         </div>
       )}
