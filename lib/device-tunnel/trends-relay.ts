@@ -1,7 +1,7 @@
 /**
  * Studio Trends phase 5 (subtask 3): the gateway's restricted Trends relay listener.
  *
- * One listener per active `device_relay` lease. It is NOT the WhatsApp listener and NOT the Studio YouTube listener: it has its own stream
+ * One listener per active relay or claimed cloud browser lease. It has its own stream
  * set, its own allowlist (the lease's granted destinations inside the platform's final list), its own caps, and its bytes never touch the
  * WhatsApp send-proof counters (the gateway routes a Trends stream's frames here before any WhatsApp code sees them).
  *
@@ -20,7 +20,7 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import type { TrendsApp, TrendsPlatform } from "../studio/trends/contract";
-import type { DeviceKind } from "../studio/trends/devices/policy";
+import { isRemoteOperation, type DeviceKind } from "../studio/trends/devices/policy";
 import type { Principal, RelayLeaseCheck } from "../studio/trends/devices/store";
 import { effectiveSuffixes, MIN_TRENDS_RELAY_PROTOCOL, RELAY_LIMITS, relayHostIssue, TRENDS_RELAY_LISTENER_TAG, type HostIssue } from "../studio/trends/devices/relay-policy";
 
@@ -95,6 +95,7 @@ export interface TrendsRelayManagerDeps {
 }
 
 const CLOSED_KEPT = 2000;
+const CLOUD_AUTHORITY_TIMEOUT_MS = 1_000;
 const SOCKS_OK = Buffer.from([0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
 const socksFail = (code: number) => Buffer.from([0x05, code, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
 /** Reasons that mean the server already ended the lease. Everything else we end ourselves. */
@@ -138,6 +139,18 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
   const refuse = (kind: string) => refusals.set(kind, (refusals.get(kind) ?? 0) + 1);
 
   const principalOf = (relay: RelayState): Principal => relay.check.principal;
+  const isCloud = (relay: RelayState) => relay.check.lease.operation === "cloud_browser";
+  const checkInput = (leaseId: string, expectedVersion: number, route: TrendsRelayRoute) => ({
+    locationId: route.locationId, leaseId, expectedVersion, deviceKind: route.kind, deviceId: route.deviceId,
+  });
+  function matches(check: RelayLeaseCheck, previous: RelayLeaseCheck): boolean {
+    return check.lease.id === previous.lease.id && check.lease.grantId === previous.lease.grantId &&
+      check.lease.grantVersion === previous.lease.grantVersion && check.lease.operation === previous.lease.operation &&
+      check.lease.deviceKind === previous.lease.deviceKind && check.lease.deviceId === previous.lease.deviceId &&
+      check.principal.app === previous.principal.app && check.principal.locationId === previous.principal.locationId &&
+      check.principal.userId === previous.principal.userId && check.platform === previous.platform &&
+      check.cloudTargetHost === previous.cloudTargetHost;
+  }
 
   function sendTo(relay: RelayState, frame: RelayFrame): boolean {
     try {
@@ -166,7 +179,7 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
     for (const socket of relay.sockets) socket.destroy();
     relay.sockets.clear();
     closed.set(relay.leaseId, { reason, at: now() });
-    while (closed.size > CLOSED_KEPT) closed.delete(closed.keys().next().value as string);
+    trimClosed();
     log("relay_closed", { reason });
     const usage = { bytes: relay.pendingBytes, requests: relay.pendingRequests };
     relay.pendingBytes = 0; relay.pendingRequests = 0;
@@ -174,6 +187,10 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
     if (!SERVER_STOPPED.has(reason) || usage.bytes > 0 || usage.requests > 0) void deps.authority.finish(principalOf(relay), relay.leaseId, usage).catch(() => undefined);
     for (const listener of relay.listeners) { try { listener(reason); } catch { /* a listener must not break the close */ } }
     relay.finish({ reason });
+  }
+
+  function trimClosed() {
+    while (closed.size > CLOSED_KEPT) closed.delete(closed.keys().next().value as string);
   }
 
   // ---- A client connection on the listener (a browser, speaking SOCKS5) -------------------------------------------------------
@@ -243,7 +260,10 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
         const port = buffer.readUInt16BE(5 + hostLength);
         buffer = Buffer.alloc(0);
         const issue: HostIssue | null = relayHostIssue(host, port, relay.suffixes);
-        if (issue) return fail(0x02, `host_${issue}`);
+        if (issue || (isCloud(relay) && host !== relay.check.cloudTargetHost)) {
+          fail(0x02, issue ? `host_${issue}` : "cloud_host_mismatch");
+          return;
+        }
         if (relay.requests >= relay.requestsCap) { fail(0x02, "request_cap"); close(relay, "limit_reached"); return; }
         if (relay.streams.size >= limits.maxStreams) return fail(0x01, "stream_cap");
         if (relay.bytes >= relay.bytesCap) { fail(0x02, "byte_cap"); close(relay, "limit_reached"); return; }
@@ -257,7 +277,12 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
         clearTimeout(handshake);
         socket.pause();
         const opening = stream;
-        stream.openTimer = setTimeout(() => { if (opening.phase === "pending") { refuse("open_timeout"); fail(0x04, "open_timeout"); removeStream(relay, opening, true); } }, limits.openMs);
+        stream.openTimer = setTimeout(() => {
+          if (opening.phase !== "pending") return;
+          refuse("open_timeout");
+          if (isCloud(relay)) close(relay, "destination_unreachable");
+          else { fail(0x04, "open_timeout"); removeStream(relay, opening, true); }
+        }, limits.openMs);
         stream.openTimer.unref?.();
         const sent = sendTo(relay, { type: "open", streamId: id, host, port: 443, listener: TRENDS_RELAY_LISTENER_TAG, platform: relay.platform, maxBytes: stream.maxBytes });
         if (!sent) { fail(0x03, "route_closed"); close(relay, "route_lost"); return; }
@@ -305,7 +330,8 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
       stream.openTimer = null;
       if (frame.ok !== true) {
         refuse("device_refused");
-        removeStream(relay, stream, false, socksFail(0x05));
+        if (isCloud(relay)) close(relay, "destination_unreachable");
+        else removeStream(relay, stream, false, socksFail(0x05));
         return true;
       }
       stream.phase = "open";
@@ -329,6 +355,20 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
 
   // ---- The lease check ---------------------------------------------------------------------------------------------------------
 
+  async function verifyLive(relay: RelayState) {
+    const verification = deps.authority.verify(checkInput(relay.leaseId, relay.expectedVersion, relay.route));
+    let deadline: NodeJS.Timeout | undefined;
+    const bounded = isCloud(relay)
+      ? Promise.race([verification, new Promise<VerifyResult>(resolve => {
+        deadline = setTimeout(() => resolve({ ok: false, reason: "authority_unreachable" }), CLOUD_AUTHORITY_TIMEOUT_MS);
+      })])
+      : verification;
+    const verified = await bounded.finally(() => clearTimeout(deadline));
+    if (!verified.ok) close(relay, verified.reason);
+    else if (!matches(verified.check, relay.check)) close(relay, "lease_mismatch");
+    return relay.open;
+  }
+
   async function tick(relay: RelayState) {
     if (!relay.open) return;
     const t = now();
@@ -340,13 +380,8 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
     relay.inflight = true;
     let taken: RelayUsage | null = null;
     try {
-      const verified = await deps.authority.verify({
-        locationId: relay.route.locationId, leaseId: relay.leaseId, expectedVersion: relay.expectedVersion, deviceKind: relay.route.kind, deviceId: relay.route.deviceId,
-      });
-      if (!relay.open) return;
-      if (!verified.ok) return close(relay, verified.reason);
+      if (!await verifyLive(relay)) return;
       relay.misses = 0;
-      relay.check = verified.check;
       if (now() - relay.lastRenew >= limits.renewEveryMs) {
         taken = { bytes: relay.pendingBytes, requests: relay.pendingRequests };
         relay.pendingBytes = 0; relay.pendingRequests = 0;
@@ -361,7 +396,7 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
       if (taken) { relay.pendingBytes += taken.bytes; relay.pendingRequests += taken.requests; }
       relay.misses += 1;
       // One missed check is a database blip. Two in a row close the listener (fail closed).
-      if (relay.misses >= 2 && relay.open) close(relay, "authority_unreachable");
+      if ((isCloud(relay) || relay.misses >= 2) && relay.open) close(relay, "authority_unreachable");
     } finally {
       relay.inflight = false;
     }
@@ -374,25 +409,34 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
     if (typeof leaseId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(leaseId) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) return { ok: false, reason: "invalid_request" };
     if (closed.has(leaseId)) return { ok: false, reason: "lease_closed" };
     const existing = relays.get(leaseId);
-    if (existing) return existing.route === route ? { ok: true, relay: existing.handle, reused: true } : { ok: false, reason: "route_changed" };
+    if (existing) {
+      if (existing.route !== route) return { ok: false, reason: "route_changed" };
+      if (existing.expectedVersion !== expectedVersion) return { ok: false, reason: "lease_mismatch" };
+      return { ok: true, relay: existing.handle, reused: true };
+    }
     if (!route.isOpen()) return { ok: false, reason: "route_closed" };
     if (route.relayProtocol < minProtocol) return { ok: false, reason: "companion_update_required" };
     if (route.boundLeaseId !== null && route.boundLeaseId !== leaseId) return { ok: false, reason: "lease_mismatch" };
     let verified: VerifyResult;
     try {
-      verified = await deps.authority.verify({ locationId: route.locationId, leaseId, expectedVersion, deviceKind: route.kind, deviceId: route.deviceId });
+      verified = await deps.authority.verify(checkInput(leaseId, expectedVersion, route));
     } catch { return { ok: false, reason: "unavailable" }; }
     if (!verified.ok) return { ok: false, reason: verified.reason };
     const check = verified.check;
-    if (check.lease.deviceKind !== route.kind || check.lease.deviceId !== route.deviceId || check.lease.operation !== "device_relay" || check.principal.locationId !== route.locationId) {
+    if (check.lease.id !== leaseId || check.lease.grantVersion !== expectedVersion || check.lease.deviceKind !== route.kind ||
+      check.lease.deviceId !== route.deviceId || !isRemoteOperation(check.lease.operation) || check.principal.locationId !== route.locationId) {
       return { ok: false, reason: "lease_mismatch" };
     }
     // Another call may have opened it while we waited for the server.
     if (closed.has(leaseId)) return { ok: false, reason: "lease_closed" };
     const raced = relays.get(leaseId);
-    if (raced) return raced.route === route ? { ok: true, relay: raced.handle, reused: true } : { ok: false, reason: "route_changed" };
+    if (raced) return raced.route === route && raced.expectedVersion === expectedVersion
+      ? { ok: true, relay: raced.handle, reused: true } : { ok: false, reason: "route_changed" };
     const suffixes = effectiveSuffixes(check.grant.destinations, check.platform);
     if (suffixes.length === 0) return { ok: false, reason: "destination_not_allowed" };
+    if (check.lease.operation === "cloud_browser" && (!check.cloudTargetHost || relayHostIssue(check.cloudTargetHost, 443, suffixes))) {
+      return { ok: false, reason: "destination_not_allowed" };
+    }
     const t = now();
     const secondsLeft = Math.max(0, check.lease.limits.seconds - check.lease.usage.seconds);
     const bytesLeft = Math.max(0, check.lease.limits.bytes - check.lease.usage.bytes);
@@ -416,6 +460,16 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
     try {
       await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", () => resolve()); });
     } catch { return { ok: false, reason: "listen_failed" }; }
+    // A close or a competing open can arrive while the socket binds.
+    const concurrent = relays.get(leaseId);
+    if (closed.has(leaseId) || !route.isOpen() || concurrent) {
+      relay.open = false;
+      server.close();
+      for (const socket of relay.sockets) socket.destroy();
+      if (closed.has(leaseId)) return { ok: false, reason: "lease_closed" };
+      return concurrent?.route === route && concurrent.expectedVersion === expectedVersion
+        ? { ok: true, relay: concurrent.handle, reused: true } : { ok: false, reason: "route_changed" };
+    }
     const address = server.address();
     if (!address || typeof address === "string" || address.address !== "127.0.0.1") { server.close(); return { ok: false, reason: "listen_failed" }; }
     relay.port = address.port;
@@ -424,8 +478,13 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
       onClose: listener => { if (relay.open) relay.listeners.add(listener); else queueMicrotask(() => listener(closed.get(leaseId)?.reason ?? "closed")); },
     };
     relays.set(leaseId, relay);
-    relay.ticker = setInterval(() => void tick(relay), limits.verifyEveryMs);
+    relay.ticker = setInterval(() => void tick(relay), isCloud(relay) ? Math.min(1_000, limits.verifyEveryMs) : limits.verifyEveryMs);
     relay.ticker.unref?.();
+    if (isCloud(relay)) {
+      try { await verifyLive(relay); }
+      catch { close(relay, "authority_unreachable"); }
+      if (!relay.open) return { ok: false, reason: "lease_closed" };
+    }
     log("relay_opened", { platform: check.platform });
     return { ok: true, relay: relay.handle, reused: false };
   }
@@ -433,9 +492,21 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
   /** Closes the listener and every stream now. A closed lease never reopens. */
   function closeLease(leaseId: string, reason = "requested"): boolean {
     const relay = relays.get(leaseId);
-    if (!relay) { if (!closed.has(leaseId)) closed.set(leaseId, { reason, at: now() }); return false; }
+    if (!relay) {
+      if (!closed.has(leaseId)) closed.set(leaseId, { reason, at: now() });
+      trimClosed();
+      return false;
+    }
     close(relay, reason);
     return true;
+  }
+
+  /** Recheck after a committed stop or grant change. The database decides which listeners to close. */
+  async function recheck({ app, locationId }: Pick<Principal, "app" | "locationId">) {
+    await Promise.all([...relays.values()].filter(relay => {
+      const owner = principalOf(relay);
+      return owner.app === app && owner.locationId === locationId;
+    }).map(relay => verifyLive(relay).catch(() => close(relay, "authority_unreachable"))));
   }
 
   /** The route died, was replaced or lost its capability. Closes its listeners now and stops the device's leases on the server. */
@@ -444,7 +515,10 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
     if (affected.length === 0) return 0;
     const app = affected[0].check.principal.app;
     for (const relay of affected) close(relay, reason);
-    await deps.authority.routeLost({ app, locationId: route.locationId, deviceKind: route.kind, deviceId: route.deviceId }).catch(() => undefined);
+    // A Mac socket carries one lease. Its loss is not evidence that the whole paired Mac disconnected.
+    if (route.boundLeaseId === null) {
+      await deps.authority.routeLost({ app, locationId: route.locationId, deviceKind: route.kind, deviceId: route.deviceId }).catch(() => undefined);
+    }
     return affected.length;
   }
 
@@ -458,7 +532,7 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
   }
 
   return {
-    open, handleFrame, closeLease, routeLost, closeAll, status,
+    open, handleFrame, closeLease, routeLost, closeAll, status, recheck,
     /** Whether any listener uses this route. */
     carries: (route: TrendsRelayRoute) => [...relays.values()].some(relay => relay.route === route),
     get activeCount() { return relays.size; },

@@ -194,3 +194,33 @@ dbTest("a switched-off Location, the unverified remote flag and an unsupported i
   denied(await store(relayEnv).createGrant(admin, { deviceKind: "android_relay", deviceId: "ios-dv-a-000001", connectionId: null, grant: relay.ok ? relay.input : (undefined as never) }), "device_unsupported");
   good(await store(relayEnv).revokeGrant(admin, { grantId: g.id }));
 });
+
+dbTest("the same cloud lease can be claimed only once under the runtime role", async () => {
+  await fresh();
+  const s = store({
+    ...ON,
+    [DEVICE_SWITCH_NAMES.device_relay]: "1",
+    [DEVICE_SWITCH_NAMES.cloud_browser]: "1",
+    [DEVICE_SWITCH_NAMES.remoteVerified]: "1",
+  });
+  const built = buildGrantInput({ operation: "cloud_browser", deviceKind: "mac_companion", platforms: ["youtube"] }, new Date());
+  assert.ok(built.ok);
+  const grant = good(await s.createGrant(EST, { deviceKind: "mac_companion", deviceId: DEV("11"), connectionId: null, grant: built.input })).grant;
+  const lease = good(await s.openLease(EST, { grantId: grant.id, expectedVersion: grant.version, platform: "youtube", sessionId: "cloud-concurrent-fixture" })).lease;
+  const claim = { leaseId: lease.id, expectedVersion: grant.version, platform: "youtube" as const, host: "www.youtube.com" };
+  denied(await s.claimCloudLease({ ...EST, userId: "dv_admin" }, claim), "lease_not_found");
+  const results = await Promise.all([s.claimCloudLease(EST, claim), s.claimCloudLease(EST, claim)]);
+  assert.equal(results.filter(result => result.ok).length, 1);
+  assert.equal(results.filter(result => !result.ok && result.error.code === "session_in_use").length, 1);
+  const fence = { locationId: EST.locationId, deviceId: lease.deviceId, deviceKind: lease.deviceKind, leaseId: lease.id, expectedVersion: grant.version };
+  assert.equal(good(await s.relayVerify(fence)).cloudTargetHost, claim.host);
+  await client!.$executeRaw`
+    UPDATE studio.studio_trends_device_leases
+       SET opened_at = statement_timestamp() - interval '2 minutes',
+           last_renewed_at = statement_timestamp() - interval '2 minutes',
+           expires_at = statement_timestamp() - interval '1 minute'
+     WHERE id = ${lease.id}::uuid`;
+  denied(await s.relayVerify(fence), "lease_expired");
+  assert.ok(good(await s.sweepExpiredLeases()).stoppedLeases >= 1);
+  denied(await s.relayVerify(fence), "lease_stopped");
+});

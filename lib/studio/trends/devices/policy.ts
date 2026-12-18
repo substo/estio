@@ -82,7 +82,7 @@ export type DeviceDenialCode =
   | "device_unsupported" | "device_offline" | "grant_not_found" | "grant_exists" | "grant_expired" | "grant_revoked"
   | "version_stale" | "limit_reached" | "platform_not_granted" | "destination_not_allowed" | "session_in_use"
   | "lease_not_found" | "lease_stopped" | "lease_expired" | "connection_unavailable" | "device_unauthorized" | "companion_update_required"
-  | "invalid_link" | "not_permitted" | "invalid_request" | "unavailable";
+  | "invalid_link" | "not_permitted" | "browser_access_required" | "invalid_request" | "unavailable";
 
 const DENIALS: Record<DeviceDenialCode, { status: number; message: string }> = {
   devices_disabled: { status: 403, message: "Device access is not turned on for this Location. Ask the Studio operator to enable it." },
@@ -114,6 +114,7 @@ const DENIALS: Record<DeviceDenialCode, { status: number; message: string }> = {
   companion_update_required: { status: 409, message: "Update the Studio companion on this Mac, then try again." },
   invalid_link: { status: 400, message: "Send a public link to a post or profile on a supported platform." },
   not_permitted: { status: 403, message: "This browser read is not permitted for this platform and field." },
+  browser_access_required: { status: 403, message: "The platform requires sign-in, consent or a security check. The cloud browser stopped." },
   invalid_request: { status: 400, message: "Check the details and try again." },
   unavailable: { status: 503, message: "Device access could not finish this request. Try again later." },
 };

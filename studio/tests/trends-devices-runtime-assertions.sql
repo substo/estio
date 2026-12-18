@@ -1,5 +1,5 @@
 -- Runtime privileges of the app role for the Trends device tables and functions. Needs the estio_app role (cluster A only).
--- Run after every Studio migration through 20261219305000_studio_trends_relay.
+-- Run after every Studio migration through 20261219306000_studio_trends_cloud_browser.
 DO $$
 DECLARE r text; fn text;
 BEGIN
@@ -22,6 +22,7 @@ BEGIN
     'studio.studio_trends_device_lease_renew_by_device(text,text,uuid,bigint,integer,boolean,text[],integer,integer,text)',
     'studio.studio_trends_device_relay_lease_verify(text,uuid,bigint,text,text,boolean,text[],integer,text)',
     'studio.studio_trends_device_relay_token_lease(text,text,uuid,boolean,text[],integer,text)',
+    'studio.studio_trends_device_cloud_claim(text,text,text,uuid,bigint,text,text,boolean,text[],integer,text)',
     'studio.studio_trends_device_share_grant(text,text)',
     'studio.studio_trends_device_share_submit(text,text,uuid,bigint,uuid,text,text,text,text,text,text,text,text[],integer)',
     'studio.studio_trends_device_lease_stop(text,text,text,uuid,bigint,integer,text)',

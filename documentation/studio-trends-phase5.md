@@ -49,7 +49,7 @@ All default off. Values are allowlists of Location IDs unless noted. Subtask 1 f
 | 1 | Device consent: grants, leases, stop and disconnect | done (local, not pushed) | claude-sonnet-5-5 high | `2e914967` |
 | 2 | Mac companion: dedicated browser profile and Send to Trends | done (local, not pushed) | claude-sonnet-5-5 | `89bc5f21` |
 | 3 | Restricted relay: gateway listener, Mac and Android clients | done (local, not pushed) | claude-sonnet-5-5 | see `git log`: "Add Studio Trends restricted device relay" |
-| 4 | Cloud browser: isolated session bound to a device route | pending | | |
+| 4 | Cloud browser: isolated session bound to a device route | runtime wired and fixture-tested locally; enablement blocked | gpt-6.2-sol high | see `git log`: "Bind Studio Trends cloud visits to owner device leases" |
 | 5 | Import and process: intents, evidence versions, Knowledge review | pending | | |
 | 6 | UI: Trends processing dialog and device controls in both apps | pending | | |
 | 7 | Proof, migration rehearsal and operator documentation | pending | | |
@@ -323,3 +323,39 @@ What the tests prove, in the end-to-end test (`trends-relay.e2e.test.ts`: gatewa
 - `lib/device-tunnel/operator-route-authorization.test.ts` has one failing test ("Clerk middleware still protects dashboard/forum and tenant admin/API paths"). It fails at `HEAD` too (its regex expects an older `createRouteMatcher` list; `middleware.ts` at `HEAD` already has `/studio(.*)` in it). Not caused by this subtask and not fixed here.
 - The usage cap: the byte cap per lease comes from the grant's limits. The Mac relay reports usage from the gateway, not from the Mac.
 - `googlevideo.com` is not allowed (see the table).
+
+### Subtask 4 record
+
+The shared checkout implements a bounded visit to one canonical public post. The Phase 1 register and route gate still refuse cloud browsing. No switch, grant, device or live setting changed.
+
+- The signed-in owner prepares a `cloud_browser` lease through the existing device API. The new POST route claims it once at the expected grant version. SQL checks the same app, Location, owner, platform, device, grant and optional connection. The cloud and relay switches and the remote verification gate must all pass.
+- The gateway opens a loopback SOCKS listener for the claimed lease and exact destination hostname. Mac and Android keep their device-side DNS checks. A failed DNS decision closes the cloud listener. A Mac socket carries one lease, so its loss only stops that lease. An Android tunnel still carries the listeners bound to that tunnel.
+- Each visit starts a new sandboxed Chrome process and private context. The Linux runtime uses a private profile directory on tmpfs. The browser uses its lease's SOCKS port and blocks host resolution outside the proxy. The controller checks the gateway generation, port and lease deadline. It aborts on refusal, loss of route, or timeout and removes the profile directory.
+- Chromium accepts one HTTPS document GET at the canonical URL. It blocks other requests, redirects, attachments and media responses. It disables page JavaScript and stops at access prompts. The result carries the lease ID and visit state. The browser sends no page content or session credentials back to Studio.
+- An authorized single stop calls the gateway close endpoint after the database commits. Bulk stop and remote grant changes request a scoped gateway recheck. The gateway also checks active cloud leases each second and closes their streams if authority fails or times out. The existing five-minute `studio-schedules` cron calls `sweepExpiredLeases` through the authenticated route and reports failures.
+
+#### T5 and T6 interface
+
+1. Prepare a lease with `open_lease` on `POST /api/studio/trends/devices` using the selected cloud grant and platform. Use a fresh session ID for each visit.
+2. For a Mac, attach its route with the existing `trends-relay --lease <id>` command before visiting. For Android, use the already connected, compatible device on the selected grant.
+3. Send `{ leaseId, expectedVersion, url }` to `POST /api/studio/trends/devices/cloud-browser` with `X-Studio-Tenant` and the matching Origin. The response is `{ leaseId, state: "visited" }` or the existing device error shape. Access prompts return `browser_access_required`. A used lease requires a fresh session.
+4. Read the device summary and use `stop_lease`, `stop_all` or `revoke` on the existing device API. T5 has no content or processing input from this visit. Explicit import and processing retain their separate authority.
+
+#### Local verification
+
+```sh
+LC_ALL=C bash scripts/test-studio-trends-devices.sh
+LC_ALL=C node_modules/.bin/tsx --test --test-timeout=30000 \
+  lib/studio/trends/devices/{policy,route-handlers,service,store,switches,share,companion,browser-read,relay-token-route,android-disconnect}.test.ts \
+  lib/studio/trends/devices/cloud-browser/*.test.ts lib/device-tunnel/trends-relay*.test.ts \
+  lib/studio/devices-{policy,http}.test.ts \
+  lib/studio/companion/{trends-relay,trends-relay-command,trends-browser,trends-browser-lease,trends-browser-chrome}.test.ts
+```
+
+- The PostgreSQL 17 run applied 218 Studio migrations on a private socket. It passed the role-free rehearsal, runtime privileges, eight existing concurrency scenarios and all 18 runtime tests. The new runtime test races two claims and checks expiry and sweep through `estio_app`.
+- The focused suite passed 204 tests, including seven installed-Chrome fixtures and seven cloud service and route tests. The Chrome fixtures used loopback TLS, a real Trends SOCKS listener and the Mac relay client with synthetic DNS. They checked simultaneous profile isolation, private subrequests, access prompts, a media response, private DNS, owner revoke and route loss mid-response.
+- Targeted `tsc -p <temporary tsconfig>` passed with ES2022 and zero diagnostics. It covered the app routes, the device and relay modules and tests, and the gateway script. `git diff --check` passed.
+
+#### Enablement blocks
+
+This checkpoint provides anonymous, document-only visits. Interactive owner sign-in and broader browser use still need a separately verified control path. Pages that need subresources can stop at the request fence. The production Linux sandbox, paired Mac and Android devices, provider terms and live platform pages still need verification. Keep remote execution disabled until those checks and the route-specific capability review pass.

@@ -8,11 +8,12 @@
  */
 import type { TrendsInboxAccess } from "../inbox-service";
 import {
-  buildGrantInput, buildSummary, deviceFailure, grantExpiry, resolveDestinations, type DeviceCommand, type DeviceFailure, type DeviceSummary,
+  buildGrantInput, buildSummary, deviceFailure, grantExpiry, isRemoteOperation, resolveDestinations, type DeviceCommand, type DeviceFailure, type DeviceSummary,
   type GrantView, type LeaseView,
 } from "./policy";
 import { deviceSwitches } from "./switches";
 import type { DeviceStore, GrantRecord, Principal, StoreResult } from "./store";
+import type { CloudVisitInput, CloudVisitResult } from "./cloud-browser/session";
 
 export type DeviceResult<T> = { ok: true; data: T } | { ok: false; error: DeviceFailure };
 const ok = <T>(data: T): DeviceResult<T> => ({ ok: true, data });
@@ -31,6 +32,11 @@ export interface DeviceServiceDeps {
   store: Pick<DeviceStore, "listGrants" | "createGrant" | "updateGrant" | "revokeGrant" | "openLease" | "renewLease" | "stopLease" | "stopAll">;
   getAccess(locationId: string): Promise<TrendsInboxAccess | null>;
   isImpersonating(): Promise<boolean>;
+  relay?: {
+    close(leaseId: string): Promise<unknown>;
+    recheck(scope: Pick<Principal, "app" | "locationId">): Promise<unknown>;
+  };
+  cloudBrowser?: { visit(principal: Principal, input: CloudVisitInput, signal: AbortSignal): Promise<CloudVisitResult> };
   env?: Record<string, string | undefined>;
   now?: () => Date;
 }
@@ -85,22 +91,50 @@ export function createDeviceService(deps: DeviceServiceDeps) {
           if (!expiry.ok) return expiry;
           const destinations = resolveDestinations(grant.operation, input.platforms, input.destinations);
           if (!destinations.ok) return destinations;
-          return lift(await deps.store.updateGrant(principal, {
+          const result = await deps.store.updateGrant(principal, {
             grantId: input.grantId, expectedVersion: input.expectedVersion, operation: grant.operation, platforms: input.platforms,
             destinations: destinations.destinations, expiresAt: expiry.at,
-          }));
+          });
+          if (deps.relay && result.ok && isRemoteOperation(result.data.grant.operation)) await recheck(principal);
+          return lift(result);
         }
-        case "revoke": return lift(await deps.store.revokeGrant(principal, { grantId: input.grantId, expectedVersion: input.expectedVersion ?? null }));
+        case "revoke": {
+          const result = await deps.store.revokeGrant(principal, { grantId: input.grantId, expectedVersion: input.expectedVersion ?? null });
+          if (deps.relay && result.ok && isRemoteOperation(result.data.grant.operation)) await recheck(principal);
+          return lift(result);
+        }
         case "open_lease": return lift(await deps.store.openLease(principal, {
           grantId: input.grantId, expectedVersion: input.expectedVersion, sessionId: input.sessionId, platform: input.platform, ttlSeconds: input.ttlSeconds,
         }));
         case "renew_lease": return lift(await deps.store.renewLease(principal, { leaseId: input.leaseId, bytes: input.bytes, requests: input.requests }));
-        case "stop_lease": return lift(await deps.store.stopLease(principal, { leaseId: input.leaseId, ended: input.ended, bytes: input.bytes, requests: input.requests }));
-        case "stop_all": return lift(await deps.store.stopAll(principal, { deviceKind: input.deviceKind, deviceId: input.deviceId }));
+        case "stop_lease": {
+          const result = await deps.store.stopLease(principal, { leaseId: input.leaseId, ended: input.ended, bytes: input.bytes, requests: input.requests });
+          if (deps.relay && result.ok && isRemoteOperation(result.data.lease.operation)) await deps.relay.close(result.data.lease.id).catch(() => undefined);
+          return lift(result);
+        }
+        case "stop_all": {
+          const result = await deps.store.stopAll(principal, { deviceKind: input.deviceKind, deviceId: input.deviceId });
+          if (result.ok) await recheck(principal);
+          return lift(result);
+        }
       }
     } catch { return failed(deviceFailure("unavailable")); }
   }
 
-  return { summary, command };
+  function recheck({ app, locationId }: Principal) {
+    return deps.relay?.recheck({ app, locationId }).catch(() => undefined);
+  }
+
+  async function visit(locationId: string, input: CloudVisitInput, signal: AbortSignal): Promise<CloudVisitResult> {
+    try {
+      const resolved = await context(locationId);
+      if (!resolved.ok) return resolved;
+      if (!(resolved.data.ctx.available && resolved.data.ctx.enabled)) return failed(deviceFailure("trends_disabled"));
+      if (!deps.cloudBrowser) return failed(deviceFailure("unavailable"));
+      return await deps.cloudBrowser.visit(resolved.data.principal, input, signal);
+    } catch { return failed(deviceFailure("unavailable")); }
+  }
+
+  return { summary, command, visit };
 }
 export type DeviceService = ReturnType<typeof createDeviceService>;

@@ -9,7 +9,8 @@
  *   POST /api/studio/device/trends-relay-token               the Mac's relay tunnel token for one active relay lease (device token, no session)
  */
 import { guardMutation, readBoundedJson, respond } from "../route-guard";
-import { deviceCommandSchema, deviceFailure, deviceLeaseSchema, deviceRelayTokenSchema, deviceShareSchema, readScope, type DeviceFailure } from "./policy";
+import { deviceCommandSchema, deviceFailure, deviceLeaseSchema, deviceRelayTokenSchema, deviceShareSchema, isRemoteOperation, readScope, type DeviceFailure } from "./policy";
+import { cloudVisitSchema } from "./cloud-browser/session";
 import type { TrendsShareService } from "./share";
 import type { DeviceService } from "./service";
 import type { DeviceStore } from "./store";
@@ -46,7 +47,11 @@ export interface DeviceAuthority {
 }
 
 /** The paired Mac renews and stops its own leases. The token proves the device; the SQL reads the owner and grant from the lease. */
-export function createDeviceLeaseRouteHandlers(deps: { store: Pick<DeviceStore, "deviceRenew" | "deviceStop">; authority: DeviceAuthority }) {
+export function createDeviceLeaseRouteHandlers(deps: {
+  store: Pick<DeviceStore, "deviceRenew" | "deviceStop">;
+  authority: DeviceAuthority;
+  closeRelay?(leaseId: string): Promise<unknown>;
+}) {
   return {
     async lease(request: Request): Promise<Response> {
       try {
@@ -59,9 +64,27 @@ export function createDeviceLeaseRouteHandlers(deps: { store: Pick<DeviceStore, 
         const result = command.data.action === "renew"
           ? await deps.store.deviceRenew({ tokenHash: device.tokenHash, app: device.app, locationId: device.locationId, leaseId: command.data.leaseId, bytes: command.data.bytes, requests: command.data.requests })
           : await deps.store.deviceStop({ tokenHash: device.tokenHash, app: device.app, leaseId: command.data.leaseId });
+        if (command.data.action === "stop" && result.ok && isRemoteOperation(result.data.lease.operation)) {
+          await deps.closeRelay?.(result.data.lease.id).catch(() => undefined);
+        }
         return result.ok ? respond(result.data) : respondFailure(result.error);
       } catch { return respondFailure(deviceFailure("unavailable")); }
     },
+  };
+}
+
+export function createCloudBrowserRouteHandler(service: Pick<DeviceService, "visit">) {
+  return async (request: Request, locationId: string): Promise<Response> => {
+    try {
+      const blocked = guardMutation(request);
+      if (blocked) return blocked;
+      const body = await readBoundedJson(request);
+      if (!body.ok) return body.response;
+      const input = cloudVisitSchema.safeParse(body.value);
+      if (!input.success) return BAD_REQUEST();
+      const result = await service.visit(locationId, input.data, request.signal);
+      return result.ok ? respond(result.data) : respondFailure(result.error);
+    } catch { return respondFailure(deviceFailure("unavailable")); }
   };
 }
 

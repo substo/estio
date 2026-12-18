@@ -45,9 +45,10 @@ export interface DeviceStoreDeps {
 export interface RelayLeaseCheck {
   principal: { app: TrendsApp; locationId: string; userId: string };
   lease: LeaseView;
-  grant: { id: string; version: number; platforms: TrendsPlatform[]; destinations: string[]; expiresAt: string };
+  grant: { id: string; version: number; platforms: TrendsPlatform[]; destinations: string[]; expiresAt: string; connectionId?: string | null };
   platform: TrendsPlatform;
   serverNow: string;
+  cloudTargetHost?: string | null;
 }
 
 /** What the SQL tells a paired Mac about its own Send to Trends grant. */
@@ -183,7 +184,7 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
       call<{ changed: boolean; lease: LeaseView }>("studio_trends_device_lease_stop_by_device", { p_token_hash: input.tokenHash, p_app: input.app, p_lease_id: input.leaseId }, "device_unauthorized"),
 
     /**
-     * The gateway's fence for a relay lease. Reads only; changes nothing. Ok only when the lease is a `device_relay` lease of exactly this
+     * The gateway's read-only fence for `device_relay` and `cloud_browser` leases. Checks the exact
      * device kind and id in this Location, not stopped or expired, its grant is unrevoked and at `expectedVersion`, the owner is a member,
      * the switches and remote verification allow it, the device is online and capable (Mac protocol, Android app version), and the account
      * connection is unchanged. A denial says why (`lease_stopped`, `version_stale`, `device_offline`, `companion_update_required`, ...).
@@ -193,6 +194,13 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
       call<RelayLeaseCheck>("studio_trends_device_relay_lease_verify", {
         p_location_id: input.locationId, p_lease_id: input.leaseId, p_expected_version: input.expectedVersion, p_device_kind: input.deviceKind,
         p_device_id: input.deviceId, p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()), ...relayMin(),
+      }),
+
+    /** Claims a cloud lease once, under its exact owner. The URL and browser state stay outside the database. */
+    claimCloudLease: (p: Principal, input: { leaseId: string; expectedVersion: number; platform: TrendsPlatform; host: string }) =>
+      call<RelayLeaseCheck>("studio_trends_device_cloud_claim", {
+        ...who(p), p_lease_id: input.leaseId, p_expected_version: input.expectedVersion, p_platform: input.platform, p_target_host: input.host,
+        p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()), ...relayMin(),
       }),
 
     /**

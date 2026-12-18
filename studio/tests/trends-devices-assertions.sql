@@ -224,7 +224,7 @@ do $$
 declare r jsonb;
 begin
   perform dt.denied('relay unverified', dt.open('x', 'dv-est-a', 'estio', 'dv_admin', 'relay', 'session-relay-1', 'youtube', false), 'remote_execution_unverified');
-  perform dt.ok('cloud grant', dt.grant('cloud', 'dv-est-a', 'estio', 'dv_admin', 'mac_companion', dt.mac(2), 'cloud_browser', array['instagram'], array['instagram.com']));
+  perform dt.ok('cloud grant', dt.grant('cloud', 'dv-est-a', 'estio', 'dv_admin', 'mac_companion', dt.mac(13), 'cloud_browser', array['instagram'], array['instagram.com']));
   perform dt.denied('cloud unverified', dt.open('x', 'dv-est-a', 'estio', 'dv_admin', 'cloud', 'session-cloud-1', 'instagram', false), 'remote_execution_unverified');
   perform dt.eq('nothing opened', (select count(*) from studio.studio_trends_device_leases where session_id in ('session-relay-1', 'session-cloud-1'))::text, '0');
   -- Local operations do not need the remote switch.
@@ -774,6 +774,34 @@ end $$;
 select dt.fresh();
 do $$ begin
   perform dt.eq('relay SQL left the SMS and tunnel rows alone', dt.untouched(), (select digest from dt.baseline));
+end $$;
+
+-- ---- N. The cloud browser claim and its relay fence ------------------------------------------------------------------------
+create function dt.claim(p_lease text, p_user text, p_host text, p_platform text default 'instagram', p_loc text default 'dv-est-a',
+  p_app text default 'estio', p_version bigint default null, p_ops text[] default dt.ops()) returns jsonb language sql as $$
+  select studio.studio_trends_device_cloud_claim(p_loc, p_app, p_user, dt.gid(p_lease),
+    coalesce(p_version, (select grant_version from studio.studio_trends_device_leases where id = dt.gid(p_lease))),
+    p_platform, p_host, true, p_ops, 1, '1.1') $$;
+select dt.fresh();
+do $$
+declare r jsonb;
+begin
+  perform dt.denied('only the exact owner claims it', dt.claim('l_cloud', 'dv_owner', 'www.instagram.com'), 'lease_not_found');
+  perform dt.denied('wrong app cannot claim', dt.claim('l_cloud', 'dv_admin', 'www.instagram.com', p_app => 'substo'), 'lease_not_found');
+  perform dt.denied('wrong Location cannot claim', dt.claim('l_cloud', 'dv_admin', 'www.instagram.com', p_loc => 'dv-est-b'), 'lease_not_found');
+  perform dt.denied('wrong platform cannot claim', dt.claim('l_cloud', 'dv_admin', 'www.instagram.com', p_platform => 'youtube'), 'platform_not_granted');
+  perform dt.denied('wrong version cannot claim', dt.claim('l_cloud', 'dv_admin', 'www.instagram.com', p_version => dt.gver('cloud') + 1), 'version_stale');
+  perform dt.denied('both switches matter', dt.claim('l_cloud', 'dv_admin', 'www.instagram.com', p_ops => array['cloud_browser']), 'operation_disabled');
+  perform dt.denied('outside grant cannot claim', dt.claim('l_cloud', 'dv_admin', 'cdninstagram.com'), 'destination_not_allowed');
+  r := dt.ok('Mac can attach before the claim', studio.studio_trends_device_relay_token_lease(repeat('1', 63) || '4', 'estio', dt.gid('l_cloud'), true, dt.ops(), 1, '1.1'));
+  perform dt.eq('unclaimed Mac lease has no browser host', (r->>'cloudTargetHost' is null)::text, 'true');
+  r := dt.ok('exact owner claims once', dt.claim('l_cloud', 'dv_admin', 'www.instagram.com'));
+  perform dt.eq('host returned', r->>'cloudTargetHost', 'www.instagram.com');
+  perform dt.denied('retry cannot launch a second profile', dt.claim('l_cloud', 'dv_admin', 'instagram.com'), 'session_in_use');
+  r := dt.ok('gateway sees exact host', dt.verify('l_cloud', 'dv-est-a', 'mac_companion', dt.mac(13)));
+  perform dt.eq('claim cannot be changed', r->>'cloudTargetHost', 'www.instagram.com');
+  perform dt.ok('owner revokes', studio.studio_trends_device_grant_revoke('dv-est-a', 'estio', 'dv_admin', dt.gid('cloud'), null));
+  perform dt.denied('revoked owner claim is closed', dt.verify('l_cloud', 'dv-est-a', 'mac_companion', dt.mac(13)), 'lease_stopped');
 end $$;
 
 select 'Studio Trends device consent SQL assertions passed' as result;

@@ -128,7 +128,7 @@ test("end to end: refused hosts, ports and rebinding answers never reach the fix
   assert.equal(fixture.accepts, 1);
 });
 
-test("end to end: when the Mac socket dies, the listener and its streams close and the device's lease is ended", async () => {
+test("end to end: losing a Mac lease socket ends that lease alone", async () => {
   const { fixture, relay, macRoute, authority, manager } = await rig();
   const stream = await socks(relay.proxyPort, "www.instagram.com", 443);
   assert.equal(stream.rep, 0x00);
@@ -137,7 +137,8 @@ test("end to end: when the Mac socket dies, the listener and its streams close a
   assert.equal(await closed, true);
   await until(() => manager.status(LEASE_ID).state === "closed");
   assert.equal(await refused(relay.proxyPort), true);
-  assert.equal(authority.lost.length >= 1, true, "routeLost reached the authority");
+  assert.equal(authority.finished.length, 1, "the route ended its own lease");
+  assert.equal(authority.lost.length, 0, "the other leases on the Mac stay independent");
   await wait(100);
   assert.equal(fixture.accepts, 1);
 });

@@ -674,7 +674,7 @@ async function acceptMacRelay(ws: WebSocket, req: IncomingMessage) {
     const fence = await createStoreRelayAuthority(trendsDeviceStore).verify({
         locationId: claims.locationId, leaseId: claims.leaseId, expectedVersion: claims.grantVersion, deviceKind: "mac_companion", deviceId: claims.deviceId,
     });
-    if (!fence.ok || fence.check.principal.app !== claims.app) throw new Error("Relay lease is not usable");
+    if (!fence.ok || fence.check.principal.app !== claims.app || trendsRelays.status(claims.leaseId).state === "closed") throw new Error("Relay lease is not usable");
     const previous = macRelayRoutes.get(claims.leaseId);
     if (previous) {
         // A second socket for the same lease replaces the first: the old listener closes and the lease never reopens.
@@ -885,7 +885,7 @@ const server = createHttpServer(async (req, res) => {
         });
     }
     if (url.pathname === "/trends/relay/open" && req.method === "POST") {
-        // The restricted Trends relay. Opens a loopback SOCKS listener for one active device_relay lease. See lib/device-tunnel/trends-relay.ts.
+        // The restricted Trends relay opens SOCKS for one active relay or claimed cloud browser lease.
         if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
         const body = await readSmallJson(req).catch(() => null) as { leaseId?: unknown; grantVersion?: unknown; deviceKind?: unknown; deviceId?: unknown; locationId?: unknown } | null;
         const leaseId = typeof body?.leaseId === "string" ? body.leaseId : "";
@@ -914,6 +914,10 @@ const server = createHttpServer(async (req, res) => {
             const status = opened.reason === "invalid_request" ? 400 : opened.reason === "lease_closed" ? 410 : opened.reason === "route_closed" || opened.reason === "unavailable" || opened.reason === "listen_failed" ? 503 : 409;
             return json(res, status, { available: false, reason: opened.reason });
         }
+        if (drainController.isDraining) {
+            trendsRelays.closeLease(leaseId, "gateway_draining");
+            return json(res, 503, { available: false, reason: "gateway_draining" });
+        }
         const macRoute = macRelayRoutes.get(leaseId);
         if (macRoute === route) {
             if (macRoute.openDeadline) { clearTimeout(macRoute.openDeadline); macRoute.openDeadline = null; }
@@ -928,8 +932,20 @@ const server = createHttpServer(async (req, res) => {
         if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
         const body = await readSmallJson(req).catch(() => null) as { leaseId?: unknown } | null;
         const leaseId = typeof body?.leaseId === "string" ? body.leaseId : "";
-        if (!leaseId || leaseId.length > 64) return json(res, 400, { error: "Invalid request" });
-        return json(res, 200, { closed: trendsRelays.closeLease(leaseId, "requested") });
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(leaseId)) return json(res, 400, { error: "Invalid request" });
+        const closed = trendsRelays.closeLease(leaseId, "requested");
+        const mac = macRelayRoutes.get(leaseId);
+        if (mac) mac.ws.close(1000, "Lease closed");
+        return json(res, 200, { closed: closed || Boolean(mac) });
+    }
+    if (url.pathname === "/trends/relay/recheck" && req.method === "POST") {
+        if (!isInternalAuthorized(req)) return json(res, 401, { error: "Unauthorized" });
+        const scope = await readSmallJson(req).catch(() => null) as { app?: unknown; locationId?: unknown } | null;
+        if ((scope?.app !== "estio" && scope?.app !== "substo") || typeof scope.locationId !== "string" || !scope.locationId || scope.locationId.length > 255) {
+            return json(res, 400, { error: "Invalid request" });
+        }
+        await trendsRelays.recheck({ app: scope.app, locationId: scope.locationId });
+        return json(res, 200, { checked: true });
     }
     const relayStatusMatch = url.pathname.match(/^\/trends\/relay\/([0-9a-fA-F-]{36})$/);
     if (relayStatusMatch && req.method === "GET") {

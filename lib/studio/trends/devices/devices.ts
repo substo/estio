@@ -1,11 +1,15 @@
 import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
+import { createTrendsRelayGatewayClient } from "../../../device-tunnel/trends-relay-client";
 import { hashStudioDeviceToken } from "../../devices";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "../../schedule-authority";
 import { studioDb } from "../../studio-db";
 import { getTrendsInboxAccess } from "../inbox";
 import { defaultTrendsAuthority } from "../authority";
+import { CAPABILITY_REGISTER } from "../capability-register";
+import { createCloudBrowserService } from "./cloud-browser/session";
+import { createRuntimeCloudChromium } from "./cloud-browser/chromium";
 import type { DeviceAuthority } from "./route-handlers";
 import { createTrendsShareService } from "./share";
 import { createDeviceService } from "./service";
@@ -19,12 +23,36 @@ import { createDeviceStore } from "./store";
  * `trendsDevices` is the session service behind /api/studio/trends/devices.
  */
 export const deviceStore = createDeviceStore({ db: studioDb });
+export const trendsRelayGateway = createTrendsRelayGatewayClient();
+const trendsAuthority = defaultTrendsAuthority();
 /** Send to Trends from a paired Mac: the Phase 1 authority and the shared intake, as the grant's owner. */
-export const trendsShare = createTrendsShareService({ store: deviceStore, authority: defaultTrendsAuthority() });
+export const trendsShare = createTrendsShareService({ store: deviceStore, authority: trendsAuthority });
 export const trendsDevices = createDeviceService({
   store: deviceStore,
   getAccess: getTrendsInboxAccess,
   isImpersonating: async () => Boolean((await auth()).actor),
+  relay: {
+    close: leaseId => trendsRelayGateway.close(leaseId, AbortSignal.timeout(1_000)),
+    recheck: scope => trendsRelayGateway.recheck(scope, AbortSignal.timeout(1_000)),
+  },
+  cloudBrowser: createCloudBrowserService({
+    store: deviceStore,
+    relay: trendsRelayGateway,
+    browser: createRuntimeCloudChromium(),
+    async permitPublicVisit(check, principal) {
+      for (const evidence of CAPABILITY_REGISTER) {
+        if (!evidence.routes.includes("cloud_browser_device") || evidence.operation !== "post.read_public_metadata" ||
+          evidence.scope !== "rival_public" || evidence.platform !== check.platform || !evidence.apps.includes(principal.app)) continue;
+        const decision = await trendsAuthority.authorize({
+          ...principal, platform: check.platform, accountType: evidence.accountType, route: "cloud_browser_device",
+          operation: evidence.operation, scope: evidence.scope, provenance: evidence.provenance,
+          connectionId: check.grant.connectionId ?? null, fields: [], stage: "pre_external",
+        });
+        if (decision.allowed) return true;
+      }
+      return false;
+    },
+  }),
 });
 
 /**
