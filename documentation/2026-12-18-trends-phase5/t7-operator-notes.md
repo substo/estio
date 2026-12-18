@@ -63,3 +63,41 @@ Run the first checks after the release with Phase 5 disabled. Run the enabled-pa
 5. Use `/studio/content` only with authorized test footage. Check upload funding before upload. Verify **Storyboard → Transcribe on my Mac** and **Details → Footage transcripts**. The existing automatic hosted upload transcription can use a configured Location or Brand OpenAI key. [T6 paths and evidence](t6-ui.md)
 
 T4 has a bounded, anonymous document-only visit. Keep remote execution disabled until interactive owner sign-in, Linux production isolation, platform capability, and real Mac and Android tests pass. Real processing, account sign-in, pairing, authorized uploads and user acceptance remain open. No switch or grant was activated in a live environment for this checkpoint. [T7 verification record](t7-verification.md)
+
+## Interactive browser candidate
+
+The interactive browser adds migration `20261219308000_studio_trends_interactive_browser` after the five migrations above. Keep the existing deployment and companion workflows. No client upgrade beyond the existing Phase 5 relay protocol is needed by this candidate. Keep both new gates off in every deployed process until Linux and provider acceptance passes.
+
+On an authorized disposable Linux host, run the web process under a non-root account with local rootless Podman and resource limits supported by cgroups v2. Use the same host as the Trends gateway. Build the image locally from this checkout.
+
+```sh
+podman build --ignorefile scripts/trends-browser/container.ignore \
+  -f scripts/trends-browser/Containerfile -t localhost/estio-trends-browser:fixture .
+podman image inspect --format '{{.Id}}' localhost/estio-trends-browser:fixture
+```
+
+Record the image ID and the installed Chromium version. Set `STUDIO_TRENDS_INTERACTIVE_BROWSER_IMAGE` to the inspected `sha256:` image ID in the approved web runtime. Image pulls at session start are disabled.
+
+Install a root-owned, non-writable-by-group-or-others seccomp profile at `/etc/estio/trends-browser-seccomp.json`. Base it on the target Podman default profile. Allow the user-namespace operations required by Chromium's sandbox. Verify that Chromium starts as the non-root user with sandboxing. Keep the container capability drop, no-new-privileges, private namespaces and network mode. Follow the [Chromium container sandbox guidance](https://playwright.dev/docs/docker) and [Podman run reference](https://docs.podman.io/en/stable/markdown/podman-run.1.html).
+
+| Additional setting | Required value for later acceptance |
+| --- | --- |
+| `STUDIO_TRENDS_INTERACTIVE_BROWSER_ENABLED` | `1` on the web process and gateway. |
+| `STUDIO_TRENDS_INTERACTIVE_ISOLATION_VERIFIED` | `1` on both processes after target Linux isolation acceptance. |
+| `STUDIO_TRENDS_INTERACTIVE_BROWSER_PLATFORMS` | Explicit list of approved platforms verified on the selected route. An empty list turns the interactive path off. |
+| `STUDIO_TRENDS_INTERACTIVE_BROWSER_IMAGE` | Local immutable image ID on the web host. |
+
+The base Trends, Location, device, cloud, relay and remote-verification gates also apply. Keep the interactive route on the same HTTPS origin as Studio. Route its requests to one web worker for the life of each session. A request on another worker fails closed and the original worker ends the browser after the owner heartbeat expires. Configure the ingress and application logging to omit request and response bodies for the interactive route. Treat its keyboard input and display traffic as private session data.
+
+Use the existing scoped device consent command to give a `cloud_browser` grant through the selected device. Use the owner's active provider `connectionId`, one platform and the grant's permitted hosts. The grant's list must include the provider start host and the required login and asset hosts. Keep the account, device and Location selection explicit. An unbound grant can only use the document path. The current capability policy for anonymous document visits remains separate.
+
+1. Open Settings → Computer → Trends devices → My permissions. Select **Open cloud browser** on the approved grant.
+2. Confirm the selected device and temporary browser consent. Select **Prepare session**.
+3. For a Mac route, run the displayed `trends-relay --lease` command on that Mac. For an Android route, keep its existing Trends-capable relay online.
+4. Select **Connect secure browser**. Sign in directly on the provider page in the private display. Use the touch keyboard if needed.
+5. Navigate to one public post or profile. Select its link and confirm that it is public before sending it to the active Trends inbox.
+6. End the browser or sign out on the provider page. Verify that the browser closes and cannot be reopened on the old lease.
+
+Confirm there is no non-loopback interface or direct DNS route inside the target container. Exercise permitted login redirects and assets, loopback and private-address probes, DNS rebinding, tenant switch, relay loss, account disconnect, revoke, browser logout and host-process termination with synthetic fixtures first. Record successful sandbox setup and cleanup of the browser and its temporary state. Keep a platform off if its native login needs an unapproved host, popup, unsupported challenge flow or other capability. The workflow never changes browser security to make a provider accept it.
+
+The session receives no persisted profile. The private display and owner inputs travel over the authenticated same-origin Studio endpoint and remain in memory. The Podman container uses a temporary Chromium profile and a single host Unix socket for its gateway connection. Only the canonical link explicitly selected for sharing can reach the inbox. [Candidate verification](t8-owner-browser.md)

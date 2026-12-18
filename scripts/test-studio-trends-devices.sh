@@ -12,7 +12,7 @@ for binary in initdb pg_ctl psql pg_dump; do command -v "$binary" >/dev/null; do
 [[ "$(pg_ctl --version)" == *" 17."* ]] || { echo "PostgreSQL 17 is required" >&2; exit 1; }
 port=55521; port_b=55522
 inbox_migration=20261219295000_studio_trends_review_inbox
-devices_migration=20261219306000_studio_trends_cloud_browser
+devices_migration=20261219308000_studio_trends_interactive_browser
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/estio-trends-devices.XXXXXX")
 test_dir_b=$(mktemp -d "${TMPDIR:-/tmp}/estio-trends-devices-b.XXXXXX")
 cleanup() { for d in "$test_dir" "$test_dir_b"; do pg_ctl -D "$d/db" -m immediate -w stop >/dev/null 2>&1 || true; done; rm -rf "$test_dir" "$test_dir_b"; }

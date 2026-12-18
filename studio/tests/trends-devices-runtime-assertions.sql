@@ -30,7 +30,8 @@ BEGIN
     'studio.studio_trends_device_stop_all(text,text,text,text,text)',
     'studio.studio_trends_device_disconnect(text,text,text,text,text,boolean)',
     'studio.studio_trends_device_sweep(integer)',
-    'studio.studio_trends_device_grants_list(text,text,text,text)'
+    'studio.studio_trends_device_grants_list(text,text,text,text)',
+    'studio.studio_trends_device_cloud_interactive_claim(text,text,text,uuid,bigint,text,text,boolean,text[],integer,text)'
   ] LOOP
     IF NOT has_function_privilege('estio_app', fn, 'EXECUTE') THEN RAISE EXCEPTION 'estio_app cannot run %', fn; END IF;
     IF has_function_privilege('public', fn, 'EXECUTE') OR has_function_privilege('anon', fn, 'EXECUTE')
@@ -44,6 +45,7 @@ BEGIN
     'studio.studio_trends_device_stop_grant_leases(text,uuid[],text,text)',
     'studio.studio_trends_device_member_ok(text,text,text)',
     'studio.studio_trends_device_connection_check(text,text,text)',
+    'studio.studio_trends_device_interactive_connection_version(text,text,text,text)',
     'studio.studio_trends_device_leases_stopped(text,uuid[],text)',
     'studio.studio_trends_device_enabled(text)',
     'studio.studio_trends_device_studio_device_release()',

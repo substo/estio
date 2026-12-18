@@ -200,7 +200,7 @@ class FakeApi {
     const path = url.pathname.slice("/api/studio/trends/".length);
     const body = request.method() === "POST" ? request.postDataJSON() : undefined;
     this.log.push({ method: request.method(), path, query: url.searchParams, tenant: request.headers()["x-studio-tenant"], body });
-    if (this.phase5 && (path === "devices" || /^contenders\/[^/]+\/processing$/.test(path))) return this.phase5(route, path, url);
+    if (this.phase5 && (path === "devices" || path === "devices/cloud-browser/interactive" || /^contenders\/[^/]+\/processing$/.test(path))) return this.phase5(route, path, url);
     const json = (status: number, payload: unknown) => route.fulfill({ status, contentType: "application/json", headers: { "Cache-Control": "no-store" }, body: JSON.stringify(payload) });
     let match: RegExpMatchArray | null;
     if (request.method() === "GET" && path === "recommendations") {
@@ -1273,6 +1273,7 @@ const PHASE5_VIEWPORTS: [Edition, number][] = [[ESTIO, 1280], [ESTIO, 390], [SUB
 function phase5Fixture(edition: Edition, api: FakeApi, options: {
   processingOff?: boolean; denied?: boolean; noRoutes?: boolean; saved?: boolean;
   lost?: "transport" | "503"; conflict?: boolean; devicesOff?: boolean; historicalLease?: boolean;
+  ownerBrowser?: { frame?: Buffer; loseRoute?: boolean; viewport?: string };
 } = {}) {
   const identity = access(edition, { member: !options.denied });
   const plan: ProcessingPlanInput = {
@@ -1348,15 +1349,22 @@ function phase5Fixture(edition: Edition, api: FakeApi, options: {
       usage: { bytes: 2048, seconds: 8, requests: 2 }, limits: OPERATION_LIMITS.cloud_browser,
     }],
   };
-  const grants = options.historicalLease ? [remote] : options.devicesOff ? [shareGrant] : [];
+  const interactive = {
+    ...remote, mine: true, deviceKind: "mac_companion" as const, deviceId: MAC,
+    connectionId: `google_youtube:${edition.app}:fixture_owner`, leases: [],
+    device: { ...remote.device, label: "Review Mac" },
+  };
+  const grants = options.ownerBrowser ? [interactive, remote] : options.historicalLease ? [remote] : options.devicesOff ? [shareGrant] : [];
   const devices = createDeviceRouteHandlers({
     async summary(locationId, scope) {
       assert.equal(locationId, LOCATION);
       if (options.denied) return { ok: false, error: deviceFailure("not_member") };
-      return { ok: true, data: buildSummary({ role: "ADMIN", trendsEnabled: true, grants: grants.filter(grant => scope === "location" || grant.mine) }, {
-        devices: !options.devicesOff, remoteExecutionVerified: false,
-        operations: { local_browser_share: !options.devicesOff, local_browser_read: false, device_relay: false, cloud_browser: false },
-      }) };
+      const summary = buildSummary({ role: "ADMIN", trendsEnabled: true, grants: grants.filter(grant => scope === "location" || grant.mine) }, {
+        devices: !options.devicesOff, remoteExecutionVerified: Boolean(options.ownerBrowser),
+        operations: { local_browser_share: !options.devicesOff, local_browser_read: false, device_relay: Boolean(options.ownerBrowser), cloud_browser: Boolean(options.ownerBrowser) },
+      });
+      if (options.ownerBrowser) summary.interactivePlatforms = ["youtube"];
+      return { ok: true, data: summary };
     },
     async command(locationId, command: DeviceCommand) {
       assert.equal(locationId, LOCATION);
@@ -1383,6 +1391,33 @@ function phase5Fixture(edition: Edition, api: FakeApi, options: {
     const headers = await browserRequest.allHeaders();
     assert.equal(headers["x-studio-tenant"], LOCATION);
     const request = new Request(url, { method, headers, body: browserRequest.postData() ?? undefined });
+    if (path === "devices/cloud-browser/interactive") {
+      const fixture = options.ownerBrowser;
+      assert.ok(fixture);
+      assert.equal(headers.origin, origin);
+      const command = browserRequest.postDataJSON();
+      const handle = uuid(140);
+      if (command.action === "prepare") {
+        assert.equal(command.consent, true);
+        assert.equal(command.grantId, interactive.id);
+        fixture.viewport = command.viewport;
+        return route.fulfill({ json: { state: "prepared", handle, leaseId: uuid(141) } });
+      }
+      assert.equal(command.handle, handle);
+      if (command.action === "connect") return route.fulfill({ json: { state: "active", expiresAt: Date.now() + 60_000, viewport: fixture.viewport } });
+      if (command.action === "frame") {
+        if (fixture.loseRoute) return route.fulfill({ status: 409, json: { error: "The selected device disconnected." } });
+        assert.ok(fixture.frame);
+        return route.fulfill({ contentType: "image/jpeg", body: fixture.frame });
+      }
+      if (command.action === "input") return route.fulfill({ json: { state: "applied" } });
+      if (command.action === "select") return route.fulfill({ json: { state: "selected", url: "https://www.youtube.com/watch?v=fixture_001" } });
+      if (command.action === "share") {
+        assert.equal(command.publicLink, true);
+        return route.fulfill({ json: { state: "shared" } });
+      }
+      return route.fulfill({ json: { state: "stopped" } });
+    }
     const contenderId = path.split("/")[1];
     const response = path === "devices"
       ? await (method === "POST" ? devices.command : devices.summary)(request, LOCATION)
@@ -1673,6 +1708,84 @@ test("Phase 5 T6 shows scoped permissions and keeps remote execution disabled in
         assert.equal(await closedPage.page.getByRole("button", { name: "Disconnect Send to Trends" }).count(), denied ? 0 : 1);
         await closedPage.context.close();
       }
+    }
+  } finally { await browser.close(); }
+});
+
+test("owner cloud display uses explicit consent, controls, link confirmation and keyboard return in both editions", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const [edition, width] of PHASE5_VIEWPORTS) {
+      const api = new FakeApi([item(1)]);
+      const ownerBrowser: { frame?: Buffer; loseRoute?: boolean; viewport?: string } = {};
+      const fixture = phase5Fixture(edition, api, { ownerBrowser });
+      const { page, context } = await open(browser, width, fixture.config, api);
+      const data = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 900;
+        canvas.height = 640;
+        const draw = canvas.getContext("2d")!;
+        draw.fillStyle = "#123456";
+        draw.fillRect(0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL("image/jpeg").split(",")[1];
+      });
+      ownerBrowser.frame = Buffer.from(data, "base64");
+      await page.goto(`${origin}/settings/computer?from=studio&trends=1`);
+      const panel = page.locator("#trends-devices");
+      const opener = panel.getByRole("button", { name: "Open cloud browser" });
+      await opener.waitFor();
+      const scope = panel.getByLabel("Permission scope");
+      await scope.selectOption("location");
+      await panel.getByText("Another account’s permission", { exact: false }).waitFor();
+      assert.equal(await opener.count(), 0);
+      await scope.selectOption("mine");
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Cloud browser for YouTube" });
+      await dialog.waitFor();
+      const consent = dialog.getByRole("checkbox");
+      await eventually(async () => assert.equal(await consent.evaluate(node => node === document.activeElement), true));
+      const prepare = dialog.getByRole("button", { name: "Prepare session" });
+      assert.equal(await prepare.isDisabled(), true);
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await dialog.getByText("npm run start:studio-companion -- trends-relay", { exact: false }).waitFor();
+      const connect = dialog.getByRole("button", { name: "Connect secure browser" });
+      await connect.focus();
+      await page.keyboard.press("Enter");
+      const display = dialog.getByRole("application", { name: "Private provider browser" });
+      await display.waitFor();
+      assert.equal(ownerBrowser.viewport, width === 390 ? "phone" : "desktop");
+      assert.equal(await display.getAttribute("width"), width === 390 ? "420" : "900");
+      await eventually(async () => {
+        assert.ok(await display.evaluate(node => (node as HTMLCanvasElement).getContext("2d")!.getImageData(5, 5, 1, 1).data[3]));
+      });
+      await expectNoOverflow(page, `${edition.app} private browser at ${width}`);
+      assert.equal(await dialog.locator("input[type=password]").count(), 0);
+      await display.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("k");
+      assert.equal(await inDialog(page), true);
+      await page.keyboard.press("F6");
+      await eventually(async () => assert.equal(await activeText(page), "End session"));
+      await dialog.getByRole("button", { name: "Select current public link" }).click();
+      const confirm = dialog.getByRole("button", { name: "Send link to Trends" });
+      await confirm.waitFor();
+      assert.equal(await confirm.isDisabled(), true);
+      await dialog.getByRole("checkbox", { name: `I confirm this is a public link for this ${edition.word}.`, exact: false }).check();
+      await confirm.click();
+      await dialog.getByText("Link sent to Trends.").waitFor();
+      if (width === 390) {
+        ownerBrowser.loseRoute = true;
+        await dialog.getByRole("alert").getByText("The selected device disconnected.").waitFor();
+        assert.equal(await display.count(), 0);
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await eventually(async () => assert.equal(await activeText(page), "Open cloud browser"));
+      await context.close();
     }
   } finally { await browser.close(); }
 });

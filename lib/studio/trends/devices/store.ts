@@ -18,7 +18,7 @@ import {
 } from "./policy";
 import { MIN_TRENDS_BROWSER_PROTOCOL } from "./companion";
 import { MIN_ANDROID_TRENDS_RELAY_VERSION, MIN_TRENDS_RELAY_PROTOCOL } from "./relay-policy";
-import { deviceSwitches, operationDenial, remoteVerified } from "./switches";
+import { deviceSwitches, interactiveBrowserPlatforms, operationDenial, remoteVerified } from "./switches";
 
 export interface Principal { app: TrendsApp; locationId: string; userId: string }
 export type StoreResult<T> = { ok: true; data: T } | { ok: false; error: DeviceFailure };
@@ -49,6 +49,8 @@ export interface RelayLeaseCheck {
   platform: TrendsPlatform;
   serverNow: string;
   cloudTargetHost?: string | null;
+  cloudInteractive?: boolean;
+  cloudConnectionVersion?: string | null;
 }
 
 /** What the SQL tells a paired Mac about its own Send to Trends grant. */
@@ -190,18 +192,28 @@ export function createDeviceStore(deps: DeviceStoreDeps) {
      * connection is unchanged. A denial says why (`lease_stopped`, `version_stale`, `device_offline`, `companion_update_required`, ...).
      * The principal in the answer is the lease owner, for `renewLease` and `stopLease`.
      */
-    relayVerify: (input: { locationId: string; leaseId: string; expectedVersion: number; deviceKind: DeviceKind; deviceId: string }) =>
-      call<RelayLeaseCheck>("studio_trends_device_relay_lease_verify", {
+    async relayVerify(input: { locationId: string; leaseId: string; expectedVersion: number; deviceKind: DeviceKind; deviceId: string }) {
+      const verified = await call<RelayLeaseCheck>("studio_trends_device_relay_lease_verify", {
         p_location_id: input.locationId, p_lease_id: input.leaseId, p_expected_version: input.expectedVersion, p_device_kind: input.deviceKind,
         p_device_id: input.deviceId, p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(input.locationId, env()), ...relayMin(),
-      }),
+      });
+      if (verified.ok && verified.data.cloudInteractive && !interactiveBrowserPlatforms(input.locationId, env()).includes(verified.data.platform)) {
+        return failed(deviceFailure("operation_disabled"));
+      }
+      return verified;
+    },
 
     /** Claims a cloud lease once, under its exact owner. The URL and browser state stay outside the database. */
-    claimCloudLease: (p: Principal, input: { leaseId: string; expectedVersion: number; platform: TrendsPlatform; host: string }) =>
-      call<RelayLeaseCheck>("studio_trends_device_cloud_claim", {
+    claimCloudLease(p: Principal, input: { leaseId: string; expectedVersion: number; platform: TrendsPlatform; host: string; interactive?: boolean }) {
+      if (input.interactive && !interactiveBrowserPlatforms(p.locationId, env()).includes(input.platform)) {
+        return Promise.resolve(failed(deviceFailure("operation_disabled")));
+      }
+      const fn = input.interactive ? "studio_trends_device_cloud_interactive_claim" : "studio_trends_device_cloud_claim";
+      return call<RelayLeaseCheck>(fn, {
         ...who(p), p_lease_id: input.leaseId, p_expected_version: input.expectedVersion, p_platform: input.platform, p_target_host: input.host,
         p_remote_verified: remoteVerified(env()), p_allowed_operations: allowedOperations(p.locationId, env()), ...relayMin(),
-      }),
+      });
+    },
 
     /**
      * The paired Mac names a relay lease with its device token hash. Ok only when the lease belongs to exactly this Mac and passes the same

@@ -284,6 +284,7 @@ export interface DeviceSummary {
   /** Trends is on for the Location and the device switches allow work. */
   available: boolean;
   switches: DeviceSwitches;
+  interactivePlatforms?: TrendsPlatform[];
   canManage: boolean;
   grants: GrantView[];
   /** The selected route for each operation: the newest active grant of the signed-in account. */

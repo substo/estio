@@ -5,15 +5,19 @@ import { createTrendsRelayGatewayClient } from "../../../device-tunnel/trends-re
 import { hashStudioDeviceToken } from "../../devices";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "../../schedule-authority";
 import { studioDb } from "../../studio-db";
-import { getTrendsInboxAccess } from "../inbox";
+import { getTrendsInboxAccess, submitContender } from "../inbox";
 import { defaultTrendsAuthority } from "../authority";
 import { CAPABILITY_REGISTER } from "../capability-register";
+import { defaultConnectionSource } from "../connection-sources";
 import { createCloudBrowserService } from "./cloud-browser/session";
 import { createRuntimeCloudChromium } from "./cloud-browser/chromium";
+import { createInteractiveLinux } from "./cloud-browser/interactive-linux";
+import { createInteractiveBrowser } from "./cloud-browser/interactive-session";
 import type { DeviceAuthority } from "./route-handlers";
 import { createTrendsShareService } from "./share";
 import { createDeviceService } from "./service";
 import { createDeviceStore } from "./store";
+import { interactiveBrowserPlatforms } from "./switches";
 
 /**
  * Studio Trends device consent, wired to the signed-in session, the Studio database and the switches (switches.ts).
@@ -27,10 +31,32 @@ export const trendsRelayGateway = createTrendsRelayGatewayClient();
 const trendsAuthority = defaultTrendsAuthority();
 /** Send to Trends from a paired Mac: the Phase 1 authority and the shared intake, as the grant's owner. */
 export const trendsShare = createTrendsShareService({ store: deviceStore, authority: trendsAuthority });
+const interactiveRuntime = createInteractiveLinux();
+const interactiveConnections = defaultConnectionSource(studioDb);
+export const interactiveTrendsBrowser = createInteractiveBrowser({
+  store: deviceStore,
+  relay: trendsRelayGateway,
+  runtime: interactiveRuntime,
+  allowed: interactiveBrowserPlatforms,
+  async connectionVersion(owner, platform, connectionId) {
+    const connection = await interactiveConnections.load({ ...owner, ownerUserId: owner.userId, platform, connectionId });
+    if (connection?.status !== "active" || (connection.expiresAt !== null && !(Date.parse(connection.expiresAt) > Date.now()))) return null;
+    return connection.version;
+  },
+  async saveLink(owner, { url, key }) {
+    const result = await submitContender(owner.locationId, {
+      destinationLocationId: owner.locationId, origin: "share", idempotencyKey: key, url,
+    });
+    return result.ok;
+  },
+});
+
 export const trendsDevices = createDeviceService({
   store: deviceStore,
   getAccess: getTrendsInboxAccess,
   isImpersonating: async () => Boolean((await auth()).actor),
+  interactivePlatforms: locationId => interactiveRuntime.configured() && trendsRelayGateway.configured
+    ? interactiveBrowserPlatforms(locationId) : [],
   relay: {
     close: leaseId => trendsRelayGateway.close(leaseId, AbortSignal.timeout(1_000)),
     recheck: scope => trendsRelayGateway.recheck(scope, AbortSignal.timeout(1_000)),

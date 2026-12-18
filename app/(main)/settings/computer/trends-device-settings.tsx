@@ -13,6 +13,7 @@ import { TRENDS_PLATFORMS, type TrendsPlatform } from "@/lib/studio/trends/contr
 import {
   GRANT_DAYS, OPERATION_LIMITS, isRemoteOperation, type DeviceCommand, type DeviceOperation, type DeviceSummary, type GrantView,
 } from "@/lib/studio/trends/devices/policy";
+import { TrendsInteractiveBrowser } from "./trends-interactive-browser";
 
 type Mac = { id: string; name: string; online: boolean; shareSupported: boolean };
 type Scope = "mine" | "location";
@@ -113,11 +114,14 @@ function DevicePermissions({ locationId, tenantWord, macs }: { locationId: strin
       {grants.map(grant => {
         const route = summary.routes.find(selected => selected.grantId === grant.id);
         const mac = grant.mine && grant.deviceKind === "mac_companion" ? macs.find(item => item.id === grant.deviceId) : undefined;
+        const interactivePlatform = scope === "mine" && grant.mine && grant.connectionId && grant.operation === "cloud_browser" &&
+          grant.status === "active" && grant.device.online ? grant.platforms.find(platform => summary.interactivePlatforms?.includes(platform)) : undefined;
         return <Permission key={grant.id} grant={grant} selected={Boolean(route)} busy={busy} canManage={summary.canManage}
           available={summary.available && summary.switches.operations[grant.operation]} oldMac={mac?.shareSupported === false}
+          interactive={interactivePlatform ? <TrendsInteractiveBrowser grant={grant} platform={interactivePlatform} locationId={locationId} tenantWord={tenantWord} /> : null}
           offlineReason={route?.status === "offline" ? route.reason : null} execute={execute} returnFocus={() => status.current?.focus()} />;
       })}
-      {(summary.available || grants.some(grant => isRemoteOperation(grant.operation))) ? (
+      {!summary.interactivePlatforms?.length && (summary.available || grants.some(grant => isRemoteOperation(grant.operation))) ? (
         <p className="fm-meta">Remote routing and cloud document visits are disabled. The capability policy blocks cloud visits.</p>
       ) : null}
       {shareAvailable && scope === "mine" ? <>
@@ -167,23 +171,25 @@ function ConnectMac({ macs, execute, busy }: { macs: Mac[]; execute: Execute; bu
   </form>;
 }
 
-function Permission({ grant, selected, busy, canManage, available, oldMac, offlineReason, execute, returnFocus }: {
+function Permission({ grant, selected, busy, canManage, available, oldMac, offlineReason, execute, returnFocus, interactive }: {
   grant: GrantView; selected: boolean; busy: boolean; canManage: boolean; available: boolean; oldMac: boolean; offlineReason: string | null;
   execute: Execute; returnFocus: () => void;
+  interactive: React.ReactNode;
 }) {
   const label = grant.device.label ?? (grant.deviceKind === "android_relay" ? "Android phone" : "Mac");
   const share = grant.operation === "local_browser_share";
   const canChange = grant.mine || canManage;
-  const readiness = isRemoteOperation(grant.operation) ? "Remote work disabled"
+  const readiness = interactive ? "Ready for an owner session" : isRemoteOperation(grant.operation) ? "Remote work unavailable"
     : !share ? "Browser reads unavailable"
     : !available ? "Sharing off" : oldMac ? "Companion update required" : grant.device.online ? "Ready to send links" : offlineReason || "Sharing waits for the Mac";
   return <article className="grid min-w-0 gap-2 rounded-lg border p-3">
-    <h3 className="fm-h4 break-words">{OPERATION_LABEL[grant.operation]} · {label}</h3>
+    <h3 className="fm-h4 break-words">{interactive ? "Cloud browser" : OPERATION_LABEL[grant.operation]} · {label}</h3>
     <p className="fm-meta">{selected ? "Selected route · " : ""}{grant.mine ? "Your permission" : "Another account’s permission"} · {grant.device.online ? "Online" : "Offline"}</p>
     <p className="fm-body">{grant.status === "active" ? readiness : grant.status === "expired" ? "Permission expired" : "Permission revoked"}</p>
     <p className="fm-meta">{grant.platforms.map(platformLabel).join(", ")} · Expires <time dateTime={grant.expiresAt}>{new Date(grant.expiresAt).toLocaleString("en-GB")}</time></p>
     <p className="fm-meta">{share ? `Limit of ${grant.limits.requests} sends per 10 minutes`
       : `Per session: ${bytes(grant.limits.bytes)}, ${grant.limits.seconds} seconds and ${grant.limits.requests} requests`}</p>
+    {interactive ? <div>{interactive}</div> : null}
     {grant.leases.length ? <ul className="grid gap-2" aria-label="Active Trends sessions">
       {grant.leases.map(lease => <li key={lease.id} className="grid gap-1">
         <p className="fm-meta">{platformLabel(lease.platform)} · {bytes(lease.usage.bytes)} of {bytes(lease.limits.bytes)} · {lease.usage.seconds} of {lease.limits.seconds} seconds · {lease.usage.requests} of {lease.limits.requests} requests</p>

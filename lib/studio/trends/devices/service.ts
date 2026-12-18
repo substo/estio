@@ -7,6 +7,7 @@
  * again.
  */
 import type { TrendsInboxAccess } from "../inbox-service";
+import type { TrendsPlatform } from "../contract";
 import {
   buildGrantInput, buildSummary, deviceFailure, grantExpiry, isRemoteOperation, resolveDestinations, type DeviceCommand, type DeviceFailure, type DeviceSummary,
   type GrantView, type LeaseView,
@@ -37,6 +38,7 @@ export interface DeviceServiceDeps {
     recheck(scope: Pick<Principal, "app" | "locationId">): Promise<unknown>;
   };
   cloudBrowser?: { visit(principal: Principal, input: CloudVisitInput, signal: AbortSignal): Promise<CloudVisitResult> };
+  interactivePlatforms?(locationId: string): TrendsPlatform[];
   env?: Record<string, string | undefined>;
   now?: () => Date;
 }
@@ -62,7 +64,10 @@ export function createDeviceService(deps: DeviceServiceDeps) {
       const list = await deps.store.listGrants(principal, scope);
       if (!list.ok) return list;
       // The Location switch from the session context is authoritative for "available"; the SQL value agrees.
-      return ok(buildSummary({ ...list.data, trendsEnabled: list.data.trendsEnabled && ctx.available }, deviceSwitches(locationId, env())));
+      const summary = buildSummary({ ...list.data, trendsEnabled: list.data.trendsEnabled && ctx.available }, deviceSwitches(locationId, env()));
+      const platforms = summary.available && ctx.enabled ? deps.interactivePlatforms?.(locationId) : undefined;
+      if (platforms?.length) summary.interactivePlatforms = platforms;
+      return ok(summary);
     } catch { return failed(deviceFailure("unavailable")); }
   }
 

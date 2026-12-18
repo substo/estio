@@ -16,6 +16,9 @@ import { createTrendsRelayManager, type RelayFrame, type TrendsRelayRoute } from
 import { DEVICE_ID, FakeAuthority, LEASE_ID, leaseCheck } from "../../../../device-tunnel/trends-relay.testkit";
 import { createTrendsRelayClient } from "../../../companion/trends-relay";
 import { createCloudChromium } from "./chromium";
+import { launchOwnerChromium } from "./interactive-chromium";
+import { openBrowserBridge, relaySocket } from "./interactive-bridge";
+import type { InteractiveViewportKind } from "./interactive-protocol";
 import { CloudBrowserRefusal } from "./session";
 
 const CHROME = process.env.ESTIO_T4_TEST_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -23,7 +26,7 @@ const HOST = "www.instagram.com";
 const URL = `https://${HOST}/p/EstioFixture/`;
 const PUBLIC = "93.184.216.34";
 
-async function fixture(t: TestContext, response: RequestListener, dns = () => [PUBLIC]) {
+async function fixture(t: TestContext, response: RequestListener, dns = () => [PUBLIC], interactive = false) {
   const root = await mkdtemp(join(tmpdir(), "estio-cloud-browser-fixture-"));
   const profilesRoot = join(root, "profiles");
   await mkdir(profilesRoot);
@@ -32,7 +35,7 @@ async function fixture(t: TestContext, response: RequestListener, dns = () => [P
   const certFile = join(root, "fixture.pem");
   execFileSync("openssl", [
     "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${HOST}`,
-    "-addext", `subjectAltName=DNS:${HOST}`, "-keyout", keyFile, "-out", certFile,
+    "-addext", `subjectAltName=DNS:${HOST},DNS:static.instagram.com`, "-keyout", keyFile, "-out", certFile,
   ], { stdio: "ignore" });
   const [key, cert] = await Promise.all([readFile(keyFile), readFile(certFile)]);
   const spki = createHash("sha256").update(new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" })).digest("base64");
@@ -54,6 +57,7 @@ async function fixture(t: TestContext, response: RequestListener, dns = () => [P
   authority.check = leaseCheck({ deviceKind: "mac_companion" });
   authority.check.lease.operation = "cloud_browser";
   authority.check.cloudTargetHost = HOST;
+  authority.check.cloudInteractive = interactive;
   const manager = createTrendsRelayManager({ authority });
   t.after(() => manager.closeAll());
 
@@ -97,7 +101,7 @@ async function fixture(t: TestContext, response: RequestListener, dns = () => [P
   const opened = await manager.open({ leaseId: LEASE_ID, expectedVersion: 1, route });
   assert.ok(opened.ok);
   const profiles: string[] = [];
-  const browser = createCloudChromium(profilesRoot, async options => {
+  const launch = async (options: Parameters<typeof puppeteer.launch>[0] = {}) => {
     assert.ok(options.userDataDir);
     assert.equal((await stat(options.userDataDir)).mode & 0o777, 0o700);
     profiles.push(options.userDataDir);
@@ -106,12 +110,27 @@ async function fixture(t: TestContext, response: RequestListener, dns = () => [P
       // Trust only this freshly generated fixture key, through the real loopback SOCKS listener.
       args: [...(options.args ?? []), `--ignore-certificate-errors-spki-list=${spki}`],
     });
-  });
+  };
+  const browser = createCloudChromium(profilesRoot, launch);
   const visit = () => browser.visit({
     url: URL, proxyPort: opened.relay.proxyPort, signal: new AbortController().signal, beforeNavigation: async () => {},
   });
+  const control = async (viewport: InteractiveViewportKind = "desktop") => {
+    const stopped = new AbortController();
+    const bridge = await openBrowserBridge({ path: join("/tmp", `estio-trends-test-${process.pid}-${Math.random().toString(36).slice(2)}`) },
+      async () => relaySocket(opened.relay.proxyPort), stopped.signal);
+    const loopback = await openBrowserBridge({ host: "127.0.0.1", port: 0 },
+      async () => connect({ path: bridge.address as string }), stopped.signal);
+    const owner = await launchOwnerChromium({
+      url: `https://${HOST}/`, platform: "instagram", viewport, suffixes: ["instagram.com"], requests: 40,
+      proxyPort: (loopback.address as AddressInfo).port, signal: stopped.signal,
+    }, profilesRoot, launch);
+    void opened.relay.closed.then(() => stopped.abort());
+    t.after(async () => { stopped.abort(); await owner.close(); });
+    return owner;
+  };
   return {
-    manager, authority, resolved, dialed, profiles, profilesRoot, visit, relay: opened.relay, fixturePort,
+    manager, authority, resolved, dialed, profiles, profilesRoot, visit, control, relay: opened.relay, fixturePort,
     disconnect: () => ws.terminate(),
   };
 }
@@ -223,5 +242,74 @@ test("losing the Mac route during a document response stops Chrome without anoth
   await ended;
   assert.equal((await rig.relay.closed).reason, "route_lost");
   assert.equal(rig.dialed.length, dials);
+  assert.deepEqual(await readdir(rig.profilesRoot), []);
+});
+
+test("owner Chrome completes synthetic sign-in through the selected relay and erases its session on provider logout", opts, async t => {
+  const seen: Array<{ host?: string; url?: string; cookie?: string }> = [];
+  let posted = false;
+  const rig = await fixture(t, (request, response) => {
+    seen.push({ host: request.headers.host, url: request.url, cookie: request.headers.cookie });
+    response.setHeader("Content-Type", "text/html");
+    if (request.url === "/accounts/login/" && request.method === "POST") {
+      let body = "";
+      request.on("data", chunk => { body += chunk; });
+      request.once("end", () => {
+        posted = body === "fixture=abc";
+        response.writeHead(303, { Location: "/p/OwnerFixture/", "Set-Cookie": "fixture=owner; Path=/; Secure; HttpOnly" });
+        response.end();
+      });
+    } else if (request.url === "/p/OwnerFixture/") {
+      response.end(html(`<body style="margin:0"><a style="display:block;width:200px;height:40px" href="/accounts/logout/">Sign out</a>
+        <script>fetch("https://static.instagram.com/asset").catch(() => {}); fetch("https://127.0.0.1:${rig.fixturePort}/trap").catch(() => {});
+        fetch("https://outside.invalid/trap").catch(() => {});</script>`));
+    } else if (request.url === "/asset") response.end("fixture asset");
+    else if (request.url === "/") {
+      if (request.headers.cookie) { response.writeHead(303, { Location: "/p/OwnerFixture/" }); response.end(); return; }
+      response.end(html('<form action="/accounts/login/" method="post"><input autofocus type="password" name="fixture"><button>Sign in</button></form>'));
+    } else { response.writeHead(404); response.end(); }
+  }, () => [PUBLIC], true);
+  const waitFor = async (predicate: () => boolean | Promise<boolean>) => {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      if (await predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail("Synthetic browser state did not arrive");
+  };
+  const owner = await rig.control();
+  assert.ok((await owner.frame()).length > 100);
+  for (const value of "abc") await owner.input({ type: "character", value });
+  await owner.input({ type: "key", key: "Enter" });
+  await waitFor(async () => (await owner.currentUrl())?.endsWith("/p/OwnerFixture/") === true);
+  await waitFor(() => seen.some(row => row.host === "static.instagram.com" && row.url === "/asset"));
+  assert.equal(posted, true);
+  assert.ok(seen.some(row => row.url === "/p/OwnerFixture/" && row.cookie === "fixture=owner"));
+  assert.ok(rig.resolved.every(value => value === HOST || value === "static.instagram.com"));
+  assert.ok(rig.dialed.every(value => value === PUBLIC));
+  assert.equal(seen.some(row => row.url?.includes("/trap")), false);
+
+  const other = await rig.control("phone");
+  assert.equal(await other.currentUrl(), null);
+  assert.ok((await other.frame()).length > 100);
+  assert.equal(seen.at(-1)?.cookie, undefined);
+  await other.close();
+  assert.equal((await readdir(rig.profilesRoot)).length, 1);
+  await owner.input({ type: "click", x: 25, y: 12 }).catch(() => undefined);
+  await owner.closed;
+  await owner.close();
+  assert.equal(seen.some(row => row.url?.includes("/logout")), true);
+  assert.deepEqual(await readdir(rig.profilesRoot), []);
+});
+
+test("interactive Chromium ends and rejects display after its selected device disconnects", opts, async t => {
+  const rig = await fixture(t, (_request, response) => {
+    response.setHeader("Content-Type", "text/html");
+    response.end(html("Synthetic page"));
+  }, () => [PUBLIC], true);
+  const owner = await rig.control();
+  rig.disconnect();
+  await owner.closed;
+  await assert.rejects(owner.frame());
+  await owner.close();
   assert.deepEqual(await readdir(rig.profilesRoot), []);
 });

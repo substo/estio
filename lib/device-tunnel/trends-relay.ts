@@ -149,7 +149,8 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
       check.lease.deviceKind === previous.lease.deviceKind && check.lease.deviceId === previous.lease.deviceId &&
       check.principal.app === previous.principal.app && check.principal.locationId === previous.principal.locationId &&
       check.principal.userId === previous.principal.userId && check.platform === previous.platform &&
-      check.cloudTargetHost === previous.cloudTargetHost;
+      check.cloudTargetHost === previous.cloudTargetHost && check.cloudInteractive === previous.cloudInteractive &&
+      check.grant.connectionId === previous.grant.connectionId && check.cloudConnectionVersion === previous.cloudConnectionVersion;
   }
 
   function sendTo(relay: RelayState, frame: RelayFrame): boolean {
@@ -260,7 +261,7 @@ export function createTrendsRelayManager(deps: TrendsRelayManagerDeps) {
         const port = buffer.readUInt16BE(5 + hostLength);
         buffer = Buffer.alloc(0);
         const issue: HostIssue | null = relayHostIssue(host, port, relay.suffixes);
-        if (issue || (isCloud(relay) && host !== relay.check.cloudTargetHost)) {
+        if (issue || (isCloud(relay) && !relay.check.cloudInteractive && host !== relay.check.cloudTargetHost)) {
           fail(0x02, issue ? `host_${issue}` : "cloud_host_mismatch");
           return;
         }

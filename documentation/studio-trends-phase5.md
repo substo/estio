@@ -388,3 +388,11 @@ Prisma applied all five Phase 5 migrations in order. A second deploy found no pe
 The [verification record](2026-12-18-trends-phase5/t7-verification.md) lists the exact checks and two wider baseline test failures. The [operator notes](2026-12-18-trends-phase5/t7-operator-notes.md) list migration order, versions, distribution, stop and rollback steps, and smoke paths.
 
 T4 remains an anonymous, document-only visit. Interactive sign-in, Linux production isolation, platform capability, and real Mac and Android acceptance remain open. Real pairing, uploads, processing and signed-in UI acceptance are also open. Keep the new switches off. The parent thread owns publication and release handoff.
+
+### Owner-controlled browser follow-up
+
+The owner-control candidate adds an isolated interactive session through one approved device route and provider connection. Estio and Substo use the same Settings controls. Local Mac browsing stays available through the existing dedicated browser. The anonymous cloud path keeps its document limit.
+
+The candidate adds migration `20261219308000_studio_trends_interactive_browser` and independent default-off switches. Synthetic Chrome login and navigation, owner and tenant checks, route loss, PostgreSQL and desktop and mobile fixtures passed. Linux container and real platform acceptance remain publication gates for the interactive feature.
+
+[Implementation and exact test evidence](2026-12-18-trends-phase5/t8-owner-browser.md) · [Operator setup](2026-12-18-trends-phase5/t7-operator-notes.md#interactive-browser-candidate)

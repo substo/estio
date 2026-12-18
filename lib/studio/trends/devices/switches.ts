@@ -13,6 +13,7 @@
  * and membership; they never replace them. The Trends opt-in helper parses the Location list.
  */
 import { parseLocationIdList } from "../opt-in";
+import { TRENDS_PLATFORMS, type TrendsPlatform } from "../contract";
 import { DEVICE_OPERATIONS, deviceFailure, isRemoteOperation, type DeviceFailure, type DeviceOperation, type DeviceSwitches } from "./policy";
 
 type Env = Record<string, string | undefined>;
@@ -51,6 +52,16 @@ export function operationDenial(operation: DeviceOperation, locationId: string, 
 }
 /** What the SQL lease functions need: whether remote work is verified. Local operations ignore it. */
 export const remoteVerified = (env: Env = process.env) => on(env[DEVICE_SWITCH_NAMES.remoteVerified]);
+
+/** Separate approvals for owner control, isolation acceptance and each verified provider. */
+export function interactiveBrowserPlatforms(locationId: string, env: Env = process.env): TrendsPlatform[] {
+  const switches = deviceSwitches(locationId, env);
+  if (!on(env.STUDIO_TRENDS_ENABLED) || !parseLocationIdList(env.STUDIO_TRENDS_LOCATION_IDS).has(locationId) ||
+    !switches.remoteExecutionVerified || !switches.operations.cloud_browser || !switches.operations.device_relay ||
+    !on(env.STUDIO_TRENDS_INTERACTIVE_BROWSER_ENABLED) || !on(env.STUDIO_TRENDS_INTERACTIVE_ISOLATION_VERIFIED)) return [];
+  const approved = new Set(env.STUDIO_TRENDS_INTERACTIVE_BROWSER_PLATFORMS?.split(",").map(value => value.trim()));
+  return TRENDS_PLATFORMS.filter(platform => approved.has(platform));
+}
 
 export const allDeviceOperationsOff = (locationId: string, env: Env = process.env) =>
   DEVICE_OPERATIONS.every(operation => !deviceSwitches(locationId, env).operations[operation]);

@@ -800,8 +800,54 @@ begin
   perform dt.denied('retry cannot launch a second profile', dt.claim('l_cloud', 'dv_admin', 'instagram.com'), 'session_in_use');
   r := dt.ok('gateway sees exact host', dt.verify('l_cloud', 'dv-est-a', 'mac_companion', dt.mac(13)));
   perform dt.eq('claim cannot be changed', r->>'cloudTargetHost', 'www.instagram.com');
+  perform dt.eq('document is not interactive', r->>'cloudInteractive', 'false');
   perform dt.ok('owner revokes', studio.studio_trends_device_grant_revoke('dv-est-a', 'estio', 'dv_admin', dt.gid('cloud'), null));
   perform dt.denied('revoked owner claim is closed', dt.verify('l_cloud', 'dv-est-a', 'mac_companion', dt.mac(13)), 'lease_stopped');
+end $$;
+
+-- Interactive claims bind the current connection version and cannot widen an anonymous claim.
+select dt.fresh();
+do $$
+declare r jsonb; v_claim uuid; v_doc uuid; v_version uuid;
+begin
+  perform dt.ok('new unbound cloud grant', dt.grant('plain_cloud', 'dv-est-a', 'estio', 'dv_admin', 'mac_companion', dt.mac(13),
+    'cloud_browser', array['instagram'], array['instagram.com']));
+  perform dt.ok('unbound cloud lease', dt.open('l_plain_cloud', 'dv-est-a', 'estio', 'dv_admin', 'plain_cloud', 'session-plain-cloud', 'instagram'));
+  perform dt.denied('interactive claim requires a connection', studio.studio_trends_device_cloud_interactive_claim(
+    'dv-est-a', 'estio', 'dv_admin', dt.gid('l_plain_cloud'), dt.gver('plain_cloud'), 'instagram', 'www.instagram.com', true, dt.ops(), 1, '1.1'), 'connection_unavailable');
+
+  insert into studio.platform_google_youtube_connections(app, clerk_user_id, client_id, refresh_cipher, granted_scopes)
+    values ('estio', 'dv_admin', 'client-1', '{"ciphertext":"x","iv":"y","authTag":"z","keyId":"v1"}', array['https://www.googleapis.com/auth/youtube.readonly'])
+    returning version into v_version;
+  perform dt.ok('owner bound permission', dt.grant('owner_cloud', 'dv-est-a', 'estio', 'dv_admin', 'mac_companion', dt.mac(13),
+    'cloud_browser', array['youtube'], array['youtube.com', 'accounts.google.com'], 7, 100000, 600, 100, 'google_youtube:estio:dv_admin'));
+  perform dt.ok('owner browser lease', dt.open('l_interactive', 'dv-est-a', 'estio', 'dv_admin', 'owner_cloud', 'session-interactive', 'youtube'));
+  v_claim := dt.gid('l_interactive');
+  perform dt.denied('team member cannot attach', studio.studio_trends_device_cloud_interactive_claim(
+    'dv-est-a', 'estio', 'dv_owner', v_claim, 1, 'youtube', 'www.youtube.com', true, dt.ops(), 1, '1.1'), 'lease_not_found');
+  perform dt.denied('foreign app cannot attach', studio.studio_trends_device_cloud_interactive_claim(
+    'dv-est-a', 'substo', 'dv_admin', v_claim, 1, 'youtube', 'www.youtube.com', true, dt.ops(), 1, '1.1'), 'lease_not_found');
+  perform dt.denied('foreign tenant cannot attach', studio.studio_trends_device_cloud_interactive_claim(
+    'dv-est-b', 'estio', 'dv_admin', v_claim, 1, 'youtube', 'www.youtube.com', true, dt.ops(), 1, '1.1'), 'lease_not_found');
+
+  r := dt.ok('connection owner claims', studio.studio_trends_device_cloud_interactive_claim(
+    'dv-est-a', 'estio', 'dv_admin', v_claim, 1, 'youtube', 'www.youtube.com', true, dt.ops(), 1, '1.1'));
+  perform dt.eq('interactive flag', r->>'cloudInteractive', 'true');
+  perform dt.eq('connection version', r->>'cloudConnectionVersion', v_version::text);
+  r := dt.ok('gateway sees interactive flag', dt.verify('l_interactive', 'dv-est-a', 'mac_companion', dt.mac(13)));
+  perform dt.eq('gateway sees the connection version', r->>'cloudConnectionVersion', v_version::text);
+  perform dt.denied('an anonymous claim cannot reuse an interactive lease', dt.claim('l_interactive', 'dv_admin', 'www.youtube.com', 'youtube'), 'session_in_use');
+
+  perform dt.ok('another lease for a document', dt.open('l_bound_doc', 'dv-est-a', 'estio', 'dv_admin', 'owner_cloud', 'session-bound-doc', 'youtube'));
+  v_doc := dt.gid('l_bound_doc');
+  perform dt.ok('bound document claim', dt.claim('l_bound_doc', 'dv_admin', 'www.youtube.com', 'youtube'));
+  perform dt.denied('interactive claim cannot widen a document lease', studio.studio_trends_device_cloud_interactive_claim(
+    'dv-est-a', 'estio', 'dv_admin', v_doc, 1, 'youtube', 'www.youtube.com', true, dt.ops(), 1, '1.1'), 'session_in_use');
+
+  update studio.platform_google_youtube_connections set version = gen_random_uuid() where app='estio' and clerk_user_id='dv_admin';
+  perform dt.denied('YouTube reconnect invalidates the interactive route', dt.verify('l_interactive', 'dv-est-a', 'mac_companion', dt.mac(13)), 'connection_unavailable');
+  perform dt.ok('owner revokes interactive permission', studio.studio_trends_device_grant_revoke('dv-est-a', 'estio', 'dv_admin', dt.gid('owner_cloud'), null));
+  perform dt.denied('revoke stops the route', dt.verify('l_interactive', 'dv-est-a', 'mac_companion', dt.mac(13)), 'lease_stopped');
 end $$;
 
 select 'Studio Trends device consent SQL assertions passed' as result;
