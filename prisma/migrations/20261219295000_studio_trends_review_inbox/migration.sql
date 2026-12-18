@@ -117,7 +117,18 @@ CREATE TRIGGER studio_trends_events_append_only BEFORE UPDATE ON studio.studio_t
 
 REVOKE ALL ON studio.studio_trends_settings, studio.studio_trends_contenders, studio.studio_trends_contender_aliases,
   studio.studio_trends_origins, studio.studio_trends_reviews, studio.studio_trends_review_events, studio.studio_trends_seen
-  FROM PUBLIC, anon, authenticated, service_role;
+  FROM PUBLIC;
+-- Portable PostgreSQL: the legacy API roles are revoked only where they exist.
+DO $$
+DECLARE r text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=r) THEN
+      EXECUTE format('REVOKE ALL ON studio.studio_trends_settings, studio.studio_trends_contenders, studio.studio_trends_contender_aliases,
+        studio.studio_trends_origins, studio.studio_trends_reviews, studio.studio_trends_review_events, studio.studio_trends_seen FROM %I', r);
+    END IF;
+  END LOOP;
+END $$;
 REVOKE ALL ON FUNCTION studio.studio_trends_events_append_only() FROM PUBLIC;
 
 -- Membership fence. Locks the same-realm role, user and Location rows (as the Library import fence does), checks the
@@ -364,10 +375,14 @@ REVOKE ALL ON FUNCTION studio.studio_trends_submit_link(text,text,text,uuid,text
 REVOKE ALL ON FUNCTION studio.studio_trends_decide(text,text,text,uuid,text,bigint,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_mark_seen(text,text,text,uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio.studio_trends_import_link(text,text,text,uuid,bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION studio.studio_trends_set_enabled(text,text,text,boolean,bigint) TO service_role;
-GRANT EXECUTE ON FUNCTION studio.studio_trends_submit_link(text,text,text,uuid,text,text,text,text,text,text,text,text,text,text,text,text) TO service_role;
-GRANT EXECUTE ON FUNCTION studio.studio_trends_decide(text,text,text,uuid,text,bigint,text) TO service_role;
-GRANT EXECUTE ON FUNCTION studio.studio_trends_mark_seen(text,text,text,uuid[]) TO service_role;
-GRANT EXECUTE ON FUNCTION studio.studio_trends_import_link(text,text,text,uuid,bigint) TO service_role;
+DO $$
+DECLARE f text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN
+    FOREACH f IN ARRAY ARRAY['studio.studio_trends_set_enabled(text,text,text,boolean,bigint)','studio.studio_trends_submit_link(text,text,text,uuid,text,text,text,text,text,text,text,text,text,text,text,text)','studio.studio_trends_decide(text,text,text,uuid,text,bigint,text)','studio.studio_trends_mark_seen(text,text,text,uuid[])','studio.studio_trends_import_link(text,text,text,uuid,bigint)'] LOOP
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
+    END LOOP;
+  END IF;
+END $$;
 
 COMMIT;
