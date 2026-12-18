@@ -7,7 +7,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { trendsApi } from "./trends-api";
 
 /** Trends is available but off. Admins get one card to turn it on. Members are told who can. The server decides which one renders. */
-export function TrendsOptIn({ locationId, tenantWord, isAdmin, settingsVersion }: { locationId: string; tenantWord: string; isAdmin: boolean; settingsVersion: number }) {
+export function TrendsOptIn({ locationId, tenantWord, isAdmin, settingsVersion, monitoring = false }: { locationId: string; tenantWord: string; isAdmin: boolean; settingsVersion: number; monitoring?: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -24,14 +24,15 @@ export function TrendsOptIn({ locationId, tenantWord, isAdmin, settingsVersion }
   </section>;
   return <section className="fm-panel" aria-label="Turn on Trends inbox">
     <h2 className="fm-h3">Turn on Trends inbox</h2>
-    <p className="fm-body">The inbox only keeps links your team adds, so you can shortlist, dismiss or import them. Nothing is monitored, fetched or processed. Everyone in this {tenantWord} can see the links.</p>
+    <p className="fm-body">{monitoring ? <>Use the inbox to review links your team adds. An admin must start each monitor separately. Existing monitors with active consent can resume when Trends is on.</> :
+      <>The inbox only keeps links your team adds, so you can shortlist, dismiss or import them. Nothing is monitored, fetched or processed. Everyone in this {tenantWord} can see the links.</>}</p>
     {error ? <p className="trends-error" role="alert">{error}</p> : null}
     <div><FormButton variant="primary" loading={pending} onClick={() => void turnOn()}>Turn on Trends inbox</FormButton></div>
   </section>;
 }
 
 /** An unobtrusive admin control. Links the team added are kept. */
-export function TrendsTurnOff({ locationId, settingsVersion }: { locationId: string; settingsVersion: number }) {
+export function TrendsTurnOff({ locationId, settingsVersion, monitoring = false }: { locationId: string; settingsVersion: number; monitoring?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -49,7 +50,7 @@ export function TrendsTurnOff({ locationId, settingsVersion }: { locationId: str
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Turn off Trends?</AlertDialogTitle>
-          <AlertDialogDescription>The inbox is hidden for everyone until an admin turns it on again. The links your team added and their decisions are kept.</AlertDialogDescription>
+          <AlertDialogDescription>The inbox is hidden for everyone until an admin turns it on again. The links your team added and their decisions are kept.{monitoring ? " Scheduled Trends checks stop until Trends is on again." : ""}</AlertDialogDescription>
         </AlertDialogHeader>
         {error ? <p className="trends-error" role="alert">{error}</p> : null}
         <AlertDialogFooter>

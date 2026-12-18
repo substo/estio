@@ -48,9 +48,13 @@ export function relativeTime(iso: string, now = Date.now()): string {
   return new Date(time).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+export function originAction(origin: NonNullable<ContenderItem["originSummary"]["latest"]>): string {
+  return { paste: "Pasted", share: "Shared", monitor: "Found by monitoring" }[origin];
+}
+
 export function originLabel(summary: ContenderItem["originSummary"]): string {
   if (!summary.latest) return "";
-  const how = summary.latest === "share" ? "Shared" : "Pasted";
+  const how = originAction(summary.latest);
   return summary.count > 1 ? `${how} · added ${summary.count} times` : how;
 }
 

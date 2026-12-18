@@ -20,7 +20,7 @@ export const isTrendsRequest = (query: TrendsQuery) => query.view === "trends" |
  * The Library's Trends view. The server decides every state: not available (kill switch), denied (no direct membership), off (admin or member
  * message), or on (first page of the inbox). It never lists saved sources, never searches, and never starts enrichment or refresh.
  */
-export async function TrendsView({ locationId, query }: { locationId: string; query: TrendsQuery }) {
+export async function TrendsView({ locationId, query, coverage }: { locationId: string; query: TrendsQuery; coverage?: ReactNode }) {
   const access = await getTrendsInboxAccess(locationId);
   if (!access) notFound();
   const { app, locationName } = access.access;
@@ -33,15 +33,15 @@ export async function TrendsView({ locationId, query }: { locationId: string; qu
     </main>
   </div>;
   const back = <div><Link href="/studio/library?view=sources" className={formButtonClass({ variant: "secondary" })}>Back to Imported</Link></div>;
-  if (!access.available) return frame(<section className="fm-panel" aria-label="Trends is not available">
+  if (!access.available) return frame(<><section className="fm-panel" aria-label="Trends is not available">
     <h2 className="fm-h3">Trends is not available for this {tenantWord}</h2>
     <p className="fm-body">Your saved sources are in Imported.</p>{back}
-  </section>);
+  </section>{access.member ? coverage : null}</>);
   if (!access.member) return frame(<section className="fm-panel" aria-label="Trends access denied">
     <h2 className="fm-h3">You are not a member of this {tenantWord}</h2>
     <p className="fm-body">Ask a {tenantWord} admin to add you before you use Trends.</p>{back}
   </section>);
-  if (!access.enabled) return frame(<TrendsOptIn locationId={locationId} tenantWord={tenantWord} isAdmin={access.isAdmin} settingsVersion={access.settingsVersion} />);
+  if (!access.enabled) return frame(<><TrendsOptIn locationId={locationId} tenantWord={tenantWord} isAdmin={access.isAdmin} settingsVersion={access.settingsVersion} monitoring={Boolean(coverage)} />{coverage}</>);
 
   const filters = parseInboxFilters(query as RawFilters);
   let initial: TrendsPage | null = null;
@@ -60,7 +60,7 @@ export async function TrendsView({ locationId, query }: { locationId: string; qu
   }
   return frame(<>
     <TrendsInbox key={JSON.stringify([locationId, filters, prefill])} locationId={locationId} locationName={locationName} tenantWord={tenantWord}
-      filters={filters} initial={initial} initialError={initialError} prefill={prefill} />
-    {access.isAdmin ? <TrendsTurnOff locationId={locationId} settingsVersion={access.settingsVersion} /> : null}
+      filters={filters} initial={initial} initialError={initialError} prefill={prefill} coverage={coverage} />
+    {access.isAdmin ? <TrendsTurnOff locationId={locationId} settingsVersion={access.settingsVersion} monitoring={Boolean(coverage)} /> : null}
   </>);
 }

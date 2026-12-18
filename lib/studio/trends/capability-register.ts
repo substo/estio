@@ -132,6 +132,11 @@ const instagram: CapabilityEntries = [
     fields: ["id", "permalink", "timestamp", "media_type", "media_product_type", "caption", "like_count", "comments_count", "thumbnail_url"],
   }),
   entry({
+    platform: "instagram", accountType: "instagram_professional", scope: "own_account", operation: "monitor.schedule",
+    status: unverified, terms: IG_TERMS, retention: meta90, permissions: ["instagram_basic", "pages_show_list"], appReview: true, fields: [],
+    notes: "Phase 3: scheduled reads of the owner's own media. Same grant as account.read_own_media; verify after that read is probed.",
+  }),
+  entry({
     platform: "instagram", accountType: "instagram_professional", scope: "own_account", operation: "account.read_own_insights",
     status: unverified, terms: IG_TERMS, retention: meta90, permissions: ["instagram_manage_insights"], appReview: true,
     fields: ["views", "reach", "saved", "likes", "comments", "shares", "total_interactions"],
@@ -179,6 +184,12 @@ const tiktok: CapabilityEntries = [
     productAccess: ["display_api"], appReview: true,
     fields: ["id", "title", "create_time", "share_url", "cover_image_url", "duration", "view_count", "like_count", "comment_count", "share_count"],
   }),
+  entry({
+    platform: "tiktok", accountType: "tiktok_user", scope: "own_account", operation: "monitor.schedule",
+    status: unverified, terms: TIKTOK_TERMS, retention: tiktok30, permissions: ["user.info.basic", "video.list"],
+    productAccess: ["display_api"], appReview: true, fields: [],
+    notes: "Phase 3: scheduled reads of the owner's own videos. Same grant as account.read_own_media; verify after that read is probed.",
+  }),
   blocked("tiktok", "tiktok_user", "own_account", "account.read_own_insights", TIKTOK_TERMS,
     "Display API exposes counts only, no insights", ["display_api"]),
   ...(["account.discover_public", "post.read_public_metrics", "post.read_public_metadata", "monitor.schedule"] as const)
@@ -196,6 +207,11 @@ const facebook: CapabilityEntries = [
     platform: "facebook", accountType: "facebook_page", scope: "own_account", operation: "account.read_own_media",
     status: unverified, terms: FB_TERMS, retention: meta90, permissions: ["pages_show_list", "pages_read_engagement"], appReview: true,
     fields: ["id", "created_time", "permalink_url", "message", "shares", "reactions_total", "comments_total"],
+  }),
+  entry({
+    platform: "facebook", accountType: "facebook_page", scope: "own_account", operation: "monitor.schedule",
+    status: unverified, terms: FB_TERMS, retention: meta90, permissions: ["pages_show_list", "pages_read_engagement"], appReview: true, fields: [],
+    notes: "Phase 3: scheduled reads of a managed Page's posts. Same grant as account.read_own_media; verify after that read is probed.",
   }),
   entry({
     platform: "facebook", accountType: "facebook_page", scope: "own_account", operation: "account.read_own_insights",
@@ -257,6 +273,11 @@ const youtube: CapabilityEntries = [
     platform: "youtube", accountType: "youtube_channel", scope: "own_account", operation: "account.read_own_media",
     status: unverified, terms: YT_TERMS, retention: yt30, permissions: ["https://www.googleapis.com/auth/youtube.readonly"], appReview: true,
     fields: ["id", "title", "publishedAt", "thumbnailUrl", "duration", "viewCount", "likeCount", "commentCount"],
+  }),
+  entry({
+    platform: "youtube", accountType: "youtube_channel", scope: "own_account", operation: "monitor.schedule",
+    status: unverified, terms: YT_TERMS, retention: yt30, permissions: ["https://www.googleapis.com/auth/youtube.readonly"], appReview: true, fields: [],
+    notes: "Phase 3: scheduled reads of the owner's own uploads. Same grant as account.read_own_media; verify after that read is probed.",
   }),
   entry({
     platform: "youtube", accountType: "youtube_channel", scope: "own_account", operation: "account.read_own_insights",

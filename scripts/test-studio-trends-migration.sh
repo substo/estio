@@ -35,10 +35,10 @@ read -r -a run_b_admin <<<"$(psql_for "$dir_b" $port_b template1)"
 # ---- A. The chain through the migration before the new one --------------------------------------------------------------------
 start_cluster "$dir_a" $port_a
 "${run_a[@]}" --quiet --file=studio/tests/crm-fixture.sql --file=prisma/migrations/20261028100000_studio_schema/migration.sql --file=studio/tests/crm-fixture-writes.sql >"$dir_a/setup.log"
+# Limit the chain to the inbox migration. Phase 2 grants and Phase 3 migrations run in their own checks.
 all=$(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|knowledge_|brand_profile|ai_route|crm_ai_route)' | sort | awk -v end="$new" '$0 <= end')
 before=$(grep -v "^$new\$" <<<"$all" | grep -v '^20261028100000_' || true)
 case "$all" in *"$new"*) ;; *) echo "new migration is missing from the list" >&2; exit 1 ;; esac
-[ "$(tail -1 <<<"$all")" = "$new" ] || { echo "the new migration is not the last Studio migration" >&2; exit 1; }
 "${run_a[@]}" --quiet --command='CREATE TABLE public.settings_documents (scope_type text, scope_id text, domain text, payload jsonb)' >>"$dir_a/setup.log"
 applied=1
 for migration in $before; do

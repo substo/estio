@@ -27,11 +27,13 @@ test("the Trends branch never imports or mounts Library enrichment, refresh, sea
 test("the Library page branches to Trends before it lists, searches or mounts anything else", () => {
   const page = code("app/(main)/studio/(tenant)/library/page.tsx");
   const branch = page.indexOf("isTrendsRequest(query)");
+  const trendsReturn = page.indexOf("return <TrendsView", branch);
   assert.ok(branch > 0, "page branches on isTrendsRequest");
-  assert.match(page.slice(branch, branch + 120), /return <TrendsView/);
+  assert.ok(trendsReturn > branch, "branch returns TrendsView");
+  assert.match(page.slice(trendsReturn), /^return <TrendsView[^\n]*\n\s*\}/);
   for (const later of ["listStudioLibrary(locationId", "searchStudio(locationId", "<LibraryBrowse", "<ComputerReadiness"]) {
     const at = page.indexOf(later);
-    assert.ok(at > branch, `${later} comes after the Trends branch`);
+    assert.ok(at > trendsReturn, `${later} comes after the Trends branch`);
   }
   // Both views read the same switch, so a request for Trends never reaches the saved-source code.
   assert.match(code(`${studio}/trends-view.tsx`), /query\.view === "trends" \|\| hasShareParams\(query\)/);

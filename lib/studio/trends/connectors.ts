@@ -29,7 +29,7 @@ import {
 import { INSTAGRAM_INSIGHT_METRICS, createInstagramClient, type InstagramInsightMetric } from "./platforms/instagram";
 import { createFacebookClient } from "./platforms/facebook";
 import { createTikTokClient } from "./platforms/tiktok";
-import { createYoutubeClient, isYoutubeVideoId } from "./platforms/youtube";
+import { createYoutubeClient, isYoutubeVideoId, uploadsPlaylistId } from "./platforms/youtube";
 
 export type TrendsConnectorErrorCode = "grant_invalid" | "unsupported_operation" | "missing_credential" | "invalid_input";
 
@@ -53,8 +53,17 @@ export interface TrendsConnectorInput {
   pageId?: string;
   /** Facebook discovery: a public Page id or vanity name. */
   page?: string;
-  /** YouTube public reads: video ids (max 50). */
+  /**
+   * Video ids to read (YouTube: public reads and own reads, max 50; TikTok own videos, max 20). Ids the provider does not return
+   * are simply absent from the result: the caller decides whether that means removed.
+   */
   videoIds?: readonly string[];
+  /** YouTube public discovery (needs `apiKey`): the channel whose uploads playlist is read, one page at a time with `cursor`. */
+  channelId?: string;
+  /** Scheduled YouTube reads accept videos only from this channel. */
+  expectedChannelId?: string;
+  /** Additional video ids to reconcile with a scheduled own uploads page. */
+  additionalVideoIds?: readonly string[];
   /** YouTube: ids whose submitted URL was /shorts/. The only way a video becomes `short`. */
   shortsVideoIds?: readonly string[];
   limit?: number;
@@ -243,6 +252,7 @@ function metaNextCursor(paging: unknown): string | null {
 
 function instagramFormat(mediaType: unknown, productType: unknown): TrendsPostFormat {
   if (productType === "REELS") return "reel";
+  if (productType === "STORY") return "story";
   if (mediaType === "CAROUSEL_ALBUM") return "carousel";
   if (productType === "FEED" && mediaType === "IMAGE") return "image";
   return "unknown";
@@ -310,7 +320,7 @@ async function runInstagram(grant: CapabilityGrant, input: TrendsConnectorInput,
 
   // account.discover_public
   if (!input.igUserId || !input.username) throw new TrendsConnectorError("invalid_input");
-  const body = await client.businessDiscovery(input.igUserId, input.username, limit);
+  const body = await client.businessDiscovery(input.igUserId, input.username, limit, input.cursor ?? undefined);
   const discovery = isRecord(body.business_discovery) ? body.business_discovery : {};
   const accountKeys = ["username", "followers_count", "media_count", "media", "id"];
   const account: Json = {};
@@ -319,12 +329,12 @@ async function runInstagram(grant: CapabilityGrant, input: TrendsConnectorInput,
   for (const name of extras(discovery, accountKeys)) collector.drop(name);
   const media = isRecord(discovery.media) ? discovery.media : {};
   for (const item of asArray(media.data)) if (isRecord(item)) collector.addPost(instagramMediaSpec(item, "media.", null, account));
-  return collector.result(null);
+  return collector.result(metaNextCursor(media.paging));
 }
 
 // ---- Facebook -----------------------------------------------------------------
 
-const FB_POST_KEYS = ["id", "created_time", "permalink_url", "message", "shares", "reactions", "comments"] as const;
+const FB_POST_KEYS = ["id", "created_time", "permalink_url", "message", "shares", "reactions", "comments", "is_hidden", "is_published"] as const;
 
 function summaryTotal(value: unknown): unknown {
   if (!isRecord(value)) return undefined;
@@ -348,7 +358,11 @@ async function runFacebook(grant: CapabilityGrant, input: TrendsConnectorInput, 
         platform: "facebook",
         externalId: idOf(item.id),
         authorExternalId: input.pageId,
-        values: { ...(("created_time" in item) ? { created_time: item.created_time } : {}), ...(("permalink_url" in item) ? { permalink_url: item.permalink_url } : {}), ...(("message" in item) ? { message: item.message } : {}) },
+        values: {
+          ...(("created_time" in item) ? { created_time: item.created_time } : {}), ...(("permalink_url" in item) ? { permalink_url: item.permalink_url } : {}), ...(("message" in item) ? { message: item.message } : {}),
+          // Visibility markers: kept only when the grant names them, otherwise dropped by name.
+          ...(("is_hidden" in item) ? { is_hidden: item.is_hidden } : {}), ...(("is_published" in item) ? { is_published: item.is_published } : {}),
+        },
         counts: [
           // Facebook leaves `shares` out when it is zero; without a way to tell, record hidden, never 0.
           { name: "shares", value: isRecord(item.shares) ? item.shares.count : undefined, metric: "shares", definition: "facebook.shares.v1" },
@@ -397,7 +411,7 @@ async function runFacebook(grant: CapabilityGrant, input: TrendsConnectorInput, 
 
 // ---- TikTok -------------------------------------------------------------------
 
-const TIKTOK_VIDEO_KEYS = ["id", "title", "create_time", "share_url", "cover_image_url", "duration", "view_count", "like_count", "comment_count", "share_count"] as const;
+const TIKTOK_VIDEO_KEYS = ["id", "title", "create_time", "share_url", "cover_image_url", "duration", "view_count", "like_count", "comment_count", "share_count", "brand_content_toggle"] as const;
 
 async function runTikTok(grant: CapabilityGrant, input: TrendsConnectorInput, deps: TrendsConnectorDeps, http: ReturnType<typeof createReadOnlyFetch>, now: () => Date): Promise<TrendsConnectorResult> {
   if (!deps.token) throw new TrendsConnectorError("missing_credential");
@@ -407,13 +421,16 @@ async function runTikTok(grant: CapabilityGrant, input: TrendsConnectorInput, de
     if (!/^\d{1,16}$/.test(input.cursor)) throw new TrendsConnectorError("invalid_input");
     cursor = Number(input.cursor);
   }
-  const body = await client.listVideos(cursor, input.limit ?? 20);
+  const byIds = input.videoIds !== undefined;
+  if (byIds && (input.videoIds!.length < 1 || input.videoIds!.length > 20)) throw new TrendsConnectorError("invalid_input");
+  const body = byIds ? await client.queryVideos(input.videoIds!) : await client.listVideos(cursor, input.limit ?? 20);
   const data = isRecord(body.data) ? body.data : {};
   const collector = new Collector(grant, now().toISOString());
   for (const item of asArray(data.videos)) {
     if (!isRecord(item)) continue;
     const values: Record<string, unknown> = {};
-    for (const key of ["title", "create_time", "share_url", "cover_image_url", "duration"]) if (key in item) values[key] = item[key];
+    // `brand_content_toggle` is the provider's own disclosure marker; it is kept only when the grant names it.
+    for (const key of ["title", "create_time", "share_url", "cover_image_url", "duration", "brand_content_toggle"]) if (key in item) values[key] = item[key];
     collector.addPost({
       platform: "tiktok",
       externalId: idOf(item.id),
@@ -432,7 +449,7 @@ async function runTikTok(grant: CapabilityGrant, input: TrendsConnectorInput, de
       format: () => "unknown",
     });
   }
-  const next = data.has_more === true && typeof data.cursor === "number" && Number.isSafeInteger(data.cursor) ? String(data.cursor) : null;
+  const next = !byIds && data.has_more === true && typeof data.cursor === "number" && Number.isSafeInteger(data.cursor) ? String(data.cursor) : null;
   return collector.result(next);
 }
 
@@ -455,6 +472,8 @@ function youtubeThumbnail(snippet: Json): string | null {
 async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, deps: TrendsConnectorDeps, http: ReturnType<typeof createReadOnlyFetch>, now: () => Date): Promise<TrendsConnectorResult> {
   const client = createYoutubeClient({ http });
   const shorts = new Set(input.shortsVideoIds ?? []);
+  const expected = input.expectedChannelId;
+  if (expected !== undefined && !uploadsPlaylistId(expected)) throw new TrendsConnectorError("invalid_input");
   if ([...shorts].some(id => !isYoutubeVideoId(id))) throw new TrendsConnectorError("invalid_input");
 
   let body: Json;
@@ -462,14 +481,32 @@ async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, d
   if (grant.operation === "account.read_own_media") {
     if (!deps.token) throw new TrendsConnectorError("missing_credential");
     const auth = { accessToken: deps.token } as const;
-    const uploads = await client.ownUploads(auth, input.cursor ?? undefined, Math.min(input.limit ?? 20, 20));
-    nextCursor = uploads.nextPageToken;
-    body = uploads.videoIds.length ? await client.videos(uploads.videoIds, auth) : { items: [] };
+    if (input.videoIds !== undefined) {
+      // Own videos by id (a scheduled re-read). The provider leaves out ids that are private or deleted.
+      if (input.videoIds.length < 1 || input.videoIds.length > 50) throw new TrendsConnectorError("invalid_input");
+      body = await client.videos(input.videoIds, auth);
+    } else {
+      const uploads = await client.ownUploads(auth, input.cursor ?? undefined, Math.min(input.limit ?? 20, 20), expected);
+      nextCursor = uploads.nextPageToken;
+      const ids = [...new Set([...uploads.videoIds, ...input.additionalVideoIds ?? []])];
+      body = ids.length ? await client.videos(ids, auth) : { items: [] };
+    }
   } else {
     if (!deps.apiKey) throw new TrendsConnectorError("missing_credential");
-    const ids = input.videoIds ?? [];
-    if (ids.length < 1 || ids.length > 50) throw new TrendsConnectorError("invalid_input");
-    body = await client.videos(ids, { apiKey: deps.apiKey });
+    const auth = { apiKey: deps.apiKey } as const;
+    if (input.channelId !== undefined) {
+      // Public discovery: one page of the channel's uploads playlist, then those videos.
+      const playlist = uploadsPlaylistId(input.channelId);
+      if (!playlist || input.videoIds !== undefined) throw new TrendsConnectorError("invalid_input");
+      const page = await client.playlistVideos(playlist, auth, input.cursor ?? undefined, Math.min(input.limit ?? 50, 50));
+      nextCursor = page.nextPageToken;
+      const ids = [...new Set([...page.videoIds, ...input.additionalVideoIds ?? []])];
+      body = ids.length ? await client.videos(ids, auth) : { items: [] };
+    } else {
+      const ids = input.videoIds ?? [];
+      if (ids.length < 1 || ids.length > 50) throw new TrendsConnectorError("invalid_input");
+      body = await client.videos(ids, auth);
+    }
   }
 
   const collector = new Collector(grant, now().toISOString());
@@ -478,6 +515,7 @@ async function runYoutube(grant: CapabilityGrant, input: TrendsConnectorInput, d
     const id = idOf(item.id);
     if (!id || !isYoutubeVideoId(id)) continue;
     const snippet = isRecord(item.snippet) ? item.snippet : {};
+    if (expected !== undefined && snippet.channelId !== expected) continue;
     const stats = isRecord(item.statistics) ? item.statistics : {};
     const details = isRecord(item.contentDetails) ? item.contentDetails : {};
     const values: Record<string, unknown> = {};
