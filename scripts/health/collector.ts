@@ -70,7 +70,7 @@ function safe<T>(fn: () => T) {
 }
 export async function collect(verified: boolean) {
   const at = Date.now();
-  const [last, base, release, media, backup, estio, substo, cache] = await Promise.all([
+  const [last, base, observation, media, backup, estio, substo, cache] = await Promise.all([
     loadReport(),
     read(previous, folder + "/baseline.json", 131072),
     serving().catch(() => null),
@@ -80,6 +80,7 @@ export async function collect(verified: boolean) {
     online("substo"),
     redis(),
   ]);
+  const release = observation?.release ?? null;
   const recent = fresh(base?.at, at) ? base : null;
   const system = safe(() => machine(recent?.ticks ?? null));
   const pg = verified ? safe(() => postgres(runtimeQuery(), recent?.pg ?? null)) : null;
@@ -87,6 +88,7 @@ export async function collect(verified: boolean) {
   const s = sample.parse({
     at,
     release,
+    switching: observation?.switching,
     host: system?.host ?? null,
     db: pg?.db ?? null,
     redis: cache,

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { closeSync, readFileSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { z } from "zod";
 import { read } from "../../lib/platform-health/state";
-import { roles, release, service, type Service, type Sample } from "../../lib/platform-health/report";
+import { fresh, roles, release, service, type Service, type Sample } from "../../lib/platform-health/report";
 
 const names = {
   blue: "estio-app-blue",
@@ -16,10 +16,35 @@ const manifest = z.object({
   slot: z.enum(["blue", "green"]),
   at: z.string(),
 });
+const leaseHint = z.object({ heartbeatAt: z.number().positive(), expectedRevision: manifest.shape.revision });
+export function releaseObservation(
+  m: z.infer<typeof manifest>,
+  path: string,
+  hint: z.infer<typeof leaseHint> | null,
+  now: number,
+) {
+  const linked =
+    path === "/home/martin/estio-app-blue" ? "blue" : path === "/home/martin/estio-app-green" ? "green" : null;
+  if (!linked) return null;
+  const revision = m.revision.slice(0, 8);
+  if (linked === m.slot) return { release: release.parse({ ...m, revision, at: Date.parse(m.at) }) };
+  // A heartbeat is diagnostic evidence only. Never return lease tokens or infer a successful publication.
+  return {
+    release: null,
+    switching: {
+      published: m.slot,
+      linked,
+      revision,
+      leaseFresh: hint?.expectedRevision === m.revision && fresh(hint.heartbeatAt * 1000, now, 30000),
+    } as NonNullable<Sample["switching"]>,
+  };
+}
 export async function serving() {
   const m = await read(manifest, "/home/martin/.deploy-state/current-release.json");
-  if (!m || realpathSync("/home/martin/estio-app") !== "/home/martin/estio-app-" + m.slot) return null;
-  return release.parse({ ...m, revision: m.revision.slice(0, 8), at: Date.parse(m.at) });
+  if (!m) return null;
+  const path = realpathSync("/home/martin/estio-app");
+  const hint = path.endsWith("-" + m.slot) ? null : await read(leaseHint, "/home/martin/.deploy-state/lease.json");
+  return releaseObservation(m, path, hint, Date.now());
 }
 export const cursors = z.record(z.string(), z.object({ inode: z.number(), size: z.number() }));
 type Positions = z.infer<typeof cursors>;
