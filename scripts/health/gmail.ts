@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { brief, describe, type Brief } from "./brief";
 import { actions } from "../../lib/platform-health/report";
 
 export const grant = z.object({
@@ -15,6 +16,7 @@ export async function sendGmail(
   codes: string,
   id: string,
   request = fetch,
+  context?: { current: Brief; prior: string },
 ) {
   const owner = z.string().email().parse(g.owner.toLowerCase());
   const body = new URLSearchParams({
@@ -41,17 +43,18 @@ export async function sendGmail(
         return actions[key as keyof typeof actions];
       })
     : [];
+  const summary = context ? describe(brief.parse(context.current), kind, context.prior) : null;
   const message = createHash("sha256").update(id).digest("hex");
   const raw = Buffer.from(
     [
       "From: " + owner,
       "To: " + owner,
-      "Subject: Estio and Substo health " + kind,
+      "Subject: Estio and Substo health " + (summary?.subject ?? kind),
       "Message-ID: <" + message + "@estio.co>",
       "Content-Type: text/plain; charset=UTF-8",
       "",
-      "System Health " + kind,
-      ...details,
+      ...(summary?.lines ?? ["System Health " + kind, ...details]),
+      "",
       "https://estio.co/admin/platform/health",
     ].join("\r\n"),
   ).toString("base64url");

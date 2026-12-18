@@ -1,3 +1,4 @@
+import type { Brief } from "./brief";
 import { stat } from "node:fs/promises";
 import { save } from "../../lib/platform-backups/state";
 import { fresh, minute, type Issue } from "../../lib/platform-health/report";
@@ -6,7 +7,7 @@ import { folder, read } from "../../lib/platform-health/state";
 import { dispatch, initial, state } from "./alerts";
 import { grant, sendGmail } from "./gmail";
 
-export async function mailOwner(keys: Issue[]) {
+export async function mailOwner(keys: Issue[], summary: () => Brief) {
   const approved = await preferences();
   if (!approved?.enabled || process.env.HEALTH_WATCHER === "approved") return;
   const file = folder + "/gmail.json";
@@ -54,7 +55,7 @@ export async function mailOwner(keys: Issue[]) {
         const latest = await preferences();
         if (!latest?.enabled || latest.identity !== approved.identity || (test && latest.test !== approved.test))
           throw Error();
-        await sendGmail(g, kind, codes, id);
+        await sendGmail(g, kind, codes, id, fetch, { current: summary(), prior: last.sent });
       } finally {
         await db.$disconnect();
       }

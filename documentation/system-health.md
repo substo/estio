@@ -32,8 +32,27 @@ The Estio platform inbox and [Mac fallback](platform-recovery.md) remain availab
 1. Confirm the sole Estio platform administrator's Google integration under **Settings → Integrations → Google**. Connecting Google also starts the existing Gmail sync. Use the administrator's own mailbox. A different Google account fails the Gmail profile check.
 2. Select **Enable Gmail alerts** under System Health only after owner approval. This binds the internal user and mailbox. A role, account or mailbox change blocks delivery. No browser field can supply a recipient or message. **Disable** stops future local submissions.
 3. Select **Send me a test** only with approval. The next sample checks the request. Incident changes take priority. Test requests expire in ten minutes. Review the acceptance timestamp and confirm actual inbox receipt. An accepted API request does not guarantee delivery.
-4. The monitor resolves the encrypted user grant only on a send. It refreshes access with the existing Google OAuth client. It compares Gmail's profile to the administrator address and submits only fixed text. No refresh token goes into health state. A missing grant, KMS access or database blocks this path.
+4. The monitor resolves the encrypted user grant only on a send. It refreshes access with the existing Google OAuth client. It compares Gmail's profile to the administrator address and submits a fixed template with validated health measurements. No refresh token goes into health state. A missing grant, KMS access or database blocks this path.
 5. The Gmail state machine compares the sorted open checks with the last accepted set. It limits attempts to four per rolling hour, ten minutes apart. Tests have a one-hour cooldown. Incident retries back off up to one hour. Recovered conditions supersede unsent changes. An ambiguous timeout can still duplicate a submission. Review delivery evidence before intervention.
+
+### Incident summaries and optional T3 thread
+
+Local Gmail alerts give the affected checks, time first observed, both website probes, suggested checks and current readings. Recovery messages show the time and observed duration for cleared conditions still in history. A manual email test includes a current sample. It does not create an incident. The independent watcher has a smaller signal and retains the basic email format.
+
+T3 is optional. It gives the owner a short interpretation in one dedicated thread. Gmail delivery does not wait for T3. The Mac must be awake and signed in, with T3 running. This feature cannot detect total host loss by itself.
+
+1. Get owner approval for the existing subscription, one dedicated thread and the Mac installation. Verify the signed-in Codex subscription. Never configure a paid fallback.
+2. Create one empty T3 scratch thread with approval required. Keep this thread exclusively for System Health. Do not use a task checkout that will retire. Do not place business data or credentials in the thread.
+3. Have the keeper install the reviewed Mac watcher from the integrated release with `bash scripts/postgres/install-mac-monitor.sh`. Keep the existing private backup configuration. Verify that normal backup checks continue.
+4. On the owner Mac, check the thread with `~/.t3/bin/t3 thread show <id> --json --messages 0`. Verify the thread ID, Codex model, approval mode and idle status. Save only `threadId`, `model` and `since` as JSON in `~/.config/estio/backup-monitor/health-thread.json`. Use the current Unix time in milliseconds for `since`. Set file mode 0600 in the owner-only directory. This file opts in. No thread ID or model goes to production.
+5. The existing Mac check requests summaries in its private backup heartbeat. The server attaches a bounded projection of the latest health report to the next receipt. No new bucket, public route or API token is needed. A missing, stale or oversized report leaves the ordinary receipt intact. Allow two ten-minute cycles for setup.
+6. Verify delivery on a real transition. Do not simulate a production failure. Check the T3 reply and the local `health-delivery.json` reservation. CLI acceptance does not prove model completion. For an uncertain attempt, review the thread before intervening. Do not replay an ambiguous submission.
+
+Only fixed issue names, service names, measurements, timestamps and a short release revision reach the prompt. The CLI uses a separate environment without storage credentials. The agent receives instructions to explain impact and give one safe check. It has no authorization to investigate externally, send mail or make repairs. Approval mode and prompt instructions do not provide a complete sandbox.
+
+Healthy checks and email tests do not start turns. The Mac forwards changes in the set of open checks, including recoveries. It can summarize short incidents that closed within the last hour. It skips samples older than twenty minutes. It combines changes while busy or rate limited. It permits four attempts per rolling hour, at least ten minutes apart. It checks thread settings and pending requests before sending. Keep the thread dedicated because its state could change between the check and submission. No new thread starts automatically.
+
+To stop T3 delivery, move the local binding file out of the monitor directory. Preserve the delivery record. The next Mac check stops requesting summaries. A previous request expires in thirty minutes. Keep Gmail and the backup watcher running. For a full rollback, use the normal guarded release procedure and reinstall the previous reviewed Mac watcher.
 
 ### Independent watcher
 

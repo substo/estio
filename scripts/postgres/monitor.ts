@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { drill, fresh, hour, issueText, macKey, macReport, path, problemsAt, receipt, retention, snapshotKey, type Snapshot } from "../../lib/platform-backups/policy";
 import { readJson, save, status, timestamp } from "../../lib/platform-backups/state";
+import { withBrief } from "../health/brief";
+import { loadReport } from "../../lib/platform-health/state";
 import { storage } from "./monitor-storage";
 
 const db = new PrismaClient();
@@ -68,14 +70,23 @@ async function main() {
         review:inventory.review.length,reviewBytes:inventory.bytes});
       if (s.review) s.problems.push("review");
     }
+    let briefs=false;
     try {
       const mac=macReport.parse(JSON.parse(await (await store.get(macKey,1024)).transformToString()));
+      briefs=mac.briefs===true && fresh(mac.at,Date.now(),hour/2);
       s.macAt=mac.at;
       if (latest && mac.at > latest.verifiedAt && mac.digest!==latest.sha256) s.problems.push("mirror");
     } catch { /* Absence is visible in the dashboard. */ }
     if (!fresh(s.macAt,Date.now(),hour)) s.problems.push("mac");
     s.problems=problemsAt(s,Date.now(),previous.running||previous.pending);
-    await store.put(snapshotKey,{at:s.at,latest,problems:s.problems});
+    const receiptData={at:s.at,latest,problems:s.problems};
+    let packet=receiptData;
+    if (briefs) {
+      try {
+        packet=withBrief(receiptData,await loadReport(),Date.now(),s.problems.filter(k=>!["mac","review"].includes(k)));
+      } catch { /* Never block the encrypted backup receipt for optional diagnostics. */ }
+    }
+    await store.put(snapshotKey,packet);
   } catch { s.problems.push("storage"); } finally { store?.close(); }
   s.problems=problemsAt(s,Date.now(),previous.running||previous.pending);
   try { await notify(s); } catch { s.problems.push("delivery"); }

@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { fresh, heartbeat, hour, macKey, snapshotKey, type Receipt } from "../../lib/platform-backups/policy";
 import { readJson, save } from "../../lib/platform-backups/state";
+import { enabledThread, postToThread } from "../health/t3";
 import { storage } from "./monitor-storage";
 
 const dir=homedir()+"/Backups/estio/automatic";
@@ -43,10 +44,14 @@ async function run() {
   const problems:string[]=[];
   if(!estio) problems.push("Estio");
   if(!substo) problems.push("Substo");
+  const thread=await enabledThread();
+  let health:unknown;
   let store, digest:string|null=null;
   try {
     store=storage();
-    const latest=heartbeat.parse(JSON.parse(await (await store.get(snapshotKey,4096)).transformToString()));
+    const packet=JSON.parse(await (await store.get(snapshotKey,4096)).transformToString());
+    const latest=heartbeat.parse(packet);
+    if(fresh(latest.at,Date.now(),hour/2)) health=packet.health;
     if(!fresh(latest.at,Date.now(),hour/2)) problems.push("server monitor");
     if(latest.problems.some(k=>!["mirror","mac","review","drill"].includes(k))) problems.push("server checks");
     if(!latest.latest || !fresh(latest.latest.verifiedAt,Date.now(),14*hour)) problems.push("backup overdue");
@@ -54,7 +59,7 @@ async function run() {
       try { await copy(store,latest.latest); digest=latest.latest.sha256; }
       catch { problems.push("encrypted copy"); }
     }
-    await store.put(macKey,{at:new Date().toISOString(),digest});
+    await store.put(macKey,{at:new Date().toISOString(),digest,...(thread?{briefs:true}:{})});
     if (latest.latest && digest) await save(digest+".json",latest.latest,dir);
   } catch { problems.push("backup storage or monitor"); } finally {store?.close();}
   const issues=problems.join(", ");
@@ -69,5 +74,6 @@ async function run() {
   await save("monitor.json",{at:new Date().toISOString(),digest,issues,notified,since},dir);
   console.log("Mac check",issues||"ok");
   if (issues) process.exitCode=1;
+  if(thread && health) await postToThread(thread,health).catch(()=>console.error("T3 health summary unavailable"));
 }
 run().catch(()=>{console.error("Mac monitor failed");process.exitCode=1;});
