@@ -23,6 +23,8 @@ export type RankingEvidenceAccess = Pick<StudioAccess, "app" | "locationId" | "u
 export interface RankingEvidenceQuery {
   /** ISO timestamp. Keep the same cutoff for every page of a replay. */
   asOf: string;
+  /** Request a separate score.derive grant for pattern comparisons. */
+  includePatterns?: boolean;
   filters?: {
     platform?: TrendsPlatform;
     channel?: string;
@@ -90,6 +92,8 @@ export interface RankingEvidenceObservation {
   evidenceId: string;
   collectionOperation: TrendsOperation;
   rankingEvidenceId: string;
+  /** Present only when a current score.derive grant explicitly permits patterns. */
+  patternPermission?: Pick<RankingEvidenceAccess, "app" | "locationId"> & { usableUntil: string };
   consentVersion: string;
   consentGrantedAt: string;
   connectionId: string | null;
@@ -154,6 +158,7 @@ type EvidencePageRow = {
 
 interface SourceGrants {
   ranking: CapabilityGrant;
+  patterns: CapabilityGrant | undefined;
   collection: CapabilityGrant[];
   publication: CapabilityGrant | undefined;
   identity: CapabilityGrant | undefined;
@@ -162,6 +167,11 @@ interface SourceGrants {
 
 type Batch = { rows: EvidencePageRow[]; version: string };
 type ScanPage = { observed_at: string | null; id: string | null; version: string };
+/** Internal write fence. Never expose page signatures to a client. */
+export type RankingEvidenceScanProof = { asOf: string; pageSize: number; pages: readonly ScanPage[] };
+type RankingEvidenceScanResult =
+  | { ok: true; observations: RankingEvidenceObservation[]; proof: RankingEvidenceScanProof }
+  | Extract<RankingEvidenceResult, { ok: false }>;
 
 const UNAVAILABLE = { ok: false, reason: "unavailable" } as const;
 const PAGE_SIZE = 500;
@@ -173,7 +183,7 @@ const PUBLICATION_FIELDS = {
 } as const;
 
 async function authorizeSource(
-  authority: TrendsAuthority, access: RankingEvidenceAccess, row: EvidencePageRow,
+  authority: TrendsAuthority, access: RankingEvidenceAccess, row: EvidencePageRow, includePatterns: boolean,
 ): Promise<SourceGrants | null> {
   const target = {
     ...access, platform: row.platform, accountType: row.account_type, scope: row.scope,
@@ -183,6 +193,9 @@ async function authorizeSource(
     ...target, operation: "score.derive", provenance: "derived_score", fields: ["lift", "pace", "sample_size"],
   });
   if (!ranking.allowed || !isIssuedGrant(ranking.grant)) return null;
+  const patterns = includePatterns ? await authority.authorize({
+    ...target, operation: "score.derive", provenance: "derived_score", fields: ["patterns"],
+  }) : null;
 
   const requirements = grantRequirements({
     platform: row.platform, accountType: row.account_type, scope: row.scope, externalAccountId: row.channel,
@@ -204,7 +217,10 @@ async function authorizeSource(
     grant.allowedFields.some(field => field === "id" || field === "posts.id" || field === "media.id"),
   );
   const postGrant = result.grants.metadataGrant ?? result.grants.grant;
-  return { ranking: ranking.grant, collection, publication, identity, metadata: isIssuedGrant(postGrant) ? postGrant : undefined };
+  return {
+    ranking: ranking.grant, patterns: patterns?.allowed && isIssuedGrant(patterns.grant) ? patterns.grant : undefined,
+    collection, publication, identity, metadata: isIssuedGrant(postGrant) ? postGrant : undefined,
+  };
 }
 
 type Metadata = Pick<RankingEvidenceObservation,
@@ -301,6 +317,9 @@ function permittedObservation(
   ]);
   if (!usableUntil || Date.parse(usableUntil) <= now.getTime()) return null;
   const metadata = permittedMetadata(row, grants.metadata, usableUntil, now);
+  const patternUsableUntil = grants.patterns
+    ? derivedDeleteBy([metadata.metadataSnapshot?.usableUntil ?? usableUntil, observationDeleteBy(grants.patterns, row.observed_at)])
+    : null;
 
   return {
     observationId: row.observation_id, value: row.value, contenderId: row.contender_id, monitorId: row.monitor_id,
@@ -315,15 +334,24 @@ function permittedObservation(
     deleteBy: row.delete_by, usableUntil: metadata.metadataSnapshot?.usableUntil ?? usableUntil,
     evidenceId: row.evidence_id, collectionOperation: source.operation,
     rankingEvidenceId: grants.ranking.evidenceId, consentVersion: row.consent_version, consentGrantedAt: row.consent_granted_at,
+    ...(grants.patterns && patternUsableUntil && Date.parse(patternUsableUntil) > now.getTime() ? {
+      patternPermission: {
+        app: grants.patterns.app, locationId: grants.patterns.locationId, usableUntil: patternUsableUntil,
+      },
+    } : {}),
     connectionId: row.connection_id, connectionVersion: row.connection_version, connectionExpiresAt: row.connection_expires_at,
   };
 }
 
-export function createRankingEvidenceReader(deps: {
+type ReaderDependencies = {
   db: Pick<StudioDb, "call">;
   authority: TrendsAuthority;
   deploymentOptIn?: TrendsOptInSource;
-}): RankingEvidenceReader {
+};
+
+function createRankingEvidenceScanReader(deps: ReaderDependencies): (
+  access: RankingEvidenceAccess, query: RankingEvidenceQuery,
+) => Promise<RankingEvidenceScanResult> {
   const deploymentOptIn = deps.deploymentOptIn ?? envOptInSource();
 
   return async (access, query) => {
@@ -357,7 +385,7 @@ export function createRankingEvidenceReader(deps: {
       // consent, visibility and connection changes affecting rows already read.
       const bySource = new Map(rows.map(row => [row.monitor_id, row]));
       const sources = new Map(await Promise.all([...bySource].map(async ([id, row]) =>
-        [id, await authorizeSource(deps.authority, access, row)] as const,
+        [id, await authorizeSource(deps.authority, access, row, query.includePatterns === true)] as const,
       )));
       if (!await deps.db.call<boolean>("studio_trends_validate_ranking_scan", { ...args, p_pages: pages })
         || !(await deploymentOptIn.read(access.app, access.locationId)).enabled) return UNAVAILABLE;
@@ -368,7 +396,9 @@ export function createRankingEvidenceReader(deps: {
         const observation = grants && permittedObservation(row, grants, now);
         return observation ? [observation] : [];
       });
-      return rows.length && !observations.length ? UNAVAILABLE : { ok: true, observations };
+      return rows.length && !observations.length ? UNAVAILABLE : {
+        ok: true, observations, proof: { asOf, pageSize: PAGE_SIZE, pages },
+      };
     } catch {
       // A failed page invalidates the scan. Callers can keep using the Phase 2 inbox.
       return UNAVAILABLE;
@@ -376,10 +406,24 @@ export function createRankingEvidenceReader(deps: {
   };
 }
 
+export function createRankingEvidenceReader(deps: ReaderDependencies): RankingEvidenceReader {
+  const scan = createRankingEvidenceScanReader(deps);
+  return async (access, query) => {
+    const result = await scan(access, query);
+    return result.ok ? { ok: true, observations: result.observations } : result;
+  };
+}
+
+/** Split commands need a complete, unfiltered scan and its write-time validation proof. */
+export function createRankingPatternScanReader(deps: ReaderDependencies) {
+  const scan = createRankingEvidenceScanReader(deps);
+  return (access: RankingEvidenceAccess, asOf: string) => scan(access, { asOf, includePatterns: true });
+}
+
 const authority = defaultTrendsAuthority();
 
 /** Production entry point. Returns an unavailable result on denial or a failed scan. */
-export const readTrendsRankingEvidence: RankingEvidenceReader = async (access, query) => {
+async function readProductionScan(access: RankingEvidenceAccess, query: RankingEvidenceQuery): Promise<RankingEvidenceScanResult> {
   try {
     const platform = query.filters?.platform;
     if (!CAPABILITY_REGISTER.some(entry =>
@@ -387,8 +431,17 @@ export const readTrendsRankingEvidence: RankingEvidenceReader = async (access, q
       && (platform === undefined || entry.platform === platform),
     )) return UNAVAILABLE;
     const { studioDb } = await import("../../studio-db");
-    return await createRankingEvidenceReader({ db: studioDb, authority })(access, query);
+    return await createRankingEvidenceScanReader({ db: studioDb, authority })(access, query);
   } catch {
     return UNAVAILABLE;
   }
+}
+
+export const readTrendsRankingEvidence: RankingEvidenceReader = async (access, query) => {
+  const result = await readProductionScan(access, query);
+  return result.ok ? { ok: true, observations: result.observations } : result;
 };
+
+export function readTrendsRankingPatternScan(access: RankingEvidenceAccess, asOf: string): Promise<RankingEvidenceScanResult> {
+  return readProductionScan(access, { asOf, includePatterns: true });
+}

@@ -15,6 +15,7 @@ inbox_reads=20261219295500_studio_trends_inbox_runtime_reads
 monitor_reads=20261219298000_studio_trends_runtime_reads
 ranking_evidence=20261219299000_studio_trends_ranking_evidence
 ranking_metadata=20261219300000_studio_trends_ranking_metadata
+pattern_splits=20261219301000_studio_trends_pattern_splits
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/estio-trends-monitor.XXXXXX")
 cleanup() { pg_ctl -D "$test_dir/db" -m immediate -w stop >/dev/null 2>&1 || true; rm -rf "$test_dir"; }
 trap cleanup EXIT
@@ -23,9 +24,9 @@ mkdir "$test_dir/socket"
 pg_ctl -D "$test_dir/db" -l "$test_dir/server.log" -o "-k $test_dir/socket -h '' -p $port" -w start >/dev/null
 run=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql --no-psqlrc --host="$test_dir/socket" --port=$port --username=studio_test --dbname=postgres --set=ON_ERROR_STOP=1)
 "${run[@]}" --quiet --file=studio/tests/crm-fixture.sql --file=prisma/migrations/20261028100000_studio_schema/migration.sql --file=studio/tests/crm-fixture-writes.sql >"$test_dir/setup.log"
-# Apply every Studio migration in order, including ranking evidence and metadata.
+# Apply every Studio migration in order, including ranking evidence and pattern splits.
 migrations=$(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|knowledge_|brand_profile|ai_route|crm_ai_route)' | sort | grep -v '^20261028100000_')
-for required in "$inbox_migration" "$inbox_reads" 20261219296000_studio_trends_connections 20261219297000_studio_trends_monitoring "$monitor_reads" "$ranking_evidence" "$ranking_metadata"; do
+for required in "$inbox_migration" "$inbox_reads" 20261219296000_studio_trends_connections 20261219297000_studio_trends_monitoring "$monitor_reads" "$ranking_evidence" "$ranking_metadata" "$pattern_splits"; do
   grep -qx "$required" <<<"$migrations" || { echo "$required is missing from the migration list" >&2; exit 1; }
 done
 "${run[@]}" --quiet --command='CREATE TABLE public.settings_documents (scope_type text, scope_id text, domain text, payload jsonb)' >>"$test_dir/setup.log"

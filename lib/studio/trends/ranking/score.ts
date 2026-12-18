@@ -1,5 +1,6 @@
 import { CHECKPOINT_HOURS, checkpointForAge, type CheckpointHours } from "../monitoring/planner";
 import type { RankingEvidenceObservation } from "./evidence";
+import { rankingTimestamp as timestamp, rankingTimestampText as timestampText } from "./time";
 
 export const RANKING_SCORE_VERSION = "trends-score-v1";
 
@@ -41,6 +42,8 @@ export interface RankingCreativeGroup {
   id: string;
   /** All authorized observations used to establish this group membership. */
   observationIds: readonly string[];
+  /** An optional earlier deadline for the permission to derive this group. */
+  usableUntil?: string;
 }
 
 export type RankingConfidence = "unavailable" | "cold_start" | "provisional" | "strong";
@@ -195,23 +198,6 @@ function compare<T extends string | bigint>(a: T, b: T): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Preserve the PostgreSQL microseconds that Date.parse drops. */
-function timestamp(iso: string | null): bigint | null {
-  if (iso === null) return null;
-  const parts = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:?\d{2})$/i.exec(iso);
-  if (!parts) return null;
-  const milliseconds = Date.parse(iso);
-  if (!Number.isFinite(milliseconds)) return null;
-  const fraction = parts[1] ?? "";
-  return BigInt(milliseconds) * BigInt(1000) + BigInt(fraction.padEnd(6, "0").slice(3, 6));
-}
-
-function timestampText(at: bigint): string {
-  const subMillisecond = ((at % BigInt(1000)) + BigInt(1000)) % BigInt(1000);
-  const iso = new Date(Number((at - subMillisecond) / BigInt(1000))).toISOString();
-  return subMillisecond === BigInt(0) ? iso : iso.replace("Z", String(subMillisecond).padStart(3, "0") + "Z");
-}
-
 function earliest(deadlines: readonly Deadline[]): Deadline {
   return deadlines.reduce((a, b) => compare(a.at, b.at) < 0
     || (a.at === b.at && compare(a.iso, b.iso) <= 0) ? a : b);
@@ -330,7 +316,7 @@ function pointIssue(point: Point): RankingReason | null {
 }
 
 function verifiedCreativeGroups(
-  groups: RankingScoreOptions["creativeGroups"], observations: ReadonlyMap<string, Point>,
+  groups: RankingScoreOptions["creativeGroups"], observations: ReadonlyMap<string, Point>, cutoff: bigint,
 ): Map<string, CreativeIdentity> {
   const verified = new Map<string, CreativeIdentity>();
   for (const [contenderId, group] of groups ?? []) {
@@ -339,8 +325,15 @@ function verifiedCreativeGroups(
       continue;
     }
     const points = group.observationIds.map(id => observations.get(id));
+    const deadline = timestamp(group.usableUntil);
+    if (group.usableUntil !== undefined && (deadline === null || deadline <= cutoff)) continue;
     if (group.id && points.length && points.every(point => point !== undefined)) {
-      verified.set(contenderId, { id: group.id, points });
+      verified.set(contenderId, {
+        id: group.id,
+        points: points.map(point => deadline !== null && deadline < point.expiry.at
+          ? { ...point, expiry: { at: deadline, iso: timestampText(deadline) } }
+          : point),
+      });
     }
   }
   return verified;
@@ -724,7 +717,7 @@ export function scoreRankingEvidence(
       for (const point of series.points) groupEvidence.set(point.ref.observationId, point);
     }
   }
-  const creativeGroups = verifiedCreativeGroups(options.creativeGroups, groupEvidence);
+  const creativeGroups = verifiedCreativeGroups(options.creativeGroups, groupEvidence, asOf > validationAt ? asOf : validationAt);
   return orderedSeries.flatMap(series => {
     const peers = indexedPeers(series, creativeGroups);
     const context = { peers, lookback, creativeGroups };
