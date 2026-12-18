@@ -509,7 +509,9 @@ begin
   perform trends_test.eq('public cannot execute any inbox function',(select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='studio' and p.proname like 'studio\_trends\_%' and has_function_privilege('public',p.oid,'execute'))::text,'0');
   perform trends_test.eq('service_role commands',(select string_agg(p.proname,',' order by p.proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='studio' and p.proname like 'studio\_trends\_%' and has_function_privilege('service_role',p.oid,'execute')),
+    where n.nspname='studio' and p.proname like 'studio\_trends\_%' and has_function_privilege('service_role',p.oid,'execute')
+    -- Phase 3 connection commands are asserted by studio/tests/trends-connections-assertions.sql.
+    and p.proname not in ('studio_trends_share_connection','studio_trends_connection_shared_locations')),
     'studio_trends_decide,studio_trends_import_link,studio_trends_mark_seen,studio_trends_set_enabled,studio_trends_submit_link');
   perform trends_test.eq('tables closed to anon, authenticated and service_role',(select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='studio' and c.relname like 'studio\_trends\_%' and c.relkind='r'

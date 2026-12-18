@@ -18,7 +18,7 @@ function world() {
   const locationApps: Record<string, TrendsApp> = { [LOC_ESTIO_A]: "estio", [LOC_ESTIO_B]: "estio", [LOC_SUBSTO_A]: "substo" };
   const roles = new Map<string, TrendsRole>(); // key: `${app}|${loc}|${user}`
   const optedIn = new Set<string>([LOC_ESTIO_A, LOC_ESTIO_B, LOC_SUBSTO_A]);
-  const state = { throwActor: false, throwConnection: false, ytVersion: "ver-1", ytClient: "client-1", ytRow: true, ytScopes: [SCOPE] };
+  const state = { throwActor: false, throwConnection: false, ytVersion: "ver-1", ytClient: "client-1", ytRow: true, ytScopes: [SCOPE], shared: [] as string[] };
   const key = (app: TrendsApp, loc: string, user: string) => `${app}|${loc}|${user}`;
   const actors: TrendsActorSource = {
     async load({ app, locationId, userId }) {
@@ -30,7 +30,7 @@ function world() {
   };
   const optIn: TrendsOptInSource = { async read(_app, loc) { return { enabled: optedIn.has(loc) }; } };
   const db: StudioDb = {
-    async call() { throw new Error("no"); }, async one() { throw new Error("no"); },
+    async call<T>(fn: string) { if (fn === "studio_trends_connection_shared_locations") return state.shared as T; throw new Error("no"); }, async one() { throw new Error("no"); },
     async rows<T>(_q: Prisma.Sql) {
       if (state.throwConnection) throw new Error("connection pool exhausted at 10.0.0.1");
       return (state.ytRow ? [{ version: state.ytVersion, client_id: state.ytClient, granted_scopes: state.ytScopes, connected_at: "2026-12-01T00:00:00Z" }] : []) as T[];

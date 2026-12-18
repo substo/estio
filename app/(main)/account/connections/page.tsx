@@ -9,16 +9,22 @@ import { SettingsShell } from "@/app/(main)/settings/_components/settings-nav";
 import { visibleSettingsSections } from "@/app/(main)/settings/_components/sections";
 import { SettingsCard, SettingsPage } from "@/app/(main)/settings/_components/settings-ui";
 import { FormButton } from "@/components/form";
+import { getTrendsCardsData } from "@/lib/studio/trends/connections/page-data";
+import { TrendsConnectionCards } from "./_components/trends-connection-cards";
 
 export const metadata = { title: "My connections" };
 export const dynamic = "force-dynamic";
-export default async function ProfileConnectionsPage({ searchParams }: { searchParams: Promise<{ youtube?: string }> }) {
+export default async function ProfileConnectionsPage({ searchParams }: { searchParams: Promise<{ youtube?: string; trends?: string }> }) {
   let result: Awaited<ReturnType<typeof getProfileYoutubeSummary>>;
   // Profile connections are stored in Studio's database.
   try { result = await getProfileYoutubeSummary(); }
   catch (error) { if (isStudioProviderUnavailable(error)) return <StudioUnavailable />; throw error; }
   if (!result) notFound();
-  const status = (await searchParams).youtube;
+  const query = await searchParams;
+  const status = query.youtube;
+  let trends: Awaited<ReturnType<typeof getTrendsCardsData>>;
+  try { trends = await getTrendsCardsData(result.profile); }
+  catch (error) { if (isStudioProviderUnavailable(error)) return <StudioUnavailable />; throw error; }
   const shell = await getStudioShellData();
   const brand = result.profile.brand === "estio" ? "Estio" : "Substo";
   const content = <SettingsPage
@@ -43,7 +49,8 @@ export default async function ProfileConnectionsPage({ searchParams }: { searchP
         <p className="fm-meta">Removal deletes this profile’s saved YouTube credential and pending consent requests. It leaves your research notes and other Google integrations unchanged. To revoke the app’s Google grant, use <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className="fm-link">Google account permissions</a>.</p>
       </form> : null}
     </SettingsCard>
-    <p className="fm-meta">Planned: Instagram, Facebook, Threads, TikTok, LinkedIn, X and more.</p>
+    <TrendsConnectionCards data={trends} status={query.trends} brand={brand} />
+    <p className="fm-meta">Planned: Threads, LinkedIn, X and more.</p>
   </SettingsPage>;
   if (!shell) return content;
   const role = shell.activeLocationId ? (shell.locationAdmin ? "ADMIN" : "MEMBER") : null;
