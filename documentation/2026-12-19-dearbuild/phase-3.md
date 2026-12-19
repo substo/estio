@@ -140,3 +140,34 @@ All 39 focused tests passed with zero skips. Strict targeted TypeScript for the 
 - **3.4b2.** Check authorization, session lifetime and the serving release when recording a note. Verify the event and original request bytes before returning an existing receipt. Bind the receipt to the authenticated reviewer, project, edition and capture context. A conflict must not reveal another person's submission. Keep changed targets and classification history separate.
 - **3.4c.** Validate the bounded original request before applying the contract. Reject duplicate JSON members. Hash the original bytes before normalizing coordinates. In a separate check, `0.5` and `0.5001` produced the same normalized point but different request bodies. They cannot be treated as an identical retry. Two 4,000-unit fields filled with escaped control characters produced a 48,258-byte element request. The transport limit remains 65,536 bytes.
 - **3.3c.** Align the visible input limits with the contract before connecting the real editor. The prototype currently allows a 2,000-unit comment and a 240-unit single-line goal. The contract accepts up to 4,000 units for each. Avoid silently shortening restored text. Page and region editing still need a user interface. Keep an uncertain region detached until the reviewer selects it again.
+
+## 3.2c2a — Verify the two Library Review tabs
+
+The combined candidate includes all three changes from `t3/dearbuild-review-handshake`. Local revisions `ca6e5b68`, `c96ceeab` and `25e24e01` correspond to `c012dd33`, `274185f6` and `4b551c5d`. The [handoff](review-handshake.md) is available to the offline fixture. No application page imports it. Review remains disabled.
+
+The owner must start Review with a click. The launcher checks the new window and both live documents. Library creates its own proof. The launcher can report that it sent a selector. Only Library can report readiness after Exchange and Check. A copied URL has no launch authority. Keep the two tabs open for this pilot.
+
+### What changes the visible workflow
+
+Three extra offline Chrome checks exercised the exact route requirements in a temporary test copy.
+
+1. The launcher rejected `/dearbuild#!subject/library`. It opened no tab and requested no grant.
+2. After readiness, following a Product link in the launcher stopped Review in the Library tab.
+3. Changing Library history to a search URL also stopped Review. In both navigation cases, subsequent Check and End calls returned false without another request. A server session can remain until expiry.
+
+The pilot therefore starts at the plain workspace URL and reviews the current Library view. A [Product link](../../app/(main)/dearbuild/product-navigation.ts) can add a fragment. Preserve that selection and any unsent drafts. When launch is unavailable, explain how to open the plain workspace separately. Do not silently rewrite the owner's location. Explain that navigating either tab ends this session. Future support for moving between views requires fresh target checks.
+
+### Page integration order
+
+- **3.2c2b1.** Gate the initial document before loading Review code. Avoid extra database work on ordinary visits. The [Location resolver](../../lib/auth/active-location-policy.ts) can select a sole or default Location even without a valid explicit choice. Require the exact selected cookie and current Studio access. DearBuild itself must still open without a Location.
+- **3.2c2b2.** Connect the live host callbacks. The [active Location cookie](../../lib/auth/active-location.ts) is HttpOnly. A browser cannot inspect it directly. The [existing guard](../../app/(main)/studio/_components/tenant-session-guard.tsx) checks the [current tenant](../../app/api/studio/tenant-context/route.ts) on visibility and focus. This cannot prove uninterrupted access. Recheck account, session, impersonation and Location before any sensitive action. Abort on change or uncertainty. Keep issuer and session checks on the server.
+- **3.2c2b3.** Add a small launch action to the eligible workspace and a conditional receiver to Library. Keep the picker separate. Test a blocked popup, missing browser support, a copied address, redirects, stale tabs, focus and explicit exit. Verify the served application assets on an ordinary visit before rollout.
+- **3.2d.** Require verified release evidence and a current session before mounting. Recheck after asynchronous loading. Stop on expiry or revocation and discard delayed results. Test recovery of unsent feedback separately from retaining a Review session.
+
+### Combined verification at 25e24e01
+
+A temporary extension to the [tab fixture](../../tests/dearbuild-picker/review-handshake.browser.test.ts) passed the browser requests through the actual Next matcher, middleware, POST handler and session service. Two tabs launched with separate cookies. Ending the first left the second valid. Revoking membership denied the next check and stopped the second tab. The nine calls returned eight 204 responses and one 403. The fixture simulated Clerk, host callbacks and Next request state. It supplied Host and Fetch Metadata at interception. No live proxy or sign-in was involved.
+
+One Chrome instance stalled while opening the note test context. The first run passed 92 of 93 checks after that instance was stopped. A fresh run passed all 93 with zero skips, focused strict TypeScript and seven recovery tests. The three extra navigation cases ran separately. Migration checks used private Prisma clients and disposable PostgreSQL. Repeating the 2,490-node, 9,433-link and 161-page inventory changed no records.
+
+The clean unpublished task checkout remains available for integration. It had no application build output. Temporary copies and databases were removed. The checks excluded full Next dispatch, production asset loading, live access, activation, push and deployment.
