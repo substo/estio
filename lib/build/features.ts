@@ -1,6 +1,7 @@
 import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
 import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
 import { label, pageRoute } from "./experience";
+import { activePage, previousPages, removedSource } from "./pages";
 import { storyFrom, type Story } from "./story";
 
 /**
@@ -41,7 +42,8 @@ export type Feature = {
   pageIds: string[]; workPageIds: string[]; processIds: string[]; relatedIds: string[]; files: string[];
   updatedAt?: string; text: string;
 };
-export type ProductMap = { features: Feature[]; byId: Map<string, Feature>; byJob: Map<string, string>; featuresOfPage: Map<string, string[]>; technologies: string[] };
+export type PageHistory = { previousId: string; entryIds: string[] };
+export type ProductMap = { history: Map<string, PageHistory>; features: Feature[]; byId: Map<string, Feature>; byJob: Map<string, string>; featuresOfPage: Map<string, string[]>; technologies: string[] };
 
 /**
  * Technologies, recognised from file paths only. A file belongs to a technology when its path matches; pages and
@@ -149,7 +151,7 @@ const inScope = (path: string, scope: string[]) => scope.some(s => s.endsWith("/
 
 export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: EdgeLike[]; jobs: JobLike[] }): ProductMap {
   const pathOf = new Map<string, string>(), nodeById = new Map(nodes.map(n => [n.id, n]));
-  for (const n of nodes) if ((n.spec.kind === "resource" || n.spec.kind === "page") && n.spec.sourceRefs?.[0]) pathOf.set(n.id, n.spec.sourceRefs[0]);
+  for (const n of nodes) if ((n.spec.kind === "resource" || activePage(n)) && n.spec.sourceRefs?.[0]) pathOf.set(n.id, n.spec.sourceRefs[0]);
   const nodeByPath = new Map([...pathOf].map(([id, path]) => [path, nodeById.get(id)!]));
   const appForSource = (path: string) => {
     const recorded = recordedApp(nodeByPath.get(path));
@@ -160,14 +162,18 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     return recorded === "unknown" ? unionApps((node.spec.sourceRefs ?? []).map(appForSource)) : recorded;
   };
   const sharedProduct = (n: NodeLike) => n.spec.product === "crm" || n.spec.product === "studio" || n.spec.section === "CRM" || n.spec.section === "Studio";
+  const removed = new Set(nodes.filter(n => n.spec.kind === "page" && removedSource(n)).map(n => n.id));
   const imports = new Map<string, string[]>(), importers = new Map<string, string[]>();
-  for (const e of edges) if (e.kind === "uses") { imports.set(e.fromId, [...(imports.get(e.fromId) ?? []), e.toId]); importers.set(e.toId, [...(importers.get(e.toId) ?? []), e.fromId]); }
+  for (const e of edges) if (e.kind === "uses" && !removed.has(e.fromId) && !removed.has(e.toId)) {
+    imports.set(e.fromId, [...(imports.get(e.fromId) ?? []), e.toId]);
+    importers.set(e.toId, [...(importers.get(e.toId) ?? []), e.fromId]);
+  }
   // Hubs (files imported almost everywhere, like the database client) say nothing about what a file is part of.
   const hub = (id: string) => (importers.get(id)?.length ?? 0) > 15;
   /** A file and what it imports, up to two steps. */
   const reach = (id: string) => { const one = imports.get(id) ?? []; return [id, ...one, ...one.flatMap(x => imports.get(x) ?? [])]; };
   const paths = (ids: Iterable<string>) => [...new Set([...ids].map(id => pathOf.get(id)).filter((p): p is string => !!p))];
-  const pages = nodes.filter(n => n.spec.kind === "page").sort((a, b) => pageName(a).localeCompare(pageName(b)));
+  const pages = nodes.filter(activePage).sort((a, b) => pageName(a).localeCompare(pageName(b)));
   const pageReach = new Map(pages.map(p => [p.id, paths(reach(p.id))]));
   const pageApps = new Map(pages.map(p => {
     const app = appForNode(p);
@@ -314,9 +320,23 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     f.text = norm([f.name, f.summary, kindWords[f.kind], ...f.tech, ...f.areas, ...(story ? [story.concept, ...story.achieved, ...story.howItWorks, ...story.next] : []),
       ...f.jobIds.map(id => jobById.get(id)!.spec.title), ...(f.kind === "technology" ? [] : f.pageIds.map(id => pageName(nodeById.get(id)!)))].join(" "));
   }
+  // Keep old work and contains links navigable without counting them as current features or work.
+  const history = new Map<string, PageHistory>();
+  for (const [currentId, old] of previousPages(nodes)) {
+    const entries = new Set<string>();
+    for (const e of edges) if (e.fromId === old.id && e.kind === "contains" && index.has(e.toId)) entries.add(e.toId);
+    for (const j of sorted) {
+      const entry = byJob.get(j.id);
+      if (entry && (j.spec.nodeIds.includes(old.id) || j.spec.scope.some(s => s === old.spec.sourceRefs?.[0] || s === pageDir(old)))) entries.add(entry);
+    }
+    const current = nodeById.get(currentId)!;
+    const names = norm([pageName(old), old.spec.route, pageName(current), current.spec.route].join(" "));
+    for (const id of entries) index.get(id)!.text += " " + names;
+    history.set(currentId, { previousId: old.id, entryIds: [...entries] });
+  }
   const order = (f: Feature) => statuses.indexOf(f.status) * 10 + kinds.indexOf(f.kind);
   features.sort((a, b) => order(a) - order(b) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
-  return { features, byId: new Map(features.map(f => [f.id, f])), byJob, featuresOfPage, technologies: technologies.map(t => t.name).filter(n => features.some(f => f.tech.includes(n))) };
+  return { history, features, byId: new Map(features.map(f => [f.id, f])), byJob, featuresOfPage, technologies: technologies.map(t => t.name).filter(n => features.some(f => f.tech.includes(n))) };
 }
 
 /** A page's name as the user sees it: section › page. */

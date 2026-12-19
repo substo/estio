@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { experienceFor } from "./experience";
+import { activePage, removedObservation, removedSource } from "./pages";
 import { describeUrl, watchId } from "./watch";
 import { validateScopeEntry } from "./delivery";
 import { screenDraft, screenInstruction, undescribed } from "./contract";
@@ -364,24 +365,26 @@ async function admitDaily(tx: Prisma.TransactionClient, control: { revision: num
   const profile = selectProfile(profiles, { profileId: grant.profileId, taskType: "review", tools: ["git-read"], quality: 2 } as import("./contract").JobSpec, routing(meta));
   // The daily review is background work: it waits while the chosen subscription is low.
   if (!profile || unattendedAllowanceReason(profile.quotaBucket, routing(meta).remaining[profile.quotaBucket])) return;
-  const stalePage = { AND: [{ spec: { path: ["kind"], equals: "page" } }, { spec: { path: ["freshness"], not: "verified" } }] };
-  const afterCursor = grant.lastNodeId ? await tx.buildNode.findFirst({ where: { ...stalePage, id: { gt: grant.lastNodeId } }, orderBy: { id: "asc" } }) : null;
-  // A watched reference that changed since the owner looked takes priority for one of its linked screens.
+  // All three priorities use the same live inventory. A historical link cannot redirect a review.
+  const pages = (await tx.buildNode.findMany({ where: { spec: { path: ["kind"], equals: "page" } }, orderBy: { id: "asc" } }))
+    .map(n => ({ id: n.id, revision: n.revision, spec: nodeSpec.parse(n.spec) })).filter(activePage);
+  if (!pages.length) return;
   const refs = (await tx.buildNode.findMany({ where: { spec: { path: ["kind"], equals: "reference" } }, take: 200 }))
     .map(n => ({ n, spec: nodeSpec.parse(n.spec) })).filter(({ spec }) => spec.watch && spec.watch.status === "watching" && spec.watch.latest && spec.watch.latest !== spec.watch.seen && spec.watch.queued !== spec.watch.latest);
-  let changedRef: (typeof refs)[number] | undefined, linkedScreen: Awaited<ReturnType<typeof tx.buildNode.findFirst>> = null;
+  const links = refs.length ? await tx.buildEdge.findMany({
+    where: { fromId: { in: refs.map(r => r.n.id) }, kind: "inspires" }, select: { fromId: true, toId: true },
+  }) : [];
+  let changedRef: (typeof refs)[number] | undefined, linkedScreen: (typeof pages)[number] | undefined;
   for (const ref of refs) {
-    const edge = await tx.buildEdge.findFirst({ where: { fromId: ref.n.id, kind: "inspires" } });
-    linkedScreen = edge ? await tx.buildNode.findUnique({ where: { id: edge.toId } }) : null;
-    if (linkedScreen && nodeSpec.parse(linkedScreen.spec).kind === "page") { changedRef = ref; break; }
+    const targets = new Set(links.filter(e => e.fromId === ref.n.id).map(e => e.toId));
+    linkedScreen = pages.find(p => targets.has(p.id));
+    if (linkedScreen) { changedRef = ref; break; }
   }
-  // Screens nobody has described yet go first (no draft waiting), so the experience map fills in; then stale rotation.
-  const blank = changedRef ? [] : (await tx.buildNode.findMany({ where: { AND: [{ spec: { path: ["kind"], equals: "page" } }, { spec: { path: ["purpose"], equals: undescribed } }] }, orderBy: { id: "asc" }, take: 500 }))
-    .filter(n => !nodeSpec.parse(n.spec).draft);
-  const fresh = blank.find(n => !grant.lastNodeId || n.id > grant.lastNodeId) ?? blank[0] ?? null;
-  const node = changedRef ? linkedScreen : fresh ?? afterCursor ?? await tx.buildNode.findFirst({ where: stalePage, orderBy: { id: "asc" } });
+  const rotate = (candidates: typeof pages) => candidates.find(n => !grant.lastNodeId || n.id > grant.lastNodeId) ?? candidates[0];
+  const node = linkedScreen ?? rotate(pages.filter(n => n.spec.purpose === undescribed && !n.spec.draft))
+    ?? rotate(pages.filter(n => n.spec.freshness !== "verified"));
   if (!node) return;
-  const brief = nodeSpec.parse(node.spec);
+  const brief = node.spec;
   const inspiration = changedRef ? ` Watch list: "${changedRef.spec.name}" changed (${changedRef.spec.observed.slice(0, 300)}). Owner note: ${changedRef.spec.intent.slice(0, 300)}. Say what, if anything, this screen should adopt.` : "";
   if (changedRef) await tx.buildNode.update({ where: { id: changedRef.n.id }, data: { spec: json({ ...changedRef.spec, watch: { ...changedRef.spec.watch!, queued: changedRef.spec.watch!.latest } }), revision: { increment: 1 } } });
   const spec = jobSpec.parse({ title: `Daily ${changedRef ? "watch-list" : "page"} review: ${brief.name}`, outcome: `Return up to three concise evidence-backed improvements and a smallest-change plan. Do not edit or approve implementation.${inspiration} ${screenInstruction}`.slice(0, 4000), reason: "Owner's standing daily read-only review grant", scope: brief.sourceRefs, nodeIds: [node.id], acceptance: ["Inspect approved intent, observed source and direct dependencies", "Return evidence, freshness gaps, risk and a bounded recommendation; no writes"], baseRevision: meta.head, endpoint: "review", taskType: "review", profileId: grant.profileId, quality: 2, tools: ["git-read"], owner: "estio-build" });
@@ -501,9 +504,11 @@ export async function worker(input: z.infer<typeof workerCommand>) {
       const jobs = await tx.buildJob.findMany({ where: { state: "approved" }, orderBy: { createdAt: "asc" }, take: 100 });
       for (const job of jobs) {
         const spec = jobSpec.parse(job.spec);
-        const approval = job.approval as { revision: number; policyRevision: number; nodes: { id: string; revision: number }[] } | null;
+        const approval = job.approval as { standingGrantId?: string; revision: number; policyRevision: number; nodes: { id: string; revision: number }[] } | null;
         const nodes = await tx.buildNode.findMany({ where: { id: { in: spec.nodeIds } } });
-        if (!approval || !standingCurrent(control, approval) || approval.revision !== job.revision || approval.policyRevision !== control.revision || approval.nodes.some(n => !nodes.some(current => current.id === n.id && current.revision === n.revision))) {
+        // Jobs admitted by older workers may already point at a tombstone with the matching revision.
+        const removedDailyTarget = approval?.standingGrantId && nodes.some(n => removedSource({ id: n.id, spec: nodeSpec.parse(n.spec) }));
+        if (!approval || removedDailyTarget || !standingCurrent(control, approval) || approval.revision !== job.revision || approval.policyRevision !== control.revision || approval.nodes.some(n => !nodes.some(current => current.id === n.id && current.revision === n.revision))) {
           await tx.buildJob.update({ where: { id: job.id }, data: { state: "blocked-stale-approval" } }); continue;
         }
         const profiles = profilesSpec.parse(control.profiles);
@@ -617,7 +622,7 @@ export async function reconcile(scan: import("./scanner").Scan) {
       const derived = derive ? (screen
         ? { name: screen.name, route: screen.route, section: screen.section, area: screen.area, product: screen.product, kind: "page" as const, naming: "derived" as const }
         : { name: f.path, kind: "resource" as const, naming: "derived" as const, product: f.path.includes("studio") ? "studio" as const : prior?.product ?? "shared" as const }) : {};
-      const unchanged = prior?.sourceRevision.split(":").at(-1) === f.hash && prior.observed !== "Removed from tracked inventory";
+      const unchanged = prior?.sourceRevision.split(":").at(-1) === f.hash && prior.observed !== removedObservation;
       if (unchanged) {
         // Naming-only refresh: no freshness change and no dependency invalidation.
         if (previous && Object.entries(derived).some(([k, v]) => prior[k as keyof typeof prior] !== v)) renames.push({ id: f.id, patch: derived });
@@ -640,9 +645,9 @@ export async function reconcile(scan: import("./scanner").Scan) {
     if (renames.length) await tx.$executeRaw(Prisma.sql`UPDATE "BuildNode" AS n SET "spec" = n."spec" || v.patch, "revision" = n."revision" + 1, "updatedAt" = CURRENT_TIMESTAMP FROM jsonb_to_recordset(${JSON.stringify(renames)}::jsonb) AS v(id text, patch jsonb) WHERE n."id" = v.id`);
     for (const n of old) {
       const spec = nodeSpec.parse(n.spec);
-      if (n.id.startsWith("file-") && !scan.files.some(f => f.id === n.id) && spec.observed !== "Removed from tracked inventory") {
+      if (n.id.startsWith("file-") && !scan.files.some(f => f.id === n.id) && spec.observed !== removedObservation) {
         changed.push(n.id);
-        await tx.buildNode.update({ where: { id: n.id }, data: { spec: json({ ...spec, observed: "Removed from tracked inventory", freshness: "stale" }), revision: { increment: 1 } } });
+        await tx.buildNode.update({ where: { id: n.id }, data: { spec: json({ ...spec, observed: removedObservation, freshness: "stale" }), revision: { increment: 1 } } });
       }
     }
     if (!changed.length) return { changed: 0, affected: 0, renamed: renames.length, head: scan.head };

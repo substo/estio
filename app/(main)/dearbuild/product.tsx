@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { applyFilters, areas, defaultFilters, kindWords, statusWords, statuses, type Feature, type Filters, type Kind, type ProductMap, type Status } from "@/lib/build/features";
 import { undescribed, type Profile } from "@/lib/build/contract";
+import { activePage, removedSource } from "@/lib/build/pages";
 import { suggestedReferences } from "@/lib/build/watch-suggestions";
 import type { Release } from "@/lib/build/release";
 import { Chevron, Dot, StoryView, WorkItem, type Job } from "./progress";
@@ -130,6 +131,7 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
   const work = f.jobIds.map(id => jobById.get(id)).filter((j): j is Job => !!j);
   const pages = f.pageIds.map(id => nodeById.get(id)).filter((n): n is MapNode => !!n);
   const get = (ids: string[]) => ids.map(id => map.byId.get(id)).filter((x): x is Feature => !!x);
+  const history = [...map.history].filter(([, h]) => h.entryIds.includes(f.id));
   const usedBy = f.kind === "process" ? map.features.filter(x => x.processIds.includes(f.id)) : f.kind === "technology" ? map.features.filter(x => x.kind !== "technology" && x.kind !== "process" && x.tech.includes(f.name)) : [];
   const described = node && node.spec.kind === "feature" ? clean(node.spec.purpose) : node && node.spec.purpose !== undescribed ? node.spec.purpose : null;
   return <div className="space-y-4 pb-5 pl-[2.6rem] pr-5">
@@ -139,6 +141,10 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
     <div className="space-y-2.5">
       {work.length > 0 && <Group title="Work" count={work.length} open={work.length <= 4 || work.some(j => j.id === openJob?.id)}>
         <ul className="-ml-2 space-y-0.5">{work.map(j => <WorkItem key={j.id} job={j} sameStory={!!f.story && (j.checkpoint as { story?: { updatedAt?: string } } | null)?.story?.updatedAt === f.story.updatedAt} profiles={profiles} release={release} busy={busy} send={send} talk={talkOf(j)} openTalk={openTalk} opened={openJob?.id === j.id ? openJob.n : undefined} />)}</ul></Group>}
+      {history.map(([id, h]) => <p key={id} className="break-words text-sm text-muted-foreground">
+        {nodeById.get(h.previousId)?.spec.name} moved from {nodeById.get(h.previousId)?.spec.route} to{" "}
+        <a className="underline" href={nodeById.get(id)?.spec.route}>{nodeById.get(id)?.spec.route}</a>.
+      </p>)}
       {f.relatedIds.length > 0 && <Group title={f.kind === "feature" && f.nodeId ? "Other features on these pages" : "Features here"} count={f.relatedIds.length}><Links items={get(f.relatedIds)} reveal={reveal} /></Group>}
       {usedBy.length > 0 && <Group title="Used by" count={usedBy.length}><Links items={usedBy} reveal={reveal} /></Group>}
       {pages.length > 0 && f.kind !== "page" && <Group title="Pages" count={pages.length}><ul className="space-y-1 text-sm">{pages.map(p => <li key={p.id}>{p.spec.section} › {p.spec.name}<span className="ml-2 font-mono text-xs text-muted-foreground">{p.spec.route}</span></li>)}</ul></Group>}
@@ -160,7 +166,7 @@ const sections = ["CRM", "Studio", "Public website", "Platform admin", "DearBuil
 /** The app as users see it: section › page › features. Names only; addresses and details when a page is opened. */
 export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: ProductMap; nodes: MapNode[]; edges: Edge[]; busy: boolean; send: Send; ask: (text: string) => void; reveal: (id: string) => void }) {
   const [section, setSection] = useState<string | null>(null), [page, setPage] = useState<string | null>(null);
-  const pages = useMemo(() => nodes.filter(n => n.spec.kind === "page").sort((a, b) => a.spec.name.localeCompare(b.spec.name)), [nodes]);
+  const pages = useMemo(() => nodes.filter(activePage).sort((a, b) => a.spec.name.localeCompare(b.spec.name)), [nodes]);
   // Work on a page: entries whose work reaches into the page itself (not just a shared folder above it).
   const workOn = useMemo(() => { const m = new Map<string, Feature[]>(); for (const f of map.features) for (const p of f.workPageIds) m.set(p, [...(m.get(p) ?? []), f]); return m; }, [map]);
   return <section aria-labelledby="app-heading" className="space-y-3">
@@ -182,7 +188,7 @@ export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: Pr
               {!!p.spec.draft && <span className="text-xs text-form-accent">description to confirm</span>}
               <Chevron open={pOpen} />
             </button>
-            {pOpen && <PageDetail page={p} features={features.map(id => map.byId.get(id)!).filter(Boolean)} work={here} nodes={nodes} edges={edges} ask={ask} reveal={reveal} />}
+            {pOpen && <PageDetail page={p} map={map} features={features.map(id => map.byId.get(id)!).filter(Boolean)} work={here} nodes={nodes} edges={edges} ask={ask} reveal={reveal} />}
           </li>; })}
           {!list.length && <li className="py-2.5 pl-8 pr-4 text-sm text-muted-foreground">No pages in this section yet.</li>}
         </ul>}
@@ -190,9 +196,12 @@ export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: Pr
     <Watching nodes={nodes} edges={edges} busy={busy} send={send} />
   </section>;
 }
-function PageDetail({ page, features, work, nodes, edges, ask, reveal }: { page: MapNode; features: Feature[]; work: Feature[]; nodes: MapNode[]; edges: Edge[]; ask: (text: string) => void; reveal: (id: string) => void }) {
-  const linked = (kind: string, from: boolean) => edges.filter(e => e.kind === kind && (from ? e.fromId === page.id : e.toId === page.id)).map(e => nodes.find(n => n.id === (from ? e.toId : e.fromId))).filter((n): n is MapNode => !!n);
+function PageDetail({ page, map, features, work, nodes, edges, ask, reveal }: { page: MapNode; map: ProductMap; features: Feature[]; work: Feature[]; nodes: MapNode[]; edges: Edge[]; ask: (text: string) => void; reveal: (id: string) => void }) {
+  const linked = (kind: string, from: boolean, id = page.id) => edges.filter(e => e.kind === kind && (from ? e.fromId === id : e.toId === id)).map(e => nodes.find(n => n.id === (from ? e.toId : e.fromId))).filter((n): n is MapNode => !!n);
   const rules = linked("governed-by", true), refs = linked("inspires", false);
+  const history = map.history.get(page.id);
+  const old = history && nodes.find(n => n.id === history.previousId);
+  const oldLinks = old ? [...linked("governed-by", true, old.id), ...linked("inspires", false, old.id)] : [];
   const described = page.spec.purpose !== undescribed;
   return <div className="space-y-3 pb-4 pl-8 pr-5 pt-1 text-sm">
     <p className={described ? "leading-relaxed" : "text-muted-foreground"}>{described ? page.spec.purpose : "Not described yet. The daily review describes pages one at a time, or ask about it below."}</p>
@@ -201,6 +210,12 @@ function PageDetail({ page, features, work, nodes, edges, ask, reveal }: { page:
     {work.length > 0 && <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Work touching this page</p><Links items={work.filter(w => !features.includes(w))} reveal={reveal} /></div>}
     {rules.length > 0 && <p className="text-xs text-muted-foreground">Rules: {rules.map(r => r.spec.name).join(", ")}</p>}
     {refs.length > 0 && <p className="text-xs text-muted-foreground">Watching for ideas: {refs.map(r => r.spec.name).join(", ")}</p>}
+    {old && history && <div className="space-y-1 break-words border-t pt-2">
+      <p className="text-xs font-semibold">Previous page · {old.spec.name} ({old.spec.route})</p>
+      <p className="text-xs text-muted-foreground">These records describe the previous page. They do not confirm current behavior.</p>
+      {oldLinks.length > 0 && <p className="text-xs text-muted-foreground">Previous rules and watch links · {oldLinks.map(n => n.spec.name).join(", ")}</p>}
+      <Links items={history.entryIds.map(id => map.byId.get(id)!).filter(f => !features.includes(f) && !work.includes(f))} reveal={reveal} />
+    </div>}
     <p className="text-xs text-muted-foreground">Address: <span className="font-mono">{page.spec.route}</span></p>
     <button className={btn} onClick={() => ask(`About the ${page.spec.section} page "${page.spec.name}" (${page.spec.route}): `)}>Ask or change something here</button>
   </div>;
@@ -210,7 +225,10 @@ function PageDetail({ page, features, work, nodes, edges, ask, reveal }: { page:
 function Watching({ nodes, edges, busy, send }: { nodes: MapNode[]; edges: Edge[]; busy: boolean; send: Send }) {
   const [adding, setAdding] = useState(false);
   const refs = nodes.filter(n => n.spec.kind === "reference" && n.spec.watch?.status !== "rejected");
-  const linked = (id: string) => edges.filter(e => e.fromId === id && e.kind === "inspires").map(e => nodes.find(n => n.id === e.toId)?.spec.name).filter(Boolean);
+  const linked = (id: string) => edges.filter(e => e.fromId === id && e.kind === "inspires").map(e => {
+    const page = nodes.find(n => n.id === e.toId);
+    return page && (removedSource(page) ? `${page.spec.name} (removed)` : page.spec.name);
+  }).filter(Boolean);
   const suggestions = suggestedReferences.filter(r => !nodes.some(n => n.spec.watch?.url === r.url));
   return <details className="group rounded-xl bg-form-soft px-4 py-3">
     <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
