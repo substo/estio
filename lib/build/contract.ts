@@ -3,6 +3,19 @@ import { isAllowedRequestOrigin } from "../auth/request-origin-policy";
 
 const text = z.string().trim().min(1).max(4000);
 export const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/);
+export const primaryArea = z.enum(["CRM", "Studio", "Website", "Platform"]);
+export const productName = z.string().trim().min(1).max(160);
+export const identityAdditions = z.object({
+  aliases: z.array(productName).max(12),
+  priorKeys: z.array(id.regex(/^(area|process):[a-z0-9]+(-[a-z0-9]+)*$/)).max(12),
+}).strict();
+const productIdentity = z.object({
+  version: z.literal(1), primaryArea,
+  confirmations: z.array(identityAdditions.extend({
+    actorId: id, at: z.string().datetime(), revision: z.number().int().positive(),
+    previousName: text.optional(),
+  }).strict()).min(1).max(32),
+}).strict();
 export const nodeSpec = z.object({
   name: text, purpose: text, app: z.enum(["estio", "substo", "both"]),
   // Experience map (see experience.ts): where users meet this record. naming "owner" stops derivation overwriting renames.
@@ -11,12 +24,27 @@ export const nodeSpec = z.object({
   // Model-drafted description awaiting owner confirmation. Never approved intent until confirmed.
   draft: z.object({ purpose: z.string().max(500), journey: z.string().max(1000), features: z.array(z.object({ name: z.string().max(120), purpose: z.string().max(500), journey: z.string().max(500) }).strict()).max(5), at: z.string().max(40), from: z.string().max(120) }).strict().optional(),
   watch: z.object({ status: z.enum(["watching", "adopted", "rejected"]), url: z.string().url().max(400), checkable: z.boolean(), latest: z.string().max(200).optional(), seen: z.string().max(200).optional(), checkedAt: z.string().max(40).optional(), queued: z.string().max(200).optional() }).strict().optional(),
-  product: z.enum(["crm", "studio", "shared"]), kind: z.enum(["page", "feature", "resource", "rule", "reference"]),
+  product: z.enum(["crm", "studio", "shared"]), kind: z.enum(["page", "feature", "process", "resource", "rule", "reference"]),
+  productIdentity: productIdentity.optional(),
   intent: text, observed: text, journey: text, sourceRefs: z.array(text).max(40),
   sourceRevision: text, integratedRevision: text.optional(), deployedRevision: text.optional(),
   freshness: z.enum(["unknown", "stale", "verified"]), evidenceRevision: text.optional(),
   checks: z.array(text).max(30), coverage: z.enum(["unknown", "inferred", "confirmed"]),
 }).strict().superRefine((v, ctx) => {
+  const identity = v.productIdentity;
+  if (v.kind === "process" && !identity)
+    ctx.addIssue({ code: "custom", message: "Processes need confirmed identity" });
+  if (identity) {
+    const history = identity.confirmations;
+    const keys = history.flatMap(c => c.priorKeys);
+    const aliases = history.flatMap(c => c.aliases.map(a => a.replace(/\s+/g, " ").toLowerCase()));
+    if ((v.kind !== "feature" && v.kind !== "process") || v.watch || v.draft ||
+        v.coverage !== "confirmed" || v.naming !== "owner" || !productName.safeParse(v.name).success ||
+        history.some((c, i) => i > 0 && c.revision <= history[i - 1].revision) ||
+        keys.some(k => !k.startsWith(v.kind === "process" ? "process:" : "area:")) ||
+        new Set(keys).size !== keys.length || new Set(aliases).size !== aliases.length)
+      ctx.addIssue({ code: "custom", message: "Invalid product identity" });
+  }
   if (v.freshness === "verified" && (v.evidenceRevision !== v.sourceRevision || !v.checks.length))
     ctx.addIssue({ code: "custom", message: "Verified evidence must match source revision and include checks" });
 });

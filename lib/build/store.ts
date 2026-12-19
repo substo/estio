@@ -153,6 +153,7 @@ export async function guidanceDoc(project: BuildProjectContext, path: string) {
   requireCondition(file, "Document not reported by the Mac");
   return file;
 }
+const ordinaryNode = nodeSpec.refine(spec => !spec.productIdentity, "Use product confirmation");
 export const operatorCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("merge"), id, revision: z.number().int() }).strict(),
   z.object({ action: z.literal("continue-workflow"), id, revision: z.number().int(), text: z.string().trim().min(3).max(2000) }).strict(),
@@ -167,7 +168,7 @@ export const operatorCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("daily"), enabled: z.boolean(), profileId: id }).strict(),
   z.object({ action: z.literal("recheck"), bucket: id, evidence: z.string().min(10).max(2000) }).strict(),
   z.object({ action: z.literal("profiles"), revision: z.number().int(), profiles: profilesSpec }).strict(),
-  z.object({ action: z.literal("node"), id, revision: z.number().int(), spec: nodeSpec }).strict(),
+  z.object({ action: z.literal("node"), id, revision: z.number().int(), spec: ordinaryNode }).strict(),
   z.object({ action: z.literal("edge"), edge: edgeSpec }).strict(),
   z.object({ action: z.literal("propose"), key: id, spec: jobSpec }).strict(),
   z.object({ action: z.literal("approve"), id, revision: z.number().int() }).strict(),
@@ -262,10 +263,13 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
         return updateControl({ profiles: json(input.profiles), revision: { increment: 1 } });
       }
       case "node": {
+        input.spec = ordinaryNode.parse(input.spec);
         const old = await tx.buildNode.findUnique({ where: nodeKey(input.id) });
         requireCondition((old?.revision ?? 0) === input.revision, "Node changed; reload");
+        const previous = old && nodeSpec.parse(old.spec);
+        requireCondition(!previous?.productIdentity, "Use product confirmation");
         // An owner rename is kept; scanner derivation never overwrites it.
-        if (old && nodeSpec.parse(old.spec).name !== input.spec.name) input.spec = { ...input.spec, naming: "owner" };
+        if (previous && previous.name !== input.spec.name) input.spec = { ...input.spec, naming: "owner" };
         const select = { id: true, revision: true };
         if (!old) return tx.buildNode.create({ data: { projectId, id: input.id, spec: json(input.spec) }, select });
         return tx.buildNode.update({ where: { ...nodeKey(input.id), revision: input.revision }, select, data: { spec: json(input.spec), revision: { increment: 1 } } });
@@ -274,7 +278,7 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
         const node = await tx.buildNode.findUniqueOrThrow({ where: nodeKey(input.id) });
         requireCondition(node.revision === input.revision, "Screen changed; reload");
         const { draft, ...spec } = nodeSpec.parse(node.spec);
-        requireCondition(draft, "No draft on this screen");
+        requireCondition(spec.kind === "page" && draft, "No draft on this screen");
         if (input.decision === "discard") return tx.buildNode.update({ where: { ...nodeKey(node.id), revision: node.revision }, select: { id: true, revision: true }, data: { spec: json(spec), revision: { increment: 1 } } });
         // Confirming makes the draft the screen's description and approved intent, and adds its features under the screen.
         const confirmed = { ...spec, purpose: draft.purpose, journey: draft.journey, intent: draft.purpose, coverage: "confirmed" as const };
@@ -282,7 +286,17 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
         for (const f of draft.features) {
           const featureId = `feature-${createHash("sha256").update(`${node.id}:${f.name.toLowerCase()}`).digest("hex").slice(0, 24)}`;
           const feature = nodeSpec.parse({ ...confirmed, name: f.name, purpose: f.purpose, intent: f.purpose, journey: f.journey || "Not described", kind: "feature", observed: `Drafted by review ${draft.from}; confirmed by owner`, freshness: "unknown", coverage: "confirmed", checks: [], evidenceRevision: undefined, naming: "owner", route: confirmed.route });
-          await tx.buildNode.upsert({ where: nodeKey(featureId), create: { projectId, id: featureId, spec: json(feature) }, update: {} });
+          // A generated key cannot establish ownership. Preserve repeated legacy
+          // drafts only when this page already contains that unmanaged feature.
+          const existing = await tx.buildNode.findUnique({ where: nodeKey(featureId), select: { spec: true } });
+          if (existing) {
+            const prior = nodeSpec.parse(existing.spec);
+            const linked = await tx.buildEdge.findFirst({ where: { projectId, fromId: node.id, toId: featureId, kind: "contains" } });
+            requireCondition(linked && !prior.productIdentity && prior.kind === "feature" &&
+              prior.name === feature.name && prior.app === feature.app, "Feature ownership needs review");
+            continue;
+          }
+          await tx.buildNode.create({ data: { projectId, id: featureId, spec: json(feature) } });
           await tx.buildEdge.upsert({ where: { projectId_fromId_toId_kind: { projectId, fromId: node.id, toId: featureId, kind: "contains" } }, create: { projectId, fromId: node.id, toId: featureId, kind: "contains", evidence: { source: "Owner confirmed draft", revision: confirmed.sourceRevision, coverage: "confirmed" } }, update: {} });
         }
         return { confirmed: node.id, features: draft.features.length };
