@@ -1,6 +1,6 @@
-# Connect the live Automation dashboard
+# Live client integration notes
 
-This checkout adds standalone client files under `app/(main)/settings/automation/`. Connect them once the Settings UI branch and this branch are together. Keep the existing save action, pacing controls, Mac protection and activity sections. The [API handoff](phase-1.md) defines the response.
+The page now uses this contract. See [integration results and release checks](verification.md). The original handoff follows.
 
 ## Server page
 

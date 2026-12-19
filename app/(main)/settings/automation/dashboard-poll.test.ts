@@ -174,3 +174,17 @@ test("Mac deadlines trigger an early refresh even when the queue is empty", asyn
   tick(1000);
   assert.equal(calls.length, 4);
 });
+
+test("check-in expiry requests a fresh report and a slow read keeps the server clock moving", async t => {
+  const { calls, reply, poll, tick } = harness(t);
+  const mac = { online: true, seenAt: asOf - 88_750, holds: { comments: { reason: "verification" } } };
+  await reply({ ...snapshot, macs: [mac] });
+  tick(1249);
+  assert.equal(calls.length, 1);
+  tick(1);
+  assert.equal(calls.length, 2);
+  assert.equal(poll.read()?.now, asOf + 1250);
+  tick(2000);
+  assert.equal(poll.read()?.now, asOf + 3250);
+  assert.equal(calls.length, 2);
+});

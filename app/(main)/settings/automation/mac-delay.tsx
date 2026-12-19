@@ -27,7 +27,7 @@ function MeasuredWork({ workload }: { workload: AutomationWorkload }) {
     <p>{dominant.length
       ? <>The largest share was <strong>{percent}</strong> ({dominant.map(key => metrics[key].toLowerCase()).join(" and ")}).</>
       : "All measurements were zero. The minimum interval applies."}
-      {" "}The Mac scales the interval by this share and rounds up to whole seconds.</p>
+      {" "}The Mac adds this share of the range to the minimum and rounds up to whole seconds.</p>
     <dl className="grid gap-1">
       {keys.map(key => {
         const format = (n: number) => key === "durationMs" ? seconds(n) : n;
@@ -42,7 +42,8 @@ function MeasuredWork({ workload }: { workload: AutomationWorkload }) {
 
 function Interval({ value }: { value: NonNullable<AutomationDelay["atCompletion"]> }) {
   const { seconds } = useDashboardTime();
-  return <><strong>{seconds(value.intervalMs)}</strong> ({value.minIntervalSeconds}–{value.maxIntervalSeconds} s, settings v{value.configVersion})</>;
+  const { minIntervalSeconds: min, maxIntervalSeconds: max } = value;
+  return <><strong>{seconds(value.intervalMs)}</strong> ({min === max ? "fixed" : `${min}–${max} s`}, settings v{value.configVersion})</>;
 }
 
 export function MacDelayEvidence({ device, now, stale }: {

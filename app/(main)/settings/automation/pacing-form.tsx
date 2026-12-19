@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { FormButton } from "@/components/form/button";
 import type { AutomationConfig, PlatformPacing } from "@/lib/studio/automation-policy";
-import { saveAutomationAction } from "./actions";
+import { saveAutomationAction, type AutomationFormState } from "./actions";
 import {
   matchingPreset, pacingDraft, pacingErrors, pacingFields, pacingPresets, samePacingDraft,
   type PacingDraft, type PacingField, type PacingPreset,
@@ -22,7 +22,7 @@ const presets = [
 
 function PresetPicker({ selected, onSelect }: { selected: PacingPreset; onSelect: (preset: PacingPreset) => void }) {
   return <fieldset className="min-w-0">
-    <legend className="fm-h4 mb-2">Activity preset</legend>
+    <legend className="fm-h4 pb-2">Activity preset</legend>
     <div className="grid gap-2 sm:grid-cols-3">
       {presets.map(({ key, label }) => {
         const profile = key === "custom" ? null : pacingPresets[key];
@@ -59,7 +59,7 @@ function PacingFields({ scope, draft, editable, showErrors, onChange }: {
   return <div className="grid gap-4 md:grid-cols-[minmax(0,0.82fr)_minmax(0,1.3fr)_minmax(0,1fr)]">
     {groups.map(group => <fieldset key={group.label} className="min-w-0 border-t border-form-line pt-2">
       <legend className="fm-h4 pr-2">{group.label}</legend>
-      <p className="fm-meta mb-2">{group.help}</p>
+      <p className="fm-meta pb-2">{group.help}</p>
       <div className="grid gap-2">
         {group.fields.map(key => {
           const name: FieldName = `${scope}.${key}`;
@@ -70,7 +70,7 @@ function PacingFields({ scope, draft, editable, showErrors, onChange }: {
             {editable ? <>
               <label className="fm-meta font-medium" htmlFor={name}>{label}</label>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <input id={name} name={name} className="fm-field max-w-24" inputMode="numeric" type="number" step={1}
+                <input id={name} name={name} className="fm-field max-w-24 ring-1 ring-inset ring-form-line" inputMode="numeric" type="number" step={1}
                   min={bounds.min} max={bounds.max} required={key !== "commentsPerHour"} placeholder={key === "commentsPerHour" ? "Off" : undefined}
                   value={draft[key]} onChange={event => onChange?.(key, event.target.value)}
                   aria-invalid={Boolean(error)} aria-describedby={`${name}-range${error ? ` ${name}-error` : ""}`} />
@@ -88,8 +88,9 @@ function PacingFields({ scope, draft, editable, showErrors, onChange }: {
   </div>;
 }
 
-function PacingEditor({ locationId, config, action, pending }: {
+function PacingEditor({ locationId, config, action, pending, awaitingSave, savedMessage }: {
   locationId: string; config: AutomationConfig; action: (data: FormData) => void; pending: boolean;
+  awaitingSave: boolean; savedMessage?: string;
 }) {
   const { defaults, youtube } = config.value;
   const [selected, setSelected] = useState<PacingPreset>(() => matchingPreset(pacingDraft(defaults)));
@@ -138,7 +139,10 @@ function PacingEditor({ locationId, config, action, pending }: {
     <input type="hidden" name="schemaVersion" value="2" />
     <fieldset disabled={pending} className="grid min-w-0 gap-4">
       <legend className="sr-only">Default limits</legend>
-      <PresetPicker selected={selected} onSelect={selectPreset} />
+      <div className="grid gap-2">
+        <PresetPicker selected={selected} onSelect={selectPreset} />
+        {overrideEnabled && <p className="fm-meta">YouTube uses separate limits. Changing the preset only changes the defaults.</p>}
+      </div>
       <PacingFields scope="defaults" draft={values} editable onChange={editDefault} showErrors={submitted} />
       <OverrideDisclosure disclosureRef={youtubeDisclosure} enabled={overrideEnabled}>
         <label className="fm-body flex items-center gap-2">
@@ -160,20 +164,21 @@ function PacingEditor({ locationId, config, action, pending }: {
       <button ref={restore} type="submit" name="intent" value="reset" hidden />
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <FormButton type="button" disabled={pending}>Restore recommended settings</FormButton>
+          <FormButton type="button" variant="surface" className="max-w-full !whitespace-normal" disabled={pending}>Restore recommended settings</FormButton>
         </AlertDialogTrigger>
-        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+        <AlertDialogContent className="max-h-[90dvh] w-[min(94vw,30rem)] overflow-y-auto rounded-xl font-form">
           <AlertDialogHeader>
             <AlertDialogTitle>Restore recommended settings?</AlertDialogTitle>
             <AlertDialogDescription>This replaces the saved default limits and removes the YouTube override.</AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="gap-y-2">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => restore.current?.click()}>Restore settings</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {dirty && !pending ? <span className="fm-meta">Unsaved changes</span> : null}
+      {!pending && !awaitingSave && (dirty ? <span className="fm-meta">Unsaved changes</span>
+        : savedMessage && <span role="status" className="fm-set-status">{savedMessage}</span>)}
     </div>
   </form>;
 }
@@ -201,16 +206,33 @@ function ReadOnlyPacing({ defaults, youtube }: { defaults: PlatformPacing; youtu
   </>;
 }
 
-function EditablePacing({ locationId, config }: { locationId: string; config: AutomationConfig }) {
-  const [state, action, pending] = useActionState(saveAutomationAction, {});
+type EditorProps = {
+  locationId: string;
+  config: AutomationConfig;
+  onSavedAction: () => void;
+  awaitingSave: boolean;
+};
+
+function EditablePacing({ locationId, config, onSavedAction, awaitingSave }: EditorProps) {
+  const [state, action, pending] = useActionState(async (previous: AutomationFormState, data: FormData) => {
+    let result: AutomationFormState;
+    try {
+      result = await saveAutomationAction(previous, data);
+    } catch {
+      // A disconnected tab cannot know whether the write reached the server.
+      return { error: "Could not confirm the save. Check the saved limits before trying again." };
+    }
+    if (result.message && !result.error) onSavedAction();
+    return result;
+  }, {});
   return <>
-    <PacingEditor key={config.version} locationId={locationId} config={config} action={action} pending={pending} />
+    <PacingEditor key={config.version} locationId={locationId} config={config} action={action} pending={pending}
+      awaitingSave={awaitingSave} savedMessage={state.message} />
     {pending ? <p role="status" className="fm-set-status">Saving limits…</p> : null}
     {state.error && !pending ? <p role="alert" className="fm-set-status fm-set-status--error">{state.error}</p> : null}
-    {state.message && !pending ? <p role="status" className="fm-set-status">{state.message}</p> : null}
   </>;
 }
 
-export function PacingForm({ locationId, config, canEdit }: { locationId: string; config: AutomationConfig; canEdit: boolean }) {
-  return canEdit ? <EditablePacing locationId={locationId} config={config} /> : <ReadOnlyPacing {...config.value} />;
+export function PacingForm({ canEdit, ...props }: EditorProps & { canEdit: boolean }) {
+  return canEdit ? <EditablePacing {...props} /> : <ReadOnlyPacing {...props.config.value} />;
 }

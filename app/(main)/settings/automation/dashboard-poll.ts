@@ -1,7 +1,12 @@
 import {
-  automationDashboardPath, automationPollMs, type AutomationDashboard,
+  automationDashboardPath, automationPollMs, type AutomationDashboard, type AutomationDashboardMac,
 } from "@/lib/studio/automation-dashboard";
 import { automationBuckets, automationConfigSchema, type AutomationConfig } from "@/lib/studio/automation-policy";
+import { DEVICE_ONLINE_SECONDS } from "@/lib/studio/devices-policy";
+
+export function checkInExpires(mac: AutomationDashboardMac) {
+  return mac.seenAt == null ? 0 : mac.seenAt + DEVICE_ONLINE_SECONDS * 1000;
+}
 
 export type DashboardState = {
   snapshot: AutomationDashboard;
@@ -19,6 +24,7 @@ function nextDeadline({ queue, macs, asOf }: AutomationDashboard) {
   }
   for (const job of queue.jobs) consider(job.retryAt);
   for (const mac of macs) {
+    if (mac.online) consider(checkInExpires(mac));
     consider(mac.delay?.current?.eligibleAt);
     consider(mac.platformRetryAt);
     for (const bucket of automationBuckets) {
@@ -66,7 +72,7 @@ export function createDashboardPoll(locationId: string, initial: AutomationDashb
     }
   }
 
-  // Only tick while a countdown is visible. The poll timer owns expiry, even
+  // Tick for timed holds and expiring check-ins. The poll timer owns expiry, even
   // when the tab throttles second ticks. Never advance an old snapshot on error.
   function schedule(snapshot: AutomationDashboard) {
     const received = performance.now();
@@ -77,7 +83,8 @@ export function createDashboardPoll(locationId: string, initial: AutomationDashb
     function advance() {
       const now = snapshot.asOf + Math.floor(performance.now() - received);
       update({ now });
-      if (now < deadline) tick = setTimeout(advance, Math.min(1000, deadline - now));
+      // A slow read at one deadline must not freeze another Mac's clock.
+      tick = setTimeout(advance, now < deadline ? Math.min(1000, deadline - now) : 1000);
     }
     tick = setTimeout(advance, Math.min(1000, delay));
   }

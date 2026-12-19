@@ -25,6 +25,7 @@ const reasons = {
 
 function explanation(job: AutomationJob, mac?: AutomationDashboardMac) {
   if (job.reason === "processing_blocked" && mac?.processingBlock) return mac.processingBlock;
+  if (job.reason === "verification") return "YouTube asked for verification on this Mac.";
   if (job.hold?.reason === job.reason) return automationHoldMessage(job.hold);
   return Object.hasOwn(reasons, job.reason) ? reasons[job.reason as keyof typeof reasons] : "Waiting for a Mac update.";
 }
@@ -47,8 +48,8 @@ function QueueRow({ job, mac, now, stale }: {
           : label}</span>
       </div>
       <p className="fm-meta">
-        {mac ? <a className="fm-link" href={`#automation-mac-${encodeURIComponent(mac.id)}`}><bdi>{mac.name || "Paired Mac"}</bdi></a>
-          : "Mac unavailable"} · {bucketNames[job.bucket]}
+        {mac && <><a className="fm-link" href={`#automation-mac-${encodeURIComponent(mac.id)}`}><bdi>{mac.name || "Paired Mac"}</bdi></a> · </>}
+        {bucketNames[job.bucket]}
       </p>
     </div>
     <div className="grid min-w-0 flex-[1.4_1_17rem] gap-1">

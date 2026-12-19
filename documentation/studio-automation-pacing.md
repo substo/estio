@@ -80,6 +80,6 @@ The document key is `LOCATION / <active Location ID> / location.automation`. `re
 
 Run `bash scripts/test-studio-character-sheet.sh` for disposable PostgreSQL 17 tests of source and video admission, duplicate requests, saved rows, and lease deferral. The TypeScript tests cover fake time, restart, bounded workload, upgrades, heartbeat validation, policy and the settings action. Phase 3 covers desktop, mobile and keyboard behavior in a local fixture. Signed-in tests and Mac acknowledgment remain release checks.
 
-## Dashboard candidate
+## Automation dashboard
 
-The [phase 1 handoff](2026-12-19-automation-dashboard/phase-1.md) describes the read-only queue API and the optional completion evidence in Companion 114. Companion 113 remains compatible. The new report field records the interval settings at completion. A later acknowledgment cannot establish those historical settings.
+The [integration checks](2026-12-19-automation-dashboard/verification.md) cover the live Settings page and release smoke steps. The [phase 1 handoff](2026-12-19-automation-dashboard/phase-1.md) describes the read-only queue API and the optional completion evidence in Companion 114. Companion 113 remains compatible. The new report field records the interval settings at completion. A later acknowledgment cannot establish those historical settings.
