@@ -6,9 +6,10 @@ import { getSubstoLocationActor } from "@/lib/locations/substo-locations";
 import { saveWebsiteSettings } from "@/lib/substo-sites/service";
 export type WebsiteFormState = { error?: string; message?: string };
 export async function saveSubstoWebsiteAction(_previous: WebsiteFormState, formData: FormData): Promise<WebsiteFormState> {
-  await assertCrmActionAllowed("content/website/actions.ts", "saveSubstoWebsiteAction");
+  await assertCrmActionAllowed("settings/website/actions.ts", "saveSubstoWebsiteAction");
   const actor = await getSubstoLocationActor();
-  if (!actor) return { error: "Brand admin access is required." };
+  if (actor?.role !== "ADMIN") return { error: "Brand admin access is required." };
+  if (formData.get("locationId") !== actor.locationId) return { error: "The active brand changed. Reload Website settings and try again." };
   const location = await db.location.findUniqueOrThrow({ where: { id: actor.locationId }, select: { isPlatformMaster: true, websiteSlug: true, websitePublished: true } });
   if (formData.get("published") === "on" && !location.isPlatformMaster && !location.websitePublished) {
     const domain = await db.publicSiteDomain.findFirst({ where: { locationId: actor.locationId, role: "CANONICAL", status: "ACTIVE" }, select: { id: true } });
@@ -17,7 +18,8 @@ export async function saveSubstoWebsiteAction(_previous: WebsiteFormState, formD
   const result = await saveWebsiteSettings(db, actor, {
     slug: location.websiteSlug, published: formData.get("published") === "on",
   });
-  revalidatePath("/admin/content/website");
+  revalidatePath("/settings/website");
+  revalidatePath("/settings/website/domains");
   revalidatePath("/admin/content/pages");
   revalidatePath("/admin/content/posts");
   return result;

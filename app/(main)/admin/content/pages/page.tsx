@@ -76,7 +76,7 @@ export default async function PagesListPage() {
                 actions={<FormButtonLink href="/admin/content/pages/new" variant="primary" icon={<Plus aria-hidden="true" />}>Create page</FormButtonLink>}
             />
 
-            {realm === "substo" ? <p className="fm-meta"><Link className="fm-link" href="/admin/content/website">Manage brand website</Link>{substoBase ? ". Your published pages are public." : ". Publish the brand website to make published pages public."}</p> : null}
+            {realm === "substo" ? <p className="fm-meta"><Link className="fm-link" href="/settings/website">Manage brand website</Link>{substoBase ? ". Your published pages are public." : ". Publish the brand website to make published pages public."}</p> : null}
 
             {rows.length > 0 ? <>
                 <div className="fm-table-wrap fm-table-wrap--cards">

@@ -56,7 +56,7 @@ export default async function PostsListPage() {
                 actions={<FormButtonLink href="/admin/content/posts/new" variant="primary" icon={<Plus aria-hidden="true" />}>Create post</FormButtonLink>}
             />
 
-            {realm === "substo" ? <p className="fm-meta"><Link className="fm-link" href="/admin/content/website">Manage brand website</Link>{substoBase ? ". Your published posts are public." : ". Publish the brand website to make published posts public."}</p> : null}
+            {realm === "substo" ? <p className="fm-meta"><Link className="fm-link" href="/settings/website">Manage brand website</Link>{substoBase ? ". Your published posts are public." : ". Publish the brand website to make published posts public."}</p> : null}
 
             {posts.length === 0 ? (
                 <EmptyState title="No posts yet" action={<FormButtonLink href="/admin/content/posts/new" variant="primary">Write the first post</FormButtonLink>}>

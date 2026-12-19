@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Check, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +38,7 @@ export function PublicSiteDomainManager({
     locationId: string;
     initialDomains: ManagedDomain[];
 }) {
+    const router = useRouter();
     const [domains, setDomains] = useState(initialDomains);
     const [hostname, setHostname] = useState("");
     const [busyId, setBusyId] = useState<string | null>(null);
@@ -85,6 +87,7 @@ export function PublicSiteDomainManager({
                 body: JSON.stringify({ locationId }),
             }));
             if (payload.domains) setDomains(payload.domains);
+            router.refresh();
             toast.success(action === "verify" ? "Verification completed." : "Provisioning completed.");
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Domain operation failed.");
@@ -108,6 +111,7 @@ export function PublicSiteDomainManager({
             setDomains(payload.domains || []);
             setReleasing(null);
             setReleaseText("");
+            router.refresh();
             toast.success("Domain released.");
         } catch (error) {
             setReleaseError(error instanceof Error ? error.message : "Could not release the domain. Try again.");

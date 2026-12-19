@@ -3,6 +3,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
+import { isSubstoCrmAction } from "@/lib/auth/substo-crm-actions";
 
 function load(file: string, dependencies: Record<string, unknown>): any {
     const module = { exports: {} };
@@ -75,4 +76,61 @@ test("shared homepage action rejects foreign brands/property sections and saves 
     assert.equal(writes.length, 1); assert.equal(writes[0].locationId, "own-brand");
     assert.equal(writes[0].patch.heroContent.headline, "Our business");
     assert.deepEqual(Array.from(writes[0].patch.homeSections, (section: any) => section.type), ["hero", "features"]);
+});
+
+test("website publication requires the current Substo brand admin before reading or writing", async () => {
+    let actor: { role: string; locationId: string } | null = null;
+    const reads: string[] = [];
+    const writes: string[] = [];
+    const invalidated: string[] = [];
+    const actions = load("app/(main)/settings/website/actions.ts", {
+        "@/lib/auth/crm-action-guard": { assertCrmActionAllowed: async (module: string, action: string) => {
+            assert.equal(isSubstoCrmAction(module, action), true);
+        } },
+        "@/lib/locations/substo-locations": { getSubstoLocationActor: async () => actor },
+        "@/lib/db": { location: { findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+            reads.push(where.id);
+            return { isPlatformMaster: true, websiteSlug: "substo", websitePublished: true };
+        } } },
+        "@/lib/substo-sites/service": { saveWebsiteSettings: async (_db: unknown, owner: { locationId: string }) => {
+            writes.push(owner.locationId);
+            return { message: "Saved" };
+        } },
+        "next/cache": { revalidatePath: (path: string) => invalidated.push(path) },
+    });
+    const form = new FormData();
+    form.set("locationId", "active-brand");
+    assert.match((await actions.saveSubstoWebsiteAction({}, form)).error, /admin access/);
+    actor = { role: "MEMBER", locationId: "active-brand" };
+    assert.match((await actions.saveSubstoWebsiteAction({}, form)).error, /admin access/);
+    actor = { role: "ADMIN", locationId: "other-brand" };
+    assert.match((await actions.saveSubstoWebsiteAction({}, form)).error, /active brand changed/);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(writes, []);
+    actor = { role: "ADMIN", locationId: "active-brand" };
+    assert.equal((await actions.saveSubstoWebsiteAction({}, form)).message, "Saved");
+    assert.deepEqual(reads, ["active-brand"]);
+    assert.deepEqual(writes, ["active-brand"]);
+    assert.ok(invalidated.includes("/settings/website"));
+    assert.ok(invalidated.includes("/settings/website/domains"));
+});
+
+test("domain writes require the authenticated active Location admin in either app", async () => {
+    let actor: unknown;
+    const { requirePublicSiteDomainAdmin } = load("lib/public-site-domains/api-auth.ts", {
+        "@/lib/auth/active-location": { resolveActiveLocation: async () => actor },
+    });
+    actor = { location: null, role: null };
+    assert.equal(await requirePublicSiteDomainAdmin("current"), null);
+    for (const authRealm of ["estio", "substo"]) {
+        const location = { id: "current", authRealm, isPlatformMaster: false };
+        const identity = { user: { id: "user" }, clerkUserId: "clerk" };
+        actor = { location, ...identity, role: "MEMBER" };
+        assert.equal(await requirePublicSiteDomainAdmin(location.id), null);
+        actor = { location, ...identity, role: "ADMIN" };
+        assert.equal(await requirePublicSiteDomainAdmin("other"), null);
+        assert.equal((await requirePublicSiteDomainAdmin(location.id)).userId, "user");
+        actor = { location: { ...location, isPlatformMaster: true }, ...identity, role: "ADMIN" };
+        assert.equal(await requirePublicSiteDomainAdmin(location.id), null);
+    }
 });

@@ -1,5 +1,6 @@
 import { getWebsiteHostname } from "@/lib/public-site-domains/website-address";
 import db from "@/lib/db";
+import { WebsiteSettingsLink } from "@/components/website/website-settings-link";
 import Link from "next/link";
 import { loadKnowledgeWebsiteWorkspace } from "@/lib/studio/knowledge-website";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -15,7 +16,10 @@ export default async function KnowledgePublicationPage({ params }: { params: Pro
   return <main className="knowledge-form mx-auto w-full max-w-4xl space-y-5 p-4 sm:p-8">
     <Link className="studio-action" href={state.subjectName ? `/studio/knowledge/subjects/${subjectId}` : "/studio/knowledge"}>Back to Knowledge</Link>
     <header>
-      <h1 className="text-2xl font-semibold">Website publication</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Website publication</h1>
+        <WebsiteSettingsLink from="studio" />
+      </div>
       {state.subjectName && <p className="break-words text-muted-foreground">{state.subjectName}</p>}
     </header>
     <PublicationForm key={`${locationId}:${subjectId}`} {...{ state, hostname, locationId, subjectId }} />

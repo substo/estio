@@ -18,7 +18,6 @@ import {
   Radar,
   Radio,
   Palette,
-  Rocket,
   SquareMenu,
   UsersRound,
 } from "lucide-react"
@@ -109,12 +108,6 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     label: "Website",
     disclosure: { icon: PanelsTopLeft, openWhenActive: true },
     items: [
-      {
-        href: "/admin/content/website",
-        label: "Publishing",
-        icon: Rocket,
-        activePath: (pathname) => pathname === "/admin/content/website",
-      },
       {
         href: "/admin/content/home",
         label: "Homepage",
