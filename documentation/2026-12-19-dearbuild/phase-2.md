@@ -88,8 +88,6 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 ### Remaining worker work
 
 - Distinguish out-of-order progress under the same live lease from messages that arrive after a lease ends. Confirm a stopped writer independently before any takeover. Expiry alone cannot authorize a retry.
-- **2.1b4d** ties each watch report to its requesting poll, worker, project, URL and reference revision. Test delayed reports across daily intervals and changed or closed watches.
-- **2.1b5e** isolates local checkpoints, cached evidence, delivery artifacts and private receipts by trusted project and repository. Preserve earlier files during recovery.
 - Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
 
 ### Combined evidence at 3d72dc31
@@ -180,3 +178,33 @@ The [rehearsal](combined-checks.md) used the actual HTTP handlers, synthetic cre
 Ran the combined setup with one test process at a time for access, external reporting, project access, worker identity, inventory provenance, action scope, transport, reports, conversation scope, conversation handoff, leases, product identity and diagnostics. All 96 Node tests passed with no skips. All seven Python recovery tests passed. The HTTP tests rejected reporting credentials and incorrect worker IDs for claims, dispatch and completion. They rejected older action requests and accepted a current claim with no work. The action tests rejected late reports across retries by the same worker.
 
 Both implementation branches passed focused strict TypeScript separately. The combined run used the focused runtime tests and Git whitespace checks. It did not repeat the compiler during another checkout's build. The temporary source copy, generated clients and fixture databases were removed. Both task checkouts are registered, clean and retained because the changes remain unpublished. Neither had compiler output to reclaim. No live credentials, shared database, service activation, release merge, full application build, push or deployment formed part of this verification.
+
+## Task 2.2b1 — Store confirmed names and links
+
+Included `13220da8` as `ad989710`. The [identity service](product-identity-store.md) retains the original feature ID and gives each confirmed process a stable ID. A rename preserves the previous name in history. Only explicit confirmation makes it a search alias. The service checks the administrator again after locking and requires the expected revision. Tests used disposable PostgreSQL. There is no public write command.
+
+**Keep shared writes disabled.** The [compatibility check](combined-checks.md) at `31dd2100` uses the reader from release revision `3b7c7ee7`. That reader rejects a feature with identity history and a process record. All active readers and the rollback revision must support both formats before the first shared write. Preserve existing records during recovery.
+
+A separate fixture at `ad989710` showed that the workspace snapshot returned the synthetic approving operator's internal ID. No live records were involved. Task 2.2b2 must remove private attribution and confirmation history from workspace responses while preserving authorized lookup. Check the browser, worker and conversation paths. Complete the 2.1b6 access audit and resolve pilot findings before connecting shared writes.
+
+## Tasks 2.1b4d and 2.1b5e — Watch reports and local worker files
+
+Included `de3b6ba7` as `949b1470` and `290d6ac6` as `3b3c53c3`.
+
+- [Watch reports](watch-receipts.md) require a single-use receipt for the poll, worker, project, reference, URL and revision. It expires after five minutes. Idle polls leave node revisions unchanged. Older clients receive no watches. The earlier server rejects the new poll format. Use matching versions.
+- [Local recovery](worker-storage.md) keeps checkpoints, results, delivery files and receipts under the verified project and repository. Job and action IDs stay stable. Matching older files block use until an operator verifies their ownership. Preserve those files. In-memory caches end with the process.
+- The first combined run exposed an obsolete response in the storage test's fake server. At `1c23e53e` the fixture checks the poll protocol and returns an empty watch list. All 24 focused worker tests passed. The application protocol stayed unchanged.
+
+### Combined evidence at 1c23e53e
+
+The [combined checks](combined-checks.md) passed 358 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The additional HTTP rehearsal used a synthetic credential and a disposable database. It verified 2,441 records, 9,184 links and 161 pages. A second scan changed zero records. Missing configuration and partial inventory both failed. The workspace omitted the admission receipt and the server rejected reuse of the synthetic authorization.
+
+Git whitespace checks passed. Temporary sources, clients and databases were removed. All three unpublished task checkouts remain available for integration. They had no build output to reclaim. No shared database, live worker, full application build, release merge, push or deployment was involved.
+
+## Task 2.3 — Preserve feedback and decisions
+
+1. **2.3a — Define revision rules offline.** Preserve the original request, source, author, scope and evidence. Test edits, dismissal, supersession, stale requests and conflicting decisions. A draft from an agent needs explicit owner acceptance.
+2. **2.3b — Store the revision history.** After the pilot access audit, add transactional persistence with a checked predecessor and one current revision per subject and decision. Rehearse concurrent edits, retries, rollback and restore. Preserve existing memory and references.
+3. **2.3c — Connect owner review.** Authorize the operator and resolve the confirmed feature, area and edition. Show the original feedback, proposed change, reason and evidence together. Preserve previous decisions and attribution. Route uncertain matches to review. Acceptance of a decision grants no execution authority.
+
+Use Studio Library → Add source for the first retrieval check. After a confirmed rename, a new conversation must still find the decision to preserve a human note on a duplicate URL. Cite the accepted revision. Exclude superseded guidance and decisions from another project or edition.
