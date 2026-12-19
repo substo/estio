@@ -6,7 +6,7 @@ import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { difficulty, type Profile } from "@/lib/build/contract";
 import { modelGuidance, unknownGuidance } from "@/lib/build/model-guidance";
 import { loop } from "@/lib/build/factory-guide";
-import { TalkEntry, TalkSheet, type PastTalk, type Talk, type TalkView } from "./talk";
+import { TalkEntry, TalkSheet, type PastTalk, type Talk, type TalkDraft, type TalkView } from "./talk";
 import { talkIdOfJob } from "@/lib/build/conversations";
 import { Playbook } from "./playbook";
 import { btn, solid, field, label } from "./ui";
@@ -21,6 +21,7 @@ import type { MemoryEntry } from "@/lib/build/memory";
 import type { Usage } from "@/lib/build/contract";
 import { deriveWorkspaceStatus, heartbeatMaxAge, inventoryMaxAge, pendingBlockers, type WorkspaceStatus } from "./status";
 import { DearBuildAccess, useBuildRequests } from "./access-boundary";
+import { isSubjectConflict, reviewSubjectText, type TalkSelection } from "./talk-selection";
 
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
 type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
@@ -49,7 +50,18 @@ function Workspace() {
   const { read, command, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<{ data: Data | null; receivedAt: number | null; failed: boolean }>({ data: null, receivedAt: null, failed: false });
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const [settings, setSettings] = useState(false), [talkView, setTalkView] = useState<TalkView>(null);
+  const [settings, setSettings] = useState(false), [talkView, setTalkViewState] = useState<TalkView>(null);
+  const currentTalkView = useRef<TalkView>(null);
+  const setTalkView = useCallback((view: TalkView) => {
+    currentTalkView.current = view;
+    setTalkViewState(view);
+  }, []);
+  const isCurrentTalkView = useCallback((view: TalkView) => currentTalkView.current === view, []);
+  const [reviewDraft, setReviewDraft] = useState<TalkDraft | null>(null);
+  const [subjectReviews, setSubjectReviews] = useState<ReadonlySet<string>>(() => new Set());
+  const requireSubjectReview = useCallback((ids: string[]) => {
+    setSubjectReviews(previous => ids.every(id => previous.has(id)) ? previous : new Set([...previous, ...ids]));
+  }, []);
   const [queueChanging, setQueueChanging] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const requests = useRef({ started: 0, applied: 0 });
@@ -64,15 +76,24 @@ function Workspace() {
       if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
       setSnapshot({ data, receivedAt: Date.now(), failed: false });
+      const revisions = new Map(data.nodes.map(node => [node.id, node.revision]));
+      // The server can read the map and the conversation at different times.
+      requireSubjectReview([...(data.talks ?? []), ...(data.pastTalks ?? [])].filter(t => {
+        const subject = t.plan?.subject;
+        return t.plan?.subjectReview || (subject && (revisions.get(subject.id) ?? 0) > subject.revision);
+      }).map(t => t.id));
     } catch {
       if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
       setSnapshot(previous => ({ ...previous, failed: true }));
     }
-  }, [isDenied, read]);
+  }, [isDenied, read, requireSubjectReview]);
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
   const send: Send = async input => {
     if (isDenied()) return false;
+    const operation = input as { action?: string; id?: string };
+    const job = data?.jobs.find(j => j.id === operation.id);
+    if (operation.action === "approve" && job && jobNeedsSubjectReview(job)) return false;
     setBusy(true);
     setError("");
     try {
@@ -80,7 +101,11 @@ function Workspace() {
       await load();
       return !isDenied();
     } catch (e) {
-      if (!isDenied()) setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e));
+      if (!isDenied()) {
+        const talkId = job && talkIdOfJob(job);
+        if (talkId && isSubjectConflict(e)) requireSubjectReview([talkId]);
+        setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e));
+      }
       return false;
     } finally {
       if (!isDenied()) setBusy(false);
@@ -113,13 +138,25 @@ function Workspace() {
     : status.heartbeat.state !== "recent" ? "DearBuild has no recent contact from the Mac worker. Review Settings before starting this plan."
     : null;
   const models = data?.control?.profiles.filter(p => p.enabled) ?? [];
-  // "Ask about this" opens a new conversation in the side sheet, with the subject filled in.
-  const ask = (text: string) => setTalkView({ mode: "new", seed: text, n: Date.now() });
+  const openDraft = (draft: TalkDraft) => setTalkView({ mode: "new", draft, n: Date.now() });
+  const ask = (text: string, selection?: TalkSelection) => {
+    const saved = selection ? reviewDraft : null;
+    if (saved) setReviewDraft(null);
+    openDraft({ text: saved?.text ?? text, selection, profileId: saved?.profileId, rejected: saved?.rejected });
+  };
   const [focus, setFocus] = useState<Focus>(null);
+  const reviewInProduct = (id: string, draft?: TalkDraft) => {
+    if (draft) setReviewDraft(draft);
+    setTalkView(null);
+    setFocus({ id, n: Date.now(), reviewSubject: true });
+    void load();
+  };
   const talkModels = models.filter(p => p.taskTypes.includes("review")).map(p => ({ id: p.id, name: w?.catalog?.find(c => c.provider === p.provider && c.model === p.model)?.name ?? p.model }));
   // Work ↔ conversation: a task started from a conversation links back to it.
   const allTalks = useMemo(() => new Map([...(data?.pastTalks ?? []), ...(data?.talks ?? [])].map(t => [t.id, t])), [data?.talks, data?.pastTalks]);
   const talkOf = (j: Job) => { const id = talkIdOfJob(j), t = id ? allTalks.get(id) : undefined; return t ? { id: t.id, title: t.title } : null; };
+  const jobNeedsSubjectReview = (job: Job) => subjectReviews.has(talkIdOfJob(job) ?? "");
+  const nodes = useMemo(() => new Map((data?.nodes ?? []).map(node => [node.id, node])), [data?.nodes]);
   const map = useMemo(() => productMap({ nodes: data?.nodes ?? [], edges: data?.edges ?? [], jobs: data?.jobs ?? [] }), [data?.nodes, data?.edges, data?.jobs]);
   return <FormScope frame className="min-h-dvh">
     <FormPage width="page" frame={false} className="grid-cols-1">
@@ -140,13 +177,19 @@ function Workspace() {
       </div>}
       {error && <p role="alert" className="rounded-lg bg-form-soft p-3 text-sm text-form-danger">{error}</p>}
       {settings && <Settings data={data} status={status} busy={busy || failed} send={send} close={() => { setSettings(false); settingsButton.current?.focus(); }} />}
-      {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} />}
-      {data && <TalkSheet view={talkView} setView={setTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
+      {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} subjectReviews={subjectReviews} />}
+      {reviewDraft && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-form-soft p-3">
+        <p role="status" className="text-sm">Your draft is saved. Open a confirmed Product record and choose Ask or change something to attach it.</p>
+        <button id="dearbuild-return-to-draft" className={btn} onClick={() => { openDraft(reviewDraft); setReviewDraft(null); }}>Return to draft</button>
+      </div>}
+      {data && <TalkSheet view={talkView} setView={setTalkView} isCurrentView={isCurrentTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
+        nodes={nodes} subjectReviews={subjectReviews} requireSubjectReview={requireSubjectReview} reviewInProduct={reviewInProduct}
         reveal={id => { setTalkView(null); setFocus({ id, n: Date.now() }); }}
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
-      {data && <NeedsYou data={data} busy={busy} send={send} status={status} openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
+      {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
+        openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} focus={focus}
-        talkOf={talkOf} openTalk={id => setTalkView({ mode: "talk", id })} />}
+        talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && <AppMap map={map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={id => setFocus({ id, n: Date.now() })} />}
       {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
     </FormPage>
@@ -169,7 +212,7 @@ function Row({ icon: Icon, title, detail, children }: { icon: LucideIcon; title:
 }
 
 /** Only what needs the owner, in plain words, with the one decision inline. Empty means nothing is waiting. */
-function NeedsYou({ data, busy, send, status, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; status: WorkspaceStatus; openSettings: () => void; openTalk: (id: string) => void }) {
+function NeedsYou({ data, busy, send, status, subjectReviews, jobNeedsSubjectReview, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; status: WorkspaceStatus; subjectReviews: ReadonlySet<string>; jobNeedsSubjectReview: (job: Job) => boolean; openSettings: () => void; openTalk: (id: string) => void }) {
   const rows: ReactNode[] = [];
   const retry = async (j: Job) => {
     if (await send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed on the DearBuild page that the previous attempt is not running" }))
@@ -183,17 +226,22 @@ function NeedsYou({ data, busy, send, status, openSettings, openTalk }: { data: 
   // Conversations waiting on the owner: a plan to start, or a question asked in T3.
   for (const t of data.talks ?? []) {
     const plan = t.plan?.items.length ? t.plan : null;
-    if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
+    if (subjectReviews.has(t.id)) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Review subject: ${t.title}`} detail={reviewSubjectText}><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
+    else if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
     else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
   }
   for (const j of data.jobs.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
     rows.push(<Row key={j.id} icon={CircleHelp} title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
   for (const j of data.jobs.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);
-  for (const j of data.jobs.filter(j => j.state === "failed")) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} failed retry={() => void retry(j)} />);
+  for (const j of data.jobs.filter(j => j.state === "failed")) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} failed retry={jobNeedsSubjectReview(j) ? undefined : () => void retry(j)} />);
   for (const j of data.jobs.filter(j => blockedStates.includes(j.state)))
-    rows.push(<Row key={j.id} icon={Pause} title={`${j.spec.title} is stuck`} detail={plainBlock(j)}><ConfirmButton label="Try again" ask={j.state === "blocked-lease-expired"} title="Is the earlier attempt stopped?" description={`Check that the T3 thread "Build: ${j.spec.title}" has stopped. Two attempts at once would change the same files.`} confirmLabel="It has stopped, try again" disabled={busy} onConfirm={() => void retry(j)} /><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Drop it</button></Row>);
-  for (const j of data.jobs.filter(j => j.state === "proposed"))
-    rows.push(<Row key={j.id} icon={Lightbulb} title={`Suggested: ${j.spec.title}`} detail={<>{j.spec.outcome}<br />{j.spec.reason}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "approve", id: j.id, revision: j.revision })}>Start</button><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Not now</button></Row>);
+    rows.push(<Row key={j.id} icon={Pause} title={`${j.spec.title} is stuck`} detail={plainBlock(j)}>{!jobNeedsSubjectReview(j) && <ConfirmButton label="Try again" ask={j.state === "blocked-lease-expired"} title="Is the earlier attempt stopped?" description={`Check that the T3 thread "Build: ${j.spec.title}" has stopped. Two attempts at once would change the same files.`} confirmLabel="It has stopped, try again" disabled={busy} onConfirm={() => void retry(j)} />}<button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Drop it</button></Row>);
+  for (const j of data.jobs.filter(j => j.state === "proposed")) {
+    const subjectReview = jobNeedsSubjectReview(j);
+    rows.push(<Row key={j.id} icon={Lightbulb} title={`Suggested: ${j.spec.title}`} detail={<>{j.spec.outcome}<br />{subjectReview ? "Review the conversation’s Product record before starting work." : j.spec.reason}</>}>
+      {!subjectReview && <button className={solid} disabled={busy} onClick={() => send({ action: "approve", id: j.id, revision: j.revision })}>Start</button>}
+      <button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Not now</button></Row>);
+  }
   for (const j of data.jobs.filter(j => {
     const c = cp(j);
     return j.state === "done" && (c.workflow?.state === "blocked"

@@ -78,26 +78,27 @@ function Technical({ job, model }: { job: Job; model?: string }) {
 }
 
 /** One piece of work inside a feature: a single line; opened, its own story or outcome, merge, feedback and details. */
-export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, openTalk, opened }: { job: Job; sameStory: boolean; profiles: Profile[]; release: Release | null; busy: boolean; send: Send;
-  talk?: { id: string; title: string } | null; openTalk?: (id: string) => void; opened?: number }) {
+export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, subjectReview, openTalk, opened }: { job: Job; sameStory: boolean; profiles: Profile[]; release: Release | null; busy: boolean; send: Send;
+  talk?: { id: string; title: string } | null; subjectReview: boolean; openTalk?: (id: string) => void; opened?: number }) {
   const [open, setOpen] = useState(!!opened);
   useEffect(() => { if (opened) setOpen(true); }, [opened]);
   const c = cp(job), status = workStatus(job) ?? "idea";
+  const review = subjectReview && job.state === "proposed";
   const model = (job.attempt as { profile?: Profile } | null)?.profile?.model ?? profiles.find(p => p.id === job.spec.profileId)?.model;
   return <li id={job.id} className="scroll-mt-24">
     <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-left hover:bg-muted/60 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
       <Dot status={status} className="mt-1.5" />
       <span className="min-w-0 flex-1 text-sm"><span className="font-medium">{job.spec.title}</span>
-        <span className="block text-xs text-muted-foreground">{stateWord(job).replace(/^./, x => x.toUpperCase())}{c.merge ? ` · ${mergeWords(c.merge, release)}` : ""} · {ago(job.updatedAt)}</span></span>
+        <span className="block text-xs text-muted-foreground">{review ? "Review Product record" : stateWord(job).replace(/^./, x => x.toUpperCase())}{c.merge ? ` · ${mergeWords(c.merge, release)}` : ""} · {ago(job.updatedAt)}</span></span>
       <Chevron open={open} />
     </button>
     {open && <div className="space-y-2 pb-3 pl-7 pr-2">
-      {c.story && !sameStory ? <StoryView story={c.story} /> : <div className="space-y-1 text-sm"><p>{job.spec.outcome}</p><p className="text-xs text-muted-foreground">{statusLine(job, release)}</p></div>}
+      {c.story && !sameStory ? <StoryView story={c.story} /> : <div className="space-y-1 text-sm"><p>{job.spec.outcome}</p><p className="text-xs text-muted-foreground">{review ? "Review the conversation’s Product record before starting work." : statusLine(job, release)}</p></div>}
       {(c.t3?.threadId || c.external?.threadId) && openTalk && <button className={btn} onClick={() => openTalk(`job:${job.id}`)}>Open conversation</button>}
       {talk && openTalk && <p className="text-sm"><span className="text-muted-foreground">From conversation: </span><button className="underline underline-offset-2" onClick={() => openTalk(talk.id)}>{talk.title}</button></p>}
       {c.feedback?.map((f, i) => <p key={i} className="text-xs">{f.decision === "redo" ? "You asked" : "You noted"}: {f.note}</p>)}
       {job.state === "done" && canMerge(job) && <button className={btn} disabled={busy} onClick={() => void send({ action: "merge", id: job.id, revision: job.revision })}>Accept and merge</button>}
-      {job.state === "proposed" && <button className={btn} disabled={busy} onClick={() => void send({ action: "approve", id: job.id, revision: job.revision })}>Start</button>}
+      {job.state === "proposed" && !review && <button className={btn} disabled={busy} onClick={() => void send({ action: "approve", id: job.id, revision: job.revision })}>Start</button>}
       <WorkflowControls job={job} busy={busy} send={send} />
       <Technical job={job} model={model} />
     </div>}

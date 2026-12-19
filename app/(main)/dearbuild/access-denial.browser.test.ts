@@ -5,7 +5,8 @@ import { build } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
-import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import { subjectConflict } from "@/lib/build/talk-subject";
+import { workspaceNode, type WorkspaceNode } from "@/lib/build/workspace-view";
 import type { Job } from "./progress";
 import type { Talk } from "./talk";
 
@@ -346,4 +347,343 @@ test("Design denial removes the record action and does not refresh the route", a
   assert.equal(await record.count(), 0);
   assert.equal(await page.getByRole("link", { name: "Design", exact: true }).getAttribute("aria-current"), "page");
   assert.equal(await page.evaluate(() => window.dearBuildFixture.refreshes), 0);
+});
+
+const estioFeature = workspaceNode({
+  id: "feature-original", revision: 3,
+  spec: {
+    name: "Import video", purpose: "Keep notes on duplicate URLs.", kind: "feature", app: "estio", product: "studio",
+    naming: "owner", intent: "Keep notes", observed: "Fixture", journey: "Paste a URL",
+    sourceRefs: [], sourceRevision: "r1", checks: [], coverage: "confirmed", freshness: "unknown",
+    productIdentity: { version: 1, primaryArea: "Studio", confirmations: [{ revision: 3, at, actorId: "private-confirmer",
+      previousName: "Private former name", aliases: ["Private alias"], priorKeys: ["area:private-key"] }] },
+  },
+});
+const substoFeature: WorkspaceNode = {
+  ...estioFeature, id: "feature-substo", revision: 9, spec: { ...estioFeature.spec, name: "Add source", app: "substo" },
+};
+const processNode: WorkspaceNode = {
+  id: "op-a3666ce5-cd5d-4c64-bc59-5e1bd90745ca", revision: 6,
+  spec: { name: "Refresh library", purpose: "Update saved sources on the schedule.", kind: "process", app: "both", product: "studio", primaryArea: "Studio" },
+};
+const inferredProcess: WorkspaceNode = {
+  id: "file-cron-refresh", revision: 1,
+  spec: { name: "Cron route", purpose: "Route from the inventory.", kind: "resource", app: "both", product: "studio", sourceRefs: ["app/api/cron/refresh-library/route.ts"] },
+};
+const unconfirmedFeature: WorkspaceNode = {
+  id: "feature-legacy", revision: 4,
+  spec: { name: "Legacy feature", purpose: "Old coverage mark.", kind: "feature", app: "estio", product: "studio", coverage: "confirmed" },
+};
+const binding = { id: estioFeature.id, revision: estioFeature.revision, app: "estio" } as const;
+const emptyPlan = { runId: "", items: [], started: [], at, subject: binding };
+const readyPlan = { ...emptyPlan, runId: "first-plan", items: [{
+  title: "Keep duplicate notes", outcome: "Keep original notes", reason: "Preserve human input", scope: filePaths, acceptance: ["Notes stay"],
+}] };
+const readyTalk: Talk = { ...activeTalk, state: "idle", plan: readyPlan };
+const proposed: Job = {
+  ...job, id: "job-bound", key: "talk-active-abcdef01-0", state: "proposed", checkpoint: null,
+  spec: { ...job.spec, title: "Bound task", nodeIds: [estioFeature.id] },
+};
+const genericJob = { ...proposed, id: "job-general", key: "free-job", spec: { ...proposed.spec, title: "General task", nodeIds: [] } };
+
+function subjectSnapshot(changes: { nodes?: WorkspaceNode[]; jobs?: Job[]; talks?: Talk[]; pastTalks?: Talk[] } = {}) {
+  return {
+    ...snapshot,
+    control: { ...snapshot.control, profiles: ["reviewer", "other"].map(id => ({
+      id, model: id, enabled: true, taskTypes: ["review"], tools: ["git-read", "code-write"],
+    })), worker: { ...snapshot.control.worker, lastSeenAt: new Date().toISOString() } },
+    nodes: [estioFeature, substoFeature, processNode, inferredProcess, unconfirmedFeature], jobs: [], talks: [], pastTalks: [],
+    ...changes,
+  };
+}
+
+async function loadSubjects(page: Page, data = subjectSnapshot()) {
+  await call(page, 0);
+  await reply(page, 0, 200, data);
+  await productRow(page, estioFeature.id).getByText(estioFeature.spec.name, { exact: true }).waitFor();
+}
+
+const productRow = (page: Page, id: string) => page.locator(`[id="item-${id}"]`);
+const sheet = (page: Page) => page.getByRole("dialog");
+const messageBox = (page: Page) => sheet(page).getByRole("textbox", { name: "Message" });
+const sendButton = (page: Page) => sheet(page).getByRole("button", { name: "Send", exact: true });
+const subjectBox = (page: Page) => sheet(page).getByRole("group", { name: "Product subject" });
+const talkList = (page: Page) => page.getByRole("region", { name: "Talk to DearBuild" });
+
+async function askProduct(page: Page, id: string, keyboard = false) {
+  const row = productRow(page, id);
+  const toggle = row.getByRole("button", { expanded: false }).first();
+  if (await row.getByRole("button", { expanded: true }).count() === 0) {
+    if (keyboard) await toggle.press("Enter");
+    else await toggle.click();
+  }
+  const ask = row.getByRole("button", { name: "Ask or change something" });
+  if (keyboard) await ask.press("Enter");
+  else await ask.click();
+}
+
+async function startGeneralTalk(page: Page) {
+  await page.getByRole("button", { name: "Talk to DearBuild", exact: true }).click();
+  await sheet(page).waitFor();
+}
+
+async function closeTalk(page: Page) {
+  await page.keyboard.press("Escape");
+  await sheet(page).waitFor({ state: "detached" });
+}
+
+test("a confirmed feature uses the reviewed ID and revision through text edits, then replies without a subject", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page, subjectSnapshot({ nodes: [estioFeature, substoFeature, {
+    ...estioFeature, id: "feature-same-estio-name", revision: 20,
+  }] }));
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("estio");
+  assert.equal(await productRow(page, substoFeature.id).count(), 0);
+  await askProduct(page, estioFeature.id);
+  await subjectBox(page).getByText("Import video · Estio", { exact: true }).waitFor();
+  await subjectBox(page).getByText("Record feature-original · Revision 3", { exact: true }).waitFor();
+  assert.doesNotMatch(await sheet(page).textContent() ?? "", /private-confirmer|Private former name|Private alias|area:private-key/);
+  const text = 'About "Add source": Keep the original notes.';
+  await messageBox(page).fill(text);
+  await sheet(page).getByRole("combobox", { name: "Model for this conversation" }).selectOption("reviewer");
+  await messageBox(page).press("Control+Enter");
+  await call(page, 1, "/api/build", { action: "talk", text, profileId: "reviewer", subject: binding });
+  const created = { ...readyTalk, title: "New bound Talk", plan: emptyPlan };
+  await reply(page, 1, 200, created);
+  await call(page, 2);
+  await reply(page, 2, 200, subjectSnapshot({ talks: [created] }));
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  assert.equal(await sheet(page).getByRole("button", { name: /^Start/ }).count(), 0);
+  assert.equal(await sheet(page).getByText(/^Plan ·/).count(), 0);
+  await messageBox(page).fill("Please keep the original revision.");
+  await sendButton(page).click();
+  await call(page, 3, "/api/build", { action: "talk", talkId: created.id, text: "Please keep the original revision." });
+});
+
+test("a shared process honors the edition filter and uses its assigned ID despite a matching inferred name", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("substo");
+  await askProduct(page, processNode.id);
+  await subjectBox(page).getByText("Refresh library · Substo", { exact: true }).waitFor();
+  assert.equal(await subjectBox(page).getByRole("combobox", { name: "Edition" }).inputValue(), "substo");
+  await messageBox(page).fill("Check the refresh schedule.");
+  await sendButton(page).click();
+  await call(page, 1, "/api/build", { action: "talk", text: "Check the refresh schedule.",
+    subject: { id: processNode.id, revision: 6, app: "substo" } });
+});
+
+test("a shared subject requires a keyboard edition choice on a phone and can be removed explicitly", async t => {
+  const { page } = await open(t, { width: 390 });
+  const name = "Long name " + "X".repeat(150);
+  await loadSubjects(page, subjectSnapshot({ nodes: [estioFeature, { ...processNode, spec: { ...processNode.spec, name } }] }));
+  await askProduct(page, processNode.id, true);
+  const edition = subjectBox(page).getByRole("combobox", { name: "Edition" });
+  await edition.waitFor();
+  await page.waitForFunction(() => document.activeElement?.tagName === "SELECT");
+  assert.equal(await edition.inputValue(), "");
+  assert.equal(await sendButton(page).isDisabled(), true);
+  await messageBox(page).fill("Private draft for the shared process.");
+  await messageBox(page).press("Control+Enter");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 1);
+  await edition.press("ArrowDown");
+  assert.equal(await edition.inputValue(), "estio");
+  await page.waitForFunction(() => document.querySelector("[role=dialog]")?.textContent?.includes("· Estio"));
+  const bounds = await sheet(page).evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth, viewport: innerWidth }));
+  assert.deepEqual(bounds, { width: bounds.width, scroll: bounds.width, viewport: 390 });
+  await page.getByRole("button", { name: "Close", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await subjectBox(page).getByRole("button", { name: "Remove subject" }).evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await page.getByRole("button", { name: "Close", exact: true }).evaluate(el => el === document.activeElement), true);
+  await messageBox(page).press("Control+Enter");
+  await call(page, 1, "/api/build", { action: "talk", text: "Private draft for the shared process.",
+    subject: { id: processNode.id, revision: 6, app: "estio" } });
+  await reply(page, 1, 503, { error: "Temporary outage" });
+  await sheet(page).getByRole("alert").getByText("Temporary outage").waitFor();
+  await closeTalk(page);
+  const ask = productRow(page, processNode.id).getByRole("button", { name: "Ask or change something" });
+  assert.equal(await ask.evaluate(el => el === document.activeElement), true);
+  await ask.press("Enter");
+  await messageBox(page).fill("Send the same text without a subject.");
+  await subjectBox(page).getByRole("button", { name: "Remove subject" }).press("Enter");
+  assert.equal(await subjectBox(page).count(), 0);
+  assert.equal(await messageBox(page).inputValue(), "Send the same text without a subject.");
+  assert.equal(await messageBox(page).evaluate(el => el === document.activeElement), true);
+  await messageBox(page).press("Control+Enter");
+  await call(page, 2, "/api/build", { action: "talk", text: "Send the same text without a subject." });
+});
+
+test("coverage, an inferred process and free text cannot attach a confirmed subject", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await page.getByRole("group", { name: "Status" }).getByRole("button", { name: /^Done/ }).click();
+  for (const [i, id] of [unconfirmedFeature.id, "process:refresh-library", null].entries()) {
+    if (id) await askProduct(page, id);
+    else await startGeneralTalk(page);
+    assert.equal(await subjectBox(page).count(), 0);
+    const text = "About Import video and Refresh library.";
+    await messageBox(page).fill(text);
+    await sendButton(page).click();
+    await call(page, i + 1, "/api/build", { action: "talk", text });
+    await reply(page, i + 1, 500, { error: "Temporary outage" });
+    await sheet(page).getByRole("alert").getByText("Temporary outage").waitFor();
+    assert.equal(await messageBox(page).inputValue(), text);
+    await closeTalk(page);
+  }
+});
+
+test("a temporary failure keeps the draft and binding and a subject conflict requires review and explicit reselection", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await askProduct(page, estioFeature.id);
+  const draft = "Keep this draft through review.";
+  await messageBox(page).fill(draft);
+  await sheet(page).getByRole("combobox", { name: "Model for this conversation" }).selectOption("reviewer");
+  const input = { action: "talk", text: draft, profileId: "reviewer", subject: binding };
+  await sendButton(page).click();
+  await call(page, 1, "/api/build", input);
+  await reply(page, 1, 503, { error: "Unavailable for now" });
+  await sheet(page).getByRole("alert").getByText("Unavailable for now").waitFor();
+  assert.equal(await messageBox(page).inputValue(), draft);
+  await sendButton(page).click();
+  await call(page, 2, "/api/build", input);
+  await reply(page, 2, 409, { error: subjectConflict });
+  await subjectBox(page).getByRole("alert").waitFor();
+  assert.equal(await messageBox(page).inputValue(), draft);
+  assert.equal(await sendButton(page).isDisabled(), true);
+  await messageBox(page).press("Control+Enter");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 3);
+  await sheet(page).getByRole("button", { name: "Review in Product" }).click();
+  await call(page, 3);
+  const updated = { ...estioFeature, revision: 4, spec: { ...estioFeature.spec, name: "Import from a link" } };
+  await reply(page, 3, 200, subjectSnapshot({ nodes: [updated, substoFeature, processNode] }));
+  await page.getByRole("button", { name: "Return to draft" }).waitFor();
+  await productRow(page, estioFeature.id).getByText(updated.spec.name, { exact: true }).waitFor();
+  await askProduct(page, estioFeature.id);
+  await subjectBox(page).getByText("Import from a link · Estio", { exact: true }).waitFor();
+  assert.equal(await messageBox(page).inputValue(), draft);
+  await sendButton(page).click();
+  await call(page, 4, "/api/build", { ...input, subject: { ...binding, revision: 4 } });
+});
+
+test("a newer snapshot shows a changed selection without updating the draft's name or revision", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await askProduct(page, estioFeature.id);
+  await messageBox(page).fill("My original draft.");
+  await page.clock.runFor(15000);
+  await call(page, 1);
+  await reply(page, 1, 200, subjectSnapshot({ nodes: [substoFeature] }));
+  await subjectBox(page).getByRole("alert").waitFor();
+  await subjectBox(page).getByText("Import video · Estio", { exact: true }).waitFor();
+  await subjectBox(page).getByText("Record feature-original · Revision 3", { exact: true }).waitFor();
+  assert.equal(await sendButton(page).isDisabled(), true);
+  await sheet(page).getByRole("button", { name: "Review in Product" }).click();
+  await call(page, 2);
+  await reply(page, 2, 200, subjectSnapshot({ nodes: [substoFeature] }));
+  await page.getByRole("button", { name: "Return to draft" }).click();
+  await subjectBox(page).getByRole("alert").waitFor();
+  assert.equal(await messageBox(page).inputValue(), "My original draft.");
+  assert.equal(await sendButton(page).isDisabled(), true);
+});
+
+test("old success and conflict responses leave the next selection alone, but an old denial clears it", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  for (const [index, status] of [200, 409, 403].entries()) {
+    await askProduct(page, estioFeature.id);
+    await messageBox(page).fill("Private earlier message.");
+    await sendButton(page).click();
+    await call(page, index + 1, "/api/build", { action: "talk", text: "Private earlier message.", subject: binding });
+    await closeTalk(page);
+    await askProduct(page, substoFeature.id);
+    await messageBox(page).fill("Private later draft.");
+    await reply(page, index + 1, status, status === 200 ? readyTalk : { error: subjectConflict });
+    if (status === 403) {
+      await denied(page);
+      await pollingStopped(page, 4);
+    } else {
+      await subjectBox(page).getByText("Add source · Substo", { exact: true }).waitFor();
+      assert.equal(await messageBox(page).inputValue(), "Private later draft.");
+      assert.equal(await sheet(page).getByRole("alert").count(), 0);
+      assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), index + 2);
+      await closeTalk(page);
+    }
+  }
+});
+
+async function exposeBoundCard(page: Page) {
+  const row = productRow(page, estioFeature.id);
+  await row.getByRole("button", { name: /^Import video/ }).click();
+  await row.getByRole("button", { name: /^Bound task/ }).click();
+  return row;
+}
+
+test("a snapshot review flag hides plan Start and both bound card approvals while preserving ordinary controls", async t => {
+  const { page } = await open(t);
+  const regular = { ...readyTalk, id: "free", title: "General conversation", plan: { ...readyPlan, subject: undefined } };
+  await loadSubjects(page, subjectSnapshot({ jobs: [proposed, genericJob], talks: [
+    { ...readyTalk, plan: { ...readyPlan, subjectReview: true } }, regular,
+  ] }));
+  const row = await exposeBoundCard(page);
+  assert.equal(await row.getByRole("button", { name: "Start", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 1);
+  await talkList(page).getByRole("button", { name: new RegExp(readyTalk.title) }).click();
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  await sheet(page).getByRole("status").filter({ hasText: /^Review the current Product record/ }).waitFor();
+  assert.equal(await sheet(page).getByRole("button", { name: "Start it" }).count(), 0);
+  await closeTalk(page);
+  await page.getByRole("button", { name: /General conversation/ }).click();
+  await sheet(page).getByRole("button", { name: "Start it" }).click();
+  await call(page, 1, "/api/build", { action: "talk-start", id: regular.id, runId: readyPlan.runId });
+});
+
+test("a late plan conflict retains the transcript and hides approvals on both card surfaces", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page, subjectSnapshot({ jobs: [proposed], talks: [readyTalk] }));
+  await exposeBoundCard(page);
+  assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 2);
+  await talkList(page).getByRole("button", { name: new RegExp(readyTalk.title) }).click();
+  await sheet(page).getByRole("button", { name: "Start it" }).click();
+  await call(page, 1, "/api/build", { action: "talk-start", id: readyTalk.id, runId: readyPlan.runId });
+  await reply(page, 1, 409, { error: subjectConflict });
+  await sheet(page).getByRole("button", { name: "Review in Product" }).waitFor();
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  assert.equal(await sheet(page).getByRole("button", { name: "Start it" }).count(), 0);
+  await closeTalk(page);
+  assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 0);
+});
+
+test("a late individual approval conflict also hides plan Start", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page, subjectSnapshot({ jobs: [proposed], talks: [readyTalk] }));
+  const row = await exposeBoundCard(page);
+  await row.getByRole("button", { name: "Start", exact: true }).click();
+  await call(page, 1, "/api/build", { action: "approve", id: proposed.id, revision: proposed.revision });
+  await reply(page, 1, 409, { error: subjectConflict });
+  await page.getByRole("alert").getByText(subjectConflict).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 0);
+  await talkList(page).getByRole("button", { name: new RegExp(readyTalk.title) }).click();
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  assert.equal(await sheet(page).getByRole("button", { name: "Start it" }).count(), 0);
+});
+
+test("a newer archived detail flags review without losing its transcript to an older response", async t => {
+  const { page } = await open(t);
+  const archive = { ...archivedTalk, id: readyTalk.id, plan: readyPlan };
+  await loadSubjects(page, subjectSnapshot({ jobs: [proposed], pastTalks: [archive] }));
+  await exposeBoundCard(page);
+  await page.getByRole("button", { name: "Past conversations · 1" }).click();
+  await sheet(page).getByRole("button", { name: archive.title, exact: false }).click();
+  await call(page, 1, "/api/build?talk=active");
+  await page.clock.runFor(4000);
+  await call(page, 2, "/api/build?talk=active");
+  await reply(page, 2, 200, { ...archive, plan: { ...readyPlan, subjectReview: true } });
+  await sheet(page).getByRole("button", { name: "Review in Product" }).waitFor();
+  await reply(page, 1, 200, { ...archive, messages: [{ id: "old", role: "owner", text: "Older transcript" }] });
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  assert.equal(await sheet(page).getByText("Older transcript").count(), 0);
+  await closeTalk(page);
+  assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 0);
 });

@@ -12,6 +12,12 @@ type BuildRequests = {
 
 const Requests = createContext<BuildRequests | null>(null);
 
+export class BuildRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export function useBuildRequests() {
   const requests = useContext(Requests);
   if (!requests) throw new Error("DearBuild requests require an access boundary.");
@@ -35,7 +41,7 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     access.throwIfAborted();
     if (!response.ok) {
       const error = await response.json().catch(() => null);
-      throw new Error(error?.error ?? "DearBuild request failed.");
+      throw new BuildRequestError(response.status, error?.error ?? "DearBuild request failed.");
     }
     const data: T = await response.json();
     access.throwIfAborted();
