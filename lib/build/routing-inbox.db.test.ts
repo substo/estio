@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { PrismaClient } from "@prisma/client";
+import { associationUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import type { RoutingOperation } from "./routing-inbox";
@@ -36,7 +37,7 @@ test("one Library inbox event and one unresolved attempt on private PostgreSQL",
   }
   run(`INSERT INTO "User" (id) VALUES ('other');
     INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER'), ('estio-pilot','other','OWNER')`);
-  const make = (body: object = {}) => request({ url: origin + "/fixture", headers, body: JSON.stringify(body) });
+  const make = (body: object = {}) => request({ url: associationUrl, headers, body: JSON.stringify(body) });
   const call = (op: RoutingOperation) => libraryRoutingInbox(make(), op);
   const save = async (reviewerId = admin.internalUserId, substo = false) => {
     const eventId = randomUUID();
