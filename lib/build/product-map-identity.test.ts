@@ -65,6 +65,18 @@ test("Library rename retains explicit work, linked pages and scope without takin
   assert.ok(!matches(after.byId.get(studio.id)!, { q: "Add source" }));
 });
 
+test("linked task stories stay on the task and cannot replace a confirmed purpose", () => {
+  for (const node of [studio, refresh]) {
+    const work = job("linked", [node.id], node.spec.name);
+    const map = productMap({ nodes: [node], edges: [], jobs: [work] });
+    const entry = map.byId.get(node.id)!;
+    assert.equal(entry.summary, node.spec.purpose);
+    assert.equal(entry.story, undefined);
+    assert.deepEqual(entry.jobIds, [work.id]);
+    assert.equal(work.checkpoint?.story.concept, "Keep notes");
+  }
+});
+
 test("shared and concrete editions stay distinct across same-name areas, filters and related links", () => {
   const listing = page("file-listings", "/admin/properties");
   const nodes = [substo, library, crm, studio, listing];

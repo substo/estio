@@ -309,7 +309,8 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     // The item's story is told by the record covering the most of it (whole folders in scope, e.g. the overall
     // "Business data consolidation" rather than one of its steps), then the most recently written.
     const rank = story && `${String(j.spec.scope.filter(x => x.endsWith("/")).length).padStart(3, "0")}${story.updatedAt}`;
-    if (story && rank && (!target.story || rank > storyRank.get(target.id)!)) { target.story = story; storyRank.set(target.id, rank); }
+    // Confirmed subjects keep their own purpose. WorkItem still displays each task story.
+    if (!confirmed.has(target.id) && story && rank && (!target.story || rank > storyRank.get(target.id)!)) { target.story = story; storyRank.set(target.id, rank); }
     // Work brings its pages and files along.
     const files = scopeFiles(j);
     target.files = [...new Set([...target.files, ...files])];
