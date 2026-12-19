@@ -136,6 +136,11 @@ function ownerSources() {
 async function journal(tx: Prisma.TransactionClient, scope: ProductMemoryScope) {
   const { subjects, ...where } = scope;
   const rows = await tx.buildMemoryEvent.findMany({ where, orderBy: { position: "asc" } });
+  return { ...verifyOwnerJournal(scope, rows), where };
+}
+
+/** Pure verification only. The caller must authorize and load the complete exact scope. */
+export function verifyOwnerJournal(scope: ProductMemoryScope, rows: BuildMemoryEvent[]) {
   try {
     const { revisions, current } = readProductMemory(scope, rows.map(decode));
     const links = ownerSources();
@@ -146,7 +151,7 @@ async function journal(tx: Prisma.TransactionClient, scope: ProductMemoryScope) 
       heads.set(event.change.recordId, event.revision);
       return event;
     });
-    return { revisions, current, heads, events, where, links };
+    return { revisions, current, heads, events, links };
   } catch {
     throw new BuildConflict(unavailable);
   }

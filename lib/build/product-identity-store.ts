@@ -36,6 +36,22 @@ function displayKey(name: string) {
   return slug ? "process:" + slug : undefined;
 }
 
+/** Pure projection of a scoped row. No lookup or authority. */
+export function confirmedProductSubject(projectId: string, row: { id: string; spec: unknown; revision: number },
+  related: Link[] = []): ProductSubject {
+  const { kind, name, app, coverage, productIdentity } = nodeSpec.parse(row.spec);
+  if (!productIdentity || productIdentity.confirmations.at(-1)!.revision > row.revision)
+    throw new Error("Invalid product confirmation");
+  const common = {
+    projectId, app, name, primaryArea: productIdentity.primaryArea, links: related,
+    confirmedAliases: productIdentity.confirmations.flatMap(c => c.aliases),
+    confirmedKeys: productIdentity.confirmations.flatMap(c => c.priorKeys),
+  };
+  return kind === "process"
+    ? { ...common, kind, assignedId: processId.parse(row.id), displayKey: displayKey(name) }
+    : { ...common, kind: "feature", nodeId: featureId.parse(row.id), coverage };
+}
+
 /** Internal projection. Call only inside the authorized reader's snapshot. */
 async function productSubjects(tx: Prisma.TransactionClient, project: BuildProjectContext, app: Edition) {
   const projectId = projectIdOf(project);
@@ -44,19 +60,9 @@ async function productSubjects(tx: Prisma.TransactionClient, project: BuildProje
     WHERE "projectId" = ${projectId} AND spec->>'app' IN (${app}, 'both') AND spec ? 'productIdentity'`;
   const links = new Map<string, Link[]>();
   const subjects: ProductSubject[] = rows.map(row => {
-    const { kind, name, app, coverage, productIdentity } = nodeSpec.parse(row.spec);
-    if (!productIdentity || productIdentity.confirmations.at(-1)!.revision > row.revision)
-      throw new Error("Invalid product confirmation");
     const related: Link[] = [];
     links.set(row.id, related);
-    const common = {
-      projectId, app, name, primaryArea: productIdentity.primaryArea, links: related,
-      confirmedAliases: productIdentity.confirmations.flatMap(c => c.aliases),
-      confirmedKeys: productIdentity.confirmations.flatMap(c => c.priorKeys),
-    };
-    return kind === "process"
-      ? { ...common, kind, assignedId: processId.parse(row.id), displayKey: displayKey(name) }
-      : { ...common, kind: "feature", nodeId: featureId.parse(row.id), coverage };
+    return confirmedProductSubject(projectId, row, related);
   });
   if (!subjects.length) return subjects;
 

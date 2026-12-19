@@ -1,0 +1,156 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import db from "../db";
+import { identityAdditions, productName } from "./contract";
+import { resolveProductIdentity, type ProductSubject } from "./product-identity";
+import { confirmedProductSubject } from "./product-identity-store";
+import type { ProductMemoryScope } from "./product-memory";
+import { verifyOwnerJournal } from "./product-memory-store";
+import { BuildForbidden, getAdminProject, projectIdOf } from "./project-access";
+import { BuildConflict, checkOperator } from "./store";
+import { talkSubject } from "./talk-subject";
+
+const alias = z.string().max(160).pipe(productName);
+const priorKey = identityAdditions.shape.priorKeys.element;
+const edition = talkSubject.pick({ app: true });
+const query = z.union([
+  talkSubject.extend({ alias: alias.optional(), priorKey: priorKey.optional() }),
+  edition.extend({ alias, priorKey: priorKey.optional() }),
+  edition.extend({ priorKey, alias: alias.optional() }),
+]);
+export type SubjectBriefingQuery = z.input<typeof query>;
+type Tx = Prisma.TransactionClient;
+type Node = { id: string; spec: unknown; revision: number };
+const maxCandidates = 128;
+const maxEvents = 256;
+const review = { status: "review", reason: "identity" } as const;
+const unavailable = { status: "unavailable", reason: "read-failed" } as const;
+
+// A second selector can veto a match. It must never break a tie, rescue a
+// stale selection, or turn a current display name into an approved alias.
+async function identify(tx: Tx, projectId: string, input: SubjectBriefingQuery) {
+  const { app, alias, priorKey } = input;
+  let id = "id" in input ? input.id : undefined;
+  if (alias || priorKey) {
+    const rows = await tx.$queryRaw<Node[]>`
+      SELECT id, spec, revision FROM "BuildNode"
+      WHERE "projectId" = ${projectId} AND spec->>'app' IN (${app}, 'both')
+        AND spec ? 'productIdentity'
+      LIMIT ${maxCandidates + 1}`;
+    if (rows.length > maxCandidates) return { status: "unavailable", reason: "identity-limit" } as const;
+    let subjects: ProductSubject[];
+    try { subjects = rows.map(row => confirmedProductSubject(projectId, row)); }
+    catch { return review; }
+    const selectors = [...(alias ? [{ name: alias }] : []), ...(priorKey ? [{ key: priorKey }] : [])];
+    for (const selector of selectors) {
+      const match = resolveProductIdentity({ projectId, app }, subjects, selector);
+      if (match.status === "unknown" && !id && selectors.length === 1)
+        return { status: "unknown", reason: "no-match" } as const;
+      if (match.status !== "matched" || (id && match.id !== id)) return review;
+      id = match.id;
+    }
+  }
+  if (!id) return review;
+  const rows = await tx.$queryRaw<Node[]>`
+    SELECT id, spec, revision FROM "BuildNode"
+    WHERE "projectId" = ${projectId} AND id = ${id} AND spec->>'app' IN (${app}, 'both')
+    LIMIT 2 FOR SHARE`;
+  if (rows.length !== 1 || ("revision" in input && rows[0].revision !== input.revision)) return review;
+  const row = rows[0];
+  if (!talkSubject.safeParse({ id, app, revision: row.revision }).success) return review;
+  let subject: ProductSubject;
+  try { subject = confirmedProductSubject(projectId, row); }
+  catch { return review; }
+  return { status: "matched", subject, selection: { id, app, revision: row.revision } } as const;
+}
+
+async function section(tx: Tx, subject: ProductSubject, subjectId: string, app: ProductMemoryScope["app"]) {
+  const where = { projectId: subject.projectId, subjectId, app };
+  const rows = await tx.buildMemoryEvent.findMany({
+    where, orderBy: { position: "asc" }, take: maxEvents + 1,
+  });
+  if (rows.length > maxEvents) return null;
+  const { current, revisions } = verifyOwnerJournal({ ...where, subjects: [subject] }, rows);
+  const originals = new Map(revisions.filter(r => r.kind === "feedback").map(r => [r.recordId, r]));
+  const accepted = [];
+  let remaining = 24 * 1024;
+  // Stable record order has no precedence. Keep each decision, reason and
+  // original together, including both exact citations, or omit the whole unit.
+  current.sort((a, b) => a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0);
+  for (const r of current) {
+    if (r.evidence.kind !== "memory" || (r.kind !== "goal" && r.kind !== "decision"))
+      throw new BuildConflict("Unsupported memory");
+    const note = originals.get(r.evidence.recordId);
+    if (!note || note.revision !== r.evidence.revision) throw new BuildConflict("Missing original feedback");
+    if (accepted.length === 8) continue;
+    const unit = {
+      kind: r.kind, text: r.text, reason: r.event.change.reason,
+      citation: { ...where, recordId: r.recordId, revision: r.revision },
+      feedback: { text: note.text, citation: { ...where, recordId: note.recordId, revision: note.revision } },
+    } as const;
+    const bytes = Buffer.byteLength(JSON.stringify(unit));
+    if (bytes > remaining) continue;
+    remaining -= bytes;
+    accepted.push(unit);
+  }
+  return { app, accepted, omitted: current.length - accepted.length };
+}
+
+async function briefing(tx: Tx, projectId: string, input: SubjectBriefingQuery) {
+  const match = await identify(tx, projectId, input);
+  if (match.status !== "matched") return match;
+  const { selection, subject } = match;
+  const scopes = [];
+  const apps = subject.app === "both" ? [selection.app, "both"] as const : [selection.app];
+  for (const app of apps) {
+    const scope = await section(tx, subject, selection.id, app);
+    if (!scope) return { status: "unavailable", reason: "history-limit" } as const;
+    scopes.push(scope);
+  }
+  const context = {
+    subject: { ...selection, kind: subject.kind, name: subject.name, scope: subject.app }, scopes,
+  };
+  // Count before disclosure limits. No cross-scope exception relation exists.
+  const active = scopes.filter(s => s.accepted.length + s.omitted > 0);
+  if (!active.length) return { status: "unknown", reason: "no-accepted-memory", ...context } as const;
+  if (active.length > 1) return { status: "review", reason: "shared-overlap", ...context } as const;
+  if (active[0].omitted) return { status: "review", reason: "omissions", ...context } as const;
+  return { status: "found", ...context } as const;
+}
+
+function serializationFailure(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError &&
+    (error.code === "P2034" || (error.code === "P2010" && error.meta?.code === "40001"));
+}
+
+/** Private owner memory only. No job, release, execution or delivery evidence. */
+export async function readSubjectBriefing(input: SubjectBriefingQuery) {
+  try {
+    const actor = await getAdminProject();
+    if (!actor) throw new BuildForbidden();
+    return await db.$transaction(async tx => {
+      await checkOperator(tx, actor, "before");
+      const parsed = query.safeParse(input);
+      let result;
+      try {
+        result = parsed.success ? await briefing(tx, projectIdOf(actor.project), parsed.data) : review;
+      } catch (error) {
+        if (!(error instanceof BuildConflict)) throw error;
+        result = unavailable;
+      }
+      // Under repeatable read a changed account cannot be locked using the
+      // earlier snapshot. Treat this as loss of authority, never return data.
+      try { await checkOperator(tx, actor, "lock"); }
+      catch (error) {
+        if (serializationFailure(error)) throw new BuildForbidden();
+        throw error;
+      }
+      return result;
+    }, { isolationLevel: "RepeatableRead" });
+  } catch (error) {
+    if (error instanceof BuildForbidden) return { status: "denied" } as const;
+    if (serializationFailure(error)) return review;
+    return unavailable;
+  }
+}
