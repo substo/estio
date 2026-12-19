@@ -1,5 +1,10 @@
 // Browser only. No installation on import. The two hosts supply live, trusted
 // identity from their own app state. Never derive it from a message or the DOM.
+import {
+  normalizeLibraryReviewNote, normalizeLibraryReviewSelection,
+  type LibraryReviewSelection, type PreparedLibraryReviewNote,
+} from "./review-note";
+
 type Identity = Readonly<{ account: string; session: string; location: string }>;
 export type ReviewHost = {
   current(): Identity | null;
@@ -9,6 +14,11 @@ export type ReviewHost = {
   revalidation?: Readonly<{ pending(): boolean; changes: EventTarget }>;
 };
 export type LibraryReview = Readonly<{ check(): Promise<boolean>; end(): Promise<boolean> }>;
+
+type Capture = Readonly<{ selection: LibraryReviewSelection }>;
+type Receipt = Readonly<{ eventId: string; recordedAt: string }>;
+export type BindLibraryReviewSave = (capture: Capture, current: () => Capture | null) =>
+  (note: PreparedLibraryReviewNote, signal: AbortSignal) => Promise<Receipt | undefined>;
 
 const origin = "https://estio.co";
 const launcher = origin + "/dearbuild";
@@ -167,18 +177,23 @@ function message(target: Window | MessagePort, signal: AbortSignal, from?: Windo
   });
 }
 
-async function post(action: "issue" | "exchange" | "check" | "end", tenant: string, proof: string,
-  signal: AbortSignal, launch?: string) {
+function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant: string, proof: string,
+  signal: AbortSignal, launch: string | undefined, body: string) {
   const headers = new Headers({
     "Content-Type": "application/json", "X-Studio-Tenant": tenant,
     "X-DearBuild-Review-Action": action, "X-DearBuild-Review-Proof": proof,
   });
   if (launch) headers.set(launchHeader, launch);
-  const response = await fetch(endpoint, {
+  return fetch(endpoint, {
     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
     referrerPolicy: "same-origin", cache: "no-store", headers, signal,
-    body: '{"routeTemplate":"/studio/library"}',
+    body,
   });
+}
+
+async function post(action: "issue" | "exchange" | "check" | "end", tenant: string, proof: string,
+  signal: AbortSignal, launch?: string) {
+  const response = await request(action, tenant, proof, signal, launch, '{"routeTemplate":"/studio/library"}');
   const selector = response.headers.get(launchHeader);
   requireValid(response.url === endpoint && !response.redirected && response.status === 204 &&
     (await response.arrayBuffer()).byteLength === 0);
@@ -188,6 +203,106 @@ async function post(action: "issue" | "exchange" | "check" | "end", tenant: stri
     return selector;
   }
   requireValid(selector === null);
+}
+
+// Bound the decoded stream even when Content-Length is missing or describes compressed bytes.
+// Match the handler's small Response.json wire format, including duplicate-key rejection.
+async function receipt(response: Response, eventId: string, verify: () => void): Promise<Receipt> {
+  const reader = response.body?.getReader();
+  requireValid(reader);
+  try {
+    const cache = response.headers.get("cache-control")?.toLowerCase().split(/\s*,\s*/).sort();
+    const media = response.headers.get("content-type");
+    requireValid(response.status === 200 && response.url === endpoint && !response.redirected &&
+      !response.headers.has(launchHeader) && !response.headers.has("set-cookie") && cache?.join() === "no-store,private" &&
+      media && /^application\/json(?:;\s*charset=utf-8)?$/i.test(media));
+    const bytes = new Uint8Array(256);
+    let offset = 0;
+    for (;;) {
+      const part = await reader.read();
+      verify();
+      if (part.done) break;
+      requireValid(part.value.length <= bytes.length - offset);
+      bytes.set(part.value, offset);
+      offset += part.value.length;
+    }
+    const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, offset));
+    const recordedAt = JSON.parse(source)?.recordedAt;
+    requireValid(typeof recordedAt === "string" && recordedAt.length === 24 &&
+      new Date(recordedAt).toISOString() === recordedAt && source === JSON.stringify({ eventId, recordedAt }));
+    return Object.freeze({ eventId, recordedAt });
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
+function preparedBody(note: PreparedLibraryReviewNote, selection: string) {
+  requireValid(Object.isFrozen(note) && Reflect.ownKeys(note).length === 2);
+  const body: unknown = Object.getOwnPropertyDescriptor(note, "body")?.value;
+  const eventId: unknown = Object.getOwnPropertyDescriptor(note, "eventId")?.value;
+  requireValid(typeof body === "string" && body.length <= 65536 && new TextEncoder().encode(body).length <= 65536);
+  const parsed = normalizeLibraryReviewNote(JSON.parse(body));
+  // Compare to the exact prepareLibraryReviewNote format. Send the original string.
+  requireValid(parsed && parsed.eventId === eventId && JSON.stringify(parsed.selection) === selection &&
+    JSON.stringify(parsed) === body);
+  return { body, eventId: parsed.eventId };
+}
+
+function bindEditor(active: ReturnType<typeof lifetime>, check: (caller: AbortSignal) => Promise<boolean>,
+  send: (body: string, signal: AbortSignal) => Promise<Response>): BindLibraryReviewSave {
+  return (capture, current) => {
+    const snapshot = normalizeLibraryReviewSelection(capture.selection);
+    requireValid(snapshot);
+    const selection = JSON.stringify(snapshot);
+    // The editor keeps its frozen pair for retry. Do not retain draft text after editor disposal.
+    let original: WeakSet<PreparedLibraryReviewNote> | undefined;
+    let pending = false, closed = false;
+    function attached() {
+      try {
+        requireValid(current() === capture &&
+          JSON.stringify(normalizeLibraryReviewSelection(capture.selection)) === selection);
+      } catch {
+        closed = true;
+      }
+      requireValid(!closed);
+    }
+    requireValid(active.currentGeneration() !== null);
+    attached();
+
+    return async (note, caller) => {
+      if (closed || pending || caller.aborted) return;
+      pending = true;
+      try {
+        const generation = active.currentGeneration();
+        if (generation === null) return;
+        const signal = AbortSignal.any([active.signal, caller, AbortSignal.timeout(timeout)]);
+        function verify() {
+          requireValid(!signal.aborted && active.currentGeneration() === generation);
+          attached();
+          requireValid(!signal.aborted && active.currentGeneration() === generation);
+        }
+        verify();
+        requireValid(!original || original.has(note));
+        const { body, eventId } = preparedBody(note, selection);
+        original ??= new WeakSet([note]);
+        // A fresh Check can refuse the attempt. Only the server transaction can authorize a write.
+        requireValid(await check(caller));
+        verify();
+        const response = await send(body, signal);
+        if ([401, 403, 404].includes(response.status)) active.stop();
+        verify();
+        const result = await receipt(response, eventId, verify);
+        verify();
+        closed = true;
+        return result;
+      } catch {
+        // A missing receipt is ambiguous. Only another explicit call may try again.
+        return;
+      } finally {
+        pending = false;
+      }
+    };
+  };
 }
 
 function freshLibrary(tab: Window, doc: Document, owner: Window) {
@@ -248,8 +363,16 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
 
 /** Only the intended Library host receives the capability. Unmount immediately on abort.
  * During suspension, preserve the draft and disable actions. Resume never authorizes a write. */
-export async function receiveLibraryReview(host: ReviewHost,
+export function receiveLibraryReview(host: ReviewHost,
   ready: (review: LibraryReview, signal: AbortSignal) => void,
+  suspensionChanged?: (suspended: boolean) => void): Promise<void> {
+  return receiveLibraryReviewWithNotes(host, (review, signal) => ready(review, signal), suspensionChanged);
+}
+
+/** Opt in only in the verified Library document. Bind once per editor to the same live capture.
+ * The current reader must withdraw a stale capture permanently. No save occurs on bind or resume. */
+export async function receiveLibraryReviewWithNotes(host: ReviewHost,
+  ready: (review: LibraryReview, signal: AbortSignal, bindSave: BindLibraryReviewSave) => void,
   suspensionChanged?: (suspended: boolean) => void): Promise<void> {
   const doc: Waiting = document;
   let life: ReturnType<typeof lifetime> | undefined;
@@ -303,17 +426,24 @@ export async function receiveLibraryReview(host: ReviewHost,
     await post("check", expected.location, proof, active.signal, selector);
     active.verify();
     active.expireAt(expires, elapsed);
+    async function check(caller?: AbortSignal) {
+      const generation = active.currentGeneration();
+      if (generation === null || caller?.aborted) return false;
+      try {
+        const signals = [active.signal, AbortSignal.timeout(timeout)];
+        if (caller) signals.push(caller);
+        const signal = AbortSignal.any(signals);
+        await post("check", expected.location, proof, signal, selector);
+        // A denial is terminal even across a pause. Discard an old success
+        // even if both hosts have already matched again.
+        return active.currentGeneration() === generation;
+      } catch {
+        if (!caller?.aborted) active.stop();
+        return false;
+      }
+    }
     ready(Object.freeze({
-      async check() {
-        const generation = active.currentGeneration();
-        if (generation === null) return false;
-        try {
-          await post("check", expected.location, proof, AbortSignal.any([active.signal, AbortSignal.timeout(timeout)]), selector);
-          // A denial is terminal even across a pause. Discard an old success
-          // even if both hosts have already matched again.
-          return active.currentGeneration() === generation;
-        } catch { active.stop(); return false; }
-      },
+      check: () => check(),
       async end() {
         try {
           active.verify();
@@ -323,7 +453,8 @@ export async function receiveLibraryReview(host: ReviewHost,
           return true;
         } catch { active.stop(); return false; }
       },
-    }), active.signal);
+    }), active.signal, bindEditor(active, check,
+      (body, signal) => request("note", expected.location, proof, signal, selector, body)));
   } catch {
     life?.stop();
   } finally {
