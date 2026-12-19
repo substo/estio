@@ -116,3 +116,13 @@ Use the [Library picker](selection-transport.md) as the first source. The stored
 4. **4.1d** — Show the destination or the one unresolved question beside the original note. Let the owner correct it. Show delivery separately from implementation approval and verified release status.
 
 Keep automatic delivery disabled until the [destination and message checks](talk-destination.md) can verify the actual harness without exposing an unrelated conversation. A closed or renamed thread cannot transfer permission to another one.
+
+### 4.1a — Routing preview results
+
+Local revision `5e9aae8b` integrates `0a43f3e8`. The [preview](routing-preview.md) passed 18 synthetic cases. The [combined checks](phase-3.md#combined-owner-and-agent-checks) repeated those cases alongside the note and briefing tests.
+
+- One verified matching discussion can receive a suggestion. Busy work keeps the same destination pending. A blocked discussion needs attention.
+- Two plausible purposes require clarification. A confirmed idea stays an idea. A known delivery cannot create a duplicate.
+- A correction after a possible delivery requires reconciliation. Missing coverage cannot justify a new discussion.
+
+The preview has no application caller or delivery permission. Next, read scoped discussions and open work from the existing ledger. Keep verification of the desired outcome, thread ownership and prior delivery independent. For release learning, trace changed files through both prior and current consumers. Keep code changes and verified user behavior separate.

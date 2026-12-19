@@ -1,4 +1,4 @@
-# DearBuild 3.5a2 — Saved Studio Library comments
+# DearBuild 3.5a3 — Saved Studio Library comments
 
 Local candidate based on `4673370f8086cd8e02d1208824b9cdcd06b15941`.
 

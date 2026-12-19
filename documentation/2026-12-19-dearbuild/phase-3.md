@@ -394,3 +394,17 @@ The [combined setup](combined-checks.md) used the staged Git tree, both guarded 
 To repeat, check `python3 scripts/local-heavy-work.py status` first. Use the guarded archive through the legacy client export. Run the migration script with `--prepared-clients`. Keep the offline fetch guard from [selection transport](selection-transport.md). Use the union of the strict includes and focused tests from that check, [browser document](review-browser-document.md), [note HTTP](review-note-http.md) and [history API](review-history-api.md). Include all `lib/build/review-*.test.ts` files once. Run one test file at a time. Add `--disable-gpu` to the Chrome launch arguments in the temporary copies only, including `tests/dearbuild-picker/library-browser.ts`.
 
 The final test changes retain the visible-text privacy check, require exactly one End and compare session tickets in a stable order. All 48 tests in the transport and history API files passed again with zero skips on tree `3c8590b4ebd320d759130458ca25bb451dcf5422`. This repeat overlaps the earlier run. The expanded strict TypeScript check passed again on the same tree. The unpublished task checkout stays available for local integration. No full build, live sign-in, worker, shared database, provider call, push, activation or deployment occurred.
+
+## Combined owner and agent checks
+
+Candidate `27174f29` includes the server exchange at `ccfe6b20`, browser exchange at `e85e2c39` and permanent acceptance test at `f6f8db5f`. This replaces the earlier hold on the two document changes. Production still lacks trusted request and publication evidence.
+
+- **3.5a3** — The [Saved comments dialog](review-history-view.md) from `ab297e29` opens from the workspace. It lists recent references and loads the original comment and goal on selection. A historical placement describes what the owner saw at capture.
+- **3.5b2** — The [feature choices API](review-note-features-api.md) from `01eb84ad` accepts the event reference only. The original owner can compare current candidates without an active Studio Location. A suggestion creates no association.
+- **Integration check** — A temporary extension of the permanent Chrome test requested feature choices for the recovered note. With no product map, the API returned `review`, `library-unavailable`, a partial indicator and zero candidates. Before owner access and after revocation, the same request returned 403. The original observation remained intact.
+
+All 163 selected tests passed with zero skips on the combined candidate. Strict targeted TypeScript and whitespace checks passed. The run covered the first-question and assigned-task adapters, routing preview, Review handler, picker, history, feature choices and Saved comments. The dialog tests used intercepted responses. The picker test exercised the real handlers separately with synthetic sign-in, document and publication evidence. The run used offline Chrome with GPU acceleration disabled in scratch, private Prisma clients and disposable PostgreSQL.
+
+Next, show feature choices beside a saved comment. Preserve the owner's association and any correction separately from the note. Test the picker through the actual Library receiver before considering activation. Verify real ingress, sign-in, page delivery and publication independently.
+
+All five completed task checkouts are registered, clean and retained for unpublished integration. None contained application build output. No shared database, live worker, model call, push, release merge or deployment occurred.

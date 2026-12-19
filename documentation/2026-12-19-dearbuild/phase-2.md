@@ -1018,3 +1018,11 @@ In the first-question fixture, the selected Estio feature returned decision 4 an
 **Next acceptance.** Connect the first-question reader to one reserved empty run in a disposable harness. Preserve the entire authorized question. Hold the output if the destination changes or receives another message. Retain the owner selection in DearBuild until disclosure is authorized. The assigned-task adapter cannot substitute for this first read. A real integration still needs trustworthy enrollment and conditional delivery.
 
 The [combined checks](combined-checks.md) used a temporary source archive, private Prisma clients, simulated Clerk and disposable PostgreSQL. All 157 selected history, briefing, routing and memory tests passed with zero skips. Strict targeted TypeScript passed. The two clean task checkouts remain registered and retained for unpublished integration.
+
+## 2.6c3b — Put guidance before the first question
+
+Local revision `56cca815` integrates `f7300342`. The [first-question adapter](new-conversation-hook.md) delivered the approved Estio guidance to a simulated empty run. It cited decision 4 and feedback 1. The input kept the exact question, including whitespace and Unicode. It excluded the original note, pending draft and Substo guidance. The test created no discussion or task.
+
+The owner reviews a proposed match privately. A separate permission binds one explicit selection and the exact question to one reservation. Changed authority or a different destination prevents release. A missing receipt after release requires reconciliation. Never resend automatically.
+
+**Before live use**, verify the actual process, model, checkout and empty run. The current replay check lasts only for one parent process. Test durable consumption across supervisor restarts and concurrent parents. Keep the assigned-task and pre-edit checks separate. The combined verification appears in [Phase 3](phase-3.md#combined-owner-and-agent-checks).
