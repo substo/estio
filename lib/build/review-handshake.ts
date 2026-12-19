@@ -5,6 +5,8 @@ export type ReviewHost = {
   current(): Identity | null;
   /** Abort on any change (including a change back), logout or host disposal. */
   signal: AbortSignal;
+  /** Only for a previously matched host. Emit change synchronously on both edges. */
+  revalidation?: Readonly<{ pending(): boolean; changes: EventTarget }>;
 };
 export type LibraryReview = Readonly<{ check(): Promise<boolean>; end(): Promise<boolean> }>;
 
@@ -48,7 +50,8 @@ function same(host: ReviewHost, expected: Identity) {
 // the document. The separate bundles share only this symbol and wire protocol.
 const attempted = new WeakSet<Document>();
 const pending = Symbol.for("estio.dearbuild.library.pending.v1");
-type Peer = { tab: Window; live(): boolean; signal: AbortSignal };
+// null means a known recheck. An unexplained null identity still fails closed.
+type Peer = { tab: Window; live(): boolean | null; signal: AbortSignal; changes?: EventTarget };
 type Waiting = Document & {
   [pending]?: (hello: string, challenge: string, expected: Identity, owner: Peer) => Peer;
 };
@@ -56,12 +59,13 @@ type Waiting = Document & {
 function context(host: ReviewHost, url: string, expected: Identity, owner?: Window): Peer {
   const doc = document;
   return {
-    tab: window, signal: host.signal,
-    live: () => at(window, url, doc) && (!owner || window.opener === owner) && same(host, expected),
+    tab: window, signal: host.signal, changes: host.revalidation?.changes,
+    live: () => at(window, url, doc) && (!owner || window.opener === owner) && !host.signal.aborted &&
+      (host.revalidation?.pending() ? null : same(host, expected)),
   };
 }
 
-function lifetime(local: Peer) {
+function lifetime(local: Peer, suspensionChanged?: (suspended: boolean) => void) {
   const controller = new AbortController();
   const { signal } = controller;
   const stop = () => controller.abort();
@@ -69,23 +73,53 @@ function lifetime(local: Peer) {
   let elapsedLimit = performance.now() + timeout;
   let timer = window.setTimeout(stop, timeout);
   let peer: Peer | undefined;
-  function verify() {
+  let established = false, generation = 0;
+  let suspension: { deadline: number; elapsedLimit: number; timer: number } | undefined;
+
+  // Keep monitoring both documents during a pause. A new focus event, even
+  // in the other tab, cannot extend one continuous suspension or the session.
+  function currentGeneration(): number | null {
     try {
-      requireValid(!signal.aborted && Date.now() < deadline && performance.now() < elapsedLimit &&
-        local.live() && (!peer || peer.live()));
+      requireValid(!signal.aborted && Date.now() < deadline && performance.now() < elapsedLimit);
+      if (suspension) requireValid(Date.now() < suspension.deadline && performance.now() < suspension.elapsedLimit);
+      const here = local.live(), there = peer ? peer.live() : true;
+      requireValid(!signal.aborted && (here === true || here === null) && (there === true || there === null));
+      if (here === null || there === null) {
+        // Never carry an Issue, Exchange, initial Check or selector across a pause.
+        requireValid(established);
+        if (!suspension) {
+          generation++;
+          suspension = { deadline: Date.now() + timeout, elapsedLimit: performance.now() + timeout,
+            timer: window.setTimeout(stop, timeout) };
+          suspensionChanged?.(true);
+        }
+        return null;
+      }
+      if (suspension) {
+        clearTimeout(suspension.timer);
+        suspension = undefined;
+        suspensionChanged?.(false);
+      }
+      return signal.aborted || suspension ? null : generation;
     } catch {
       stop();
-      throw new Error("Review unavailable");
+      return null;
     }
+  }
+  function verify() {
+    requireValid(currentGeneration() !== null);
   }
   // Also catch a closed peer, which need not deliver pagehide. Timers may be
   // throttled in background tabs. Every continuation checks the deadline too.
-  const poll = window.setInterval(() => {
-    try { verify(); } catch { stop(); }
-  }, 250);
-  signal.addEventListener("abort", () => { clearTimeout(timer); clearInterval(poll); });
-  function watch({ tab, signal: changed }: Peer) {
+  const poll = window.setInterval(currentGeneration, 250);
+  signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    clearTimeout(suspension?.timer);
+    clearInterval(poll);
+  });
+  function watch({ tab, signal: changed, changes }: Peer) {
     changed.addEventListener("abort", stop, { signal });
+    changes?.addEventListener("change", currentGeneration, { signal });
     for (const event of ["pagehide", "popstate", "hashchange"]) tab.addEventListener(event, stop, { signal });
     const navigation = (tab as Window & { navigation?: EventTarget }).navigation;
     if (!navigation) stop();
@@ -94,7 +128,7 @@ function lifetime(local: Peer) {
   }
   watch(local);
   return {
-    local, verify, stop, signal,
+    local, verify, currentGeneration, stop, signal,
     bind(other: Peer) {
       peer = other;
       watch(other);
@@ -106,6 +140,7 @@ function lifetime(local: Peer) {
       clearTimeout(timer);
       timer = window.setTimeout(stop, Math.min(time - Date.now(), elapsed - performance.now()));
       verify();
+      established = true;
     },
   };
 }
@@ -147,6 +182,7 @@ async function post(action: "issue" | "exchange" | "check" | "end", tenant: stri
   const selector = response.headers.get(launchHeader);
   requireValid(response.url === endpoint && !response.redirected && response.status === 204 &&
     (await response.arrayBuffer()).byteLength === 0);
+  signal.throwIfAborted();
   if (action === "issue") {
     requireValid(selector && selectorFormat.test(selector));
     return selector;
@@ -210,9 +246,11 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
   }
 }
 
-/** Only the intended Library host receives the capability. Unmount immediately on abort. */
+/** Only the intended Library host receives the capability. Unmount immediately on abort.
+ * During suspension, preserve the draft and disable actions. Resume never authorizes a write. */
 export async function receiveLibraryReview(host: ReviewHost,
-  ready: (review: LibraryReview, signal: AbortSignal) => void): Promise<void> {
+  ready: (review: LibraryReview, signal: AbortSignal) => void,
+  suspensionChanged?: (suspended: boolean) => void): Promise<void> {
   const doc: Waiting = document;
   let life: ReturnType<typeof lifetime> | undefined;
   let port: MessagePort | undefined;
@@ -224,7 +262,7 @@ export async function receiveLibraryReview(host: ReviewHost,
     requireValid(at(owner, launcher, ownerDoc) && !doc[pending] && !attempted.has(doc));
     attempted.add(doc);
     const expected = identity(host);
-    const active = lifetime(context(host, library, expected, owner));
+    const active = lifetime(context(host, library, expected, owner), suspensionChanged);
     life = active;
     active.verify();
     const hello = randomHex();
@@ -233,7 +271,7 @@ export async function receiveLibraryReview(host: ReviewHost,
       requireValid(peer.tab === owner && nonce === hello && !challenge && same(host, context) && at(owner, launcher, ownerDoc));
       challenge = value;
       active.bind({
-        tab: owner, signal: peer.signal,
+        tab: owner, signal: peer.signal, changes: peer.changes,
         live: () => at(owner, launcher, ownerDoc) && peer.live(),
       });
       return { tab: window, signal: active.signal, live: () => {
@@ -267,11 +305,13 @@ export async function receiveLibraryReview(host: ReviewHost,
     active.expireAt(expires, elapsed);
     ready(Object.freeze({
       async check() {
+        const generation = active.currentGeneration();
+        if (generation === null) return false;
         try {
-          active.verify();
           await post("check", expected.location, proof, AbortSignal.any([active.signal, AbortSignal.timeout(timeout)]), selector);
-          active.verify();
-          return true;
+          // A denial is terminal even across a pause. Discard an old success
+          // even if both hosts have already matched again.
+          return active.currentGeneration() === generation;
         } catch { active.stop(); return false; }
       },
       async end() {

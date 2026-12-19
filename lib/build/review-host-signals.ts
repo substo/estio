@@ -48,6 +48,8 @@ function connect(page: Page, clerk: Clerk, publish: (host: ReviewHost | null) =>
   }
   let authLoaded = false, clerkReady = false, started = false;
   let reading = false, repeat = false;
+  const changes = new EventTarget();
+  let suspended = false;
   let freshUntil = 0, elapsedLimit = 0;
   let timer: number | undefined;
 
@@ -78,7 +80,8 @@ function connect(page: Page, clerk: Clerk, publish: (host: ReviewHost | null) =>
 
   const host: ReviewHost = Object.freeze({
     signal,
-    current: () => live() && freshUntil ? expected : null,
+    current: () => live() && freshUntil && !suspended ? expected : null,
+    revalidation: Object.freeze({ changes, pending: () => suspended && live() }),
   });
 
   // Serialize reads. An intervening event requires a new sample. An earlier
@@ -98,16 +101,24 @@ function connect(page: Page, clerk: Clerk, publish: (host: ReviewHost | null) =>
       if (repeat) { repeat = false; return void read(); }
       freshUntil = time + maxAge;
       elapsedLimit = elapsed + maxAge;
-      publish(host);
       // Refresh before expiry without interrupting an otherwise fresh handoff.
       timer = window.setTimeout(() => void read(), refreshAfter);
+      const resumed = suspended;
+      suspended = false;
+      publish(host);
+      if (resumed) changes.dispatchEvent(new Event("change"));
     } catch { stop(); }
   }
 
   function refresh() {
     if (!live()) return;
-    freshUntil = 0;
-    publish(null);
+    // Keep the original sample's expiry as a hard limit. Signal both tabs
+    // synchronously, including a recheck that finishes between polls.
+    if (freshUntil && !suspended) {
+      suspended = true;
+      publish(null);
+      changes.dispatchEvent(new Event("change"));
+    }
     void read();
   }
 

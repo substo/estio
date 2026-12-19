@@ -384,3 +384,171 @@ test("matching tenant reads cannot override an independent Review denial", async
   assert.deepEqual(actions, ["issue", "exchange"]);
   assert.ok(await tab.evaluate(() => !!window.signals.host?.current() && !window.signals.ready && !window.signals.review));
 });
+
+async function holdFocus(page: Page) {
+  const request = Promise.withResolvers<Route>();
+  await page.route(tenant, route => request.resolve(route), { times: 1 });
+  assert.ok(await page.evaluate(() => {
+    const host = window.signals.host!;
+    window.dispatchEvent(new Event("focus"));
+    return !host.current() && !host.signal.aborted;
+  }));
+  return request.promise;
+}
+
+async function paused(tab: Page) {
+  assert.deepEqual(await tab.evaluate(async () => {
+    const s = window.signals;
+    return [await s.review!.check(), s.stopped, s.ready, s.suspensions];
+  }), [false, false, 1, [true]]);
+}
+
+async function resumed(tab: Page) {
+  await tab.waitForFunction(() => window.signals.suspensions.length === 2);
+  assert.deepEqual(await tab.evaluate(() => {
+    const s = window.signals;
+    return [s.stopped, s.ready, s.suspensions];
+  }), [false, 1, [true, false]]);
+}
+
+const startup = ["issue", "exchange", "check"];
+for (const side of ["DearBuild", "Library"]) {
+  test(side + " focus survives a matching tenant read across multiple lifetime polls", async t => {
+    const { page, actions } = await fixture(t);
+    const tab = await launch(page);
+    const target = side === "DearBuild" ? page : tab;
+    const held = await holdFocus(target);
+    await paused(tab);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    await paused(tab);
+    assert.ok(await target.evaluate(() => !window.signals.host && !window.signals.previous!.current()));
+    await allow(held);
+    await current(target);
+    await resumed(tab);
+    assert.deepEqual(actions, startup);
+    assert.ok(await tab.evaluate(() => window.signals.review!.check()));
+    assert.ok(await tab.evaluate(() => window.signals.review!.end()));
+    assert.deepEqual(actions, [...startup, "check", "end"]);
+  });
+
+  for (const loss of ["late mismatch", "unmount", "logout", "navigation", "expired sample", "read timeout"]) {
+    test(side + " cannot resume after " + loss + " during focus revalidation", async t => {
+      const { page, actions } = await fixture(t);
+      const tab = await launch(page);
+      const target = side === "DearBuild" ? page : tab;
+      const held = await holdFocus(target);
+      await paused(tab);
+      if (loss === "late mismatch") {
+        await new Promise(resolve => setTimeout(resolve, 400));
+        await paused(tab);
+        await refusals["Location mismatch"](held);
+      } else {
+        await target.evaluate(loss => {
+          if (loss === "unmount") window.signals.unmount();
+          if (loss === "logout") window.signals.emit(null);
+          if (loss === "navigation") history.pushState({}, "", "?changed");
+          if (loss === "expired sample" || loss === "read timeout") {
+            const now = Date.now;
+            Date.now = () => now() + (loss === "expired sample" ? 61_000 : 9_000);
+            window.signals.previous!.current();
+          }
+        }, loss);
+        await allow(held);
+      }
+      await tab.waitForFunction(() => window.signals.stopped);
+      assert.ok(await target.evaluate(() => window.signals.previous!.signal.aborted));
+      assert.ok(await tab.evaluate(async () => {
+        const s = window.signals;
+        return s.ready === 1 && s.suspensions.length === 1 && !await s.review!.check() && !await s.review!.end();
+      }));
+      assert.deepEqual(actions, startup);
+    });
+  }
+
+  for (const outcome of ["during pause", "after resume", "denied"]) {
+    test(side + " focus invalidates an outstanding Check " + outcome, async t => {
+      const { page, context, actions } = await fixture(t);
+      const tab = await launch(page);
+      const request = Promise.withResolvers<Route>();
+      await context.route(origin + "/api/build/review", route => request.resolve(route), { times: 1 });
+      const result = tab.evaluate(() => window.signals.review!.check());
+      const check = await request.promise;
+      assert.equal(check.request().headers()["x-dearbuild-review-action"], "check");
+      const held = await holdFocus(side === "DearBuild" ? page : tab);
+      await paused(tab);
+      if (outcome === "after resume") {
+        await allow(held);
+        await resumed(tab);
+      }
+      await check.fulfill({ status: outcome === "denied" ? 403 : 204 });
+      assert.equal(await result, false);
+      if (outcome !== "after resume") await allow(held);
+      if (outcome === "denied") {
+        assert.ok(await tab.evaluate(() => window.signals.stopped));
+      } else {
+        await resumed(tab);
+        assert.ok(await tab.evaluate(() => window.signals.review!.check()));
+      }
+      assert.deepEqual(actions, outcome === "denied" ? startup : [...startup, "check"]);
+    });
+  }
+}
+
+test("overlapping rechecks require fresh matches from both tabs, including a superseding event", async t => {
+  const { page, actions } = await fixture(t);
+  const tab = await launch(page);
+  const first = await holdFocus(page), second = await holdFocus(tab);
+  const next = Promise.withResolvers<Route>();
+  await page.route(tenant, route => next.resolve(route), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await allow(first);
+  const third = await next.promise;
+  await allow(second);
+  await current(tab);
+  await paused(tab);
+  await allow(third);
+  await resumed(tab);
+  assert.deepEqual(actions, startup);
+});
+
+for (const loss of ["exit", "closed opener", "session expiry", "suspension timeout"]) {
+  test("a pending opener cannot prevent " + loss, async t => {
+    const { page, actions } = await fixture(t);
+    const tab = await launch(page);
+    const held = await holdFocus(page);
+    await paused(tab);
+    if (loss === "closed opener") await page.close();
+    else if (loss === "exit") assert.equal(await tab.evaluate(() => window.signals.review!.end()), false);
+    else await tab.evaluate(loss => {
+      const now = Date.now;
+      Date.now = () => now() + (loss === "session expiry" ? 600_000 : 15_000);
+    }, loss);
+    await tab.waitForFunction(() => window.signals.stopped);
+    if (!page.isClosed()) await allow(held);
+    assert.equal(await tab.evaluate(() => window.signals.review!.check()), false);
+    assert.deepEqual(actions, startup);
+  });
+}
+
+for (const stage of ["issue", "check"]) {
+  test("a focus recheck during initial " + stage + " prevents stale delivery", async t => {
+    const { page, context, actions } = await fixture(t);
+    await current(page);
+    const request = Promise.withResolvers<Route>();
+    await context.route(origin + "/api/build/review", async route => {
+      if (route.request().headers()["x-dearbuild-review-action"] === stage) request.resolve(route);
+      else await route.fallback();
+    });
+    const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button").click()]);
+    const response = await request.promise;
+    const target = stage === "issue" ? page : tab;
+    const held = await holdFocus(target);
+    await allow(held);
+    await current(target);
+    await response.fulfill({ status: 204,
+      headers: stage === "issue" ? { "x-dearbuild-review-launch": "a".repeat(32) } : {} });
+    await tab.waitForFunction(() => window.signals.finished);
+    assert.ok(await tab.evaluate(() => !window.signals.ready && !window.signals.review));
+    assert.deepEqual(actions, stage === "issue" ? [] : ["issue", "exchange"]);
+  });
+}

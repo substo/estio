@@ -31,6 +31,7 @@ const state = {
   host: null as ReviewHost | null, previous: null as ReviewHost | null,
   reads: 0, private: true, ready: 0, attempted: false, finished: false, stopped: false, sent: false,
   review: null as LibraryReview | null,
+  suspensions: [] as boolean[],
   render: () => flushSync(() => root.render(<StrictMode><StudioTenantProvider locationId={state.rendered}>
     {location.pathname === "/studio/library" ? <Library /> : <Launcher />}
   </StudioTenantProvider></StrictMode>)),
@@ -76,7 +77,7 @@ function Library() {
       state.review = review;
       state.ready++;
       signal.addEventListener("abort", () => { state.stopped = true; });
-    }).finally(() => { state.finished = true; });
+    }, suspended => state.suspensions.push(suspended)).finally(() => { state.finished = true; });
   }, [host]);
   return null;
 }
