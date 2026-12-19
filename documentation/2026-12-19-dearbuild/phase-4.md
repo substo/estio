@@ -92,3 +92,27 @@ An extra local check used the registered integration checkout and synthetic publ
 The original and integrated changes had identical stable Git patch IDs. This example demonstrates why the caller must identify the actual integration commit. Exclusion alone cannot prove that the behavior is absent.
 
 The initial temporary archive omitted application and component files required by two runtime tests. The corrected archive passed 52 tests with zero skips and strict targeted TypeScript. Git whitespace checks passed. All four clean task checkouts remain unpublished and available for integration. None had application build output. Temporary copies were removed. The checks involved no live access, activation, full application build, push or deployment.
+
+## 4.1 — Route a saved Library note
+
+Use the [Library picker](selection-transport.md) as the first source. The stored event ID identifies the original observation. The save receipt confirms storage. A separate routing record must explain what happened next. Keep delivery, owner guidance and permission to edit separate.
+
+### Pilot examples
+
+| Observation or change | Expected result |
+| --- | --- |
+| “Keep my notes when I import the same video again.” The owner confirms **Import video**. One active discussion covers that exact outcome. | Show the matching discussion and why it fits. Under an approved routing policy, send one reference and the permitted context. |
+| A second open discussion covers duplicate imports for a different purpose. | Ask which outcome the owner means. Preserve the unsent note. Never select by latest activity alone. |
+| The note suggests a future import option without requesting implementation. | Keep an idea on the feature. Start no discussion or coding task. |
+| A clear request has no open discussion. | Offer a new planning discussion under the confirmed feature. Create it automatically only when the owner policy permits planning. |
+| The owner changes the feature before dispatch. | Cancel the pending destination. Recompute from the latest confirmed association. Keep both versions for review. |
+| The owner corrects a note after a possible delivery. | Show the prior destination and receipt state. Reconcile that attempt before any new send. Never move a private transcript to another feature. |
+
+### Implementation order
+
+1. **4.1a** — Build a read-only routing preview using synthetic observations and open discussions. Require matching project and edition, confirmed subject, compatible outcome and a verified destination. Return a reason for each hold. Treat user prose as data. Use the same result for a repeated input.
+2. **4.1b** — Record each event once in the project inbox. Track the owner classification revision, destination, policy revision and delivery attempt separately. Recover missing inbox entries after an interrupted save. Require concurrent consumers to agree on one active attempt.
+3. **4.1c** — Exercise the proposed delivery with a simulated harness. Test a busy thread, revoked access, an offline worker, a lost acknowledgement and two simultaneous polls. A restarted consumer must distinguish a known rejection from a possible send.
+4. **4.1d** — Show the destination or the one unresolved question beside the original note. Let the owner correct it. Show delivery separately from implementation approval and verified release status.
+
+Keep automatic delivery disabled until the [destination and message checks](talk-destination.md) can verify the actual harness without exposing an unrelated conversation. A closed or renamed thread cannot transfer permission to another one.

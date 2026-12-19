@@ -305,3 +305,23 @@ Two earlier Chrome runs stalled. A new run with GPU acceleration disabled in the
 4. **3.2c2b5** — Verify the [original HTTPS request](review-ingress.md) before proxy normalization. An ordinary forwarded header cannot provide this evidence. Verify both web slots, publication changes, real sign-in and the assets delivered to ordinary visitors.
 
 Nine clean task checkouts from this group, including the assignment test and the held server change, remain unpublished. Retain them for integration. No build output required cleanup. No full Estio build, real proxy check, live sign-in, model call, worker activation, shared database change, push or deployment occurred.
+
+## 3.3e — Save the selected control and read it again
+
+Local candidate `f7a6818f` includes `c0ab49f7`. The [picker and private save integration](selection-transport.md) connects actual Library controls, selection, the editor, two verified test tabs and a PostgreSQL write. It replaces the fixed target in the transport test. The pilot remains disabled. No application page mounts this picker yet.
+
+### Owner recovery after a lost reply
+
+A temporary extension of the [browser test](../../tests/dearbuild-picker/review-note-transport.browser.test.ts) gave the original reviewer the pilot owner role. The test used the real middleware and internal handler with simulated Clerk, capture and publication evidence.
+
+1. Select the header **Add source** control. Submit the comment and goal. Drop the reply after the commit.
+2. Pause both tabs during Location verification. Confirm that no automatic save occurs. Retry explicitly and compare the request bytes, event ID and time. Confirm one stored note.
+3. Reject recovery in another tab. Close Review and wait for the End response. Clear the selected Location in the owner fixture.
+4. Read the [owner history](review-note-history.md). Verify one reference without comment or goal. Open it and compare both original fields, the complete selection, the stored time and the release revision.
+5. Revoke access on a subsequent submission. Verify one unchanged note, no tasks and no conversations.
+
+All 38 selection and transport tests passed with zero skips on the final repeat. The combined sources passed strict targeted TypeScript. An earlier Chrome process stalled and the cached testing browser failed at launch. The repeat used installed Chrome with GPU acceleration disabled in the temporary fixtures.
+
+The first extension replaced the simulated request headers as soon as the editor closed. This caused an outstanding End request to return 403. The corrected test waited for its response before changing the simulated request context. Local exit alone cannot establish server termination.
+
+The new document exchange still needs a compatible browser fixture. Exercise issue, exchange, check, save and exit under the same evidence provider. Recheck a changed release and a lost receipt. Verify the [routing examples](phase-4.md#41--route-a-saved-library-note) only after an authorized feature match. This change made no live request, release merge, push or deployment. The clean task checkout remains unpublished and retained. It has no application build output.
