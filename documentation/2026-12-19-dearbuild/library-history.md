@@ -1,6 +1,6 @@
 # Synthetic Library history for DearBuild 2.7a
 
-Use [the fixture](../../lib/build/test-fixtures/library-history.ts) to create fresh, deterministic journals with the offline 2.3a API. All projects, sources, people, and decisions are synthetic. Import `createLibraryHistory` for the event data and `libraryBriefingCases` for the expected citations.
+Use [the fixture](../../lib/build/test-fixtures/library-history.test.data.ts) to create fresh, deterministic journals with the offline 2.3a API. All projects, sources, people, and decisions are synthetic. Import `createLibraryHistory` for the event data and `libraryBriefingCases` for the expected citations.
 
 The Studio subject keeps its permanent ID when **Add source** becomes **Import video**. The renamed identity confirms **Add source** as an alias. The Estio journal preserves the reviewer's exact feedback as evidence. An owner first accepts a prompt before importing duplicates, then replaces it with a decision to reuse the existing source and preserve human notes. The agent's later proposal to replace the source and clear the notes remains a draft.
 

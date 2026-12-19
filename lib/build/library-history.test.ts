@@ -4,7 +4,7 @@ import { resolveProductIdentity } from "./product-identity";
 import { readProductMemory, type ProductMemoryRevision } from "./product-memory";
 import {
   createLibraryHistory, libraryBriefingCases, libraryFeedback, libraryRules,
-} from "./test-fixtures/library-history";
+} from "./test-fixtures/library-history.test.data";
 
 function cite({ event, recordId, revision }: ProductMemoryRevision) {
   const { projectId, app, subjectId } = event;
