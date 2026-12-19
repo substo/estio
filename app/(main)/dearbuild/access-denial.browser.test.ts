@@ -7,6 +7,7 @@ import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 import { subjectConflict } from "@/lib/build/talk-subject";
 import { workspaceNode, type WorkspaceNode } from "@/lib/build/workspace-view";
+import type { OwnerMemoryPage, OwnerMemoryRequest, OwnerMemoryTarget } from "@/lib/build/product-memory-api";
 import type { Job } from "./progress";
 import type { Talk } from "./talk";
 
@@ -1065,4 +1066,365 @@ test("Product links resubmit the same encoded key for a chosen app and wait for 
   await page.goBack();
   await expanded(page).waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => location.hash), "");
+});
+
+const memoryApi = "/api/build/product-memory";
+const memoryOff = { error: "Product memory disabled" };
+const memoryConflict = { error: "Product memory conflict" };
+const memoryUnavailable = { error: "Product memory unavailable" };
+const featureHistory: OwnerMemoryTarget = {
+  subjectId: estioFeature.id, kind: "feature", nodeRevision: estioFeature.revision, app: "estio",
+};
+const processHistory: OwnerMemoryTarget = {
+  subjectId: processNode.id, kind: "process", nodeRevision: processNode.revision, app: "both",
+};
+const substoHistory: OwnerMemoryTarget = {
+  subjectId: substoFeature.id, kind: "feature", nodeRevision: substoFeature.revision, app: "substo",
+};
+const historyRead = (target: OwnerMemoryTarget, afterPosition = 0): OwnerMemoryRequest => ({ action: "read", target, afterPosition });
+const emptyHistory = (target: OwnerMemoryTarget): OwnerMemoryPage => ({ target, items: [], related: [], nextPosition: null });
+const wordsField = (page: Page) => page.getByRole("textbox", { name: "Your exact words" });
+const reasonField = (page: Page) => page.getByRole("textbox", { name: "Reason", exact: true });
+const memoryTrigger = (page: Page, id: string) => productRow(page, id).getByRole("button", { name: "Decisions and feedback", exact: true });
+type JournalRow = OwnerMemoryPage["items"][number];
+
+function feedback(position: number, text = "Feedback number " + position): JournalRow {
+  return { position, recordId: "note-" + position, eventId: "feedback-" + position, at, revision: 1,
+    kind: "feedback", action: "record", status: "recorded", text, reason: "Original reason " + position,
+    feedback: null, head: true, activeRevision: null, current: false };
+}
+
+async function expandRecord(page: Page, id: string) {
+  const button = productRow(page, id).locator("button[aria-controls^=detail-]");
+  if (await button.getAttribute("aria-expanded") === "false") await button.press("Enter");
+}
+async function openMemory(page: Page, id = estioFeature.id) {
+  await expandRecord(page, id);
+  await memoryTrigger(page, id).press("Enter");
+}
+async function showEmptyHistory(page: Page, index: number, target = featureHistory) {
+  await call(page, index, memoryApi, historyRead(target));
+  await reply(page, index, 200, emptyHistory(target));
+  await page.getByText("No decisions or feedback recorded in this history.").waitFor();
+}
+async function sendFeedback(page: Page, index: number, target: OwnerMemoryTarget, text: string, reason: string) {
+  await wordsField(page).fill(text);
+  await reasonField(page).fill(reason);
+  await page.getByRole("button", { name: "Record feedback", exact: true }).click();
+  await page.waitForFunction(i => window.dearBuildFixture.calls.length > i, index);
+  const input = await page.evaluate(i => window.dearBuildFixture.calls[i].input, index) as {
+    command: { recordId: string; eventId: string; submissionId: string };
+  };
+  const { recordId, eventId, submissionId } = input.command;
+  const ids = [recordId, eventId, submissionId];
+  assert.equal(new Set(ids).size, 3);
+  for (const id of ids) assert.match(id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  const request = { action: "write", target, command: {
+    action: "feedback", recordId, eventId, submissionId, expectedRevision: 0, text, reason,
+  } };
+  await call(page, index, memoryApi, request);
+  return request;
+}
+
+test("memory makes no idle requests and a late disabled result closes and clears it for every record", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await page.getByRole("group", { name: "Status" }).getByRole("button", { name: /^Done/ }).click();
+  for (const id of [unconfirmedFeature.id, "process:refresh-library"]) {
+    await expandRecord(page, id);
+    assert.equal(await memoryTrigger(page, id).count(), 0);
+  }
+  await expandRecord(page, estioFeature.id);
+  await expandRecord(page, processNode.id);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 1);
+  await openMemory(page);
+  await call(page, 1, memoryApi, historyRead(featureHistory));
+  await openMemory(page, substoFeature.id);
+  await showEmptyHistory(page, 2, substoHistory);
+  await wordsField(page).fill("Private memory draft");
+  await reply(page, 1, 404, memoryOff);
+  await page.getByText("Decisions and feedback are unavailable.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Decisions and feedback", exact: true }).count(), 0);
+  assert.doesNotMatch(await page.locator("body").textContent() ?? "", /Private memory draft/);
+  assert.equal(await wordsField(page).count(), 0);
+  await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Add source"));
+  await page.clock.runFor(15_000);
+  await call(page, 3);
+  await reply(page, 3, 200, subjectSnapshot());
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.filter(c => c.url === "/api/build/product-memory").length), 2);
+});
+
+test("memory preserves each edition on a phone and returns focus to the disclosure", async t => {
+  const { page } = await open(t, { width: 390 });
+  await loadSubjects(page);
+  await openMemory(page, processNode.id);
+  await page.getByText("Choose an edition or open the shared history.").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), processNode.spec.name);
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Close decisions and feedback");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Shared history");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Close decisions and feedback");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 1);
+  const editions = page.getByRole("group", { name: "Feedback and decisions edition" });
+  await editions.getByRole("button", { name: "Shared history" }).press("Space");
+  await showEmptyHistory(page, 1, processHistory);
+  await wordsField(page).fill("Shared draft");
+  await editions.getByRole("button", { name: "Estio" }).press("Enter");
+  await showEmptyHistory(page, 2, { ...processHistory, app: "estio" });
+  assert.equal(await wordsField(page).inputValue(), "");
+  await editions.getByRole("button", { name: "Shared history" }).press("Enter");
+  await showEmptyHistory(page, 3, processHistory);
+  assert.equal(await wordsField(page).inputValue(), "Shared draft");
+  await wordsField(page).press("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Decisions and feedback");
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("substo");
+  await openMemory(page, processNode.id);
+  const target = { ...processHistory, app: "substo" } as const;
+  await call(page, 4, memoryApi, historyRead(target));
+  const long = "<script>" + "averylongunbrokenplaintext".repeat(90) + "</script>";
+  await reply(page, 4, 200, { ...emptyHistory(target), items: [feedback(1, long)] });
+  await editions.waitFor({ state: "detached" });
+  await page.getByText(/^Feedback ·/).press("Enter");
+  await page.getByText(long, { exact: true }).waitFor();
+  assert.equal(await page.locator("script").count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.equal(await wordsField(page).inputValue(), "");
+});
+
+test("memory uses page two's related acceptance and originals and reloads the previous page", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  const first = feedback(1, "Private original for the current decision.");
+  const second = feedback(2, "Private original for the proposed change.");
+  const draft: JournalRow = {
+    ...first, position: 3, recordId: "decision", eventId: "proposal", action: "draft", kind: "decision",
+    status: "draft", text: "Reuse the source.", feedback: { recordId: first.recordId, revision: 1 },
+    head: false, activeRevision: 2,
+  };
+  const active: JournalRow = {
+    ...draft, position: 4, action: "accept", eventId: "acceptance", revision: 2, status: "accepted", current: true,
+    reason: "Keep one copy.",
+  };
+  const edit: JournalRow = {
+    ...draft, position: 21, action: "edit", eventId: "edit", revision: 3, head: true, text: "Ask before import.",
+    feedback: { recordId: second.recordId, revision: 1 }, reason: "Keep the choice visible.",
+  };
+  const goal: JournalRow = {
+    ...edit, position: 22, kind: "goal", recordId: "goal", eventId: "goal-draft", revision: 1, action: "draft",
+    activeRevision: null, text: "Protect notes.",
+  };
+  const items = [first, second, draft, active, ...Array.from({ length: 16 }, (_, i) => feedback(i + 5))];
+  await call(page, 1, memoryApi, historyRead(featureHistory));
+  await reply(page, 1, 200, { ...emptyHistory(featureHistory), items, nextPosition: 20 });
+  await page.getByRole("button", { name: "Next page" }).press("Enter");
+  await call(page, 2, memoryApi, historyRead(featureHistory, 20));
+  await reply(page, 2, 200, { ...emptyHistory(featureHistory), items: [edit, goal], related: [first, second, active] });
+  await page.getByText("Page 2", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Pending changes" }).waitFor();
+  assert.equal(await page.getByText("Reuse the source.", { exact: true }).count(), 1);
+  const memory = page.getByRole("region", { name: "Import video", exact: true });
+  await memory.getByText("Studio · Estio", { exact: true }).waitFor();
+  assert.doesNotMatch(await memory.textContent() ?? "", /feature-original|private-confirmer|acceptance/);
+  const current = page.getByRole("heading", { name: "Current decisions and goals" }).locator("..");
+  await current.getByText("Reuse the source.", { exact: true }).waitFor();
+  const pending = page.getByRole("heading", { name: "Pending changes" }).locator("..");
+  await pending.getByText("Ask before import.").waitFor();
+  await pending.getByText("Protect notes.").waitFor();
+  await current.getByText("Reason", { exact: true }).press("Enter");
+  await current.getByText("Keep one copy.").waitFor();
+  await current.getByRole("button", { name: "Show original feedback" }).press("Enter");
+  await page.getByText(first.text).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "SUMMARY");
+  await pending.getByRole("button", { name: "Show original feedback" }).first().press("Enter");
+  await page.getByText(second.text).waitFor();
+  assert.equal(await page.getByText(second.text).count(), 1);
+  assert.equal(await page.getByText(/^This page shows part/).count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Next page" }).isDisabled(), true);
+  await page.getByRole("button", { name: "Previous page" }).press("Enter");
+  await call(page, 3, memoryApi, historyRead(featureHistory));
+  const later: JournalRow = {
+    ...edit, position: 23, revision: 4, action: "supersede", eventId: "replacement", status: "accepted",
+    activeRevision: 4, current: true,
+  };
+  await reply(page, 3, 200, { ...emptyHistory(featureHistory), items: items.map(row => row.recordId === active.recordId
+    ? { ...row, activeRevision: 4, current: false } : row), related: [later], nextPosition: 20 });
+  await current.getByText("Ask before import.").waitFor();
+  assert.equal(await current.getByText(active.text).count(), 0);
+  assert.equal(await page.getByRole("heading", { name: "Pending changes" }).count(), 0);
+  await page.getByText("Earlier revisions", { exact: true }).press("Enter");
+  assert.equal(await page.getByText(active.text, { exact: true }).filter({ visible: true }).count(), 2);
+});
+
+test("memory holds exact original feedback through unavailable and malformed receipts", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  await wordsField(page).fill("x".repeat(4001));
+  await reasonField(page).fill("Reason");
+  assert.equal(await page.getByRole("button", { name: "Record feedback", exact: true }).isDisabled(), true);
+  const words = "  Keep these notes.\n\n  And this emoji 🚀.  ";
+  const reason = "  The original reason.\n ";
+  const request = await sendFeedback(page, 2, featureHistory, words, reason);
+  await reply(page, 2, 503, memoryUnavailable);
+  const retry = page.getByRole("button", { name: "Retry same feedback" });
+  await page.getByText(/couldn’t confirm whether/).waitFor();
+  assert.equal(await wordsField(page).inputValue(), words);
+  assert.equal(await reasonField(page).inputValue(), reason);
+  assert.equal(await wordsField(page).getAttribute("readonly"), "");
+  await retry.press("Enter");
+  await call(page, 3, memoryApi, request);
+  const { eventId, recordId } = request.command;
+  await reply(page, 3, 200, { recordId, eventId: "different-event", revision: 1, duplicate: true, at });
+  await page.getByText(/couldn’t confirm whether/).waitFor();
+  assert.equal(await page.getByText("Feedback recorded.", { exact: true }).count(), 0);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 4);
+  await retry.press("Enter");
+  await call(page, 4, memoryApi, request);
+  await reply(page, 4, 200, { recordId, eventId, revision: 1, duplicate: true, at });
+  await call(page, 5, memoryApi, historyRead(featureHistory));
+  await reply(page, 5, 200, { ...emptyHistory(featureHistory), items: [{ ...feedback(1, words), recordId, eventId, reason }] });
+  await page.getByText("Feedback recorded.", { exact: true }).waitFor();
+  await page.getByText(/^Feedback ·/).press("Enter");
+  assert.equal(await page.getByText("Keep these notes.", { exact: false }).textContent(), words);
+  assert.equal(await wordsField(page).inputValue(), "");
+  assert.equal(await page.getByRole("heading", { name: "Current decisions and goals" }).count(), 0);
+});
+
+test("a memory conflict refreshes Product and preserves unsent feedback for explicit reattachment", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  const request = await sendFeedback(page, 2, featureHistory, "Keep this draft", "After the rename.");
+  await reply(page, 2, 409, memoryConflict);
+  await call(page, 3);
+  const renamed = { ...estioFeature, revision: 4, spec: { ...estioFeature.spec, name: "Import from link" } };
+  await reply(page, 3, 200, subjectSnapshot({ nodes: [renamed] }));
+  await productRow(page, renamed.id).getByText(renamed.spec.name, { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 4);
+  assert.equal(await wordsField(page).count(), 0);
+  await openMemory(page);
+  await showEmptyHistory(page, 4, { ...featureHistory, nodeRevision: 4 });
+  await page.getByRole("button", { name: "Restore draft here" }).press("Enter");
+  await wordsField(page).waitFor();
+  assert.equal(await wordsField(page).inputValue(), request.command.text);
+  assert.equal(await reasonField(page).inputValue(), request.command.reason);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 5);
+});
+
+test("a changed memory selection ignores late success but a late 401 clears the whole workspace", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  const request = await sendFeedback(page, 2, featureHistory, "Private first feedback", "First reason");
+  await openMemory(page, substoFeature.id);
+  await showEmptyHistory(page, 3, substoHistory);
+  await wordsField(page).fill("Private second draft");
+  const { recordId, eventId } = request.command;
+  await reply(page, 2, 200, { recordId, eventId, duplicate: false, revision: 1, at });
+  assert.equal(await page.getByText("Feedback recorded.", { exact: true }).count(), 0);
+  assert.equal(await wordsField(page).inputValue(), "Private second draft");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 4);
+
+  await openMemory(page);
+  await call(page, 4, memoryApi, historyRead(featureHistory));
+  await openMemory(page, substoFeature.id);
+  await showEmptyHistory(page, 5, substoHistory);
+  assert.equal(await wordsField(page).inputValue(), "Private second draft");
+  await reply(page, 4, 401, "Raw denial", true);
+  await denied(page);
+  await pollingStopped(page, 6);
+});
+
+test("memory refuses missing originals and wrong editions without showing partial guidance", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await call(page, 1, memoryApi, historyRead(featureHistory));
+  const pending: JournalRow = { ...feedback(1), kind: "goal", status: "draft", action: "draft",
+    feedback: { recordId: "missing-note", revision: 1 }, text: "Private unverified suggestion" };
+  await reply(page, 1, 200, { ...emptyHistory(featureHistory), items: [pending] });
+  const reload = page.getByRole("button", { name: "Reload history" });
+  await reload.waitFor();
+  assert.equal(await page.getByText(pending.text).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Record feedback", exact: true }).count(), 0);
+  await reload.press("Enter");
+  await call(page, 2, memoryApi, historyRead(featureHistory));
+  await reply(page, 2, 200, emptyHistory(substoHistory));
+  await reload.waitFor();
+  assert.equal(await page.getByText("No decisions or feedback recorded in this history.").count(), 0);
+  await reload.press("Enter");
+  await showEmptyHistory(page, 3);
+});
+
+test("memory finds the exact original on a newer revision after a disconnected write", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  const request = await sendFeedback(page, 2, featureHistory, "Private original text", "Original reason.");
+  await page.evaluate(() => window.dearBuildFixture.disconnect(2));
+  await page.getByText(/couldn’t confirm whether/).waitFor();
+  await page.clock.runFor(15_000);
+  await call(page, 3);
+  const changed = { ...estioFeature, revision: 4, spec: { ...estioFeature.spec, name: "Import from link" } };
+  await reply(page, 3, 200, subjectSnapshot({ nodes: [changed] }));
+  await productRow(page, changed.id).getByText(changed.spec.name, { exact: true }).waitFor();
+  const next = { ...featureHistory, nodeRevision: 4 };
+  await openMemory(page);
+  await call(page, 4, memoryApi, historyRead(next));
+  const first = Array.from({ length: 20 }, (_, i) => feedback(i + 1));
+  await reply(page, 4, 200, { ...emptyHistory(next), items: first, nextPosition: 20 });
+  await page.getByText(/This record has changed/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Retry same feedback|Restore draft here/ }).count(), 0);
+  await page.getByRole("button", { name: "Next page" }).click();
+  await call(page, 5, memoryApi, historyRead(next, 20));
+  const { recordId, eventId, text, reason } = request.command;
+  await reply(page, 5, 200, { ...emptyHistory(next), items: [{ ...feedback(21, text), recordId, eventId, reason }] });
+  await page.getByText("Feedback recorded.", { exact: true }).waitFor();
+  assert.equal(await wordsField(page).inputValue(), "");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 6);
+});
+
+test("memory preserves rejected input, requires a correction, and applies 403 to the workspace", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  const request = await sendFeedback(page, 2, featureHistory, "  Private words ", "Private reason");
+  await reply(page, 2, 400, { error: "Invalid product memory request" });
+  await page.getByText("Check your words and reason before sending again.").waitFor();
+  assert.equal(await wordsField(page).inputValue(), request.command.text);
+  assert.equal(await page.getByRole("button", { name: "Record feedback", exact: true }).isDisabled(), true);
+  const corrected = await sendFeedback(page, 3, featureHistory, request.command.text, "Private corrected reason");
+  assert.notEqual(request.command.eventId, corrected.command.eventId);
+  await reply(page, 3, 403, { error: "Forbidden" });
+  await denied(page);
+  await pollingStopped(page, 4);
+});
+
+test("a memory conflict at the same revision refreshes the exact history before another submission", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  const request = await sendFeedback(page, 2, featureHistory, "Keep these notes", "Original reason.");
+  await reply(page, 2, 409, memoryConflict);
+  await call(page, 3);
+  assert.equal(await page.getByRole("button", { name: "Record feedback", exact: true }).isDisabled(), true);
+  await reply(page, 3, 503, { error: "Product temporarily unavailable" });
+  await page.getByRole("button", { name: "Reload history" }).click();
+  await call(page, 4);
+  await reply(page, 4, 200, subjectSnapshot());
+  await showEmptyHistory(page, 5);
+  assert.equal(await wordsField(page).inputValue(), request.command.text);
+  assert.equal(await reasonField(page).inputValue(), request.command.reason);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 6);
+  const next = await sendFeedback(page, 6, featureHistory, request.command.text, request.command.reason);
+  assert.notEqual(next.command.submissionId, request.command.submissionId);
 });

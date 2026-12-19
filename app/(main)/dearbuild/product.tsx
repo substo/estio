@@ -8,6 +8,7 @@ import type { WorkspaceNode as MapNode } from "@/lib/build/workspace-view";
 import type { Release } from "@/lib/build/release";
 import { Chevron, Dot, StoryView, WorkItem, type Job } from "./progress";
 import type { ProductNavigation } from "./product-navigation";
+import { ProductMemory, useProductMemory, type ProductMemorySession } from "./product-memory";
 import { btn, solid, field, label } from "./ui";
 import { selectTalkSubject, type TalkSelection } from "./talk-selection";
 
@@ -39,8 +40,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 type TalkLink = { talkOf: (job: Job) => { id: string; title: string } | null; jobNeedsSubjectReview: (job: Job) => boolean; openTalk: (id: string) => void };
 type Ask = (text: string, selection?: TalkSelection) => void;
-export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, talkOf, jobNeedsSubjectReview, openTalk }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation } & TalkLink) {
+export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, refreshProduct, currentProductNode, talkOf, jobNeedsSubjectReview, openTalk }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; refreshProduct: () => Promise<MapNode[] | undefined>; currentProductNode: (id: string) => MapNode | undefined } & TalkLink) {
   const { filters, changeFilters, chooseApp, target, followEntry, cancel, findName, retry } = navigation;
+  const memory = useProductMemory(refreshProduct, currentProductNode);
+  const { setActive } = memory;
+  useLayoutEffect(() => { setActive(null); }, [filters, target, setActive]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const selected = target?.kind === "entry" ? target : null;
   const expanded = (id: string) => open.has(id) || selected?.entry.id === id;
@@ -48,6 +52,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
   const set = (patch: Partial<Filters>) => changeFilters({ ...filters, ...patch });
   const toggle = (id: string) => {
     cancel();
+    setActive(null);
     const next = new Set(open);
     if (expanded(id)) next.delete(id);
     else next.add(id);
@@ -135,7 +140,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
           <span className="sr-only sm:hidden">{statusWords[f.status]}</span>
           <Chevron open={expanded(f.id)} />
         </button>
-        {expanded(f.id) && <div id={`detail-${f.id}`} onClickCapture={target?.kind === "pending" ? cancel : undefined}><Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
+        {expanded(f.id) && <div id={`detail-${f.id}`} onClickCapture={target?.kind === "pending" ? cancel : undefined}><Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
           reveal={followEntry} byTech={t => { changeFilters({ ...defaultFilters, app: filters.app, tech: t }); document.getElementById("product-heading")?.scrollIntoView({ behavior: "smooth" }); }} /></div>}
       </li>)}</ul>}
     {!!shown.length && doneHidden && counts.done > 0 && <button className="text-sm text-muted-foreground underline underline-offset-2" onClick={() => set({ statuses: [...filters.statuses, "done"] })}>Show done · {counts.done}</button>}
@@ -156,7 +161,7 @@ function Links({ items, reveal }: { items: Feature[]; reveal: (entry: Feature) =
 }
 
 /** An opened entry: its story, then its work, pages, processes, related features and technologies; files last. */
-function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; reveal: (entry: Feature) => void; byTech: (t: string) => void } & TalkLink & { openJob?: string }) {
+function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; reveal: (entry: Feature) => void; byTech: (t: string) => void } & TalkLink & { openJob?: string }) {
   const node = f.nodeId ? nodeById.get(f.nodeId) : undefined;
   const work = f.jobIds.map(id => jobById.get(id)).filter((j): j is Job => !!j && j.state !== "revoked");
   const pages = f.pageIds.map(id => nodeById.get(id)).filter((n): n is MapNode => !!n);
@@ -189,9 +194,11 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
         </div></Group>}
     </div>
     <button className={btn} onClick={() => {
+      memory.setActive(null);
       const selection = node?.id === f.id && node.spec.kind === f.kind ? selectTalkSubject(node, edition) : undefined;
       ask(`About "${f.name}" (${kindWords[f.kind].toLowerCase()}): `, selection);
     }}>Ask or change something</button>
+    {node?.id === f.id && node.spec.kind === f.kind && <ProductMemory node={node} app={edition} session={memory} />}
   </div>;
 }
 

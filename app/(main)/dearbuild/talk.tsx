@@ -50,7 +50,7 @@ export function TalkEntry({ talks, past, open, subjectReviews }: { talks: Talk[]
 }
 
 type SheetProps = { view: TalkView; setView: (v: TalkView) => void; talks: Talk[]; past: PastTalk[]; jobs: Job[]; paused: boolean; blocker: string | null;
-  isCurrentView: (v: TalkView) => boolean; reload: () => Promise<void>; models: { id: string; name: string }[]; reveal: (jobId: string) => void;
+  isCurrentView: (v: TalkView) => boolean; reload: () => Promise<unknown>; models: { id: string; name: string }[]; reveal: (jobId: string) => void;
   nodes: ReadonlyMap<string, WorkspaceNode>; subjectReviews: ReadonlySet<string>; requireSubjectReview: (ids: string[]) => void;
   reviewInProduct: (id: string, draft?: TalkDraft) => void };
 /** The conversation sheet: a conversation with its plan linked to Product, a new conversation, or past conversations. */

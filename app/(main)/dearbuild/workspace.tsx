@@ -65,7 +65,8 @@ function Workspace() {
   }, []);
   const [queueChanging, setQueueChanging] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
-  const requests = useRef({ started: 0, applied: 0 });
+  const requests = useRef({ started: 0, applied: 0, nodes: [] as WorkspaceNode[] });
+  const currentProductNode = (id: string) => requests.current.nodes.find(node => node.id === id);
   const load = useCallback(async () => {
     if (isDenied()) return;
     // The regular poll, Talk and a command refresh can overlap. An older response cannot replace a newer result.
@@ -76,6 +77,7 @@ function Workspace() {
         throw new Error("Invalid DearBuild snapshot");
       if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
+      requests.current.nodes = data.nodes;
       setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false });
       const revisions = new Map(data.nodes.map(node => [node.id, node.revision]));
       // The server can read the map and the conversation at different times.
@@ -83,6 +85,7 @@ function Workspace() {
         const subject = t.plan?.subject;
         return t.plan?.subjectReview || (subject && (revisions.get(subject.id) ?? 0) > subject.revision);
       }).map(t => t.id));
+      return data.nodes;
     } catch {
       if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
@@ -189,7 +192,7 @@ function Workspace() {
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
       {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
         openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
-      {data && product && <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation}
+      {data && product && <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} refreshProduct={load} currentProductNode={currentProductNode}
         talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && product && <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />}
       {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
