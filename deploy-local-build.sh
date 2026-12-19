@@ -467,6 +467,8 @@ ssh $SSH_OPTS $SERVER "rm -rf $TARGET_DIR || (echo '⚠️ First rm failed, retr
 echo "📦 Uploading Pre-Built Artifacts to $TARGET_COLOR slot..."
 # Simple rsync: upload everything EXCEPT what we explicitly exclude
 rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
+           --exclude='.next/estio-draining' \
+           --exclude='.next/estio-published' \
            --exclude='.next/cache' \
            --exclude='node_modules' \
            --exclude='node_modules_trash' \
@@ -715,6 +717,9 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
             caddy validate --config /etc/caddy/Caddyfile
             systemctl reload caddy
             ln -sfn "\$ACTIVE_DIR" "\$SYMLINK_PATH"
+            # Clients can open event streams during the soak. Only signal the
+            # rejected candidate once Caddy routes new connections back.
+            printf '%s\n' rollback > "\$TARGET_DIR/.next/estio-draining" || true
             bash "\$TARGET_DIR/scripts/studio-worker-restore.sh" "\$ACTIVE_DIR" "\$TARGET_DIR" "\$STUDIO_WORKER_APP_NAME" || true
             echo 'Interrupted release: previous traffic restored; manifest unchanged.'
         fi
@@ -871,6 +876,8 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     python3 /usr/local/lib/estio/deploy-guard.py publish "$DEPLOY_TOKEN" "$RELEASE_REVISION" "$(cat .next/BUILD_ID)" "$BUILD_SOURCE_HASH" "$TARGET_COLOR"
     RELEASE_COMMITTED=1
     mark_rollout published
+    # App update checks must never advertise an unpublished candidate.
+    printf '%s\n' "$RELEASE_REVISION" > "\$TARGET_DIR/.next/estio-published" || record_post_cutover_failure "App update marker unavailable"
     if [ -f /home/martin/.deploy-state/postgres-claims-held ]; then
         mv /home/martin/.deploy-state/postgres-claims-held /home/martin/.deploy-state/postgres-claims-released-"$DEPLOY_TOKEN"
     fi

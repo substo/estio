@@ -27,13 +27,14 @@ function walk(tree: any, visit: (node: any) => void) {
 
 const widgets = {
   Sheet: function Sheet() {}, SheetContent: function SheetContent() {}, SheetHeader: function SheetHeader() {}, SheetTitle: function SheetTitle() {}, SheetTrigger: function SheetTrigger() {},
-  MacChip: function MacChip() {}, ModeToggle: function ModeToggle() {}, AICostBadge: function AICostBadge() {}, AdminNotificationBell: function AdminNotificationBell() {},
+  AppUpdateSlot: function AppUpdateSlot() {}, MacChip: function MacChip() {}, ModeToggle: function ModeToggle() {}, AICostBadge: function AICostBadge() {}, AdminNotificationBell: function AdminNotificationBell() {},
   ProductSwitcher: function ProductSwitcher() {}, TenantHeaderSelector: function TenantHeaderSelector() {}, UserProfile: function UserProfile() {},
   AdminNavigationGroups: function AdminNavigationGroups() {}, QuickAssistStartButton: function QuickAssistStartButton() {},
 };
 
 function loadHeader() {
   return uiModule("components/app-shell/app-header.tsx", {
+    "@/components/deploy/live-deploy-guard": { AppUpdateSlot: widgets.AppUpdateSlot },
     "lucide-react": { Menu: function Menu() {} },
     "@/components/form/button": { formButtonClass: () => "fm-btn" },
     "next/link": { __esModule: true, default: "a" },
@@ -83,7 +84,7 @@ test("AppHeader renders the same items, order and sizes for CRM and Studio in ea
     assert.deepEqual(studio.layout, crm.layout);
     const expected = [
       ...(app === "estio" ? ["QuickAssistStartButton:Live Assist"] : []),
-      "AdminNotificationBell", "MacChip", "AICostBadge", "UserProfile", "ModeToggle",
+      "AppUpdateSlot", "AdminNotificationBell", "MacChip", "AICostBadge", "UserProfile", "ModeToggle",
     ];
     const rightCluster = crm.items.slice(crm.items.indexOf("TenantHeaderSelector") + 1);
     assert.deepEqual(rightCluster, expected);

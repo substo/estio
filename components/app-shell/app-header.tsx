@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { AppUpdateSlot } from "@/components/deploy/live-deploy-guard"
 import { Menu } from "lucide-react"
 import config from "@/config"
 import ModeToggle from "@/components/mode-toggle"
@@ -97,6 +98,7 @@ export function AppHeader({
             />
           </div>
         ) : null}
+        <AppUpdateSlot />
         {tenantWidgets ? <AdminNotificationBell /> : null}
         {activeLocationId && canCheckMac && macScopeMatches ? <MacChip key={activeLocationId} locationId={activeLocationId} product={product} /> : null}
         {tenantWidgets ? (

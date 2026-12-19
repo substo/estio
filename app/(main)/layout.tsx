@@ -93,9 +93,10 @@ export default async function RootLayout({
               enableSystem
               disableTransitionOnChange
             >
-              {!isSubsto ? <LiveDeployGuard initialBuildId={initialBuildId} /> : null}
               {!isSubsto ? <NotificationServiceWorker /> : null}
-              {children}
+              <LiveDeployGuard initialBuildId={initialBuildId}>
+                {children}
+              </LiveDeployGuard>
               <Toaster />
             </ThemeProvider>
           </Provider>
