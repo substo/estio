@@ -2,10 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FormButton, FormPage, FormScope } from "@/components/form";
+import type { ProductLinkQuery } from "@/lib/build/product-links";
 import { DearBuildNavigation } from "./navigation";
 
 type BuildRequests = {
   read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
+  readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   command: <T>(input: unknown) => Promise<T>;
   isDenied: () => boolean;
 };
@@ -49,12 +51,16 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   }, [controller]);
   const read = useCallback(<T,>(query = "", timeout?: AbortSignal) =>
     request<T>(query, { cache: "no-store", signal: timeout }), [request]);
+  // Keep obsolete reads under the session signal. Even a late denial must reach the boundary.
+  const readProductLink = useCallback((query: ProductLinkQuery) =>
+    request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(query) }), [request]);
   const command = useCallback(<T,>(input: unknown) =>
     request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (denied) return <AccessDenied current={current} />;
-  return <Requests.Provider value={{ read, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readProductLink, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessDenied({ current }: { current: "Workspace" | "Design" }) {

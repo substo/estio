@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ThreadAction } from "@/lib/build/thread-action";
 import type { z } from "zod";
 import { difficulty, type jobSpec, type Profile } from "@/lib/build/contract";
@@ -79,14 +79,13 @@ function Technical({ job, model }: { job: Job; model?: string }) {
 
 /** One piece of work inside a feature: a single line; opened, its own story or outcome, merge, feedback and details. */
 export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, subjectReview, openTalk, opened }: { job: Job; sameStory: boolean; profiles: Profile[]; release: Release | null; busy: boolean; send: Send;
-  talk?: { id: string; title: string } | null; subjectReview: boolean; openTalk?: (id: string) => void; opened?: number }) {
+  talk?: { id: string; title: string } | null; subjectReview: boolean; openTalk?: (id: string) => void; opened?: boolean }) {
   const [open, setOpen] = useState(!!opened);
-  useEffect(() => { if (opened) setOpen(true); }, [opened]);
   const c = cp(job), status = workStatus(job) ?? "idea";
   const review = subjectReview && job.state === "proposed";
   const model = (job.attempt as { profile?: Profile } | null)?.profile?.model ?? profiles.find(p => p.id === job.spec.profileId)?.model;
-  return <li id={job.id} className="scroll-mt-24">
-    <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-left hover:bg-muted/60 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
+  return <li className="scroll-mt-24">
+    <button data-product-destination={opened ? "" : undefined} onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-left hover:bg-muted/60 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
       <Dot status={status} className="mt-1.5" />
       <span className="min-w-0 flex-1 text-sm"><span className="font-medium">{job.spec.title}</span>
         <span className="block text-xs text-muted-foreground">{review ? "Review Product record" : stateWord(job).replace(/^./, x => x.toUpperCase())}{c.merge ? ` · ${mergeWords(c.merge, release)}` : ""} · {ago(job.updatedAt)}</span></span>

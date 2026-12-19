@@ -13,7 +13,8 @@ import { btn, solid, field, label } from "./ui";
 import { ConfirmButton } from "./confirm";
 import { FormButton, FormPage, FormScope } from "@/components/form";
 import { ago, canMerge, cp, WorkflowControls, type Checkpoint, type Job } from "./progress";
-import { AppMap, ProductList, type Focus } from "./product";
+import { AppMap, ProductList } from "./product";
+import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
 import { deployed, type Release } from "@/lib/build/release";
 import type { PlaybookEdits } from "@/lib/build/playbook";
@@ -48,7 +49,7 @@ export default function BuildWorkspace() {
 
 function Workspace() {
   const { read, command, isDenied } = useBuildRequests();
-  const [snapshot, setSnapshot] = useState<{ data: Data | null; receivedAt: number | null; failed: boolean }>({ data: null, receivedAt: null, failed: false });
+  const [snapshot, setSnapshot] = useState<{ version: number; data: Data | null; receivedAt: number | null; failed: boolean }>({ version: 0, data: null, receivedAt: null, failed: false });
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false), [talkView, setTalkViewState] = useState<TalkView>(null);
   const currentTalkView = useRef<TalkView>(null);
@@ -75,7 +76,7 @@ function Workspace() {
         throw new Error("Invalid DearBuild snapshot");
       if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
-      setSnapshot({ data, receivedAt: Date.now(), failed: false });
+      setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false });
       const revisions = new Map(data.nodes.map(node => [node.id, node.revision]));
       // The server can read the map and the conversation at different times.
       requireSubjectReview([...(data.talks ?? []), ...(data.pastTalks ?? [])].filter(t => {
@@ -85,7 +86,7 @@ function Workspace() {
     } catch {
       if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
-      setSnapshot(previous => ({ ...previous, failed: true }));
+      setSnapshot(previous => ({ ...previous, version: request, failed: true }));
     }
   }, [isDenied, read, requireSubjectReview]);
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
@@ -144,12 +145,13 @@ function Workspace() {
     if (saved) setReviewDraft(null);
     openDraft({ text: saved?.text ?? text, selection, profileId: saved?.profileId, rejected: saved?.rejected });
   };
-  const [focus, setFocus] = useState<Focus>(null);
+  const product = useMemo(() => data && ({ map: productMap(data), jobs: data.jobs, nodes: data.nodes }), [data]);
+  const navigation = useProductNavigation(product, snapshot.version, failed, !!talkView);
   const reviewInProduct = (id: string, draft?: TalkDraft) => {
     if (draft) setReviewDraft(draft);
     setTalkView(null);
-    setFocus({ id, n: Date.now(), reviewSubject: true });
     void load();
+    navigation.follow({ kind: "subject", id }, requests.current.started);
   };
   const talkModels = models.filter(p => p.taskTypes.includes("review")).map(p => ({ id: p.id, name: w?.catalog?.find(c => c.provider === p.provider && c.model === p.model)?.name ?? p.model }));
   // Work ↔ conversation: a task started from a conversation links back to it.
@@ -157,7 +159,6 @@ function Workspace() {
   const talkOf = (j: Job) => { const id = talkIdOfJob(j), t = id ? allTalks.get(id) : undefined; return t ? { id: t.id, title: t.title } : null; };
   const jobNeedsSubjectReview = (job: Job) => subjectReviews.has(talkIdOfJob(job) ?? "");
   const nodes = useMemo(() => new Map((data?.nodes ?? []).map(node => [node.id, node])), [data?.nodes]);
-  const map = useMemo(() => productMap({ nodes: data?.nodes ?? [], edges: data?.edges ?? [], jobs: data?.jobs ?? [] }), [data?.nodes, data?.edges, data?.jobs]);
   return <FormScope frame className="min-h-dvh">
     <FormPage width="page" frame={false} className="grid-cols-1">
       <DearBuildNavigation current="Workspace" />
@@ -184,13 +185,13 @@ function Workspace() {
       </div>}
       {data && <TalkSheet view={talkView} setView={setTalkView} isCurrentView={isCurrentTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
         nodes={nodes} subjectReviews={subjectReviews} requireSubjectReview={requireSubjectReview} reviewInProduct={reviewInProduct}
-        reveal={id => { setTalkView(null); setFocus({ id, n: Date.now() }); }}
+        reveal={id => { setTalkView(null); navigation.follow({ kind: "job", id }); }}
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
       {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
         openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
-      {data && <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} focus={focus}
+      {data && product && <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation}
         talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />}
-      {data && <AppMap map={map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={id => setFocus({ id, n: Date.now() })} />}
+      {data && product && <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />}
       {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
     </FormPage>
   </FormScope>;

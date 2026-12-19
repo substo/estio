@@ -61,7 +61,7 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
   const [writeError, setWriteError] = useState<{ view: TalkView; text: string } | null>(null);
   const [readError, setReadError] = useState<{ view: TalkView; text: string } | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const reviewTarget = useRef<string | null>(null);
+  const leavingForProduct = useRef(false);
   const [loaded, setLoaded] = useState<Talk | null>(null);
   const id = view?.mode === "talk" ? view.id : null;
   const listed = talks.find(t => t.id === id);
@@ -134,7 +134,7 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
     }
   }
   const review = (id: string, draft?: TalkDraft) => {
-    reviewTarget.current = id;
+    leavingForProduct.current = true;
     reviewInProduct(id, draft);
   };
   const title = view?.mode === "past" ? "Past conversations" : view?.mode === "new" ? "New conversation" : talk?.title ?? "Conversation";
@@ -150,11 +150,11 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
       }}
       onCloseAutoFocus={event => {
         event.preventDefault();
-        const id = reviewTarget.current;
-        reviewTarget.current = null;
+        const product = leavingForProduct.current;
+        leavingForProduct.current = false;
         const opener = returnFocus.current?.isConnected ? returnFocus.current
           : document.querySelector<HTMLElement>('[aria-label="Talk to DearBuild"] button');
-        const target = id ? document.getElementById(`item-${id}`)?.querySelector("button")
+        const target = product ? document.querySelector<HTMLElement>("[data-product-destination]")
           ?? document.getElementById("dearbuild-return-to-draft")
           ?? opener : opener;
         target?.focus({ preventScroll: true });
@@ -174,7 +174,7 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
         if (r?.id) setView({ mode: "talk", id: r.id });
         return !!r;
       }} />}
-      {view?.mode === "talk" && talk && <Conversation key={talk.id} talk={talk} jobs={jobs} busy={busy} paused={paused} blocker={blocker} models={models} post={post} reveal={reveal} openTalk={id => setView({ mode: "talk", id })}
+      {view?.mode === "talk" && talk && <Conversation key={talk.id} talk={talk} jobs={jobs} busy={busy} paused={paused} blocker={blocker} models={models} post={post} reveal={id => { leavingForProduct.current = true; reveal(id); }} openTalk={id => setView({ mode: "talk", id })}
         subjectReview={subjectReview} review={review}
         archive={async () => { if (await post({ action: "talk-archive", id: talk.id }) && !isDenied()) setView(null); }}
         reopen={async () => { const r = await post({ action: "talk-reopen", id: talk.id }); if (r && !isDenied()) setLoaded({ ...talk, ...r }); }} />}
@@ -252,7 +252,7 @@ function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal,
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!talk.plan?.historyMore) end.current?.scrollIntoView({ block: "nearest" }); }, [talk.id, talk.messages.length, talk.state, talk.plan?.historyMore]);
   const archived = talk.state === "archived", plan = talk.plan?.items.length ? talk.plan : null;
-  const execution = talk.state === "execution", job = jobs.find(j => j.id === talk.plan?.executionJobId);
+  const execution = talk.state === "execution", jobId = talk.plan?.executionJobId, job = jobs.find(j => j.id === jobId);
   const planningId = (job?.checkpoint as { talkId?: string } | null)?.talkId;
   const started = jobsOfTalk(talk, jobs), allStarted = !!plan && plan.started.length >= plan.items.length;
   const subject = talk.plan?.subject;
@@ -271,7 +271,7 @@ function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal,
     </div>}
     <div className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
       {execution && job && <WorkflowControls job={job} busy={busy} send={async command => !!await post(command as object)} />}
-      {execution && job && <button className="text-sm underline" onClick={() => reveal(job.id)}>Back to task</button>}
+      {execution && jobId && <button className="text-sm underline" onClick={() => reveal(jobId)}>Back to task</button>}
       {talk.plan?.historyMore && <div className="text-xs text-muted-foreground">
         {(talk.plan.historyLimit ?? 60) < 1000 && !archived ? <button disabled={busy} className={btn} onClick={() => void post({ action: "talk-history", id: talk.id })}>Load earlier messages</button> : <p>Earlier messages are available in T3.</p>}
       </div>}

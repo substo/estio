@@ -108,7 +108,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function open(t: TestContext, { width = 1440, design = false } = {}) {
+async function open(t: TestContext, { width = 1440, design = false, hash = "" } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const errors: string[] = [];
   t.after(async () => {
@@ -136,7 +136,7 @@ async function open(t: TestContext, { width = 1440, design = false } = {}) {
     return route.abort();
   });
   await page.clock.install();
-  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild"));
+  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + hash);
   assert.deepEqual(errors, []);
   return { page, documents: () => documents };
 }
@@ -560,11 +560,14 @@ test("a temporary failure keeps the draft and binding and a subject conflict req
   await reply(page, 3, 200, subjectSnapshot({ nodes: [updated, substoFeature, processNode] }));
   await page.getByRole("button", { name: "Return to draft" }).waitFor();
   await productRow(page, estioFeature.id).getByText(updated.spec.name, { exact: true }).waitFor();
+  await call(page, 4, "/api/build/product-link", { hash: "#!subject/feature-original" });
+  await reply(page, 4, 200, { kind: "subject", id: estioFeature.id, primaryArea: "Studio" });
+  await productRow(page, estioFeature.id).getByRole("button", { expanded: true }).waitFor();
   await askProduct(page, estioFeature.id);
   await subjectBox(page).getByText("Import from a link · Estio", { exact: true }).waitFor();
   assert.equal(await messageBox(page).inputValue(), draft);
   await sendButton(page).click();
-  await call(page, 4, "/api/build", { ...input, subject: { ...binding, revision: 4 } });
+  await call(page, 5, "/api/build", { ...input, subject: { ...binding, revision: 4 } });
 });
 
 test("a newer snapshot shows a changed selection without updating the draft's name or revision", async t => {
@@ -582,6 +585,9 @@ test("a newer snapshot shows a changed selection without updating the draft's na
   await sheet(page).getByRole("button", { name: "Review in Product" }).click();
   await call(page, 2);
   await reply(page, 2, 200, subjectSnapshot({ nodes: [substoFeature] }));
+  await call(page, 3, "/api/build/product-link", { hash: "#!subject/feature-original" });
+  await reply(page, 3, 200, { kind: "unknown" });
+  await page.getByText("No matching Product record found.").waitFor();
   await page.getByRole("button", { name: "Return to draft" }).click();
   await subjectBox(page).getByRole("alert").waitFor();
   assert.equal(await messageBox(page).inputValue(), "My original draft.");
@@ -686,4 +692,377 @@ test("a newer archived detail flags review without losing its transcript to an o
   assert.equal(await sheet(page).getByText("Older transcript").count(), 0);
   await closeTalk(page);
   assert.equal(await page.getByRole("button", { name: "Start", exact: true }).count(), 0);
+});
+
+const linkApi = "/api/build/product-link";
+const subjectResult = { kind: "subject", id: estioFeature.id, primaryArea: "Studio" };
+const collisionJob = { ...proposed, id: estioFeature.id, spec: { ...proposed.spec, nodeIds: [processNode.id] } };
+const taskResult = { kind: "job", id: collisionJob.id, state: collisionJob.state, title: collisionJob.spec.title };
+const collision = subjectSnapshot({ jobs: [collisionJob], talks: [{ ...readyTalk, plan: { ...readyPlan, subjectReview: true } }] });
+const resultBox = (page: Page) => page.locator('[role="status"][data-product-destination]');
+const search = (page: Page) => page.getByRole("searchbox");
+const rowButton = (page: Page, id: string) => productRow(page, id).locator(":scope > button");
+const expanded = (page: Page) => page.locator('[id^="item-"] > button[aria-expanded=true]');
+async function fragment(page: Page, hash: string, index: number, app?: string) {
+  await page.evaluate(h => { location.hash = h; }, hash);
+  await call(page, index, linkApi, app ? { hash, app } : { hash });
+}
+async function focused(page: Page) {
+  await page.waitForFunction(() => document.activeElement?.hasAttribute("data-product-destination"));
+  return page.evaluate(() => document.activeElement?.textContent);
+}
+
+test("Product links preserve encoded fragments on reload, select only the job owner, and handle Back", async t => {
+  const hash = "#feature%2Doriginal";
+  const { page, documents } = await open(t, { hash });
+  for (let i = 0; i < 2; i++) {
+    if (i) await page.reload();
+    await loadSubjects(page, collision);
+    await call(page, 1, linkApi, { hash });
+    assert.equal(await expanded(page).count(), 0);
+    await reply(page, 1, 200, taskResult);
+    assert.match(await focused(page) ?? "", /Bound task/);
+    const owner = productRow(page, processNode.id);
+    await owner.getByText(collisionJob.spec.outcome, { exact: true }).waitFor();
+    assert.equal(await owner.getByRole("button", { name: "Start" }).count(), 0);
+    assert.equal(await rowButton(page, estioFeature.id).getAttribute("aria-expanded"), "false");
+  }
+  assert.equal(documents(), 2);
+  await fragment(page, "#!subject/feature-original", 2);
+  await reply(page, 2, 200, subjectResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+  assert.equal(await rowButton(page, processNode.id).getAttribute("aria-expanded"), "false");
+  await page.goBack();
+  await call(page, 3, linkApi, { hash });
+  await reply(page, 3, 200, taskResult);
+  assert.match(await focused(page) ?? "", /Bound task/);
+  await page.clock.fastForward(15000);
+  await call(page, 4);
+  await reply(page, 4, 200, collision);
+  await page.clock.runFor(100);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 5);
+  assert.equal(await expanded(page).count(), 1);
+});
+
+test("Product links from Talk use distinct typed IDs for a job and a confirmed subject under review", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page, collision);
+  const talk = talkList(page).getByRole("button", { name: new RegExp(readyTalk.title) });
+  await talk.press("Enter");
+  await sheet(page).getByRole("button", { name: "Open in Product" }).press("Enter");
+  await call(page, 1, linkApi, { hash: "#!job/feature-original" });
+  await reply(page, 1, 200, taskResult);
+  await sheet(page).waitFor({ state: "detached" });
+  assert.match(await focused(page) ?? "", /Bound task/);
+  await talk.press("Enter");
+  await sheet(page).getByRole("button", { name: "Review in Product" }).press("Enter");
+  await call(page, 2);
+  await reply(page, 2, 200, collision);
+  await call(page, 3, linkApi, { hash: "#!subject/feature-original" });
+  await reply(page, 3, 200, subjectResult);
+  await sheet(page).waitFor({ state: "detached" });
+  assert.match(await focused(page) ?? "", /Import video/);
+  assert.equal(await rowButton(page, processNode.id).getAttribute("aria-expanded"), "false");
+  assert.equal(await page.evaluate(() => location.hash), "#!subject/feature-original");
+});
+
+test("Product links show an older job on a phone and recent dropped work only as inert plain text", async t => {
+  const hash = "#feature-original";
+  const { page } = await open(t, { width: 390, hash });
+  await loadSubjects(page);
+  await call(page, 1, linkApi, { hash });
+  const title = "<button>Start</button> https://example.invalid/" + "x".repeat(900);
+  await reply(page, 1, 200, { ...taskResult, title });
+  assert.ok((await focused(page))?.includes(title));
+  assert.match(await resultBox(page).innerText(), /feature-original · proposed · Read only/);
+  assert.equal(await resultBox(page).locator("a,button").count(), 0);
+  assert.equal(await expanded(page).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.clock.fastForward(15000);
+  await call(page, 2);
+  await reply(page, 2, 200, subjectSnapshot({ jobs: [{ ...collisionJob, state: "revoked" }] }));
+  await resultBox(page).getByText(/workspace changed/).waitFor();
+  await fragment(page, "#!job/feature-original", 3);
+  await reply(page, 3, 200, { ...taskResult, state: "revoked" });
+  assert.match(await focused(page) ?? "", /Dropped · Read only/);
+  assert.equal(await resultBox(page).locator("a,button").count(), 0);
+  assert.equal(await expanded(page).count(), 0);
+  await fragment(page, "#job:old", 4);
+  await reply(page, 4, 200, { ...taskResult, id: "job:old", state: "revoked" });
+  assert.match(await focused(page) ?? "", /job:old · Dropped/);
+});
+
+test("Product links submit a former name explicitly, require an edition and attach only the current subject to Talk", async t => {
+  const { page } = await open(t, { width: 390 });
+  await loadSubjects(page);
+  const alias = "Add   source";
+  await search(page).pressSequentially(alias);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 1);
+  await search(page).press("Enter");
+  await call(page, 1, linkApi, { alias });
+  await reply(page, 1, 200, { kind: "choose-app" });
+  assert.match(await focused(page) ?? "", /Choose an app/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Estio");
+  await page.keyboard.press("Enter");
+  await call(page, 2, linkApi, { alias, app: "estio" });
+  await reply(page, 2, 200, subjectResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+  assert.equal(await search(page).inputValue(), "");
+  assert.equal(await page.evaluate(() => location.hash), "#!subject/feature-original");
+  assert.equal(await page.getByRole("combobox", { name: "App", exact: true }).inputValue(), "estio");
+  await askProduct(page, estioFeature.id, true);
+  await messageBox(page).fill("Keep my notes.");
+  await messageBox(page).press("Control+Enter");
+  await call(page, 3, "/api/build", { action: "talk", text: "Keep my notes.", subject: binding });
+});
+
+test("Product links stop for mismatched results, a split process, occupied prior keys and edition conflicts", async t => {
+  const { page } = await open(t);
+  const split: WorkspaceNode = { ...inferredProcess, id: "another-file",
+    spec: { ...inferredProcess.spec, sourceRefs: ["lib/queue/refresh-library.ts"] } };
+  const occupied = { ...genericJob, checkpoint: { story: { area: "Old", concept: "Story", updatedAt: at } } };
+  await loadSubjects(page, subjectSnapshot({ nodes: [...subjectSnapshot().nodes, split], jobs: [collisionJob, occupied] }));
+  const cases: [string, unknown][] = [
+    ["#!job/feature-original", subjectResult],
+    ["#!subject/feature-original", taskResult],
+    ["#!subject/feature-substo", subjectResult],
+    ["#feature-original", subjectResult],
+    ["#!subject/feature-original", { ...subjectResult, primaryArea: "CRM" }],
+    ["#area:old", subjectResult],
+    ["#process:refresh-library", { ...subjectResult, id: processNode.id }],
+    ["#!job/feature-original", { ...taskResult, id: "other" }],
+    ["#feature-original", { ...taskResult, title: "Different" }],
+    ["#!job/feature-original", { ...taskResult, state: "revoked" }],
+    ["#!subject/feature-original", { kind: "display", id: estioFeature.id }],
+    ["#feature-original", { kind: "display", id: unconfirmedFeature.id }],
+    ["#area:missing", { kind: "review" }],
+  ];
+  let i = 0;
+  for (const [hash, value] of cases) {
+    await fragment(page, hash, ++i);
+    await reply(page, i, 200, value);
+    await resultBox(page).getByText(/needs review/).waitFor();
+    assert.equal(await expanded(page).count(), 0, hash);
+  }
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("substo");
+  await fragment(page, "#!subject/feature-original", ++i, "substo");
+  await reply(page, i, 200, subjectResult);
+  await resultBox(page).getByText(/outside the current filters/).waitFor();
+  assert.equal(await expanded(page).count(), 0);
+  await fragment(page, "#feature-legacy", ++i, "substo");
+  await reply(page, i, 200, { kind: "display", id: unconfirmedFeature.id });
+  await resultBox(page).getByText(/outside the current filters/).waitFor();
+  assert.equal(await expanded(page).count(), 0);
+});
+
+test("Product links handle malformed selectors, failed reads, explicit retry, and unknown typed jobs without local fallback", async t => {
+  const { page } = await open(t, { hash: "#area%253Aold" });
+  await loadSubjects(page);
+  await call(page, 1, linkApi, { hash: "#area%253Aold" });
+  await reply(page, 1, 400, { error: "Private invalid selector" });
+  await resultBox(page).getByText(/Invalid Product link/).waitFor();
+  await fragment(page, "#!job/feature-original", 2);
+  await reply(page, 2, 200, { kind: "unknown" });
+  await resultBox(page).getByText(/No matching Product/).waitFor();
+  const hash = "#area%3Aold";
+  await fragment(page, hash, 3);
+  for (let i = 3; i <= 6; i++) {
+    await call(page, i, linkApi, { hash });
+    if (i === 3) await reply(page, i, 503, { error: "Private database error" });
+    if (i === 4) await page.evaluate(() => window.dearBuildFixture.disconnect(4));
+    if (i === 5) await reply(page, i, 200, "{", true);
+    if (i === 6) await reply(page, i, 200, { ...subjectResult, private: "Extra field" });
+    await resultBox(page).getByText(/temporarily unavailable/).waitFor();
+    assert.equal(await expanded(page).count(), 0);
+    assert.doesNotMatch(await resultBox(page).innerText(), /Private|Extra field/);
+    await resultBox(page).getByRole("button", { name: "Retry link" }).press("Enter");
+  }
+  await call(page, 7, linkApi, { hash });
+  await reply(page, 7, 200, subjectResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+  await fragment(page, "#process:refresh-library", 8);
+  await reply(page, 8, 200, { kind: "display", id: "process:refresh-library" });
+  assert.match(await focused(page) ?? "", /Refresh library/);
+  await askProduct(page, "process:refresh-library");
+  await messageBox(page).waitFor();
+  assert.equal(await subjectBox(page).count(), 0);
+});
+
+test("Product links cannot override a newer fragment, filter, search, manual selection or replacement snapshot", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page, collision);
+  await fragment(page, "#feature-original", 1);
+  await fragment(page, "#!subject/feature-original", 2);
+  await reply(page, 2, 200, subjectResult);
+  await reply(page, 1, 200, taskResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+  await fragment(page, "#!job/feature-original", 3);
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("substo");
+  await reply(page, 3, 200, taskResult);
+  await search(page).fill("Earlier name");
+  await page.getByRole("button", { name: "Find former name" }).click();
+  await call(page, 4, linkApi, { alias: "Earlier name", app: "substo" });
+  await search(page).fill("Add source");
+  await reply(page, 4, 200, { ...subjectResult, id: substoFeature.id });
+  await page.clock.runFor(50);
+  assert.equal(await search(page).inputValue(), "Add source");
+  assert.equal(await expanded(page).count(), 0);
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await fragment(page, "#feature-original", 5);
+  await rowButton(page, substoFeature.id).press("Enter");
+  await reply(page, 5, 200, taskResult);
+  await page.clock.runFor(50);
+  assert.match(await expanded(page).innerText(), /Add source/);
+  await rowButton(page, substoFeature.id).press("Enter");
+  await fragment(page, "#!subject/feature-original", 6);
+  await page.clock.fastForward(15000);
+  await call(page, 7);
+  await page.clock.fastForward(15000);
+  await call(page, 8);
+  await reply(page, 8, 200, subjectSnapshot({ nodes: [substoFeature] }));
+  await resultBox(page).getByText(/workspace changed/).waitFor();
+  await reply(page, 7, 200, collision);
+  await reply(page, 6, 200, subjectResult);
+  await page.clock.runFor(50);
+  assert.equal(await productRow(page, estioFeature.id).count(), 0);
+  assert.equal(await expanded(page).count(), 0);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 9);
+});
+
+for (const status of [401, 403]) test(`Product links clear the whole workspace on an obsolete ${status} after a new selection`, async t => {
+  const { page } = await open(t);
+  await loadSubjects(page, collision);
+  await fragment(page, "#feature-original", 1);
+  await fragment(page, "#!job/feature-original", 2);
+  await fragment(page, "#!subject/feature-original", 3);
+  await reply(page, 3, 200, subjectResult);
+  await focused(page);
+  await askProduct(page, estioFeature.id);
+  await messageBox(page).fill("private draft");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls[1].signal.aborted), false);
+  await reply(page, 1, status, "Raw denial", true);
+  await denied(page);
+  await reply(page, 2, 200, taskResult);
+  await pollingStopped(page, 4);
+  await denied(page);
+});
+
+test("Product links in an empty workspace still resolve older work and require a compatible current record", async t => {
+  const { page } = await open(t, { width: 390, hash: "#feature-original" });
+  await call(page, 0);
+  await reply(page, 0, 200, empty);
+  await call(page, 1, linkApi, { hash: "#feature-original" });
+  await reply(page, 1, 200, taskResult);
+  assert.match(await focused(page) ?? "", /Bound task/);
+  await page.getByText(/^Nothing here yet/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Start" }).count(), 0);
+  await fragment(page, "#!subject/feature-original", 2);
+  await reply(page, 2, 200, subjectResult);
+  await resultBox(page).getByText(/needs review/).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
+
+test("Product links from The app distinguish confirmed subjects from display entries and refuse job fallback", async t => {
+  const { page } = await open(t);
+  const library: WorkspaceNode = { id: "file-library", revision: 1, spec: {
+    kind: "page", name: "Library", section: "Studio", route: "/studio/library", app: "both",
+    product: "studio", purpose: "Browse sources", sourceRefs: ["app/(main)/studio/library/page.tsx"],
+  } };
+  const features = [estioFeature, unconfirmedFeature];
+  await call(page, 0);
+  await reply(page, 0, 200, { ...subjectSnapshot({ nodes: [library, ...features] }),
+    edges: features.map(f => ({ kind: "contains", fromId: library.id, toId: f.id })) });
+  const app = page.getByRole("region", { name: "The app" });
+  await app.getByRole("button", { name: /^Studio/ }).press("Enter");
+  await app.getByRole("button", { name: /^Library/ }).press("Enter");
+  const display = app.getByRole("button", { name: /^Legacy feature/ });
+  await display.press("Enter");
+  await call(page, 1, linkApi, { hash: "#feature-legacy" });
+  await reply(page, 1, 200, { ...taskResult, id: "feature-legacy" });
+  await resultBox(page).getByText(/needs review/).waitFor();
+  assert.equal(await expanded(page).count(), 0);
+  await display.press("Enter");
+  await call(page, 2, linkApi, { hash: "#feature-legacy" });
+  await reply(page, 2, 200, { kind: "display", id: "feature-legacy" });
+  assert.match(await focused(page) ?? "", /Legacy feature/);
+  await app.getByRole("button", { name: /^Import video/ }).press("Enter");
+  await call(page, 3, linkApi, { hash: "#!subject/feature-original" });
+  await reply(page, 3, 200, subjectResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+});
+
+test("Product links stop on changed ownership, even if the task title and state still match", async t => {
+  const { page } = await open(t, { hash: "#feature-original" });
+  await loadSubjects(page, collision);
+  await call(page, 1, linkApi, { hash: "#feature-original" });
+  await reply(page, 1, 200, taskResult);
+  assert.match(await focused(page) ?? "", /Bound task/);
+  await page.clock.fastForward(15000);
+  await call(page, 2);
+  await reply(page, 2, 200, subjectSnapshot({ jobs: [{ ...proposed, id: estioFeature.id }] }));
+  await resultBox(page).getByText(/workspace changed/).waitFor();
+  assert.equal(await expanded(page).count(), 0);
+  await page.clock.fastForward(15000);
+  await call(page, 3);
+  await reply(page, 3, 200, collision);
+  await page.clock.runFor(50);
+  assert.equal(await expanded(page).count(), 0);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 4);
+});
+
+test("Product links from a task conversation use its execution ID even outside the snapshot", async t => {
+  const { page } = await open(t);
+  const execution = { ...activeTalk, state: "execution", plan: { ...emptyPlan, executionJobId: "job:old" } };
+  await loadSubjects(page, subjectSnapshot({ talks: [execution] }));
+  await talkList(page).getByRole("button", { name: new RegExp(activeTalk.title) }).click();
+  await sheet(page).getByRole("button", { name: "Back to task" }).click();
+  await call(page, 1, linkApi, { hash: "#!job/job:old" });
+  await reply(page, 1, 200, { ...taskResult, id: "job:old" });
+  await sheet(page).waitFor({ state: "detached" });
+  assert.match(await focused(page) ?? "", /job:old · proposed · Read only/);
+  assert.equal(await resultBox(page).locator("a,button").count(), 0);
+});
+
+test("Product links use the complete map before filters, including duplicate display keys and revoked task IDs", async t => {
+  const { page } = await open(t);
+  const duplicate: WorkspaceNode = {
+    ...unconfirmedFeature, id: "process:refresh-library", spec: { ...unconfirmedFeature.spec, app: "substo" },
+  };
+  const dropped = { ...collisionJob, state: "revoked" };
+  await loadSubjects(page, subjectSnapshot({ nodes: [estioFeature, inferredProcess, duplicate], jobs: [dropped] }));
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("estio");
+  await fragment(page, "#process:refresh-library", 1, "estio");
+  await reply(page, 1, 200, { kind: "display", id: duplicate.id });
+  await resultBox(page).getByText(/needs review/).waitFor();
+  await fragment(page, "#feature-original", 2, "estio");
+  await reply(page, 2, 200, subjectResult);
+  await resultBox(page).getByText(/needs review/).waitFor();
+  assert.equal(await expanded(page).count(), 0);
+  await fragment(page, "#!subject/feature-original", 3, "estio");
+  await reply(page, 3, 200, subjectResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+});
+
+test("Product links resubmit the same encoded key for a chosen app and wait for an explicit filter reset", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await page.getByRole("group", { name: "Status" }).getByRole("button", { name: /^Ideas/ }).click();
+  const hash = "#area%3Aold";
+  await fragment(page, hash, 1);
+  await reply(page, 1, 200, { kind: "choose-app" });
+  await resultBox(page).getByText(/Choose an app/).waitFor();
+  await page.getByRole("combobox", { name: "App", exact: true }).selectOption("estio");
+  await call(page, 2, linkApi, { hash, app: "estio" });
+  await reply(page, 2, 200, subjectResult);
+  await resultBox(page).getByText(/outside the current filters/).waitFor();
+  assert.equal(await expanded(page).count(), 0);
+  await resultBox(page).getByRole("button", { name: "Clear filters and retry" }).press("Enter");
+  await call(page, 3, linkApi, { hash });
+  await reply(page, 3, 200, subjectResult);
+  assert.match(await focused(page) ?? "", /Import video/);
+  await page.goBack();
+  await expanded(page).waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => location.hash), "");
 });
