@@ -4458,6 +4458,7 @@ model BuildReviewNote {
   regionRight        Int?
   regionBottom       Int?
   associations       BuildReviewNoteAssociation[]
+  routingInbox       BuildRoutingInbox?
 
   @@id([projectId, eventId])
   @@index([reviewerId])
@@ -4489,10 +4490,56 @@ model BuildReviewNoteAssociation {
   edgeId             String?
   edgeSource         String?
   edgeRevision       String?
+  routingAttempts    BuildRoutingAttempt[]
 
   @@id([projectId, eventId, revision])
   @@unique([projectId, changeId])
   @@index([projectId, featureId])
+}
+
+// Immutable routing evidence. A missing receipt leaves an attempt uncertain.
+model BuildRoutingInbox {
+  projectId  String
+  eventId    String
+  recordedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  note       BuildReviewNote @relation(fields: [projectId, eventId], references: [projectId, eventId], onDelete: Restrict, onUpdate: Restrict)
+  attempts   BuildRoutingAttempt[]
+
+  @@id([projectId, eventId])
+}
+
+model BuildRoutingAttempt {
+  projectId              String
+  eventId                String
+  sequence               Int
+  attemptId              String @db.Uuid
+  classificationRevision Int
+  talkId                 String
+  threadDigest           String
+  workerId               String
+  policyRevision         Int
+  historyProofId         String @db.Uuid
+  previousReceiptId      String? @db.Uuid
+  recordedAt             DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  inbox                  BuildRoutingInbox @relation(fields: [projectId, eventId], references: [projectId, eventId], onDelete: Restrict, onUpdate: Restrict)
+  classification         BuildReviewNoteAssociation @relation(fields: [projectId, eventId, classificationRevision], references: [projectId, eventId, revision], onDelete: Restrict, onUpdate: Restrict)
+  receipt                BuildRoutingReceipt?
+
+  @@id([projectId, eventId, sequence])
+  @@unique([projectId, attemptId])
+  @@unique([projectId, historyProofId])
+}
+
+model BuildRoutingReceipt {
+  projectId  String
+  attemptId  String @db.Uuid
+  receiptId  String @db.Uuid
+  outcome    String
+  recordedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  attempt    BuildRoutingAttempt @relation(fields: [projectId, attemptId], references: [projectId, attemptId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, attemptId])
+  @@unique([projectId, receiptId])
 }
 
 model BuildRepository {

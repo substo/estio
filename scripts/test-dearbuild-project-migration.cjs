@@ -20,6 +20,8 @@ const change = migration("20261219311000_dearbuild_project_foundation");
 const memory = migration("20261219313000_dearbuild_product_memory");
 const notes = migration("20261219315000_dearbuild_review_note");
 const associations = migration("20261219317000_dearbuild_review_note_association");
+const inbox = migration("20261219318000_dearbuild_routing_inbox");
+const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
 const url = (db, role = "fixture") => `postgresql://${role}@localhost:${env.PGPORT}/${db}?host=${root}`;
@@ -141,6 +143,8 @@ async function clients(db, Old, Current, populated) {
     assert.equal(await current.buildReviewTicket.count(), 0);
     assert.equal(await current.buildReviewNote.count(), 0);
     assert.equal(await current.buildReviewNoteAssociation.count(), 0);
+    for (const table of routing) await assert.rejects(old.$queryRawUnsafe(`SELECT * FROM "${table}"`), /permission denied/);
+    assert.deepEqual(snapshot(db, routing), [[], [], []]);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNoteAssociation"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNote"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewTicket"'), /permission denied/);
@@ -285,6 +289,41 @@ async function associationMigration(db, all, Prior) {
   } finally { await prior.$disconnect(); }
 }
 
+async function routingMigration(db, all, Prior) {
+  sql(db, `CREATE ROLE pre_inbox LOGIN;
+    GRANT SELECT, INSERT ON "BuildReviewNote", "BuildReviewNoteAssociation" TO pre_inbox;
+    INSERT INTO "BuildReviewNoteAssociation" ("projectId","eventId",revision,"expectedRevision","changeId",
+      "authorId","editionKey",disposition,"evidenceDigest","inventoryHead","pageId","pageRevision","pageSourceRevision")
+    VALUES ('estio-pilot','abcdef01-2345-4678-9abc-000000000001',1,0,'abcdef01-2345-4678-9abc-000000000003',
+      'account','estio','undecided','library-v1:'||repeat('1',64),repeat('a',40),'file-'||repeat('b',24),
+      1,repeat('a',40)||':'||repeat('c',64))`);
+  const before = snapshot(db, all, false);
+  const source = fs.readFileSync(inbox, "utf8");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  for (const name of routing) assert.equal(sql(db, `SELECT to_regclass('"${name}"') IS NULL`), "t");
+  assert.equal(sql(db, "SELECT to_regprocedure('public.build_check_routing_insert()') IS NULL"), "t");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, inbox);
+  rejected(db, source, "already exists");
+  assert.deepEqual(snapshot(db, all, false), before);
+  assert.deepEqual(snapshot(db, routing), [[], [], []]);
+  if (!Prior) return;
+  const prior = new Prior({ datasourceUrl: url(db, "pre_inbox") });
+  try {
+    assert.equal("buildRoutingInbox" in prior, false);
+    const { recordedAt, ...choice } = await prior.buildReviewNoteAssociation.findFirstOrThrow();
+    const note = await prior.buildReviewNote.findUniqueOrThrow({
+      where: { projectId_eventId: { projectId: pilot, eventId: choice.eventId } },
+    });
+    assert.equal(note.comment, "  original  ");
+    await prior.buildReviewNoteAssociation.create({ data: { ...choice, expectedRevision: 1, revision: 2,
+      changeId: "abcdef01-2345-4678-9abc-000000000004" } });
+    assert.equal(await prior.buildReviewNoteAssociation.count(), 2);
+    for (const table of routing) await assert.rejects(prior.$queryRawUnsafe(`SELECT * FROM "${table}"`), /permission denied/);
+    console.log("Pre-inbox client read the original and appended an owner choice without routing access");
+  } finally { await prior.$disconnect(); }
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -294,7 +333,7 @@ async function main() {
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  let Old, Current, Previous, PreDocument, PreAssociation, cli = "node_modules/prisma/build/index.js";
+  let Old, Current, Previous, PreDocument, PreAssociation, PreInbox, cli = "node_modules/prisma/build/index.js";
   if (process.argv.includes("--prepared-clients")) {
     // combined-checks.md already generated both clients in a private archive.
     const legacy = path.join(repo, "legacy-client");
@@ -319,6 +358,12 @@ async function main() {
       assert.equal(process.env.DEARBUILD_TEST_PRE_ASSOCIATION_CLIENT, prior);
       assert.equal(fs.realpathSync(prior), prior);
       PreAssociation = require(prior).PrismaClient;
+    }
+    if (process.env.DEARBUILD_TEST_PRE_INBOX_CLIENT) {
+      const prior = path.join(repo, "pre-inbox-client");
+      assert.equal(process.env.DEARBUILD_TEST_PRE_INBOX_CLIENT, prior);
+      assert.equal(fs.realpathSync(prior), prior);
+      PreInbox = require(prior).PrismaClient;
     }
     Current = require("@prisma/client").PrismaClient;
     cli = path.join(repo, cli);
@@ -400,6 +445,11 @@ async function main() {
     apply(db, associations);
     assert.deepEqual(snapshot(db, all, false), beforeAssociations);
     all.push("BuildReviewNoteAssociation");
+    if (db === "populated") await routingMigration("pre_association", all, PreInbox);
+    const beforeRouting = snapshot(db, all, false);
+    apply(db, inbox);
+    assert.deepEqual(snapshot(db, all, false), beforeRouting);
+    all.push(...routing);
     if (db === "populated") {
       // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
       const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);
