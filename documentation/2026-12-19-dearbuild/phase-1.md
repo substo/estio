@@ -43,3 +43,21 @@ All 126 tests passed, with zero skipped. The temporary fixture was removed. Both
 A separate check of `lib/auth/substo-crm-isolation.test.ts` reproduced two failures on both the unmodified source and 1.3. The generic assertion expects a specific first statement in the AI settings action. The generation-source store calls requireVoiceManager downstream. The push-subscription harness lacks a stub for ./targets. Both checks remain unresolved outside this product-map change. No authorization test was weakened. Repeat the combined checks with the private workspace before 1.4.
 
 Task 1.6b covers the offline comparison of synthetic Atlas and Build page metadata. Live import, reconciliation and worker activation remain separate.
+
+## Task 1.2 — Private entry and combined local candidate
+
+Local review accepted `75cedc99` on `t3/dearbuild-entry-routes`. See [route acceptance and release limits](../2026-12-19/dearbuild-1-2.md) for the agent's desktop, phone, typed module and host checks. The new operator pages and the two old redirects require an Estio administrator without impersonation. The operator API also checks the host. Worker endpoints still require the worker credential. Public websites cannot claim the reserved path.
+
+The local test branch `test/dearbuild-phase-1` contains `0ad2054d`. It combines tasks 1.1, 1.2, 1.3 and 1.6a, retains both sets of route assertions in the overlapping test file and corrects the edition guide. The release branch and shared checkout did not change. The four task checkouts remain available for integration. The entry checkout has no compiler output to clear.
+
+The following local run passed all 158 checks with no skips. This test selection excludes the two previously recorded baseline isolation failures. No live login or database was used.
+
+```sh
+NODE_ENV=test DATABASE_URL=postgresql://127.0.0.1:1/dearbuild_fixture node --import tsx --test --test-concurrency=3 lib/build/*.test.ts lib/auth/{host-brand,host-routing-policy,estio-public-site-policy}.test.ts lib/website-redirects/{editor-path,policy}.test.ts lib/website/{action-authority.test.ts,knowledge-publication.test.tsx} components/app-shell/app-shell.test.ts 'app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts'
+```
+
+A fresh source scan linked one synthetic job to each of 161 page sources. It identified two DearBuild pages, both Estio-only, and no legacy Build page sources. This check also covered the Library, Contacts, Properties, Team and WhatsApp routes. It did not load persisted historical nodes.
+
+**Follow-up for 1.6.** The current reconcile operation marks removed files stale. The snapshot and app map still include old page records. Rehearse a populated pre-move map with the old Build and Design screens. Preserve historical links and decisions. Show each active screen once, exclude removed screens from new reviews and verify an unchanged second scan. Check site slug and redirect collisions before release. Live authentication and an owned full build remain outstanding.
+
+**Next dependencies.** Task 1.4 uses this candidate for queue and worker status. Task 2.1a can proceed independently on the same candidate. It owns additive schema and disposable migration evidence only. Keep the second project disabled until 2.1b scopes reads, writes, API authorization, claims, cache keys and credentials and passes isolation tests.
