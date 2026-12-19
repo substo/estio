@@ -22,7 +22,12 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
   started = true;
   const sql = (...args: string[]) => pg("psql", "-X", "-h", dir, "-p", "55439", "-U", "fixture", "-d", "postgres", "-v", "ON_ERROR_STOP=1", ...args);
   sql("-c", 'CREATE TABLE "User" (id text PRIMARY KEY)');
-  for (const migration of ["20261103120000_build_workspace", "20261104120000_build_talk", "20261219311000_dearbuild_project_foundation"]) {
+  for (const migration of [
+    "20261103120000_build_workspace",
+    "20261104120000_build_talk",
+    "20261219311000_dearbuild_project_foundation",
+    "20261219312000_dearbuild_worker_admission",
+  ]) {
     sql("-f", `prisma/migrations/${migration}/migration.sql`);
   }
   const url = `postgresql://fixture@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
