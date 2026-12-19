@@ -87,11 +87,10 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 
 ### Remaining worker work
 
-- **2.1b5d** binds the pilot worker to its authenticated identity and repository. Separate the external reporting credential from the credential used for worker operations.
-- **2.1b5b2** binds each dispatch and completion to a specific claim attempt. Keep the stable action ID for private receipts and recovery. Reject delayed messages from earlier attempts even when the worker and job are unchanged.
 - Distinguish out-of-order progress under the same live lease from messages that arrive after a lease ends. Confirm a stopped writer independently before any takeover. Expiry alone cannot authorize a retry.
-- Tie a watch report to the poll, worker, project and reference revision that requested it.
-- Isolate checkpoints, cached evidence and delivery artifacts by trusted identity. Preserve earlier files during recovery. Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
+- **2.1b4d** ties each watch report to its requesting poll, worker, project, URL and reference revision. Test delayed reports across daily intervals and changed or closed watches.
+- **2.1b5e** isolates local checkpoints, cached evidence, delivery artifacts and private receipts by trusted project and repository. Preserve earlier files during recovery.
+- Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
 
 ### Combined evidence at 3d72dc31
 
@@ -165,3 +164,19 @@ Included `282e58bd` from `t3/dearbuild-product-identity` as `aa54bff3`. The [ide
 The original nine tests and focused TypeScript passed on the task revision. The resolver, its tests and the related contract, Product and page modules matched that revision. The combined candidate passed 44 focused tests with zero skips for identity, features, experience, pages, retired pages, inventory provenance and the conversation handoff. The full-map HTTP rehearsal at `aa54bff3` accepted 2,438 files, 9,166 links and 161 pages. A repeat made no changes. Missing evidence and incomplete inventory both failed. The earlier 310-test result refers to the candidate before this module. The next combined TypeScript selection includes the resolver tests.
 
 Task 2.2b1 will test an internal database service with the existing scoped project access and disposable data. Keep public writes and live retrieval disabled until the project audit. No live knowledge, UI or agent lookup is connected yet. The scratch copy and its databases were removed. The clean unpublished task checkout had no compiler cache to reclaim. No worker activation, push or deployment occurred.
+
+## Tasks 2.1b5d and 2.1b5b2 — Credential separation and action retries
+
+Included `c06f0309` and `c3b9fdac` from `t3/bind-worker-project-identity` as `1499ba14` and `86c822a7`. Included `ca2caf81` from `t3/bind-action-attempts` as `257f6fa9`. Added [HTTP tests](../../lib/build/worker-identity.db.test.ts) covering both changes at `271a3302`.
+
+- Follow [the credential guide](worker-identity.md). The server requires `BUILD_WORKER_HTTP_SECRET` and `BUILD_WORKER_ID` for the worker. The Mac keeps its existing client setting name, `BUILD_WORKER_SECRET`. Reporting uses a separate `BUILD_EXTERNAL_SECRET`. Provision independent random 32-byte values encoded as 64 lowercase hexadecimal characters. There is no shared-secret fallback. Only reconciliation locks the repository registration through commit. Drain in-flight requests before changing any binding.
+- Follow [the action upgrade procedure](action-attempts.md). Each retry or read-only check has a fresh private attempt ID. The original action ID still locates the private receipt. The worker verifies the dispatch acknowledgement before sending. A lost completion response cannot trigger a contradictory failure report. Older clients cannot claim actions. An interrupted action requires an explicit read-only owner check. Preserve receipts and worktrees until recovery.
+- Credential checks cannot prove a remote writer stopped. They do not authorize worker startup. Keep services disabled until all independent loops have admission and revocation checks.
+
+### Combined evidence at 271a3302
+
+The [rehearsal](combined-checks.md) used the actual HTTP handlers, synthetic credentials, independent Git evidence and disposable PostgreSQL. The reporting credential failed before map creation. The worker accepted 2,438 records, 9,167 links and 161 pages. The test rejected absent evidence and a partial scan. An exact repeat changed nothing. The workspace omitted the synthetic admission receipt. Reusing the authorization failed.
+
+Ran the combined setup with one test process at a time for access, external reporting, project access, worker identity, inventory provenance, action scope, transport, reports, conversation scope, conversation handoff, leases, product identity and diagnostics. All 96 Node tests passed with no skips. All seven Python recovery tests passed. The HTTP tests rejected reporting credentials and incorrect worker IDs for claims, dispatch and completion. They rejected older action requests and accepted a current claim with no work. The action tests rejected late reports across retries by the same worker.
+
+Both implementation branches passed focused strict TypeScript separately. The combined run used the focused runtime tests and Git whitespace checks. It did not repeat the compiler during another checkout's build. The temporary source copy, generated clients and fixture databases were removed. Both task checkouts are registered, clean and retained because the changes remain unpublished. Neither had compiler output to reclaim. No live credentials, shared database, service activation, release merge, full application build, push or deployment formed part of this verification.
