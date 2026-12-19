@@ -27,7 +27,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createKnowledgeErasureCache } from "../lib/studio/companion/knowledge-erasure-cache";
-import { appOrigin, defaultConfigDir } from "../lib/studio/companion/config";
+import { appOrigin, defaultConfigDir, loadConfig } from "../lib/studio/companion/config";
 import { createDeviceStudioQueue, deviceFailureDetails, postCommandStatus, type ProviderCommand } from "../lib/studio/companion/http-queue";
 import { createCompanionDiagnostic } from "../lib/studio/companion/diagnostic";
 import { createLocalTextAdapter, type LocalProvider } from "../lib/studio/companion/providers";
@@ -75,7 +75,7 @@ import { createTrendsDeviceApi } from "../lib/studio/companion/trends-browser-ap
 import { runTrendsRelay } from "../lib/studio/companion/trends-relay-command";
 import { TRENDS_RELAY_PROTOCOL_VERSION } from "../lib/studio/trends/devices/relay-policy";
 
-const version = "studio-companion-113";
+const version = "studio-companion-114";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login | youtube-resume --verified | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -139,6 +139,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
   if (command === "youtube-resume") {
     if (rest.length !== 1 || rest[0] !== "--verified") throw new Error("invalid_arguments");
     const guard = createAutomationGuard({ platform: "YouTube", policy: () => recommendedAutomationPacing,
+      deviceId: (await loadConfig().catch(() => null))?.deviceId,
       store: fileAutomationStore(defaultConfigDir(), "youtube") });
     const resumed = await guard.resumeVerification().catch(error => {
       throw new Error(error.code ?? "automation_storage");
@@ -193,6 +194,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const settings = new DeviceSettings();
     const youtubePacing = createAutomationGuard({ platform: "YouTube",
       policy: () => youtubePacingPolicy(settings.automation.value),
+      deviceId: config.deviceId, configVersion: () => settings.automation.version,
       store: fileAutomationStore(defaultConfigDir(), "youtube"), onChange: () => pulse() });
     await youtubePacing.refresh();
     const ollama = new KnowledgeOllama(undefined, resources.current);
@@ -237,7 +239,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const capabilities = () => ({ automation: { protocol: automationProtocol,
       configVersion: settings.automationConfirmed ? settings.automation.version : null,
       youtube: { comments: youtubePacing.hold("comments"), background: youtubePacing.hold("background"), media: youtubePacing.hold("media"),
-        running: youtubePacing.running(), recent: youtubePacing.recent() } }, trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), trendsRelay: { protocolVersion: TRENDS_RELAY_PROTOCOL_VERSION }, ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
+        running: youtubePacing.running(), recent: youtubePacing.recent(), completion: youtubePacing.completion() } }, trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), trendsRelay: { protocolVersion: TRENDS_RELAY_PROTOCOL_VERSION }, ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
       knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels, knowledgeResourceVersion: companionResourceVersion, knowledgeBackgroundWait: resources.waitReason(),
       videoSynthesisVersion: 1, knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, subjectCreationVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), sourceCommentsVersion: 1, videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,

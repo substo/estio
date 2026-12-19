@@ -18,4 +18,9 @@ for migration in 20261028190000_brand_profile 20261105100000_studio_ai_key_from_
  "${run[@]}" --file="prisma/migrations/$migration/migration.sql" >>"$test_dir/setup.log"
 done
 "${run[@]}" --file=studio/tests/character-sheet-assertions.sql --file=studio/tests/source-details-assertions.sql --file=studio/tests/storyboard-progress-assertions.sql
+# The focused pacing fixture omits the unrelated Library and Knowledge bin migrations.
+"${run[@]}" --command='ALTER TABLE studio.studio_records ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+  ALTER TABLE studio.studio_jobs ADD COLUMN IF NOT EXISTS knowledge_subject_binned boolean NOT NULL DEFAULT false;'
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55459/postgres?host=$test_dir/socket" \
+  node --import tsx --experimental-test-module-mocks --test lib/studio/automation-dashboard.db.test.ts
 echo 'Studio character sheet and source details disposable PostgreSQL 17 tests passed.'

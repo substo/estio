@@ -75,10 +75,13 @@ export function legacyAutomationConfig(config: AutomationConfig) {
 
 // The source-details RPC owns this marker and the legacy idempotency key.
 export function sourceDetailsAutomationBucket(payload: Record<string, unknown>, idempotencyKey?: string | null): AutomationBucket {
-  if (payload.automationBucket === "background") return "background";
-  if (payload.mode === "comments" && (payload.automationBucket === "comments"
-      || typeof payload.recordId === "string" && idempotencyKey?.startsWith(`source-details:${payload.recordId}:`))) return "comments";
-  return "media";
+  return sourceDetailsBucket(payload.mode, payload.automationBucket,
+    typeof payload.recordId === "string" && Boolean(idempotencyKey?.startsWith(`source-details:${payload.recordId}:`)));
+}
+
+export function sourceDetailsBucket(mode: unknown, marker: unknown, manualKey: boolean): AutomationBucket {
+  if (marker === "background") return "background";
+  return mode === "comments" && (marker === "comments" || manualKey) ? "comments" : "media";
 }
 
 // These classifications come from the server's video enqueue paths.
@@ -102,6 +105,35 @@ export const automationWorkloadSchema = z.object({
 export type AutomationWorkload = z.infer<typeof automationWorkloadSchema>;
 
 const bucket = z.enum(automationBuckets);
+// Keep the calculation identical for admission and display, including the legacy
+// unknown-workload fallback. A zero measurement has no dominant input.
+type Interval = Pick<PlatformPacing, "minIntervalSeconds" | "maxIntervalSeconds">;
+const inputs = Object.keys(automationWorkloadBounds) as (keyof AutomationWorkload)[];
+export function workloadContribution(work: AutomationWorkload | null) {
+  const ratio = work ? Math.min(1, Math.max(...inputs.map(key => work[key] / automationWorkloadBounds[key]))) : 1;
+  const dominant = work && ratio > 0 ? inputs.filter(key => work[key] / automationWorkloadBounds[key] === ratio) : [];
+  return { ratio, dominant };
+}
+
+export function completionInterval(policy: Interval, work: AutomationWorkload | null) {
+  const { ratio, dominant } = workloadContribution(work);
+  const { minIntervalSeconds, maxIntervalSeconds } = policy;
+  const intervalMs = (minIntervalSeconds + Math.ceil(ratio * (maxIntervalSeconds - minIntervalSeconds))) * 1000;
+  return { minIntervalSeconds, maxIntervalSeconds, ratio, dominant, intervalMs };
+}
+
+export function completionIntervalMs(policy: Interval, work: AutomationWorkload | null) {
+  return completionInterval(policy, work).intervalMs;
+}
+
+// Optional since Companion 114. The interval in force at completion cannot be
+// reconstructed from a later config acknowledgment.
+export const automationCompletionSchema = z.object({
+  at: automationTimestamp, bucket, workload: automationWorkloadSchema,
+  configVersion: z.number().int().nonnegative(),
+  minIntervalSeconds: interval, maxIntervalSeconds: interval,
+}).refine(value => value.minIntervalSeconds <= value.maxIntervalSeconds);
+
 export const automationActivitySchema = z.discriminatedUnion("event", [
   z.object({ event: z.enum(["completed", "failed"]), at: automationTimestamp, bucket, workload: automationWorkloadSchema }),
   z.object({ event: z.literal("rate_limit"), at: automationTimestamp, bucket, retryAt: automationTimestamp }),
@@ -115,6 +147,7 @@ export const automationReportSchema = z.discriminatedUnion("protocol", [
   z.object({ protocol: z.literal(automationProtocol), configVersion, youtube: legacyHolds.extend({
     background: automationHoldSchema.nullable(), running: bucket.nullable(),
     recent: z.array(automationActivitySchema).max(automationHistoryLimit),
+    completion: automationCompletionSchema.nullable().optional().catch(null),
   }) }),
 ]);
 export type AutomationReport = z.infer<typeof automationReportSchema>;

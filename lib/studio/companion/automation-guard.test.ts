@@ -273,3 +273,50 @@ test("an explicit legacy media cap still covers the combined background and medi
   assert.deepEqual(guard.hold("media"), expected);
   assert.equal(guard.hold("comments"), null);
 });
+
+test("completion evidence survives restart and stays with the recording pairing while restrictions remain shared", { skip: process.platform !== "darwin" }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "estio-automation-pairing-"));
+  const first = "aaaa0000-0000-4000-8000-000000000001";
+  const second = "aaaa0000-0000-4000-8000-000000000002";
+  const store = fileAutomationStore(directory, "youtube");
+  let now = hour;
+  let version = 1;
+  const build = (deviceId: string) => createAutomationGuard({
+    platform: "YouTube", deviceId, configVersion: () => version,
+    policy: () => version === 1 ? fixed : recommendedAutomationPacing, now: () => now, store,
+  });
+  try {
+    // Start from the 113 state shape. It has no device ID for previous activity.
+    const old = createAutomationGuard({ platform: "YouTube", store, now: () => now, policy: () => fixed });
+    await run(old, "background", work);
+    const guard = build(first);
+    await guard.refresh();
+    assert.deepEqual(guard.recent(), []);
+    assert.equal(guard.completion(), null);
+    assert.deepEqual(guard.hold("comments"), { reason: "minimum_spacing", retryAt: now + minute });
+    now += minute;
+    await run(guard, "comments", async measure => { measure({ rows: 125 }); });
+    const saved = guard.completion();
+    assert.deepEqual(saved, { at: now, bucket: "comments", minIntervalSeconds: 60, maxIntervalSeconds: 60,
+      configVersion: 1, workload: { rows: 125, requests: 0, operations: 0, durationMs: 0 } });
+    version++;
+    const restarted = build(first);
+    await restarted.refresh();
+    assert.deepEqual(restarted.completion(), saved);
+    assert.equal(restarted.recent().length, 1);
+    assert.doesNotMatch(JSON.stringify(restarted.recent()), /deviceId|aaaa0000/);
+    assert.deepEqual(restarted.hold("media"), { reason: "minimum_spacing", retryAt: now + 31_000 });
+    now += minute;
+    await assert.rejects(run(restarted, "media", async measure => {
+      measure({ operations: 1 });
+      throw new PlatformRestriction("rate_limit");
+    }), { code: "automation_rate_limit" });
+    assert.equal(restarted.completion()?.workload.operations, 1);
+    assert.equal(restarted.completion()?.configVersion, 2);
+    const pairedAgain = build(second);
+    await pairedAgain.refresh();
+    assert.deepEqual(pairedAgain.recent(), []);
+    assert.equal(pairedAgain.completion(), null);
+    assert.equal(pairedAgain.hold("media")?.reason, "rate_limit");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

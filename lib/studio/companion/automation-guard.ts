@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
-  automationActivitySchema, automationBuckets, automationHistoryLimit, automationHoldMessage, automationTimestamp as time,
+  automationActivitySchema, automationCompletionSchema, completionIntervalMs, automationBuckets, automationHistoryLimit, automationHoldMessage, automationTimestamp as time,
   automationWorkloadBounds, automationWorkloadSchema, type AutomationBucket, type AutomationHold,
   type AutomationWorkload, type PlatformPacing,
 } from "../automation-policy";
@@ -25,8 +25,11 @@ const protections = {
 const stateSchema = z.object({
   version: z.literal(2),
   starts: z.object({ comments: starts, background: starts, media: starts, legacyMedia: starts }),
-  last: last.extend({ workload: automationWorkloadSchema.nullable() }).nullable(),
-  recent: z.array(automationActivitySchema).max(automationHistoryLimit),
+  last: last.extend({
+    workload: automationWorkloadSchema.nullable(),
+    evidence: z.object({ deviceId: z.string().uuid(), completion: automationCompletionSchema }).optional(),
+  }).nullable(),
+  recent: z.array(automationActivitySchema.and(z.object({ deviceId: z.string().uuid().optional() }))).max(automationHistoryLimit),
   ...protections,
 }).strict();
 type GuardState = z.infer<typeof stateSchema>;
@@ -44,15 +47,7 @@ const empty = (): GuardState => ({
 });
 const emptyWorkload = (): AutomationWorkload => ({ rows: 0, requests: 0, operations: 0, durationMs: 0 });
 
-export function completionIntervalMs(policy: PlatformPacing, work: AutomationWorkload | null) {
-  const ratio = work ? Math.min(1, Math.max(
-    work.rows / automationWorkloadBounds.rows,
-    work.requests / automationWorkloadBounds.requests,
-    work.operations / automationWorkloadBounds.operations,
-    work.durationMs / automationWorkloadBounds.durationMs,
-  )) : 1;
-  return (policy.minIntervalSeconds + Math.ceil(ratio * (policy.maxIntervalSeconds - policy.minIntervalSeconds))) * 1000;
-}
+export { completionIntervalMs } from "../automation-policy";
 
 export type AutomationStore = {
   read(): Promise<GuardState>;
@@ -131,6 +126,8 @@ function addWorkload(current: AutomationWorkload, added: Partial<AutomationWorkl
 export function createAutomationGuard(options: {
   platform: string;
   policy: () => PlatformPacing;
+  deviceId?: string;
+  configVersion?: () => number;
   store?: AutomationStore;
   now?: () => number;
   onChange?: () => void;
@@ -231,13 +228,21 @@ export function createAutomationGuard(options: {
   };
 
   const record = (activity: GuardState["recent"][number]) => {
-    state.recent = [activity, ...state.recent].slice(0, automationHistoryLimit);
+    state.recent = [{ ...activity, deviceId: options.deviceId }, ...state.recent].slice(0, automationHistoryLimit);
   };
   return {
     refresh,
     hold,
     running: () => running?.bucket ?? null,
-    recent: () => state.recent,
+    // Admission history is shared by the macOS account. Only publish observations
+    // recorded by this pairing, never the local device stamp or another Mac's work.
+    recent: () => state.recent.filter(item => item.deviceId === options.deviceId)
+      .map(item => automationActivitySchema.parse(item)),
+    completion: () => {
+      if (unreadable || (state.last?.active && !running)) return null;
+      const evidence = state.last?.evidence;
+      return evidence && evidence.deviceId === options.deviceId ? evidence.completion : null;
+    },
     job: <T>(bucket: AutomationBucket, signal: AbortSignal, work: (request: AutomationRequest) => Promise<T>) => exclusive(async () => {
       signal.throwIfAborted();
       const session: Session = { id: randomUUID(), bucket, counted: false };
@@ -263,7 +268,7 @@ export function createAutomationGuard(options: {
             for (const key of [...automationBuckets, "legacyMedia"] as const) state.starts[key] = state.starts[key].filter(start => start > at - hour);
             state.starts[bucket] = [...state.starts[bucket], at].slice(-64);
           }
-          state.last = { session: session.id, at, active: true, workload: null };
+          state.last = { session: session.id, at, active: true, workload: null, evidence: previousLast?.evidence };
           await persist();
           // Admission is durable before launching the tool. A gate or lease can change
           // while disk I/O is pending. Undo this start if the tool has not run.
@@ -321,6 +326,12 @@ export function createAutomationGuard(options: {
         if (session.counted) {
           const finished = Math.max(state.last?.at ?? 0, now());
           state.last = { session: session.id, at: finished, active: false, workload };
+          if (options.deviceId && options.configVersion) {
+            const { minIntervalSeconds, maxIntervalSeconds } = options.policy();
+            state.last.evidence = { deviceId: options.deviceId, completion: {
+              at: finished, bucket, workload, configVersion: options.configVersion(), minIntervalSeconds, maxIntervalSeconds,
+            } };
+          }
           if (!stopped) record({ event: completed ? "completed" : "failed", at: finished, bucket, workload });
           running = undefined;
           await persist();
