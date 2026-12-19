@@ -334,3 +334,24 @@ The [database test](../../lib/build/product-links.db.test.ts) registers an exter
 The [combined suite](combined-checks.md) passed 425 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. This includes the PostgreSQL journal restore, operator revocation, Product link and browser access tests. The extra inventory check accepted 2,445 records, 9,204 links and 161 pages. A repeat made no changes. Missing evidence, incomplete inventory and reused authorization all failed. The workspace omitted the private receipt.
 
 Git whitespace checks passed. Temporary sources, clients and databases were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, signed-in browser, full application build, release merge, push or deployment was involved.
+
+## Task 2.2c3a — Keep Talk on the selected feature
+
+Included `2af1ab97` as `ec7a6cbb`. The [Talk contract](talk-identity.md) addresses the conversation part of [P1.2](project-isolation-audit.md). A new discussion can carry a confirmed feature or process ID, one edition and the exact revision the person reviewed. Editing the message cannot change that selection. An older conversation keeps its saved links. New proposals from an unbound question can use explicit source files without inferring a feature from the text.
+
+In the original regression, Estio renamed **Add source** to **Import video** and Substo reused the old name. The Estio alias still found the original feature. The old discussion retained its transcript and required review. A copied question did not assign any work to the Substo feature. A late Start, a replacement proposal and an individual approval could not change the original task or resume the paused queue.
+
+### Verification at ec7a6cbb
+
+Another checkout was deploying. The [isolated recipe](combined-checks.md) ran one test file at a time at reduced priority. All 131 tests passed with zero skips. They covered Talk identity, conversation claims and scope, operator revocation, Product links and projection, memory replay, identity storage, leases, daily selection and admission. The task branch separately passed targeted strict TypeScript and a database restore comparison. This combined run did not repeat the compiler, browser or full suite.
+
+The task checkout was clean and had no build output to reclaim. Keep it for integration because the work remains unpublished. No live requests, shared database changes, release integration, worker activation, push or deployment occurred for this task.
+
+### Remaining work from Product to the first briefing
+
+1. **2.2c3b — Choose a subject.** Show the selected name and edition beside the draft. Require an edition when a shared record has no active filter. Keep an explicit way to remove the selection. On a conflict, keep the text and require a fresh selection. On denial, clear private data. Hide approval controls on a flagged discussion. Check that empty plans have no Start action.
+2. **2.2c2b2 — Follow an older link.** Combine the private link handler and the completed composer changes. Test opening an earlier name, selecting the correct edition and asking about the current record. Repeat with a job ID collision and an older read-only job. No job link may attach a subject by name.
+3. **2.5 — Retrieve the first decision.** Use the [Library history](library-history.md) with the authorized memory reader. Test the selected Estio subject first, then its alias and the free-text question from the plan. Cite the accepted revision and original feedback separately. A conflicting edition or ambiguous match must never supply a default decision.
+4. **2.6 — Check what the agent receives.** The current Talk poll still sends the existing project playbook and general memory. A saved selection does not give the agent the approved decision. Capture the first outbound prompt with a fake adapter and verify the edition, decision and evidence. Repeat after a rename, revocation and an unavailable reader. Keep live relay disabled pending its separate checks.
+
+Before shared writes, check all readers and rehearse rollback with the new plan fields. Older readers can omit a bound discussion or miss the approval restriction. A review flag cannot stop an already running process. Review legacy links independently.
