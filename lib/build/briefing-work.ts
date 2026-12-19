@@ -12,7 +12,7 @@ import { withBriefingSnapshot } from "./subject-briefing";
 import { planKey } from "./talk-policy";
 import { matchesTalkSubject, savedPlan, type TalkSubject } from "./talk-subject";
 
-type Tx = Prisma.TransactionClient;
+type Tx = Pick<Prisma.TransactionClient, "$queryRaw">;
 const candidateLimit = 32;
 const itemLimit = 8;
 type State = keyof typeof stages;
