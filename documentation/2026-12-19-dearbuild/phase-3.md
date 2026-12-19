@@ -118,3 +118,25 @@ The [browser tests](../../tests/dearbuild-picker/library-pin.browser.test.ts) ex
 2. **3.4b.** Rehearse an additive migration and restore. Keep original observations separate from confirmed guidance. Bind the event to the authenticated reviewer, project, edition, target and serving release. Record target corrections separately. Use the same event ID only for the exact original submission. Test concurrent saves, expiry during a write, lost receipts and retries.
 3. **3.4c.** Connect the protected save after verifying the current Review session and release. A stale page must retain its draft and ask for review. A save grants no approval. Verify one record after an interrupted response and zero new jobs.
 4. **3.5.** Show the confirmed feature, competing matches, approved decisions and related open work. Require a deliberate choice when multiple features share a page. Keep correction history and make the original observation available to authorized reviewers.
+
+## 3.4a — Keep the original note intact during a retry
+
+Local revision `a9720ebf` includes `7387be75` from `t3/library-review-note-contract`. The [note contract](review-note.md) accepts an element, a page or a region. It keeps the original comment and optional goal. The browser prepares an event ID and a fixed JSON body for each new submission. An explicit retry reuses both. A different target or edited message requires another event. Later corrections to a saved note must reference the original receipt.
+
+### What the integration test showed
+
+The orchestration check extended the [Library picker fixture](../../tests/dearbuild-picker/library-pin.browser.test.ts) in a temporary archive. It used the real Library controls, offline Chrome at 390 px and a test adapter for the new contract.
+
+1. Selected the empty-state import button with the keyboard. Prepared the comment and goal before adding a row. Saved a copy of the exact request bytes in test memory.
+2. Added a row. The empty-state target disappeared. Removing the row did not restore the pin automatically.
+3. Explicitly moved the pin to the header. Preparing that selection generated a different event ID and preserved the original text. The initial request still referenced the empty-state button. Its retry matched the saved bytes exactly.
+4. Confirmed the original request excluded the synthetic Location, record, query and fragment. The underlying Library actions remained idle.
+
+All 39 focused tests passed with zero skips. Strict targeted TypeScript for the contract and its tests passed. The added scenario ran in the temporary copy only. The checkout remains clean and retained for integration. It had no application build output. No live access, persistence, release merge, push or deployment occurred.
+
+### Next storage checks
+
+- **3.4b1.** Store an immutable observation and stable receipt in a new migration. Rehearse concurrent insertion, rollback, restore, membership revocation and ticket cleanup. Original feedback must survive session expiry. Release and reviewer information must come from verified server context.
+- **3.4b2.** Check authorization, session lifetime and the serving release when recording a note. Verify the event and original request bytes before returning an existing receipt. Bind the receipt to the authenticated reviewer, project, edition and capture context. A conflict must not reveal another person's submission. Keep changed targets and classification history separate.
+- **3.4c.** Validate the bounded original request before applying the contract. Reject duplicate JSON members. Hash the original bytes before normalizing coordinates. In a separate check, `0.5` and `0.5001` produced the same normalized point but different request bodies. They cannot be treated as an identical retry. Two 4,000-unit fields filled with escaped control characters produced a 48,258-byte element request. The transport limit remains 65,536 bytes.
+- **3.3c.** Align the visible input limits with the contract before connecting the real editor. The prototype currently allows a 2,000-unit comment and a 240-unit single-line goal. The contract accepts up to 4,000 units for each. Avoid silently shortening restored text. Page and region editing still need a user interface. Keep an uncertain region detached until the reviewer selects it again.
