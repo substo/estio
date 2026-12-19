@@ -6,6 +6,8 @@ import { useReviewHost } from "../../lib/build/review-host-signals";
 import { launchLibraryReview, receiveLibraryReviewWithNotes } from "../../lib/build/review-handshake";
 import { prepareLibraryReviewNote, type LibraryReviewSelection } from "../../lib/build/review-note";
 
+import { mountSelection } from "./selection-transport.test.fixture";
+
 const hint = { account: "clerk", session: "private-session", location: "private-location" };
 const user = { id: hint.account };
 const clerk = {
@@ -16,7 +18,7 @@ const clerk = {
 const auth = { userId: user.id, sessionId: hint.session, isLoaded: true, isSignedIn: true, actor: null };
 const state = {
   auth, clerk, stopped: false, private: true, suspensions: [] as boolean[],
-  ready: false, saved: [] as unknown[], aborted: 0, attempts: 0,
+  ready: false, saved: [] as unknown[], aborted: 0, attempts: 0, documentChecks: 0,
   end: async () => false, unmount: () => {}, withdraw: () => {},
   probe: async () => false,
 };
@@ -56,9 +58,15 @@ function Library() {
   useLayoutEffect(() => {
     if (!host?.current() || attempted.current) return;
     attempted.current = true;
+    let pause: ((value: boolean) => void) | undefined;
     void receiveLibraryReviewWithNotes(host, (review, access, bindSave) => {
       access.addEventListener("abort", () => { state.stopped = true; });
       state.end = review.end;
+      if (document.body.hasAttribute("data-select")) {
+        pause = mountSelection(review, access, bindSave, focus);
+        state.ready = true;
+        return;
+      }
       const capture = { selection };
       let current: typeof capture | null = capture;
       state.withdraw = () => { current = null; };
@@ -82,9 +90,17 @@ function Library() {
           onSaved={receipt => state.saved.push(receipt)} onExit={() => void review.end()} onReattach={() => {}} />
       </FormScope>);
       state.ready = true;
-    }, suspended => state.suspensions.push(suspended));
+    }, suspended => {
+      pause?.(suspended);
+      state.suspensions.push(suspended);
+    });
   }, [host]);
   return <button ref={focus}>Library</button>;
 }
 
-createRoot(document.querySelector("main")!).render(location.pathname === "/dearbuild" ? <Launcher /> : <Library />);
+const application = document.createElement("div");
+application.id = "application";
+const owner = document.createElement("div");
+application.append(owner, document.getElementById("library")!);
+document.body.prepend(application);
+createRoot(owner).render(location.pathname === "/dearbuild" ? <Launcher /> : <Library />);

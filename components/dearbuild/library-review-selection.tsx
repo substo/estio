@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { FormButton, useFormScopeClass } from "@/components/form";
 import { listLibraryPinTargets, type LibraryPinContext } from "@/lib/build/library-pin-resolution";
 import type { LibraryReviewSelection as Selection } from "@/lib/build/review-note";
+import type { LibraryReviewTransport } from "./library-review-transport";
 import { LibraryReviewEditor } from "./library-review-editor";
 import {
   browseFrame, contains, pagePlacement, pinBox, regionBox, regionSelection, visibleChoices,
@@ -12,10 +13,20 @@ import {
 } from "./library-selection-geometry";
 
 type Editor = ComponentProps<typeof LibraryReviewEditor>;
-type Props = Pick<Editor, "access" | "save" | "onSaved" | "onExit" | "returnFocus"> & {
+type Common = Pick<Editor, "onSaved" | "onExit" | "returnFocus"> & {
   /** Stable shell containing the entire application, including the live Library root. */
   application: HTMLElement;
-  readContext: () => LibraryPinContext;
+};
+type Props = Common & (
+  | { transport: LibraryReviewTransport }
+  | Pick<Editor, "access" | "save"> & { readContext: () => LibraryPinContext; suspended: boolean }
+);
+type PickerProps = Common & (
+  | { transport: LibraryReviewTransport; save?: never }
+  | { save: Editor["save"]; transport?: never }
+) & {
+  access: AbortSignal;
+  readContext: () => LibraryPinContext | null;
   suspended: boolean;
 };
 type Capture = { selection: Selection; view: string; frame: Box };
@@ -79,7 +90,7 @@ function Area({ frame, choose }: { frame: Box; choose: (a: Point, b: Point) => v
   </button>;
 }
 
-function Picker({ application, readContext, access, suspended, save, returnFocus, onSaved, onExit }: Props) {
+function Picker({ application, readContext, access, suspended, save, transport, returnFocus, onSaved, onExit }: PickerProps) {
   const scope = useFormScopeClass();
   const shield = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Editor["initialDraft"]>();
@@ -112,6 +123,7 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
   function measure(changed = false): Layout {
     if (access.aborted || !application.inert || !shield.current) return { choices: [] };
     const context = readContext();
+    if (!context) return { choices: [] };
     const frame = browseFrame(application, context);
     if (!frame) return { choices: [] };
     if (!capture) return { frame, choices: suspended || area ? [] : visibleChoices(application, context, shield.current) };
@@ -133,7 +145,10 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
   }
 
   // Also check synchronously before preparing a request and accepting its receipt.
-  const current = useRef<() => boolean>(() => false);
+  const current = useRef<(expected: Capture) => boolean>(() => false);
+  const binding = useRef<{ capture: Capture; save: Editor["save"] } | null>(null);
+  const paused = () => suspended || !!transport?.suspended();
+  const canAct = () => !access.aborted && !paused() && (!transport || !!transport.readContext());
   useLayoutEffect(() => {
     const update = () => refresh();
     const invalidate = () => refresh(true);
@@ -142,6 +157,7 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
       resize.disconnect();
       resize.observe(application);
       const context = readContext();
+      if (!context) return;
       if (context.root) resize.observe(context.root);
       for (const { button } of listLibraryPinTargets(context)) resize.observe(button);
     }
@@ -159,10 +175,24 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", invalidate);
     window.addEventListener("popstate", invalidate);
-    current.current = () => refresh(mutations.takeRecords().length > 0);
+    current.current = expected => expected === capture && !paused() && !access.aborted && !invalid.current &&
+      refresh(mutations.takeRecords().length > 0);
     refresh(pendingChange.current);
     pendingChange.current = false;
+    // Bind only after commit. Never let a retained reader adopt a replacement target.
+    if (transport && capture && binding.current?.capture !== capture && current.current(capture)) {
+      try {
+        const bound = transport.bindSave(capture, () => current.current(capture) ? capture : null);
+        binding.current = { capture, save: bound };
+      } catch {
+        if (!paused()) {
+          invalid.current = true;
+          setDetached(true);
+        }
+      }
+    }
     return () => {
+      current.current = () => false;
       pendingChange.current = mutations.takeRecords().length > 0;
       application.removeEventListener("load", invalidate, true);
       application.removeEventListener("transitionend", invalidate, true);
@@ -173,7 +203,7 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
       window.removeEventListener("resize", invalidate);
       window.removeEventListener("popstate", invalidate);
     };
-  }, [application, readContext, capture, area, suspended, access]);
+  }, [application, readContext, capture, area, suspended, access, transport]);
 
   useLayoutEffect(() => {
     if (capture || suspended || area) focusChoice.current = true;
@@ -187,8 +217,9 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
   }, [capture, layout, suspended, area]);
 
   function choose(selection: Selection, expected?: Box) {
-    if (suspended || access.aborted || capture || !application.inert) return;
+    if (paused() || access.aborted || capture || !application.inert) return;
     const context = readContext();
+    if (!context) return;
     const frame = browseFrame(application, context);
     if (!frame || (expected && (!sameBox(expected, frame) || observer.current?.takeRecords().length))) {
       refresh(true);
@@ -225,9 +256,17 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
             : { outlineOffset: -2 }) }} />}
       </div>
       <LibraryReviewEditor access={access} suspended={suspended} capture={detached ? null : capture}
-        initialDraft={draft} returnFocus={returnFocus} isCurrent={() => current.current()}
-        save={save} onSaved={receipt => { setDraft(undefined); onSaved(receipt); }} onExit={onExit}
-        onReattach={text => { setDraft(text); setCapture(undefined); }} />
+        initialDraft={draft} returnFocus={returnFocus} canAct={canAct} isCurrent={() => current.current(capture)}
+        save={save ?? (async (note, signal) => {
+          const bound = binding.current;
+          if (bound?.capture === capture && current.current(capture)) return bound.save(note, signal);
+        })} onSaved={receipt => { setDraft(undefined); onSaved(receipt); }} onExit={onExit}
+        onReattach={text => {
+          current.current = () => false;
+          binding.current = null;
+          setDraft(text);
+          setCapture(undefined);
+        }} />
     </> : <div ref={shield} role="dialog" aria-modal="true" aria-label="Review Library" tabIndex={-1}
       className="fixed inset-0 z-[60] overflow-hidden select-none">
       {choices.map(({ key, version, label, ...rect }) => <button key={key} type="button" aria-label={label}
@@ -235,7 +274,10 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
         style={{ ...rect, border: "2px dashed var(--form-accent)" }}
         onClick={event => {
           const point = event.detail ? { x: event.clientX, y: event.clientY } : undefined;
-          const live = visibleChoices(application, readContext(), shield.current!, point).find(item => item.key === key);
+          if (paused() || access.aborted) return;
+          const context = readContext();
+          if (!context) return;
+          const live = visibleChoices(application, context, shield.current!, point).find(item => item.key === key);
           if (!live || !sameBox(live, rect)) return refresh();
           const position = point ? { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height }
             : { x: 0.5, y: 0.5 };
@@ -254,7 +296,7 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
         <div className="flex flex-wrap gap-2">
           {!suspended && frame && <>
             {!area && <FormButton size="sm" variant="surface" onClick={() => choose({ kind: "page", ...pagePlacement() })}>Whole page</FormButton>}
-            <FormButton size="sm" variant="surface" onClick={() => setArea(!area)}>{area ? "Back" : "Select area"}</FormButton>
+            <FormButton size="sm" variant="surface" onClick={() => { if (canAct()) setArea(!area); }}>{area ? "Back" : "Select area"}</FormButton>
           </>}
           <FormButton ref={cancel} size="sm" onClick={onExit}>Cancel review</FormButton>
         </div>
@@ -263,9 +305,18 @@ function Picker({ application, readContext, access, suspended, save, returnFocus
   </div>, document.body);
 }
 
+const noSubscription = () => () => {};
+const alwaysPaused = () => true;
+
 /** Mount once for an authorized attempt. A new access signal requires a fresh mount. */
 export function LibraryReviewSelection(props: Props) {
-  const [access] = useState(props.access);
+  const transport = "transport" in props ? props.transport : undefined;
+  const signal = "transport" in props ? props.transport.access : props.access;
+  const [original] = useState({ transport, access: signal, application: props.application });
+  const { access } = original;
+  const suspended = useSyncExternalStore(
+    transport?.subscribe ?? noSubscription, transport?.suspended ?? alwaysPaused, alwaysPaused,
+  );
   const [closed, setClosed] = useState(false);
   const allowed = useSyncExternalStore(
     notify => {
@@ -274,7 +325,12 @@ export function LibraryReviewSelection(props: Props) {
     },
     () => !access.aborted, () => false,
   );
-  if (!closed && props.access !== access) setClosed(true);
-  if (!allowed || props.access !== access || closed) return null;
-  return <Picker {...props} onExit={() => { setClosed(true); props.onExit(); }} />;
+  const replaced = signal !== access || transport !== original.transport || props.application !== original.application;
+  if (!closed && replaced) setClosed(true);
+  if (!allowed || replaced || closed) return null;
+  const onExit = () => { setClosed(true); props.onExit(); };
+  if ("transport" in props) return <Picker application={props.application} transport={props.transport}
+    access={access} suspended={suspended} readContext={props.transport.readContext}
+    returnFocus={props.returnFocus} onSaved={props.onSaved} onExit={onExit} />;
+  return <Picker {...props} onExit={onExit} />;
 }

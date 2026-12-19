@@ -25,45 +25,51 @@ const mocks: Record<string, string> = {
   "./knowledge-erasure-control": `export function KnowledgeErasureControl() { return null; }`,
 };
 
+export async function libraryFixtureHtml(entry: "library-pin" | "library-selection" | "review-note-transport",
+  overrides: Record<string, string> = {}) {
+  const modules = { ...mocks, ...overrides };
+  const [bundle, tokens, form, globals, picker] = await Promise.all([
+    build({
+      entryPoints: [`tests/dearbuild-picker/${entry}.test.fixture.tsx`],
+      bundle: true, write: false, jsx: "automatic", platform: "browser",
+      define: { "process.env.NODE_ENV": JSON.stringify("production"), "process.env": "{}" },
+      plugins: [{
+        name: "offline-library-boundaries",
+        setup(plugin) {
+          plugin.onResolve({ filter: /.*/ }, ({ path }) =>
+            Object.hasOwn(modules, path) ? { path, namespace: "library-fixture" } : undefined);
+          plugin.onLoad({ filter: /.*/, namespace: "library-fixture" }, ({ path }) =>
+            ({ contents: modules[path], resolveDir: process.cwd(), loader: "js" }));
+        },
+      }],
+    }),
+    readFile("components/form/tokens.css", "utf8"),
+    readFile("components/form/form.css", "utf8"),
+    readFile("app/globals.css", "utf8"),
+    readFile("tests/dearbuild-picker/picker.test.styles.css", "utf8"),
+  ]);
+  const config = loadConfig(resolve("tailwind.config.ts"));
+  config.content = [
+    "app/(main)/studio/_components/library-*.tsx",
+    "app/(main)/studio/_components/video-destination-picker.tsx",
+    "components/form/*.tsx",
+    "components/dearbuild/*.tsx",
+    "components/ui/{popover,sheet,dialog,tooltip}.tsx",
+  ];
+  const { css } = await postcss([tailwindcss(config)]).process(globals, { from: "app/globals.css" });
+  return `<!doctype html><html lang="en"><head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>${tokens}${css}${form}${picker} #review { position: fixed; bottom: 0; left: 0; }</style>
+    </head><body><aside id="review" aria-label="Review fixture"></aside><div id="library"></div>
+    <script>${bundle.outputFiles[0].text.replaceAll("</script", "<\\/script")}</script></body></html>`;
+}
+
 export function libraryBrowser(entry: "library-pin" | "library-selection") {
   let browser: Browser | undefined;
   let html: string;
 
   before(async () => {
-    const [bundle, tokens, form, globals, picker] = await Promise.all([
-      build({
-        entryPoints: [`tests/dearbuild-picker/${entry}.test.fixture.tsx`],
-        bundle: true, write: false, jsx: "automatic", platform: "browser",
-        define: { "process.env.NODE_ENV": JSON.stringify("production"), "process.env": "{}" },
-        plugins: [{
-          name: "offline-library-boundaries",
-          setup(plugin) {
-            plugin.onResolve({ filter: /.*/ }, ({ path }) =>
-              Object.hasOwn(mocks, path) ? { path, namespace: "library-fixture" } : undefined);
-            plugin.onLoad({ filter: /.*/, namespace: "library-fixture" }, ({ path }) =>
-              ({ contents: mocks[path], resolveDir: process.cwd(), loader: "js" }));
-          },
-        }],
-      }),
-      readFile("components/form/tokens.css", "utf8"),
-      readFile("components/form/form.css", "utf8"),
-      readFile("app/globals.css", "utf8"),
-      readFile("tests/dearbuild-picker/picker.test.styles.css", "utf8"),
-    ]);
-    const config = loadConfig(resolve("tailwind.config.ts"));
-    config.content = [
-      "app/(main)/studio/_components/library-*.tsx",
-      "app/(main)/studio/_components/video-destination-picker.tsx",
-      "components/form/*.tsx",
-      "components/dearbuild/*.tsx",
-      "components/ui/{popover,sheet,dialog,tooltip}.tsx",
-    ];
-    const { css } = await postcss([tailwindcss(config)]).process(globals, { from: "app/globals.css" });
-    html = `<!doctype html><html lang="en"><head>
-      <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-      <style>${tokens}${css}${form}${picker} #review { position: fixed; bottom: 0; left: 0; }</style>
-      </head><body><aside id="review" aria-label="Review fixture"></aside><div id="library"></div>
-      <script>${bundle.outputFiles[0].text}</script></body></html>`;
+    html = await libraryFixtureHtml(entry);
     browser = await chromium.launch({ channel: "chrome", args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-proxy-server"] });
   });
   after(async () => { await browser?.close(); });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test, type TestContext } from "node:test";
-import { build } from "esbuild";
+import { libraryFixtureHtml } from "./library-browser";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { chromium, type Browser, type Page, type Route } from "playwright";
@@ -17,22 +17,9 @@ const startup = ["issue", "exchange", "check"];
 let browser: Browser, html: string;
 
 before(async () => {
-  const bundle = await build({
-    entryPoints: ["tests/dearbuild-picker/review-note-transport.test.fixture.tsx"],
-    platform: "browser", bundle: true, write: false, jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
-    plugins: [{
-      name: "simulated-clerk",
-      setup(plugin) {
-        plugin.onResolve({ filter: /^@clerk\/nextjs$/ }, args => ({ path: args.path, namespace: "offline" }));
-        plugin.onLoad({ filter: /.*/, namespace: "offline" }, () => ({
-          contents: "export const useAuth = () => window.delivery.auth, useClerk = () => window.delivery.clerk;",
-        }));
-      },
-    }],
+  html = await libraryFixtureHtml("review-note-transport", {
+    "@clerk/nextjs": "export const useAuth = () => window.delivery.auth, useClerk = () => window.delivery.clerk;",
   });
-  html = '<!doctype html><meta charset="utf-8"><main></main><aside></aside><script>' +
-    bundle.outputFiles[0].text.replaceAll("</script", "<\\/script") + '</script>';
   browser = await chromium.launch({ channel: "chrome", args: [
     "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-proxy-server",
   ] });
@@ -48,8 +35,10 @@ const allow: Respond = async (route, action) => action === "note"
   ? route.fulfill({ headers, body: receipt(route) })
   : route.fulfill({ status: 204, headers: action === "issue" ? { [launch]: randomBytes(16).toString("hex") } : {} });
 
-async function fixture(t: TestContext, respond: Respond = allow) {
-  const context = await browser.newContext({ offline: true, serviceWorkers: "block" });
+async function fixture(t: TestContext, respond: Respond = allow, width = 1280) {
+  let picking = false;
+  const context = await browser.newContext({ offline: true, serviceWorkers: "block",
+    viewport: { width, height: 844 }, reducedMotion: "reduce" });
   context.setDefaultTimeout(5000);
   const actions: string[] = [], notes: Buffer[] = [], failures: string[] = [];
   context.on("page", page => {
@@ -62,7 +51,7 @@ async function fixture(t: TestContext, respond: Respond = allow) {
   await context.route("**/*", async route => {
     const req = route.request();
     if (req.isNavigationRequest() && [launcher, library].includes(req.url())) {
-      return route.fulfill({ contentType: "text/html", body: html });
+      return route.fulfill({ contentType: "text/html", body: picking ? html.replace("<body>", "<body data-select>") : html });
     }
     if (req.url() === tenant && req.method() === "GET") return match(route);
     if (req.url() !== endpoint || req.method() !== "POST") {
@@ -90,9 +79,17 @@ async function fixture(t: TestContext, respond: Respond = allow) {
   });
   const page = await context.newPage();
   await page.goto(launcher);
-  async function open() {
+  async function open(target?: string) {
+    picking = !!target;
     const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button").click()]);
     await tab.waitForFunction(() => window.delivery.ready);
+    if (target) {
+      await tab.getByRole("button", { name: target }).waitFor();
+      await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Add source in the Library header");
+      await tab.getByRole("button", { name: target }).press("Enter");
+      await tab.locator("textarea:focus").waitFor();
+      assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
     await tab.getByRole("textbox", { name: "Comment" }).fill(comment);
     await tab.getByRole("textbox", { name: "Goal (optional)" }).fill(goal);
     assert.ok(await page.evaluate(() => !window.delivery.ready && !window.delivery.attempts && !window.delivery.saved.length));
@@ -101,6 +98,23 @@ async function fixture(t: TestContext, respond: Respond = allow) {
   return { page, open, actions, notes };
 }
 
+const header = "Add source in the Library header";
+const forceSubmit = (tab: Page) => tab.evaluate(() => document.querySelector("textarea")!.form!.requestSubmit());
+async function idle(tab: Page) {
+  const { actions, navigation } = await tab.evaluate(() => window.picker.status());
+  assert.deepEqual(actions, { click: 0, pointerdown: 0, touchstart: 0, submit: 0, input: 0 });
+  assert.deepEqual(navigation, []);
+}
+async function cleaned(tab: Page) {
+  await tab.getByRole("dialog").waitFor({ state: "detached" });
+  await tab.locator("#application button:focus").waitFor();
+  assert.ok(await tab.evaluate(() => {
+    const shell = document.getElementById("application")!;
+    return !shell.inert && !shell.hasAttribute("aria-live") && !document.querySelector("textarea,[data-review-marker]") &&
+      window.picker.status().bindings.every(value => !value);
+  }));
+  await idle(tab);
+}
 const submit = (tab: Page) => tab.getByRole("button", { name: "Save comment" }).click();
 const retry = (tab: Page) => tab.getByRole("button", { name: "Try again" });
 async function focus(page: Page) {
@@ -242,6 +256,152 @@ for (const loss of ["unmount", "exit", "logout", "withdraw", "denied while pause
   });
 }
 
+test("a narrow Library reattaches a draft explicitly and never revives the previous reader", async t => {
+  const { open, notes, actions } = await fixture(t, allow, 390);
+  const tab = await open("Add first source in the empty Library");
+  await tab.evaluate(() => window.picker.render({ populated: true }));
+  await tab.getByRole("button", { name: "Choose a target" }).press("Enter");
+  await tab.getByRole("button", { name: header }).press("Space");
+  await tab.locator("textarea:focus").waitFor();
+  assert.equal(await tab.getByRole("textbox", { name: "Comment" }).inputValue(), comment);
+  assert.equal(await tab.getByRole("textbox", { name: "Goal (optional)" }).inputValue(), goal);
+  assert.deepEqual(await tab.evaluate(() => window.picker.status().bindings), [false, true]);
+  await submit(tab);
+  await tab.getByText("Comment saved.").waitFor();
+  assert.deepEqual(actions, [...startup, "check", "note"]);
+  assert.deepEqual(JSON.parse(notes[0].toString()).selection.placement, {
+    key: "studio.library.add-source", version: 1, routeTemplate: "/studio/library",
+    viewportClass: "narrow", position: { x: 0.5, y: 0.5 },
+  });
+  assert.equal(notes[0].includes("SYNTHETIC_"), false);
+  await tab.keyboard.press("Escape");
+  await cleaned(tab);
+});
+
+test("a same-turn pause blocks submission until both new checks pass, and drops an older match", async t => {
+  const { open, page, actions } = await fixture(t, allow, 390);
+  const tab = await open(header);
+  const held = Promise.withResolvers<Route>();
+  await tab.route(tenant, route => held.resolve(route), { times: 1 });
+  await tab.evaluate(() => {
+    window.picker.hold();
+    window.dispatchEvent(new Event("focus"));
+    document.querySelector("textarea")!.form!.requestSubmit();
+  });
+  await tab.getByText("Checking review access…").waitFor();
+  assert.deepEqual(actions, startup);
+  await match(await held.promise);
+  await tab.waitForFunction(() => window.delivery.documentChecks === 1);
+  const second = await focus(page);
+  await tab.evaluate(() => window.picker.release(true));
+  await forceSubmit(tab);
+  assert.equal(await tab.getByRole("textbox", { name: "Comment" }).isEditable(), false);
+  assert.equal(await tab.evaluate(() => window.delivery.attempts), 0);
+  await match(second);
+  await tab.getByRole("button", { name: "Save comment" }).waitFor();
+  assert.equal(await tab.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
+  assert.equal(await tab.evaluate(() => window.delivery.documentChecks), 2);
+  assert.deepEqual(actions, [...startup, "check", "check"]);
+  assert.equal(await tab.getByRole("textbox", { name: "Comment" }).inputValue(), comment);
+  assert.equal(await tab.getByRole("textbox", { name: "Goal (optional)" }).inputValue(), goal);
+  await tab.keyboard.press("Escape");
+  await cleaned(tab);
+});
+
+test("a failed document recheck removes the editor without resubmitting", async t => {
+  const { open, actions } = await fixture(t);
+  const tab = await open(header);
+  await tab.evaluate(() => window.picker.hold());
+  await match(await focus(tab));
+  await tab.waitForFunction(() => window.delivery.documentChecks === 1);
+  await tab.evaluate(() => window.picker.release(false));
+  await cleaned(tab);
+  assert.equal(await tab.evaluate(() => window.picker.status().closed), true);
+  assert.deepEqual(actions, [...startup, "check"]);
+});
+
+test("a late note cannot clear a suspended draft or trigger a new attempt", async t => {
+  const held = Promise.withResolvers<Route>();
+  let first = true;
+  const { page, open, notes, actions } = await fixture(t, async (route, action, h) => {
+    if (action === "note" && first) {
+      first = false;
+      return held.resolve(route);
+    }
+    await allow(route, action, h);
+  });
+  const tab = await open(header);
+  await submit(tab);
+  const pending = await held.promise;
+  const paused = await focus(page);
+  await tab.waitForFunction(() => window.delivery.aborted === 1);
+  await match(paused);
+  await retry(tab).waitFor();
+  await allow(pending, "note", {});
+  assert.deepEqual(actions, [...startup, "check", "note", "check"]);
+  assert.deepEqual(await tab.evaluate(() => window.delivery.saved), []);
+  await retry(tab).press("Enter");
+  await tab.getByText("Comment saved.").waitFor();
+  assert.ok(notes.length === 2 && notes[0].equals(notes[1]));
+  assert.equal(await tab.evaluate(() => window.picker.status().sameNote), true);
+  await tab.keyboard.press("Escape");
+  await cleaned(tab);
+});
+
+test("navigation blocks a same-turn submit and clears the selection", async t => {
+  const { open, actions } = await fixture(t);
+  const tab = await open(header);
+  await tab.evaluate(() => {
+    const form = document.querySelector("textarea")!.form!;
+    history.replaceState(null, "", "/studio/library?view=channels");
+    form.requestSubmit();
+  });
+  await cleaned(tab);
+  assert.deepEqual(actions, startup);
+});
+
+for (const stage of ["check", "note"]) {
+  for (const loss of ["target", "document", "unmount", "access", "view"]) {
+    test("the picker refuses a late " + stage + " after " + loss + " changes", async t => {
+      const held = Promise.withResolvers<Route>();
+      let ready = false;
+      const { open, actions } = await fixture(t, async (route, action, h) => {
+        if (ready && action === stage) return held.resolve(route);
+        await allow(route, action, h);
+      });
+      const tab = await open(header);
+      ready = true;
+      await submit(tab);
+      const pending = await held.promise;
+      if (loss === "target") await tab.evaluate(() => {
+        document.querySelector('[data-dearbuild-placement="studio.library.add-source"]')!
+          .setAttribute("data-dearbuild-placement-version", "2");
+      });
+      if (loss === "document") await tab.evaluate(() => window.delivery.withdraw());
+      if (loss === "unmount") await tab.evaluate(() => window.delivery.unmount());
+      if (loss === "access") await tab.evaluate(() => {
+        window.delivery.clerk.isSignedIn = false;
+        window.dispatchEvent(new Event("focus"));
+      });
+      if (loss === "view") await tab.evaluate(() => window.picker.render({ view: "channels" }));
+      await allow(pending, stage, {});
+      if (loss === "target") {
+        await tab.getByText("The selection changed. The save could not be confirmed here.").waitFor();
+        await tab.evaluate(() => window.picker.render({ remount: true }));
+        await forceSubmit(tab);
+        assert.equal(await retry(tab).count(), 0);
+        assert.equal(await tab.getByRole("button", { name: "Choose a target" }).count(), 0);
+        assert.equal(await tab.evaluate(() => window.delivery.attempts), 1);
+        await tab.getByRole("button", { name: "Cancel" }).click();
+      }
+      await cleaned(tab);
+      assert.deepEqual(await tab.evaluate(() => window.delivery.saved), []);
+      assert.deepEqual(actions.filter(action => action !== "end"),
+        [...startup, "check", ...(stage === "note" ? ["note"] : [])]);
+    });
+  }
+}
+
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("real middleware and note transaction recover one lost receipt after overlapping host checks",
   { skip: !bin }, async t => {
@@ -306,7 +466,7 @@ test("real middleware and note transaction recover one lost receipt after overla
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body });
   });
 
-  const first = await open(), other = await open();
+  const first = await open(header), other = await open();
   await submit(first);
   await retry(first).waitFor();
   const row = await db.buildReviewNote.findFirstOrThrow();
@@ -319,16 +479,22 @@ test("real middleware and note transaction recover one lost receipt after overla
 
   const ownerRead = await focus(page), libraryRead = await focus(first);
   await new Promise(resolve => setTimeout(resolve, 1500));
-  await retry(first).press("Enter");
-  await first.waitForFunction(() => window.delivery.attempts === 2);
+  await forceSubmit(first);
+  assert.equal(await retry(first).count(), 0);
   await match(ownerRead);
   await other.waitForFunction(() => window.delivery.suspensions.length === 2);
   assert.deepEqual(await first.evaluate(() => window.delivery.suspensions), [true]);
-  await retry(first).press("Enter");
-  await first.waitForFunction(() => window.delivery.attempts === 3);
+  await forceSubmit(first);
+  await first.evaluate(() => window.picker.hold());
   await match(libraryRead);
   await resumed(first);
-  assert.deepEqual(actions, [...startup, ...startup, "check", "note"]);
+  await first.waitForFunction(() => window.delivery.documentChecks === 1);
+  await forceSubmit(first);
+  assert.equal(await first.evaluate(() => window.delivery.attempts), 1);
+  assert.equal(await retry(first).count(), 0);
+  await first.evaluate(() => window.picker.release(true));
+  await retry(first).waitFor();
+  assert.deepEqual(actions, [...startup, ...startup, "check", "note", "check"]);
   assert.equal(await first.getByRole("textbox", { name: "Comment" }).inputValue(), comment);
   assert.equal(await first.getByRole("textbox", { name: "Goal (optional)" }).inputValue(), goal);
   mode = "retry";
@@ -339,12 +505,19 @@ test("real middleware and note transaction recover one lost receipt after overla
   assert.deepEqual(receipts, [JSON.stringify(expected), JSON.stringify(expected)]);
   assert.deepEqual(await first.evaluate(() => window.delivery.saved), [expected]);
   assert.equal(bindings.size, 1);
+  const status = await first.evaluate(() => window.picker.status());
+  assert.deepEqual(status.bindings, [true]);
+  assert.ok(status.sameNote);
+  await idle(first);
 
   mode = "other";
   await submit(other);
   await stopped(other);
   assert.equal(bindings.size, 2);
-  assert.ok(await first.evaluate(() => window.delivery.end()));
+  await first.getByRole("button", { name: "Done" }).press("Enter");
+  await cleaned(first);
+  await first.waitForFunction(() => window.delivery.stopped);
+  assert.equal(actions.at(-1), "end");
   const third = await open();
   mode = "revoked";
   await submit(third);

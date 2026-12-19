@@ -19,6 +19,8 @@ type EditorProps = {
   access: AbortSignal;
   /** A host check pauses editing and interrupts a pending save without discarding its bytes. */
   suspended?: boolean;
+  /** Block actions synchronously, including before a host pause renders. */
+  canAct?: () => boolean;
   /** Check the live target at submission and receipt time, including before the next render. */
   isCurrent?: () => boolean;
   initialDraft?: Draft;
@@ -159,7 +161,7 @@ type Submission =
   | { kind: "draft" | "saved" }
   | { kind: "saving" | "uncertain"; note: PreparedLibraryReviewNote };
 
-function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, initialDraft, returnFocus, save, onSaved, onExit, onReattach }:
+function OpenEditor({ capture, originalCapture, access, suspended, canAct, isCurrent, initialDraft, returnFocus, save, onSaved, onExit, onReattach }:
   EditorProps & { originalCapture: Capture }) {
   // The host can replace or withdraw the capture. Keep the initial selection for this editor.
   const [selection] = useState(() => normalizeLibraryReviewSelection(originalCapture.selection));
@@ -204,7 +206,8 @@ function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, in
       if (current.kind === "saving") show({ kind: "uncertain", note: current.note });
     }
     if (detached || suspended || kind !== "draft") status.current?.focus();
-    else if (document.activeElement === status.current) comment.current?.focus();
+    // Hiding the status on resume can return focus to the body before this effect.
+    else if (document.activeElement === status.current || document.activeElement === document.body) comment.current?.focus();
   }, [detached, suspended, kind]);
 
   const commentError = proseError(draft.comment, "comment");
@@ -214,7 +217,8 @@ function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, in
     event.preventDefault();
     event.stopPropagation();
     const current = latest.current;
-    if (access.aborted || suspended || detached || !selection || leaving.current || current.kind === "saving" || current.kind === "saved") return;
+    if (access.aborted || suspended || detached || !selection || leaving.current ||
+        current.kind === "saving" || current.kind === "saved" || (canAct && !canAct())) return;
     if (isCurrent && !isCurrent()) {
       setDetached(true);
       return;
@@ -254,6 +258,10 @@ function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, in
     }
     if (active.current !== attempt || access.aborted) return;
     active.current = null;
+    if (canAct && !canAct()) {
+      show({ kind: "uncertain", note });
+      return;
+    }
     if (isCurrent && !isCurrent()) {
       setDetached(true);
       show({ kind: "uncertain", note });
@@ -271,6 +279,7 @@ function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, in
 
   function exit(reattach = false) {
     if (active.current || leaving.current || access.aborted) return;
+    if (reattach && (suspended || (canAct && !canAct()))) return;
     leaving.current = reattach ? "reattach" : "exit";
     setDraft(emptyDraft);
     show({ kind: "draft" });
@@ -281,6 +290,9 @@ function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, in
 
   if (exited) return null;
   const readOnly = !!suspended || kind !== "draft";
+  function edit(field: keyof Draft, value: string) {
+    if (!readOnly && (!canAct || canAct())) setDraft(current => ({ ...current, [field]: value }));
+  }
   let message = "";
   if (kind === "saved") message = "Comment saved.";
   else if (suspended) message = "Checking review access…";
@@ -300,10 +312,10 @@ function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, in
       {kind !== "saved" && <>
         <ReviewField field="comment" value={draft.comment} inputRef={comment} readOnly={readOnly}
           error={checked || draft.comment.length > libraryReviewProseLimit ? commentError : undefined}
-          onChange={value => setDraft(current => ({ ...current, comment: value }))} />
+          onChange={value => edit("comment", value)} />
         <ReviewField field="goal" value={draft.goal} inputRef={goal} readOnly={readOnly}
           error={checked || draft.goal.length > libraryReviewProseLimit ? goalError : undefined}
-          onChange={value => setDraft(current => ({ ...current, goal: value }))} />
+          onChange={value => edit("goal", value)} />
       </>}
       <p className="fm-meta" role="status" ref={status} tabIndex={-1} hidden={!message}>{message}</p>
       {preparationFailed && <p className="fm-note" role="alert">Could not prepare the comment. Check your selection and try again.</p>}
