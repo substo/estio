@@ -71,3 +71,13 @@ A second check projected old page metadata from Git revision `3b7c7ee7` with syn
 Both the source path and public route changed for these two screens. The comparator cannot prove a move from either identifier here. Task 1.6c covers explicit links for the two known replacements and excludes removed pages from automatic review. Keep unknown moves for human review. Live import, persistent worker setup and reconciliation remain separate.
 
 The task checkout was clean and had no compiler cache. It remains available for integration. No service, live record or release changed.
+
+## Task 1.4 — Execution queue, worker and inventory
+
+Reviewed `82ba52b9` on `t3/dearbuild-status-ux`. Added it to the local test candidate as `fa1711bf`. [Status acceptance](../2026-12-19/dearbuild-1-4.md) records the agent's synthetic browser results. An enabled execution queue does not prove that the Mac is available. The heartbeat ages out at two minutes. A successful inventory can remain unchanged for a day or more. After a failed refresh the queue action remains unavailable until the server confirms the state.
+
+Review correction `527e2b29` aligns the pause wording with the server heartbeat and T3 execution code. Pausing requests a stop at the next task heartbeat. T3 may continue until interrupted. The start message now names the linked conversation. No execution behavior changed.
+
+The combined command above plus `'app/(main)/dearbuild/status.test.ts'` passed 173 tests with zero skips before and after the wording correction. The status tests cover missing and future readings, expiry, unconfirmed refreshes and pending blockers. The two unrelated baseline isolation tests remain outside this run. No full build or real service action occurred. The status checkout remains clean for integration with no compiler output to reclaim.
+
+Task 1.5 uses this candidate for an isolated worker recovery and rollback rehearsal. The workspace snapshot limits jobs to the newest 200. It cannot certify the absence of pending work. Check all jobs, conversations, approved actions and unresolved leases before any activation.
