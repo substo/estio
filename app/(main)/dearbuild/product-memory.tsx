@@ -1,21 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
-import { ownerMemoryProse, ownerMemoryReceipt, type OwnerMemoryRequest, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
+import { ownerMemoryProse, type OwnerMemoryRequest, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
 import { historyKey, memoryKey, memoryTarget, readMemoryPage, type MemoryPage, type MemoryRow } from "./memory-page";
 import { editionName, selectTalkSubject } from "./talk-selection";
+import { canSend, changeKey, changeRequest, matchChange, recordedChange, resultMessage, signature,
+  startChange, validReceipt, type Change, type Choice, type Mode, type Write } from "./memory-review";
+import { MemoryReviewForm, SavedChange } from "./memory-review-form";
 
-type Write = Extract<OwnerMemoryRequest, { action: "write" }>;
 type FeedbackRequest = Write & { command: Extract<Write["command"], { action: "feedback" }> };
 type Draft = { target: OwnerMemoryTarget; text: string; reason: string; intent?: FeedbackRequest; rejected?: { text: string; reason: string } };
 type RefreshProduct = () => Promise<WorkspaceNode[] | undefined>;
 const edition = { ...editionName, both: "Shared history" };
 const editions = ["both", "estio", "substo"] as const;
 const unavailable = "Couldn’t load decisions and feedback. Try again.";
-const conflict = "Product changed. Review this record and its history before sending feedback.";
+const conflict = "Product changed. Review this record and its history before sending changes.";
 const unknown = "DearBuild couldn’t confirm whether it recorded your feedback.";
 const prose = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 const blank = (target: OwnerMemoryTarget): Draft => ({ target, text: "", reason: "" });
@@ -36,7 +38,14 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
   const [disabled, setDisabled] = useState(false);
   const disabledNow = useRef(false);
   const drafts = useRef(new Map<string, Draft>()).current;
-  useLayoutEffect(() => () => drafts.clear(), [drafts]);
+  const changes = useRef(new Map<string, Change>()).current;
+  const conflicts = useRef(new Set<string>()).current;
+  const clear = useCallback(() => {
+    drafts.clear();
+    changes.clear();
+    conflicts.clear();
+  }, [drafts, changes, conflicts]);
+  useLayoutEffect(() => clear, [clear]);
 
   const canRequest = () => !disabledNow.current && !isDenied();
   const targetIsCurrent = (target: OwnerMemoryTarget) => {
@@ -51,14 +60,14 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
       // A late disabled response applies to the whole memory surface for this page.
       if (memoryError(error, 404, "Product memory disabled")) {
         disabledNow.current = true;
-        drafts.clear();
+        clear();
         setDisabled(true);
       }
       throw error;
     }
   }
 
-  return { active, setActive, isActive, disabled, drafts, request, canRequest, refreshProduct, targetIsCurrent };
+  return { active, setActive, isActive, disabled, drafts, changes, conflicts, request, canRequest, refreshProduct, targetIsCurrent };
 }
 export type ProductMemorySession = ReturnType<typeof useProductMemory>;
 
@@ -146,7 +155,11 @@ function MemoryHistory({ target, session, isSelected }: {
   const [notice, setNotice] = useState("");
   const alive = useRef(false);
   const running = useRef(false);
-  const needsProductRefresh = useRef(false);
+  const [editing, setEditing] = useState<Change>();
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const editorId = useId();
+  const savedChanges = [...session.changes.values()].filter(item => historyKey(item.target) === historyKey(target));
+  const pending = savedChanges.find(item => item.intent);
   const heading = useRef<HTMLHeadingElement>(null);
   const words = useRef<HTMLTextAreaElement>(null);
   const limitId = useId();
@@ -184,37 +197,57 @@ function MemoryHistory({ target, session, isSelected }: {
         setNotice("Feedback recorded.");
       }
     }
+    for (const [id, change] of session.changes) {
+      if (change.intent && historyKey(change.target) === historyKey(target) && recordedChange(result, change)) {
+        session.changes.delete(id);
+        setNotice(resultMessage(change.intent.command.action));
+      }
+    }
     setPage(result);
+    return result;
   }
 
-  async function refreshConflict() {
-    needsProductRefresh.current = true;
+  async function refreshConflict(history = cursors) {
+    session.conflicts.add(key);
+    setEditing(undefined);
     setError(conflict);
     setPage(undefined);
-    setCursors([0]);
+    heading.current?.focus();
     const nodes = await session.refreshProduct();
     if (!current()) return;
     const confirmed = memoryTarget(nodes?.find(node => node.id === target.subjectId), target.app);
     if (!confirmed || memoryKey(confirmed) !== key) return;
-    needsProductRefresh.current = false;
-    try { await read([0]); } catch { /* Keep the conflict and offer an explicit history refresh. */ }
+    session.conflicts.delete(key);
+    try { await read(history); } catch { /* Keep the conflict and offer an explicit history refresh. */ }
   }
 
-  async function load(next: number[], focus = true) {
+  async function load(next: number[], focus = true, review?: Change) {
     if (!current() || running.current) return;
     running.current = true;
     setBusy(true);
     setError("");
-    setPage(undefined);
+    setEditing(undefined);
+    if (!review) setPage(undefined);
     setCursors(next);
     if (focus) heading.current?.focus();
     try {
-      if (needsProductRefresh.current) await refreshConflict();
-      else await read(next);
+      if (session.conflicts.has(key)) return await refreshConflict(next);
+      const result = await read(next);
+      if (!current() || !result || !review) return;
+      const verified = matchChange(result, review);
+      if (verified) setEditing(verified);
+      else {
+        setError("The proposal or its guidance changed. Check the latest version before reviewing.");
+        heading.current?.focus();
+      }
     } catch (error) {
       if (!current()) return;
-      if (memoryError(error, 409, "Product memory conflict")) await refreshConflict();
-      else setError(unavailable);
+      if (memoryError(error, 409, "Product memory conflict")) await refreshConflict(next);
+      else {
+        setPage(undefined);
+        setError(unavailable);
+        heading.current?.focus();
+      }
     } finally {
       running.current = false;
       if (current()) setBusy(false);
@@ -227,34 +260,23 @@ function MemoryHistory({ target, session, isSelected }: {
   const validReason = ownerMemoryProse.safeParse(draft.reason).success;
   const valid = validWords && validReason;
   const rejected = draft.rejected?.text === draft.text && draft.rejected.reason === draft.reason;
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!current() || running.current || !page || older || !valid || rejected) return;
-    const replay = !!draft.intent;
-    const intent = draft.intent ?? { action: "write", target, command: {
-      action: "feedback", recordId: crypto.randomUUID(), eventId: crypto.randomUUID(), submissionId: crypto.randomUUID(),
-      expectedRevision: 0, text: draft.text, reason: draft.reason,
-    } } satisfies FeedbackRequest;
-    // Keep the exact intent before sending. Leaving this view can make the outcome unknown.
-    save({ ...draft, intent });
+  // Every write, including a deliberate retry, goes through the same receipt
+  // check. Drop the page before reloading so failed refreshes cannot enable actions.
+  async function commit(intent: Write, saved: () => void, refused: (invalid: boolean) => void) {
     running.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const value = await session.request(intent);
-      if (!current()) return;
-      const receipt = ownerMemoryReceipt.safeParse(value);
-      if (!receipt.success || receipt.data.eventId !== intent.command.eventId ||
-        receipt.data.recordId !== intent.command.recordId || receipt.data.revision !== 1)
-        throw new Error("Invalid product memory receipt");
-
-      save(blank(target));
-      setNotice("Feedback recorded.");
+      if (!current() || !validReceipt(value, intent.command)) return;
+      saved();
+      setEditing(undefined);
+      setNotice(resultMessage(intent.command.action));
       setPage(undefined);
-      setCursors([0]);
+      heading.current?.focus();
       try {
-        await read([0]);
+        await read(cursors);
       } catch (error) {
         if (!current()) return;
         if (memoryError(error, 409, "Product memory conflict")) await refreshConflict();
@@ -263,12 +285,10 @@ function MemoryHistory({ target, session, isSelected }: {
     } catch (error) {
       if (!current()) return;
       if (memoryError(error, 409, "Product memory conflict")) {
-        if (!replay) save({ ...draft, intent: undefined });
+        refused(false);
         await refreshConflict();
       } else if (memoryError(error, 400, "Invalid product memory request")) {
-        save({ ...draft, intent: replay ? intent : undefined, rejected: { text: draft.text, reason: draft.reason } });
-        setError(replay ? "DearBuild rejected the retry. Check the history for your original feedback."
-          : "Check your words and reason before sending again.");
+        refused(true);
       }
     } finally {
       running.current = false;
@@ -276,13 +296,111 @@ function MemoryHistory({ target, session, isSelected }: {
     }
   }
 
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!current() || running.current || !page || pending || older || !valid || rejected) return;
+    const intent = draft.intent ?? { action: "write", target, command: {
+      action: "feedback", recordId: crypto.randomUUID(), eventId: crypto.randomUUID(), submissionId: crypto.randomUUID(),
+      expectedRevision: 0, text: draft.text, reason: draft.reason,
+    } } satisfies FeedbackRequest;
+    setEditing(undefined);
+    save({ ...draft, intent });
+    void commit(intent, () => save(blank(target)), invalid => {
+      if (!invalid) {
+        if (!draft.intent) save({ ...draft, intent: undefined });
+        return;
+      }
+      save({ ...draft, rejected: { text: draft.text, reason: draft.reason } });
+      setError(draft.intent ? "DearBuild rejected the retry. Check the history for your original feedback."
+        : "Check your words and reason before sending again.");
+    });
+  }
+
+  function update(change: Change) {
+    session.changes.set(changeKey(change), change);
+    setEditing(change);
+  }
+  function closeEditor() {
+    setEditing(undefined);
+    trigger.current?.focus();
+  }
+  function begin(mode: Mode, row: MemoryRow, button: HTMLButtonElement) {
+    if (!current() || running.current || !page || pending || draft.intent || older?.intent) return;
+    const initial = startChange(target, page, mode, row);
+    if (!initial) return;
+    const saved = session.changes.get(changeKey(initial));
+    const selected = saved ? matchChange(page, saved) : initial;
+    setNotice("");
+    setError("");
+    if (!selected) {
+      setError("The saved version or original feedback changed. Check the history.");
+      heading.current?.focus();
+      return;
+    }
+    trigger.current = button;
+    if (mode === "review") void load(cursors, false, selected);
+    else setEditing(selected);
+  }
+
+  function sendChange(change: Change, choice: Choice | "retry") {
+    if (!current() || running.current || !page || draft.intent || older?.intent || memoryKey(change.target) !== key) return;
+    let intent: Write;
+    if (choice === "retry") {
+      if (pending !== change || !change.intent || change.rejected) return;
+      intent = change.intent;
+    } else {
+      if (pending || !canSend(change, choice) || !matchChange(page, change)) return;
+      intent = changeRequest(change, choice);
+    }
+    const id = changeKey(change);
+    session.changes.set(id, { ...change, intent, rejected: undefined });
+    setEditing(undefined);
+    heading.current?.focus();
+    void commit(intent, () => session.changes.delete(id), invalid => {
+      // A refused retry does not settle the earlier attempt.
+      if (choice === "retry") {
+        if (invalid) {
+          session.changes.set(id, { ...change, rejected: "retry" });
+          setError("DearBuild rejected the retry. Check the history.");
+        }
+      } else if (invalid) {
+        update({ ...change, rejected: signature(change, choice) });
+        setError("Check your words and reason before sending again.");
+      } else session.changes.set(id, change);
+    });
+  }
+
+  function controls(row: MemoryRow) {
+    if (!row.head || !page) return null;
+    const button = (mode: Mode, label: string) => {
+      const expanded = editing?.version.row === row && editing.mode === mode;
+      return <FormButton size="sm" disabled={busy || !!pending || !!draft.intent || !!older?.intent}
+        aria-expanded={expanded} aria-controls={expanded ? editorId : undefined}
+        onClick={event => expanded ? closeEditor() : begin(mode, row, event.currentTarget)}>{label}</FormButton>;
+    };
+    return <>
+      <div className="flex flex-wrap gap-2">
+        {row.kind === "feedback" ? <>{button("decision", "Propose decision")}{button("goal", "Propose goal")}</>
+          : <>{row.status === "draft" && button("review", "Review proposal")}{button("edit", "Propose edit")}</>}
+      </div>
+      {editing?.version.row === row && <MemoryReviewForm key={changeKey(editing)} id={editorId} change={editing} edition={edition[target.app]}
+        originals={page.rows.filter(r => r.kind === "feedback")} busy={busy} update={update} close={closeEditor}
+        send={choice => sendChange(editing, choice)} />}
+    </>;
+  }
+
   const pageNumber = cursors.length;
   return <div className="space-y-4">
     <h5 tabIndex={-1} ref={heading} className="font-medium">Decisions and feedback · {edition[target.app]}</h5>
-    {busy && <p role="status" className="text-muted-foreground">{draft.intent ? "Checking feedback…" : "Loading history…"}</p>}
+    {busy && <p role="status" className="text-muted-foreground">{draft.intent ? "Checking feedback…" : pending ? "Checking your change…" : "Loading history…"}</p>}
     {error && <p role="alert" className="text-form-danger">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {page && <MemoryRows key={pageNumber} page={page} partial={pageNumber > 1 || page.next !== null} />}
+    {notice && page?.next != null && <p>Check later pages for the latest changes.</p>}
+    {!busy && savedChanges.map(change => editing && changeKey(change) === changeKey(editing) ? null :
+      <SavedChange key={changeKey(change)} change={change}
+        retry={page && change.intent && !change.rejected && memoryKey(change.target) === key ? () => sendChange(change, "retry") : undefined}
+        check={page && change.intent ? () => void load(cursors) : undefined} />)}
+    {page && <MemoryRows controls={controls} key={pageNumber} page={page} partial={pageNumber > 1 || page.next !== null} />}
     {(pageNumber > 1 || page?.next != null) && <div role="group" aria-label="History pages" className="flex flex-wrap items-center gap-2">
       <FormButton size="sm" disabled={busy || pageNumber === 1} onClick={() => void load(cursors.slice(0, -1))}>Previous page</FormButton>
       <span>Page {pageNumber}</span>
@@ -324,7 +442,7 @@ function MemoryHistory({ target, session, isSelected }: {
       <p id={limitId} className="text-xs text-muted-foreground">Use up to 4,000 characters in each field.</p>
       {((draft.text && !validWords) || (draft.reason && !validReason)) &&
         <p className="text-form-danger">Enter words and a reason within the limit.</p>}
-      <FormButton size="sm" type="submit" disabled={busy || !page || !valid || rejected}>
+      <FormButton size="sm" type="submit" disabled={busy || !page || !!pending || !valid || rejected}>
         {draft.intent ? "Retry same feedback" : "Record feedback"}
       </FormButton>
       {!busy && page && draft.intent && <FormButton size="sm" variant="ghost" onClick={() => void load(cursors)}>Check history</FormButton>}
@@ -332,7 +450,7 @@ function MemoryHistory({ target, session, isSelected }: {
   </div>;
 }
 
-function MemoryRows({ page, partial }: { page: MemoryPage; partial: boolean }) {
+function MemoryRows({ page, partial, controls }: { page: MemoryPage; partial: boolean; controls: (row: MemoryRow) => ReactNode }) {
   const sources = useRef(new Map<string, HTMLDetailsElement>()).current;
   const active = page.rows.filter(row => row.current);
   const drafts = page.rows.filter(row => row.head && row.status === "draft");
@@ -351,6 +469,7 @@ function MemoryRows({ page, partial }: { page: MemoryPage; partial: boolean }) {
     <p className={prose}>{row.text}</p>
     <details><summary className="cursor-pointer">Reason</summary><p className={prose}>{row.reason}</p></details>
     {row.feedback && <FormButton size="sm" variant="link" onClick={() => showSource(row.feedback!.recordId)}>Show original feedback</FormButton>}
+    {controls(row)}
   </li>;
   return <div className="space-y-3">
     {partial && <p className="text-muted-foreground">This page shows part of the history. Other pages can contain more decisions and feedback.</p>}
@@ -365,6 +484,7 @@ function MemoryRows({ page, partial }: { page: MemoryPage; partial: boolean }) {
       }}>
         <summary className="cursor-pointer">Feedback · <time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time></summary>
         <p className={prose}>{row.text}</p><p className="mt-1 font-medium">Reason</p><p className={prose}>{row.reason}</p>
+        {controls(row)}
       </details>)}
     </div>}
     {!!past.length && <details>

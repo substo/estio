@@ -16,6 +16,26 @@ export const memoryKey = (target: OwnerMemoryTarget) => JSON.stringify([target.k
 
 const statusFor = { record: "recorded", draft: "draft", edit: "draft", accept: "accepted", supersede: "accepted", dismiss: "dismissed" };
 
+// A page can omit predecessors. Check continuity only for the part we
+// actually have, including any consecutive revisions supplied as references.
+function validRevision(row: MemoryRow, record: Map<number, MemoryRow>, prior: MemoryRow | undefined,
+  after: number, items: MemoryRow[]) {
+  if (row.kind === "feedback") return true;
+  if (row.revision >= row.position || (prior && prior.at > row.at)) return false;
+  const completePrefix = after === 0 && items.includes(row);
+  if (completePrefix || (prior && items.includes(prior) && items.includes(row))) {
+    if (row.revision !== (prior?.revision ?? 0) + 1) return false;
+  }
+  if (row.status === "accepted") {
+    if (row.activeRevision === null || row.activeRevision < row.revision) return false;
+    const wasAccepted = [...record.values()].some(r => r.status === "accepted");
+    if (row.action === "accept" && wasAccepted) return false;
+    if (row.action === "supersede" && (row.revision < 4 || (completePrefix && !wasAccepted))) return false;
+  }
+  if (!prior || prior.revision + 1 !== row.revision || row.status === "draft") return true;
+  return prior.status === "draft" && prior.text === row.text && prior.feedback?.recordId === row.feedback?.recordId;
+}
+
 export function readMemoryPage(value: unknown, target: OwnerMemoryTarget, after: number) {
   const parsed = ownerMemoryPage.safeParse(value);
   if (!parsed.success || memoryKey(parsed.data.target) !== memoryKey(target)) return;
@@ -40,6 +60,7 @@ export function readMemoryPage(value: unknown, target: OwnerMemoryTarget, after:
     if (row.kind === "feedback") {
       if (row.status !== "recorded" || row.revision !== 1 || !row.head || row.feedback || row.activeRevision !== null) return;
     } else if (row.status === "recorded" || !row.feedback || (row.revision === 1) !== (row.action === "draft")) return;
+    if (!validRevision(row, record, prior, after, page.items)) return;
     events.add(row.eventId);
     record.set(row.revision, row);
     records.set(row.recordId, record);
@@ -54,11 +75,11 @@ export function readMemoryPage(value: unknown, target: OwnerMemoryTarget, after:
     if (inPage.has(row.recordId) && row.activeRevision !== null && !records.get(row.recordId)?.get(row.activeRevision)?.current) return;
     if (!row.feedback) continue;
     const source = records.get(row.feedback.recordId)?.get(row.feedback.revision);
-    if (source?.kind !== "feedback" || source.position >= row.position) return;
+    if (source?.kind !== "feedback" || source.position >= row.position || source.at > row.at) return;
     originals.add(source.recordId);
   }
   if (page.related.some(row => row.kind === "feedback" ? !originals.has(row.recordId) : !row.current || !inPage.has(row.recordId))) return;
-  return { rows, next: page.nextPosition };
+  return { rows, items: page.items, next: page.nextPosition };
 }
 
 export type MemoryPage = NonNullable<ReturnType<typeof readMemoryPage>>;

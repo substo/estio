@@ -1428,3 +1428,384 @@ test("a memory conflict at the same revision refreshes the exact history before 
   const next = await sendFeedback(page, 6, featureHistory, request.command.text, request.command.reason);
   assert.notEqual(next.command.submissionId, request.command.submissionId);
 });
+
+const changeButton = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const reviewReason = (page: Page) => page.getByRole("textbox", { name: "Review reason" });
+const proposalReason = (page: Page) => page.getByRole("textbox", { name: "Proposal reason" });
+const currentGuidance = (page: Page) => page.getByRole("heading", { name: "Current decisions and goals" }).locator("..");
+const history = (items: JournalRow[], target: OwnerMemoryTarget = featureHistory): OwnerMemoryPage => ({ ...emptyHistory(target), items });
+const original = feedback(1, "Private original. Keep notes on repeat imports.");
+const other = feedback(2, "Private second original. Ask before import.");
+const rule: JournalRow = { ...original, position: 3, recordId: "rule", eventId: "rule-draft", kind: "decision", action: "draft",
+  status: "draft", text: "Reuse the source.", reason: "Prevent duplicates.", feedback: { recordId: original.recordId, revision: 1 } };
+const accepted: JournalRow = { ...rule, position: 4, revision: 2, eventId: "rule-accepted", action: "accept",
+  status: "accepted", current: true, activeRevision: 2, reason: "Keep one copy." };
+const editRule: JournalRow = { ...rule, position: 5, revision: 3, eventId: "rule-edit", action: "edit", activeRevision: 2,
+  text: "Ask before import.", reason: "  Avoid surprises.\n", feedback: { recordId: other.recordId, revision: 1 } };
+const activeRows = [original, other, { ...rule, head: false, activeRevision: 2 }, accepted];
+const editRows = [...activeRows.slice(0, 3), { ...accepted, head: false }, editRule];
+const reviewText = "  Keep human notes.\nYes.  ";
+const crossPage = { ...history([{ ...editRule, position: 21 }]), related: [original, other, { ...accepted, head: false }] };
+const fullPage = { ...history([...editRows.slice(0, 4), ...Array.from({ length: 16 }, (_, i) => feedback(i + 5))]), nextPosition: 20 };
+
+async function respondHistory(page: Page, index: number, data: OwnerMemoryPage, after = 0) {
+  await call(page, index, memoryApi, historyRead(data.target, after));
+  await reply(page, index, 200, data);
+}
+async function startHistory(t: TestContext, data: OwnerMemoryPage, width = 1440) {
+  const { page } = await open(t, { width });
+  await loadSubjects(page);
+  await openMemory(page, data.target.subjectId);
+  await respondHistory(page, 1, data);
+  return page;
+}
+async function changeWrite(page: Page, index: number, expected: object, target = featureHistory) {
+  await page.waitForFunction(i => window.dearBuildFixture.calls.length > i, index);
+  const write = await page.evaluate(i => window.dearBuildFixture.calls[i].input, index) as Extract<OwnerMemoryRequest, { action: "write" }>;
+  const { recordId, eventId, expectedRevision } = write.command;
+  const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+  assert.match(eventId, uuid);
+  if (!expectedRevision) assert.match(recordId, uuid);
+  assert.notEqual(recordId, eventId);
+  await call(page, index, memoryApi, { action: "write", target, command: { recordId, eventId, ...expected } });
+  return { write, receipt: { recordId, eventId, revision: expectedRevision + 1, at, duplicate: false } };
+}
+async function reviewChange(page: Page, index: number, data: OwnerMemoryPage, after = 0) {
+  await changeButton(page, "Review proposal").press("Enter");
+  await call(page, index, memoryApi, historyRead(data.target, after));
+  assert.equal(await reviewReason(page).count(), 0);
+  await reply(page, index, 200, data);
+  await reviewReason(page).waitFor();
+}
+const expectedReview = (action: "dismiss" | "accept" | "supersede", row = editRule) => ({
+  action, reason: reviewText, draftEventId: row.eventId, recordId: row.recordId, expectedRevision: row.revision, activeRevision: row.activeRevision,
+});
+
+for (const kind of ["goal", "decision"] as const) {
+  test("memory review proposes and explicitly accepts a first " + kind + " with exact reasons", async t => {
+    const target = kind === "goal" ? substoHistory : featureHistory;
+    const page = await startHistory(t, history([original], target), kind === "goal" ? 390 : 1440);
+    await page.getByText(/^Feedback ·/).press("Enter");
+    const propose = changeButton(page, "Propose " + kind);
+    await propose.press("Space");
+    const field = page.getByRole("textbox", { name: "Proposed " + kind });
+    assert.ok(await field.evaluate(e => e === document.activeElement));
+    const text = "  <strong>Keep notes</strong>\n" + "long".repeat(90) + "  ";
+    await field.fill(text);
+    await page.keyboard.press("Tab");
+    assert.ok(await proposalReason(page).evaluate(e => e === document.activeElement));
+    await proposalReason(page).fill("   ");
+    const save = changeButton(page, "Save proposal");
+    assert.ok(await save.isDisabled());
+    await proposalReason(page).fill(rule.reason);
+    await page.keyboard.press("Escape");
+    assert.ok(await propose.evaluate(e => e === document.activeElement));
+    await propose.press("Enter");
+    assert.equal(await field.inputValue(), text);
+    await save.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+    const { receipt } = await changeWrite(page, 2, { action: "draft", expectedRevision: 0, text, kind, reason: rule.reason,
+      feedbackRecordId: original.recordId, feedbackRevision: 1 }, target);
+    assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 3);
+    await reply(page, 2, 200, receipt);
+    await call(page, 3, memoryApi, historyRead(target));
+    assert.equal(await changeButton(page, "Review proposal").count(), 0);
+    const draft = { ...rule, kind, position: 2, text, recordId: receipt.recordId, eventId: receipt.eventId };
+    const data = history([original, draft], target);
+    await reply(page, 3, 200, data);
+    await reviewChange(page, 4, data);
+    assert.equal(await currentGuidance(page).count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Review " + kind);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await page.keyboard.press("Tab");
+    assert.ok(await reviewReason(page).evaluate(e => e === document.activeElement));
+    await reviewReason(page).fill(reviewText);
+    await page.keyboard.press("Escape");
+    assert.ok(await changeButton(page, "Review proposal").evaluate(e => e === document.activeElement));
+    await reviewChange(page, 5, data);
+    assert.equal(await reviewReason(page).inputValue(), reviewText);
+    const accept = changeButton(page, "Accept " + kind);
+    await accept.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+    const approval = await changeWrite(page, 6, expectedReview("accept", draft), target);
+    assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 7);
+    await reply(page, 6, 200, approval.receipt);
+    await call(page, 7, memoryApi, historyRead(target));
+    assert.equal(await currentGuidance(page).count(), 0);
+    await reply(page, 7, 200, history([original, { ...draft, head: false, activeRevision: 2 },
+      { ...accepted, position: 3, kind, text, reason: reviewText, recordId: draft.recordId, eventId: approval.receipt.eventId }], target));
+    await currentGuidance(page).waitFor();
+    assert.equal(await currentGuidance(page).getByText(/<strong>/).textContent(), text);
+    assert.equal(await currentGuidance(page).locator("strong").count(), 0);
+  });
+}
+
+test("memory review edits the latest decision with a different source and dismisses without changing active guidance", async t => {
+  const page = await startHistory(t, history(activeRows), 390);
+  await changeButton(page, "Propose edit").press("Enter");
+  const field = page.getByRole("textbox", { name: "Proposed decision" });
+  assert.equal(await field.inputValue(), accepted.text);
+  await page.getByRole("combobox", { name: /Feedback to cite/ }).selectOption(other.recordId);
+  await field.fill(editRule.text);
+  await proposalReason(page).fill(editRule.reason);
+  await changeButton(page, "Save proposal").press("Enter");
+  const { receipt } = await changeWrite(page, 2, { action: "edit", expectedRevision: 2, recordId: accepted.recordId,
+    feedbackRecordId: other.recordId, feedbackRevision: 1, text: editRule.text, reason: editRule.reason });
+  await currentGuidance(page).getByText(accepted.text).waitFor();
+  await reply(page, 2, 200, receipt);
+  const edited = { ...editRule, eventId: receipt.eventId };
+  const rows = [...editRows.slice(0, 4), edited];
+  await respondHistory(page, 3, history(rows));
+  await currentGuidance(page).getByText(accepted.text).waitFor();
+  assert.equal(await currentGuidance(page).getByRole("button", { name: "Propose edit" }).count(), 0);
+  await reviewChange(page, 4, history(rows));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Dismiss proposal").press("Enter");
+  const result = await changeWrite(page, 5, expectedReview("dismiss", edited));
+  await reply(page, 5, 200, result.receipt);
+  const dismissed: JournalRow = { ...edited, action: "dismiss", status: "dismissed", eventId: result.receipt.eventId,
+    position: 6, revision: 4, reason: reviewText };
+  await respondHistory(page, 6, history([...rows.slice(0, 4), { ...edited, head: false }, dismissed]));
+  await currentGuidance(page).getByText(accepted.text).waitFor();
+  assert.equal(await changeButton(page, "Review proposal").count(), 0);
+  await page.getByText("Earlier revisions", { exact: true }).press("Enter");
+  await changeButton(page, "Propose edit").press("Enter");
+  await field.fill("A new approach.");
+  await proposalReason(page).fill("Try again.");
+  await changeButton(page, "Save proposal").press("Enter");
+  await changeWrite(page, 7, { action: "edit", expectedRevision: 4, recordId: accepted.recordId,
+    feedbackRecordId: other.recordId, feedbackRevision: 1, text: "A new approach.", reason: "Try again." });
+});
+
+test("memory review refreshes page two, shows both originals and replaces only the reviewed version", async t => {
+  const page = await startHistory(t, fullPage);
+  await changeButton(page, "Next page").press("Enter");
+  await respondHistory(page, 2, crossPage, 20);
+  await reviewChange(page, 3, crossPage, 20);
+  const review = page.getByRole("group", { name: "Review decision" });
+  for (const [label, row, source] of [["Current", accepted, original], ["Proposed", editRule, other]] as const) {
+    const section = review.getByRole("heading", { name: label + " · Version " + row.revision }).locator("..");
+    for (const text of [row.text, row.reason, source.text, source.reason]) {
+      assert.equal(await section.getByText(text, { exact: true }).textContent(), text);
+    }
+  }
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Replace current decision").press("Enter");
+  const { write, receipt } = await changeWrite(page, 4, expectedReview("supersede"));
+  await reply(page, 4, 200, { ...receipt, revision: 1 });
+  const retry = changeButton(page, "Retry same review");
+  await retry.waitFor();
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 5);
+  assert.ok(await changeButton(page, "Review proposal").isDisabled());
+  await retry.press("Enter");
+  await call(page, 5, memoryApi, write);
+  await page.evaluate(() => window.dearBuildFixture.disconnect(5));
+  await retry.waitFor();
+  await retry.press("Enter");
+  await call(page, 6, memoryApi, write);
+  await reply(page, 6, 200, { ...receipt, duplicate: true });
+  await call(page, 7, memoryApi, historyRead(featureHistory, 20));
+  await reply(page, 7, 503, memoryUnavailable);
+  await page.getByText("Replacement recorded.").waitFor();
+  assert.equal(await currentGuidance(page).count(), 0);
+  assert.equal(await retry.count(), 0);
+  await changeButton(page, "Reload history").press("Enter");
+  const proposed = { ...crossPage.items[0], head: false, activeRevision: 4 };
+  const replaced: JournalRow = { ...proposed, position: 22, current: true, head: true, eventId: receipt.eventId,
+    revision: 4, action: "supersede", status: "accepted", reason: reviewText };
+  await respondHistory(page, 8, { ...history([proposed, replaced]), related: [other] }, 20);
+  await currentGuidance(page).getByText(editRule.text).waitFor();
+  assert.equal(await currentGuidance(page).getByText(accepted.text).count(), 0);
+});
+
+test("memory review stops when fresh page two lacks an original or changes a citation or draft", async t => {
+  const page = await startHistory(t, fullPage);
+  await changeButton(page, "Next page").press("Enter");
+  await respondHistory(page, 2, crossPage, 20);
+  const review = changeButton(page, "Review proposal");
+  await review.press("Enter");
+  await respondHistory(page, 3, { ...crossPage, related: crossPage.related.slice(1) }, 20);
+  await changeButton(page, "Reload history").press("Enter");
+  assert.equal(await reviewReason(page).count(), 0);
+  await respondHistory(page, 4, crossPage, 20);
+  const changed = { ...crossPage, related: [{ ...original, reason: "Changed original." }, ...crossPage.related.slice(1)] };
+  await review.press("Enter");
+  await respondHistory(page, 5, changed, 20);
+  await page.getByText(/The proposal or its guidance changed/).waitFor();
+  assert.equal(await reviewReason(page).count(), 0);
+  await review.press("Enter");
+  const newActive = { ...changed, related: [...changed.related.slice(0, 2), { ...accepted, head: false, eventId: "another-acceptance" }] };
+  await respondHistory(page, 6, newActive, 20);
+  await page.getByText(/The proposal or its guidance changed/).waitFor();
+  assert.equal(await reviewReason(page).count(), 0);
+  await review.press("Enter");
+  await respondHistory(page, 7, { ...newActive, items: [{ ...crossPage.items[0], eventId: "another-draft" }] }, 20);
+  await page.getByText(/The proposal or its guidance changed/).waitFor();
+  assert.equal(await reviewReason(page).count(), 0);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 8);
+});
+
+test("memory review refuses a concurrent edit and keeps the reason separate from the new version", async t => {
+  const data = history(editRows);
+  const page = await startHistory(t, data);
+  await reviewChange(page, 2, data);
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Replace current decision").press("Enter");
+  await changeWrite(page, 3, expectedReview("supersede"));
+  await reply(page, 3, 409, memoryConflict);
+  await call(page, 4);
+  await reply(page, 4, 200, subjectSnapshot());
+  const concurrent = { ...editRule, position: 6, eventId: "newer", revision: 4, text: "Keep both." };
+  const newer = history([...editRows.slice(0, 4), { ...editRule, head: false }, concurrent]);
+  await respondHistory(page, 5, newer);
+  await page.getByText(/^Unsent review/).press("Enter");
+  assert.equal(await page.getByText(reviewText, { exact: true }).textContent(), reviewText);
+  assert.equal(await reviewReason(page).count(), 0);
+  await reviewChange(page, 6, newer);
+  assert.equal(await reviewReason(page).inputValue(), "");
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 7);
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Dismiss proposal").press("Enter");
+  await changeWrite(page, 7, expectedReview("dismiss", concurrent));
+});
+
+test("memory review keeps a rejected edit for correction and never attaches it to a renamed target", async t => {
+  const page = await startHistory(t, history(activeRows));
+  await changeButton(page, "Propose edit").press("Enter");
+  const field = page.getByRole("textbox", { name: "Proposed decision" });
+  await field.fill("Private unsent edit.");
+  await proposalReason(page).fill(editRule.reason);
+  const save = changeButton(page, "Save proposal");
+  await save.press("Enter");
+  const expected = { action: "edit", expectedRevision: 2, recordId: accepted.recordId,
+    feedbackRecordId: original.recordId, feedbackRevision: 1, text: "Private unsent edit.", reason: editRule.reason };
+  const first = await changeWrite(page, 2, expected);
+  await reply(page, 2, 400, { error: "Invalid product memory request" });
+  await field.waitFor();
+  assert.equal(await field.inputValue(), expected.text);
+  assert.ok(await save.isDisabled());
+  await proposalReason(page).fill("New reason.");
+  await save.press("Enter");
+  const second = await changeWrite(page, 3, { ...expected, reason: "New reason." });
+  assert.notEqual(first.receipt.eventId, second.receipt.eventId);
+  await reply(page, 3, 409, memoryConflict);
+  await call(page, 4);
+  const renamed = { ...estioFeature, revision: 4, spec: { ...estioFeature.spec, name: "Renamed input" } };
+  await reply(page, 4, 200, subjectSnapshot({ nodes: [renamed] }));
+  await productRow(page, renamed.id).getByText(renamed.spec.name, { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 5);
+  await openMemory(page);
+  await respondHistory(page, 5, history(activeRows, { ...featureHistory, nodeRevision: 4 }));
+  await page.getByText(/^Unsent proposal/).press("Enter");
+  await page.getByText(expected.text, { exact: true }).waitFor();
+  await changeButton(page, "Propose edit").press("Enter");
+  assert.equal(await field.inputValue(), accepted.text);
+  assert.equal(await proposalReason(page).inputValue(), "");
+});
+
+test("memory review reconciles only the exact uncertain proposal after a revision change", async t => {
+  const page = await startHistory(t, history([original]));
+  await page.getByText(/^Feedback ·/).press("Enter");
+  await changeButton(page, "Propose goal").press("Enter");
+  await page.getByRole("textbox", { name: "Proposed goal" }).fill(rule.text);
+  await proposalReason(page).fill(rule.reason);
+  await changeButton(page, "Save proposal").press("Enter");
+  const { write, receipt } = await changeWrite(page, 2, { action: "draft", kind: "goal", expectedRevision: 0,
+    feedbackRecordId: original.recordId, feedbackRevision: 1, text: rule.text, reason: rule.reason });
+  await reply(page, 2, 200, { ...receipt, eventId: "wrong" });
+  await changeButton(page, "Retry same proposal").press("Enter");
+  await call(page, 3, memoryApi, write);
+  await reply(page, 3, 409, memoryConflict);
+  await call(page, 4);
+  const renamed = { ...estioFeature, revision: 4, spec: { ...estioFeature.spec, name: "New feature name" } };
+  await reply(page, 4, 200, subjectSnapshot({ nodes: [renamed] }));
+  await productRow(page, renamed.id).getByText(renamed.spec.name, { exact: true }).waitFor();
+  await openMemory(page);
+  const target = { ...featureHistory, nodeRevision: 4 };
+  const goal = { ...rule, kind: "goal" as const, position: 2, eventId: receipt.eventId, recordId: receipt.recordId };
+  await respondHistory(page, 5, history([original, { ...goal, reason: "Wrong reason" }], target));
+  await page.getByText(/couldn’t confirm your proposal/).waitFor();
+  assert.equal(await changeButton(page, "Retry same proposal").count(), 0);
+  assert.ok(await changeButton(page, "Review proposal").isDisabled());
+  await changeButton(page, "Check history").press("Enter");
+  await respondHistory(page, 6, history([original, goal], target));
+  await page.getByText("Proposal recorded.").waitFor();
+  assert.equal(await changeButton(page, "Review proposal").isDisabled(), false);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 7);
+});
+
+test("memory review ignores a late review read on edition switch and clears an open review on late denial", async t => {
+  const page = await startHistory(t, history(editRows));
+  await changeButton(page, "Review proposal").press("Enter");
+  await call(page, 2, memoryApi, historyRead(featureHistory));
+  await openMemory(page, processNode.id);
+  const editions = page.getByRole("group", { name: "Feedback and decisions edition" });
+  await editions.getByRole("button", { name: "Estio" }).press("Enter");
+  const estio = { ...processHistory, app: "estio" } as const;
+  const substo = { ...processHistory, app: "substo" } as const;
+  await respondHistory(page, 3, history([original, other, rule], estio));
+  await changeButton(page, "Review proposal").press("Enter");
+  await call(page, 4, memoryApi, historyRead(estio));
+  await editions.getByRole("button", { name: "Substo" }).press("Enter");
+  const data = history([original, other, { ...rule, text: "Substo rule." }], substo);
+  await respondHistory(page, 5, data);
+  await reply(page, 4, 200, history([original, other, rule], estio));
+  await page.getByText("Substo rule.", { exact: true }).waitFor();
+  assert.equal(await reviewReason(page).count(), 0);
+  assert.equal(await page.getByText(rule.text, { exact: true }).count(), 0);
+  await reviewChange(page, 6, data);
+  await reviewReason(page).fill("Private review reason");
+  await reply(page, 2, 403, { error: "Forbidden" });
+  await denied(page);
+  await pollingStopped(page, 7);
+});
+
+test("memory review ignores a late dismissal receipt and never retries on return", async t => {
+  const data = history(editRows);
+  const page = await startHistory(t, data);
+  await reviewChange(page, 2, data);
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Dismiss proposal").press("Enter");
+  const { receipt } = await changeWrite(page, 3, expectedReview("dismiss"));
+  await openMemory(page, substoFeature.id);
+  await showEmptyHistory(page, 4, substoHistory);
+  await reply(page, 3, 200, receipt);
+  assert.equal(await page.getByText("Dismissal recorded.").count(), 0);
+  await openMemory(page);
+  await respondHistory(page, 5, data);
+  await changeButton(page, "Retry same review").waitFor();
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 6);
+  await changeButton(page, "Check history").press("Enter");
+  const dismissed: JournalRow = { ...editRule, action: "dismiss", status: "dismissed", eventId: receipt.eventId,
+    position: 6, revision: 4, reason: reviewText };
+  const previous = { ...editRule, head: false };
+  await respondHistory(page, 6, history([...editRows.slice(0, 4), { ...previous, eventId: "unexpected" }, dismissed]));
+  await changeButton(page, "Retry same review").waitFor();
+  assert.equal(await page.getByText("Dismissal recorded.").count(), 0);
+  await changeButton(page, "Check history").press("Enter");
+  await respondHistory(page, 7, history([...editRows.slice(0, 4), previous, dismissed]));
+  await page.getByText("Dismissal recorded.").waitFor();
+  assert.equal(await changeButton(page, "Retry same review").count(), 0);
+  await currentGuidance(page).getByText(accepted.text).waitFor();
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 8);
+});
+
+test("memory review stops on disablement and ignores a pending receipt after workspace denial", async t => {
+  const data = history(editRows);
+  const page = await startHistory(t, data);
+  await reviewChange(page, 2, data);
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Replace current decision").press("Enter");
+  const { receipt } = await changeWrite(page, 3, expectedReview("supersede"));
+  await openMemory(page, substoFeature.id);
+  await call(page, 4, memoryApi, historyRead(substoHistory));
+  await reply(page, 4, 404, memoryOff);
+  await page.getByText("Decisions and feedback are unavailable.").waitFor();
+  assert.equal(await reviewReason(page).count(), 0);
+  await page.clock.fastForward(15_000);
+  await call(page, 5);
+  await reply(page, 5, 401, {});
+  await denied(page);
+  await reply(page, 3, 200, receipt);
+  await denied(page);
+  await pollingStopped(page, 6);
+});
