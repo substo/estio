@@ -7,7 +7,7 @@ import { readDesignSystem, recordDesignSystem } from "./design-system-store";
 import { externalCommand, externalId, setStory, trackExternal } from "./external";
 import { projectForDatabaseOperator, projectIdOf, type BuildProjectContext } from "./project-access";
 import { storyInput } from "./story";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const threadId = "aae9bb82-2add-42db-970f-0d7370ea0981";
@@ -21,7 +21,9 @@ const story = storyInput.parse({ concept: "Read this" });
 const design = { action: "design-system", id: "form" } as const;
 
 test("pilot reports, stories and Design share the existing lock and preserve other state", { skip: !bin }, async t => {
-  const { db, sql, url, dir } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql, url, dir } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture, "admin");
   const { mutate, operator } = await import("./store");
   const { POST } = await import("../../app/api/build/external/route");
   const project = projectForDatabaseOperator();
@@ -61,7 +63,7 @@ test("pilot reports, stories and Design share the existing lock and preserve oth
       assert.equal(probe.acquired, false);
       await tx.buildControl.update({ where: { projectId, id: "build" }, data: { worker: { keep: true } } });
     });
-    await operator(project, design, "admin");
+    await operator(admin, design);
     assert.equal((await readDesignSystem(db, project))?.by, "admin");
     assert.deepEqual(await report({ ...design, id: null }), { status: 200, body: { designSystem: null } });
     assert.equal(await readDesignSystem(db, project), null);
@@ -82,7 +84,7 @@ test("pilot reports, stories and Design share the existing lock and preserve oth
     await db.buildJob.update({ where: { projectId, id }, data: { checkpoint: {
       ...(job.checkpoint as object), t3: { threadId, extra: true }, evidence: ["stay"], other: { keep: true },
     } } });
-    await operator(project, { action: "story", id, story }, "admin");
+    await operator(admin, { action: "story", id, story });
     assert.equal((await report({ action: "story", id, story })).body.story.by, "worker");
   });
 

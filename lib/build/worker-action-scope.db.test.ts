@@ -4,7 +4,7 @@ import test from "node:test";
 import { jobSpec, nodeSpec, profilesSpec } from "./contract";
 import { projectForDatabaseOperator, projectIdOf } from "./project-access";
 import { planKey } from "./talk-policy";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const sha = "a".repeat(40), otherSha = "b".repeat(40);
@@ -21,11 +21,13 @@ const queued = () => ({ id: randomUUID(), at: new Date().toISOString(), kind: "m
 const task = { spec, revision: 2, state: "review", approval, attempt: { profile: profiles[0] }, checkpoint: delivery };
 
 test("worker action ownership, approval links and receipt fences", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture);
   const { worker, workerCommand, operator, operatorCommand, json, snapshot } = await import("./store");
   const project = projectForDatabaseOperator(), projectId = projectIdOf(project);
   const send = async (input: object) => worker(project, workerCommand.parse({ workerId: "one", ...input }));
-  const owner = (input: object) => operator(project, operatorCommand.parse(input), "owner");
+  const owner = (input: object) => operator(admin, operatorCommand.parse(input));
   const control = () => db.buildControl.findUniqueOrThrow({ where: { id: "build" } });
   const read = (id: string) => db.buildJob.findUniqueOrThrow({ where: { id } });
   const protocol = "action-attempt-v1";

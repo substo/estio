@@ -37,3 +37,32 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
   disconnect = () => db.$disconnect();
   return { db, sql, url, dir };
 }
+
+// Simulate only framework request context. Use the real gate, account query,
+// server-issued actor and transactional role checks in every interactive fixture.
+export async function buildTestAdmin(t: TestContext, fixture: Awaited<ReturnType<typeof buildTestDatabase>>, id = "owner") {
+  fixture.sql("-c", `CREATE TYPE "AuthRealm" AS ENUM ('estio','substo');
+    CREATE TYPE "PlatformRole" AS ENUM ('STANDARD','PLATFORM_ADMIN');
+    ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
+    CREATE UNIQUE INDEX realm_clerk ON "User" ("authRealm", "clerkId")`);
+  await fixture.db.$executeRaw`INSERT INTO "User" VALUES (${id},'estio','PLATFORM_ADMIN','clerk')`;
+  const session = { host: "estio.co", userId: "clerk", actor: null as object | null };
+  function mockModule(name: string, exports: object) {
+    const path = require.resolve(name), previous = require.cache[path];
+    require.cache[path] = { exports } as NodeModule;
+    t.after(() => { if (previous) require.cache[path] = previous; else delete require.cache[path]; });
+  }
+  mockModule("server-only", {});
+  mockModule("next/headers", { headers: async () => new Headers({ host: session.host }) });
+  mockModule("@clerk/nextjs/server", { auth: async () => session });
+
+  const { getAdminProject } = await import("./project-access");
+  const signIn = async () => {
+    const admin = await getAdminProject(new Request("https://estio.co/api/build", {
+      method: "POST", headers: { host: "estio.co", origin: "https://estio.co" },
+    }));
+    assert.ok(admin);
+    return admin;
+  };
+  return { session, signIn, admin: await signIn() };
+}

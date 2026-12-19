@@ -46,13 +46,14 @@ function fixture() {
         assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push(id, path); return {};
       },
       operatorCommand: { parse: (value: unknown) => value },
-      operator: async (project: unknown, _: unknown, id: string) => {
-        assert.equal(boundary.projectIdOf(project), "estio-pilot");
-        calls.push(id); return {};
+      operator: async (actor: { internalUserId: string; clerkUserId: string }) => {
+        assert.equal(boundary.projectIdOf(boundary.adminProject(actor, "write")), "estio-pilot");
+        assert.equal(actor.clerkUserId, "user");
+        calls.push(actor.internalUserId); return {};
       },
     },
     "@/lib/build/talk": {
-      talks: async (project: unknown) => { assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push("open"); return []; },
+      talks: async (actor: unknown) => { assert.equal(boundary.projectIdOf(boundary.adminProject(actor, "read")), "estio-pilot"); calls.push("open"); return []; },
       pastTalks: async (project: unknown) => { assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push("past"); return []; },
       talk: async (project: unknown, id: string) => { assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push(id); return {}; },
     },

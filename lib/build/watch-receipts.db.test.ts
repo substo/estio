@@ -3,13 +3,15 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { nodeSpec } from "./contract";
 import { controlKey, projectForDatabaseOperator } from "./project-access";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 import { watchProtocol, watchRequests } from "./watch-receipts";
 import { watchId } from "./watch";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("watch receipts through the authenticated worker route", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture);
   const { POST } = await import("../../app/api/build/worker/route");
   const { operator, snapshot } = await import("./store");
   const project = projectForDatabaseOperator(), workerId = "fixture";
@@ -46,9 +48,9 @@ test("watch receipts through the authenticated worker route", { skip: !bin }, as
   const reset = async (count: number) => {
     await db.buildNode.deleteMany();
     await db.buildControl.deleteMany();
-    for (let i = 0; i < count; i++) await operator(project, {
+    for (let i = 0; i < count; i++) await operator(admin, {
       action: "watch", url: "https://github.com/fixture/repo" + i, screenIds: [],
-    }, "owner");
+    });
   };
 
   await t.test("only the current authenticated poll can report a listed reference", async () => {
@@ -104,10 +106,10 @@ test("watch receipts through the authenticated worker route", { skip: !bin }, as
   await t.test("changed, closed and recreated references cannot redirect a check or spend another receipt", async () => {
     await reset(5);
     const [changed, closed, replaced, moved, other] = await poll();
-    await operator(project, { action: "watch-update", id: changed.id, status: "watching" }, "owner");
-    await operator(project, { action: "watch-update", id: closed.id, status: "rejected" }, "owner");
+    await operator(admin, { action: "watch-update", id: changed.id, status: "watching" });
+    await operator(admin, { action: "watch-update", id: closed.id, status: "rejected" });
     await db.buildNode.delete({ where: { id: replaced.id } });
-    await operator(project, { action: "watch", url: replaced.url, screenIds: [] }, "owner");
+    await operator(admin, { action: "watch", url: replaced.url, screenIds: [] });
     const spec = nodeSpec.parse((await node(moved.id)).spec);
     const url = moved.url + "?ref=changed";
     assert.equal(watchId(url), moved.id);

@@ -25,22 +25,62 @@ import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, propo
 import { talkIdOfJob } from "./conversations";
 import { planKey } from "./talk-policy";
 import { attemptView, guidanceFiles, reviewFiles, workspaceCheckpoint, workspaceEdge, workspaceNode, workspaceWorker } from "./workspace-view";
-import { controlKey, projectIdOf, type BuildProjectContext } from "./project-access";
+import { adminProject, BuildForbidden, controlKey, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
 
 export class BuildConflict extends Error {}
 export function requireCondition(ok: unknown, message: string): asserts ok { if (!ok) throw new BuildConflict(message); }
 function canonical(v: unknown): string { return JSON.stringify(v && typeof v === "object" ? Array.isArray(v) ? v.map(x => JSON.parse(canonical(x))) : Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, JSON.parse(canonical(x))])) : v); }
 const checkpointSpec = z.record(z.unknown()).refine(v => Buffer.byteLength(JSON.stringify(v)) <= 256000, "Checkpoint exceeds 256KB; keep full artifacts on worker");
 export const json = (value: unknown) => value as Prisma.InputJsonValue;
-// All Build mutations share one DB lock, including pause and approval. No Atlas table is accessed.
-export async function mutate<T>(project: BuildProjectContext, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+
+// Shared ledger mutations (including pause and approval) keep the existing Build lock.
+async function ledgerTransaction<T>(project: BuildProjectContext, admin: BuildAdmin | null, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
   const where = controlKey(project);
   return db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
+    if (admin) await checkOperator(tx, admin, "before");
     await tx.buildControl.upsert({ where, create: where.projectId_id, update: {} });
-    return fn(tx);
-  }, { timeout: 30000 });
+    return admin ? finishAsOperator(tx, admin, () => fn(tx)) : fn(tx);
+  }, { timeout: 30000, ...(admin && { isolationLevel: "ReadCommitted" }) });
 }
+
+// Non-interactive callers retain their own worker, reporter or CLI authority.
+export function mutate<T>(project: BuildProjectContext, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return ledgerTransaction(project, null, fn);
+}
+
+// The final account lock follows all Build waits, including row locks acquired by
+// DML. Keep effects inside this transaction. Throwing here rolls back the entire
+// operation. A concurrent account update either wins the recheck or waits for commit.
+export async function checkOperator(tx: Prisma.TransactionClient, admin: BuildAdmin, phase: "before" | "lock") {
+  adminProject(admin, "read");
+  const rows = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM "User" WHERE id = ${admin.internalUserId} AND "clerkId" = ${admin.clerkUserId}
+      AND "authRealm" = 'estio' AND "platformRole" = 'PLATFORM_ADMIN'
+    ${phase === "lock" ? Prisma.sql`FOR SHARE` : Prisma.empty}`;
+  if (rows.length !== 1) throw new BuildForbidden();
+}
+
+export async function finishAsOperator<T>(tx: Prisma.TransactionClient, admin: BuildAdmin, run: () => Promise<T>) {
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    // A domain conflict after a wait must not disclose details to a revoked user.
+    if (error instanceof BuildConflict || error instanceof z.ZodError) await checkOperator(tx, admin, "lock");
+    throw error;
+  }
+  await checkOperator(tx, admin, "lock");
+  return result;
+}
+
+export type ApproveProposal = (control: PolicyVersion, job: WorkspaceJob) => ReturnType<typeof approveJob>;
+export async function mutateAsOperator<T>(admin: BuildAdmin, fn: (tx: Prisma.TransactionClient, approve: ApproveProposal) => Promise<T>) {
+  const project = adminProject(admin, "write");
+  return ledgerTransaction(project, admin, tx =>
+    fn(tx, (control, job) => approveJob(tx, project, control, job, admin.internalUserId)));
+}
+
 /** Routing inputs from the worker's reports: subscriptions that hit a limit, and fresh remaining allowance. */
 export function routing(worker: unknown) {
   const w = worker as { quotaBuckets?: object; usage?: unknown };
@@ -190,10 +230,11 @@ function jobVersion(project: BuildProjectContext, job: WorkspaceJob) {
   return { projectId_key: { projectId: projectIdOf(project), key: job.key }, id: job.id, revision: job.revision, state: job.state };
 }
 
-export async function operator(project: BuildProjectContext, input: z.infer<typeof operatorCommand>, actor: string) {
+export async function operator(admin: BuildAdmin, input: z.infer<typeof operatorCommand>) {
+  const project = adminProject(admin, "write"), actor = admin.internalUserId;
   const projectId = projectIdOf(project);
   const nodeKey = (id: string) => ({ projectId_id: { projectId, id } });
-  return mutate(project, async tx => {
+  return mutateAsOperator(admin, async (tx, approve) => {
     const control = await tx.buildControl.findUniqueOrThrow({ where: controlKey(project) });
     const policy = { ...controlKey(project), revision: control.revision };
     const updateControl = (data: Prisma.BuildControlUpdateInput) =>
@@ -386,7 +427,7 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
             approval: json({ actor, at: new Date().toISOString(), revision: job.revision + 1, spec, policyRevision: control.revision, profile, redo: true, nodes }) } });
         }
         requireCondition(job.state === "proposed", "Only current proposals can be approved");
-        return approveJob(tx, project, control, job, actor);
+        return approve(control, job);
       }
     }
   });
@@ -399,8 +440,15 @@ async function currentPolicy(tx: Prisma.TransactionClient, project: BuildProject
   return tx.buildControl.findUniqueOrThrow({ where: { ...where, revision: expected.revision } });
 }
 
+// Only the worker sync path supplies provenance from a fresh Start. Interactive
+// approvals use the callback bound to the guarded transaction above.
+export function relayedApproval(tx: Prisma.TransactionClient, project: BuildProjectContext, digest: string): ApproveProposal {
+  requireCondition(/^[a-f0-9]{64}$/.test(digest), "Invalid Start");
+  return (control, job) => approveJob(tx, project, control, job, `t3:${digest}`);
+}
+
 /** Owner approval of a proposal's exact scope, bound to the current policy and map revisions. */
-export async function approveJob(tx: Prisma.TransactionClient, project: BuildProjectContext, policy: PolicyVersion, proposal: WorkspaceJob, actor: string) {
+async function approveJob(tx: Prisma.TransactionClient, project: BuildProjectContext, policy: PolicyVersion, proposal: WorkspaceJob, actor: string) {
   const projectId = projectIdOf(project);
   requireCondition(proposal.projectId === projectId, "Task not found");
   const control = await currentPolicy(tx, project, policy);

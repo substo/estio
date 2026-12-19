@@ -7,7 +7,7 @@ import { productMap } from "./features";
 import { removedObservation } from "./pages";
 import { projectForDatabaseOperator, projectIdOf } from "./project-access";
 import { scanSources } from "./scanner";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const unknown = { status: "unknown", reason: "no-match" };
@@ -24,27 +24,15 @@ const request = new Request("https://estio.co/dearbuild", { method: "POST",
   headers: { host: "estio.co", origin: "https://estio.co" } });
 
 test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, async t => {
-  const { db, sql, dir } = await buildTestDatabase(t, bin!);
-  sql("-c", `CREATE TYPE "AuthRealm" AS ENUM ('estio','substo');
-    CREATE TYPE "PlatformRole" AS ENUM ('STANDARD','PLATFORM_ADMIN');
-    ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
-    INSERT INTO "User" VALUES ('private-identity-actor','estio','PLATFORM_ADMIN','clerk'),('member','estio','STANDARD','other')`);
-
-  // Simulate only framework request context. Run the server gate and account query.
-  const session = { host: "estio.co", userId: "clerk", actor: null as object | null };
-  function mockModule(name: string, exports: object) {
-    const path = require.resolve(name), previous = require.cache[path];
-    require.cache[path] = { exports } as NodeModule;
-    t.after(() => { if (previous) require.cache[path] = previous; else delete require.cache[path]; });
-  }
-  mockModule("server-only", {});
-  mockModule("next/headers", { headers: async () => new Headers({ host: session.host }) });
-  mockModule("@clerk/nextjs/server", { auth: async () => session });
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql, dir } = fixture;
+  const { admin, session, signIn } = await buildTestAdmin(t, fixture, "private-identity-actor");
+  sql("-c", `INSERT INTO "User" VALUES ('member','estio','STANDARD','other'),('private-task-actor','estio','PLATFORM_ADMIN','approver')`);
 
   const { confirmProductIdentity: confirm, lookupProductIdentity: lookup, newProcessId } = await import("./product-identity-store");
   const { operator, operatorCommand, json, reconcile, snapshot } = await import("./store");
   const project = projectForDatabaseOperator(), projectId = projectIdOf(project);
-  const send = async (input: unknown) => operator(project, operatorCommand.parse(input), "owner");
+  const send = async (input: unknown) => operator(admin, operatorCommand.parse(input));
   const add = (id: string, spec: unknown) => send({ action: "node", id, revision: 0, spec });
   const edge = (fromId: string, toId: string, kind: string, proof = evidence) =>
     send({ action: "edge", edge: { fromId, toId, kind, evidence: proof } });
@@ -250,7 +238,7 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
       dataScope: "estio-repository", quality: 3, concurrency: 1, maxAttempts: 1, fallbacks: [],
     }] });
     const text = 'About "Import video" (feature): Keep the note.';
-    const talk = await talkOwner(project, { action: "talk", text, profileId: "fixture" }, "owner");
+    const talk = await talkOwner(admin, { action: "talk", text, profileId: "fixture" });
     const relay = await post({ action: "talk-poll" });
     assert.equal(relay.talks[0].id, talk.id);
     assert.equal(relay.talks[0].unsent[0].text, text);
@@ -262,7 +250,10 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
       taskType: "inspect", profileId: "auto", quality: 2, tools: ["git-read"], owner: "estio-build",
     } });
     const proposal = await db.buildJob.findUniqueOrThrow({ where: { key } });
-    await operator(project, { action: "approve", id: proposal.id, revision: proposal.revision }, "private-task-actor");
+    session.userId = "approver";
+    const approver = await signIn();
+    session.userId = "clerk";
+    await operator(approver, { action: "approve", id: proposal.id, revision: proposal.revision });
     await send({ action: "pause", paused: false });
     const { job } = await post({ action: "claim" });
     assert.equal(job.id, proposal.id);
@@ -349,7 +340,7 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
     const before = await state();
     await assert.rejects(send({ action: "node", id, revision: 4, spec: feature }), /product confirmation/);
     await assert.rejects(send({ action: "node", id: "fake", revision: 0, spec: saved }));
-    await assert.rejects(operator(project, { action: "node", id: "fake", revision: 0, spec: saved }, "owner"));
+    await assert.rejects(operator(admin, { action: "node", id: "fake", revision: 0, spec: saved }));
     await assert.rejects(send({ action: "node", id: "fake", revision: 0, spec: { ...saved, draft } }));
     await assert.rejects(send({ action: "node", id: processId, revision: 3, spec: feature }));
     await assert.rejects(send({ action: "draft", id: "file-library", revision: 2, decision: "confirm" }));

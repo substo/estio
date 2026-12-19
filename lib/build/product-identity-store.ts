@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db from "../db";
 import { requestParams } from "./http";
-import { json, mutate, requireCondition } from "./store";
+import { checkOperator, json, mutateAsOperator, requireCondition } from "./store";
 import type { Prisma } from "@prisma/client";
 import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
 import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
@@ -108,22 +108,13 @@ const confirmation = z.discriminatedUnion("action", [
 /** Allocate once per intended process. Reuse on retry, even after a lost response. */
 export function newProcessId() { return "op-" + randomUUID(); }
 
-// The pilot context alone is also available to workers. Bind every call to the
-// admin session and recheck the account after waiting for the Build lock.
-async function lockOperator(tx: Prisma.TransactionClient, actor: NonNullable<Awaited<ReturnType<typeof getAdminProject>>>) {
-  const rows = await tx.$queryRaw<unknown[]>`
-    SELECT 1 FROM "User" WHERE id = ${actor.internalUserId} AND "clerkId" = ${actor.clerkUserId}
-      AND "authRealm" = 'estio' AND "platformRole" = 'PLATFORM_ADMIN' FOR SHARE`;
-  requireCondition(rows.length === 1, "Operator required");
-}
-
 export async function lookupProductIdentity(input: z.input<typeof lookup>) {
   const actor = await getAdminProject();
   requireCondition(actor, "Operator required");
   const projectId = projectIdOf(actor.project);
   const { app, ...query } = lookup.parse(input);
   return db.$transaction(async tx => {
-    await lockOperator(tx, actor);
+    await checkOperator(tx, actor, "lock");
     const subjects = await productSubjects(tx, actor.project, app);
     return resolveProductIdentity({ projectId, app }, subjects, query);
   }, { isolationLevel: "RepeatableRead" });
@@ -137,8 +128,7 @@ export async function confirmProductIdentity(request: Request, input: z.input<ty
   const projectId = projectIdOf(actor.project);
   const command = confirmation.parse(input);
   const { id, revision, name, app, primaryArea, aliases, priorKeys } = command;
-  return mutate(actor.project, async tx => {
-    await lockOperator(tx, actor);
+  return mutateAsOperator(actor, async tx => {
     const where = { projectId_id: { projectId, id } };
     const row = await tx.buildNode.findUnique({ where });
     requireCondition((row?.revision ?? 0) === revision, "Product changed or unavailable");

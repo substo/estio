@@ -5,7 +5,7 @@ import { removedObservation } from "./pages";
 import { controlKey, projectForDatabaseOperator, projectIdOf } from "./project-access";
 import { scanSources } from "./scanner";
 import { planKey } from "./talk-policy";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 import { watchProtocol } from "./watch-receipts";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -29,7 +29,9 @@ const usage = (remaining = 90) => ({ test: { remaining, at: new Date().toISOStri
 const safe = (value: unknown) => assert.doesNotMatch(JSON.stringify(value), /foreign-private/);
 
 test("worker selection stays inside the pilot ledger", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture);
   const { json, operator, reconcile, worker } = await import("./store");
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(day + "T12:00:00Z") });
   const control = () => db.buildControl.findUniqueOrThrow({ where: controlKey(project) });
@@ -226,9 +228,9 @@ test("worker selection stays inside the pilot ledger", { skip: !bin }, async t =
       { projectId, id: "a", spec: { ...page, freshness: "stale" } },
       ...["b", "c"].map(id => ({ projectId, id, spec: { ...page, purpose: undescribed, freshness: "stale" } })),
     ] });
-    await operator(project, { action: "pause", paused: true }, "owner");
+    await operator(admin, { action: "pause", paused: true });
     await nothing();
-    await operator(project, { action: "pause", paused: false }, "owner");
+    await operator(admin, { action: "pause", paused: false });
     assert.deepEqual(await claim("fixture", false), { job: null });
     for (const patch of [{ usage: {} }, { usage: usage(14) }, { quotaBuckets: { test: {} } },
       { daily: { ...grant, lastNodeId: "foreign-page" } }, { daily: { ...grant, enabled: false } },
@@ -319,7 +321,7 @@ test("worker selection stays inside the pilot ledger", { skip: !bin }, async t =
       { ...approved("own"), projectId: foreign, checkpoint: { workflow: { state: "running" } } },
     ] });
     const own = await db.buildJob.create({ data: { projectId, id: "own", key: "own", spec } });
-    await operator(project, { action: "approve", id: own.id, revision: 1 }, "owner");
+    await operator(admin, { action: "approve", id: own.id, revision: 1 });
     const before = await snapshot(foreign);
     for (const patch of [{ state: "working", leaseUntil: new Date(0) }, { state: "stopping" }, { state: "blocked-lease-expired" },
       ...["queued", "running", "blocked"].map(state => ({ state: "done", checkpoint: { workflow: { state } } }))]) {

@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { compileFunction } from "node:vm";
-import ts from "typescript";
 import { jobSpec, nodeSpec, profilesSpec } from "./contract";
 import { projectForDatabaseOperator, projectIdOf, type BuildProjectContext } from "./project-access";
 import { planKey, startDigest, type ThreadMessage } from "./talk-policy";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const head = "b".repeat(40), now = new Date().toISOString();
@@ -23,12 +20,14 @@ const reply = (runId: string, plan: unknown[] = [item], remember: string[] = [])
 const start = (runId: string) => ({ role: "user", text: "Start", runId });
 
 test("conversation scope with disposable project fixtures", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture);
   const api = await import("./talk"), store = await import("./store");
   const { talk, talks, pastTalks, talkOwner, talkWorker } = api;
   const project = projectForDatabaseOperator(), projectId = projectIdOf(project);
   const workerId = "fixture", poll = { action: "talk-poll", workerId } as const;
-  const owner = (command: Parameters<typeof talkOwner>[1]) => talkOwner(project, command, "owner");
+  const owner = (command: Parameters<typeof talkOwner>[1]) => talkOwner(admin, command);
   const relay = (command: Parameters<typeof talkWorker>[1]) => talkWorker(project, command);
   const sync = (id: string, messages: ThreadMessage[], extra = {}) => relay({ action: "talk-sync", workerId, id, messages, running: false, needsAnswer: false, ...extra });
   const control = () => db.buildControl.findUniqueOrThrow({ where: { id: "build" } });
@@ -48,9 +47,9 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     for (const bad of [undefined, null, {}, { projectId }, { ...project }] as BuildProjectContext[]) {
       const error = /Invalid Build project/;
       await assert.rejects(talk(bad, "absent"), error);
-      await assert.rejects(talks(bad), error);
+      await assert.rejects(talks({ ...admin, project: bad }), /Operator required/);
       await assert.rejects(pastTalks(bad), error);
-      await assert.rejects(talkOwner(bad, { action: "talk", text: "hello" }, "test"), error);
+      await assert.rejects(talkOwner({ ...admin, project: bad }, { action: "talk", text: "hello" }), /Operator required/);
       await assert.rejects(talkWorker(bad, poll), error);
       await assert.rejects(talkWorker(bad, { ...poll, action: "talk-sent", id: "a", threadId: "b", messageIds: [] }), error);
     }
@@ -92,16 +91,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     }),
   })) });
 
-  // Exercise both route handlers. Substitute only the Clerk-backed admin identity.
-  const deps: Record<string, unknown> = {
-    "@/lib/build/project-access": { getAdminProject: async () => ({ project, internalUserId: "owner" }) },
-    "@/lib/build/http": await import("./http"), "@/lib/build/store": store, "@/lib/build/talk": api,
-  };
-  const route = {} as typeof import("../../app/api/build/route");
-  const js = ts.transpileModule(readFileSync("app/api/build/route.ts", "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  compileFunction(js, ["require", "exports"])((name: string) => deps[name], route);
+  const route = await import("../../app/api/build/route");
   const worker = await import("../../app/api/build/worker/route");
   const url = "https://estio.co/api/build";
   process.env.BUILD_WORKER_HTTP_SECRET = randomBytes(32).toString("hex");
@@ -143,7 +133,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
       ...other, id: state + i, title: marker, threadId: state + i, state, updatedAt: new Date(i < 10 ? 0 : Date.now() + 60000),
     }))) });
     const before = await control();
-    assert.deepEqual((await talks(project)).map(t => t.id).sort(), [idle.id, local.id]);
+    assert.deepEqual((await talks(admin)).map(t => t.id).sort(), [idle.id, local.id]);
     const archived = await pastTalks(project);
     assert.deepEqual(archived.map(t => t.id), [past.id]);
     assert.ok(!("messages" in archived[0]));
@@ -207,11 +197,11 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     assert.deepEqual(await read(foreign.id), foreign);
     assert.deepEqual(await job(foreignJob.key), foreignJob);
     await db.buildJob.update({ where: { key }, data: { state: "done" } });
-    assert.deepEqual(await talks(project), []);
+    assert.deepEqual(await talks(admin), []);
     assert.equal((await read(id)).state, "archived");
     await assert.rejects(owner({ action: "talk-history", id }));
     await owner({ action: "talk-reopen", id });
-    assert.equal((await talks(project))[0].id, id);
+    assert.equal((await talks(admin))[0].id, id);
     await owner({ action: "talk-archive", id });
   });
 
@@ -252,7 +242,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     assert.equal(result.state, "execution");
     assert.equal((result.messages as unknown[]).length, 2);
     assert.deepEqual((await polled()).find(t => t.id === mirror)?.unsent, []);
-    assert.deepEqual(await talks(project), []);
+    assert.deepEqual(await talks(admin), []);
     assert.ok(!(await pastTalks(project)).some(t => t.id === mirror));
     await owner({ action: "talk-history", id: mirror });
     await assert.rejects(owner({ action: "talk", talkId: mirror, text: "execute" }));
@@ -300,7 +290,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
       await assert.rejects(sync(id, [reply("new", [item], ["bad decision"])]));
       assert.deepEqual(await control(), before);
       assert.deepEqual(await job(first.key), first);
-      assert.ok(!(await talks(project)).some(t => t.id === id));
+      assert.ok(!(await talks(admin)).some(t => t.id === id));
       assert.ok(!(await polled()).some(t => t.id === id));
       await assert.rejects(talk(project, id));
     };
@@ -330,7 +320,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     const row = await db.buildTalk.create({ data: { projectId, id, title: "Unresolved", plan, threadId: "finished" } });
     const task = await db.buildJob.create({ data: { ...other, key, spec, state: "done", checkpoint: { talkId: id } } });
     const before = await control();
-    assert.ok(!(await talks(project)).some(t => t.id === id));
+    assert.ok(!(await talks(admin)).some(t => t.id === id));
     await assert.rejects(owner({ action: "talk-start", id, runId }));
     await assert.rejects(sync(id, [reply(runId), start("old")]));
     assert.deepEqual(await read(id), row);
@@ -348,7 +338,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     await make(id);
     await sync(id, [reply(runId, [item, item])]);
     const first = await job(planKey(id, runId, 0)), second = await job(planKey(id, runId, 1));
-    await store.operator(project, { action: "approve", id: first.id, revision: first.revision }, "owner");
+    await store.operator(admin, { action: "approve", id: first.id, revision: first.revision });
     const approved = await job(first.key), before = await read(id), paused = await pause();
     const collision = await db.buildJob.create({ data: { ...other, key: planKey(id, "next", 1), spec } });
     await assert.rejects(sync(id, [next]));

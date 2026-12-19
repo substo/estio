@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { BuildForbidden } from "./project-access";
 import { BuildConflict } from "./store";
 
 class ProjectOverride extends Error {}
@@ -34,6 +35,7 @@ export function bearerFailure(error: unknown) {
   return error instanceof ZodError ? response({ error: "Invalid Build command" }, 400) : failure(error);
 }
 export function failure(error: unknown) {
+  if (error instanceof BuildForbidden) return response({ error: "Forbidden" }, 403);
   if (error instanceof ProjectOverride) return response({ error: "Project selection is unavailable" }, 400);
   if (error instanceof ZodError) return response({ error: error.issues.map(i => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);
   if (error instanceof BuildConflict) return response({ error: error.message }, 409);

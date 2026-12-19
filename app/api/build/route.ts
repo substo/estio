@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     if (job !== null || file !== null) return response(await jobFile(actor.project, job ?? "", file ?? ""));
     const one = params.get("talk");
     if (one !== null) return response(await talk(actor.project, one));
-    const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(actor.project), pastTalks(actor.project)]);
+    const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(actor), pastTalks(actor.project)]);
     return response({ ...state, talks: conversations, pastTalks: past });
   } catch (error) { return failure(error); }
 }
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (!actor) return response({ error: "Forbidden" }, 403);
   try {
     const input = await body(request);
-    if (typeof input?.action === "string" && input.action.startsWith("talk")) return response(await talkOwner(actor.project, talkOwnerCommand.parse(input), actor.internalUserId));
-    return response(await operator(actor.project, operatorCommand.parse(input), actor.internalUserId));
+    if (typeof input?.action === "string" && input.action.startsWith("talk")) return response(await talkOwner(actor, talkOwnerCommand.parse(input)));
+    return response(await operator(actor, operatorCommand.parse(input)));
   } catch (error) { return failure(error); }
 }

@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { controlKey, projectIdOf, type BuildProjectContext } from "./project-access";
+import { adminProject, controlKey, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
 import { backgroundTalkWhere, freshStarts, startDigest, planKey } from "./talk-policy";
 import db from "@/lib/db";
 import { Prisma, type BuildTalk } from "@prisma/client";
 import { z } from "zod";
 import { extractPlan, id, jobSpec, profilesSpec, proposalDraft, selectProfile, difficulty, type JobSpec } from "./contract";
 import { validateScopeEntry } from "./delivery";
-import { addMemory, approveJob, json, mutate, requireCondition, routed, routing } from "./store";
+import { addMemory, checkOperator, finishAsOperator, json, mutate, mutateAsOperator, relayedApproval, requireCondition, routed, routing, type ApproveProposal } from "./store";
 import { extractRemember, memoryHeading, memoryText, type MemoryEntry } from "./memory";
 import { ownerDelimiter, talkPrompt, type PlaybookEdits } from "./playbook";
 import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike, type TalkArchive } from "./conversations";
@@ -125,10 +125,23 @@ export const talkOwnerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("talk-archive"), id }).strict(),
   z.object({ action: z.literal("talk-reopen"), id }).strict(),
 ]);
-export async function talkOwner(project: BuildProjectContext, input: z.infer<typeof talkOwnerCommand>, actor: string) {
+// Single-conversation work stays independent of the shared Build lock. Lock the
+// account last, even for inserts which can wait inside the statement itself.
+function talkTransaction<T>(admin: BuildAdmin, run: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return db.$transaction(tx => finishAsOperator(tx, admin, () => run(tx)), { isolationLevel: "ReadCommitted" });
+}
+
+async function lockOwnerTalk(tx: Prisma.TransactionClient, admin: BuildAdmin, id: string) {
+  const checked = await lockTalk(tx, admin.project, id);
+  await checkOperator(tx, admin, "before");
+  return checked;
+}
+
+export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwnerCommand>) {
+  const project = adminProject(admin, "write");
   const projectId = projectIdOf(project);
   input = talkOwnerCommand.parse(input);
-  if (input.action === "talk-job") return mutate(project, async tx => {
+  if (input.action === "talk-job") return mutateAsOperator(admin, async tx => {
     const { jobs: [link] } = await linkedJobs(tx, project, [], [input.id]);
     requireCondition(link?.threadId, "This task has not opened its execution thread yet");
     const { job, threadId, spec } = link;
@@ -137,7 +150,7 @@ export async function talkOwner(project: BuildProjectContext, input: z.infer<typ
     const mirrorId = `execution-${job.id}`;
     const existing = await tx.buildTalk.findUnique({ where: { projectId, id: mirrorId } });
     if (existing) {
-      const { talk } = await lockTalk(tx, project, mirrorId);
+      const { talk } = await lockOwnerTalk(tx, admin, mirrorId);
       requireCondition(talk.state === "execution" && talk.threadId === threadId, "Execution conversation changed");
       return talk;
     }
@@ -146,8 +159,8 @@ export async function talkOwner(project: BuildProjectContext, input: z.infer<typ
       messages: json([]), plan: json({ runId: "", items: [], started: [], at: new Date().toISOString(), executionJobId: job.id }),
     } });
   });
-  if (input.action === "talk-history") return db.$transaction(async tx => {
-    const { talk } = await lockTalk(tx, project, input.id);
+  if (input.action === "talk-history") return talkTransaction(admin, async tx => {
+    const { talk } = await lockOwnerTalk(tx, admin, input.id);
     requireCondition(talk.state !== "archived", "Reopen this conversation to load more history");
     const plan = talk.plan as TalkPlan | null;
     const limit = Math.min(1000, (plan?.historyLimit ?? 60) + 60);
@@ -155,8 +168,10 @@ export async function talkOwner(project: BuildProjectContext, input: z.infer<typ
   });
   if (input.action === "talk") {
     const message: TalkMessage = { id: `o-${randomUUID()}`, role: "owner", text: input.text, at: new Date().toISOString(), sent: false };
-    if (!input.talkId) {
-      const control = await db.buildControl.findUnique({ where: controlKey(project) });
+    if (!input.talkId) return talkTransaction(admin, async tx => {
+      const [control] = await tx.$queryRaw<{ profiles: unknown; worker: unknown }[]>`
+        SELECT profiles, worker FROM "BuildControl" WHERE "projectId" = ${projectId} AND id = 'build' FOR SHARE`;
+      await checkOperator(tx, admin, "before");
       // The owner may pick an allowed model for a new conversation; otherwise Build chooses (Hard level, most allowance left).
       const chosen = input.profileId && control ? profilesSpec.parse(control.profiles).find(p => p.id === input.profileId && p.enabled && p.taskTypes.includes("review")) : undefined;
       requireCondition(!input.profileId || chosen, "That model is no longer allowed");
@@ -164,17 +179,17 @@ export async function talkOwner(project: BuildProjectContext, input: z.infer<typ
       requireCondition(control && profile, "Allow at least one model first (settings)");
       const head = (control.worker as { head?: string }).head;
       requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet; wake the Mac and try again");
-      return db.buildTalk.create({ data: { projectId, title: input.text.split("\n")[0].slice(0, 80), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
-    }
-    return db.$transaction(async tx => {
-      const { talk } = await lockTalk(tx, project, input.talkId!);
+      return tx.buildTalk.create({ data: { projectId, title: input.text.split("\n")[0].slice(0, 80), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
+    });
+    return talkTransaction(admin, async tx => {
+      const { talk } = await lockOwnerTalk(tx, admin, input.talkId!);
       requireCondition(!["archived", "execution"].includes(talk.state), "Use task feedback to continue an execution conversation");
       return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { messages: json([...messagesOf(talk.messages), message].slice(-maxMessages)), state: talk.state === "thinking" ? "thinking" : "queued", error: null } });
     });
   }
   // Archiving records when and why on the plan JSON; reopening clears it (see conversations.ts).
-  if (input.action === "talk-archive" || input.action === "talk-reopen") return db.$transaction(async tx => {
-    const { talk } = await lockTalk(tx, project, input.id), plan = talk.plan as PlanLike | null;
+  if (input.action === "talk-archive" || input.action === "talk-reopen") return talkTransaction(admin, async tx => {
+    const { talk } = await lockOwnerTalk(tx, admin, input.id), plan = talk.plan as PlanLike | null;
     requireCondition(talk.state !== "execution", "Execution conversations stay attached to their task");
     if (input.action === "talk-archive") return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { state: "archived", plan: json(archivedPlan(plan, { at: new Date().toISOString(), by: "owner", reason: "Closed by you." })) } });
     requireCondition(talk.state === "archived", "This conversation is open");
@@ -182,12 +197,12 @@ export async function talkOwner(project: BuildProjectContext, input: z.infer<typ
     return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { state: "idle", plan: reopened ? json(reopened) : Prisma.DbNull } });
   });
   // Start = owner approval of the plan's tasks: each becomes an approved Build task with server-decided difficulty and model.
-  return mutate(project, async tx => {
-    const { talk, jobs } = await lockTalk(tx, project, input.id);
+  return mutateAsOperator(admin, async (tx, approve) => {
+    const { talk, jobs } = await lockOwnerTalk(tx, admin, input.id);
     const plan = talk.plan as TalkPlan | null;
     requireCondition(talk.state !== "archived" && talk.state !== "execution" && plan?.items.length && plan.runId === input.runId, "The plan changed or is closed; reload");
     const tasks = jobs.length ? jobs : await proposePlan(tx, project, talk, plan);
-    const started = await startPlan(tx, project, talk, plan, tasks, actor);
+    const started = await startPlan(tx, project, talk, plan, tasks, approve);
     return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { plan: json(started) } });
   });
 }
@@ -227,7 +242,7 @@ function checkProposal(talk: Pick<BuildTalk, "id" | "title">, plan: TalkPlan, jo
   "Proposal changed; review the task");
 }
 
-async function startPlan(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: Pick<BuildTalk, "id" | "title">, plan: TalkPlan, jobs: PlanJob[], actor: string) {
+async function startPlan(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: Pick<BuildTalk, "id" | "title">, plan: TalkPlan, jobs: PlanJob[], approve: ApproveProposal) {
   const projectId = projectIdOf(project);
   const control = await tx.buildControl.findUniqueOrThrow({ where: controlKey(project) });
   const started = new Set(plan.started);
@@ -236,7 +251,7 @@ async function startPlan(tx: Prisma.TransactionClient, project: BuildProjectCont
     requireCondition(job && job.key === key && job.projectId === projectId, "Plan changed; reload");
     if (job.state === "proposed") {
       checkProposal(talk, plan, job, i);
-      await approveJob(tx, project, control, job, actor);
+      await approve(control, job);
     }
     if (job.state !== "revoked") started.add(key);
   }
@@ -248,18 +263,32 @@ async function startPlan(tx: Prisma.TransactionClient, project: BuildProjectCont
  * Open conversations, after archiving those whose started work is all finished (autoArchive). Runs when the Build page
  * loads, so it needs no schedule; it is idempotent and only touches conversations that qualify.
  */
-export async function talks(project: BuildProjectContext) {
+export async function talks(admin: BuildAdmin) {
+  const project = adminProject(admin, "read");
   const projectId = projectIdOf(project);
   const open = await db.buildTalk.findMany({ where: { projectId, state: { notIn: ["archived", "execution"] } }, orderBy: { updatedAt: "desc" }, take: 20 });
-  const visible = [];
-  for (const { talk: t, jobs } of await checkedTalks(db, project, open)) {
-    const archived = autoArchive({ state: t.state, plan: t.plan as PlanLike | null }, jobs);
-    if (!archived) { visible.push(t); continue; }
-    // Only if nothing changed since it was read (a new message or plan wins).
-    const r = await db.buildTalk.updateMany({ where: { projectId, id: t.id, updatedAt: t.updatedAt, state: t.state, plan: { equals: json(t.plan) } }, data: { state: "archived", plan: json(archivedPlan(t.plan as PlanLike, archived)) } });
-    if (!r.count) visible.push(t);
-  }
-  return visible;
+  const checked = await checkedTalks(db, project, open);
+  const candidates = checked.flatMap(({ talk, jobs }) => {
+    const archived = autoArchive({ state: talk.state, plan: talk.plan as PlanLike | null }, jobs);
+    return archived ? [{ talk, archived }] : [];
+  });
+  const hidden = new Set<string>();
+  // One decision for the entire GET. Take only eligible rows in a stable order
+  // across overlapping reads. A new message or plan still wins the comparison.
+  if (candidates.length) await talkTransaction(admin, async tx => {
+    const ids = candidates.map(({ talk }) => talk.id);
+    await tx.$queryRaw`SELECT id FROM "BuildTalk" WHERE "projectId" = ${projectId}
+      AND id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+    await checkOperator(tx, admin, "before");
+    for (const { talk: t, archived } of candidates) {
+      const r = await tx.buildTalk.updateMany({
+        where: { projectId, id: t.id, updatedAt: t.updatedAt, state: t.state, plan: { equals: json(t.plan) } },
+        data: { state: "archived", plan: json(archivedPlan(t.plan as PlanLike, archived)) },
+      });
+      if (r.count) hidden.add(t.id);
+    }
+  });
+  return checked.flatMap(({ talk }) => hidden.has(talk.id) ? [] : [talk]);
 }
 /** Archived conversations, newest first, without their transcripts (fetched one at a time with talk()). */
 export async function pastTalks(project: BuildProjectContext) {
@@ -365,7 +394,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
       const [m] = freshStarts(talk.threadId, plan, input.messages.slice(incomplete + 1), plan.approvals ?? []);
       if (m) {
         const provenance = startDigest(talk.threadId, m);
-        plan = await startPlan(tx, project, talk, plan, tasks, `t3:${provenance}`);
+        plan = await startPlan(tx, project, talk, plan, tasks, relayedApproval(tx, project, provenance));
       }
     }
     // Baseline every observed message, including historical Starts before this plan was saved.

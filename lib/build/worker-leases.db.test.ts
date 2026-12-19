@@ -6,7 +6,7 @@ import { jobSpec, nodeSpec, profileSpec } from "./contract";
 import { controlKey, projectForDatabaseOperator, projectIdOf } from "./project-access";
 import { makeStory, storyFrom } from "./story";
 import { planKey } from "./talk-policy";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const project = projectForDatabaseOperator(), projectId = projectIdOf(project), foreign = "other";
@@ -32,7 +32,9 @@ type Lease = { id: string; token: string; workerId: string };
 type Outcome = "review" | "stopped" | "failed" | "waiting-for-capacity";
 
 test("worker lease operations use only the trusted project and current attempt", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture);
   const { worker, operator, json } = await import("./store");
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-19T12:00:00Z") });
   const control = () => db.buildControl.findUniqueOrThrow({ where: controlKey(project) });
@@ -60,7 +62,7 @@ test("worker lease operations use only the trusted project and current attempt",
     if (linked) await db.buildTalk.create({ data: talk });
     const data = { projectId, id: "task", spec, key: linked ? key : "task" };
     await db.buildJob.create({ data });
-    await operator(project, { action: "approve", id: data.id, revision: 1 }, "owner");
+    await operator(admin, { action: "approve", id: data.id, revision: 1 });
     return claim();
   };
   const beat = (lease: Lease, checkpoint: Record<string, unknown> = {}) =>
@@ -83,7 +85,7 @@ test("worker lease operations use only the trusted project and current attempt",
   await t.test("migrated pilot approves, renews and returns a task, then redoes it with the same thread", async () => {
     const lease = await start(true);
     const story = makeStory({ area: "Library", concept: "Owner notes", achieved: [], howItWorks: [], next: [] }, "owner");
-    await operator(project, { action: "story", id: lease.id, story: { area: story.area, concept: story.concept, achieved: [], howItWorks: [], next: [] } }, "owner");
+    await operator(admin, { action: "story", id: lease.id, story: { area: story.area, concept: story.concept, achieved: [], howItWorks: [], next: [] } });
     t.mock.timers.tick(30000);
     const delivery = { deliveryId: createHash("sha256").update(lease.id).digest("hex"),
       branch: thread.branch, cwd: thread.worktreePath, baseRevision: head };
@@ -102,7 +104,7 @@ test("worker lease operations use only the trusted project and current attempt",
     assert.deepEqual((returned.checkpoint as { t3: unknown }).t3, thread);
     assert.equal((returned.checkpoint as { talkId: string }).talkId, talkId);
     await rejectsUnchanged(() => beat(lease, { reason: "Late progress after completion" }));
-    await operator(project, { action: "redo", id: lease.id, revision: 1, note: "Keep all notes" }, "owner");
+    await operator(admin, { action: "redo", id: lease.id, revision: 1, note: "Keep all notes" });
     const again = await claim();
     assert.notEqual(again.token, lease.token);
     await rejectsUnchanged(() => beat(lease, { reason: "Late progress from the previous attempt" }));
@@ -184,11 +186,11 @@ test("worker lease operations use only the trusted project and current attempt",
     for (const change of ["revoke", "pause", "policy", "page", "grant"]) {
       await reset({ daily });
       const lease = await claim();
-      if (change === "revoke") await operator(project, { action: "revoke", id: lease.id, revision: 1 }, "owner");
-      if (change === "pause") await operator(project, { action: "pause", paused: true }, "owner");
+      if (change === "revoke") await operator(admin, { action: "revoke", id: lease.id, revision: 1 });
+      if (change === "pause") await operator(admin, { action: "pause", paused: true });
       if (change === "policy") await db.buildControl.update({ where: controlKey(project), data: { revision: 2 } });
       if (change === "page") await db.buildNode.updateMany({ where: { projectId }, data: { revision: 2 } });
-      if (change === "grant") await operator(project, { action: "daily", enabled: false, profileId: primary.id }, "owner");
+      if (change === "grant") await operator(admin, { action: "daily", enabled: false, profileId: primary.id });
       await stop(lease);
       for (const outcome of ["review", "failed", "waiting-for-capacity"] as const)
         await rejectsUnchanged(() => complete(lease, outcome, review));
@@ -225,7 +227,7 @@ test("worker lease operations use only the trusted project and current attempt",
     await reset();
     const manual = { ...spec, taskType: "review", tools: ["git-read"] };
     await db.buildJob.create({ data: { projectId, id: "manual", key: "manual", spec: manual } });
-    await operator(project, { action: "approve", id: "manual", revision: 1 }, "owner");
+    await operator(admin, { action: "approve", id: "manual", revision: 1 });
     const lease = await claim();
     await db.buildTalk.create({ data: { ...talk, projectId: foreign } });
     await beat(lease, { t3: thread });

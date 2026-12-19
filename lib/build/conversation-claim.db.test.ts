@@ -5,7 +5,7 @@ import { controlKey, projectForDatabaseOperator, projectIdOf } from "./project-a
 import { scanSources, sourceFileId } from "./scanner";
 import { planKey, type ThreadMessage } from "./talk-policy";
 import type { TalkMessage, TalkPlan } from "./talk";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const head = "b".repeat(40);
@@ -37,7 +37,9 @@ const secondChange = {
 };
 
 test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL", { skip: !bin, timeout: 60_000 }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture, owner);
   const { operator, reconcile, worker } = await import("./store");
   const { talk, talkOwner, talkWorker } = await import("./talk");
   const project = projectForDatabaseOperator();
@@ -45,7 +47,7 @@ test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL
   const control = () => db.buildControl.findUniqueOrThrow({ where: controlKey(project) });
   const readJob = (key: string) => db.buildJob.findUniqueOrThrow({ where: { projectId_key: { projectId, key } } });
   const readNode = (id: string) => db.buildNode.findUniqueOrThrow({ where: { projectId_id: { projectId, id } } });
-  const pause = (paused: boolean) => operator(project, { action: "pause", paused }, owner);
+  const pause = (paused: boolean) => operator(admin, { action: "pause", paused });
   const claim = (id = workerId) => worker(project, { action: "claim", workerId: id, implementation: true });
 
   await reconcile(project, scanSources(head, [source, helper], path => path === source
@@ -54,7 +56,7 @@ test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL
   await worker(project, {
     action: "poll", workerId, catalog: [{ provider: profile.provider, model: profile.model, name: "Fixture model" }],
   });
-  await operator(project, { action: "profiles", revision: (await control()).revision, profiles: [profile] }, owner);
+  await operator(admin, { action: "profiles", revision: (await control()).revision, profiles: [profile] });
   const page = await readNode(nodeId);
   const dependency = await readNode(helperId);
   const savedPlan = async (id: string) => {
@@ -76,7 +78,7 @@ test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL
 
   async function propose(threadId: string, items: (typeof change)[]) {
     const text = "Keep the Library note when a URL already exists.";
-    const created = await talkOwner(project, { action: "talk", text, profileId: profile.id }, owner);
+    const created = await talkOwner(admin, { action: "talk", text, profileId: profile.id });
     assert.equal(created.projectId, projectId);
     assert.equal(created.state, "queued");
     assert.equal(created.base, head);
@@ -116,7 +118,7 @@ test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL
   await t.test("Start approves the delivered plan and one concurrent claim wins", async () => {
     const threadId = "fixture-plan-thread";
     const { id, runId, jobs: [proposal] } = await propose(threadId, [change]);
-    const start = () => talkOwner(project, { action: "talk-start", id, runId }, owner);
+    const start = () => talkOwner(admin, { action: "talk-start", id, runId });
     const spec = jobSpec.parse(proposal.spec);
     assert.equal(spec.baseRevision, head);
     assert.equal(spec.profileId, profile.id);
@@ -183,7 +185,7 @@ test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL
     await pause(true);
     const threadId = "fixture-card-thread";
     const { id, jobs: [selected, sibling] } = await propose(threadId, [change, secondChange]);
-    await operator(project, { action: "approve", id: selected.id, revision: selected.revision }, owner);
+    await operator(admin, { action: "approve", id: selected.id, revision: selected.revision });
     assert.equal((await control()).paused, false);
     assert.deepEqual((await savedPlan(id)).started, [selected.key]);
     await checkApproval(selected.key);

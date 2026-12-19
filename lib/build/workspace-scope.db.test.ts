@@ -4,7 +4,7 @@ import test from "node:test";
 import { jobSpec, nodeSpec, profilesSpec } from "./contract";
 import { projectForDatabaseOperator, projectIdOf, type BuildProjectContext } from "./project-access";
 import { planKey } from "./talk-policy";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const page = nodeSpec.parse({ kind: "page", name: "Library", app: "both", product: "studio", purpose: "Browse",
@@ -18,10 +18,12 @@ const profiles = profilesSpec.parse([{ id: "fake", enabled: true, model: "fake",
   dataScope: "estio-repository", quality: 2, concurrency: 1, maxAttempts: 1, fallbacks: [] }]);
 
 test("project-bound workspace reads, changes and approvals", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
-  const { addMemory, approveJob, guidanceDoc, jobFile, json, operator, operatorCommand, routed, snapshot } = await import("./store");
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { admin } = await buildTestAdmin(t, fixture);
+  const { addMemory, mutateAsOperator, guidanceDoc, jobFile, json, operator, operatorCommand, routed, snapshot } = await import("./store");
   const project = projectForDatabaseOperator(), projectId = projectIdOf(project);
-  const send = (input: unknown) => operator(project, operatorCommand.parse(input), "owner");
+  const send = (input: unknown) => operator(admin, operatorCommand.parse(input));
   const readControl = () => db.buildControl.findUniqueOrThrow({ where: { id: "build" } });
   const readJob = (id: string) => db.buildJob.findUniqueOrThrow({ where: { id } });
   const marker = "foreign-private", secret = "server-private";
@@ -33,10 +35,10 @@ test("project-bound workspace reads, changes and approvals", { skip: !bin }, asy
       await assert.rejects(snapshot(fake), bad);
       await assert.rejects(guidanceDoc(fake, "guide"), bad);
       await assert.rejects(jobFile(fake, "job", "path"), bad);
-      await assert.rejects(operator(fake, { action: "pause", paused: false }, "owner"), bad);
+      await assert.rejects(operator({ ...admin, project: fake }, { action: "pause", paused: false }), /Operator required/);
       await assert.rejects(addMemory(db, fake, []), bad);
       await assert.rejects(routed(db, fake, {} as never, spec), bad);
-      await assert.rejects(approveJob(db, fake, {} as never, {} as never, "owner"), bad);
+      await assert.rejects(mutateAsOperator({ ...admin, project: fake }, async () => assert.fail()), /Operator required/);
     }
     await assert.rejects(send({ action: "approve", id: "missing", revision: 1 }));
     assert.equal(await db.buildControl.count(), 0);
@@ -178,8 +180,8 @@ test("project-bound workspace reads, changes and approvals", { skip: !bin }, asy
     const before = await readControl();
     const approve = (revision: number) => send({ action: "approve", id: job.id, revision });
     await assert.rejects(approve(2));
-    await assert.rejects(db.$transaction(tx => approveJob(tx, project, { ...before, revision: 2 }, job, "owner")));
-    await assert.rejects(db.$transaction(tx => approveJob(tx, project, before, { ...job, spec: { ...spec, title: "changed" } }, "owner")));
+    await assert.rejects(mutateAsOperator(admin, (_, approve) => approve({ ...before, revision: 2 }, job)));
+    await assert.rejects(mutateAsOperator(admin, (_, approve) => approve(before, { ...job, spec: { ...spec, title: "changed" } })));
     await assert.rejects(send({ action: "revise", id: job.id, revision: 1, spec: { ...spec, nodeIds: ["other"] } }));
     assert.deepEqual(await db.buildTalk.findUnique({ where: { id: talkId } }), talk);
     for (const invalid of [{ ...plan, runId: "stale" }, { ...plan, started: ["foreign-0"] }]) {
@@ -189,8 +191,8 @@ test("project-bound workspace reads, changes and approvals", { skip: !bin }, asy
       assert.deepEqual(await readJob(job.id), job);
     }
     await db.buildTalk.update({ where: { id: talkId }, data: { plan } });
-    await assert.rejects(db.$transaction(async tx => {
-      await approveJob(tx, project, before, job, "owner");
+    await assert.rejects(mutateAsOperator(admin, async (_, approve) => {
+      await approve(before, job);
       throw new Error("Simulate later plan failure");
     }), /later plan failure/);
     assert.deepEqual(await readControl(), before);
@@ -217,7 +219,7 @@ test("project-bound workspace reads, changes and approvals", { skip: !bin }, asy
     const id = "shared", runId = "saved", key = planKey(id, runId, 0);
     const item = { title: "Test", reason: "Synthetic", outcome: "Checked", scope: ["lib/other.ts"], acceptance: ["Checked"] };
     await db.buildTalk.create({ data: { id, projectId, title: "Shared", plan: { runId, items: [item], started: [], at: now } } });
-    await talkOwner(project, { action: "talk-start", id, runId }, "owner");
+    await talkOwner(admin, { action: "talk-start", id, runId });
     const task = await db.buildJob.findUniqueOrThrow({ where: { projectId_key: { projectId, key } } });
     assert.equal(task.state, "approved");
     assert.deepEqual(task.checkpoint, { talkId: id });

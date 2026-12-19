@@ -18,12 +18,28 @@ export function controlKey(project: BuildProjectContext) {
   return { projectId_id: { projectId: projectIdOf(project), id: "build" } };
 }
 
+// Only the request gate can issue an actor. A read may run workspace housekeeping,
+// but cannot authorize a command. Copies (even with a genuine project) fail closed.
+export class BuildForbidden extends Error {
+  constructor() { super("Operator required"); }
+}
+export type BuildAdmin = Readonly<{ project: BuildProjectContext; internalUserId: string; clerkUserId: string }>;
+const issued = new WeakMap<BuildAdmin, "read" | "write">();
+
+export function adminProject(actor: BuildAdmin, access: "read" | "write") {
+  const grant = issued.get(actor);
+  if (!grant || (access === "write" && grant !== "write")) throw new BuildForbidden();
+  return actor.project;
+}
+
 /** Load Next/Clerk only for interactive requests. CLI and worker code share this module. */
 export async function getAdminProject(writeRequest?: Request) {
   const { getDearBuildAdminContext } = await import("./access");
   const actor = await getDearBuildAdminContext();
-  if (!actor || (writeRequest && !sameOrigin(writeRequest))) return null;
-  return { ...actor, project: pilot };
+  if (!actor || (writeRequest && (writeRequest.method !== "POST" || !sameOrigin(writeRequest)))) return null;
+  const admin = Object.freeze({ ...actor, project: pilot });
+  issued.set(admin, writeRequest ? "write" : "read");
+  return admin;
 }
 
 /** Provision 32 independent random bytes per role, encoded as lowercase hex. */
