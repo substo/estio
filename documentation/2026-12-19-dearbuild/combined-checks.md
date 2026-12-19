@@ -1,0 +1,86 @@
+# DearBuild local integration checks
+
+Use a clean test candidate on the Mac. Run the first block as a fresh zsh script from the checkout root. The exit trap clears the temporary copy. The source copy comes from the current commit. The pre-project schema comes from release revision `3b7c7ee7`. Both revisions must exist locally. Use the existing dependency link. Verify the PostgreSQL 17 tools are present. No database URL, session, worker environment or API credentials are needed.
+
+The commands generate both clients in a temporary directory. They copy Prisma packages privately and link the existing dependencies and public assets for reading. The URL on port 1 only satisfies client initialization. Database tests create their own private PostgreSQL clusters. Keep the tests offline and review any new tests before adding them to the suite.
+
+```zsh
+set -e -o pipefail
+export NODE_ENV=test DATABASE_URL=postgresql://127.0.0.1:1/dearbuild_fixture DIRECT_URL=postgresql://127.0.0.1:1/dearbuild_fixture DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin PRISMA_GENERATE_SKIP_AUTOINSTALL=1 CHECKPOINT_DISABLE=1
+fixture=$(mktemp -d /tmp/dearbuild-suite.XXXXXXXX)
+trap 'rm -rf "$fixture"' EXIT
+git archive HEAD -- lib app components prisma scripts package.json tsconfig.json documentation middleware.ts design/taste/form next.config.js | tar -xf - -C "$fixture"
+ln -s "$PWD/public" "$fixture/public"
+python3 - "$fixture" <<'PY'
+import os,sys,shutil,pathlib
+mods=pathlib.Path("node_modules").resolve()
+dest=pathlib.Path(sys.argv[1])/"node_modules"
+dest.mkdir()
+for src in mods.iterdir():
+    if src.name in (".prisma",".cache"):continue
+    if src.name in ("prisma","@prisma"):shutil.copytree(src,dest/src.name)
+    else: os.symlink(src,dest/src.name)
+PY
+git show 3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:prisma/schema.prisma | sed '/provider = "prisma-client-js"/a\
+  output = "./legacy-client"
+' > "$fixture/legacy.prisma"
+export SCAN_ROOT="$PWD"
+cd "$fixture"
+node node_modules/prisma/build/index.js generate --schema legacy.prisma
+export DEARBUILD_TEST_LEGACY_CLIENT="$PWD/legacy-client"
+node node_modules/prisma/build/index.js generate --schema prisma/schema.prisma
+node -e 'if(!require("@prisma/client").Prisma.ModelName.BuildProject)process.exit(1)'
+node --import tsx --test --test-concurrency=2 --test-reporter=tap lib/build/*.test.ts lib/auth/{host-brand,host-routing-policy,estio-public-site-policy}.test.ts lib/website-redirects/{editor-path,policy}.test.ts lib/website/{action-authority.test.ts,knowledge-publication.test.tsx} components/app-shell/app-shell.test.ts 'app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts' 'app/(main)/dearbuild/status.test.ts' | tee result.log | awk '/^not ok|^# (tests|pass|fail|skipped|duration_ms)|error: / {print substr($0,1,240)}' || { grep -A20 "^not ok" result.log | head -85;exit 1; }
+grep -q '^# skipped 0$' result.log
+echo '{"extends":"./tsconfig.json","include":["lib/build/pages.test.ts","app/(main)/dearbuild/product.tsx","lib/build/atlas-inventory.test.ts","lib/build/atlas-preview.test.ts","scripts/atlas-preview.ts","app/api/build/**/*.ts","app/(main)/dearbuild/design/page.tsx","scripts/build-external.ts","scripts/build-recheck.ts","scripts/build/seed-stories.ts","lib/build/access.test.ts","lib/build/external.test.ts","lib/build/story.test.ts","lib/build/*.db.test.ts"],"compilerOptions":{"incremental":false,"noEmit":true}}' > focused.json
+node node_modules/typescript/bin/tsc -p focused.json
+python3 -B scripts/build_worker_recovery.test.py
+```
+
+Check the exit status and the test totals. Require zero skips, including the legacy client after restore. The TypeScript command covers selected entry points and their imports. This check does not exercise a signed-in browser, a live service, production throughput or the full application build.
+
+## Additional full-map rehearsal at d139507f
+
+For the additional check, run the following block inside the temporary source copy after both client generations and before the Node suite. The temporary file is outside the Git candidate. The scanner reads paths and hashes from the clean candidate. This fixture adds a synthetic administrator and membership only in the temporary cluster. It never calls the worker service. The test checks startup authorization, replay denial and the public workspace projection together.
+
+```zsh
+cat > lib/build/full-map.fixture.ts <<'TS'
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildTestDatabase} from "./test-postgres";
+import {projectForDatabaseOperator} from "./project-access";
+import {scanRepository} from "./scanner";
+import {execFileSync} from "node:child_process";
+import {authorizeWorkerStart,admitWorkerStart} from "./worker-admission";
+test("reconcile full map twice and admit one synthetic start with the guard installed",async t=>{
+  const root=process.env.SCAN_ROOT!;
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+  assert.equal(git('status','--porcelain'),'');
+  const scan=scanRepository(root);
+  assert.equal(git('rev-parse','HEAD'),scan.head);assert.equal(git('status','--porcelain'),'');
+  const {db,sql}=await buildTestDatabase(t,process.env.DEARBUILD_TEST_PG_BIN!);
+  const {reconcile,snapshot}=await import("./store");
+  const project=projectForDatabaseOperator();
+  const first=await reconcile(project,scan);
+  const counts=async()=>Promise.all([db.buildNode.count(),db.buildEdge.count(),db.buildControl.findFirstOrThrow(),db.buildJob.count(),db.buildTalk.count(),db.buildNode.count({where:{spec:{path:['kind'],equals:'page'}}})]);
+  const before=await counts();
+  assert.equal(first.changed,scan.files.length); assert.equal(before[0],scan.files.length);assert.equal(before[1],scan.files.reduce((n,f)=>n+f.imports.length,0));assert.equal(before[3]+before[4],0);
+  const second=await reconcile(project,scan);
+  assert.deepEqual(await counts(),before);
+  assert.equal(second.changed,0);assert.equal(second.affected,0);assert.equal(second.renamed,0);
+  sql("-c",`ALTER TABLE "User" ADD COLUMN "authRealm" text, ADD COLUMN "platformRole" text, ADD COLUMN "clerkId" text;
+    INSERT INTO "User" VALUES ('owner','estio','PLATFORM_ADMIN','clerk');
+    INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','owner','OWNER')`);
+  const target={workerId:"mac",revision:scan.head,configDigest:"b".repeat(64)};
+  const grant=await authorizeWorkerStart(db,project,{authority:"owner",internalUserId:"owner",clerkUserId:"clerk",host:"estio",impersonating:false},target,{source:"independent-operator",writersStopped:true,checkedAtMs:Date.now()-50});
+  const admit=()=>admitWorkerStart(db,project,{authority:"worker",...target},grant.authorizationId);
+  const receipt=await admit();await assert.rejects(admit);
+  const state=await snapshot(project);
+  assert.equal(state.nodes.length,before[0]);assert.equal(state.edges.length,before[1]);assert.equal(state.jobs.length,0);
+  const visible=JSON.stringify(state);
+  for (const key of ["workerAdmission",grant.authorizationId,receipt.receiptId]) assert.equal(visible.includes(key),false);
+  console.log({revision:scan.head,nodes:before[0],edges:before[1],pages:before[5],repeatChanges:second.changed,receiptHidden:true,replayDenied:true});
+});
+TS
+node --import tsx --test --test-reporter=tap lib/build/full-map.fixture.ts
+```

@@ -62,3 +62,11 @@ A separate full-map check read the clean Git candidate with the repository scann
 3. **2.1b5 — Worker operations.** Bind worker permissions to the same project and repository. Use project-scoped checks for claims, conversation references, leases, checkpoints and retries. Keep execution disabled during diagnostics.
 
 The combined suite passed 224 Node tests with no skips and seven Python recovery tests. Focused strict TypeScript and whitespace checks passed. Temporary sources and disposable clusters were removed. The clean unpublished task checkout remains available for integration. It had no compiler cache. No live worker, shared database, full build or deployment was involved.
+
+## Task 2.1b2 — Workspace queries and approvals
+
+Reviewed `b2f1301a` on `t3/dearbuild-workspace-scope` and included it as `db009220`. The [workspace contract](workspace-scope.md) scopes data before applying the 200-job limit. Approval checks include node revisions, the current plan and earlier started work. Browser responses omit worker admission metadata, leases and local checkout paths. The combined operator API still calls conversation readers. Task 2.1b3 covers those paths.
+
+The initial combination with inventory changes passed 234 Node tests. After adding [the startup migration](phase-1.md) and applying it in the shared fixture, `d139507f` passed 242 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The [reproduction guide](combined-checks.md) includes the old and current Prisma clients and a separate full-map check. The temporary source copies and database clusters were removed. Both task checkouts were clean, had no compiler cache and remain available for integration because the commits are unpublished.
+
+The next parallel changes use separate modules. Task 2.1b3 owns conversations, plan creation, archives and relay. Task 2.1b4b2 owns daily review, watch reads and updates, job selection and claim context. The latter includes the selection part of 2.1b5. Renewals, completion, workflow actions, cache isolation, credential scope and worker operation checks remain separate. No live database, real membership, service change, push, build or deployment occurred.

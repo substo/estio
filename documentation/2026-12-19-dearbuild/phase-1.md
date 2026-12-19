@@ -131,3 +131,11 @@ The first combined TypeScript check found a missing `NODE_ENV` in the fixture's 
 Reviewed `7f4d71e8` from `t3/72e8338b` and included it as `11dac6b7`. Settings now labels the last saved update. An identical scan leaves this time unchanged. The Mac heartbeat and execution queue stay separate. See [the full-map check](phase-2.md) for the repeated scan result.
 
 Repeated all five status tests on the combined candidate. The task reported twelve offline Chrome fixtures from 320 to 1440 pixels with no horizontal overflow. Those fixtures used simplified styles outside the full app shell. The task checkout is clean, unpublished and retained for integration. It had no compiler cache. No live verification or deployment occurred.
+
+## Task 1.5b2 — Startup checks at full map size
+
+Reviewed `0c8fa1b6` on `t3/scalable-project-admission-sync` and included it as `e4dc0c35`. The [new migration and admission logic](worker-admission.md) replace the 32-row limit. Ordinary writers take a shared key lock on the project row. The startup transaction requires exclusive access and checks the ledger again. Disabled or incomplete database protection prevents authorization. The recovery command still refuses activation.
+
+The [combined fixture](combined-checks.md) at `d139507f` applied both project migrations before workspace and inventory tests. The full-map rehearsal saved 2,436 nodes, 9,161 links and 161 pages. An identical second scan changed zero records. One synthetic startup succeeded and a replay failed. The workspace response contained neither the authorization ID nor the receipt ID. No job or conversation was created.
+
+The suite included migration rollback, legacy client writes before and after restore, competing requests and late work beyond the former cutoff. This resolves the test-size blocker only. There is no production caller. Keep the separate operation checks, owner membership and service authorization requirements for 1.5c. Measure live contention separately before enabling the service.
