@@ -114,3 +114,5 @@ Land dependent changes only after the parent change passes review. Parallel task
 - Keep the implementation backlog and test outcomes attached to this plan. A failing handoff returns to its owner with the exact failure. Review the combined result for changes in authority, data loss, silent execution, duplicated systems and new operational dependencies before the next release.
 
 [First-batch baseline and integration checks](2026-12-19-dearbuild/baseline.md)
+
+[Phase 1 implementation and verification log](2026-12-19-dearbuild/phase-1.md)
