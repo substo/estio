@@ -7,7 +7,8 @@ import { scannedPageApp } from "./product-identity-page";
 import { confirmedProductSubject } from "./product-identity-store";
 import { BuildForbidden } from "./project-access";
 import type { LibraryReviewNote } from "./review-note";
-import { withLibraryReviewNote } from "./review-note-history";
+import { reviewNoteFeaturesByteLimit, type ReviewNoteFeatures } from "./review-note-features-api";
+import { withLibraryReviewNote, type ReviewHistoryEntry } from "./review-note-history";
 import { sourceFileId } from "./scanner";
 
 const file = "app/(main)/studio/(tenant)/library/page.tsx";
@@ -15,19 +16,8 @@ const pageId = sourceFileId(file);
 type Row = { id: string; spec: unknown; revision: number };
 type Page = Row & { head: string };
 type Link = Row & { edgeId: string; fromId: string; toId: string; evidence: unknown };
-type Candidate = {
-  id: string; revision: number; app: "estio" | "both"; name: string; purpose: string;
-  link: "owner-described" | "verified";
-  match: "name" | "alias" | "weak-name" | "weak-alias" | "none";
-  placement: "consistent" | "conflict" | "unknown";
-};
-type Result = {
-  status: "suggestion" | "choose" | "review";
-  reason: "linked-name" | "linked-alias" | "multiple-features" | "page-or-region" | "placement-uncertain" |
-    "weak-text" | "competing-actions" | "changed-revision" | "library-unavailable" | "incomplete-links" | "limit" | "no-feature";
-  partial: boolean;
-  candidates: Candidate[];
-};
+type Result = Omit<ReviewNoteFeatures, "eventId">;
+type Candidate = Result["candidates"][number];
 
 const normalize = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 const boundary = /[\p{L}\p{M}\p{N}\p{Cs}_-]/u;
@@ -117,7 +107,19 @@ function incomplete(reason: "library-unavailable" | "incomplete-links" | "limit"
 /** Private owner advice only. No association, pin resolution, approval or work. */
 export async function suggestLibraryNoteFeatures(eventId: string) {
   if (arguments.length !== 1) throw new BuildForbidden();
+  return libraryNoteFeatures(eventId);
+}
+
+/** Keep the original POST actor and session across the body stream and the complete read. */
+export async function readLibraryNoteFeatures(eventId: string, entry: ReviewHistoryEntry) {
+  if (!entry) throw new BuildForbidden();
+  const result = await libraryNoteFeatures(eventId, entry);
+  return result && { eventId, ...result };
+}
+
+function libraryNoteFeatures(eventId: string, entry?: ReviewHistoryEntry) {
   return withLibraryReviewNote<Result>(eventId, async (tx, projectId, note) => {
+    if (note.eventId !== eventId) throw new BuildForbidden();
     const pages = await tx.$queryRaw<Page[]>`
       SELECT n.id, n.revision, n.spec, c.worker->>'head' AS head
       FROM "BuildNode" n JOIN "BuildControl" c ON c."projectId" = n."projectId" AND c.id = 'build'
@@ -158,6 +160,7 @@ export async function suggestLibraryNoteFeatures(eventId: string) {
       else candidates.push(item);
     }
     const result = decide(note, page.head !== note.release.revision, candidates, partial);
-    return Buffer.byteLength(JSON.stringify(result)) <= 32 * 1024 ? result : incomplete("limit");
-  });
+    const output = entry ? { eventId, ...result } : result;
+    return Buffer.byteLength(JSON.stringify(output)) <= reviewNoteFeaturesByteLimit ? result : incomplete("limit");
+  }, entry);
 }

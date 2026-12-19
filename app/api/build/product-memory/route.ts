@@ -9,6 +9,8 @@ import { pendingDecisions, pendingDecisionsRequest } from "@/lib/build/pending-d
 import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
 import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail } from "@/lib/build/review-history-api";
+import { readLibraryNoteFeatures } from "@/lib/build/review-note-features";
+import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/review-note-features-api";
 import { activeOwnerSession, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
 import { ownerDiscussions, ownerDiscussionsRequest } from "@/lib/build/subject-discussions-api";
@@ -21,7 +23,7 @@ const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
-  recentReviewNotesRequest, readReviewNoteRequest,
+  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -47,8 +49,12 @@ export async function POST(request: Request) {
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
+    const entry = { request, actor, sessionId: initial.sessionId };
+    if (input.action === "suggest-review-note-features") {
+      const result = await readLibraryNoteFeatures(input.eventId, entry);
+      return Response.json(reviewNoteFeaturesFor(input.eventId).parse(result), { headers });
+    }
     if (input.action === "recent-review-notes" || input.action === "read-review-note") {
-      const entry = { request, actor, sessionId: initial.sessionId };
       const result = input.action === "recent-review-notes"
         ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
         : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));

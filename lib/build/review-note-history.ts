@@ -14,7 +14,7 @@ const library = {
 } as const;
 type Scope = typeof library & { projectId: string; reviewerId: string };
 type Tx = Prisma.TransactionClient;
-type Entry = Readonly<{ request: Request; actor: BuildAdmin; sessionId: string }>;
+export type ReviewHistoryEntry = Readonly<{ request: Request; actor: BuildAdmin; sessionId: string }>;
 
 export async function activeOwnerSession() {
   const { isAuthenticated, sessionStatus, tokenType, actor, userId, sessionId } = await auth();
@@ -26,7 +26,7 @@ export async function activeOwnerSession() {
 const override = /^x(?:dearbuild|build|estio)?(?:review)?(?:actor|reviewer|author|user|clerkuser|internaluser|account|session|location|studiotenant|edition|environment|origin|route|event)(?:id|key|template)?$/;
 
 // DearBuild owner read only. No Studio records, Location selection or Review ticket.
-async function ownerSession(entry?: Entry) {
+async function ownerSession(entry?: ReviewHistoryEntry) {
   const h = await headers();
   const host = h.get("host");
   if (process.env.DEARBUILD_REVIEW_ENVIRONMENT !== library.environment ||
@@ -70,7 +70,7 @@ async function ownerVersions(tx: Tx, scope: Scope, lock: boolean) {
   return rows[0].versions;
 }
 
-async function readAsAuthor<T>(entry: Entry | undefined, read: (tx: Tx, scope: Scope) => Promise<T>,
+async function readAsAuthor<T>(entry: ReviewHistoryEntry | undefined, read: (tx: Tx, scope: Scope) => Promise<T>,
   isolationLevel: "ReadCommitted" | "RepeatableRead" = "ReadCommitted") {
   try {
     const initial = await ownerSession(entry);
@@ -103,7 +103,7 @@ async function readAsAuthor<T>(entry: Entry | undefined, read: (tx: Tx, scope: S
 }
 
 /** A bounded index of the author's observations. Never load prose for this list. */
-export function recentLibraryReviewNotes(entry?: Entry) {
+export function recentLibraryReviewNotes(entry?: ReviewHistoryEntry) {
   return readAsAuthor(entry, async (tx, scope) => {
     const rows = await tx.buildReviewNote.findMany({
       where: scope, orderBy: [{ recordedAt: "desc" }, { eventId: "desc" }], take: recentReviewNoteLimit + 1,
@@ -116,7 +116,7 @@ export function recentLibraryReviewNotes(entry?: Entry) {
 }
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */
-export function readLibraryReviewNote(eventId: string, entry?: Entry) {
+export function readLibraryReviewNote(eventId: string, entry?: ReviewHistoryEntry) {
   return withLibraryReviewNote(eventId, async (_tx, _projectId, note) => note, entry);
 }
 
@@ -128,7 +128,7 @@ type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"> & {
 /** Internal server composition. Finish related reads before the final locked owner checks. */
 export function withLibraryReviewNote<T>(eventId: string, project: (
   tx: Pick<Tx, "$queryRaw">, projectId: string, note: SavedNote,
-) => Promise<T>, entry?: Entry) {
+) => Promise<T>, entry?: ReviewHistoryEntry) {
   return readAsAuthor(entry, async (tx, scope) => {
     if (!isLibraryReviewEventId(eventId)) throw new BuildForbidden();
     const row = await tx.buildReviewNote.findUnique({
