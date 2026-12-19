@@ -22,8 +22,8 @@ const query = z.union([
 export type SubjectBriefingQuery = z.input<typeof query>;
 type Tx = Prisma.TransactionClient;
 type Node = { id: string; spec: unknown; revision: number };
-const maxCandidates = 128;
-const maxEvents = 256;
+export const maxCandidates = 128;
+export const maxEvents = 256;
 const review = { status: "review", reason: "identity" } as const;
 const unavailable = { status: "unavailable", reason: "read-failed" } as const;
 
@@ -124,17 +124,22 @@ function serializationFailure(error: unknown) {
     (error.code === "P2034" || (error.code === "P2010" && error.meta?.code === "40001"));
 }
 
-/** Private owner memory only. No job, release, execution or delivery evidence. */
-export async function readSubjectBriefing(input: SubjectBriefingQuery) {
+/** Internal server readers only. Bind the direct lookup to the same actor and snapshot. */
+export async function withBriefingSnapshot<T>(read: (
+  tx: Tx, projectId: string, direct: (input: SubjectBriefingQuery) => ReturnType<typeof briefing>,
+) => Promise<T>) {
   try {
     const actor = await getAdminProject();
     if (!actor) throw new BuildForbidden();
     return await db.$transaction(async tx => {
       await checkOperator(tx, actor, "before");
-      const parsed = query.safeParse(input);
+      const projectId = projectIdOf(actor.project);
       let result;
       try {
-        result = parsed.success ? await briefing(tx, projectIdOf(actor.project), parsed.data) : review;
+        result = await read(tx, projectId, async input => {
+          const parsed = query.safeParse(input);
+          return parsed.success ? briefing(tx, projectId, parsed.data) : review;
+        });
       } catch (error) {
         if (!(error instanceof BuildConflict)) throw error;
         result = unavailable;
@@ -147,10 +152,20 @@ export async function readSubjectBriefing(input: SubjectBriefingQuery) {
         throw error;
       }
       return result;
-    }, { isolationLevel: "RepeatableRead" });
+    }, { isolationLevel: "RepeatableRead" }).catch(async error => {
+      // A concurrent node change can abort the lookup before the final
+      // account check. Recheck only the original actor, never retry the read.
+      if (serializationFailure(error)) await db.$transaction(tx => checkOperator(tx, actor, "lock"));
+      throw error;
+    });
   } catch (error) {
     if (error instanceof BuildForbidden) return { status: "denied" } as const;
     if (serializationFailure(error)) return review;
     return unavailable;
   }
+}
+
+/** Private owner memory only. No job, release, execution or delivery evidence. */
+export function readSubjectBriefing(input: SubjectBriefingQuery) {
+  return withBriefingSnapshot((_tx, _projectId, direct) => direct(input));
 }
