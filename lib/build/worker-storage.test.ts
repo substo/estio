@@ -7,6 +7,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { adoptDelivery, prepareDelivery, verifyDelivery } from "./delivery";
 import { inventoryRepository } from "./inventory-evidence";
+import * as watchReceipts from "./watch-receipts";
 import { approvalPath, jobStorage, privateDirectory, readApproval, readPrivateJson, workerStorage, writePrivateJson } from "./worker-storage";
 
 function fixture(t: TestContext) {
@@ -176,6 +177,7 @@ test("the worker writes only its scoped checkpoint and result, and holds legacy 
   const deps: Record<string, unknown> = {
     "node:path": path, "node:crypto": { createHash }, "node:fs": { existsSync: () => false, readFileSync: () => { throw Error(); } },
     "node:child_process": { execFileSync: () => head },
+    "../lib/build/watch-receipts": watchReceipts,
     "../lib/build/worker-storage": { jobStorage, privateDirectory, workerStorage, writePrivateJson },
     "../lib/build/worker-diagnostics": { workerMode: () => ({ mode: "once" }),
       workerInventory: () => () => () => ({ scan: { head, files: [] }, changed: 0 }) },
@@ -193,6 +195,10 @@ test("the worker writes only its scoped checkpoint and result, and holds legacy 
       env: { ...env, BUILD_EXECUTOR: "cli", BUILD_CLI_IMPLEMENTATION: "1", BUILD_WORKER_SECRET: "x".repeat(64) } },
     fetch: async (_: URL, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
+      if (body.action === "poll") {
+        assert.equal(body.watchProtocol, watchReceipts.watchProtocol);
+        return Response.json({ paused: false, watch: [] });
+      }
       if (body.action === "claim") return Response.json({ job: { id: job, root, projectId: "other", repository: "foreign",
         checkpoint: { ...prior, workflow: { claim: { attemptId: privateId } } }, spec: { taskType: "implementation", baseRevision: head }, attempt: {} } });
       if (body.action === "complete") events.push(body.checkpoint.localCheckpoint);
