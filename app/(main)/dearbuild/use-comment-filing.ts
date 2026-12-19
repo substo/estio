@@ -10,16 +10,26 @@ import { BuildRequestError, useBuildRequests } from "./access-boundary";
 export type FilingItem = NonNullable<LibraryAssociationReview["current"]>;
 export type FilingIntent = { command: LibraryAssociationCommand; feature?: LibraryAssociationReview["choices"]["candidates"][number] };
 type Draft = { reason: string; outcome: string };
-type Recovery = { minimum: number; draft: Draft; pending?: FilingIntent };
+type Recovery = { draft: Draft; pending?: FilingIntent };
 const empty = { reason: "", outcome: "" };
 
-// Only prose, revision floors and unresolved writes survive leaving a comment.
-// A new review always needs a new, explicit selection.
+// Drafts, revision floors and unresolved writes survive leaving a comment.
 export function useFilingSession(unavailable: boolean) {
-  const { association } = useBuildRequests();
+  const { association, isDenied } = useBuildRequests();
   const [records] = useState(() => new Map<string, Recovery>());
+  const [revisions] = useState(() => new Map<string, number>());
+  const [writes, setWrites] = useState(() => new Map<string, number>());
   const [disabled, setDisabled] = useState(false);
   const stopped = useRef(false);
+  const memoryAvailable = useRef(!unavailable);
+  useLayoutEffect(() => {
+    memoryAvailable.current = !unavailable;
+    if (unavailable) setWrites(new Map());
+    return () => {
+      memoryAvailable.current = false;
+      revisions.clear();
+    };
+  }, [revisions, unavailable]);
   useLayoutEffect(() => {
     stopped.current = unavailable || disabled;
     if (stopped.current) records.clear();
@@ -40,7 +50,34 @@ export function useFilingSession(unavailable: boolean) {
       throw error;
     }
   }
-  return { records, disabled, send, available: () => !stopped.current };
+  const minimumRevision = (eventId: string) => revisions.get(eventId) ?? 0;
+  function observeRevision(eventId: string, revision: number) {
+    if (memoryAvailable.current && !isDenied() && revision > minimumRevision(eventId)) revisions.set(eventId, revision);
+  }
+  function countWrite(eventId: string, delta: number) {
+    if (!memoryAvailable.current || isDenied()) return;
+    setWrites(previous => {
+      const next = new Map(previous);
+      const count = (next.get(eventId) ?? 0) + delta;
+      if (count > 0) next.set(eventId, count);
+      else next.delete(eventId);
+      return next;
+    });
+  }
+  async function submit(command: LibraryAssociationCommand) {
+    const { eventId } = command;
+    countWrite(eventId, 1);
+    try {
+      const receipt = associationReceiptFor(command).parse(await send(command));
+      // A late receipt raises the floor without changing the saved retry command.
+      if (receipt) observeRevision(eventId, receipt.revision);
+      return receipt;
+    } finally {
+      countWrite(eventId, -1);
+    }
+  }
+  return { records, disabled, send, submit, available: () => !stopped.current, minimumRevision, observeRevision,
+    writing: (eventId: string) => writes.has(eventId) };
 }
 export type FilingSession = ReturnType<typeof useFilingSession>;
 
@@ -55,7 +92,7 @@ export function useCommentFiling({ eventId, filing, canRequest, missing }: Filin
   const [busy, setBusy] = useState<Busy>();
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
-  const [record, setRecord] = useState<Recovery>(() => filing.records.get(eventId) ?? { minimum: 0, draft: empty });
+  const [record, setRecord] = useState<Recovery>(() => filing.records.get(eventId) ?? { draft: empty });
   const operation = useRef<symbol | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -88,9 +125,8 @@ export function useCommentFiling({ eventId, filing, canRequest, missing }: Filin
     const token = Symbol();
     operation.current = token;
     const active = () => operation.current === token && canRequest() && filing.available();
-    let minimum = record.minimum;
     const unavailable = () => {
-      filing.records.set(eventId, { minimum, draft: empty });
+      filing.records.set(eventId, { draft: empty });
       missing();
     };
     setBusy(phase);
@@ -105,13 +141,11 @@ export function useCommentFiling({ eventId, filing, canRequest, missing }: Filin
     try {
       if (typeof action === "object") {
         remember({ ...record, pending: action });
-        const value = await filing.send(action.command);
+        const receipt = await filing.submit(action.command);
         if (!active()) return;
-        const receipt = associationReceiptFor(action.command).parse(value);
         if (!receipt) return unavailable();
         phase = "review";
-        minimum = Math.max(minimum, receipt.revision);
-        remember({ minimum, draft: empty });
+        remember({ draft: empty });
         setNotice(`Change ${receipt.revision} was saved.`);
         setBusy("review");
       }
@@ -135,9 +169,9 @@ export function useCommentFiling({ eventId, filing, canRequest, missing }: Filin
       }
       const value = await filing.send({ action: "review", eventId });
       if (!active()) return;
-      const snapshot = associationReviewFor(eventId, minimum).parse(value);
+      const snapshot = associationReviewFor(eventId, filing.minimumRevision(eventId)).parse(value);
       if (!snapshot) return unavailable();
-      remember({ ...(typeof action === "object" ? { draft: empty } : record), minimum: snapshot.current?.revision ?? 0 });
+      filing.observeRevision(eventId, snapshot.current?.revision ?? 0);
       setReview(snapshot);
     } catch (error) {
       if (!active()) return;

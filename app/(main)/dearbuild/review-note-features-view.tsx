@@ -6,6 +6,7 @@ import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest, type ReviewNoteFeatur
 import { BuildRequestError } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
 import type { FilingSession } from "./use-comment-filing";
+import { CommentDelivery, useCommentDelivery } from "./review-note-delivery";
 import { CommentFiling } from "./review-note-filing";
 import { readReviewOverview, reviewFeatureIsCurrent, ReviewNoteOverview, type ReviewFeature, type ReviewOverview } from "./review-note-overview";
 
@@ -56,6 +57,10 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, filing, miss
   const compareButton = useRef<HTMLButtonElement>(null);
   const heading = useId();
   const inspecting = !!overview;
+  const delivery = useCommentDelivery({
+    eventId, session, filing, disable, missing, comparisonPending: comparison?.status === "loading",
+    conflict: () => setComparison(previous => previous && { status: "changed" }),
+  });
   const changed = overview && (overview.status === "loading" || overview.status === "ready") &&
     !reviewFeatureIsCurrent(session, overview.feature);
 
@@ -76,6 +81,7 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, filing, miss
 
   async function compare() {
     if (pending.current || !session.canRequest() || comparison?.status === "invalid") return;
+    delivery.invalidate();
     const token = Symbol();
     pending.current = token;
     const current = () => pending.current === token && session.canRequest();
@@ -96,6 +102,7 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, filing, miss
 
   async function inspect(feature: ReviewFeature, button?: HTMLButtonElement) {
     if (pending.current || !session.canRequest()) return;
+    delivery.invalidate();
     if (button) opener.current = button;
     const token = Symbol();
     pending.current = token;
@@ -117,7 +124,9 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, filing, miss
     <div hidden={inspecting}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="min-w-0 space-y-3">{children}</div>
-        <CommentFiling eventId={eventId} filing={filing} canRequest={session.canRequest} missing={missing}>
+        <CommentFiling eventId={eventId} filing={filing} canRequest={session.canRequest} missing={missing}
+          onReview={delivery.invalidate} delivery={<CommentDelivery delivery={delivery}
+            comparison={comparison?.status === "ready" ? comparison.result : undefined} />}>
           <section aria-labelledby={heading} className="space-y-3">
             <h3 id={heading} className="font-medium">Library features</h3>
             <FormButton ref={compareButton} size="sm" onClick={() => void compare()}

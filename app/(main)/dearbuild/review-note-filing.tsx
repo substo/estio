@@ -153,31 +153,27 @@ function FilingPanel({ editor }: { editor: Editor }) {
   </section>;
 }
 
-function FilingDisclosure({ children, ...props }: FilingProps & { children: ReactNode }) {
+export function CommentFiling({ children, delivery, onReview, ...props }: FilingProps & {
+  children: ReactNode;
+  delivery: ReactNode;
+  onReview: () => void;
+}) {
   const editor = useCommentFiling(props);
+  const open = editor.open && !props.filing.disabled;
   const returning = useRef(false);
-  useLayoutEffect(() => {
-    if (!editor.open && returning.current) editor.trigger.current?.focus();
-    returning.current = editor.open;
-  }, [editor.open, editor.trigger]);
-  return <>
-    <div hidden={editor.open} className="space-y-3">
-      {children}
-      <FormButton ref={editor.trigger} size="sm" onClick={editor.refresh}>Review filing</FormButton>
-    </div>
-    {editor.open && <FilingPanel editor={editor} />}
-  </>;
-}
-
-export function CommentFiling(props: FilingProps & { children: ReactNode }) {
   const disabled = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
-    if (props.filing.disabled && document.activeElement === document.body) disabled.current?.focus();
-  }, [props.filing.disabled]);
+    if (!open && returning.current) (editor.trigger.current ?? disabled.current)?.focus();
+    returning.current = open;
+  }, [open, editor.trigger]);
   return <div className="min-w-0 space-y-3 border-t border-form-line pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
-    {props.filing.disabled ? <>
-      {props.children}
-      <p role="status" tabIndex={-1} ref={disabled}>Filing and correction history are disabled. You can still compare features.</p>
-    </> : <FilingDisclosure {...props} />}
+    <div hidden={open} className="space-y-3">
+      {children}
+      {props.filing.disabled
+        ? <p role="status" tabIndex={-1} ref={disabled}>Filing and correction history are disabled. You can still compare features.</p>
+        : <FormButton ref={editor.trigger} size="sm" onClick={() => { onReview(); editor.refresh(); }}>Review filing</FormButton>}
+      {delivery}
+    </div>
+    {open && <FilingPanel editor={editor} />}
   </div>;
 }

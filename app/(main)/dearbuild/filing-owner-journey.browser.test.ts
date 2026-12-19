@@ -118,13 +118,24 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   await filing.getByRole("listitem").last().getByText(reason.trim()).waitFor();
   assert.equal(await filing.getByRole("listitem").count(), 6);
   for (const text of [note.comment, note.goal]) assert.equal(await dialog.getByText(text.trim()).textContent(), text);
+  delete process.env[key];
+  const routing = { action: "read-review-note-routing", eventId };
+  await press("Back to features");
+  await press("Check delivery");
+  const checked = await next(memory);
+  assert.deepEqual(checked.input, routing);
+  assert.deepEqual(checked.output, { eventId, current: { revision: 6, disposition: "undecided", target: null },
+    delivery: { state: "unknown", reason: "no-evidence" } });
+  const delivery = dialog.getByRole("region", { name: "Delivery check" });
+  await delivery.getByText("Unfiled · Assignment removed").waitFor();
+  await delivery.getByText("No routing record is available. Delivery is unknown.").waitFor();
   const [saved, changes, ...rest] = await state();
   assert.deepEqual(saved, original);
   assert.equal(changes.length, 6);
   assert.deepEqual(rest, other);
   await revokeOwner();
-  await press("Refresh filing");
-  await next(route, { status: 403 });
+  await press("Refresh delivery");
+  assert.deepEqual((await next(memory, { status: 403 })).input, routing);
   await denied(page);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
 });
