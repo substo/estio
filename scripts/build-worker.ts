@@ -10,6 +10,7 @@ import { checkGithub } from "../lib/build/watch";
 import { extractProposals, extractScreen, proposalInstruction } from "../lib/build/contract";
 import { guidanceFiles, playbookDefaults, skillsDir } from "../lib/build/playbook";
 import { scanRepository } from "../lib/build/scanner";
+import { diagnoseWorker, workerMode } from "../lib/build/worker-diagnostics";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -17,6 +18,22 @@ import { createHash } from "node:crypto";
 /** Only these stop the worker: a writer may still be running, so nothing may be retried until the owner reconciles. */
 class FatalWorkerError extends Error {}
 async function main() {
+  const command = workerMode(process.argv.slice(2));
+  if (!command) {
+    console.error("Invalid Build worker arguments. Use --preflight or --inventory [--dry-run | --apply FULL_COMMIT].");
+    process.exitCode = 2;
+    return;
+  }
+  if (command.mode === "preflight" || command.mode === "inventory") {
+    const report = await diagnoseWorker(command, process.env, process.argv[1]);
+    console.log(JSON.stringify(report));
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
+  await runWorker(command.mode === "once");
+}
+
+async function runWorker(once: boolean) {
   const origin = new URL(process.env.BUILD_ORIGIN ?? "http://localhost:3000");
   if (origin.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(origin.hostname)) throw new Error("Use HTTPS except loopback");
   if (origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) throw new Error("BUILD_ORIGIN must be a bare origin");
@@ -219,7 +236,7 @@ async function main() {
       await new Promise(resolve => setTimeout(resolve, 10000));
     }
   };
-  if (process.argv.includes("--once")) { await cycle(); return; }
+  if (once) { await cycle(); return; }
   void talkLoop(); void usageLoop(); void mergeLoop();
   // A failed cycle (server restarting during a deploy, network) is retried; a held lease simply expires and is
   // reported as blocked, never retried automatically. Only a possibly-running writer stops the worker.

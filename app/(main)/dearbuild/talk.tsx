@@ -22,11 +22,11 @@ const needsYou = (t: Talk) => t.state === "waiting" || t.state === "error" || (!
  * Conversations open in a side sheet so the Product list never moves.
  */
 export function TalkEntry({ talks, past, open }: { talks: Talk[]; past: number; open: (view: TalkView) => void }) {
-  return <section aria-label="Talk to Build" className="space-y-2">
+  return <section aria-label="Talk to DearBuild" className="space-y-2">
     <div className="flex items-center gap-3">
       <button onClick={() => open({ mode: "new", n: Date.now() })} className="flex min-w-0 flex-1 items-center gap-3 rounded-full bg-form-soft px-4 py-2.5 text-left text-sm text-form-muted hover:bg-form-soft-hover focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
         <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4 shrink-0"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.5 3v-3A2.5 2.5 0 0 1 4 10.5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
-        <span className="truncate">Talk to Build: what do you want to build or change?</span>
+        <span className="truncate">Talk to DearBuild</span>
       </button>
       {past > 0 && <button onClick={() => open({ mode: "past" })} className="shrink-0 text-sm text-muted-foreground underline underline-offset-2">Past conversations · {past}</button>}
     </div>
@@ -44,6 +44,7 @@ type SheetProps = { view: TalkView; setView: (v: TalkView) => void; talks: Talk[
 /** The conversation sheet: a conversation with its plan linked to Product, a new conversation, or past conversations. */
 export function TalkSheet({ view, setView, talks, past, jobs, paused, blocker, reload, models, reveal }: SheetProps) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [loaded, setLoaded] = useState<Talk | null>(null);
   const id = view?.mode === "talk" ? view.id : null;
   const talk = id ? talks.find(t => t.id === id) ?? (loaded?.id === id ? loaded : null) : null;
@@ -82,11 +83,21 @@ export function TalkSheet({ view, setView, talks, past, jobs, paused, blocker, r
   return <Sheet open={!!view} onOpenChange={o => { if (!o) setView(null); }}>
     <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 focus:outline-none sm:max-w-xl"
       // Reading a conversation shouldn't raise the iPad keyboard or highlight a button; a new one focuses its box.
-      onOpenAutoFocus={e => { if (view?.mode !== "new") { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); } }}>
+      onOpenAutoFocus={event => {
+        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (view?.mode !== "new") {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }
+      }}
+      onCloseAutoFocus={event => {
+        event.preventDefault();
+        returnFocus.current?.focus({ preventScroll: true });
+      }}>
       <div className="space-y-1 border-b px-5 pb-3 pr-12 pt-5">
         <SheetTitle className="text-base font-semibold leading-snug">{title}</SheetTitle>
         <SheetDescription className="text-xs">{view?.mode === "past" ? "Archived when their work was done, or when you closed them. Open one to read it or reopen it."
-          : view?.mode === "new" ? "Build asks questions, checks the code, then proposes small tasks you start with one tap." : talk?.state === "execution" ? "Execution conversation · synced from T3 on the Mac." : talk ? talkWords(talk) : "Loading…"}</SheetDescription>
+          : view?.mode === "new" ? "DearBuild asks questions, checks the code, then proposes small tasks you start with one tap." : talk?.state === "execution" ? "Execution conversation · synced from T3 on the Mac." : talk ? talkWords(talk) : "Loading…"}</SheetDescription>
       </div>
       {view?.mode === "past" && <PastList past={past} open={id => setView({ mode: "talk", id })} />}
       {view?.mode === "new" && <Composer key={view.n} seed={view.seed} busy={busy} models={models} onSend={async (text, profileId) => { const r = await post({ action: "talk", text, ...(profileId ? { profileId } : {}) }); if (r?.id) setView({ mode: "talk", id: r.id }); return !!r; }} />}
@@ -107,12 +118,11 @@ function PastList({ past, open }: { past: PastTalk[]; open: (id: string) => void
 }
 
 function Composer({ seed, busy, models, onSend, reply, maxLength = 8000, minLength = 1 }: { seed?: string; busy: boolean; models: { id: string; name: string }[]; onSend: (text: string, profileId?: string) => Promise<boolean>; reply?: boolean; maxLength?: number; minLength?: number }) {
-  const [text, setText] = useState(seed ?? ""), [model, setModel] = useState("auto"), input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (!reply) input.current?.focus(); }, [reply]);
+  const [text, setText] = useState(seed ?? ""), [model, setModel] = useState("auto");
   const send = async () => { const v = text.trim(); if (v.length >= minLength && await onSend(v, model === "auto" ? undefined : model)) setText(""); };
   return <div className={`space-y-2 px-5 py-4 ${reply ? "border-t" : ""}`}>
     <div className="flex items-end gap-2">
-      <textarea ref={input} aria-label="Message" rows={reply ? 2 : 4} value={text} maxLength={maxLength} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
+      <textarea aria-label="Message" rows={reply ? 2 : 4} value={text} maxLength={maxLength} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
         placeholder={reply ? "Reply…" : "What do you want to build or change?"} className="fm-field flex-1" />
       <button disabled={busy || text.trim().length < minLength} onClick={() => void send()} className={solid}>Send</button>
     </div>

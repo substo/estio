@@ -6,7 +6,7 @@ import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
-import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
+import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, dearBuildRoute, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isRedirectRequest } from "@/lib/website-redirects/policy";
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
@@ -68,7 +68,7 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
     if (hostname === APP_DOMAIN && isEstioPublicSiteRequest(req.method, url.pathname)) {
       return createInternalRewrite(`/${APP_DOMAIN}${path}`);
     }
-    if (isProtectedRoute(req)) {
+    if (isProtectedRoute(req) || dearBuildRoute(url.pathname) === "page") {
       await auth.protect();
     }
     console.log("[Middleware] Handling system domain natively");
@@ -265,6 +265,11 @@ function withPublicSiteHeaders(response: NextResponse) {
 // Standard Middleware for Production (Live Keys)
 // With Live Keys, Clerk handles domain logic natively.
 export default async function middleware(req: NextRequest, evt: any) {
+  // Reserve the entire namespace before any tenant resolution, public rewrite or static-file bypass.
+  const buildRoute = dearBuildRoute(req.nextUrl.pathname);
+  if (buildRoute && (buildRoute === "blocked" || getRequestBrand(req) !== "estio")) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
   if (isLegacyWebsitePath(req.nextUrl.pathname)) {
     return new NextResponse("Not Found", { status: 404 });
   }

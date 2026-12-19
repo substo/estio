@@ -312,6 +312,8 @@ Production stays at da9a59c1 with Companion 77. The combined rollout, signed-in 
 
 ## Phase 7 — Connect the product
 
+19 December 2026. The DearBuild 1.2 candidate reserves the website slug `dearbuild` before a new publication preview. Existing snapshots and approvals stay intact.
+
 [Consumer baseline and acceptance cases](2026-12-14/knowledge-v2-phase7-consumer-baseline.md). Four existing tests passed. A synthetic v5 draft tool check found a missing subject constraint and a split Unicode quote. Cover both in 7.1.
 
 | # | Item | Status | Owner model | Evidence |

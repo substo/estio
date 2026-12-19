@@ -45,7 +45,7 @@
 .dp-demo-card { min-height: 12rem; }
 
 .dp-components { display: grid; gap: 1.5rem; }
-.dp-matrix-wrap { overflow-x: auto; border-radius: var(--form-radius-block); }
+.dp-matrix-wrap { position: relative; overflow-x: auto; border-radius: var(--form-radius-block); }
 .dp-matrix-wrap:focus-visible { outline: 3px solid var(--form-focus); outline-offset: 2px; }
 .dp-matrix { border-collapse: separate; border-spacing: 0.75rem 0.4rem; margin-inline: -0.75rem; caption-side: top; text-align: left; }
 .dp-matrix caption { text-align: left; padding: 0 0.75rem 0.25rem; }

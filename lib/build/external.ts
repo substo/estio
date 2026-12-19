@@ -36,7 +36,7 @@ export async function trackExternal(tx: Prisma.TransactionClient, input: Externa
   const job = existing
     ? await tx.buildJob.update({ where: { id }, data: { ...data, revision: { increment: 1 } } })
     : await tx.buildJob.create({ data: { id, key: id, ...data, spec: input.spec as Prisma.InputJsonValue } });
-  return { id, revision: job.revision, state: job.state, link: `/admin/platform/build#${id}` };
+  return { id, revision: job.revision, state: job.state, link: `/dearbuild#${id}` };
 }
 
 /** Sets or replaces the story of any Build record (external or not). A story is description, not scope: no revision bump. */
@@ -46,5 +46,5 @@ export async function setStory(tx: Prisma.TransactionClient, jobId: string, stor
   if (!job) throw new Error("Build record not found");
   const written = makeStory(story, by);
   await tx.buildJob.update({ where: { id: jobId }, data: { checkpoint: { ...((job.checkpoint ?? {}) as object), story: written } as Prisma.InputJsonValue } });
-  return { id: jobId, story: written, link: `/admin/platform/build#${jobId}` };
+  return { id: jobId, story: written, link: `/dearbuild#${jobId}` };
 }

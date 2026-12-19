@@ -8,6 +8,15 @@ function isPathOrNested(pathname: string, root: string): boolean {
   return pathname === root || pathname.startsWith(`${root}/`);
 }
 
+/** Only the named first-party entries can serve this namespace. Never fall through to a builder site. */
+export function dearBuildRoute(pathname: string): "page" | "api" | "blocked" | null {
+  if (/^\/(?:dearbuild|admin\/platform\/build)(?:\/design)?\/?$/.test(pathname)) return "page";
+  if (/^\/api\/build(?:\/(?:worker|external))?\/?$/.test(pathname)) return "api";
+  let path = pathname;
+  try { path = decodeURIComponent(pathname); } catch { /* Still guard a literal root with a malformed suffix. */ }
+  return /^\/+(?:dearbuild|admin\/platform\/build|api\/build)(?:\/|$)/i.test(path) ? "blocked" : null;
+}
+
 export function isLegacyWebsitePath(pathname: string): boolean {
   try {
     return /^\/+sites(?:\/|$)/i.test(decodeURIComponent(pathname));

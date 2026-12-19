@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { DearBuildNavigation } from "../navigation";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, Layers, Plus, Search, Trash2 } from "lucide-react";
@@ -72,7 +72,7 @@ export default function DesignPage({ recorded }: { recorded: Recorded }) {
   const raw = useRaw(rawNames, key);
   return <FormScope theme={theme} reduceMotion={reduce} className="dp-root">
     <header className="dp-head">
-      <nav aria-label="Breadcrumb" className="fm-crumbs"><Link href="/admin/platform/build">Build</Link><span aria-hidden="true">/</span><span aria-current="page">Design</span></nav>
+      <DearBuildNavigation current="Design" />
       <div className="dp-title-row">
         <h1 className="fm-title">Design</h1>
         <div className="dp-controls">
@@ -163,9 +163,9 @@ function ProjectSystem({ recorded }: { recorded: Recorded }) {
       router.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
-  if (recorded) return <p className="fm-meta dp-project">This project&apos;s design system is <b>{recorded.name}</b>, recorded in Build on {new Date(recorded.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}. Agents get it with each task through product memory. Canvas: <code>{recorded.canvas}</code>.</p>;
+  if (recorded) return <p className="fm-meta dp-project">This project&apos;s design system is <b>{recorded.name}</b>, recorded in DearBuild on {new Date(recorded.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}. Agents get it with each task through product memory. Canvas: <code>{recorded.canvas}</code>.</p>;
   return <div className="dp-project dp-project--empty">
-    <p className="fm-meta">No design system is recorded for this project in Build. This page shows Form, the system in this repository.</p>
+    <p className="fm-meta">No design system is recorded for this project in DearBuild. This page shows Form, the system in this repository.</p>
     <FormButton size="sm" variant="primary" loading={busy} onClick={record}>Record Form for this project</FormButton>
     {error && <p role="alert" className="fm-meta" style={{ color: "var(--form-removed-text)" }}>{error}</p>}
   </div>;

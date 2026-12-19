@@ -27,7 +27,7 @@ export const designSystems = {
     guide: "documentation/design-system.md",
     tokens: "components/form/tokens.css",
     components: "components/form/",
-    page: "/admin/platform/build/design",
+    page: "/dearbuild/design",
   },
 } as const satisfies Record<string, DesignSystem>;
 export type DesignSystemId = keyof typeof designSystems;

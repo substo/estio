@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { ZodError } from "zod";
+import { getHostBrandConfig, resolveHostBrand } from "../auth/host-brand";
 import { BuildConflict } from "./store";
 export function workerAuthorized(request: Request, secret = process.env.BUILD_WORKER_SECRET) {
+  if (resolveHostBrand(request.headers.get("host"), getHostBrandConfig()) !== "estio") return false;
   if (!secret || Buffer.byteLength(secret) < 32) return false;
   const supplied = request.headers.get("authorization") ?? "";
   const expected = `Bearer ${secret}`;

@@ -44,7 +44,18 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
     setTimeout(() => document.getElementById(map.byJob.has(id) ? id : `item-${f.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   useEffect(() => { if (focus) reveal(focus.id); }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const id = decodeURIComponent(location.hash.slice(1)); if (id) reveal(id); }, [map.features.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Reloads replace the map. Only reopen when the requested record changes or first becomes available.
+  const [record, setRecord] = useState("");
+  useEffect(() => {
+    const readHash = () => {
+      try { setRecord(decodeURIComponent(location.hash.slice(1))); } catch { setRecord(""); }
+    };
+    readHash();
+    window.addEventListener("hashchange", readHash);
+    return () => window.removeEventListener("hashchange", readHash);
+  }, []);
+  const available = map.byId.has(record) || map.byJob.has(record);
+  useEffect(() => { if (available) reveal(record); }, [record, available]); // eslint-disable-line react-hooks/exhaustive-deps
   const doneHidden = !filters.statuses.includes("done");
 
   return <section aria-labelledby="product-heading" className="space-y-3">
@@ -52,7 +63,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <input type="search" value={filters.q ?? ""} onChange={e => set({ q: e.target.value })} placeholder="Search" aria-label="Search features, pages and technologies"
-          className="fm-field min-w-44 flex-1" />
+          className="fm-field !min-w-44 flex-1" />
         <select aria-label="App" className={select} value={filters.app ?? ""} onChange={e => set({ app: (e.target.value || undefined) as Filters["app"] })}>
           <option value="">Both apps</option><option value="estio">Estio</option><option value="substo">Substo</option></select>
         <select aria-label="Kind" className={select} value={filters.kind ?? ""} onChange={e => set({ kind: (e.target.value || undefined) as Kind | undefined })}>
@@ -145,7 +156,7 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
   </div>;
 }
 
-const sections = ["CRM", "Studio", "Public website", "Platform admin", "Account & onboarding"];
+const sections = ["CRM", "Studio", "Public website", "Platform admin", "DearBuild", "Account & onboarding"];
 /** The app as users see it: section › page › features. Names only; addresses and details when a page is opened. */
 export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: ProductMap; nodes: MapNode[]; edges: Edge[]; busy: boolean; send: Send; ask: (text: string) => void; reveal: (id: string) => void }) {
   const [section, setSection] = useState<string | null>(null), [page, setPage] = useState<string | null>(null);

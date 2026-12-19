@@ -1,4 +1,6 @@
-import { experienceFor, label } from "./experience";
+import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
+import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
+import { label, pageRoute } from "./experience";
 import { storyFrom, type Story } from "./story";
 
 /**
@@ -19,14 +21,14 @@ import { storyFrom, type Story } from "./story";
 export type Kind = "feature" | "page" | "process" | "technology";
 export type Status = "idea" | "doing" | "done";
 export type Area = "CRM" | "Studio" | "Website" | "Platform";
-export type App = "estio" | "substo" | "both";
+export type App = "estio" | "substo" | "both" | "unknown";
 export const kinds: Kind[] = ["feature", "page", "process", "technology"];
 export const statuses: Status[] = ["doing", "idea", "done"];
 export const areas: Area[] = ["CRM", "Studio", "Website", "Platform"];
 export const kindWords: Record<Kind, string> = { feature: "Feature", page: "Page", process: "Background process", technology: "Technology" };
 export const statusWords: Record<Status, string> = { idea: "Ideas", doing: "Doing now", done: "Done" };
 
-type NodeLike = { id: string; spec: { kind: string; name: string; purpose: string; product?: string; section?: string; route?: string; sourceRefs?: string[]; coverage?: string; intent?: string; journey?: string; observed?: string } };
+type NodeLike = { id: string; spec: { kind: string; name: string; purpose: string; app?: App; naming?: string; product?: string; section?: string; route?: string; sourceRefs?: string[]; coverage?: string; intent?: string; journey?: string; observed?: string } };
 type EdgeLike = { fromId: string; toId: string; kind: string };
 type JobLike = { id: string; state: string; updatedAt: string; spec: { title: string; outcome: string; scope: string[]; nodeIds: string[] }; checkpoint: unknown };
 
@@ -61,14 +63,52 @@ export const technologies: { name: string; match: RegExp; about: string }[] = [
 ];
 export const techOf = (path: string) => technologies.filter(t => t.match.test(path)).map(t => t.name);
 
-/** Where a file sits in the product, or null when it is shared code that says nothing on its own. */
-export function placeOf(path: string): { area: Area; app: App } | null {
-  if (/\(substo-site\)|substo-site|(^|\/)sites\//.test(path)) return { area: "Website", app: "substo" };
-  if (/\(public-site\)|\[domain\]|(^|\/)widget\/|public-site|(^|\/)website\//.test(path)) return { area: "Website", app: "estio" };
-  if (/studio/.test(path)) return { area: "Studio", app: "substo" };
-  if (/admin\/platform|(^|\/)build(\/|-)|onboarding|business-profile|(^|\/)auth\/|(^|\/)platform\//.test(path)) return { area: "Platform", app: "both" };
-  if (/^app\/\(main\)\/admin\/|^app\/api\/(?!cron\/)|^lib\/(crm|contacts|companies|deals|conversations|leads|properties|viewings|whatsapp|ghl|tasks|sms|twilio|google|microsoft|feed|scraping|queue|property-match)/.test(path)) return { area: "CRM", app: "estio" };
+const substoSiteSource = /^(?:app\/\(substo-site\)\/|lib\/substo-sites\/)/;
+const estioSiteSource = /^app\/(?:\(public-site\)\/|\(public\)\/\[domain\]\/)/;
+const studioSource = /^(?:app\/(?:\(main\)\/|api\/)?studio|lib\/studio|components\/studio|studio|video-editor)(?:\/|$)/;
+const sharedSource = (path: string) => studioSource.test(path) || /^(?:lib|components)\/website\//.test(path) || path === "app/(main)/admin/";
+
+/** Where a file sits in the product, independent of which edition can use it. */
+function areaOfPath(path: string): Area | null {
+  if (substoSiteSource.test(path) || estioSiteSource.test(path) || /public-site|(^|\/)(?:sites|widget|website)\//.test(path)) return "Website";
+  if (studioSource.test(path) || /(^|[/-])studio[/-]/.test(path)) return "Studio";
+  if (/admin\/platform|(^|\/)build(\/|-)|onboarding|business-profile|(^|\/)auth\/|(^|\/)platform\//.test(path)) return "Platform";
+  if (/^app\/\(main\)\/admin(?:\/|$)|^app\/api\/(?!cron\/)|^lib\/(crm|contacts|companies|deals|conversations|leads|properties|viewings|whatsapp|ghl|tasks|sms|twilio|google|microsoft|feed|scraping|queue|property-match)/.test(path)) return "CRM";
   return null;
+}
+
+function routeApp(route: string | null | undefined): App {
+  if (!route || route === "/" || route.startsWith("/api/cron/")) return "unknown";
+  // Internal renderer routes have no direct public entry point and are selected by tenant realm.
+  if (isLegacyWebsitePath(route)) return "substo";
+  if (/^\/\[domain\](?:\/|$)/.test(route) || isEstioWebsiteSessionPath(route)) return "estio";
+  if (classifySubstoRoute(route) !== "blocked") return "both";
+  return isEstioAppPath(route) ? "estio" : "unknown";
+}
+
+function sourceApp(path: string): App {
+  if (substoSiteSource.test(path)) return "substo";
+  if (estioSiteSource.test(path)) return "estio";
+  return routeApp(pageRoute(path.replace(/\/route\.ts$/, "/page.tsx")));
+}
+
+function unionApps(apps: App[]): App {
+  const estio = apps.includes("both") || apps.includes("estio");
+  const substo = apps.includes("both") || apps.includes("substo");
+  return estio && substo ? "both" : estio ? "estio" : substo ? "substo" : "unknown";
+}
+
+function explicitApp(n: NodeLike | undefined): App {
+  const app = n?.spec.app;
+  if (app === "estio" || app === "substo") return app;
+  // Inventory starts with "both". Renaming a scanned page or confirming its draft can carry that default forward.
+  if (app === "both" && n && n.spec.naming !== "derived" && !n.id.startsWith("file-") && !n.spec.observed?.startsWith("Drafted by review ")) return app;
+  return "unknown";
+}
+
+function recordedApp(n: NodeLike | undefined): App {
+  const explicit = explicitApp(n);
+  return explicit === "unknown" ? routeApp(n?.spec.route) : explicit;
 }
 const processWords: Record<string, string> = { ai: "AI", sms: "SMS", crm: "CRM", ghl: "GoHighLevel", whatsapp: "WhatsApp", gmail: "Gmail", outlook: "Outlook" };
 const sectionArea: Record<string, Area> = { CRM: "CRM", Studio: "Studio", "Public website": "Website", "Platform admin": "Platform", "Account & onboarding": "Platform" };
@@ -110,6 +150,16 @@ const inScope = (path: string, scope: string[]) => scope.some(s => s.endsWith("/
 export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: EdgeLike[]; jobs: JobLike[] }): ProductMap {
   const pathOf = new Map<string, string>(), nodeById = new Map(nodes.map(n => [n.id, n]));
   for (const n of nodes) if ((n.spec.kind === "resource" || n.spec.kind === "page") && n.spec.sourceRefs?.[0]) pathOf.set(n.id, n.spec.sourceRefs[0]);
+  const nodeByPath = new Map([...pathOf].map(([id, path]) => [path, nodeById.get(id)!]));
+  const appForSource = (path: string) => {
+    const recorded = recordedApp(nodeByPath.get(path));
+    return recorded === "unknown" ? sourceApp(path) : recorded;
+  };
+  const appForNode = (node: NodeLike) => {
+    const recorded = recordedApp(node);
+    return recorded === "unknown" ? unionApps((node.spec.sourceRefs ?? []).map(appForSource)) : recorded;
+  };
+  const sharedProduct = (n: NodeLike) => n.spec.product === "crm" || n.spec.product === "studio" || n.spec.section === "CRM" || n.spec.section === "Studio";
   const imports = new Map<string, string[]>(), importers = new Map<string, string[]>();
   for (const e of edges) if (e.kind === "uses") { imports.set(e.fromId, [...(imports.get(e.fromId) ?? []), e.toId]); importers.set(e.toId, [...(importers.get(e.toId) ?? []), e.fromId]); }
   // Hubs (files imported almost everywhere, like the database client) say nothing about what a file is part of.
@@ -119,14 +169,22 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
   const paths = (ids: Iterable<string>) => [...new Set([...ids].map(id => pathOf.get(id)).filter((p): p is string => !!p))];
   const pages = nodes.filter(n => n.spec.kind === "page").sort((a, b) => pageName(a).localeCompare(pageName(b)));
   const pageReach = new Map(pages.map(p => [p.id, paths(reach(p.id))]));
+  const pageApps = new Map(pages.map(p => {
+    const app = appForNode(p);
+    return [p.id, app === "unknown" && sharedProduct(p) ? "both" : app] as const;
+  }));
+  const appForSourceId = (id: string) => {
+    const node = nodeById.get(id);
+    return pageApps.get(id) ?? (node?.spec.kind === "resource" ? appForNode(node) : "unknown");
+  };
 
   const features: Feature[] = [], index = new Map<string, Feature>();
   // Seeds: the status with no work, and a place fixed by the record itself (feature records naming their product).
-  const seed = new Map<string, { fallback: Status; fixed: boolean; roots: string[] }>();
-  type Draft = Pick<Feature, "id" | "kind" | "name" | "summary" | "pageIds" | "files"> & Partial<Pick<Feature, "nodeId" | "areas" | "app">> & { fallback: Status; roots?: string[] };
-  const draft = ({ fallback, roots, ...f }: Draft) => {
-    const item: Feature = { areas: [], app: "both", ...f, status: fallback, tech: [], jobIds: [], workPageIds: [], processIds: [], relatedIds: [], text: "" };
-    seed.set(item.id, { fallback, fixed: !!f.areas, roots: roots ?? [] });
+  const seed = new Map<string, { fallback: Status; fixed: boolean; roots: string[]; shared: boolean }>();
+  type Draft = Pick<Feature, "id" | "kind" | "name" | "summary" | "pageIds" | "files"> & Partial<Pick<Feature, "nodeId" | "areas" | "app">> & { fallback: Status; roots?: string[]; shared?: boolean };
+  const draft = ({ fallback, roots, shared = false, ...f }: Draft) => {
+    const item: Feature = { areas: [], app: "unknown", ...f, status: fallback, tech: [], jobIds: [], workPageIds: [], processIds: [], relatedIds: [], text: "" };
+    seed.set(item.id, { fallback, fixed: !!f.areas, roots: roots ?? [], shared });
     features.push(item); index.set(item.id, item);
     return item;
   };
@@ -135,10 +193,13 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
   for (const n of nodes.filter(n => n.spec.kind === "feature")) {
     const exists = n.id.startsWith("feature-") || n.spec.coverage === "confirmed";
     const linked = edges.filter(e => e.fromId === n.id && ["reads", "writes", "uses"].includes(e.kind)).map(e => e.toId);
+    const pageIds = edges.filter(e => e.toId === n.id && e.kind === "contains" && pageApps.has(e.fromId)).map(e => e.fromId);
+    const files = [...new Set([...(n.spec.sourceRefs ?? []), ...paths(linked)])];
+    const explicit = explicitApp(n);
+    const observed = unionApps([routeApp(n.spec.route), ...[...pageIds, ...linked].map(appForSourceId), ...files.map(appForSource)]);
+    const app = explicit === "unknown" ? observed : explicit;
     draft({ id: n.id, nodeId: n.id, kind: "feature", name: n.spec.name, summary: firstLine(n.spec.purpose), fallback: exists ? "done" : "idea",
-      pageIds: edges.filter(e => e.toId === n.id && e.kind === "contains" && nodeById.get(e.fromId)?.spec.kind === "page").map(e => e.fromId),
-      files: [...new Set([...(n.spec.sourceRefs ?? []), ...paths(linked)])],
-      ...(n.spec.product === "studio" ? { areas: ["Studio"] as Area[], app: "substo" as App } : {}) });
+      pageIds, files, app, shared: sharedProduct(n) || files.some(sharedSource), ...(n.spec.product === "studio" ? { areas: ["Studio"] } : {}) });
   }
   // Background processes: scheduled routes and queue workers, one entry per name.
   const processFiles = new Map<string, { ids: string[]; cron: boolean; queue: boolean }>();
@@ -152,16 +213,18 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     processFiles.set(name, entry);
   }
   for (const [name, e] of [...processFiles].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const place = paths(e.ids).map(placeOf).find(Boolean) ?? { area: "CRM" as Area, app: "estio" as App };
+    const area = paths(e.ids).map(areaOfPath).find(Boolean) ?? "CRM";
     draft({ id: `process:${slug(name)}`, kind: "process", name, summary: e.cron && e.queue ? "Runs on a schedule and through the background queue." : e.cron ? "Runs on a schedule." : "Runs in the background queue.",
-      fallback: "done", pageIds: [], files: paths(e.ids.flatMap(reach)), roots: paths(e.ids.flatMap(id => [id, ...(imports.get(id) ?? []).filter(x => !hub(x))])), areas: [place.area], app: place.app });
+      fallback: "done", pageIds: [], files: paths(e.ids.flatMap(reach)), roots: paths(e.ids.flatMap(id => [id, ...(imports.get(id) ?? []).filter(x => !hub(x))])),
+      areas: [area], app: unionApps(e.ids.map(id => appForNode(nodeById.get(id)!))), shared: area === "Studio" });
   }
   // Technologies.
   for (const t of technologies) {
     const files = [...pathOf.values()].filter(p => t.match.test(p));
     if (!files.length) continue;
-    draft({ id: `tech:${slug(t.name)}`, kind: "technology", name: t.name, summary: t.about, fallback: "done", files,
-      pageIds: pages.filter(p => pageReach.get(p.id)!.some(x => t.match.test(x))).map(p => p.id) });
+    const pageIds = pages.filter(p => pageReach.get(p.id)!.some(x => t.match.test(x))).map(p => p.id);
+    draft({ id: `tech:${slug(t.name)}`, kind: "technology", name: t.name, summary: t.about, fallback: "done", files, pageIds, shared: files.some(sharedSource),
+      app: unionApps([...files.map(appForSource), ...pageIds.map(id => pageApps.get(id)!)]) });
   }
 
   // Work: each record attaches to exactly one entry.
@@ -184,7 +247,7 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     }
     if (!target) {
       const page = pageOfJob(j);
-      if (page) target = index.get(`page:${page.id}`) ?? draft({ id: `page:${page.id}`, nodeId: page.id, kind: "page", name: pageName(page), summary: "", fallback: "idea", pageIds: [page.id], files: paths(reach(page.id)) });
+      if (page) target = index.get(`page:${page.id}`) ?? draft({ id: `page:${page.id}`, nodeId: page.id, kind: "page", name: pageName(page), summary: "", fallback: "idea", pageIds: [page.id], files: paths(reach(page.id)), app: pageApps.get(page.id)! });
     }
     target ??= draft({ id: `job:${j.id}`, kind: "feature", name: j.spec.title, summary: firstLine(j.spec.outcome), fallback: "idea", pageIds: [], files: [] });
     target.jobIds.push(j.id);
@@ -202,14 +265,25 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     const own = (s: string) => s.endsWith("/") ? s : s.replace(/[^/]+$/, "").replace(/(?:_[^/]+\/)+$/, "");
     const reached = pages.filter(p => j.spec.scope.some(s => pageDir(p) === own(s))).map(p => p.id);
     target.workPageIds = [...new Set([...target.workPageIds, ...reached, ...(namedPage ? [namedPage.id] : [])])];
-    if (target.kind !== "page") target.pageIds = [...new Set([...target.pageIds, ...pages.filter(p => inScope(p.spec.sourceRefs?.[0] ?? "", j.spec.scope)).map(p => p.id), ...(namedPage ? [namedPage.id] : [])])];
+    const scopedPages = pages.filter(p => inScope(p.spec.sourceRefs?.[0] ?? "", j.spec.scope)).map(p => p.id);
+    if (target.kind !== "page") {
+      target.pageIds = [...new Set([...target.pageIds, ...scopedPages, ...(namedPage ? [namedPage.id] : [])])];
+      if (explicitApp(nodeById.get(target.nodeId ?? "")) === "unknown") {
+        // A page picked through an importer is a navigation link. Use direct job scope for the edition.
+        const jobPaths = [...new Set([...files, ...j.spec.scope])];
+        const jobSources = [...new Set([...reached, ...scopedPages, ...j.spec.nodeIds])];
+        const jobApp = unionApps([...jobPaths.map(appForSource), ...jobSources.map(appForSourceId)]);
+        target.app = unionApps([target.app, jobApp === "unknown" && jobPaths.some(sharedSource) ? "both" : jobApp]);
+      }
+    }
   }
 
   // Derived fields: status, summary, places, technologies, processes and related features.
   const jobById = new Map(jobs.map(j => [j.id, j]));
   const processes = features.filter(f => f.kind === "process");
   for (const f of features) {
-    const { fallback, fixed } = seed.get(f.id)!, work = f.jobIds.map(id => jobById.get(id)!);
+    const { fallback, fixed, shared } = seed.get(f.id)!, work = f.jobIds.map(id => jobById.get(id)!);
+    if (f.app === "unknown" && shared) f.app = "both";
     f.status = statusOf(work.map(workStatus), fallback);
     if (f.story) f.summary = firstLine(f.story.concept);
     else if (!f.summary) {
@@ -217,16 +291,13 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
       f.summary = page && !/^Source inventory/.test(page.spec.purpose) ? firstLine(page.spec.purpose) : work[0] ? firstLine(work[0].spec.outcome) : "";
     }
     // Place: the sections of its pages and the areas of its files; the leading areas win.
-    const pagePlace = (p: NodeLike | undefined) => p && (placeOf(p.spec.sourceRefs?.[0] ?? "") ?? (p.spec.section ? { area: sectionArea[p.spec.section] ?? "Platform", app: (p.spec.section === "Studio" ? "substo" : p.spec.section === "CRM" ? "estio" : "both") as App } : undefined));
-    const placed = [...f.pageIds.map(id => pagePlace(nodeById.get(id))).filter((x): x is { area: Area; app: App } => !!x),
-      ...f.files.map(placeOf).filter((x): x is { area: Area; app: App } => !!x)];
-    if (f.kind === "technology") { f.areas = areas.filter(a => placed.some(p => p.area === a)); f.app = "both"; }
+    const pageArea = (p: NodeLike) => areaOfPath(p.spec.sourceRefs?.[0] ?? "") ?? (p.spec.section ? sectionArea[p.spec.section] ?? "Platform" : null);
+    const placed = [...f.pageIds.map(id => pageArea(nodeById.get(id)!)), ...f.files.map(areaOfPath)].filter((area): area is Area => area !== null);
+    if (f.kind === "technology") f.areas = areas.filter(a => placed.includes(a));
     else if (!fixed) {
-      const count = new Map<Area, number>(); for (const p of placed) count.set(p.area, (count.get(p.area) ?? 0) + 1);
+      const count = new Map<Area, number>(); for (const area of placed) count.set(area, (count.get(area) ?? 0) + 1);
       const top = Math.max(0, ...count.values());
       f.areas = top ? areas.filter(a => (count.get(a) ?? 0) >= top * 0.5) : ["Platform"];
-      const apps = new Set(placed.filter(p => f.areas.includes(p.area)).map(p => p.app));
-      f.app = !apps.size || apps.has("both") || (apps.has("estio") && apps.has("substo")) ? "both" : [...apps][0];
     }
     const tech = technologies.find(t => t.name === f.name && f.kind === "technology");
     f.tech = tech ? [tech.name] : technologies.filter(t => f.files.some(p => t.match.test(p))).map(t => t.name);
@@ -253,7 +324,7 @@ export function pageName(n: NodeLike) { return n.spec.section ? `${n.spec.sectio
 
 export type Filters = { q?: string; area?: Area; app?: "estio" | "substo"; kind?: Kind; tech?: string; statuses: Status[] };
 export const defaultFilters: Filters = { statuses: ["doing", "idea"] };
-/** Everything but status; status counts are shown on the status buttons. */
+/** Everything but status. Unscoped entries stay visible when no edition is selected. */
 export function matches(f: Feature, filters: Omit<Filters, "statuses">) {
   const words = norm(filters.q ?? "").split(" ").filter(Boolean);
   return (!filters.area || f.areas.includes(filters.area)) && (!filters.app || f.app === filters.app || f.app === "both") && (!filters.kind || f.kind === filters.kind)

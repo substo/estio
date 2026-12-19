@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { compileFunction } from "node:vm";
+import ts from "typescript";
+import * as realms from "../auth/auth-realm";
+import * as hosts from "../auth/host-brand";
+import { sameOrigin } from "./contract";
+import { designSystemOf, designSystems } from "./design-system";
+
+// Run the actual page, alias, API and access modules without a Next server, Clerk session or database.
+function fixture() {
+  const identity = { host: "estio.co", userId: "user", actor: null as object | null, role: "PLATFORM_ADMIN", realm: "estio" };
+  const calls: string[] = [];
+  const deps: Record<string, unknown> = {
+    "server-only": {}, react: { cache: (fn: unknown) => fn },
+    "react/jsx-runtime": { jsx: (type: unknown) => type },
+    "next/headers": { headers: async () => new Headers({ host: identity.host }) },
+    "next/navigation": { notFound: () => { throw new Error("not found"); } },
+    "@clerk/nextjs/server": { auth: async () => identity },
+    "@/lib/auth/host-brand": hosts, "../auth/host-brand": hosts,
+    "@/lib/auth/auth-realm": realms, "@/lib/auth/request-realm": { getRequestAuthRealm: async () => identity.realm },
+    "@/lib/db": { default: {
+      user: { findUnique: async () => ({ id: "operator", clerkId: "user", authRealm: "estio", platformRole: identity.role }) },
+      buildControl: { findUnique: async () => { calls.push("design"); return null; } },
+    } },
+    "./workspace": { default: "workspace" }, "./design-page": { default: "design" }, "./design-page.css": {},
+    "@/lib/build/design-system": { designSystemOf },
+    "@/lib/build/contract": { sameOrigin },
+    "@/lib/build/store": {
+      snapshot: async () => { calls.push("read"); return {}; },
+      operatorCommand: { parse: (value: unknown) => value },
+      operator: async (_: unknown, id: string) => { calls.push(id); return {}; },
+    },
+    "@/lib/build/talk": { talks: async () => [], pastTalks: async () => [] },
+    "next/server": { NextResponse: Response }, "./store": {}, zod: {}, "node:crypto": { timingSafeEqual },
+  };
+  function load(file: string) {
+    const code = ts.transpileModule(readFileSync(file, "utf8"), {
+      fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const exports: Record<string, (...args: any[]) => any> = {};
+    compileFunction(code, ["require", "exports"])((name: string) => {
+      assert.ok(name in deps, name);
+      return deps[name];
+    }, exports);
+    return exports;
+  }
+  deps["@/lib/auth/platform-access"] = load("lib/auth/platform-access.ts");
+  deps["@/lib/build/access"] = load("lib/build/access.ts");
+  const http = load("lib/build/http.ts");
+  deps["@/lib/build/http"] = http;
+  return { identity, calls, http, api: load("app/api/build/route.ts"),
+    pages: ["", "/design"].map(suffix => ({
+      suffix, page: load(`app/(main)/dearbuild${suffix}/page.tsx`).default,
+      legacy: load(`app/(main)/admin/platform/build${suffix}/route.ts`).GET,
+    })),
+  };
+}
+
+test("direct requests fail before workspace data, design, redirects, reads or writes", async () => {
+  const { identity, calls, pages, api } = fixture();
+  const valid = { ...identity };
+  for (const change of [{ userId: "" }, { userId: "other" }, { actor: {} }, { role: "ADMIN" }, { role: "MEMBER" },
+    { realm: "substo" }, { host: "substo.com" }, { host: "customer.example" }, { host: "" }]) {
+    Object.assign(identity, valid, change);
+    for (const { page, legacy, suffix } of pages) {
+      await assert.rejects(page(), /not found/);
+      const response = await legacy(new Request(`https://estio.co/admin/platform/build${suffix}`));
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get("location"), null);
+    }
+    const request = new Request("https://estio.co/api/build", { method: "POST", headers: { origin: "https://estio.co" }, body: "{}" });
+    assert.equal((await api.GET(request)).status, 403);
+    assert.equal((await api.POST(request)).status, 403);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("Estio administrator can open both pages and legacy URLs preserve repeated queries and inherit fragments", async () => {
+  const { calls, pages, api } = fixture();
+  assert.equal(designSystems.form.page, "/dearbuild/design");
+  for (const { suffix, page, legacy } of pages) {
+    assert.equal(await page(), suffix ? "design" : "workspace");
+    const query = "?q=hello%20world&q=two%2Bthree&next=https%3A%2F%2Fother.example";
+    const response = await legacy(new Request(`https://estio.co/admin/platform/build${suffix}${query}`));
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), `/dearbuild${suffix}${query}`);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+  }
+  const url = "https://estio.co/api/build";
+  assert.equal((await api.GET(new Request(url))).status, 200);
+  for (const origin of ["https://substo.com", "https://estio.co"]) {
+    const response = await api.POST(new Request(url, { method: "POST", headers: { origin }, body: "{}" }));
+    assert.equal(response.status, origin === "https://estio.co" ? 200 : 403);
+  }
+  assert.deepEqual(calls, ["design", "read", "operator"]);
+});
+
+test("the existing worker bearer only authenticates on an Estio host", () => {
+  const { http } = fixture();
+  const secret = "test".repeat(10);
+  for (const host of ["estio.co", "substo.com", "customer.example"]) {
+    const request = new Request(`https://${host}/api/build/worker`, { headers: { host, authorization: `Bearer ${secret}` } });
+    assert.equal(http.workerAuthorized(request, secret), host === "estio.co");
+    assert.equal(http.workerAuthorized(request, "other".repeat(8)), false);
+  }
+});

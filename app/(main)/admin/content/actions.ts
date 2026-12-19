@@ -133,7 +133,7 @@ export async function upsertPage(prevState: any, formData: FormData) {
     }
 
     if (!slug) return { message: "Enter a website address with letters or numbers." };
-    if (RESERVED_SLUGS.includes(slug)) {
+    if (slug === "dearbuild" || RESERVED_SLUGS.includes(slug)) {
         return { message: `The slug '${slug}' is reserved. Please choose another.` };
     }
 

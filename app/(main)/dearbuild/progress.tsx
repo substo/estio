@@ -31,7 +31,7 @@ export function stateWord(j: Job) {
 /** One plain line saying where the work stands, for work without a story. */
 function statusLine(j: Job, release: Release | null) {
   const c = cp(j);
-  if (c.external) return `Worked on outside Build, in T3: ${externalWords[c.external.status] ?? c.external.status} (reported ${ago(c.external.at)}).`;
+  if (c.external) return `Worked on outside DearBuild, in T3: ${externalWords[c.external.status] ?? c.external.status} (reported ${ago(c.external.at)}).`;
   if (c.merge?.state === "merged") return `Done. ${mergeWords(c.merge, release)}.`;
   return ({ proposed: "Ready to start; waiting for your approval.", approved: "Queued; it starts when the Mac picks it up.", working: "Running now in its own T3 thread.", stopping: "Stopping.", review: "Finished; waiting for you to review it.", done: "Done.", failed: "It didn't finish." } as Record<string, string>)[j.state] ?? "Stuck; see Needs you.";
 }

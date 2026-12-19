@@ -24,12 +24,21 @@ export function reverseAffected(changed: string[], edges: { fromId: string; toId
 export function scanRepository(cwd: string): Scan {
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const head = git("rev-parse", "HEAD").trim();
-  const paths = git("ls-files", "-z", "--", "app", "components", "lib").split("\0").filter(p => /\.(tsx?|css)$/.test(p) && !/\.test\./.test(p)).filter(p => { try { return lstatSync(path.join(cwd, p)).isFile() && !lstatSync(path.join(cwd, p)).isSymbolicLink(); } catch { return false; } });
+  const paths = git("ls-files", "-z", "--", "app", "components", "lib").split("\0").filter(isScanSource).filter(p => { try { return lstatSync(path.join(cwd, p)).isFile() && !lstatSync(path.join(cwd, p)).isSymbolicLink(); } catch { return false; } });
+  return scanSources(head, paths, p => readFileSync(path.join(cwd, p), "utf8"));
+}
+
+export function isScanSource(p: string) {
+  return /\.(tsx?|css)$/.test(p) && !/\.test\./.test(p);
+}
+
+/** The live worker and pinned inventory share identifiers, resolution rules and wire validation. */
+export function scanSources(head: string, paths: string[], readSource: (file: string) => string): Scan {
   if (paths.length > 5000) throw new Error("Inventory exceeds 5000 files; narrow scan explicitly before continuing");
   const key = (p: string) => `file-${createHash("sha256").update(p).digest("hex").slice(0, 24)}`;
   const available = new Set(paths);
   const files = paths.map(p => {
-    const source = readFileSync(path.join(cwd, p), "utf8");
+    const source = readSource(p);
     const imports: string[] = []; let uncertain = /\b(import\s*\(|require\s*\()/.test(source);
     for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*|@import\s*)["']([^"']+)["']/g)) {
       const ref = match[1];

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { DearBuildNavigation } from "./navigation";
 import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Moon, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { z } from "zod";
 import { difficulty, type nodeSpec, type Profile } from "@/lib/build/contract";
@@ -11,7 +11,7 @@ import { talkIdOfJob } from "@/lib/build/conversations";
 import { Playbook } from "./playbook";
 import { btn, solid, field, label } from "./ui";
 import { ConfirmButton } from "./confirm";
-import { Crumbs, FormPage } from "@/components/form";
+import { FormPage, FormScope } from "@/components/form";
 import { ago, canMerge, cp, WorkflowControls, type Checkpoint, type Job } from "./progress";
 import { AppMap, ProductList, type Focus } from "./product";
 import { productMap } from "@/lib/build/features";
@@ -31,7 +31,7 @@ type Tier = "off" | "routine" | "hard";
 const makeProfile = (m: CatalogModel, tier: "routine" | "hard", write: boolean): Profile => ({ id: `${m.provider}.${m.model}`, enabled: true, provider: m.provider, account: "default", billing: "subscription", model: m.model, options: {}, quotaBucket: m.provider, taskTypes: write ? ["inspect", "implementation", "review"] : ["inspect", "review"], tools: write ? ["git-read", "code-write"] : ["git-read"], dataScope: "estio-repository", quality: difficulty[tier], concurrency: 1, maxAttempts: 2, fallbacks: [] });
 const blockedStates = ["blocked-lease-expired", "waiting-for-capacity", "blocked-configuration", "blocked-stale-approval"];
 
-/** Build: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
+/** DearBuild: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
 export default function BuildWorkspace() {
   const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false), [talkView, setTalkView] = useState<TalkView>(null);
@@ -55,29 +55,29 @@ export default function BuildWorkspace() {
   const allTalks = useMemo(() => new Map([...(data?.pastTalks ?? []), ...(data?.talks ?? [])].map(t => [t.id, t])), [data?.talks, data?.pastTalks]);
   const talkOf = (j: Job) => { const id = talkIdOfJob(j), t = id ? allTalks.get(id) : undefined; return t ? { id: t.id, title: t.title } : null; };
   const map = useMemo(() => productMap({ nodes: data?.nodes ?? [], edges: data?.edges ?? [], jobs: data?.jobs ?? [] }), [data?.nodes, data?.edges, data?.jobs]);
-  return <FormPage width="page" frame={false} className="space-y-6">
-    <Crumbs items={[{ label: "Platform", href: "/admin/platform" }, { label: "Build" }]} />
-    <header className="flex flex-wrap items-center gap-2">
-      <h1 className="fm-title fm-title--compact mr-2">Build</h1>
-      <button className="contents" disabled={busy || !data} onClick={() => send({ action: "pause", paused: !paused })} title={paused ? "Resume: approved tasks start" : "Pause: nothing new starts"}><Pill ok={!paused}>{paused ? "Paused · resume" : "Running · pause"}</Pill></button>
-      {Object.entries(w?.usage ?? {}).map(([bucket, u]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={u} />)}
-      <Link href="/admin/platform/build/design" className={`${btn} ml-auto`}>Design</Link>
-      <button className={btn} onClick={() => setSettings(!settings)} aria-expanded={settings}><Settings2 aria-hidden className="h-4 w-4" />Settings</button>
-    </header>
-    {offline >= 2 && <p role="status" className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">Connection lost, retrying… Nothing you started is affected.</p>}
-    {error && <p role="alert" className="rounded-lg bg-form-soft p-3 text-sm text-form-danger">{error}</p>}
-    {!data && <p className="text-sm text-muted-foreground">Loading Build…</p>}
-    {data && settings && <Settings data={data} busy={busy} send={send} close={() => setSettings(false)} />}
-    {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} />}
-    {data && <TalkSheet view={talkView} setView={setTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
-      reveal={id => { setTalkView(null); setFocus({ id, n: Date.now() }); }}
-      blocker={!online ? "Start T3 Code on the Build worker to continue this conversation." : models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings)."} />}
-    {data && <NeedsYou data={data} busy={busy} send={send} online={online} openSettings={() => setSettings(true)} openTalk={id => setTalkView({ mode: "talk", id })} />}
-    {data && <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} focus={focus}
-      talkOf={talkOf} openTalk={id => setTalkView({ mode: "talk", id })} />}
-    {data && <AppMap map={map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={id => setFocus({ id, n: Date.now() })} />}
-    {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
-  </FormPage>;
+  return <FormScope frame className="min-h-dvh">
+    <FormPage width="page" frame={false} className="grid-cols-1">
+      <DearBuildNavigation current="Workspace" />
+      <header className="flex flex-wrap items-center gap-2">
+        <button className="contents" disabled={busy || !data} onClick={() => send({ action: "pause", paused: !paused })} title={paused ? "Resume: approved tasks start" : "Pause: nothing new starts"}><Pill ok={!paused}>{paused ? "Paused · resume" : "Running · pause"}</Pill></button>
+        {Object.entries(w?.usage ?? {}).map(([bucket, u]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={u} />)}
+        <button className={`${btn} ml-auto`} onClick={() => setSettings(!settings)} aria-expanded={settings}><Settings2 aria-hidden className="h-4 w-4" />Settings</button>
+      </header>
+      {offline >= 2 && <p role="status" className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">Connection lost, retrying… Nothing you started is affected.</p>}
+      {error && <p role="alert" className="rounded-lg bg-form-soft p-3 text-sm text-form-danger">{error}</p>}
+      {!data && <p className="text-sm text-muted-foreground">Loading DearBuild…</p>}
+      {data && settings && <Settings data={data} busy={busy} send={send} close={() => setSettings(false)} />}
+      {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} />}
+      {data && <TalkSheet view={talkView} setView={setTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
+        reveal={id => { setTalkView(null); setFocus({ id, n: Date.now() }); }}
+        blocker={!online ? "Start T3 Code on the DearBuild worker to continue this conversation." : models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings)."} />}
+      {data && <NeedsYou data={data} busy={busy} send={send} online={online} openSettings={() => setSettings(true)} openTalk={id => setTalkView({ mode: "talk", id })} />}
+      {data && <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} focus={focus}
+        talkOf={talkOf} openTalk={id => setTalkView({ mode: "talk", id })} />}
+      {data && <AppMap map={map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={id => setFocus({ id, n: Date.now() })} />}
+      {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
+    </FormPage>
+  </FormScope>;
 }
 
 /** Reported allowance left: the lowest of the session and weekly windows; details on hover/tap. */
@@ -87,7 +87,7 @@ function UsageGauge({ name, usage }: { name: string; usage: Usage[string] }) {
   const detail = usage.windows.map(w => `${w.label}: ${Math.round(w.remaining)}% left${w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}`).join("\n");
   return <details className="relative"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs">
     <span className="relative h-2 w-6 overflow-hidden rounded-full bg-background"><span className={`absolute inset-y-0 left-0 ${color}`} style={{ width: `${r}%` }} /></span>{name} {r}%{stale ? " (old)" : ""}</summary>
-    <div className="absolute z-10 mt-1 w-64 space-y-1 rounded-md bg-form-surface p-2 text-xs shadow-lg">{usage.plan && <p className="font-medium">{name} {usage.plan}</p>}<p className="whitespace-pre-line">{detail}</p><p className="text-muted-foreground">Read {ago(usage.at)} on the Mac. Build sends new work to the subscription with more left.</p></div></details>;
+    <div className="absolute z-10 mt-1 w-64 space-y-1 rounded-md bg-form-surface p-2 text-xs shadow-lg">{usage.plan && <p className="font-medium">{name} {usage.plan}</p>}<p className="whitespace-pre-line">{detail}</p><p className="text-muted-foreground">Read {ago(usage.at)} on the Mac. DearBuild sends new work to the subscription with more left.</p></div></details>;
 }
 function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
   return <span className="inline-flex items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs"><span aria-hidden className={`h-2 w-2 rounded-full ${ok ? "bg-form-accent" : "bg-form-notice"}`} />{children}</span>;
@@ -102,17 +102,17 @@ function Row({ icon: Icon, title, detail, children }: { icon: LucideIcon; title:
 function NeedsYou({ data, busy, send, online, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; online: boolean; openSettings: () => void; openTalk: (id: string) => void }) {
   const rows: ReactNode[] = [];
   const retry = async (j: Job) => {
-    if (await send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed on the Build page that the previous attempt is not running" }))
+    if (await send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed on the DearBuild page that the previous attempt is not running" }))
       await send({ action: "approve", id: j.id, revision: j.revision + 1 });
   };
-  if (!data.control?.profiles.some(p => p.enabled)) rows.push(<Row key="models" icon={Settings2} title="Allow at least one model" detail="Nothing can run until you choose which models Build may use."><button className={solid} onClick={openSettings}>Choose models</button></Row>);
+  if (!data.control?.profiles.some(p => p.enabled)) rows.push(<Row key="models" icon={Settings2} title="Allow at least one model" detail="Nothing can run until you choose which models DearBuild may use."><button className={solid} onClick={openSettings}>Choose models</button></Row>);
   // Conversations waiting on the owner: a plan to start, or a question asked in T3.
   for (const t of data.talks ?? []) {
     const plan = t.plan?.items.length ? t.plan : null;
     if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
     else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
   }
-  if (!online) rows.push(<Row key="mac" icon={Moon} title="Start the Build worker" detail="Wake the worker Mac and keep T3 Code open. Build resumes conversations and tasks automatically." />);
+  if (!online) rows.push(<Row key="mac" icon={Moon} title="Start the DearBuild worker" detail="Wake the worker Mac and keep T3 Code open. DearBuild resumes conversations and tasks automatically." />);
   for (const j of data.jobs.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
     rows.push(<Row key={j.id} icon={CircleHelp} title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
   for (const j of data.jobs.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);
@@ -199,8 +199,8 @@ function Settings({ data, busy, send, close }: { data: Data; busy: boolean; send
   const mode = w?.autoApprove?.mode ?? "off";
   return <section className="space-y-4 rounded-lg bg-form-soft p-4">
     <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Settings</h2><button className={btn} onClick={close}>Done</button></div>
-    <div className="space-y-2"><p className="text-sm font-medium">Models Build may use</p>
-      <p className="text-xs text-muted-foreground">Build decides each task&apos;s difficulty and picks an allowed model at that level, falling back to another allowed one at a limit. The list comes from T3 on the Mac; new models appear as Not allowed.</p>
+    <div className="space-y-2"><p className="text-sm font-medium">Models DearBuild may use</p>
+      <p className="text-xs text-muted-foreground">DearBuild decides each task&apos;s difficulty and picks an allowed model at that level, falling back to another allowed one at a limit. The list comes from T3 on the Mac; new models appear as Not allowed.</p>
       {!catalog.length && <p className="text-sm text-muted-foreground">No list yet. Start the Mac; it reports T3&apos;s models within a minute.</p>}
       <div className="divide-y divide-form-line overflow-hidden rounded-lg bg-form-surface">{catalog.map(m => { const key = `${m.provider}.${m.model}`, g = modelGuidance[m.model], c = pick[key] ?? current(m);
         return <div key={key} className="flex flex-wrap items-center gap-2 p-2.5"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted-foreground">{g?.use ?? unknownGuidance}</p></div>
@@ -209,14 +209,14 @@ function Settings({ data, busy, send, close }: { data: Data; busy: boolean; send
       {choices && <div className="flex gap-2"><button className={solid} disabled={busy} onClick={async () => {
         const profiles = catalog.flatMap(m => { const c = pick[`${m.provider}.${m.model}`]; return c && c.tier !== "off" ? [makeProfile(m, c.tier, c.write)] : []; });
         if (await send({ action: "profiles", revision: data.control?.revision ?? 1, profiles })) setChoices(null); }}>Save models</button><button className={btn} onClick={() => setChoices(null)}>Cancel</button></div>}
-      {Object.entries(w?.quotaBuckets ?? {}).map(([bucket, o]) => <div key={bucket} className="flex flex-wrap items-center gap-2 text-sm"><span>{bucket} hit its usage limit {ago(o.observedAt)}.</span><button className={btn} disabled={busy} onClick={() => send({ action: "recheck", bucket, evidence: "Owner confirmed on the Build page that the limit has reset" })}>It has reset</button></div>)}
+      {Object.entries(w?.quotaBuckets ?? {}).map(([bucket, o]) => <div key={bucket} className="flex flex-wrap items-center gap-2 text-sm"><span>{bucket} hit its usage limit {ago(o.observedAt)}.</span><button className={btn} disabled={busy} onClick={() => send({ action: "recheck", bucket, evidence: "Owner confirmed on the DearBuild page that the limit has reset" })}>It has reset</button></div>)}
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-1 text-sm"><span className="font-medium">Autopilot</span><select className={`${field} block w-full`} value={mode} disabled={busy} onChange={e => send({ action: "auto-approve", mode: e.target.value })}><option value="off">Off: suggestions wait for you</option><option value="record">Watching: shows what it would start</option><option value="on">On: starts small, safe suggestions (3 a day)</option></select><span className="block text-xs text-muted-foreground">Small means 3 files or fewer, nothing sensitive (database, login, API, deploy).</span></label>
       <label className="space-y-1 text-sm"><span className="font-medium">Daily review</span><select className={`${field} block w-full`} value={w?.daily?.enabled ? "on" : "off"} disabled={busy || !reviewer} onChange={e => send({ action: "daily", enabled: e.target.value === "on", profileId: reviewer?.id ?? "none" })}><option value="off">Off</option><option value="on">On: looks at one screen a day</option></select><span className="block text-xs text-muted-foreground">Describes the screen and suggests up to three improvements. Read-only.{w?.daily?.lastRunDate ? ` Last ran ${w.daily.lastRunDate}.` : ""}</span></label>
     </div>
-    <details><summary className="cursor-pointer text-sm font-medium">How Build works</summary>
+    <details><summary className="cursor-pointer text-sm font-medium">How DearBuild works</summary>
       <ol className="mt-2 grid gap-2 sm:grid-cols-3">{loop.map((l, i) => <li key={l.step} className="rounded-md bg-form-surface p-2 text-xs"><span className="text-muted-foreground">{i + 1} · {l.who}</span><span className="block text-sm font-medium">{l.step}</span>{l.text}</li>)}</ol>
-      <p className="mt-2 text-xs text-muted-foreground">Build can merge a reviewed result; deployment is a separate release step. The full explainer is documentation/software-factory.md.</p></details>
+      <p className="mt-2 text-xs text-muted-foreground">DearBuild can merge a reviewed result. Deployment needs separate approval. The full explainer is documentation/software-factory.md.</p></details>
   </section>;
 }

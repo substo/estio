@@ -11,10 +11,44 @@ Build owns **new `estio-build` assignments only** in four additive PostgreSQL ta
 1. Review/apply only `prisma/migrations/20261103120000_build_workspace/migration.sql` to a disposable database for testing, then generate Prisma. Production migrations belong to the owned deployment workflow; the owned migrate-only workflow applied the Build migration on 2026-11-03.
 2. Provision `BUILD_WORKER_SECRET` with at least 32 random bytes separately in the hosted server and Mac environments. Never put it in browser code, URLs, logs or the repository. Rotate it to revoke worker access. No inbound Mac listener exists.
 3. Start Estio normally with its required local services. Sign in on Estio as a non-impersonated PLATFORM_ADMIN. Open Platform → Build. Queue defaults paused and profiles default empty.
-4. Configure Mac `BUILD_ORIGIN` (HTTPS; HTTP only for localhost/127.0.0.1), `BUILD_CHECKOUT` (trusted local repository), optional `BUILD_WORKER_ID` and `BUILD_CHECKPOINT_DIR` (defaults `~/.estio-build`). Run `npx tsx scripts/build-worker.ts --once` to inspect connectivity while paused. Remove `--once` for a 15-second polling loop. On this Mac it is installed as login LaunchAgent `co.estio.build-worker`, currently running with the queue paused. Its plist is `~/Library/LaunchAgents/co.estio.build-worker.plist`; logs are under `~/Library/Logs/Estio/`. No separate scheduler is installed.
-5. Resume the queue to import tracked `app`, `components`, and `lib` TypeScript/CSS source and static import dependencies. Inspect is deterministic and makes no model call. A first full scan was verified by the parent against disposable PostgreSQL: 1,518 nodes / 4,974 edges, then unchanged reconciliation returned zero changes. Initial inserts are now batched.
+4. Configure a trusted persistent Mac checkout and the private worker environment. Run the local checks below before considering activation. `BUILD_WORKER_ID` defaults to `mac-build`. The usual checkpoint directory is `~/.estio-build`. Override it with `BUILD_CHECKPOINT_DIR`.
+5. Check the inventory with the queue in its current state. No model approval or queue change is necessary for inventory.
 6. **Approve models** in Model profiles. No names, IDs or JSON are typed. The Mac worker reports T3's current model catalog on every poll: current models of enabled T3 provider instances, read from `~/.t3/userdata/model-manifest.json` and `settings.json` with no model call. New releases and newly enabled providers therefore appear automatically as "Not allowed". For each model the owner picks Not allowed / Routine / Hard and whether it may write code; guidance notes (`lib/build/model-guidance.ts`, researched 2026-11-03) suggest a level but never approve anything. The server rejects any enabled model not in the reported catalog. Profile ID is `<provider>.<model>`, quota bucket is the provider subscription, and effort is T3's default (the T3 CLI cannot set it).
 7. Create a feature linked to a source/page, curate its approved intent, then propose a bounded assignment. **The owner never picks difficulty or a model.** On propose/revise the server runs `assessDifficulty` (zero-token, deterministic). An implementation is Hard when it has more than 4 files, touches a sensitive area (`prisma/`, `lib/auth`, `app/api/`, middleware, `lib/build/`, `scripts/`, deploy, `.sql`), has more than 20 dependent product-map links, or has more than 5 acceptance criteria. A review is Hard above 10 files or 5 criteria; everything else is Routine. The reason is stored as `spec.routing` and shown on the card. Routing prefers an approved model at that level, then any other approved model. A capacity fallback needs a stopped writer and a different provider bucket. No unapproved model ever runs. The base defaults to the last scanned Git HEAD. Approval binds scope, base, profile policy and affected row revisions. Endpoint is local review only; no commit, push, integration or deployment authority exists.
+
+## Local preflight and one-shot inventory
+
+**Do not use `--once` to test connectivity.** It runs a full cycle and can claim and execute work. With no arguments the worker also starts conversation, usage and release action loops. A paused queue does not stop these loops. Keep activation separate. Check pending jobs, conversations, approvals and expired leases before starting any service.
+
+Run these commands from the trusted checkout with the installed dependencies and an explicit `BUILD_CHECKOUT`. Use the real absolute checkout root. Do not copy the worker into a temporary directory. For a credential-free local scan, set only the checkout.
+
+```sh
+BUILD_CHECKOUT="$(pwd -P)" node --import tsx scripts/build-worker.ts --inventory
+```
+
+- `--inventory` defaults to `--dry-run`. It prints the full local HEAD and counts of source files, page files, resolved imports and files with uncertain dependencies. It sends nothing. The count of page files can include duplicate routes.
+- Use a persistent, clean checkout of `github.com/substo/estio` with that repository as Git origin. Use the tracked worker script from the same commit. Temporary paths and task checkouts under the user's T3 and Codex worktree directories fail validation. Staged, modified, untracked or hidden index changes block the scan. Ignored local files are outside the inventory.
+- The scanner checks tracked TypeScript and CSS files in `app`, `components` and `lib` against their committed Git blobs. It skips tests and symlinks. It rejects missing or changed files, a moved HEAD, an inventory without pages and an oversized request. This check uses local Git only. It cannot establish remote or deployed revision freshness.
+
+For a full configuration check, use the private environment prepared for that Mac. Keep the secret out of command arguments and logs.
+
+```sh
+node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --preflight
+```
+
+Preflight prints one JSON report. Check each boolean under `checks`. Use `https://estio.co` for `BUILD_ORIGIN` or a bare HTTP(S) origin on `localhost` or `127.0.0.1` for a disposable server. Use at least 32 printable ASCII characters without spaces for `BUILD_WORKER_SECRET`. Set `BUILD_EXECUTOR` to `t3` or `cli` if specified. Leave `BUILD_CLI_REVIEW` and `BUILD_CLI_IMPLEMENTATION` unset or use `0` or `1`. Use absolute paths for `BUILD_CHECKPOINT_DIR` and `BUILD_DELIVERY_ROOT` if specified.
+
+Preflight checks the worker ID and local T3 files. Use an executable `BUILD_T3_CLI` (default `~/.t3/bin/t3`). Check that `userdata/model-manifest.json` and `userdata/settings.json` are readable under `T3CODE_HOME` (default `~/.t3`). Use absolute paths for both overrides. Preflight does not read T3 file contents, run T3, verify logins or contact the server. A pass cannot confirm an active service.
+
+**Apply only with separate authorization to update the map.** Confirm the intended server and the reviewed full 40-character commit from the dry run. Supply that exact commit as `REVIEWED_HEAD`. Never substitute an automatically refreshed HEAD.
+
+```sh
+node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --inventory --apply "$REVIEWED_HEAD"
+```
+
+Apply checks the source, target, credential format and configuration again. It sends one authenticated `reconcile` request with paths, hashes and import metadata. It updates the inventory and scan time, can mark removed or affected records stale, and leaves worker presence unchanged. T3 availability does not gate inventory. Neither diagnostic command polls, claims jobs, creates checkpoints, relays conversations, runs models or performs release actions.
+
+Exit code 0 means the selected operation succeeded. A local scan can succeed with failed credential, target or T3 checks. Exit code 1 means a failed check or operation. Exit code 2 means invalid arguments. For `reconcile-unconfirmed`, check the map and recorded scan revision before any retry. The server may have applied the request.
 
 ## Worker and adapter boundary
 
@@ -47,7 +81,7 @@ The owner can enable a standing daily read-only review with an enabled standard-
 
 Claims attach affected briefs, direct incoming/outgoing links with evidence, linked record summaries and shared rule records. Each carries exact record/source/evidence revisions. Context limits are 100 direct links, 50 linked records and 10 shared rules, with explicit omission counts and bounded text. Prompts cap mapped context at 32KB and mark truncation. This context is evidence, never extra task authority; the adapter still inspects actual source.
 
-Parent prepared private ignored `.env.build-worker.local` and matching server configuration separately. Values are not documentation artifacts. After deployment, connectivity check: `node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --once`. Remove `--once` for the loop. Queue pause and empty profiles still gate execution; do not start unattended merely to test connectivity against an enabled queue.
+Use the [local preflight and inventory procedure](#local-preflight-and-one-shot-inventory) for checks. Keep the private worker environment outside version control.
 
 Verification: nine focused tests pass, targeted strict compiler passes, and a manual tracked-repository fixture passed deleted-file/symlink/import behavior. Parent additionally verified actual PostgreSQL JSONB retry idempotency, expired-writer revoke denial, policy-heartbeat stop and qualified cross-provider fallback using synthetic completion events (no provider requests). Build and signed browser acceptance are reported separately in the parent handoff.
 
@@ -57,9 +91,9 @@ Profiles do not enforce a monetary ceiling; provider usage/reset telemetry and r
 
 Final frozen-source Next production build passed (exit 0), with all three Build routes present. Targeted strict compilation exited 0; all nine focused tests and diff whitespace checks passed. Whole-project type errors remain baseline; Next skips type validation. Production migration and release subsequently passed the owned workflow; see current-status.md. Real provider acceptance and signed-in mobile acceptance remain unverified.
 
-## Current connection
+## Connection history
 
-The private `.env.build-worker.local` is configured and git-ignored. Authenticated poll and a one-time source import passed against production. The product map has 1,518 tracked source records and 4,974 import links. Queue is paused, profiles empty and daily review off; approve profiles and choose routine/queue settings in the phone-accessible Build page. Pause and wait for running work to acknowledge stop before unloading the worker; unexpected worker loss retains its lease fence for recovery. No real provider task has been run.
+On 2026-11-03 an authenticated poll and initial import reported 1,518 source records and 4,974 links. This is historical evidence. The [DearBuild plan](dearbuild-implementation-plan.md) records a later missing temporary script in the `co.estio.build-worker` LaunchAgent configuration. Check the actual service separately before relying on it. Pause and wait for running work to acknowledge stop before unloading a worker. Unexpected worker loss retains its lease fence for recovery.
 
 ## T3 bridge acceptance (2026-11-03)
 
@@ -76,7 +110,7 @@ Merge and deploy stay owner-gated.
 
 ## Experience map (2026-11-03)
 
-`lib/build/experience.ts` derives screens from `app/**/page.tsx` routes: section (CRM, Studio, Public website, Platform admin, Account & onboarding) › area › screen name plus URL route. Layouts and other files are resources (evidence). Derivation applies to records the owner has not renamed (`naming` is `derived`, or the name still equals the path). An owner rename sets `naming: "owner"` on the server. Unchanged files get a naming-only refresh with no freshness change or dependency invalidation. The worker now reconciles while the queue is paused (read-only, zero-token) and skips reconcile when the scan digest is unchanged. The UI groups rows by section › area and hides code files unless "Also show code files" is ticked. Focused test: `lib/build/experience.test.ts`.
+`lib/build/experience.ts` derives screens from `app/**/page.tsx` routes: section (CRM, Studio, Public website, Platform admin, Account & onboarding) › area › screen name plus URL route. Layouts and other files are resources (evidence). Derivation applies to records the owner has not renamed (`naming` is `derived`, or the name still equals the path). An owner rename sets `naming: "owner"` on the server. Unchanged files get a naming-only refresh with no freshness change or dependency invalidation. The worker reconciles the map while the queue is paused (no model call) and skips reconcile when the scan digest is unchanged. The UI groups rows by section › area and hides code files unless "Also show code files" is ticked. Focused test: `lib/build/experience.test.ts`.
 
 ## Watch list (2026-11-03)
 

@@ -18,6 +18,7 @@ test("external updates preserve identity and never claim a worker lease", async 
   const command = externalCommand.parse({ threadId, revision: 2, status: "blocked", note: "Needs runtime acceptance" });
   const result = await trackExternal(tx, command);
   assert.equal(result.id, externalId(threadId));
+  assert.equal(result.link, `/dearbuild#${result.id}`);
   assert.equal(written.data.state, "external-blocked");
   for (const key of ["approval", "leaseToken", "leaseUntil", "workerId", "attempt"]) assert.ok(!(key in written.data));
   await assert.rejects(trackExternal(tx, { ...command, revision: 1 }), /conflict/);

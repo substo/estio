@@ -1,4 +1,4 @@
-import { getPlatformAdminContext } from "@/lib/auth/platform-access";
+import { getDearBuildAdminContext } from "@/lib/build/access";
 import { sameOrigin } from "@/lib/build/contract";
 import { body, failure, response } from "@/lib/build/http";
 import { guidanceDoc, jobFile, operator, operatorCommand, snapshot } from "@/lib/build/store";
@@ -6,7 +6,7 @@ import { pastTalks, talk, talkOwner, talkOwnerCommand, talks } from "@/lib/build
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
-  if (!await getPlatformAdminContext()) return response({ error: "Forbidden" }, 403);
+  if (!await getDearBuildAdminContext()) return response({ error: "Forbidden" }, 403);
   try {
     const params = new URL(request.url).searchParams, doc = params.get("doc"), job = params.get("job"), file = params.get("file");
     if (doc) return response(await guidanceDoc(doc));
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   } catch (error) { return failure(error); }
 }
 export async function POST(request: Request) {
-  const actor = await getPlatformAdminContext();
+  const actor = await getDearBuildAdminContext();
   if (!actor || !sameOrigin(request)) return response({ error: "Forbidden" }, 403);
   try {
     const input = await body(request);

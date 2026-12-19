@@ -7,7 +7,7 @@ import type { MemoryEntry } from "@/lib/build/memory";
 const icons: Record<PlaybookName, string> = { talk: "💬", task: "🛠️", review: "🔍" };
 
 /**
- * How the agents work: the instructions Build sends, editable here (next thread uses them), and the repository's own
+ * How the agents work: the instructions DearBuild sends, editable here (next thread uses them), and the repository's own
  * guidance and skills, read-only. Changing a repository file is a task: ask for it in Talk.
  */
 export function Playbook({ memory, edits, docs, busy, send, ask }: { memory: MemoryEntry[]; edits: PlaybookEdits | undefined; docs: { path: string; size: number }[]; busy: boolean;
@@ -32,7 +32,7 @@ export function Playbook({ memory, edits, docs, busy, send, ask }: { memory: Mem
           {editing !== name && <button className={btn} onClick={() => { setEditing(name); setText(playbookText(edits, name)); }}>Edit</button>}</div>
         {editing === name && <>
           <textarea aria-label={d.title} className="fm-field min-h-48 font-mono text-xs" value={text} maxLength={8000} onChange={e => setText(e.target.value)} />
-          <p className="text-xs text-muted-foreground">New threads use this. Build adds the formats it reads (plans, suggestions) itself, so you can&apos;t break those here.</p>
+          <p className="text-xs text-muted-foreground">New threads use this. DearBuild adds the formats it reads (plans, suggestions) itself, so you can&apos;t break those here.</p>
           <div className="flex flex-wrap gap-2">
             <button className={solid} disabled={busy || text.trim().length < 20} onClick={async () => { if (await send({ action: "playbook", name, text })) setEditing(null); }}>Save</button>
             <button className={btn} onClick={() => setEditing(null)}>Cancel</button>
@@ -54,13 +54,13 @@ export function Playbook({ memory, edits, docs, busy, send, ask }: { memory: Mem
 }
 
 const kindWord: Record<MemoryEntry["kind"], string> = { note: "Note", decision: "Decided", feedback: "Feedback", done: "Done", merged: "Merged" };
-/** Product memory: kept up to date by Build and conversations; pinned notes always go to agents, then the latest events. */
+/** Product memory: kept up to date by DearBuild and conversations; pinned notes always go to agents, then the latest events. */
 function Memory({ memory, busy, send }: { memory: MemoryEntry[]; busy: boolean; send: (command: unknown) => Promise<boolean> }) {
   const [text, setText] = useState(""), [all, setAll] = useState(false);
   const ordered = [...memory.filter(m => m.pinned), ...memory.filter(m => !m.pinned).reverse()], shown = all ? ordered : ordered.slice(0, 8);
   return <details className="rounded-lg bg-form-soft p-3">
     <summary className="cursor-pointer text-sm font-medium">🧠 Product memory · {memory.length}</summary>
-    <p className="mt-2 text-xs text-muted-foreground">Build adds what you accept, merge and ask to redo, and what you decide in conversations. Every new conversation and task gets it as background, so agents don&apos;t start from zero. Pinned notes are always included; otherwise the most recent come first.</p>
+    <p className="mt-2 text-xs text-muted-foreground">DearBuild adds what you accept, merge and ask to redo, and what you decide in conversations. Every new conversation and task gets it as background, so agents don&apos;t start from zero. Pinned notes are always included; otherwise the most recent come first.</p>
     <div className="mt-2 space-y-1">{shown.map(m => <div key={m.id} className="flex items-start gap-2 rounded-md bg-form-surface px-2 py-1.5 text-sm">
       <span className="min-w-0 flex-1"><span className="text-xs text-muted-foreground">{m.pinned ? "📌 Always" : `${kindWord[m.kind]} · ${new Date(m.at).toLocaleDateString()}`}</span><span className="block">{m.text}</span></span>
       <button className="text-xs underline" disabled={busy} onClick={() => send({ action: "memory-update", memoryId: m.id, pinned: !m.pinned })}>{m.pinned ? "Unpin" : "Pin"}</button>

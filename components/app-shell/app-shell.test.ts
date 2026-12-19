@@ -193,7 +193,7 @@ test("only the shared header mounts Mac status, and only the chip requests it", 
   assert.doesNotMatch(storyboard, /last heartbeat|\(online\)/);
   assert.match(storyboard, /previews ready|Waiting for your Mac to reconnect/);
   assert.doesNotMatch(read("components/ai-usage/subscriptions.tsx"), /Mac is offline/);
-  assert.doesNotMatch(read("app/(main)/admin/platform/build/workspace.tsx"), /Mac connected|Mac offline/);
+  assert.doesNotMatch(read("app/(main)/dearbuild/workspace.tsx"), /Mac connected|Mac offline/);
 });
 
 test("Mac control requires an authorized admin membership on the current edition's own host", async () => {
