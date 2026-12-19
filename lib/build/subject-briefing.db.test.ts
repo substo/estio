@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Prisma } from "@prisma/client";
 import type { SubjectBriefingQuery } from "./subject-briefing";
 import { libraryBriefingCases, libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
-import { overviewFixture } from "./test-fixtures/owner-overview";
+import { overviewFixture } from "./test-fixtures/owner-overview.test.fixture";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;

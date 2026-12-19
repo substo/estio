@@ -7,7 +7,7 @@ import { ownerOverview } from "./product-overview-api";
 import { planKey } from "./talk-policy";
 import type { TalkSubject } from "./talk-subject";
 import { libraryBriefingCases, libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
-import { overviewFixture } from "./test-fixtures/owner-overview";
+import { overviewFixture } from "./test-fixtures/owner-overview.test.fixture";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;

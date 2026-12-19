@@ -49,7 +49,7 @@ Only `DEARBUILD_OWNER_MEMORY_ENABLED=1` opens the route after the host, origin, 
 
 ## Local checks
 
-Used the [isolated recipe](combined-checks.md) with the canonical dependency link and a temporary source copy, home and Prisma packages. Generated both Prisma 6.19.2 clients in scratch. Node 26.6.0 ran serially at reduced priority after the release gate cleared. The [fixture](../../lib/build/test-fixtures/owner-overview.ts) called the real POST in process with synthetic Clerk and Next context. Each database test used a disposable PostgreSQL 17.10 cluster on a private Unix socket.
+Used the [isolated recipe](combined-checks.md) with the canonical dependency link and a temporary source copy, home and Prisma packages. Generated both Prisma 6.19.2 clients in scratch. Node 26.6.0 ran serially at reduced priority after the release gate cleared. The [fixture](../../lib/build/test-fixtures/owner-overview.test.fixture.ts) called the real POST in process with synthetic Clerk and Next context. Each database test used a disposable PostgreSQL 17.10 cluster on a private Unix socket.
 
 ```zsh
 export DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin
