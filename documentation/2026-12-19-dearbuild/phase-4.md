@@ -4,7 +4,7 @@
 
 ## 4.4 — Check release evidence before relying on delivery labels
 
-**Finding at `8f233abc`.** The [existing helper](../../lib/build/release.ts) accepts a release timestamp later than a merge as proof of deployment. The [progress view](../../app/(main)/dearbuild/progress.tsx) uses that result for the task label. [Needs you](../../app/(main)/dearbuild/workspace.tsx) also uses it to filter workflow controls. The new owner briefing and Product overview keep release status unknown.
+**Finding at `8f233abc`.** The [original helper](../../lib/build/release.ts) accepted a release timestamp later than a merge as proof of deployment. The [progress view](../../app/(main)/dearbuild/progress.tsx) used that result for the task label. [Needs you](../../app/(main)/dearbuild/workspace.tsx) also used it to filter workflow controls. The new owner briefing and Product overview keep release status unknown.
 
 A disposable local Git repository contained a base commit, a feature child and an independent hotfix child of the same base. Each example used a merge time of 13:00 UTC and a publication time of 13:30 UTC. The check used the actual helper and compared it with Git ancestry. These were synthetic examples.
 
@@ -22,12 +22,6 @@ A disposable local Git repository contained a base commit, a feature child and a
 4. **4.4d.** Verify ancestry in an authorized complete checkout of the registered repository. Bind the result to the exact merge and release identities. Handle a missing commit, shallow history, unknown repository, timeout or changed release as unknown. Do not fetch, switch or merge as a side effect of a read. Cover repeated publication, hotfix, rollback, external changes and a revert that preserves ancestry.
 5. **4.5.** Link release observations to affected Product features and their old and new consumers. Code inclusion alone cannot prove behavior. Record the test or runtime observation separately. Preserve owner decisions when the release changes. Request review of contradictions.
 
-## 4.1–4.3 — Route one observation once
-
-- Use an accepted feedback receipt and the verified project, edition, subject and intended outcome. A shared page alone cannot identify a discussion. Keep comments and ideas separate from permission to implement.
-- Preview a destination with a short reason. Show competing matches for owner selection. Reuse an eligible discussion or queue a reply while it is busy. Check [destination support](talk-destination.md) before any history access or delivery.
-- Bind a dispatch attempt to the event, destination, policy and current worker. Reconcile uncertain sends before any retry. Test duplicate reports, late receipts and loss of the Mac. Pilot only after the owner can inspect, correct and stop routing.
-
 ### Repeat after the fix
 
 The local candidate includes [4.4a](release-status.md) from `1b7b1065` as `947d1c88`. A repeat used a fresh Git repository, the same later publication time and the actual status helper. Git verified ancestry independently.
@@ -42,3 +36,39 @@ The local candidate includes [4.4a](release-status.md) from `1b7b1065` as `947d1
 The descendant requires 4.4d. Even a match cannot prove that the reviewer saw the feature. Task history preserves earlier successful actions. An unknown result does not add a deployment reminder. Explicit blockers and owner controls remain available.
 
 The offline confirmation check also found that Escape returned focus to the document body. The same issue occurred on the unchanged starting revision. Track focus restoration separately from release status.
+
+## 4.4b and 4.4c — Local release evidence
+
+The [server reader](release-evidence.md) from `4311ee42` entered the test candidate as `60e6c7e2`. It has no application caller. A local match requires the current publication, web process, slot, build ID, source fingerprint and publication marker to agree. The reader preserves the full publication time. It returns unknown during a drain, a switch or a change to the files during the read.
+
+The [deployment script](../../deploy-local-build.sh) publishes after the soak. It writes the marker afterward. The reader holds during that gap. The [guard](../../scripts/deploy-server-guard.py) checks Caddy configuration at publication. This cannot prove which process answered a later request. The [update endpoint](../../app/api/app-update/route.ts) compares the browser's build ID. The same build can appear in more than one publication.
+
+### Repeat publication and Library notes
+
+A temporary extension of the [release tests](../../lib/build/release-evidence.test.ts) used the Review fixture, a synthetic session and disposable PostgreSQL. It passed the checked current identity to the [note projection](../../lib/build/review-note-storage.ts).
+
+1. Project the same Library note twice. Both results matched. Insert one original note.
+2. Add a rollback drain marker. The reader returned unknown. The fixture produced no projection.
+3. Remove the drain marker and publish the same revision, build, source and slot again. Advance the publication time by one microsecond. The same session submitted the same bytes. Only the capture binding changed in the projected row.
+4. Insert with the same project and event ID. The unique constraint refused the duplicate. The original note stayed unchanged. Jobs, discussions and decision events stayed empty.
+
+This test checked the values needed to distinguish a retry. The fixture inserted directly. It did not issue a receipt through the application or verify a live browser. The separate guard fixture exercised an actual bootstrap, publication, rollback and republication against temporary files.
+
+### Remaining checks for Review
+
+- **4.4c1.** Confirm the web account can read the existing private files. Hold on permission errors. Verify the responding route and origin independently of the local link. Test routing changes and old connections. Preserve the guard, lease and access policy.
+- **4.4c2.** Bind the original authorized Library document and tab to the exact publication. Check that binding at capture and again when the server saves a note. Test an old tab, a restored page and a newer publication with the same build. Keep the draft on uncertainty.
+- **4.4c3.** Test an interrupted save across a switch. Recheck access and publication after waits. Resolve the gap between the last check and commit before opening shared writes. Require a fresh authorized match before returning an original receipt.
+- **4.4d.** Check commit containment separately. Preserve the [rollback distinctions](#repeat-after-the-fix) regardless of the observation time.
+
+### Combined checks at 60e6c7e2
+
+All 47 focused Node tests passed with zero skips. Strict targeted TypeScript, 11 guard tests and Git whitespace checks passed. The [combined fixture](combined-checks.md) passed empty, populated, repeated and restored migration checks. Repeating the 2,496-node, 9,458-link and 161-page map changed no records.
+
+The checks used private Prisma clients and removed their temporary copies. The clean unpublished task checkout stays available for integration. It had no application build output. No live system, shared database, full build, worker activation, push or deployment was involved.
+
+## 4.1–4.3 — Route one observation once
+
+- Use an accepted feedback receipt and the verified project, edition, subject and intended outcome. A shared page alone cannot identify a discussion. Keep comments and ideas separate from permission to implement.
+- Preview a destination with a short reason. Show competing matches for owner selection. Reuse an eligible discussion or queue a reply while it is busy. Check [destination support](talk-destination.md) before any history access or delivery.
+- Bind a dispatch attempt to the event, destination, policy and current worker. Reconcile uncertain sends before any retry. Test duplicate reports, late receipts and loss of the Mac. Pilot only after the owner can inspect, correct and stop routing.

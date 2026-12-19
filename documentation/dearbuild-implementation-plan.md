@@ -13,7 +13,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | [Talk](2026-12-19-dearbuild/talk-preview.md) previews approved guidance with citations. The [pending decision list](2026-12-19-dearbuild/pending-view.md) opens a specific draft in a test view. | Connect the list to **Needs you**. Repeat the [concurrent edit](2026-12-19-dearbuild/phase-2.md#a-second-edit-during-review) through the workspace. Keep [live relay](2026-12-19-dearbuild/talk-destination.md) disabled. |
 | 3. Review | The [server check](2026-12-19-dearbuild/review-host-gate.md) evaluates each page separately. [Original notes](2026-12-19-dearbuild/review-note-migration.md) survived ticket cleanup and database restore. | Check both tabs during navigation. Verify the serving release. Save one note under a current session and recover its receipt after an interrupted response. |
-| 4. Routing and releases | The [rollback check](2026-12-19-dearbuild/phase-4.md#repeat-after-the-fix) confirmed that a later timestamp cannot establish deployment. | Match the publication to the web process and artifact. Verify ancestry separately. Route one verified observation once. |
+| 4. Routing and releases | The [release reader](2026-12-19-dearbuild/release-evidence.md) checked a simulated web process against the committed publication. A [repeated publication](2026-12-19-dearbuild/phase-4.md#repeat-publication-and-library-notes) changed the note verification data. | Verify the responding route and the Library document. Check Git ancestry independently. Route one observation once. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
 ## Pilot readiness
@@ -96,7 +96,7 @@ Land dependent changes only after the parent change passes review. Parallel task
 
 ### Pilot decision
 
-Use the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) for the first Estio Library trial. The [offline comparison](2026-12-19-dearbuild/picker-comparison.md) reproduced incorrect pin placement and unintended keyboard actions in the tested alternatives. The prototype keeps the original note when a target becomes uncertain. It still needs an authorized review session and durable storage.
+Use the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) for the first Estio Library trial. The [offline comparison](2026-12-19-dearbuild/picker-comparison.md) reproduced incorrect pin placement and unintended keyboard actions in the tested alternatives. The prototype keeps the original note when a target becomes uncertain. The pilot still needs to connect the [session](2026-12-19-dearbuild/review-grant.md), verified publication and [note storage](2026-12-19-dearbuild/review-note-migration.md) in one save operation.
 
 Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-review-separately-from-ordinary-studio-access). Keep the workspace independent of Location selection. Require an active, authorized Studio Location for review. Keep Substo sessions separate.
 
