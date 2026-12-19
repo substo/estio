@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync, lstatSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
@@ -20,14 +18,6 @@ export function reverseAffected(changed: string[], edges: { fromId: string; toId
   for (let i = 0; i < queue.length; i++) for (const consumer of consumers.get(queue[i]) ?? []) if (!affected.has(consumer)) { affected.add(consumer); queue.push(consumer); }
   return affected;
 }
-/** No shell from browser: fixed read-only Git commands against the worker's configured checkout. */
-export function scanRepository(cwd: string): Scan {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  const head = git("rev-parse", "HEAD").trim();
-  const paths = git("ls-files", "-z", "--", "app", "components", "lib").split("\0").filter(isScanSource).filter(p => { try { return lstatSync(path.join(cwd, p)).isFile() && !lstatSync(path.join(cwd, p)).isSymbolicLink(); } catch { return false; } });
-  return scanSources(head, paths, p => readFileSync(path.join(cwd, p), "utf8"));
-}
-
 export function isScanSource(p: string) {
   return /\.(tsx?|css)$/.test(p) && !/\.test\./.test(p);
 }

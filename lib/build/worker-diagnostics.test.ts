@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { constants, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
@@ -25,6 +27,8 @@ const diagnostics = compile("lib/build/worker-diagnostics.ts");
 type Fixture = {
   env?: NodeJS.ProcessEnv; status?: string; remote?: string; moved?: boolean; missingT3?: boolean;
   scriptPath?: string; altered?: boolean; revision?: string; index?: string; fail?: "network" | "response" | "head";
+  repo?: string; tree?: string; branch?: string; paused?: boolean; cycles?: number; afterSend?: boolean;
+  results?: unknown[]; missingOnCycle?: number; movedOnPoll?: boolean;
 };
 
 // Exercise the real CLI entry and diagnostics with no ambient process, credentials, timers or network.
@@ -33,59 +37,104 @@ async function run(args: string[], fixture: Fixture = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   const output: string[] = [], forbidden: string[] = [];
   const deny = (name: string) => { forbidden.push(name); throw new Error(secret); };
-  const env = { HOME: "/Users/fixture", BUILD_CHECKOUT: root, BUILD_ORIGIN: "http://localhost:3000", BUILD_WORKER_SECRET: secret,
+  const execution = args[0] === "--once" || !args.length;
+  const env = { HOME: "/Users/fixture", BUILD_CHECKOUT: root, REVIEWED_HEAD: head, BUILD_ORIGIN: "http://localhost:3000", BUILD_WORKER_SECRET: secret,
     BUILD_CLI_REVIEW: "1", BUILD_CLI_IMPLEMENTATION: "1", ...fixture.env };
-  const process = { argv: ["node", fixture.scriptPath ?? script, ...args], env, exitCode: 0, exit: () => deny("exit") };
+  const process = { argv: ["node", fixture.scriptPath ?? script, ...args], env, exitCode: 0,
+    exit: (code: number) => execution ? process.exitCode = code : deny("exit") };
   const files = new Map([[script, "worker"], [root + "/app/page.tsx", fixture.altered ? "changed" : source], [root + "/lib/util.ts", "util"]]);
-  let scanned = false;
-  function git(command: string, args: string[], options: { env: NodeJS.ProcessEnv }) {
+  let scanned = 0, submitted = 0, reads = 0, cycles = 0;
+  const remote = fixture.remote ?? "git@github.com:substo/estio.git";
+  const local = (file: string) => {
+    if (!fixture.repo || !file.startsWith(root + "/") && file !== root || path.normalize(file) !== file) return deny(file);
+    return fixture.repo + file.slice(root.length);
+  };
+  function git(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
+    if (!args.length) return deny(command);
+    if (fixture.cycles && args[0] === "ls-remote") return head; // Independent release loop, fake Git only.
     if (command !== "git" || options.env.BUILD_WORKER_SECRET || options.env.GIT_ALLOW_PROTOCOL !== "") return deny(command);
     const prefix = "--no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null ";
     if (!args.join(" ").startsWith(prefix)) return deny("unsafe git");
     const operation = args.join(" ").slice(prefix.length);
+    if (fixture.repo) {
+      if (options.cwd !== root || !/^(rev-parse|config|remote get-url|status|ls-files|ls-tree|symbolic-ref) /.test(operation)) return deny(operation);
+      const value = execFileSync("git", args, { ...options, cwd: fixture.repo, encoding: "utf8" });
+      return operation === "rev-parse --show-toplevel" && value.trim() === fixture.repo ? root : value;
+    }
     switch (operation) {
       case "rev-parse --show-toplevel": return root;
-      case "rev-parse --verify HEAD^{commit}": return scanned && fixture.moved ? "b".repeat(40) : fixture.revision ?? head;
+      case "rev-parse --verify HEAD^{commit}":
+        if (scanned && fixture.moved || submitted && fixture.afterSend || calls.length && fixture.movedOnPoll) return "b".repeat(40);
+        return fixture.revision ?? head;
+      case "symbolic-ref HEAD": return fixture.branch ?? "refs/heads/release/studio-go-live";
+      case "config --type=bool --default=false --get core.sparseCheckout": return "false";
       case `rev-parse --verify ${head}:scripts/build-worker.ts`: return blob("worker");
-      case "remote get-url origin": return fixture.remote ?? "git@github.com:substo/estio.git";
+      case "config --null --get-all remote.origin.url": return remote + "\0";
+      case "remote get-url --all origin": return remote;
       case "status --porcelain=v1 --untracked-files=all --ignore-submodules=none": return fixture.status ?? "";
-      case "ls-files -v -z": return fixture.index ?? "H app/page.tsx\0";
+      case "ls-files -v -z": return fixture.index ?? "H app/page.tsx\0H lib/util.ts\0";
       case `ls-tree -rz ${head} -- app components lib`:
-        scanned = true;
-        return [`100644 blob ${blob(source)}\tapp/page.tsx`, `100644 blob ${blob("util")}\tlib/util.ts`, ""].join("\0");
+        scanned++;
+        return fixture.tree ?? [`100644 blob ${blob(source)}\tapp/page.tsx`, `100644 blob ${blob("util")}\tlib/util.ts`, ""].join("\0");
       default: return deny(operation);
     }
   }
   const fakeFs = {
-    constants, realpathSync: (file: string) => file, statSync: () => ({ isFile: () => true }),
+    constants, realpathSync: (file: string) => fixture.repo ? root + realpathSync(local(file)).slice(fixture.repo.length) : file,
+    statSync: (file: string) => fixture.repo && file.startsWith(root) ? statSync(local(file)) : { isFile: () => true },
     accessSync: (file: string) => { if (fixture.missingT3 && file.includes(".t3/")) throw new Error(secret); },
-    readFileSync: (file: string) => Buffer.from(files.get(file) ?? deny(file)),
-    mkdirSync: () => deny("mkdir"), writeFileSync: () => deny("write"),
+    readFileSync: (file: string) => {
+      if (execution && file.includes("/.t3/")) throw new Error("No catalog");
+      if (file !== script) reads++;
+      if (file.endsWith("/app/page.tsx") && fixture.missingOnCycle === scanned) throw new Error(secret);
+      return fixture.repo ? readFileSync(local(file)) : Buffer.from(files.get(file) ?? deny(file));
+    },
+    existsSync: () => false, mkdirSync: () => execution || deny("mkdir"), writeFileSync: () => deny("write"),
   };
   const dependencies: Record<string, unknown> = {
     "node:fs": fakeFs, "node:os": { tmpdir: () => "/tmp" }, "node:path": path, "node:crypto": { createHash },
     "node:child_process": { execFileSync: git }, "./contract": contract, "./experience": experience, "./scanner": scanner,
+    "../lib/build/playbook": { guidanceFiles: [], skillsDir: ".agents/skills" },
+    "../lib/studio/companion/native-usage": { readNativeUsage: () => fixture.cycles ? new Promise(() => {}) : deny("usage") },
   };
+  let finish!: () => void;
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  const log = (...args: unknown[]) => output.push(args.map(v => typeof v === "string" ? v : JSON.stringify(v)).join(" "));
   const globals = {
     process, Buffer, URL, AbortSignal,
-    console: { log: (value: string) => output.push(value), error: (value: string) => output.push(value) },
+    console: { log, error: log },
     require: (name: string) => dependencies[name] ?? new Proxy({}, { get: (_, method) => () => deny(`${name}.${String(method)}`) }),
-    setTimeout: () => deny("timer"), setInterval: () => deny("timer"),
+    setTimeout: (next: () => void, delay: number) => {
+      if (!fixture.cycles || delay !== 15000) return deny("timer");
+      if (++cycles === fixture.cycles) finish(); else next();
+    }, setInterval: () => deny("timer"),
     fetch: async (url: URL, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body));
+      if (fixture.cycles && ["talk-poll", "release-candidate"].includes(action)) return new Promise(() => {});
       calls.push({ url: String(url), init });
+      if (execution && action === "poll") return Response.json({ paused: !!fixture.paused });
+      if (execution && ["docs", "claim"].includes(action)) return Response.json({});
+      if (action !== "reconcile") return deny(action);
+      const result = fixture.results?.[submitted];
+      submitted++;
       if (fixture.fail === "network") throw new Error(secret);
-      return Response.json({ head: fixture.fail === "head" ? "b".repeat(40) : head, changed: 0, error: secret,
+      if (result !== undefined) return Response.json(result);
+      return Response.json({ head: fixture.fail === "head" ? "b".repeat(40) : env.REVIEWED_HEAD, changed: 0,
+        error: fixture.fail === "response" ? secret : undefined, detail: secret,
         paused: false, job: { id: secret }, talks: [{ id: secret }] }, { status: fixture.fail === "response" ? 403 : 200 });
     },
   };
   const exports = {};
   vm.runInNewContext(diagnostics, { ...globals, exports });
   dependencies["../lib/build/worker-diagnostics"] = exports;
-  await vm.runInNewContext(entry, { ...globals, exports: {} });
+  const completion = vm.runInNewContext(entry, { ...globals, exports: {} });
+  await (fixture.cycles ? Promise.race([finished, completion]) : completion);
   assert.deepEqual(forbidden, []);
-  assert.equal(output.length, 1);
-  assert.ok(!output[0].includes(secret) && !output[0].includes(root));
-  return { calls, code: process.exitCode, report: process.exitCode === 2 ? null : JSON.parse(output[0]) };
+  if (!execution) assert.equal(output.length, 1);
+  assert.ok(output.every(line => !line.includes(secret) && !line.includes(root)));
+  const bodies = calls.map(call => JSON.parse(String(call.init.body)));
+  return { calls, bodies, actions: bodies.map(body => body.action), scanned, reads, code: process.exitCode,
+    report: execution || process.exitCode === 2 ? null : JSON.parse(output[0]) };
 }
 
 test("only the original no-argument loop and --once select execution; malformed combinations fail closed", async () => {
@@ -168,4 +217,134 @@ test("failed, uncertain and mismatched responses never retry or log private data
     assert.equal(report.error, "reconcile-unconfirmed");
     assert.equal(calls.length, 1);
   }
+});
+
+test("--once submits the diagnostic snapshot once, honors pause and preserves the local claim flags", async () => {
+  const diagnostic = await run(apply);
+  const once = await run(["--once"], { env: { BUILD_CLI_REVIEW: "0" } });
+  assert.equal(once.code, 0);
+  assert.deepEqual(once.actions, ["poll", "docs", "reconcile", "claim"]);
+  assert.deepEqual(once.bodies[2], diagnostic.bodies[0]);
+  assert.deepEqual(once.bodies[3], { action: "claim", workerId: "mac-build", review: false, implementation: true });
+  assert.equal(once.calls[2].init.redirect, "error");
+  assert.deepEqual([once.scanned, once.reads], [1, 2]);
+  const paused = await run(["--once"], { paused: true });
+  assert.deepEqual(paused.actions, ["poll", "docs", "reconcile"]);
+});
+
+test("no task claims or replacement writes from unreviewed, changed or partial sources", async () => {
+  const page = `100644 blob ${blob(source)}\tapp/page.tsx\0`;
+  for (const fixture of [{ env: { REVIEWED_HEAD: undefined } }, { env: { REVIEWED_HEAD: "b".repeat(40) } },
+    { env: { REVIEWED_HEAD: "HEAD" } }, { branch: "refs/heads/task" }, { scriptPath: "/tmp/worker.ts" },
+    { remote: "https://github.com/other/estio.git" }, { status: "?? " + secret }, { moved: true }, { altered: true },
+    { index: "H app/page.tsx\0" }, { index: "S app/page.tsx\0" }, { index: "h lib/util.ts\0" },
+    { tree: "" }, { tree: page }, { tree: page.slice(0, -1) }, { tree: page + page }, { tree: page + secret + "\0" }]) {
+    const result = await run(["--once"], fixture);
+    assert.equal(result.code, 1);
+    assert.deepEqual(result.actions, []);
+  }
+});
+
+test("an uncertain reply or checkout drift during the request cannot authorize a claim", async () => {
+  const moved = await run(["--once"], { movedOnPoll: true });
+  assert.equal(moved.code, 1);
+  assert.deepEqual(moved.actions, ["poll", "docs"]);
+  for (const fixture of [{ fail: "network" }, { fail: "response" }, { fail: "head" }, { afterSend: true },
+    { results: [null] }, { results: [{ head }] }, { results: [{ head, changed: 0, affected: false }] },
+    { results: [{ head, changed: 0, error: secret }] }, { results: [{ head, changed: 0, ok: false }] },
+    ...[-1, "0", 0.1, null, Number.MAX_SAFE_INTEGER + 1].map(changed => ({ results: [{ head, changed }] }))] as Fixture[]) {
+    const once = await run(["--once"], fixture);
+    assert.equal(once.code, 1);
+    assert.deepEqual(once.actions, ["poll", "docs", "reconcile"]);
+  }
+});
+
+test("scheduled cycles cache only confirmed scans and still check every source on cache hits", async () => {
+  const result = await run([], { cycles: 4, results: [{ head, changed: -1 }, { head, changed: 1, affected: 2 }], missingOnCycle: 4 });
+  assert.deepEqual(result.actions, ["poll", "docs", "reconcile", "poll", "reconcile", "claim", "poll", "claim"]);
+  assert.deepEqual([result.scanned, result.reads], [4, 7]);
+});
+
+function gitFixture(t: test.TestContext) {
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "inventory-source-")));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture",
+    "-c", "user.email=fixture@example.invalid", ...args], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    env: { PATH: process.env.PATH, HOME: repo, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+      GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" } }).trim();
+  const write = (file: string, value: string | Buffer) => {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    writeFileSync(path.join(repo, file), value);
+  };
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-qm", "Fixture");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "release/studio-go-live");
+  git("remote", "add", "origin", "git@github.com:substo/estio.git");
+  write("scripts/build-worker.ts", "worker");
+  write("app/page.tsx", source);
+  write("app/other/page.tsx", "export default 2");
+  write("lib/util.ts", "export default 1");
+  write("lib/util.test.ts", "test");
+  write("components/example.css", "body {}");
+  const pin = commit();
+  const cycle = (reviewed = pin) => run(["--once"], { repo, env: { REVIEWED_HEAD: reviewed } });
+  return { repo, git, write, commit, cycle, pin };
+}
+
+test("a missing page preserves the last good map, only a reviewed committed deletion replaces it", async t => {
+  const { repo, git, cycle, commit, pin } = gitFixture(t);
+  const good = await cycle();
+  assert.deepEqual(good.actions, ["poll", "docs", "reconcile", "claim"]);
+  const scan = scanner.scanSpec.parse(good.bodies[2].scan);
+  assert.equal(scan.head, pin);
+  assert.deepEqual(scan.files.map(f => f.path), ["app/other/page.tsx", "app/page.tsx", "components/example.css", "lib/util.ts"]);
+  assert.deepEqual(scan.files[1].imports, [scanner.sourceFileId("lib/util.ts")]);
+  rmSync(path.join(repo, "app/other/page.tsx"));
+  assert.deepEqual((await cycle()).actions, []);
+  git("add", "-u");
+  assert.deepEqual((await cycle()).actions, []);
+  const deleted = commit();
+  assert.deepEqual((await cycle()).actions, []);
+  const reviewed = await cycle(deleted);
+  assert.deepEqual(reviewed.actions, good.actions);
+  assert.deepEqual(reviewed.bodies[2].scan, { head: deleted, files: scan.files.slice(1) });
+  git("rm", "-q", "app/page.tsx");
+  assert.deepEqual((await cycle(commit())).actions, []);
+});
+
+test("real Git rejects a second origin, hidden changes, untracked files and sparse checkout even when populated", async t => {
+  const { repo, git, write, cycle } = gitFixture(t);
+  const blocked = async () => assert.deepEqual((await cycle()).actions, []);
+  git("remote", "set-url", "--add", "origin", "https://github.com/other/estio.git");
+  await blocked();
+  git("remote", "set-url", "--delete", "origin", "other");
+  write("lib/extra.ts", "untracked");
+  await blocked();
+  rmSync(path.join(repo, "lib/extra.ts"));
+  git("update-index", "--assume-unchanged", "lib/util.ts");
+  write("lib/util.ts", "changed");
+  await blocked();
+  git("update-index", "--no-assume-unchanged", "lib/util.ts");
+  git("restore", "lib/util.ts");
+  git("update-index", "--skip-worktree", "app/other/page.tsx");
+  await blocked();
+  git("update-index", "--no-skip-worktree", "app/other/page.tsx");
+  git("config", "core.sparseCheckout", "true");
+  await blocked();
+});
+
+test("a reviewed commit cannot silently drop or submit unusable sources", async t => {
+  const { repo, write, cycle, commit } = gitFixture(t);
+  for (const value of ["", "  ", "binary\0content", Buffer.from([255])]) {
+    write("lib/util.ts", value);
+    const result = await cycle(commit());
+    assert.equal(result.code, 1);
+    assert.deepEqual(result.actions, []);
+  }
+  rmSync(path.join(repo, "lib/util.ts"));
+  symlinkSync("../app/page.tsx", path.join(repo, "lib/util.ts"));
+  assert.deepEqual((await cycle(commit())).actions, []);
 });

@@ -9,8 +9,7 @@ import { execFileSync } from "node:child_process";
 import { checkGithub } from "../lib/build/watch";
 import { extractProposals, extractScreen, proposalInstruction } from "../lib/build/contract";
 import { guidanceFiles, playbookDefaults, skillsDir } from "../lib/build/playbook";
-import { scanRepository } from "../lib/build/scanner";
-import { diagnoseWorker, workerMode } from "../lib/build/worker-diagnostics";
+import { diagnoseWorker, workerInventory, workerMode } from "../lib/build/worker-diagnostics";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -60,8 +59,10 @@ async function runWorker(once: boolean) {
     const skills = existsSync(path.join(checkout, skillsDir)) ? readdirSync(path.join(checkout, skillsDir), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => `${skillsDir}/${d.name}/SKILL.md`) : [];
     return [...guidanceFiles, ...skills].filter(f => existsSync(path.join(checkout, f))).slice(0, 20).map(f => ({ path: f, text: readFileSync(path.join(checkout, f), "utf8").slice(0, 60000) }));
   };
-  let lastScan = "", lastDocs = "";
+  const beginInventory = workerInventory(process.env, process.argv[1]);
+  let lastDocs = "";
   const cycle = async () => {
+    const refreshInventory = beginInventory();
     const status = await call({ action: "poll", workerId, catalog: catalog() });
     if (status.watch?.length) {
       const results = [];
@@ -71,12 +72,9 @@ async function runWorker(once: boolean) {
     const files = docs(), docsDigest = createHash("sha256").update(JSON.stringify(files)).digest("hex");
     if (docsDigest !== lastDocs) { await call({ action: "docs", workerId, files }); lastDocs = docsDigest; }
     // Scanning is read-only and zero-token, so the experience map stays current even while the queue is paused.
-    const scan = scanRepository(checkout);
-    const digest = createHash("sha256").update(JSON.stringify(scan)).digest("hex");
-    const result = digest === lastScan ? { changed: 0, skipped: "unchanged since last reconcile" } : await call({ action: "reconcile", scan });
-    lastScan = digest;
-    if (status.paused) { console.log("Build paused; map reconciled, no claim", result); return; }
-    console.log("Build scan", result);
+    const { scan, changed } = await refreshInventory();
+    if (status.paused) { console.log("Build paused; map reconciled, no claim", { changed }); return; }
+    console.log("Build scan", { changed });
     const { job, playbook } = await call({ action: "claim", workerId, review: process.env.BUILD_CLI_REVIEW === "1", implementation: process.env.BUILD_CLI_IMPLEMENTATION === "1" });
     if (!job) return;
     const lease = { workerId, id: job.id, token: job.leaseToken };
