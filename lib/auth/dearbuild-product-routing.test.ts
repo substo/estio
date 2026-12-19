@@ -68,7 +68,8 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
   }
 
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
-  const session: { userId: string | null; actor: object | null } = { userId: null, actor: null };
+  const session = { userId: null as string | null, actor: null as object | null,
+    isAuthenticated: true, sessionStatus: "active", tokenType: "session_token", sessionId: "fixture-session" };
   const auth = Object.assign(async () => session, {
     protect: async () => assert.fail("Product APIs use handler authorization"),
   });

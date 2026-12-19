@@ -39,7 +39,7 @@ type LibraryPinResolution =
   | { status: "attached"; target: LibraryPinTarget; placement: LibraryPinPlacement; point: Point }
   | { status: "reattach" };
 
-function isPlacementKey(key: unknown): key is PlacementKey {
+export function isPlacementKey(key: unknown): key is PlacementKey {
   return typeof key === "string" && Object.prototype.hasOwnProperty.call(placements, key);
 }
 

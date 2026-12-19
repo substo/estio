@@ -51,7 +51,8 @@ export async function buildTestAdmin(t: TestContext, fixture: Awaited<ReturnType
     ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
     CREATE UNIQUE INDEX realm_clerk ON "User" ("authRealm", "clerkId")`);
   await fixture.db.$executeRaw`INSERT INTO "User" VALUES (${id},'estio','PLATFORM_ADMIN','clerk')`;
-  const session = { host: "estio.co", userId: "clerk", actor: null as object | null };
+  const session = { host: "estio.co", userId: "clerk", actor: null as object | null,
+    isAuthenticated: true, sessionStatus: "active", tokenType: "session_token", sessionId: "fixture-session" };
   function mockModule(name: string, exports: object) {
     const path = require.resolve(name), previous = require.cache[path];
     require.cache[path] = { exports } as NodeModule;

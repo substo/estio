@@ -3,7 +3,9 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import db from "../db";
-import { adminProject, BuildForbidden, getAdminProject, projectIdOf } from "./project-access";
+import { ownerRequestActor } from "./owner-request";
+import { recentReviewNoteLimit } from "./review-history-api";
+import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote } from "./review-note";
 import { checkOperator } from "./store";
 
@@ -12,10 +14,19 @@ const library = {
 } as const;
 type Scope = typeof library & { projectId: string; reviewerId: string };
 type Tx = Prisma.TransactionClient;
-const recentLimit = 20;
+type Entry = Readonly<{ request: Request; actor: BuildAdmin; sessionId: string }>;
+
+export async function activeOwnerSession() {
+  const { isAuthenticated, sessionStatus, tokenType, actor, userId, sessionId } = await auth();
+  if (!isAuthenticated || sessionStatus !== "active" || tokenType !== "session_token" ||
+      actor != null || !userId?.trim() || !sessionId?.trim()) throw new BuildForbidden();
+  return { userId, sessionId };
+}
+
+const override = /^x(?:dearbuild|build|estio)?(?:review)?(?:actor|reviewer|author|user|clerkuser|internaluser|account|session|location|studiotenant|edition|environment|origin|route|event)(?:id|key|template)?$/;
 
 // DearBuild owner read only. No Studio records, Location selection or Review ticket.
-async function ownerSession() {
+async function ownerSession(entry?: Entry) {
   const h = await headers();
   const host = h.get("host");
   if (process.env.DEARBUILD_REVIEW_ENVIRONMENT !== library.environment ||
@@ -25,10 +36,21 @@ async function ownerSession() {
       !["same-origin", "none"].includes(h.get("sec-fetch-site") ?? "") ||
       h.has("forwarded") || h.has("authorization") || h.has("proxy-authorization")) throw new BuildForbidden();
 
-  const { isAuthenticated, sessionStatus, tokenType, actor, userId, sessionId } = await auth();
-  if (!isAuthenticated || sessionStatus !== "active" || tokenType !== "session_token" ||
-      actor != null || !userId?.trim() || !sessionId?.trim()) throw new BuildForbidden();
-  return { userId, sessionId };
+  if (entry) {
+    const { request } = entry;
+    if (request.signal.aborted || process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1" ||
+        h.get("origin") !== library.origin || h.get("sec-fetch-site") !== "same-origin") throw new BuildForbidden();
+    for (const key of ["host", "origin", "sec-fetch-site", "x-forwarded-host", "x-forwarded-proto",
+      "x-forwarded-port", "forwarded", "authorization", "proxy-authorization", "cookie"]) {
+      if (request.headers.get(key) !== h.get(key)) throw new BuildForbidden();
+    }
+    for (const key of request.headers.keys()) {
+      if (override.test(key.replace(/[-_.]/g, ""))) throw new BuildForbidden();
+    }
+  }
+  const session = await activeOwnerSession();
+  if (entry && (session.userId !== entry.actor.clerkUserId || session.sessionId !== entry.sessionId)) throw new BuildForbidden();
+  return session;
 }
 
 // Compare only within this operation. A restored role or a replacement under
@@ -48,15 +70,16 @@ async function ownerVersions(tx: Tx, scope: Scope, lock: boolean) {
   return rows[0].versions;
 }
 
-async function readAsAuthor<T>(read: (tx: Tx, scope: Scope) => Promise<T>) {
+async function readAsAuthor<T>(entry: Entry | undefined, read: (tx: Tx, scope: Scope) => Promise<T>) {
   try {
-    const initial = await ownerSession();
-    const actor = await getAdminProject();
+    const initial = await ownerSession(entry);
+    // A new gate can veto the original POST actor, never supply a replacement.
+    const actor = entry ? await ownerRequestActor(entry.request, entry.actor) : await getAdminProject();
     if (!actor || actor.clerkUserId !== initial.userId) throw new BuildForbidden();
     const projectId = projectIdOf(adminProject(actor, "read"));
     const scope = { ...library, projectId, reviewerId: actor.internalUserId };
     async function recheck() {
-      const current = await ownerSession();
+      const current = await ownerSession(entry);
       if (current.userId !== initial.userId || current.sessionId !== initial.sessionId) throw new BuildForbidden();
     }
 
@@ -79,21 +102,21 @@ async function readAsAuthor<T>(read: (tx: Tx, scope: Scope) => Promise<T>) {
 }
 
 /** A bounded index of the author's observations. Never load prose for this list. */
-export function recentLibraryReviewNotes() {
-  return readAsAuthor(async (tx, scope) => {
+export function recentLibraryReviewNotes(entry?: Entry) {
+  return readAsAuthor(entry, async (tx, scope) => {
     const rows = await tx.buildReviewNote.findMany({
-      where: scope, orderBy: [{ recordedAt: "desc" }, { eventId: "desc" }], take: recentLimit + 1,
+      where: scope, orderBy: [{ recordedAt: "desc" }, { eventId: "desc" }], take: recentReviewNoteLimit + 1,
       select: { eventId: true, recordedAt: true, kind: true, placementKey: true },
     });
-    const items = rows.slice(0, recentLimit).map(({ eventId, recordedAt, kind, placementKey }) =>
+    const items = rows.slice(0, recentReviewNoteLimit).map(({ eventId, recordedAt, kind, placementKey }) =>
       ({ eventId, recordedAt: recordedAt.toISOString(), kind, placementKey }));
-    return { items, partial: rows.length > recentLimit };
+    return { items, partial: rows.length > recentReviewNoteLimit };
   });
 }
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */
-export function readLibraryReviewNote(eventId: string) {
-  return readAsAuthor(async (tx, scope) => {
+export function readLibraryReviewNote(eventId: string, entry?: Entry) {
+  return readAsAuthor(entry, async (tx, scope) => {
     if (!isLibraryReviewEventId(eventId)) throw new BuildForbidden();
     const row = await tx.buildReviewNote.findUnique({
       where: { projectId_eventId: { projectId: scope.projectId, eventId }, ...scope },

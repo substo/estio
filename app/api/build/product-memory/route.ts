@@ -8,6 +8,8 @@ import { readPendingDecisions } from "@/lib/build/pending-decisions";
 import { pendingDecisions, pendingDecisionsRequest } from "@/lib/build/pending-decisions-api";
 import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
+import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail } from "@/lib/build/review-history-api";
+import { activeOwnerSession, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
 import { ownerDiscussions, ownerDiscussionsRequest } from "@/lib/build/subject-discussions-api";
 import { BuildForbidden } from "@/lib/build/project-access";
@@ -19,6 +21,7 @@ const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
+  recentReviewNotesRequest, readReviewNoteRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -32,12 +35,25 @@ function failure(status: number, error: string) {
 
 export async function POST(request: Request) {
   try {
+    // The action is still unknown. Pin the Clerk session across the account
+    // lookup and the body stream. Never take an identity from the payload.
+    const initial = await activeOwnerSession();
     const actor = await ownerRequestActor(request);
+    const current = await activeOwnerSession();
+    if (initial.userId !== actor.clerkUserId || current.userId !== initial.userId ||
+        current.sessionId !== initial.sessionId) throw new BuildForbidden();
     if (process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1") return failure(404, "Product memory disabled");
 
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
+    if (input.action === "recent-review-notes" || input.action === "read-review-note") {
+      const entry = { request, actor, sessionId: initial.sessionId };
+      const result = input.action === "recent-review-notes"
+        ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
+        : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));
+      return Response.json(result, { headers });
+    }
     if (input.action === "pending-decisions") {
       const result = await readPendingDecisions(actor);
       if (result.status === "denied") throw new BuildForbidden();
