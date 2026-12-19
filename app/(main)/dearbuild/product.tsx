@@ -43,7 +43,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 type TalkLink = { talkOf: (job: Job) => { id: string; title: string } | null; jobNeedsSubjectReview: (job: Job) => boolean; openTalk: (id: string) => void };
 type Ask = (text: string, selection?: TalkSelection) => void;
-export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, refreshProduct, currentProductNode, talkOf, jobNeedsSubjectReview, openTalk }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; refreshProduct: () => Promise<MapNode[] | undefined>; currentProductNode: (id: string) => MapNode | undefined } & TalkLink) {
+export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, refreshProduct, currentProductNode, discussions, talkOf, jobNeedsSubjectReview, openTalk }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; refreshProduct: () => Promise<MapNode[] | undefined>; currentProductNode: (id: string) => MapNode | undefined; discussions: ProductMemorySession["discussions"] } & TalkLink) {
   const { filters, changeFilters, chooseApp, target, followEntry, cancel, findName, retry } = navigation;
   const identity = useIdentity();
   const noticeText = identity.disabled ? "Product naming is unavailable." : identity.message;
@@ -51,7 +51,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
   useLayoutEffect(() => {
     if (noticeText && document.activeElement === document.body) notice.current?.focus();
   }, [noticeText]);
-  const memory = useProductMemory(refreshProduct, currentProductNode);
+  const memory = useProductMemory(refreshProduct, currentProductNode, discussions);
   const { setActive } = memory;
   useLayoutEffect(() => { setActive(null); }, [filters, target, setActive]);
   const [open, setOpen] = useState<Set<string>>(new Set());

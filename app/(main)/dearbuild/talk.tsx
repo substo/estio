@@ -7,6 +7,8 @@ import { workStatus } from "@/lib/build/features";
 import type { TalkMessage, TalkPlan } from "@/lib/build/talk";
 import type { TalkSubject } from "@/lib/build/talk-subject";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import { useDiscussion } from "./use-discussion";
+import type { DiscussionView } from "./product-discussions";
 import { btn, solid } from "./ui";
 import { cp, Dot, stateWord, WorkflowControls, type Job } from "./progress";
 import { useBuildRequests } from "./access-boundary";
@@ -16,7 +18,7 @@ export type Talk = { id: string; title: string; state: string; threadId: string 
 export type PastTalk = Pick<Talk, "id" | "title" | "state" | "threadId" | "plan" | "updatedAt">;
 export type TalkDraft = { text: string; selection?: TalkSelection; profileId?: string; rejected?: TalkSubject };
 /** What the conversation sheet shows: one conversation, a new one (optionally seeded), or the archived list. */
-export type TalkView = { mode: "talk"; id: string } | { mode: "new"; draft?: TalkDraft; n: number } | { mode: "past" } | null;
+export type TalkView = DiscussionView | { mode: "talk"; id: string } | { mode: "new"; draft?: TalkDraft; n: number } | { mode: "past" } | null;
 
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 const live = (t: Pick<Talk, "state">) => ["queued", "thinking"].includes(t.state);
@@ -61,14 +63,18 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
   const [writeError, setWriteError] = useState<{ view: TalkView; text: string } | null>(null);
   const [readError, setReadError] = useState<{ view: TalkView; text: string } | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const productFallbacks = useRef<HTMLElement[]>([]);
   const leavingForProduct = useRef(false);
   const [loaded, setLoaded] = useState<Talk | null>(null);
   const id = view?.mode === "talk" ? view.id : null;
   const listed = talks.find(t => t.id === id);
-  const talk = listed ?? (id && loaded?.id === id ? loaded : null);
+  const discussion = view?.mode === "discussion" ? view : undefined;
+  const scoped = useDiscussion(discussion, talks, past, isCurrentView, setView, requireSubjectReview);
+  const talk = discussion ? scoped.talk : listed ?? (id && loaded?.id === id ? loaded : null);
   const inSnapshot = !!listed;
-  const subjectReview = !!talk && (talk.plan?.subjectReview === true || subjectReviews.has(talk.id));
-  const busy = view !== null && busyView === view;
+  const subjectReview = !!talk && (talk.plan?.subjectReview === true || subjectReviews.has(talk.id) ||
+    !!discussion && (discussion.item.review || discussion.item.subjectRevision !== discussion.target.revision));
+  const busy = (view !== null && busyView === view) || (!!discussion && scoped.behind);
   const error = (writeError?.view === view && writeError.text) || (readError?.view === view && readError.text);
   // A task opens a read-only mirror of its execution thread; archived talks load on demand.
   useEffect(() => {
@@ -100,15 +106,21 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
   const working = talks.some(live);
   useEffect(() => { if (!working) return; const timer = setInterval(() => void reload(), 3000); return () => clearInterval(timer); }, [working, reload]);
   async function post(input: object, rejectSubject?: () => void) {
-    const active = () => isCurrentView(view) && !isDenied();
+    const active = () => isCurrentView(view) && !isDenied() && (!discussion || discussion.current());
     if (!view || pending.current === view || !active()) return null;
+    if (subjectReview) return null;
+    const finishWrite = discussion ? scoped.beginWrite() : undefined;
+    if (finishWrite === false) return null;
     pending.current = view;
     setBusyView(view);
     setWriteError(null);
     try {
-      const value = await command<Partial<Talk>>(input);
+      const value = await command<Partial<Talk>>(input, !!discussion);
       if (!active()) return null;
-      if (value?.id && Array.isArray(value.messages)) {
+      if (discussion) {
+        if (!scoped.accept(value)) return null;
+        if ("action" in input && input.action === "talk") discussion.saveDraft("");
+      } else if (value?.id && Array.isArray(value.messages)) {
         setLoaded(value as Talk);
         if (value.plan?.subjectReview) requireSubjectReview([value.id]);
       }
@@ -116,6 +128,11 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
       return active() ? value : null;
     } catch (e) {
       if (isDenied()) return null;
+      if (discussion) {
+        if (active() && isSubjectConflict(e)) requireSubjectReview([discussion.item.talkId]);
+        scoped.fail();
+        return null;
+      }
       if (isSubjectConflict(e) && talk) {
         const job = jobs.find(j => j.id === talk.plan?.executionJobId);
         const planningId = job ? talkIdOfJob(job) : talk.id;
@@ -127,6 +144,7 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
       }
       return null;
     } finally {
+      finishWrite?.();
       if (!isDenied() && pending.current === view) {
         pending.current = null;
         setBusyView(null);
@@ -137,32 +155,42 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
     leavingForProduct.current = true;
     reviewInProduct(id, draft);
   };
+  const discussionStatus = subjectReview ? "Review required" : scoped.behind ? "Checking changes…"
+    : talk ? talkWords(talk) : "Checking discussion…";
   const title = view?.mode === "past" ? "Past conversations" : view?.mode === "new" ? "New conversation" : talk?.title ?? "Conversation";
   return <Sheet open={!!view} onOpenChange={o => { if (!o) setView(null); }}>
     <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 focus:outline-none sm:max-w-xl"
       // Reading a conversation shouldn't raise the iPad keyboard or highlight a button; a new one focuses its box.
       onOpenAutoFocus={event => {
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const overview = discussion && returnFocus.current?.closest("section");
+        productFallbacks.current = overview ? [
+          overview.querySelector("h4"),
+          overview.closest('li[id^="item-"]')?.querySelector("button"),
+          document.getElementById("product-heading"),
+        ].filter((el): el is HTMLElement => !!el) : [];
         event.preventDefault();
         const content = event.currentTarget as HTMLElement;
         const field = view?.mode === "new" && content.querySelector<HTMLElement>("[data-talk-initial-focus]");
-        (field || content).focus();
+        (field || content).focus({ preventScroll: true });
       }}
       onCloseAutoFocus={event => {
         event.preventDefault();
         const product = leavingForProduct.current;
         leavingForProduct.current = false;
         const opener = returnFocus.current?.isConnected ? returnFocus.current
-          : document.querySelector<HTMLElement>('[aria-label="Talk to DearBuild"] button');
+          : productFallbacks.current.find(element => element.isConnected)
+          ?? document.querySelector<HTMLElement>('[aria-label="Talk to DearBuild"] button');
         const target = product ? document.querySelector<HTMLElement>("[data-product-destination]")
           ?? document.getElementById("dearbuild-return-to-draft")
           ?? opener : opener;
         target?.focus({ preventScroll: true });
       }}>
       <div className="space-y-1 border-b px-5 pb-3 pr-12 pt-5">
-        <SheetTitle className="text-base font-semibold leading-snug">{title}</SheetTitle>
+        <SheetTitle className="text-base font-semibold leading-snug [overflow-wrap:anywhere]">{title}</SheetTitle>
         <SheetDescription className="text-xs">{view?.mode === "past" ? "Archived when their work was done, or when you closed them. Open one to read it or reopen it."
           : view?.mode === "new" ? "DearBuild asks questions, checks the code, then proposes small tasks you start with one tap."
+          : discussion ? `${editionName[discussion.target.app]} · Product revision ${discussion.item.subjectRevision} · ${discussionStatus}`
           : subjectReview ? "The Product record needs review."
           : talk?.state === "execution" ? "Execution conversation · synced from T3 on the Mac." : talk ? talkWords(talk) : "Loading…"}</SheetDescription>
       </div>
@@ -174,8 +202,8 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
         if (r?.id) setView({ mode: "talk", id: r.id });
         return !!r;
       }} />}
-      {view?.mode === "talk" && talk && <Conversation key={talk.id} talk={talk} jobs={jobs} busy={busy} paused={paused} blocker={blocker} models={models} post={post} reveal={id => { leavingForProduct.current = true; reveal(id); }} openTalk={id => setView({ mode: "talk", id })}
-        subjectReview={subjectReview} review={review}
+      {(view?.mode === "talk" || view?.mode === "discussion") && talk && <Conversation discussion={discussion} key={talk.id} talk={talk} jobs={jobs} busy={busy} paused={paused} blocker={blocker} models={models} post={post} reveal={id => { leavingForProduct.current = true; reveal(id); }} openTalk={id => setView({ mode: "talk", id })}
+        subjectReview={subjectReview} review={discussion ? () => setView(null) : review}
         archive={async () => { if (await post({ action: "talk-archive", id: talk.id }) && !isDenied()) setView(null); }}
         reopen={async () => { const r = await post({ action: "talk-reopen", id: talk.id }); if (r && !isDenied()) setLoaded({ ...talk, ...r }); }} />}
       {error && <p role="alert" className="border-t px-5 py-2 text-sm text-form-danger">{error}</p>}
@@ -191,8 +219,8 @@ function PastList({ past, open }: { past: PastTalk[]; open: (id: string) => void
   </button></li>)}</ul>;
 }
 
-function Composer({ draft, nodes, busy, models, onSend, review, reply, maxLength = 8000, minLength = 1 }: {
-  draft?: TalkDraft; nodes?: ReadonlyMap<string, WorkspaceNode>; busy: boolean; models: { id: string; name: string }[];
+function Composer({ draft, saveDraft, nodes, busy, models, onSend, review, reply, maxLength = 8000, minLength = 1 }: {
+  draft?: TalkDraft; saveDraft?: (text: string) => void; nodes?: ReadonlyMap<string, WorkspaceNode>; busy: boolean; models: { id: string; name: string }[];
   onSend: (text: string, profileId?: string, subject?: TalkSubject, rejectSubject?: () => void) => Promise<boolean>;
   review?: (id: string, draft: TalkDraft) => void; reply?: boolean; maxLength?: number; minLength?: number;
 }) {
@@ -206,7 +234,7 @@ function Composer({ draft, nodes, busy, models, onSend, review, reply, maxLength
   const profileId = model === "auto" ? undefined : model;
   const canSend = !busy && text.trim().length >= minLength && (!selection || (!!subject && !stale));
   const send = async () => {
-    if (canSend && await onSend(text.trim(), profileId, subject, subject ? () => setRejected(subject) : undefined)) setText("");
+    if (canSend && await onSend(text.trim(), profileId, subject, subject ? () => setRejected(subject) : undefined)) { setText(""); saveDraft?.(""); }
   };
   return <div className={`min-h-0 space-y-2 overflow-y-auto px-5 py-4 ${reply ? "border-t" : ""}`}>
     {selection && <div role="group" aria-label="Product subject" className="space-y-2 rounded-lg bg-form-soft p-3">
@@ -237,7 +265,7 @@ function Composer({ draft, nodes, busy, models, onSend, review, reply, maxLength
     </div>}
     <div className="flex items-end gap-2">
       <textarea ref={message} data-talk-initial-focus={!reply && (!selection || selection.edition || stale) ? "" : undefined}
-        aria-label="Message" rows={reply ? 2 : 4} value={text} readOnly={busy} maxLength={maxLength} onChange={e => setText(e.target.value)}
+        aria-label="Message" rows={reply ? 2 : 4} value={text} readOnly={busy} maxLength={maxLength} onChange={e => { setText(e.target.value); saveDraft?.(e.target.value); }}
         onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
         placeholder={reply ? "Reply…" : "What do you want to build or change?"} className="fm-field min-w-0 flex-1" />
       <button disabled={!canSend} onClick={() => void send()} className={solid}>Send</button>
@@ -246,7 +274,7 @@ function Composer({ draft, nodes, busy, models, onSend, review, reply, maxLength
   </div>;
 }
 
-function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal, openTalk, archive, reopen, subjectReview, review }: { talk: Talk; jobs: Job[]; busy: boolean; paused: boolean; blocker: string | null; models: { id: string; name: string }[];
+function Conversation({ discussion, talk, jobs, busy, paused, blocker, models, post, reveal, openTalk, archive, reopen, subjectReview, review }: { discussion?: DiscussionView; talk: Talk; jobs: Job[]; busy: boolean; paused: boolean; blocker: string | null; models: { id: string; name: string }[];
   post: (command: object) => Promise<unknown>; reveal: (jobId: string) => void; openTalk: (id: string) => void; archive: () => void; reopen: () => void;
   subjectReview: boolean; review: (id: string) => void }) {
   const end = useRef<HTMLDivElement>(null);
@@ -259,21 +287,22 @@ function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal,
   return <>
     <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2.5 text-xs text-muted-foreground">
       {talk.profile && <span>Talking with {models.find(m => m.id === talk.profile!.id)?.name ?? talk.profile.model}</span>}
-      {talk.threadId && <a className="underline" href={`t3-thread://v1/${talk.threadId}`}>Open in T3</a>}
+      {talk.threadId && !subjectReview && <a className="underline" href={`t3-thread://v1/${talk.threadId}`}>Open in T3</a>}
       {execution && planningId && <button className="underline" onClick={() => openTalk(planningId)}>Planning conversation</button>}
       <span className="ml-auto" />
-      {execution ? <span className="font-medium text-foreground">{job ? stateWord(job) : "Task conversation"}</span> : archived ? <button className={btn} disabled={busy} onClick={reopen}>Reopen</button>
+      {discussion ? <button className={btn} onClick={() => review(discussion.target.id)}>Back to discussions</button>
+        : subjectReview ? null : execution ? <span className="font-medium text-foreground">{job ? stateWord(job) : "Task conversation"}</span> : archived ? <button className={btn} disabled={busy} onClick={reopen}>Reopen</button>
         : <button className={btn} disabled={busy} onClick={archive} title="Archive: it moves to Past conversations; you can reopen it">Done with this conversation</button>}
     </div>
     {subjectReview && <div className="space-y-2 border-b px-5 py-3">
       <p role="status" className="text-sm text-form-danger">{reviewSubjectText}</p>
-      {subject && <button className={btn} onClick={() => review(subject.id)}>Review in Product</button>}
+      {subject && !discussion && <button className={btn} onClick={() => review(subject.id)}>Review in Product</button>}
     </div>}
     <div className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
       {execution && job && <WorkflowControls job={job} busy={busy} send={async command => !!await post(command as object)} />}
       {execution && jobId && <button className="text-sm underline" onClick={() => reveal(jobId)}>Back to task</button>}
       {talk.plan?.historyMore && <div className="text-xs text-muted-foreground">
-        {(talk.plan.historyLimit ?? 60) < 1000 && !archived ? <button disabled={busy} className={btn} onClick={() => void post({ action: "talk-history", id: talk.id })}>Load earlier messages</button> : <p>Earlier messages are available in T3.</p>}
+        {(talk.plan.historyLimit ?? 60) < 1000 && !archived && !subjectReview ? <button disabled={busy} className={btn} onClick={() => void post({ action: "talk-history", id: talk.id })}>Load earlier messages</button> : <p>Earlier messages are available in T3.</p>}
       </div>}
       {talk.plan?.historyShortened && <p className="text-xs text-muted-foreground">Very long messages are shortened here. Open in T3 to read them in full.</p>}
       {talk.messages.map(m => { const shown = m.role === "agent" && !execution ? withoutPlan(m.text) : m.text; return shown && <div key={m.id} className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${m.role === "owner" ? "ml-auto bg-form-ink text-form-canvas" : "bg-form-soft"}`}>{shown}</div>; })}
@@ -296,6 +325,6 @@ function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal,
       <p className="border-t px-5 pt-3 text-xs text-muted-foreground">Reply to continue this task in the same scope. Sending queues another attempt{paused ? " while the queue is paused" : ""}.</p>
       <Composer key={job.id} minLength={3} maxLength={2000} reply busy={busy} models={models} onSend={async text => text.trim().length >= 3 && !!await post({ action: "redo", id: job.id, revision: job.revision, note: text })} />
     </div> : <p className="border-t px-5 py-3 text-xs text-muted-foreground">{job?.state === "working" ? "Work is running. Reply here when its result is ready, or open T3 to follow the live thread." : "Open in T3 to continue the conversation. Changes to a completed task need a new approved task."}</p>)}
-    {!execution && !archived && <Composer reply busy={busy} models={models} onSend={async text => !!await post({ action: "talk", talkId: talk.id, text })} />}
+    {!execution && !archived && !subjectReview && <Composer reply draft={discussion && { text: discussion.draft }} saveDraft={discussion?.saveDraft} busy={busy} models={models} onSend={async text => !!await post({ action: "talk", talkId: talk.id, text })} />}
   </>;
 }

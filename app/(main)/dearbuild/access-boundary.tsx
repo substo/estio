@@ -9,10 +9,11 @@ import { DearBuildNavigation } from "./navigation";
 
 type BuildRequests = {
   read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
+  readDiscussion: (id: string) => Promise<unknown>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
-  command: <T>(input: unknown) => Promise<T>;
+  command: <T>(input: unknown, exactStatus?: boolean) => Promise<T>;
   isDenied: () => boolean;
 };
 
@@ -34,7 +35,7 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   const [denied, setDenied] = useState(false);
   const [controller] = useState(() => new AbortController());
   const isDenied = useCallback(() => controller.signal.aborted, [controller]);
-  const request = useCallback(async <T,>(query: string, options: RequestInit): Promise<T> => {
+  const request = useCallback(async <T,>(query: string, options: RequestInit, exactStatus = false): Promise<T> => {
     const access = controller.signal;
     access.throwIfAborted();
     const signal = options.signal ? AbortSignal.any([access, options.signal]) : access;
@@ -52,6 +53,7 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     }
     if (query === "/product-identity" && response.status !== 200) throw new Error("Unexpected product identity response");
     if (query === "/product-memory" && response.status !== 200) throw new Error("Unexpected product memory response");
+    if (exactStatus && response.status !== 200) throw new Error("Unexpected conversation response");
     const data: T = await response.json();
     access.throwIfAborted();
     return data;
@@ -59,6 +61,8 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   const read = useCallback(<T,>(query = "", timeout?: AbortSignal) =>
     request<T>(query, { cache: "no-store", signal: timeout }), [request]);
   // Keep obsolete reads under the session signal. Even a late denial must reach the boundary.
+  const readDiscussion = useCallback((id: string) =>
+    request<unknown>("?talk=" + encodeURIComponent(id), { cache: "no-store", mode: "same-origin", redirect: "error" }, true), [request]);
   const readProductLink = useCallback((query: ProductLinkQuery) =>
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }), [request]);
@@ -68,12 +72,12 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   const productMemory = useCallback((input: OwnerMemoryRequest) =>
     request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
-  const command = useCallback(<T,>(input: unknown) =>
-    request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
+  const command = useCallback(<T,>(input: unknown, exactStatus = false) =>
+    request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, exactStatus), [request]);
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (denied) return <AccessDenied current={current} />;
-  return <Requests.Provider value={{ read, readProductLink, productIdentity, productMemory, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readDiscussion, readProductLink, productIdentity, productMemory, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessDenied({ current }: { current: "Workspace" | "Design" }) {

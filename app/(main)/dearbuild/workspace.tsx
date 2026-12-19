@@ -33,6 +33,8 @@ type Tier = "off" | "routine" | "hard";
 
 // Profiles are generated from catalog choices, never typed. One quota bucket per provider subscription.
 const makeProfile = (m: CatalogModel, tier: "routine" | "hard", write: boolean): Profile => ({ id: `${m.provider}.${m.model}`, enabled: true, provider: m.provider, account: "default", billing: "subscription", model: m.model, options: {}, quotaBucket: m.provider, taskTypes: write ? ["inspect", "implementation", "review"] : ["inspect", "review"], tools: write ? ["git-read", "code-write"] : ["git-read"], dataScope: "estio-repository", quality: difficulty[tier], concurrency: 1, maxAttempts: 2, fallbacks: [] });
+// Missing lists must keep their identity between workspace reads.
+const emptyTalks: Talk[] = [];
 const blockedStates = ["blocked-lease-expired", "waiting-for-capacity", "blocked-configuration", "blocked-stale-approval"];
 
 const queueLabels = {
@@ -189,7 +191,7 @@ function Workspace() {
         <p role="status" className="text-sm">Your draft is saved. Open a confirmed Product record and choose Ask or change something to attach it.</p>
         <button id="dearbuild-return-to-draft" className={btn} onClick={() => { openDraft(reviewDraft); setReviewDraft(null); }}>Return to draft</button>
       </div>}
-      {data && <TalkSheet view={talkView} setView={setTalkView} isCurrentView={isCurrentTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
+      {data && <TalkSheet view={talkView} setView={setTalkView} isCurrentView={isCurrentTalkView} talks={data.talks ?? emptyTalks} past={data.pastTalks ?? emptyTalks} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
         nodes={nodes} subjectReviews={subjectReviews} requireSubjectReview={requireSubjectReview} reviewInProduct={reviewInProduct}
         reveal={id => { setTalkView(null); navigation.follow({ kind: "job", id }); }}
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
@@ -198,6 +200,10 @@ function Workspace() {
       {data && product && <IdentityProvider data={data} map={product.map} navigation={navigation} failed={failed}
         talking={!!talkView} refresh={load} currentSnapshot={currentSnapshot} currentNode={currentProductNode} draft={reviewDraft}>
         <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} refreshProduct={load} currentProductNode={currentProductNode}
+          discussions={{ reviews: subjectReviews, requireReview: requireSubjectReview, open(view) {
+            setTalkView(view);
+            return () => { if (isCurrentTalkView(view)) setTalkView(null); };
+          } }}
           talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />
         <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />
       </IdentityProvider>}

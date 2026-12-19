@@ -9,6 +9,7 @@ import { historyKey, memoryKey, memoryTarget, readMemoryPage, type MemoryPage, t
 import { editionName, selectTalkSubject, type TalkSelection } from "./talk-selection";
 import { canSend, changeKey, changeRequest, matchChange, recordedChange, resultMessage, signature,
   startChange, validReceipt, type Change, type Choice, type Mode, type Write } from "./memory-review";
+import type { DiscussionActions } from "./product-discussions";
 import { MemoryReviewForm, SavedChange } from "./memory-review-form";
 
 type FeedbackRequest = Write & { command: Extract<Write["command"], { action: "feedback" }> };
@@ -26,7 +27,7 @@ export function memoryError(error: unknown, status: number, message: string) {
   return error instanceof BuildRequestError && error.status === status && error.message === message;
 }
 
-export function useProductMemory(refreshProduct: RefreshProduct, currentProductNode: (id: string) => WorkspaceNode | undefined) {
+export function useProductMemory(refreshProduct: RefreshProduct, currentProductNode: (id: string) => WorkspaceNode | undefined, discussions: DiscussionActions) {
   const { productMemory, isDenied } = useBuildRequests();
   const [active, setActiveState] = useState<symbol | null>(null);
   const activeNow = useRef<symbol | null>(null);
@@ -41,12 +42,16 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
   const changes = useRef(new Map<string, Change>()).current;
   const conflicts = useRef(new Set<string>()).current;
   const rejectedOverviews = useRef(new Set<string>()).current;
+  const rejectedDiscussions = useRef(new Set<string>()).current;
+  const replies = useRef(new Map<string, string>()).current;
   const clear = useCallback(() => {
     drafts.clear();
     changes.clear();
     conflicts.clear();
     rejectedOverviews.clear();
-  }, [drafts, changes, conflicts, rejectedOverviews]);
+    rejectedDiscussions.clear();
+    replies.clear();
+  }, [drafts, changes, conflicts, rejectedOverviews, rejectedDiscussions, replies]);
   useLayoutEffect(() => clear, [clear]);
 
   const canRequest = () => !disabledNow.current && !isDenied();
@@ -71,7 +76,7 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
     }
   }
 
-  return { active, setActive, isActive, disabled, drafts, changes, conflicts, rejectedOverviews, request, canRequest, refreshProduct, targetIsCurrent };
+  return { active, setActive, isActive, disabled, drafts, changes, conflicts, rejectedOverviews, rejectedDiscussions, replies, discussions, request, canRequest, refreshProduct, targetIsCurrent };
 }
 export type ProductMemorySession = ReturnType<typeof useProductMemory>;
 

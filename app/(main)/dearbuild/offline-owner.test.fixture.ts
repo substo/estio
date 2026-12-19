@@ -46,7 +46,7 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
   // Keep interval polls out of the deliberate request sequence.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let documentNumber = 0, index = 0;
-  async function next(route: keyof typeof handlers, { status = 200, loseReceipt = false } = {}) {
+  async function next(route: keyof typeof handlers, { status = 200, loseReceipt = false, talkId = "" } = {}) {
     if (documents() !== documentNumber) {
       documentNumber = documents();
       index = 0;
@@ -57,7 +57,8 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
       const { method, url, headers, body, input } = window.dearBuildFixture.calls[i];
       return { method, url, headers, body, input };
     }, i);
-    assert.equal(call.method + " " + call.url, route);
+    if (talkId) assert.equal(route, "GET /api/build");
+    assert.equal(call.method + " " + call.url, route + (talkId ? "?talk=" + encodeURIComponent(talkId) : ""));
     if (route === "POST /api/build") assert.partialDeepStrictEqual(call.input, { action: "talk" });
     const origin = "https://estio.co";
     const req = new NextRequest(origin + call.url, {

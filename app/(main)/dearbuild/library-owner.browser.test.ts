@@ -3,6 +3,7 @@ import test from "node:test";
 import { profilesSpec } from "@/lib/build/contract";
 import { ownerIdentityRequest } from "@/lib/build/product-identity-api";
 import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
+import { ownerDiscussions } from "@/lib/build/subject-discussions-api";
 import { ownerOverview } from "@/lib/build/product-overview-api";
 import { scanSources } from "@/lib/build/scanner";
 import { libraryBriefingCases, libraryRules } from "@/lib/build/test-fixtures/library-history.test.data";
@@ -266,6 +267,43 @@ test("Library owner goes from a scanned page to reviewed guidance, renamed Produ
   await dialog.getByText(question, { exact: true }).first().waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
+
+  await t.test("the renamed Library overview verifies the same queued discussion through both handlers", async () => {
+    await press("Product overview");
+    await panel.getByRole("button", { name: "Substo", exact: true }).press("Enter");
+    await next(memory);
+    await press("Open discussions");
+    const other = await next(memory);
+    assert.deepEqual(other.input, { action: "discussions", target: { ...subject, app: "substo" } });
+    assert.deepEqual(ownerDiscussions.parse(other.output), {
+      target: { ...subject, app: "substo" }, status: "unknown", truncated: false, items: [],
+    });
+    await panel.getByText(/No verified link was found/).waitFor();
+    await panel.getByRole("button", { name: "Estio", exact: true }).press("Enter");
+    await next(memory);
+    await press("Open discussions");
+    const list = await next(memory);
+    assert.deepEqual(list.input, { action: "discussions", target: subject });
+    assert.deepEqual(ownerDiscussions.parse(list.output), {
+      target: subject, status: "verified", truncated: false,
+      items: [{ talkId: stored.id, updatedAt: stored.updatedAt.toISOString(), subjectRevision: 2, review: false }],
+    });
+    const opener = panel.getByRole("button", { name: /^Discussion 1/ });
+    await opener.press("Enter");
+    const detail = await next(workspace, { talkId: stored.id });
+    assert.deepEqual(detail.output, talk.output);
+    await dialog.getByText(question, { exact: true }).first().waitFor();
+    await dialog.getByRole("textbox", { name: "Message" }).waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await panel.getByText("Import video · Estio", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => location.hash), "#!subject/" + id);
+    await press("Close product overview");
+    assert.deepEqual(await db.buildTalk.findMany(), [stored]);
+    assert.deepEqual(await journals(), before);
+    assert.equal(await db.buildJob.count(), 0);
+    assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
+  });
 
   const { readAgentBriefing } = await import("@/lib/build/agent-briefing");
   for (const app of ["estio", "substo"] as const) {

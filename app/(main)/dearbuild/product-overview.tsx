@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
 import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import { ProductDiscussions } from "./product-discussions";
 import { memoryKey, memoryTarget } from "./memory-page";
 import { memoryError, type ProductMemorySession } from "./product-memory";
 import { editionName, selectTalkSubject } from "./talk-selection";
@@ -14,7 +15,7 @@ type Job = Work["tasks"][number] | Work["proposals"][number];
 type Read = { app: Edition } & (
   { status: "loading" | "unavailable" | "invalid" } | { status: "ready"; overview: OwnerOverview }
 );
-type Refresh = { key: symbol; status: "loading" | "failed" | "ready" };
+type Refresh = { key: symbol; discussion: boolean; status: "loading" | "failed" | "ready" };
 const editions = ["estio", "substo"] as const;
 const scopeName = { ...editionName, both: "Shared" };
 const stages = {
@@ -62,11 +63,17 @@ export function ProductOverview({ node, app, session, openJob }: {
 
   if (!subject || !memoryTarget(node, fixed ?? "both")) return null;
 
-  async function refreshRecord() {
-    setRefresh({ key, status: "loading" });
+  async function refreshRecord(discussion = false) {
+    setRefresh({ key, discussion, status: "loading" });
     const nodes = await session.refreshProduct();
     if (session.canRequest()) setRefresh(current => current?.key === key
-      ? { key, status: nodes ? "ready" : "failed" } : current);
+      ? { key, discussion, status: nodes ? "ready" : "failed" } : current);
+  }
+
+  function conflict(discussion = false) {
+    inFlight.current = null;
+    heading.current?.focus();
+    void refreshRecord(discussion);
   }
 
   async function load(app: Edition) {
@@ -99,9 +106,7 @@ export function ProductOverview({ node, app, session, openJob }: {
     } catch (error) {
       if (!current()) return;
       if (memoryError(error, 409, "Product memory conflict")) {
-        setRead(undefined);
-        heading.current?.focus();
-        void refreshRecord();
+        conflict();
       } else if (memoryError(error, 400, "Invalid product memory request")) {
         session.rejectedOverviews.add(requestKey);
         setRead({ app, status: "invalid" });
@@ -139,12 +144,12 @@ export function ProductOverview({ node, app, session, openJob }: {
           <FormButton size="sm" variant="ghost" onClick={close}>Close product overview</FormButton>
         </div>
         {stale ? <>
-          <p role="status">Product changed. {stale === "loading" ? "Refreshing Product…" :
+          <p role="status">{refresh?.discussion ? "DearBuild couldn’t verify this discussion." : "Product changed."} {stale === "loading" ? "Refreshing Product…" :
             stale === "failed" ? "Refresh Product before selecting this record again." :
             "Close this overview and select the current record again."}</p>
           {stale === "failed" && <FormButton size="sm" onClick={() => {
             heading.current?.focus();
-            void refreshRecord();
+            void refreshRecord(refresh?.discussion);
           }}>Refresh Product</FormButton>}
         </> : <>
           {!fixed && <div role="group" aria-label="Product overview edition" className="space-y-2">
@@ -162,7 +167,11 @@ export function ProductOverview({ node, app, session, openJob }: {
               void load(read.app);
             }}>Retry overview</FormButton>
           </>}
-          {read?.status === "ready" && <OverviewSections overview={read.overview} node={node} openJob={openJob} />}
+          {read?.status === "ready" && <>
+            <ProductDiscussions key={read.app} subject={read.overview.subject} session={session}
+              selection={key} conflict={() => conflict(true)} />
+            <OverviewSections overview={read.overview} node={node} openJob={openJob} />
+          </>}
         </>}
       </section>}
     </>}
