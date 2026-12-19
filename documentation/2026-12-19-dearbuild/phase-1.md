@@ -19,3 +19,27 @@ The implementation agent also reported a matching disposable inventory of 2,424 
 ## Independent map correction
 
 Task 1.6a covers the [baseline Settings failure](baseline.md). It can run independently because it changes how existing Settings routes appear on the map. The remaining 1.6 inventory reconciliation still depends on 1.3 and 1.5.
+
+## Task 1.3 — Edition scope
+
+Local review accepted `afb83a78` on `t3/dearbuild-edition-scope`. Forty product-map, host-brand and routing tests passed. A read-only local scan with one synthetic job per page produced 161 linked jobs for 161 page sources. Checks covered shared Studio Library, Contacts and Team settings, plus Estio-only Properties, Build and WhatsApp settings. These are source classifications. They do not establish an individual Location's permissions.
+
+For the product guide at integration, replace the earlier one-app-per-product rule. Estio and Substo both offer CRM and Studio. The Product list honors explicit edition scope, host route policy and direct work evidence. Shared entries appear under either edition. Unknown entries remain searchable with no edition filter. Keep existing names and work links.
+
+## Task 1.6a — Moved WhatsApp settings
+
+Local review accepted `ae444f7b` on `t3/fix-whatsapp-settings-product-map`. The classifier now recognizes the WhatsApp integration and its children as CRM settings. Shared settings and similarly named siblings retain their previous classification. The original failing assertion is intact.
+
+## Combined fixture before the new workspace lands
+
+The orchestration check used a disposable archive of `083627ac` with the two features files from `afb83a78` and the two experience files from `ae444f7b`. This preserves the three disjoint changes without merging branches. The fixture used the release checkout's linked dependencies and the loopback placeholder from the [baseline](baseline.md).
+
+```sh
+node --import tsx --test lib/build/*.test.ts lib/auth/host-brand.test.ts lib/auth/estio-public-site-policy.test.ts lib/auth/host-routing-policy.test.ts 'app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts'
+```
+
+All 126 tests passed, with zero skipped. The temporary fixture was removed. Both task checkouts are clean and retained for integration. No production service or database changed.
+
+A separate check of `lib/auth/substo-crm-isolation.test.ts` reproduced two failures on both the unmodified source and 1.3. The generic assertion expects a specific first statement in the AI settings action. The generation-source store calls requireVoiceManager downstream. The push-subscription harness lacks a stub for ./targets. Both checks remain unresolved outside this product-map change. No authorization test was weakened. Repeat the combined checks with the private workspace before 1.4.
+
+Task 1.6b covers the offline comparison of synthetic Atlas and Build page metadata. Live import, reconciliation and worker activation remain separate.
