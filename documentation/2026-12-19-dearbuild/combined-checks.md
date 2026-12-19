@@ -32,7 +32,7 @@ node node_modules/prisma/build/index.js generate --schema prisma/schema.prisma
 node -e 'if(!require("@prisma/client").Prisma.ModelName.BuildProject)process.exit(1)'
 node --import tsx --test --test-concurrency=2 --test-reporter=tap lib/build/*.test.ts lib/auth/{host-brand,host-routing-policy,estio-public-site-policy}.test.ts lib/website-redirects/{editor-path,policy}.test.ts lib/website/{action-authority.test.ts,knowledge-publication.test.tsx} components/app-shell/app-shell.test.ts 'app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts' 'app/(main)/dearbuild/status.test.ts' | tee result.log | awk '/^not ok|^# (tests|pass|fail|skipped|duration_ms)|error: / {print substr($0,1,240)}' || { grep -A20 "^not ok" result.log | head -85;exit 1; }
 grep -q '^# skipped 0$' result.log
-echo '{"extends":"./tsconfig.json","include":["lib/build/worker-diagnostics.test.ts","scripts/build-worker.ts","lib/build/pages.test.ts","app/(main)/dearbuild/product.tsx","lib/build/atlas-inventory.test.ts","lib/build/atlas-preview.test.ts","scripts/atlas-preview.ts","app/api/build/**/*.ts","app/(main)/dearbuild/design/page.tsx","scripts/build-external.ts","scripts/build-recheck.ts","scripts/build/seed-stories.ts","lib/build/access.test.ts","lib/build/external.test.ts","lib/build/story.test.ts","lib/build/*.db.test.ts"],"compilerOptions":{"incremental":false,"noEmit":true}}' > focused.json
+echo '{"extends":"./tsconfig.json","include":["lib/build/worker-diagnostics.test.ts","scripts/build-worker.ts","scripts/build-inventory-evidence.ts","lib/build/pages.test.ts","app/(main)/dearbuild/product.tsx","lib/build/atlas-inventory.test.ts","lib/build/atlas-preview.test.ts","scripts/atlas-preview.ts","app/api/build/**/*.ts","app/(main)/dearbuild/design/page.tsx","scripts/build-external.ts","scripts/build-recheck.ts","scripts/build/seed-stories.ts","lib/build/access.test.ts","lib/build/external.test.ts","lib/build/story.test.ts","lib/build/*.db.test.ts"],"compilerOptions":{"incremental":false,"noEmit":true}}' > focused.json
 node node_modules/typescript/bin/tsc -p focused.json
 python3 -B scripts/build_worker_recovery.test.py
 ```
@@ -41,7 +41,7 @@ Check the exit status and the test totals. Require zero skips, including the leg
 
 ## Additional full-map rehearsal
 
-For the additional check, run the following block inside the temporary source copy after both client generations and before the Node suite. The temporary file is outside the Git candidate. The fixture enumerates the Git tree and reads the clean candidate for a database rehearsal. The worker tests separately exercise the reviewed revision and Git blob checks. This fixture adds a synthetic administrator and membership only in the temporary cluster. It never calls the worker service. The test checks startup authorization, replay denial and the public workspace projection together.
+For the additional check, run the following block inside the temporary source copy after both client generations and before the Node suite. The temporary file is outside the Git candidate. The fixture enumerates the Git tree and reads the clean candidate. It generates independent evidence from local Git objects and submits the scan to the actual worker POST handler in process. The test uses its own synthetic bearer and a test revision. This does not constitute release approval. The worker tests separately exercise the reviewed revision and Git blob checks. This fixture adds a synthetic administrator and membership only in the temporary cluster. It never calls the worker service. The test checks startup authorization, replay denial and the public workspace projection together.
 
 ```zsh
 cat > lib/build/full-map.fixture.ts <<'TS'
@@ -63,13 +63,37 @@ test("reconcile full map twice and admit one synthetic start with the guard inst
   const scan=scanSources(revision,paths,file=>readFileSync(join(root,file),"utf8"));
   assert.equal(git('rev-parse','HEAD'),scan.head);assert.equal(git('status','--porcelain'),'');
   const {db,sql}=await buildTestDatabase(t,process.env.DEARBUILD_TEST_PG_BIN!);
-  const {reconcile,snapshot}=await import("./store");
+  const {snapshot}=await import("./store");
+  const {POST}=await import("../../app/api/build/worker/route");
+  const evidence=execFileSync(process.execPath,["--import","tsx","scripts/build-inventory-evidence.ts",root,revision],
+    {encoding:"utf8"}).trim();
+  assert.ok(evidence.startsWith("dearbuild-v1:estio-pilot:estio-repository:github.com/substo/estio:"+revision+":"));
+  const secret="fixture-only-".repeat(4);
+  process.env.BUILD_WORKER_SECRET=secret;
+  const post=async(input:typeof scan,status=200)=>{
+    const response=await POST(new Request("https://estio.co/api/build/worker",{
+      method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret},
+      body:JSON.stringify({action:"reconcile",scan:input}),
+    }));
+    assert.equal(response.status,status);
+    const result=await response.json();
+    if(status===200)assert.equal(result.head,revision);
+    return result;
+  };
   const project=projectForDatabaseOperator();
-  const first=await reconcile(project,scan);
+  delete process.env.BUILD_INVENTORY_EVIDENCE;
+  await post(scan,409);
+  assert.equal(await db.buildControl.count(),0);
+  process.env.BUILD_INVENTORY_EVIDENCE=evidence;
+  const first=await post(scan);
   const counts=async()=>Promise.all([db.buildNode.count(),db.buildEdge.count(),db.buildControl.findFirstOrThrow(),db.buildJob.count(),db.buildTalk.count(),db.buildNode.count({where:{spec:{path:['kind'],equals:'page'}}})]);
   const before=await counts();
   assert.equal(first.changed,scan.files.length); assert.equal(before[0],scan.files.length);assert.equal(before[1],scan.files.reduce((n,f)=>n+f.imports.length,0));assert.equal(before[3]+before[4],0);
-  const second=await reconcile(project,scan);
+  const missing=scan.files[0].id;
+  const partial={...scan,files:scan.files.slice(1).map(f=>({...f,imports:f.imports.filter(id=>id!==missing)}))};
+  await post(partial,409);
+  assert.deepEqual(await counts(),before);
+  const second=await post(scan);
   assert.deepEqual(await counts(),before);
   assert.equal(second.changed,0);assert.equal(second.affected,0);assert.equal(second.renamed,0);
   sql("-c",`ALTER TABLE "User" ADD COLUMN "authRealm" text, ADD COLUMN "platformRole" text, ADD COLUMN "clerkId" text;
@@ -83,7 +107,7 @@ test("reconcile full map twice and admit one synthetic start with the guard inst
   assert.equal(state.nodes.length,before[0]);assert.equal(state.edges.length,before[1]);assert.equal(state.jobs.length,0);
   const visible=JSON.stringify(state);
   for (const key of ["workerAdmission",grant.authorizationId,receipt.receiptId]) assert.equal(visible.includes(key),false);
-  console.log({revision:scan.head,nodes:before[0],edges:before[1],pages:before[5],repeatChanges:second.changed,receiptHidden:true,replayDenied:true});
+  console.log({revision:scan.head,nodes:before[0],edges:before[1],pages:before[5],repeatChanges:second.changed,unconfiguredRejected:true,partialRejected:true,receiptHidden:true,replayDenied:true});
 });
 TS
 node --import tsx --test --test-reporter=tap lib/build/full-map.fixture.ts
