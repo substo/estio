@@ -26,7 +26,7 @@ type Task = {
 type Node = { id: string; revision: number; spec: unknown };
 const approvalNodes = z.array(z.object({ id, revision: z.number().int().positive() }).strict()).max(30);
 
-function currentPlan(row: Candidate, subject: TalkSubject) {
+export function currentPlan(row: Candidate, subject: TalkSubject) {
   const { talkId, key } = row;
   if (!talkId || !id.safeParse(talkId).success || talkId.startsWith("execution-") ||
       talkIdOfJob({ key, checkpoint: null }) !== talkId) return;

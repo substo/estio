@@ -181,3 +181,11 @@ export function withConfirmedSelection<T>(issued: BuildAdmin, target: z.infer<ty
     return read(tx, projectId, identity.confirmations[0].revision);
   }, issued);
 }
+
+/** Separate server-only entry. Keep the unprojected direct query private to this module. */
+export async function pullAgentBriefing(phase: "startup" | "before-edit",
+  verifier?: import("./briefing-pull").BriefingVerifier) {
+  if (!verifier) return { status: "unsupported" } as const;
+  const { pullFromSnapshot } = await import("./briefing-pull");
+  return pullFromSnapshot(phase, verifier, briefing);
+}

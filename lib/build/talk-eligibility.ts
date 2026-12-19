@@ -30,6 +30,11 @@ function allowedProfiles(raw: unknown, worker: unknown) {
 export async function lockTalkPolicy(tx: Prisma.TransactionClient, project: BuildProjectContext) {
   const [control] = await tx.$queryRaw<{ profiles: unknown; worker: unknown }[]>`
     SELECT profiles, worker FROM "BuildControl" WHERE "projectId" = ${projectIdOf(project)} AND id = 'build' FOR SHARE`;
+  return talkPolicy(control);
+}
+
+/** Evaluate one policy snapshot. This alone cannot authorize a dispatch. */
+export function talkPolicy(control: { profiles: unknown; worker: unknown } | undefined) {
   const profiles = allowedProfiles(control?.profiles, control?.worker);
   const observed = routing(control?.worker ?? {});
   function choose(id?: string) {
