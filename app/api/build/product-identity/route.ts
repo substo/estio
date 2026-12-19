@@ -1,6 +1,6 @@
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
-import { ownerIdentityReceipt, ownerIdentityRequest } from "@/lib/build/product-identity-api";
-import { confirmProductIdentity } from "@/lib/build/product-identity-store";
+import { ownerIdentityOperation, ownerIdentityReceipt, pageFeatureReview } from "@/lib/build/product-identity-api";
+import { confirmProductIdentity, readPageFeatures } from "@/lib/build/product-identity-store";
 import { BuildForbidden } from "@/lib/build/project-access";
 import { BuildConflict } from "@/lib/build/store";
 
@@ -18,8 +18,11 @@ export async function POST(request: Request) {
     if (process.env.DEARBUILD_OWNER_IDENTITY_ENABLED !== "1") return failure(404, "Product identity disabled");
 
     let input;
-    try { input = await readOwnerRequest(request, ownerIdentityRequest); }
+    try { input = await readOwnerRequest(request, ownerIdentityOperation); }
     catch { return failure(400, "Invalid product identity request"); }
+    if (input.action === "review-page-features") {
+      return Response.json(pageFeatureReview.parse(await readPageFeatures(request, input, actor)), { headers });
+    }
     const result = await confirmProductIdentity(request, input, actor);
     return Response.json(ownerIdentityReceipt.parse(result), { headers });
   } catch (error) {

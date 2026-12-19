@@ -8,7 +8,7 @@ import { checkOperator, json, mutateAsOperator, requireCondition } from "./store
 import { Prisma } from "@prisma/client";
 import { edgeSpec, featureId, id, nodeSpec, primaryArea, processId, productName } from "./contract";
 import { ownerRequestActor } from "./owner-request";
-import { ownerIdentityRequest, type OwnerIdentityRequest } from "./product-identity-api";
+import { ownerIdentityRequest, type OwnerIdentityRequest, type PageFeatureReviewRequest } from "./product-identity-api";
 import { reviewFeaturePage, scannedPageApp } from "./product-identity-page";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
@@ -131,6 +131,16 @@ export async function lookupProductIdentity(input: z.input<typeof lookup>) {
   return withProductIdentityRead(actor, (_tx, _projectId, resolve) => resolve(input));
 }
 
+export async function readPageFeatures(request: Request, input: PageFeatureReviewRequest, issued: BuildAdmin) {
+  const actor = await ownerRequestActor(request, issued);
+  if (process.env.DEARBUILD_OWNER_IDENTITY_ENABLED !== "1") throw new BuildForbidden();
+  return withProductIdentityRead(actor, async tx => {
+    const { review } = await reviewFeaturePage(tx, actor, input, false);
+    requireCondition(review, "Review unavailable");
+    return review;
+  });
+}
+
 function unobservedSubject(command: Extract<OwnerIdentityRequest, { purpose: string }>) {
   const { primaryArea, purpose } = command;
   return {
@@ -163,7 +173,7 @@ export async function confirmProductIdentity(request: Request, input: OwnerIdent
     const history = stored?.productIdentity;
     if (command.action === "create-feature-from-page") {
       requireCondition(row || !receiptOnly, "Feature assignment unavailable");
-      const link = await reviewFeaturePage(tx, actor, command, !!row);
+      const { link } = await reviewFeaturePage(tx, actor, command, !!row);
       // Reconstruct the entire first assignment. Only its server time comes
       // from the existing record. A changed node or edge needs a new review.
       const entry = { actorId: actor.internalUserId, at: history?.confirmations[0].at ?? new Date().toISOString(),
