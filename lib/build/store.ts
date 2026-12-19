@@ -862,73 +862,201 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       }
       return { job: null };
     }
-    const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
-    if (input.action === "heartbeat" && job.state === "stopping" && job.leaseToken === input.token && job.workerId === input.workerId && job.leaseUntil && job.leaseUntil > now) return { stop: true, reason: "Approval revoked; preserve work and acknowledge stopped" };
-    // stopping is allowed solely for a stopped acknowledgement, not an evidence completion.
-    const stoppedAck = input.action === "complete" && input.outcome === "stopped" && job.state === "stopping";
-    requireCondition(validLease({ ...job, state: stoppedAck ? "working" : job.state }, input.token, input.workerId, now), "Lease stale, duplicate, revoked or owned by another worker");
-    if (input.action === "heartbeat") {
-      if (control.paused || !standingCurrent(control, job.approval)) return { stop: true, reason: "Operator paused" };
-      const approval = job.approval as { policyRevision: number; nodes: { id: string; revision: number }[] };
-      const currentNodes = await tx.buildNode.findMany({ where: { id: { in: approval.nodes.map(n => n.id) } } });
-      if (approval.policyRevision !== control.revision || approval.nodes.some(n => !currentNodes.some(v => v.id === n.id && v.revision === n.revision))) return { stop: true, reason: "Approval superseded; stop and preserve checkpoint" };
-      return tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json(keepStory(job.checkpoint, input.checkpoint)), leaseUntil: new Date(now.getTime() + 60000) } });
+    // The control lock can wait. Read the lease under its own row lock and use
+    // fresh time both here and at the final write, including after any link locks.
+    const [job] = await tx.$queryRaw<BuildJob[]>`
+      SELECT * FROM "BuildJob" WHERE "projectId" = ${projectId} AND id = ${input.id}
+        AND "workerId" = ${input.workerId} AND "leaseToken" = ${input.token} FOR UPDATE`;
+    const stale = "Lease stale, duplicate, revoked or owned by another worker";
+    const stopping = job?.state === "stopping";
+    const acknowledging = input.action === "complete" && input.outcome === "stopped";
+    requireCondition(job && job.leaseUntil && (!stopping || input.action === "heartbeat" || acknowledging)
+      && validLease(stopping ? { ...job, state: "working" } : job, input.token, input.workerId, new Date()), stale);
+    const deadline = job.leaseUntil;
+    const save = async (data: Prisma.BuildJobUpdateInput) => {
+      const at = new Date();
+      requireCondition(deadline > at, stale);
+      const saved = await tx.buildJob.update({
+        where: { ...jobVersion(project, job), workerId: input.workerId, leaseToken: input.token,
+          leaseUntil: { equals: deadline, gt: at } },
+        data: { ...data, ...(input.action === "heartbeat" ? { leaseUntil: new Date(at.getTime() + 60000) } : { leaseToken: null, leaseUntil: null }) },
+      });
+      requireCondition(deadline > new Date(), stale);
+      return saved;
+    };
+    const finish = (state: string, checkpoint: Record<string, unknown>) => {
+      const told = storyOf(String((checkpoint.result as { text?: unknown } | undefined)?.text ?? ""));
+      if (told) checkpoint.story = makeStory({ ...told, area: told.area ?? storyFrom(job.checkpoint)?.area }, "task", now);
+      return save({ state, checkpoint: json(checkpoint) });
+    };
+    if (input.action === "heartbeat" && stopping) return { stop: true, reason: "Approval revoked; preserve work and acknowledge stopped" };
+    if (input.action === "heartbeat" && control.paused) return { stop: true, reason: "Operator paused" };
+    requireCondition(!control.paused || acknowledging, "Paused: stop and preserve checkpoint");
+
+    // A stopped writer must still be able to acknowledge a revoked grant, a
+    // changed map or a paused queue. It cannot deliver work or trigger a retry.
+    if (input.action === "complete") {
+      const result = input.checkpoint.result as { stopped?: unknown; status?: unknown } | undefined;
+      requireCondition(input.stopped === true && result?.stopped !== false, "Writer stop unconfirmed");
+      if (result?.status !== undefined && (input.outcome === "review" || input.outcome === "waiting-for-capacity")) {
+        requireCondition(result.status === (input.outcome === "review" ? "completed" : "capacity"), "Result does not match completion");
+      }
     }
-    requireCondition(!control.paused || input.outcome === "stopped", "Paused: stop and preserve checkpoint");
-    if (input.outcome === "review") {
-      const approval = job.approval as { policyRevision: number; nodes: { id: string; revision: number }[] };
-      const nodes = await tx.buildNode.findMany({ where: { id: { in: approval.nodes.map(n => n.id) } } });
-      requireCondition(standingCurrent(control, approval) && approval.policyRevision === control.revision && approval.nodes.every(n => nodes.some(v => v.id === n.id && v.revision === n.revision)), "Approval superseded; preserve result and stop");
+    if (acknowledging) {
+      await checkJobLinks(tx, project, job);
+      const checkpoint = await leaseCheckpoint(tx, project, job, input.checkpoint);
+      return finish("revoked", checkpoint);
     }
+    const profiles = profilesSpec.parse(control.profiles);
+    const scope = await claimScope(tx, project, control, job, profiles);
+    const attempt = leaseAttempt.safeParse(job.attempt);
+    if (!scope || !attempt.success || attempt.data.policyRevision !== control.revision ||
+      !profiles.some(p => canonical(p) === canonical(attempt.data.profile) && leaseProfile(p, scope))) {
+      if (input.action === "heartbeat") return { stop: true, reason: "Approval superseded; stop and preserve checkpoint" };
+      throw new BuildConflict("Approval superseded; preserve result and stop");
+    }
+    const { spec, approval } = scope;
+    const checkpoint = await leaseCheckpoint(tx, project, job, input.checkpoint);
+    if (input.action === "heartbeat") return save({ checkpoint: json(checkpoint) });
     if (input.outcome === "waiting-for-capacity") {
-      const attempt = job.attempt as { profile: import("./contract").Profile; exhaustedBuckets: string[]; count: number; history: unknown[] };
-      const exhaustedBuckets = [...new Set([...(attempt.exhaustedBuckets ?? []), attempt.profile.quotaBucket])];
+      const { profile, count, history } = attempt.data;
+      const exhaustedBuckets = [...new Set([...attempt.data.exhaustedBuckets, profile.quotaBucket])];
       const meta = control.worker as { quotaBuckets?: Record<string, unknown> };
-      const buckets = { ...meta.quotaBuckets, [attempt.profile.quotaBucket]: { observedAt: now.toISOString(), reset: "unknown" } };
-      await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, quotaBuckets: buckets }) } });
-      const candidate = selectProfile(profilesSpec.parse(control.profiles), jobSpec.parse(job.spec), { ...routing(control.worker), previous: attempt.profile, stopped: input.stopped, exhaustedBuckets: Object.keys(buckets) });
-      const eligible = candidate && attempt.count < attempt.profile.maxAttempts && control.revision === (job.approval as { policyRevision: number }).policyRevision;
-      return tx.buildJob.update({ where: { id: job.id }, data: {
-        state: eligible ? "approved" : "waiting-for-capacity", leaseToken: null, leaseUntil: null,
-        checkpoint: json({ ...keepStory(job.checkpoint, input.checkpoint), stopped: true, exhaustedBuckets, reason: eligible ? "Stopped; qualified approved fallback pending" : "No eligible fallback or attempt limit reached; owner action required" }),
-        attempt: json({ ...attempt, exhaustedBuckets, nextProfileId: eligible ? candidate.id : null, history: [...(attempt.history ?? []), { profile: attempt.profile, outcome: "capacity", stopped: true, at: now.toISOString() }] }),
-      } });
+      const buckets = { ...meta.quotaBuckets, [profile.quotaBucket]: { observedAt: new Date().toISOString(), reset: "unknown" } };
+      await tx.buildControl.update({ where: { ...controlKey(project), revision: control.revision, paused: false },
+        data: { worker: json({ ...meta, quotaBuckets: buckets }) } });
+      const observed = routing(control.worker);
+      const eligible = profiles.filter(p => leaseProfile(p, scope) && (!(approval.standingGrantId || approval.auto)
+        || !unattendedAllowanceReason(p.quotaBucket, observed.remaining[p.quotaBucket])));
+      const candidate = count < profile.maxAttempts && selectProfile(eligible, spec,
+        { ...observed, previous: profile, stopped: true, exhaustedBuckets: Object.keys(buckets) });
+      return save({
+        state: candidate ? "approved" : "waiting-for-capacity",
+        checkpoint: json({ ...checkpoint, stopped: true, exhaustedBuckets, reason: candidate ? "Stopped; qualified approved fallback pending" : "No eligible fallback or attempt limit reached; owner action required" }),
+        attempt: json({ ...attempt.data, exhaustedBuckets, nextProfileId: candidate ? candidate.id : null, history: [...history, { profile, outcome: "capacity", stopped: true, at: now.toISOString() }] }),
+      });
     }
-    // A review's screen description is stored as a draft on its screen (no revision bump: it is not intent).
-    const draftSpec = jobSpec.parse(job.spec), screen = screenDraft.safeParse(input.checkpoint.screenDraft);
-    if (input.outcome === "review" && draftSpec.taskType === "review" && screen.success && draftSpec.nodeIds.length === 1) {
-      const node = await tx.buildNode.findUnique({ where: { id: draftSpec.nodeIds[0] } });
-      const current = node ? nodeSpec.safeParse(node.spec) : null;
-      if (node && current?.success && current.data.kind === "page")
-        await tx.buildNode.update({ where: { id: node.id }, data: { spec: json({ ...current.data, draft: { ...screen.data, at: now.toISOString(), from: draftSpec.title.slice(0, 120) } }) } });
+    // A draft is not approved intent. Only the single approved active page
+    // can receive it, without incrementing its revision.
+    const screen = screenDraft.safeParse(checkpoint.screenDraft);
+    if (input.outcome === "review" && spec.taskType === "review" && screen.success && spec.nodeIds.length === 1) {
+      const where = { projectId_id: { projectId, id: spec.nodeIds[0] }, revision: approval.nodes[0].revision };
+      const node = await tx.buildNode.findUniqueOrThrow({ where });
+      const current = nodeSpec.parse(node.spec);
+      if (activePage({ id: node.id, spec: current }))
+        await tx.buildNode.update({ where, data: { spec: json({ ...current, draft: { ...screen.data, at: now.toISOString(), from: spec.title.slice(0, 120) } }) } });
     }
-    // A completed review's proposals become unapproved, server-routed cards. A daily review is then done: its cards are the output.
-    let state: string = input.outcome === "stopped" ? "revoked" : input.outcome;
-    const spec = jobSpec.parse(job.spec);
-    if (input.outcome === "review" && spec.taskType === "review" && Array.isArray(input.checkpoint.proposals)) {
+    let state: string = input.outcome;
+    if (input.outcome === "review" && spec.taskType === "review" && Array.isArray(checkpoint.proposals)) {
       const head = (control.worker as { head?: string }).head;
-      const created: string[] = []; let rejected = 0;
-      for (const [i, raw] of input.checkpoint.proposals.slice(0, 3).entries()) {
+      let created = 0, rejected = 0;
+      for (const [i, raw] of checkpoint.proposals.slice(0, 3).entries()) {
         const draft = proposalDraft.safeParse(raw);
         if (!draft.success || draft.data.scope.some(f => { try { validateScopeEntry(f); return false; } catch { return true; } })) { rejected++; continue; }
         const key = `from-${job.id}-${i}`;
         const proposal = await routed(tx, project, control, jobSpec.parse({ ...draft.data, reason: `Suggested by review "${spec.title}": ${draft.data.reason}`.slice(0, 4000), nodeIds: spec.nodeIds,
           baseRevision: /^[a-f0-9]{40}$/.test(head ?? "") ? head : spec.baseRevision, endpoint: "review", taskType: "implementation", profileId: "auto", quality: 2, tools: ["git-read", "code-write"], owner: "estio-build" }));
-        const card = await tx.buildJob.upsert({ where: { key }, create: { key, spec: json(proposal) }, update: {} });
-        if (card.state === "proposed" && !card.checkpoint) await autoDecide(tx, project, control, card);
-        created.push(key);
+        // Never reuse a pre-existing card, even one still awaiting approval.
+        const [card] = await tx.buildJob.createManyAndReturn({ data: [{ projectId, key, spec: json(proposal) }],
+          skipDuplicates: true, select: jobFields });
+        requireCondition(card, "Review proposal key already in use");
+        await autoDecide(tx, project, control, card);
+        created++;
       }
-      input.checkpoint = { ...input.checkpoint, proposalsCreated: created.length, proposalsRejected: rejected + Number(input.checkpoint.proposalsDropped ?? 0),
-        nextStep: created.length ? `${created.length} proposal${created.length === 1 ? "" : "s"} added as unapproved cards` : "Review found nothing worth proposing" };
-      if ((job.approval as { standingGrantId?: string } | null)?.standingGrantId) state = "done";
+      checkpoint.proposalsCreated = created;
+      checkpoint.proposalsRejected = rejected + Number(checkpoint.proposalsDropped ?? 0);
+      checkpoint.nextStep = created ? `${created} proposal${created === 1 ? "" : "s"} added as unapproved cards` : "Review found nothing worth proposing";
+      if (approval.standingGrantId) state = "done";
     }
-    // The report's "Story:" section becomes the card's story; without one the previous story stays.
-    const told = storyOf(String((input.checkpoint.result as { text?: unknown } | undefined)?.text ?? ""));
-    const story = told ? makeStory({ ...told, area: told.area ?? storyFrom(job.checkpoint)?.area }, "task", now) : undefined;
-    return tx.buildJob.update({ where: { id: job.id }, data: {
-      state, checkpoint: json(keepStory(job.checkpoint, { ...input.checkpoint, story })), leaseToken: null, leaseUntil: null,
-    } });
+    return finish(state, checkpoint);
   });
+}
+
+const leaseAttempt = z.object({
+  profile: profileSpec, policyRevision: z.number().int(), count: z.number().int().positive(),
+  exhaustedBuckets: z.array(id).default([]), history: z.array(z.unknown()).default([]),
+}).passthrough();
+
+// Claim may have selected a qualified fallback instead of the approval's
+// original profile. Keep the same grant and conversation restrictions.
+function leaseProfile(p: import("./contract").Profile, scope: NonNullable<Awaited<ReturnType<typeof claimScope>>>) {
+  const { spec, approval, conversation } = scope;
+  const pinned = conversation?.profile;
+  return p.enabled && p.taskTypes.includes(spec.taskType) && spec.tools.every(tool => p.tools.includes(tool))
+    && (!approval.standingGrantId || p.id === spec.profileId)
+    && (!pinned || (p.provider === pinned.provider && p.model === pinned.model && p.quality >= spec.quality));
+}
+
+const threadLink = z.object({
+  threadId: z.string().regex(/^[a-zA-Z0-9:._-]{1,120}$/),
+  branch: z.string().min(1).optional(), worktreePath: z.string().min(1).optional(),
+});
+
+// Checkpoint data can report progress. It cannot grant an action, adopt a
+// different task's thread, rewrite owner feedback or replace a newer story.
+async function leaseCheckpoint(tx: Prisma.TransactionClient, project: BuildProjectContext, job: BuildJob, report: Record<string, unknown>) {
+  const projectId = projectIdOf(project), { talkId } = jobLinks(job);
+  const old = (job.checkpoint ?? {}) as Record<string, unknown>;
+  const checkpoint = { ...report };
+  const spec = jobSpec.parse(job.spec);
+  const mismatch = "Checkpoint does not match the leased task";
+  requireCondition((report.jobId === undefined || report.jobId === job.id) &&
+    (report.projectId === undefined || report.projectId === projectId) &&
+    (report.baseRevision === undefined || report.baseRevision === spec.baseRevision) &&
+    (report.talkId === undefined || (talkId && report.talkId === talkId)), mismatch);
+  if (talkId) checkpoint.talkId = talkId;
+  for (const key of ["workflow", "merge", "external", "auto", "recovery", "rechecked", "stopped", "exhaustedBuckets"]) {
+    requireCondition(report[key] === undefined || canonical(report[key]) === canonical(old[key]), mismatch);
+    if (old[key] !== undefined) checkpoint[key] = old[key];
+  }
+  if (report.feedback === undefined && old.feedback !== undefined) checkpoint.feedback = old.feedback;
+  if (report.feedback !== undefined) {
+    const feedback = z.array(z.object({ sentAt: z.string().optional() }).passthrough());
+    const before = feedback.parse(old.feedback), after = feedback.parse(report.feedback);
+    requireCondition(before.length === after.length && before.every((entry, i) => {
+      const current = after[i];
+      if (entry.decision === "redo" && !entry.sentAt && current.sentAt) return canonical({ ...entry, sentAt: current.sentAt }) === canonical(current);
+      return canonical(entry) === canonical(current);
+    }), mismatch);
+  }
+  const prior = threadLink.optional().parse(old.t3);
+  if (report.t3 === undefined && old.t3 !== undefined) checkpoint.t3 = old.t3;
+  const thread = threadLink.optional().parse(checkpoint.t3);
+  if (prior) requireCondition(thread && thread.threadId === prior.threadId &&
+    (!prior.branch || prior.branch === thread.branch) && (!prior.worktreePath || prior.worktreePath === thread.worktreePath), mismatch);
+  for (const value of [report.delivery, report.evidence]) {
+    if (!value) continue;
+    const link = value as Partial<import("./delivery").DeliveryCheckpoint> & { jobId?: unknown };
+    requireCondition((link.jobId === undefined || link.jobId === job.id) &&
+      (link.deliveryId === undefined || link.deliveryId === createHash("sha256").update(job.id).digest("hex")) &&
+      (link.baseRevision === undefined || link.baseRevision === spec.baseRevision) &&
+      (!thread?.branch || link.branch === undefined || link.branch === thread.branch) &&
+      (!thread?.worktreePath || link.cwd === undefined || link.cwd === thread.worktreePath), mismatch);
+  }
+  const result = report.result as { thread?: unknown; sessionId?: unknown } | undefined;
+  if (result?.thread !== undefined) {
+    const returned = threadLink.parse(result.thread);
+    requireCondition(thread && canonical(thread) === canonical(returned) && (!result.sessionId || result.sessionId === thread.threadId), mismatch);
+  }
+  if (thread) {
+    // Several tasks from the same plan may share its thread. A separate
+    // execution mirror must still name one of those tasks and its thread.
+    const tasks = await tx.buildJob.findMany({ where: { projectId, id: { not: job.id }, OR: [
+      { checkpoint: { path: ["t3", "threadId"], equals: thread.threadId } },
+      { checkpoint: { path: ["external", "threadId"], equals: thread.threadId } },
+    ] }, select: { id: true, key: true, checkpoint: true } });
+    requireCondition(tasks.every(task => talkId && talkIdOfJob(task) === talkId), mismatch);
+    const bindings = await tx.$queryRaw<{ id: string; threadId: string | null; state: string; task: string | null }[]>`
+      SELECT id, "threadId", state, plan->>'executionJobId' AS task FROM "BuildTalk" WHERE "projectId" = ${projectId}
+        AND (id = ${talkId} OR id = ${"execution-" + job.id} OR "threadId" = ${thread.threadId}) FOR SHARE`;
+    const owners = new Set([job.id, ...tasks.map(task => task.id)]);
+    requireCondition(!talkId || bindings.some(b => b.id === talkId && b.state !== "execution"), mismatch);
+    requireCondition(bindings.every(b => b.threadId === thread.threadId && (b.state === "execution"
+      ? b.task && owners.has(b.task) && b.id === `execution-${b.task}`
+      : b.id === talkId && !b.task)), mismatch);
+  }
+  delete checkpoint.story;
+  return keepStory(job.checkpoint, checkpoint);
 }
 
 // Deterministic local snapshot reconciliation. Never turns generated descriptions into approved intent.
