@@ -63,6 +63,7 @@ export function mountPicker(
   let mode: "idle" | "select" | "write" = "idle";
   let selection: Anchor | undefined;
   let opener = start;
+  let selectionRoute = "";
   let candidates: { target: ReviewTarget; button: HTMLButtonElement }[] = [];
 
   function resolve(anchor: Anchor) {
@@ -84,9 +85,23 @@ export function mountPicker(
   function refresh() {
     pin.hidden = true;
     if (mode === "select") {
-      const { targets } = context();
+      const { targets, routeTemplate } = context();
+      const focused = candidates.find(c => c.button === document.activeElement)?.target;
+      const unique = routeTemplate !== selectionRoute ? [] :
+        targets.filter(target => targets.filter(other => other.key === target.key).length === 1);
+      if (unique.length !== candidates.length || unique.some((target, i) => target !== candidates[i].target)) {
+        choices.replaceChildren();
+        candidates = unique.map(target => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.setAttribute("aria-label", `Select ${target.label}`);
+          button.addEventListener("click", event => select(event, target));
+          choices.append(button);
+          return { target, button };
+        });
+      }
       for (const { target, button } of candidates) {
-        const rect = targets.includes(target) ? targetRect(target) : undefined;
+        const rect = targetRect(target);
         button.hidden = !rect;
         if (rect) {
           button.style.left = `${rect.left}px`;
@@ -94,6 +109,13 @@ export function mountPicker(
           button.style.width = `${rect.width}px`;
           button.style.height = `${rect.height}px`;
         }
+      }
+      const available = candidates.some(c => !c.button.hidden);
+      const message = available ? "Review mode. Select a highlighted control." : "Review mode. No controls to select.";
+      if (status.textContent !== message) status.textContent = message;
+      if (focused && !choices.contains(document.activeElement)) {
+        const same = candidates.find(c => !c.button.hidden && c.target.key === focused.key && c.target.version === focused.version);
+        (same?.button ?? cancel).focus();
       }
       return;
     }
@@ -135,7 +157,7 @@ export function mountPicker(
 
   function select(event: MouseEvent, target: ReviewTarget) {
     const rect = targetRect(target);
-    if (!rect) return;
+    if (!rect || context().routeTemplate !== selectionRoute || !context().targets.includes(target)) return;
     const anchor: Anchor = {
       key: target.key,
       version: target.version,
@@ -165,19 +187,9 @@ export function mountPicker(
       goal.value = note.goal ?? "";
     }
 
-    const { targets } = context();
-    const unique = targets.filter(target => targets.filter(other => other.key === target.key).length === 1);
-    candidates = unique.map(target => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.setAttribute("aria-label", `Select ${target.label}`);
-      button.addEventListener("click", event => select(event, target));
-      choices.append(button);
-      return { target, button };
-    });
+    selectionRoute = context().routeTemplate;
     refresh();
     const first = candidates.find(({ button }) => !button.hidden)?.button;
-    status.textContent = first ? "Review mode. Select a highlighted control." : "Review mode. No controls to select.";
     (first ?? cancel).focus();
   }
 

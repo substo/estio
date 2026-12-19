@@ -12,7 +12,7 @@ Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md).
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The Library flow preserves separate rules after a rename. [Talk history](2026-12-19-dearbuild/talk-history.md) retains the question. | Show guidance and verified open work in one feature. Verify the destination and delivery receipt before using a live agent. |
-| 3. Review | The first test target is the Library import control. | Pin a comment offline. Rename the control and resize the page. Recover only a unique, verified target. |
+| 3. Review | The [offline picker](2026-12-19-dearbuild/picker-prototype.md) keeps the pin through rename and resize. | Compare the three options on identical controls. Verify review access before loading any picker in Studio. |
 | 4. Routing and releases | The existing queue and approval records provide the starting point. | Route one comment once. Keep release status unknown until the serving revision is verified. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 

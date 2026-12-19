@@ -47,7 +47,7 @@ nice -n 18 node --v8-pool-size=2 node_modules/typescript/bin/tsc --noEmit --stri
 git diff --check
 ```
 
-All six tests passed with zero skips on Node 26.6.0 and local Chrome. Strict targeted TypeScript 5.9.3 and Git whitespace checks passed. The browser tests saw only the expected intercepted document loads.
+At the original revision, all six tests passed with zero skips on Node 26.6.0 and local Chrome. Strict targeted TypeScript 5.9.3 and Git whitespace checks passed. The browser tests saw only the expected intercepted document loads.
 
 | Picker asset | Minified | Gzip |
 | --- | ---: | ---: |
@@ -55,6 +55,26 @@ All six tests passed with zero skips on Node 26.6.0 and local Chrome. Strict tar
 | CSS | 679 B | 359 B |
 
 The browser test measures each asset with esbuild and Node gzip. The estimate excludes the synthetic Library and test runner.
+
+## Selection during a Library update
+
+Local integration included `cbbe8f62` as `587c86ca`. The original picker restored a saved pin after a rename. During active selection, replacing a button left zero selectable controls. The integration correction rebuilds the choices on refresh. Focus follows the control only if its route, unique key and semantic version still match. Otherwise, focus moves to **Cancel review**. A route change clears all choices. A change of meaning during writing blocks the save and keeps the text visible.
+
+The [seventh test](../../tests/dearbuild-picker/picker.browser.test.ts) covers these changes. All seven passed with zero skips. Strict targeted TypeScript and whitespace checks passed. The updated JavaScript measured 4,601 bytes minified and 1,965 bytes compressed. CSS remained 679 and 359 bytes respectively. Use 5,280 bytes minified and 2,324 bytes compressed for the revised baseline.
+
+### Two controls for one feature
+
+The [Library view](../../app/(main)/studio/_components/library-browse.tsx) can show both **Add source** in its header and **Add your first source** in its empty state. Both use the [same dialog](../../app/(main)/studio/_components/library-add-dialog.tsx). Assign a distinct stable key to each placement. Both can refer to the same product feature. Preserve a pin's placement when the label changes. Require reattachment if the placement disappears.
+
+A temporary fixture used the actual server-rendered closed buttons and nested SVG icons. A direct Node import reached the Next.js server-only guard. For the isolated test, a stub threw if React tried to render the closed import form. Both existing button tests passed with that stub. The fixture used static markup and synthetic event handlers. It did not hydrate Studio or open a real import dialog.
+
+All three additional offline checks passed after the correction.
+
+- Pin the empty-state button at 390 px. Populate the Library. The note stays unattached until the reviewer explicitly selects the header. The comment and goal survive. The header pin follows the rename.
+- Change the target version during writing. Saving fails. The comment remains available until cancellation.
+- Replace the focused control while selecting. Keyboard focus moves to the equivalent renamed control.
+
+The scratch copy was removed. The unpublished task checkout stays available for integration. It had no build output to reclaim.
 
 ## Limits
 

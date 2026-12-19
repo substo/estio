@@ -307,3 +307,28 @@ test("empty Library retains its controls, and minified picker size is measurable
   }));
   t.diagnostic(`Picker JavaScript: ${sizes[0]}. Picker CSS: ${sizes[1]}.`);
 });
+
+test("selection follows a replacement control only when its key, meaning and route still match", async t => {
+  const { page } = await open(t, 390);
+  await start(page).press("Enter");
+  await page.evaluate(() => window.pickerFixture.render("renamed"));
+  assert.equal(await focused(button(page, "Select Import video")), true);
+  await page.keyboard.press("Enter");
+  await comment(page).fill(noteText);
+  await page.evaluate(() => window.pickerFixture.render("stale"));
+  await button(page, "Keep note").press("Enter");
+  assert.equal(await readNote(page), undefined);
+  assert.equal(await comment(page).inputValue(), noteText);
+  await page.keyboard.press("Escape");
+  for (const scenario of ["missing", "stale", "duplicate", "wrong-route"] as const) {
+    await page.evaluate(() => window.pickerFixture.render("original"));
+    await start(page).press("Enter");
+    await page.evaluate(scene => window.pickerFixture.render(scene), scenario);
+    assert.equal(await focused(button(page, "Cancel review")), true, scenario);
+    if (scenario === "wrong-route" || scenario === "duplicate")
+      assert.equal(await page.getByRole("button", { name: /^Select / }).count(), 0);
+    await page.keyboard.press("Escape");
+    assert.equal(await focused(start(page)), true);
+  }
+  assert.deepEqual(await actions(page), untouched);
+});
