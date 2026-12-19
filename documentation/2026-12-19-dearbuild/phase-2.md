@@ -70,3 +70,31 @@ Reviewed `b2f1301a` on `t3/dearbuild-workspace-scope` and included it as `db0092
 The initial combination with inventory changes passed 234 Node tests. After adding [the startup migration](phase-1.md) and applying it in the shared fixture, `d139507f` passed 242 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The [reproduction guide](combined-checks.md) includes the old and current Prisma clients and a separate full-map check. The temporary source copies and database clusters were removed. Both task checkouts were clean, had no compiler cache and remain available for integration because the commits are unpublished.
 
 The next parallel changes use separate modules. Task 2.1b3 owns conversations, plan creation, archives and relay. Task 2.1b4b2 owns daily review, watch reads and updates, job selection and claim context. The latter includes the selection part of 2.1b5. Renewals, completion, workflow actions, cache isolation, credential scope and worker operation checks remain separate. No live database, real membership, service change, push, build or deployment occurred.
+
+## Task 2.1b4b1 — Scheduled inventory source
+
+Included `6f072c2a` from `t3/secure-inventory-scans` as `bf52879b`. The [scan checks](inventory-source.md) distinguish a missing working file from a reviewed commit that removes it. Missing files, staged deletions and new unreviewed commits sent no task requests. With the new pin, the committed deletion produced a smaller snapshot. An invalid response prevents the claim and digest update.
+
+The scheduled task cycle and `--once` take a full `REVIEWED_HEAD` from the startup environment. Never derive it from the worker or a moving ref. This pins source evidence only. Keep the private recovery file's existing key list. The separate conversation, usage and release loops still require admission checks. Do not start the service.
+
+Updated [the worker guide](../build-workspace.md) and [the rehearsal](combined-checks.md) at `92f5fc42`. Adding the diagnostics to the combined strict TypeScript check exposed a required Next.js environment property. At `0787a8fe` the isolated Git commands set a fixed `NODE_ENV` and the test overrides specify partial environments. Git still receives no inherited credentials.
+
+## Tasks 2.1b3 and 2.1b4b2 — Conversation and worker selection
+
+Included `05a132a5` from `t3/dearbuild-conversation-scope` as `c67c84c6`. The [conversation checks](conversation-scope.md) cover scoped reads, saved plans, thread bindings, relay, execution mirrors and rollback. Polls read without the Build lock. Delivery and synchronization acquire it before the conversation lock. Only a fresh approval can resume a paused queue. At this revision 260 Node tests passed with no skips, along with seven Python recovery tests and focused strict TypeScript including the scanner and conversation fixtures.
+
+Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [selection checks](daily-scope.md) cover watch eligibility, rotation, grant validation, expiry, blocked writers and claim scope. They also cover the job selection part of 2.1b5. The task passed 91 focused tests and strict targeted TypeScript. The watch interval blocks immediate repeats. A later report still lacks a token linking it to a specific poll. Updated the lock and replay descriptions at `3d72dc31`.
+
+### Remaining worker work
+
+- **2.1b5a** exercises a real saved plan through approval and a single simulated worker claim. Compare individual approval with Start. Test duplicate requests and a later pause.
+- **2.1b5b** scopes conversation actions, release reports, usage and guidance updates. Check the combined worker preamble and lock order before accepting the changes.
+- **2.1b5c** covers lease renewal, stop, completion, capacity fallback, drafts and review proposals. Check stale retries and failure after partial writes.
+- Bind authenticated worker identity to project, repository and permitted operations. Verify the approved source on the server before replacing the map. Tie a watch report to the poll, worker, project and reference revision that requested it.
+- Isolate checkpoints, cached evidence and delivery artifacts by trusted identity. Preserve earlier files during recovery. Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
+
+### Combined evidence at 3d72dc31
+
+The isolated [combined suite](combined-checks.md) ran with one Node test process at a time. All 271 Node tests passed with zero skips. All seven Python recovery tests passed. The separate full-map check stored 2,436 records, 9,161 links and 161 pages. A second reconciliation changed zero records. The workspace response omitted the synthetic admission receipt. Reusing the authorization failed. The final run used the focused TypeScript results from the two revisions above and did not repeat the compiler step.
+
+The temporary clusters and fixture copies were removed. All three unpublished task checkouts remain clean and retained for integration. There was no build output to reclaim. No full application build, live authentication, shared database access, worker activation, push or deployment took place.
