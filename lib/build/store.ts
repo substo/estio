@@ -1,11 +1,11 @@
 import type { ThreadAction } from "./thread-action";
 import { createHash } from "node:crypto";
 import db from "@/lib/db";
-import { Prisma } from "@prisma/client";
+import { Prisma, type BuildControl, type BuildJob } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { experienceFor } from "./experience";
-import { activePage, removedObservation, removedSource } from "./pages";
+import { activePage, removedObservation } from "./pages";
 import { describeUrl, watchId } from "./watch";
 import { validateScopeEntry } from "./delivery";
 import { screenDraft, screenInstruction, undescribed } from "./contract";
@@ -18,7 +18,7 @@ import { memoryHeading, memoryText, remember, type MemoryEntry, type MemoryKind 
 import { designSystemCommand } from "./design-system";
 import { recordDesignSystem } from "./design-system-store";
 import { remainingByBucket, unattendedAllowanceReason, usageFloor, usageSpec } from "./contract";
-import { difficulty } from "./contract";
+import { difficulty, profileSpec } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
 import { talkIdOfJob } from "./conversations";
 import { planKey } from "./talk-policy";
@@ -414,14 +414,19 @@ export async function approveJob(tx: Prisma.TransactionClient, project: BuildPro
   } });
 }
 
-async function contextFor(tx: Prisma.TransactionClient, nodeIds: string[]) {
-  const links = await tx.buildEdge.findMany({ where: { OR: [{ fromId: { in: nodeIds } }, { toId: { in: nodeIds } }] }, take: 101 });
+async function contextFor(tx: Prisma.TransactionClient, project: BuildProjectContext, nodeIds: string[]) {
+  const projectId = projectIdOf(project);
+  const links = await tx.buildEdge.findMany({
+    where: { projectId, scopedFrom: { projectId }, scopedTo: { projectId },
+      OR: [{ fromId: { in: nodeIds } }, { toId: { in: nodeIds } }] },
+    orderBy: { id: "asc" }, take: 101,
+  });
   const direct = links.slice(0, 100);
   const linkedIds = [...new Set(direct.flatMap(e => [e.fromId, e.toId]))].filter(v => !nodeIds.includes(v));
   const [affected, linked, rules] = await Promise.all([
-    tx.buildNode.findMany({ where: { id: { in: nodeIds } } }),
-    tx.buildNode.findMany({ where: { id: { in: linkedIds.slice(0, 50) } } }),
-    tx.buildNode.findMany({ where: { spec: { path: ["kind"], equals: "rule" } }, take: 11 }),
+    tx.buildNode.findMany({ where: { projectId, id: { in: nodeIds } } }),
+    tx.buildNode.findMany({ where: { projectId, id: { in: linkedIds.slice(0, 50) } } }),
+    tx.buildNode.findMany({ where: { projectId, spec: { path: ["kind"], equals: "rule" } }, orderBy: { id: "asc" }, take: 11 }),
   ]);
   const brief = (n: typeof affected[number]) => {
     const spec = nodeSpec.parse(n.spec);
@@ -472,22 +477,37 @@ export async function routed(tx: Prisma.TransactionClient, project: BuildProject
   const profile = selectProfile(profilesSpec.parse(control.profiles), { ...assessed, profileId: "auto" }, routing(control.worker));
   return { ...assessed, profileId: profile?.id ?? "auto" };
 }
-async function admitDaily(tx: Prisma.TransactionClient, control: { revision: number; profiles: unknown; worker: unknown }, now: Date) {
-  const meta = control.worker as { head?: string; quotaBuckets?: object; daily?: { enabled: boolean; actor: string; profileId: string; grantId: string; policyRevision: number; lastRunDate?: string; lastNodeId?: string } };
-  const grant = meta.daily, day = now.toISOString().slice(0, 10);
-  if (!grant?.enabled || grant.policyRevision !== control.revision || grant.lastRunDate === day || !/^[a-f0-9]{40}$/.test(meta.head ?? "")) return;
+
+const dailyGrant = z.object({
+  enabled: z.literal(true), actor: z.string().min(1), profileId: id, grantId: z.string().min(1),
+  policyRevision: z.number().int(), lastRunDate: z.string().nullish(), lastNodeId: id.nullish(),
+});
+
+async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectContext, control: BuildControl, now: Date) {
+  const projectId = projectIdOf(project);
+  requireCondition(control.projectId === projectId && control.id === "build", "Invalid review policy");
+  const meta = control.worker as { head?: string; daily?: unknown };
+  const parsed = dailyGrant.safeParse(meta.daily), day = now.toISOString().slice(0, 10);
+  if (!parsed.success || !/^[a-f0-9]{40}$/.test(meta.head ?? "")) return;
+  const grant = parsed.data;
+  if (grant.policyRevision !== control.revision || grant.lastRunDate === day) return;
   const profiles = profilesSpec.parse(control.profiles);
-  const profile = selectProfile(profiles, { profileId: grant.profileId, taskType: "review", tools: ["git-read"], quality: 2 } as import("./contract").JobSpec, routing(meta));
+  const profile = selectProfile(profiles.filter(p => p.id === grant.profileId),
+    { profileId: grant.profileId, taskType: "review", tools: ["git-read"], quality: 2 } as import("./contract").JobSpec, routing(meta));
   // The daily review is background work: it waits while the chosen subscription is low.
   if (!profile || unattendedAllowanceReason(profile.quotaBucket, routing(meta).remaining[profile.quotaBucket])) return;
   // All three priorities use the same live inventory. A historical link cannot redirect a review.
-  const pages = (await tx.buildNode.findMany({ where: { spec: { path: ["kind"], equals: "page" } }, orderBy: { id: "asc" } }))
-    .map(n => ({ id: n.id, revision: n.revision, spec: nodeSpec.parse(n.spec) })).filter(activePage);
+  const inventory = (await tx.buildNode.findMany({ where: { projectId, spec: { path: ["kind"], equals: "page" } }, orderBy: { id: "asc" } }))
+    .map(n => ({ id: n.id, revision: n.revision, spec: nodeSpec.parse(n.spec) }));
+  // A retired page can still be the last cursor. An unresolved ID cannot steer rotation.
+  if (grant.lastNodeId && !inventory.some(n => n.id === grant.lastNodeId)) return;
+  const pages = inventory.filter(activePage);
   if (!pages.length) return;
-  const refs = (await tx.buildNode.findMany({ where: { spec: { path: ["kind"], equals: "reference" } }, take: 200 }))
+  const refs = (await tx.buildNode.findMany({ where: { projectId, spec: { path: ["kind"], equals: "reference" } }, orderBy: { id: "asc" } }))
     .map(n => ({ n, spec: nodeSpec.parse(n.spec) })).filter(({ spec }) => spec.watch && spec.watch.status === "watching" && spec.watch.latest && spec.watch.latest !== spec.watch.seen && spec.watch.queued !== spec.watch.latest);
   const links = refs.length ? await tx.buildEdge.findMany({
-    where: { fromId: { in: refs.map(r => r.n.id) }, kind: "inspires" }, select: { fromId: true, toId: true },
+    where: { projectId, scopedFrom: { projectId }, scopedTo: { projectId },
+      fromId: { in: refs.map(r => r.n.id) }, toId: { in: pages.map(n => n.id) }, kind: "inspires" }, select: { fromId: true, toId: true },
   }) : [];
   let changedRef: (typeof refs)[number] | undefined, linkedScreen: (typeof pages)[number] | undefined;
   for (const ref of refs) {
@@ -501,15 +521,87 @@ async function admitDaily(tx: Prisma.TransactionClient, control: { revision: num
   if (!node) return;
   const brief = node.spec;
   const inspiration = changedRef ? ` Watch list: "${changedRef.spec.name}" changed (${changedRef.spec.observed.slice(0, 300)}). Owner note: ${changedRef.spec.intent.slice(0, 300)}. Say what, if anything, this screen should adopt.` : "";
-  if (changedRef) await tx.buildNode.update({ where: { id: changedRef.n.id }, data: { spec: json({ ...changedRef.spec, watch: { ...changedRef.spec.watch!, queued: changedRef.spec.watch!.latest } }), revision: { increment: 1 } } });
   const spec = jobSpec.parse({ title: `Daily ${changedRef ? "watch-list" : "page"} review: ${brief.name}`, outcome: `Return up to three concise evidence-backed improvements and a smallest-change plan. Do not edit or approve implementation.${inspiration} ${screenInstruction}`.slice(0, 4000), reason: "Owner's standing daily read-only review grant", scope: brief.sourceRefs, nodeIds: [node.id], acceptance: ["Inspect approved intent, observed source and direct dependencies", "Return evidence, freshness gaps, risk and a bounded recommendation; no writes"], baseRevision: meta.head, endpoint: "review", taskType: "review", profileId: grant.profileId, quality: 2, tools: ["git-read"], owner: "estio-build" });
-  await tx.buildJob.upsert({ where: { key: `daily-${day}` }, create: { key: `daily-${day}`, state: "approved", spec: json(spec), approval: json({ actor: grant.actor, at: now.toISOString(), revision: 1, spec, profile, policyRevision: control.revision, standingGrantId: grant.grantId, nodes: [{ id: node.id, revision: node.revision }] }) }, update: {} });
-  await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, daily: { ...grant, lastRunDate: day, lastNodeId: changedRef ? grant.lastNodeId : node.id } }) } });
+  // A key conflict is not proof this grant selected this page or handled this update.
+  const created = await tx.buildJob.createMany({ skipDuplicates: true, data: [{
+    projectId, key: `daily-${day}`, state: "approved", spec: json(spec),
+    approval: json({ actor: grant.actor, at: now.toISOString(), revision: 1, spec, profile,
+      policyRevision: control.revision, standingGrantId: grant.grantId, nodes: [{ id: node.id, revision: node.revision }] }),
+  }] });
+  requireCondition(created.count === 1, "Daily review key already in use");
+  if (changedRef) await tx.buildNode.update({
+    where: { projectId_id: { projectId, id: changedRef.n.id }, revision: changedRef.n.revision },
+    data: { spec: json({ ...changedRef.spec, watch: { ...changedRef.spec.watch!, queued: changedRef.spec.watch!.latest } }), revision: { increment: 1 } },
+  });
+  await tx.buildControl.update({ where: { ...controlKey(project), revision: control.revision, paused: false },
+    data: { worker: json({ ...meta, daily: { ...grant, lastRunDate: day, lastNodeId: changedRef ? grant.lastNodeId : node.id } }) } });
 }
-function standingCurrent(control: { worker: unknown }, approval: unknown) {
-  const approved = approval as { standingGrantId?: string } | null;
-  const grant = (control.worker as { daily?: { enabled: boolean; grantId: string } }).daily;
-  return !approved?.standingGrantId || (grant?.enabled && grant.grantId === approved.standingGrantId);
+
+function standingCurrent(control: { revision: number; worker: unknown }, approval: unknown) {
+  const approved = approval as { standingGrantId?: string; actor?: string; spec?: unknown } | null;
+  if (approved?.standingGrantId === undefined) return true;
+  const grant = dailyGrant.safeParse((control.worker as { daily?: unknown }).daily);
+  const spec = jobSpec.safeParse(approved.spec);
+  return grant.success && spec.success && grant.data.grantId === approved.standingGrantId && grant.data.policyRevision === control.revision
+    && grant.data.actor === approved.actor && grant.data.profileId === spec.data.profileId
+    && spec.data.taskType === "review" && spec.data.nodeIds.length === 1 && spec.data.tools.length === 1 && spec.data.tools[0] === "git-read";
+}
+
+const claimApproval = z.object({
+  revision: z.number().int(), policyRevision: z.number().int(), actor: z.string().min(1),
+  spec: jobSpec, profile: profileSpec, standingGrantId: z.string().min(1).optional(), auto: z.boolean().optional(),
+  nodes: z.array(z.object({ id, revision: z.number().int() })).max(30),
+});
+
+// Lock the exact ledger rows that supply authority. Missing or stale links block just
+// this approval. A database failure must still abort the entire claim transaction.
+async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectContext, control: BuildControl,
+  job: WorkspaceJob, profiles: import("./contract").Profile[]) {
+  const projectId = projectIdOf(project);
+  const parsed = claimApproval.safeParse(job.approval);
+  if (!parsed.success || job.projectId !== projectId || control.projectId !== projectId) return null;
+  const approval = parsed.data, spec = approval.spec;
+  if (approval.revision !== job.revision || approval.policyRevision !== control.revision ||
+    canonical(job.spec) !== canonical(spec) || !standingCurrent(control, approval)) return null;
+  const approved = profiles.find(p => p.id === approval.profile.id);
+  if (!approved?.enabled || canonical(approved) !== canonical(approval.profile) ||
+    !approved.taskTypes.includes(spec.taskType) || !spec.tools.every(tool => approved.tools.includes(tool))) return null;
+
+  const ids = [...new Set(spec.nodeIds)];
+  const revisions = new Map(approval.nodes.map(n => [n.id, n.revision]));
+  if (ids.length !== revisions.size || revisions.size !== approval.nodes.length || !ids.every(id => revisions.has(id))) return null;
+  const nodes = ids.length ? await tx.$queryRaw<{ id: string; revision: number; spec: Prisma.JsonValue }[]>`
+    SELECT id, revision, spec FROM "BuildNode" WHERE "projectId" = ${projectId}
+      AND id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE` : [];
+  if (nodes.length !== ids.length || nodes.some(n => revisions.get(n.id) !== n.revision)) return null;
+  let talkId: string | null;
+  try { ({ talkId } = jobLinks(job)); }
+  catch (error) { if (error instanceof BuildConflict) return null; throw error; }
+  if (approval.standingGrantId) {
+    const page = nodeSpec.safeParse(nodes[0]?.spec);
+    if (talkId || !page.success || !activePage({ id: nodes[0].id, spec: page.data }) ||
+      canonical(spec.scope) !== canonical(page.data.sourceRefs) || approved.id !== spec.profileId) return null;
+  }
+  if (!talkId) return { spec, approval, conversation: null };
+
+  // The key remains authoritative when an earlier checkpoint lost talkId.
+  const [talk] = await tx.$queryRaw<{ threadId: string | null; base: string | null; profile: Prisma.JsonValue; plan: Prisma.JsonValue }[]>`
+    SELECT "threadId", base, profile, plan FROM "BuildTalk" WHERE "projectId" = ${projectId}
+      AND id = ${talkId} AND state NOT IN ('execution', 'archived') FOR SHARE`;
+  const plan = talk?.plan as { runId?: string; items?: unknown[]; started?: string[]; executionJobId?: string } | null;
+  const profile = profileSpec.safeParse(talk?.profile);
+  const thread = (job.checkpoint as { t3?: { threadId?: unknown } } | null)?.t3?.threadId;
+  if (!talk?.threadId || !id.safeParse(talkId).success || !profile.success || (thread !== undefined && thread !== talk.threadId) ||
+    !plan || plan.executionJobId !== undefined || typeof plan.runId !== "string" || !plan.runId ||
+    !Array.isArray(plan.items) || !Array.isArray(plan.started) || !plan.started.includes(job.key)) return null;
+  const runId = plan.runId, keys = new Set(plan.items.map((_, i) => planKey(talkId, runId, i)));
+  if (!plan.started.every(k => keys.has(k))) return null;
+  const tasks = await tx.buildJob.findMany({ where: { projectId, key: { in: plan.started } }, select: { key: true, checkpoint: true } });
+  if (tasks.length !== new Set(plan.started).size || tasks.some(task => {
+    const link = (task.checkpoint as { talkId?: unknown } | null)?.talkId;
+    return link !== undefined && link !== talkId;
+  })) return null;
+  return { spec, approval, conversation: { threadId: talk.threadId, base: talk.base, profile: profile.data } };
 }
 
 export const workerCommand = z.discriminatedUnion("action", [
@@ -530,11 +622,18 @@ export const workerCommand = z.discriminatedUnion("action", [
 export async function worker(project: BuildProjectContext, input: z.infer<typeof workerCommand>) {
   return mutate(project, async tx => {
     const now = new Date();
-    const control = await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } });
-    await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...(control.worker as object), id: input.workerId, lastSeenAt: now.toISOString(), execution: "inspection / opt-in T3 threads", quota: "unknown" }) } });
+    const projectId = projectIdOf(project);
+    const [previous] = await tx.$queryRaw<BuildControl[]>`
+      SELECT * FROM "BuildControl" WHERE "projectId" = ${projectId} AND id = 'build' FOR UPDATE`;
+    requireCondition(previous, "Missing worker control");
+    const catalog = input.action === "poll" && input.catalog ? { catalog: input.catalog, catalogAt: now.toISOString() } : {};
+    const control = await tx.buildControl.update({
+      where: { ...controlKey(project), revision: previous.revision },
+      data: { worker: json({ ...(previous.worker as object), id: input.workerId, lastSeenAt: now.toISOString(),
+        execution: "inspection / opt-in T3 threads", quota: "unknown", ...catalog }) },
+    });
     // Expiry is not evidence the old writer stopped. Never automatically retry these jobs.
-    await tx.buildJob.updateMany({ where: { state: { in: ["working", "stopping"] }, leaseUntil: { lte: now } }, data: { state: "blocked-lease-expired" } });
-    if (input.action === "poll" && input.catalog) await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...(control.worker as object), id: input.workerId, lastSeenAt: now.toISOString(), execution: "inspection / opt-in T3 threads", quota: "unknown", catalog: input.catalog, catalogAt: now.toISOString() }) } });
+    await tx.buildJob.updateMany({ where: { projectId, state: { in: ["working", "stopping"] }, leaseUntil: { lte: now } }, data: { state: "blocked-lease-expired" } });
     if (input.action === "release-candidate") {
       await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...(control.worker as object), canonicalHead: input.sha }) } });
       return { ok: true };
@@ -594,55 +693,86 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, docs: { at: now.toISOString(), files: input.files } }) } });
       return { ok: true };
     }
-    if (input.action === "watch-report") {
-      for (const r of input.results) {
-        const node = await tx.buildNode.findUnique({ where: { id: r.id } });
-        const spec = node ? nodeSpec.safeParse(node.spec) : null;
-        if (!node || !spec?.success || !spec.data.watch?.checkable) continue;
-        const w = spec.data.watch, latest = r.latest ?? w.latest;
-        // The first successful check is the baseline, so only later changes are flagged.
+    if (input.action === "watch-report" || input.action === "poll") {
+      const dayAgo = now.getTime() - 24 * 3600_000;
+      const refs = await tx.buildNode.findMany({
+        where: { projectId, ...(input.action === "watch-report" ? { id: { in: input.results.map(r => r.id) } } : {}),
+          AND: [{ spec: { path: ["kind"], equals: "reference" } }, { spec: { path: ["watch", "status"], equals: "watching" } },
+            { spec: { path: ["watch", "checkable"], equals: true } }] },
+        orderBy: { id: "asc" },
+      });
+      const due = refs.flatMap(n => {
+        const spec = nodeSpec.parse(n.spec), w = spec.watch;
+        return w && (!w.checkedAt || Date.parse(w.checkedAt) < dayAgo) ? [{ ...n, spec, w }] : [];
+      });
+      if (input.action === "poll") {
+        const watch = due.slice(0, 10).map(({ id, w }) => ({ id, url: w.url }));
+        return { paused: control.paused, execution: "inspect-only", policyRevision: control.revision, watch };
+      }
+      for (const { id, revision, spec, w } of due) {
+        const r = input.results.find(r => r.id === id)!;
+        const latest = r.latest ?? w.latest;
+        // The first successful check is the baseline. Ignore duplicates and late reports for closed watches.
         const watch = { ...w, latest, seen: w.seen ?? latest, checkedAt: now.toISOString() };
-        await tx.buildNode.update({ where: { id: node.id }, data: { spec: json({ ...spec.data, observed: r.summary, watch }), revision: { increment: 1 } } });
+        await tx.buildNode.update({ where: { projectId_id: { projectId, id }, revision },
+          data: { spec: json({ ...spec, observed: r.summary, watch }), revision: { increment: 1 } } });
       }
       return { ok: true };
     }
-    if (input.action === "poll") {
-      // References due a daily check: plain GitHub API calls on the Mac, no model.
-      const refs = await tx.buildNode.findMany({ where: { spec: { path: ["kind"], equals: "reference" } }, take: 200 });
-      const dayAgo = now.getTime() - 24 * 3600_000;
-      const watch = refs.map(n => ({ id: n.id, w: nodeSpec.parse(n.spec).watch })).filter(({ w }) => w?.checkable && w.status === "watching" && (!w.checkedAt || Date.parse(w.checkedAt) < dayAgo)).slice(0, 10).map(({ id, w }) => ({ id, url: w!.url }));
-      return { paused: control.paused, execution: "inspect-only", policyRevision: control.revision, watch };
-    }
     if (input.action === "claim") {
-      if (control.paused || await tx.buildJob.count({ where: { OR: [{ checkpoint: { path: ["workflow", "state"], equals: "queued" } }, { state: { in: ["working", "stopping", "blocked-lease-expired"] } }, { checkpoint: { path: ["workflow", "state"], equals: "running" } }, { AND: [{ checkpoint: { path: ["workflow", "state"], equals: "blocked" } }, { NOT: { checkpoint: { path: ["workflow", "stopped"], equals: true } } }] }] } })) return { job: null };
-      if (input.review) await admitDaily(tx, control, now);
-      const jobs = await tx.buildJob.findMany({ where: { state: "approved" }, orderBy: { createdAt: "asc" }, take: 100 });
+      if (control.paused) return { job: null };
+      const blockers = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "BuildJob" WHERE "projectId" = ${projectId} AND (
+          state IN ('working', 'stopping', 'blocked-lease-expired')
+          OR checkpoint #>> '{workflow,state}' IN ('queued', 'running')
+          OR (checkpoint #>> '{workflow,state}' = 'blocked' AND checkpoint #> '{workflow,stopped}' IS DISTINCT FROM 'true'::jsonb)
+        ) LIMIT 1`;
+      if (blockers.length) return { job: null };
+      if (input.review) await admitDaily(tx, project, control, now);
+      const jobs = await tx.$queryRaw<BuildJob[]>`
+        SELECT * FROM "BuildJob" WHERE "projectId" = ${projectId} AND state = 'approved'
+          AND "leaseToken" IS NULL AND "leaseUntil" IS NULL
+        ORDER BY "createdAt", id LIMIT 100 FOR UPDATE`;
+      const profiles = profilesSpec.parse(control.profiles), observed = routing(control.worker);
       for (const job of jobs) {
-        const spec = jobSpec.parse(job.spec);
-        const approval = job.approval as { standingGrantId?: string; revision: number; policyRevision: number; nodes: { id: string; revision: number }[] } | null;
-        const nodes = await tx.buildNode.findMany({ where: { id: { in: spec.nodeIds } } });
-        // Jobs admitted by older workers may already point at a tombstone with the matching revision.
-        const removedDailyTarget = approval?.standingGrantId && nodes.some(n => removedSource({ id: n.id, spec: nodeSpec.parse(n.spec) }));
-        if (!approval || removedDailyTarget || !standingCurrent(control, approval) || approval.revision !== job.revision || approval.policyRevision !== control.revision || approval.nodes.some(n => !nodes.some(current => current.id === n.id && current.revision === n.revision))) {
-          await tx.buildJob.update({ where: { id: job.id }, data: { state: "blocked-stale-approval" } }); continue;
+        const where = { ...jobVersion(project, job), AND: { leaseToken: null, leaseUntil: null } };
+        const scope = await claimScope(tx, project, control, job, profiles);
+        if (!scope) {
+          await tx.buildJob.update({ where, data: { state: "blocked-stale-approval" } });
+          continue;
         }
-        const profiles = profilesSpec.parse(control.profiles);
-        const prior = job.attempt as { nextProfileId?: string; exhaustedBuckets?: string[]; count?: number; history?: unknown[] } | null;
-        const exhausted = Object.keys((control.worker as { quotaBuckets?: object }).quotaBuckets ?? {});
-        const conversation = (job.checkpoint as { talkId?: string } | null)?.talkId ? await tx.buildTalk.findUnique({ where: { id: (job.checkpoint as { talkId: string }).talkId } }) : null;
-        const pinned = conversation?.profile as { provider?: string; model?: string } | null;
-        const candidate = pinned ? profiles.find(p => p.enabled && p.provider === pinned.provider && p.model === pinned.model && p.quality >= spec.quality && p.taskTypes.includes(spec.taskType) && spec.tools.every(t => p.tools.includes(t)) && !exhausted.includes(p.quotaBucket)) : undefined;
-        const profile = pinned ? candidate : prior?.nextProfileId ? profiles.find(p => p.id === prior.nextProfileId && !exhausted.includes(p.quotaBucket)) : selectProfile(profiles, spec, routing(control.worker));
-        if (!profile || (spec.taskType !== "inspect" && !((spec.taskType === "review" && input.review && spec.tools.every(t => t === "git-read")) || (spec.taskType === "implementation" && input.implementation && spec.tools.includes("code-write"))))) {
-          await tx.buildJob.update({ where: { id: job.id }, data: { state: profile ? "blocked-configuration" : "waiting-for-capacity", checkpoint: json(keepStory(job.checkpoint, { reason: profile ? "Worker lacks this execution capability; implementation writes disabled" : "No eligible approved profile", stopped: true })) } }); continue;
+        const { spec, approval, conversation } = scope;
+        const prior = job.attempt as { nextProfileId?: string; profile?: import("./contract").Profile; exhaustedBuckets?: string[]; count?: number; history?: unknown[] } | null;
+        const pinned = conversation?.profile;
+        const fallback = prior?.nextProfileId;
+        const eligible = profiles.filter(p =>
+          (!pinned || (p.provider === pinned.provider && p.model === pinned.model && p.quality >= spec.quality)) &&
+          (!approval.standingGrantId || p.id === spec.profileId) && (!fallback || p.id === fallback) &&
+          (!(approval.standingGrantId || approval.auto) || !unattendedAllowanceReason(p.quotaBucket, observed.remaining[p.quotaBucket])));
+        const stopped = (job.checkpoint as { stopped?: unknown } | null)?.stopped === true;
+        const previous = fallback ? profiles.find(p => p.id === prior.profile?.id) : undefined;
+        const profile = fallback && (!previous || !stopped || !prior.count || prior.count >= previous.maxAttempts ||
+          canonical(previous) !== canonical(prior.profile))
+          ? null : selectProfile(eligible, spec, { ...observed, previous, stopped });
+        const capable = spec.taskType === "inspect" ||
+          (spec.taskType === "review" && input.review && spec.tools.every(t => t === "git-read")) ||
+          (spec.taskType === "implementation" && input.implementation && spec.tools.includes("code-write"));
+        if (!profile || !capable) {
+          await tx.buildJob.update({ where, data: {
+            state: profile ? "blocked-configuration" : "waiting-for-capacity",
+            checkpoint: json({ ...(job.checkpoint as object), stopped: true,
+              reason: profile ? "Worker lacks this execution capability; implementation writes disabled" : "No eligible approved profile" }),
+          } });
+          continue;
         }
-        const claimed = await tx.buildJob.update({ where: { id: job.id }, data: {
+        const context = await contextFor(tx, project, spec.nodeIds);
+        const claimed = await tx.buildJob.update({ where, data: {
           state: "working", workerId: input.workerId, leaseToken: randomUUID(), leaseUntil: new Date(now.getTime() + 60000),
           attempt: json({ profile, policyRevision: control.revision, startedAt: now.toISOString(), routingReason: prior?.nextProfileId ? "approved fallback after confirmed stopped writer" : "approved primary", quota: "unknown", count: (prior?.count ?? 0) + 1, exhaustedBuckets: prior?.exhaustedBuckets ?? [], history: prior?.history ?? [] }),
         } });
         const edits = (control.worker as { playbook?: PlaybookEdits }).playbook;
         const memory = memoryText((control.worker as { memory?: MemoryEntry[] }).memory, 1500);
-        return { job: { ...claimed, context: await contextFor(tx, spec.nodeIds), conversation: (job.checkpoint as { talkId?: string } | null)?.talkId ? await tx.buildTalk.findUnique({ where: { id: (job.checkpoint as { talkId: string }).talkId }, select: { threadId: true, base: true, profile: true } }) : null }, playbook: { task: playbookText(edits, "task"), review: playbookText(edits, "review"), memory: memory ? `${memoryHeading}\n${memory}` : "" } };
+        return { job: { ...claimed, context, conversation }, playbook: { task: playbookText(edits, "task"), review: playbookText(edits, "review"), memory: memory ? `${memoryHeading}\n${memory}` : "" } };
       }
       return { job: null };
     }
