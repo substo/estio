@@ -116,3 +116,5 @@ Land dependent changes only after the parent change passes review. Parallel task
 [First-batch baseline and integration checks](2026-12-19-dearbuild/baseline.md)
 
 [Phase 1 implementation and verification log](2026-12-19-dearbuild/phase-1.md)
+
+[Phase 2 project access plan and verification log](2026-12-19-dearbuild/phase-2.md)

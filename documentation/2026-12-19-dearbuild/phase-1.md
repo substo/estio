@@ -81,3 +81,11 @@ Review correction `527e2b29` aligns the pause wording with the server heartbeat 
 The combined command above plus `'app/(main)/dearbuild/status.test.ts'` passed 173 tests with zero skips before and after the wording correction. The status tests cover missing and future readings, expiry, unconfirmed refreshes and pending blockers. The two unrelated baseline isolation tests remain outside this run. No full build or real service action occurred. The status checkout remains clean for integration with no compiler output to reclaim.
 
 Task 1.5 uses this candidate for an isolated worker recovery and rollback rehearsal. The workspace snapshot limits jobs to the newest 200. It cannot certify the absence of pending work. Check all jobs, conversations, approved actions and unresolved leases before any activation.
+
+## Task 1.6c — Previous screens and daily review
+
+Reviewed `ac6fcf1c` from `t3/dearbuild-map-reconciliation` and included it as `e0a611cf`. The two known moves keep [historical links](retired-pages.md) between their previous and current records. The scanner can restore a returned file under its original ID. Daily reviews skip removed targets. Existing manual approvals and curated links remain on the original records.
+
+The original database test used the pre-project workspace schema. Combined check `fd185384` adds the talk and project migrations to the fixture. The [Phase 2 log](phase-2.md) records the combined database and client results. Both task checkouts remain clean and unpublished. Neither had build output to reclaim.
+
+Task 1.6d will turn the [comparison](atlas-comparison.md) into a preview of selected historical observations. Use explicit identifiers, source dates and a fixed scan revision. Show uncertain dependencies and unresolved identities. Keep the preview offline. Any later import requires separate review and a project-scoped destination.
