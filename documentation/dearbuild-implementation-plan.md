@@ -4,7 +4,7 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
-## Local pilot checkpoint
+## Local pilot checkpoint · 20 December 2026
 
 The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a decision through an owner review and a feature rename. The [Talk preview](2026-12-19-dearbuild/talk-preview.md) shows which decision applies before the owner sends a question. Live agent delivery remains disabled.
 
@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | The [Library test](2026-12-19-dearbuild/phase-3.md#permanent-acceptance-journey) recovered one note after retry. [Saved comments](2026-12-19-dearbuild/review-history-view.md) and the [feature choices API](2026-12-19-dearbuild/review-note-features-api.md) passed separate checks. | Connect the picker to the Library receiver. Show choices and preserve corrections. Verify ingress, sign-in and the serving release. |
+| 3. Review | The [Library test](2026-12-19-dearbuild/phase-3.md#permanent-acceptance-journey) recovered one note after retry. [Correction history](2026-12-20-dearbuild/association-checks.md) survived a rename and restore. | Verify owner access and fresh choices at save time. Connect the picker and correction controls. Verify ingress, sign-in and the serving release. |
 | 4. Routing and releases | The [routing preview](2026-12-19-dearbuild/routing-preview.md) distinguished a matching discussion, competing requests and uncertain delivery. The [ancestry check](2026-12-19-dearbuild/release-ancestry.md) distinguished a descendant from a rollback. | Read scoped work from the ledger. Trace release changes to affected features. Check behavior independently. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 

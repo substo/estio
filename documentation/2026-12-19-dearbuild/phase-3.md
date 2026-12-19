@@ -408,3 +408,7 @@ All 163 selected tests passed with zero skips on the combined candidate. Strict 
 Next, show feature choices beside a saved comment. Preserve the owner's association and any correction separately from the note. Test the picker through the actual Library receiver before considering activation. Verify real ingress, sign-in, page delivery and publication independently.
 
 All five completed task checkouts are registered, clean and retained for unpublished integration. None contained application build output. No shared database, live worker, model call, push, release merge or deployment occurred.
+
+## 3.5c1 — Preserve the original and the owner’s corrections
+
+The [20 December integration check](../2026-12-20-dearbuild/association-checks.md) covers an idea, a correction, removal and a fresh selection after restore. The storage layer has no application caller. The next step verifies the original owner and current choices before a change can commit.

@@ -163,7 +163,7 @@ Task 2.6c1 tested a read for one assigned task. A local adapter still needs inde
 
 Task 2.6c3a separates the first question from task approval. Live use still requires verified enrollment and revocable owner permission for each disclosure.
 
-Task 3.5a2 adds an owner view for original Library comments. Task 3.5c1 adds storage for owner corrections. Task 3.5c2 still needs an authorized transaction and fresh feature checks. Signed-in acceptance remains open.
+Task 3.5a2 supplies the private history API. Task 3.5a3 shows the original Library comments. Task 3.5c1 adds storage for owner corrections. Task 3.5c2 still needs an authorized transaction and fresh feature checks. Signed-in acceptance remains open.
 
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 
