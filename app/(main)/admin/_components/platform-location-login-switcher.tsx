@@ -77,11 +77,11 @@ export function PlatformLocationLoginSwitcher({
   const activeName = locations.find((location) => location.id === activeLocationId)?.name || "Unnamed location";
   if (locations.length <= 1) return <span className="block truncate text-sm font-medium" title={activeName}>{activeName}</span>;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-2 lg:flex-nowrap">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <FormButton variant="ghost" aria-label="Switch location" disabled={busy} className="w-full min-w-0 max-w-[10rem] gap-1.5 max-sm:!px-1 sm:max-w-[16rem]">
-            <span className="truncate">{selectedLocation?.name || activeName}</span>
+          <FormButton variant="ghost" aria-label="Switch location" disabled={busy} className="!shrink min-w-0 max-w-[10rem] gap-1.5 max-sm:!px-1 sm:max-w-[16rem]">
+            <span className="max-w-[12rem] truncate" title={selectedLocation?.name || activeName}>{selectedLocation?.name || activeName}</span>
             <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
           </FormButton>
         </DropdownMenuTrigger>
@@ -100,8 +100,8 @@ export function PlatformLocationLoginSwitcher({
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <FormButton variant="surface" size="sm" aria-label="View as" disabled={busy} className="w-full min-w-0 max-w-[8rem] gap-1 max-sm:!px-1 sm:max-w-[15rem]">
-                <span className="truncate">View as: {viewAsLabel}</span>
+              <FormButton variant="surface" size="sm" aria-label="View as" disabled={busy} className="!shrink min-w-0 max-w-[8rem] gap-1 max-sm:!px-1 sm:max-w-[15rem]">
+                <span className="max-w-[12rem] truncate" title={viewAsLabel}>View as: {viewAsLabel}</span>
                 <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
               </FormButton>
             </DropdownMenuTrigger>
