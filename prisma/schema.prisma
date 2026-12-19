@@ -4415,11 +4415,12 @@ model BuildProjectMember {
 // Single-use grants and limited sessions. Binding is inside the verifier.
 // SQL rotates the membership reviewVersion on every insert or update.
 model BuildReviewTicket {
-  projectId String
-  verifier  String
-  kind      String
-  issuedAt  DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
-  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  projectId     String
+  verifier      String
+  kind          String
+  issuedAt      DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  openingDigest String?
+  project       BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([projectId, verifier])
   @@index([projectId, issuedAt])

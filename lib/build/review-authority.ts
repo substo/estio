@@ -1,11 +1,12 @@
 import "server-only";
 import { createHmac, randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { auth } from "@clerk/nextjs/server";
 import { Prisma, type ContactAccessScope, type UserRole } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
-import { reviewEnabled } from "../auth/dearbuild-review-http";
+import { reviewEnabled, reviewInput, sameReviewHeaders } from "../auth/dearbuild-review-http";
 import { getHostBrandConfig, resolveHostBrand } from "../auth/host-brand";
 import { resolveTenantContext } from "../auth/tenant-context";
 import db from "../db";
@@ -13,6 +14,12 @@ import { getStudioAccess } from "../studio/access";
 import { requestParams } from "./http";
 import { ownerRequestActor, readOwnerRequest, readOwnerRequestBytes } from "./owner-request";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import {
+  captureCorrelation, currentPublication, documentCommitment, launchProof, openingDigest, openingPublication,
+  samePublication, type ReadInitialDocument, type ReadServingPublication,
+} from "./review-document-evidence";
+import { getReviewHostHint, type LibraryReviewPage } from "./review-host-gate";
+import type { Publication } from "./release-publication";
 import { bindLibraryCapture, type VerifyLibraryCapture } from "./review-note-capture";
 import { reviewNoteColumns } from "./review-note-storage";
 import { checkOperator } from "./store";
@@ -40,6 +47,7 @@ declare const review: unique symbol;
 export type ReviewAuthority = { readonly [review]: true };
 type AuthorityRows = { versions: string[]; identity: string[] };
 type Verified = Binding & AuthorityRows;
+type TicketBinding = Omit<Verified, "request">;
 const issued = new WeakMap<ReviewAuthority, Verified>();
 
 function requireReview(value: unknown): asserts value {
@@ -101,9 +109,9 @@ async function studioContext(actor: BuildAdmin, locationId: string) {
 // xmin is only a short-lived, in-request change detector. Compare all original
 // rows, including a member's actual Studio access path (no fallback on removal).
 async function authorityRows(tx: Prisma.TransactionClient, binding: Omit<Binding, "request" | "sessionId">,
-  phase: "host" | "before" | "lock") {
+  phase: "host" | "before" | "lock", accessMode: "read" | "write" = "write") {
   const { actor, target, locationId, access, role } = binding;
-  const projectId = projectIdOf(adminProject(actor, phase === "host" ? "read" : "write"));
+  const projectId = projectIdOf(adminProject(actor, phase === "host" ? "read" : accessMode));
   const lock = phase === "lock";
   const member = access === "member";
   requireReview(member || (access === "platform" && role === "ADMIN"));
@@ -148,7 +156,7 @@ function sameRows(binding: AuthorityRows, { versions, identity }: AuthorityRows)
   requireReview(identity.length === binding.identity.length && identity.every((v, i) => v === binding.identity[i]));
 }
 
-// A document can only observe eligibility. Never create an issued context,
+// A host hint can only observe eligibility. Never create an issued context,
 // lock grant rows or rely on React's request cache for the final database read.
 export async function checkReviewHostAccess(userId: string, locationId: string, renderedRole?: UserRole) {
   const actor = await getAdminProject();
@@ -161,14 +169,19 @@ export async function checkReviewHostAccess(userId: string, locationId: string, 
   sameRows(initial, await authorityRows(db, scope, "host"));
 }
 
-async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boolean) {
+async function verifyRows(tx: Prisma.TransactionClient, binding: TicketBinding, lock: boolean,
+  accessMode: "read" | "write") {
   const phase = lock ? "lock" : "before";
   await checkOperator(tx, binding.actor, phase);
-  sameRows(binding, await authorityRows(tx, binding, phase));
+  sameRows(binding, await authorityRows(tx, binding, phase, accessMode));
   // A missing tombstone cannot be row-locked. Share the profile deletion
   // writer's advisory lock and check again after any wait.
   if (lock) await tx.$queryRaw`SELECT studio.platform_require_active_profile(
     ${binding.target.edition}, ${binding.actor.clerkUserId})::text`;
+}
+
+async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boolean) {
+  await verifyRows(tx, binding, lock, "write");
   await sameSession(binding);
 }
 
@@ -226,7 +239,7 @@ async function transact(request: Request, context: ReviewAuthority,
 // Both public entry paths sanitize errors before they leave this module.
 async function guarded(binding: Verified,
   operation: (tx: Prisma.TransactionClient, binding: Verified) => Promise<Window | void>,
-  recheck?: () => Promise<void>) {
+  recheck?: (phase: "locked" | "delivery") => Promise<void>) {
   await sameSession(binding);
   const studio = await studioContext(binding.actor, binding.locationId);
   requireReview(studio.access === binding.access && studio.role === binding.role && studio.scope === binding.scope);
@@ -235,7 +248,7 @@ async function guarded(binding: Verified,
     const validity = await operation(tx, binding);
     await verify(tx, binding, true);
     if (recheck) {
-      await recheck();
+      await recheck("locked");
       await sameSession(binding);
     }
     if (validity) await requireLive(tx, validity);
@@ -244,7 +257,7 @@ async function guarded(binding: Verified,
   // Suppress delivery on delayed commit or interruption. A committed exchange
   // stays spent even if the caller never receives its session.
   if (window) {
-    await recheck?.();
+    await recheck?.("delivery");
     await requireLive(db, window);
     await sameSession(binding);
   }
@@ -257,15 +270,17 @@ const secret = /^[0-9a-f]{64}$/;
 
 // The random credential is the HMAC key. Neither it nor the message goes to
 // PostgreSQL. In particular, never persist the in-request xmin observations.
-function ticket(binding: Verified, kind: Kind, tabProof: string, credential: string) {
+function ticket(binding: TicketBinding, purpose: Kind | "document", tabProof: string, credential: string) {
   const { actor, target } = binding;
-  const projectId = projectIdOf(adminProject(actor, "write"));
+  const projectId = projectIdOf(adminProject(actor, purpose === "document" ? "read" : "write"));
   const verifier = createHmac("sha256", Buffer.from(credential, "hex")).update(JSON.stringify([
-    "dearbuild.review.v1", kind, projectId, actor.internalUserId, actor.clerkUserId, binding.sessionId,
+    "dearbuild.review.v1", purpose, projectId, actor.internalUserId, actor.clerkUserId, binding.sessionId,
     binding.locationId, binding.access, binding.role, binding.scope, binding.identity,
     target.origin, target.environment, target.edition, target.routeTemplate, tabProof,
   ])).digest("hex");
-  return { projectId, verifier, kind };
+  // A render issues a 30-second grant in its own HMAC domain. Neither
+  // ordinary Exchange nor a session credential can redeem it.
+  return { projectId, verifier, kind: purpose === "document" ? "grant" : purpose } as const;
 }
 
 function validity(kind: Kind, issuedAt: Date): Window {
@@ -287,15 +302,37 @@ async function presentedTicket(tx: Prisma.TransactionClient, binding: Verified, 
   tabProof: string, presented: string | undefined, consume: boolean) {
   requireReview(typeof presented === "string" && secret.test(presented));
   requireReview(typeof tabProof === "string" && secret.test(tabProof));
-  const key = ticket(binding, kind, tabProof, presented);
-  const where = Prisma.sql`WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier} AND kind = ${kind}`;
+  return readTicket(tx, ticket(binding, kind, tabProof, presented), consume);
+}
+
+type Ticket = ReturnType<typeof ticket>;
+
+async function readTicket(tx: Prisma.TransactionClient, key: Ticket, consume: boolean) {
+  const where = Prisma.sql`WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier} AND kind = ${key.kind}`;
   // Competing exchanges and ends serialize on the exact ticket. Deletion
   // and the independent session insert succeed or roll back together.
   const rows = await tx.$queryRaw<{ issuedAt: Date }[]>(consume
     ? Prisma.sql`DELETE FROM public."BuildReviewTicket" ${where} RETURNING "issuedAt"`
     : Prisma.sql`SELECT "issuedAt" FROM public."BuildReviewTicket" ${where} FOR SHARE`);
   requireReview(rows.length === 1);
-  return { key, window: validity(kind, rows[0].issuedAt) };
+  return { key, window: validity(key.kind, rows[0].issuedAt) };
+}
+
+async function insertTicket(tx: Prisma.TransactionClient, key: Ticket, digest?: string) {
+  if (key.kind === "grant") {
+    // Bounded opportunistic cleanup, independent of the validity check.
+    await tx.$executeRaw`DELETE FROM public."BuildReviewTicket" WHERE "projectId" = ${key.projectId}
+      AND verifier IN (SELECT verifier FROM public."BuildReviewTicket" WHERE "projectId" = ${key.projectId}
+        AND "issuedAt" <= clock_timestamp() - interval '10 minutes'
+        ORDER BY "issuedAt" LIMIT 32 FOR UPDATE SKIP LOCKED)`;
+  }
+  const column = digest ? Prisma.sql`, "openingDigest"` : Prisma.empty;
+  const value = digest ? Prisma.sql`, ${digest}` : Prisma.empty;
+  const [{ issuedAt }] = await tx.$queryRaw<{ issuedAt: Date }[]>`
+    INSERT INTO public."BuildReviewTicket" ("projectId", verifier, kind, "issuedAt"${column})
+    VALUES (${key.projectId}, ${key.verifier}, ${key.kind}, date_trunc('milliseconds', clock_timestamp())${value})
+    RETURNING "issuedAt"`;
+  return validity(key.kind, issuedAt);
 }
 
 async function reviewRequest(request: Request, action: Action, tabProof: string, presented?: string) {
@@ -314,18 +351,7 @@ async function reviewRequest(request: Request, action: Action, tabProof: string,
     const kind = action === "issue" ? "grant" : "session";
     next = randomBytes(32).toString("hex");
     const key = ticket(binding, kind, tabProof, next);
-    if (action === "issue") {
-      // Bounded opportunistic cleanup, independent of the validity check.
-      await tx.$executeRaw`DELETE FROM public."BuildReviewTicket" WHERE "projectId" = ${key.projectId}
-        AND verifier IN (SELECT verifier FROM public."BuildReviewTicket" WHERE "projectId" = ${key.projectId}
-          AND "issuedAt" <= clock_timestamp() - interval '10 minutes'
-          ORDER BY "issuedAt" LIMIT 32 FOR UPDATE SKIP LOCKED)`;
-    }
-    const [{ issuedAt }] = await tx.$queryRaw<{ issuedAt: Date }[]>`
-      INSERT INTO public."BuildReviewTicket" ("projectId", verifier, kind, "issuedAt")
-      VALUES (${key.projectId}, ${key.verifier}, ${kind}, date_trunc('milliseconds', clock_timestamp()))
-      RETURNING "issuedAt"`;
-    const current = validity(kind, issuedAt);
+    const current = await insertTicket(tx, key);
     return previous ? { start: Math.max(previous.start, current.start), end: Math.min(previous.end, current.end) } : current;
   });
   return next && delivery(next);
@@ -351,15 +377,151 @@ export async function endReviewSession(request: Request, tabProof: string, sessi
   await reviewRequest(request, "end", tabProof, session);
 }
 
+function documentScope(binding: TicketBinding) {
+  return Object.freeze({ projectId: projectIdOf(adminProject(binding.actor, "read")),
+    reviewerId: binding.actor.internalUserId, locationId: binding.locationId, ...binding.target });
+}
+
+function documentKey(binding: TicketBinding, reference: string, publication: Publication) {
+  const { revision, buildId, fingerprint, slot, at } = publication;
+  return ticket(binding, "document", JSON.stringify(["saved-sources", revision, buildId, fingerprint, slot, at]), reference);
+}
+
+/** Only the trusted initial server render may request this one-time reference.
+ * A host hint alone is insufficient. No POST or later check can mint one. */
+export async function openLibraryReviewDocument(page: LibraryReviewPage, read: ReadInitialDocument) {
+  try {
+    requireReview(page.path === pilot.routeTemplate && typeof read === "function");
+    const hint = await getReviewHostHint(page);
+    requireReview(hint);
+    const actor = await getAdminProject();
+    requireReview(actor && actor.clerkUserId === hint.account);
+    const studio = await studioContext(actor, hint.location);
+    requireReview(studio.role === page.access.role);
+    const base = { actor, target: pilot, locationId: hint.location, sessionId: hint.session, ...studio };
+    const binding = { ...base, ...await authorityRows(db, base, "before", "read") };
+    const scope = documentScope(binding);
+    const opening = await openingPublication(read, scope);
+    const reference = randomBytes(32).toString("hex");
+    const key = documentKey(binding, reference, opening);
+    const window = await db.$transaction(async tx => {
+      const validity = await insertTicket(tx, key);
+      await verifyRows(tx, binding, true, "read");
+      requireReview(samePublication(opening, await openingPublication(read, scope)));
+      await requireLive(tx, validity);
+      return validity;
+    }, { isolationLevel: "ReadCommitted" });
+    requireReview(samePublication(opening, await openingPublication(read, scope)));
+    requireReview(isDeepStrictEqual(hint, await getReviewHostHint(page)));
+    await verifyRows(db, binding, false, "read");
+    await requireLive(db, window);
+    requireReview(reviewEnabled());
+    return delivery(reference);
+  } catch {
+    return null;
+  }
+}
+
+function rejectCaptureClaims(request: Request) {
+  for (const name of request.headers.keys()) {
+    requireReview(!noteOverride.test(name.replace(/[^a-z0-9]/g, "")));
+  }
+}
+
+async function documentInput(request: Request, action: "exchange" | "note") {
+  rejectCaptureClaims(request);
+  const input = reviewInput(request);
+  requireReview(reviewEnabled() && input?.action === action && sameReviewHeaders(request.headers, await headers()) &&
+    (await auth()).sessionStatus === "active" && !request.signal.aborted);
+  return input;
+}
+
+// Plain reads only. A note transaction already holds its own session lock.
+// Never acquire an independent lock behind a queued End from this callback.
+async function checkOpening(binding: Verified, tab: string, session: string, publication: Publication) {
+  const key = ticket(binding, "session", tab, session);
+  const digest = openingDigest(session, key.verifier, publication);
+  const rows = await db.$queryRaw<{ issuedAt: Date; now: Date }[]>`
+    SELECT "issuedAt", clock_timestamp() AS now FROM public."BuildReviewTicket"
+    WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier}
+      AND kind = 'session' AND "openingDigest" = ${digest}`;
+  requireReview(rows.length === 1);
+  const window = validity("session", rows[0].issuedAt);
+  const now = rows[0].now.getTime();
+  requireReview(window.start <= now && now < window.end && reviewEnabled() && !binding.request.signal.aborted);
+}
+
+/** The future private transport supplies exactly one reference separately.
+ * The launch, proof and grant must come from the original authenticated POST. */
+export async function exchangeLibraryReviewDocument(request: Request, reference: string, read: ReadServingPublication) {
+  try {
+    requireReview(typeof reference === "string" && secret.test(reference) && typeof read === "function");
+    const { launch, proof, secret: grant } = await documentInput(request, "exchange");
+    const tab = launchProof(launch, proof);
+    const issue = launchProof(launch, documentCommitment(reference, proof));
+    const binding = await requestBinding(request);
+    await readOwnerRequest(request, targetBody);
+    await verify(db, binding, false);
+    const scope = documentScope(binding);
+    const opening = await currentPublication(read, scope);
+    const session = randomBytes(32).toString("hex");
+    const recheck = async (phase: "tickets" | "locked" | "delivery") => {
+      requireReview(samePublication(opening, await currentPublication(read, scope)));
+      const latest = await documentInput(request, "exchange");
+      requireReview(latest.launch === launch && latest.proof === proof && latest.secret === grant);
+      if (phase === "delivery") {
+        await verify(db, binding, false);
+        await checkOpening(binding, tab, session, opening);
+      }
+    };
+    await guarded(binding, async tx => {
+      const owner = await presentedTicket(tx, binding, "grant", issue, grant, true);
+      const document = await readTicket(tx, documentKey(binding, reference, opening), true);
+      await recheck("tickets");
+      const key = ticket(binding, "session", tab, session);
+      const current = await insertTicket(tx, key, openingDigest(session, key.verifier, opening));
+      return { start: Math.max(owner.window.start, document.window.start, current.start),
+        end: Math.min(owner.window.end, document.window.end, current.end) };
+    }, recheck);
+    requireReview(reviewEnabled() && !request.signal.aborted);
+    return delivery(session);
+  } catch {
+    throw new BuildForbidden();
+  }
+}
+
+/** One read-only sample for the future capture verifier. This establishes
+ * the opening publication only. The caller must also verify the live view. */
+export async function readLibraryReviewOpening(request: Request, sessionBinding: string,
+  expected: Parameters<VerifyLibraryCapture>[0], read: ReadServingPublication): Promise<Publication | null> {
+  try {
+    const { launch, proof, secret: session } = await documentInput(request, "note");
+    const tab = launchProof(launch, proof);
+    requireReview(captureCorrelation(session, tab) === sessionBinding);
+    const binding = await requestBinding(request);
+    const scope = documentScope(binding);
+    requireReview(isDeepStrictEqual(scope, expected));
+    const opening = await currentPublication(read, scope);
+    await checkOpening(binding, tab, session, opening);
+    await verify(db, binding, false);
+    requireReview(samePublication(opening, await currentPublication(read, scope)));
+    const latest = await documentInput(request, "note");
+    requireReview(latest.launch === launch && latest.proof === proof && latest.secret === session);
+    await verify(db, binding, false);
+    await checkOpening(binding, tab, session, opening);
+    return Object.freeze(opening);
+  } catch {
+    return null;
+  }
+}
+
 // Use the same launch-bound tab proof as Check and End.
 // A failed or uncertain commit never causes a second insert.
 export async function submitLibraryReviewNote(request: Request, tabProof: string, session: string,
   verifyCapture: VerifyLibraryCapture) {
   try {
     requireReview(reviewEnabled() && typeof verifyCapture === "function");
-    for (const name of request.headers.keys()) {
-      requireReview(!noteOverride.test(name.replace(/[^a-z0-9]/g, "")));
-    }
+    rejectCaptureClaims(request);
     const binding = await requestBinding(request);
     const bytes = await readOwnerRequestBytes(request);
     await verify(db, binding, false);

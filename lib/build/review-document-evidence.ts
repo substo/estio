@@ -1,0 +1,69 @@
+import "server-only";
+import { createHash, createHmac } from "node:crypto";
+import { z } from "zod";
+import { reviewEnabled } from "../auth/dearbuild-review-http";
+import { BuildForbidden } from "./project-access";
+import { publication, type Publication } from "./release-publication";
+import type { VerifyLibraryCapture } from "./review-note-capture";
+
+type Scope = Parameters<VerifyLibraryCapture>[0];
+
+// Both readers are trusted, request-local dependencies. No defaults. The render
+// reader must identify the original ingress and the artifact rendering this
+// response independently of the current routing observation.
+const serving = z.object({
+  origin: z.literal("https://estio.co"),
+  routeTemplate: z.literal("/studio/library"),
+  view: z.literal("saved-sources"),
+  serving: publication,
+}).strict();
+const initial = serving.extend({
+  method: z.literal("GET"),
+  originalTarget: z.literal("/studio/library"),
+  initialDocument: z.literal(true),
+  rendered: publication,
+});
+export type ReadInitialDocument = (scope: Scope) => Promise<z.infer<typeof initial> | null>;
+export type ReadServingPublication = (scope: Scope) => Promise<z.infer<typeof serving> | null>;
+
+function identity(p: Publication) {
+  return [p.revision, p.buildId, p.fingerprint, p.slot, p.at];
+}
+
+export async function openingPublication(read: ReadInitialDocument, scope: Scope) {
+  const { rendered, serving } = initial.parse(await read(scope));
+  if (!reviewEnabled() || !samePublication(rendered, serving)) throw new BuildForbidden();
+  return rendered;
+}
+
+export async function currentPublication(read: ReadServingPublication, scope: Scope) {
+  const sample = serving.parse(await read(scope));
+  if (!reviewEnabled()) throw new BuildForbidden();
+  return sample.serving;
+}
+
+export function samePublication(a: Publication, b: Publication) {
+  const other = identity(b);
+  return identity(a).every((field, index) => field === other[index]);
+}
+
+// The opener receives only the commitment as its Issue proof. Exchange
+// recomputes it from the receiver's two independent inputs.
+export function documentCommitment(reference: string, proof: string) {
+  return createHash("sha256").update("dearbuild.review.document.v1:" + reference + ":" + proof).digest("hex");
+}
+
+// Match the existing private POST adapter. Never accept a supplied correlation
+// value in place of reconstructing it from the actual selected credentials.
+export function launchProof(launch: string, proof: string) {
+  return createHash("sha256").update("dearbuild.review.http.v1:" + launch + ":" + proof).digest("hex");
+}
+
+export function captureCorrelation(session: string, tab: string) {
+  return createHmac("sha256", Buffer.from(session, "hex")).update("dearbuild.review.capture.v1:" + tab).digest("hex");
+}
+
+export function openingDigest(session: string, verifier: string, publication: Publication) {
+  return createHmac("sha256", Buffer.from(session, "hex"))
+    .update(JSON.stringify(["dearbuild.review.opening.v1", verifier, ...identity(publication)])).digest("hex");
+}

@@ -13,6 +13,7 @@ type ReviewPage = { searchParams: object } & (
   | { path: "/studio/library"; view: "sources"; locationId: string;
       access: Pick<StudioAccess, "app" | "locationId" | "userId" | "role"> }
 );
+export type LibraryReviewPage = Extract<ReviewPage, { path: "/studio/library" }>;
 type Hint = Readonly<{ account: string; session: string; location: string }>;
 
 async function current(page: ReviewPage): Promise<Hint | null> {

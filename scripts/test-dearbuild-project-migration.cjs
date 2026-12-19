@@ -214,6 +214,40 @@ async function previousSchema(db, all, Previous) {
   sql(db, 'TRUNCATE "BuildReviewTicket"; DELETE FROM "BuildProjectMember"');
 }
 
+// The previous application can drain tickets after rollback. Never backfill
+// a document for a session created by that application.
+async function documentMigration(db, all, Current, Prior) {
+  const change = migration("20261219316000_dearbuild_review_document");
+  const session = { projectId: pilot, verifier: "1".repeat(64), kind: "session" };
+  sql(db, `INSERT INTO "BuildReviewTicket" VALUES ('estio-pilot',repeat('1',64),'session',now())`);
+  const before = snapshot(db, all, false);
+  rejected(db, fs.readFileSync(change, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, change);
+  assert.deepEqual(snapshot(db, all, false), all.map((name, i) => name === "BuildReviewTicket"
+    ? before[i].map(row => ({ ...row, openingDigest: null })) : before[i]));
+  rejected(db, `INSERT INTO "BuildReviewTicket" VALUES ('estio-pilot',repeat('2',64),'grant',now(),repeat('3',64))`,
+    "BuildReviewTicket_opening_check");
+  rejected(db, `INSERT INTO "BuildReviewTicket" VALUES ('estio-pilot',repeat('2',64),'session',now(),'broken')`,
+    "BuildReviewTicket_opening_check");
+  const current = new Current({ datasourceUrl: url(db) });
+  const prior = Prior && new Prior({ datasourceUrl: url(db) });
+  try {
+    assert.equal((await current.buildReviewTicket.findFirstOrThrow()).openingDigest, null);
+    await current.buildReviewTicket.create({ data: { ...session, verifier: "2".repeat(64), openingDigest: "3".repeat(64) } });
+    if (prior) {
+      const rows = await prior.buildReviewTicket.findMany();
+      assert.equal(rows.length, 2);
+      assert.ok(rows.every(row => !("openingDigest" in row)));
+      assert.equal((await prior.buildReviewTicket.deleteMany()).count, 2);
+      await prior.buildReviewTicket.create({ data: session });
+      assert.equal((await current.buildReviewTicket.findFirstOrThrow()).openingDigest, null);
+      console.log("Pre-document Review client drained sessions and created an unbound ticket");
+    }
+  } finally { await current.$disconnect(); await prior?.$disconnect(); }
+  sql(db, 'TRUNCATE "BuildReviewTicket"');
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -223,7 +257,7 @@ async function main() {
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  let Old, Current, Previous, cli = "node_modules/prisma/build/index.js";
+  let Old, Current, Previous, PreDocument, cli = "node_modules/prisma/build/index.js";
   if (process.argv.includes("--prepared-clients")) {
     // combined-checks.md already generated both clients in a private archive.
     const legacy = path.join(repo, "legacy-client");
@@ -236,6 +270,12 @@ async function main() {
       assert.equal(process.env.DEARBUILD_TEST_PREVIOUS_CLIENT, previous);
       assert.equal(fs.realpathSync(previous), previous);
       Previous = require(previous).PrismaClient;
+    }
+    if (process.env.DEARBUILD_TEST_PRE_DOCUMENT_CLIENT) {
+      const prior = path.join(repo, "pre-document-client");
+      assert.equal(process.env.DEARBUILD_TEST_PRE_DOCUMENT_CLIENT, prior);
+      assert.equal(fs.realpathSync(prior), prior);
+      PreDocument = require(prior).PrismaClient;
     }
     Current = require("@prisma/client").PrismaClient;
     cli = path.join(repo, cli);
@@ -307,6 +347,8 @@ async function main() {
     }
     apply(db, notes);
     all.push("BuildReviewNote");
+    if (db === "populated") await documentMigration(db, all, Current, PreDocument);
+    else apply(db, migration("20261219316000_dearbuild_review_document"));
     if (db === "populated") {
       // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
       const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);

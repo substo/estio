@@ -47,7 +47,8 @@ test("Library grants and sessions on disposable PostgreSQL", { skip: !bin }, asy
     assert.ok(token !== grant && !before.includes(token));
     const rows = await db.buildReviewTicket.findMany();
     assert.equal(rows.length, 1);
-    assert.deepEqual(Object.keys(rows[0]).sort(), ["issuedAt", "kind", "projectId", "verifier"]);
+    assert.deepEqual(Object.keys(rows[0]).sort(), ["issuedAt", "kind", "openingDigest", "projectId", "verifier"]);
+    assert.equal(rows[0].openingDigest, null);
     assert.equal(rows[0].kind, "session");
     assert.match(rows[0].verifier, /^[0-9a-f]{64}$/);
     for (const raw of [grant, token, a, locationId, session.sessionId, admin.internalUserId, admin.clerkUserId]) {
