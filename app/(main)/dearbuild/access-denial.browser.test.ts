@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import type { Page } from "playwright";
 import { call, denied, open, origin, pollingStopped, reply } from "./offline-browser";
 import { subjectConflict } from "@/lib/build/talk-subject";
