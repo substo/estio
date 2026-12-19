@@ -653,3 +653,41 @@ The poll checks the oldest 25 rows in each group. The open list shows the latest
 - **2.6b2 — Preserve history.** Continue the [long-message correction](#transcript-risk-before-live-delivery) independently. Verify the corrected transcript with the new minimal receipts and with a later history-only poll.
 
 Git whitespace checks passed. The test scripts removed temporary clients, sources and databases. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No live worker, shared database, provider call, full application build, release integration, push or deployment was involved.
+
+## Tasks 2.2d2 and 2.3c2b — Name a feature and review a decision
+
+Included `ac5922ff` as `fba26d29` and `410a6c32` as `7e726b09`. The [identity controls](identity-ui.md) and [decision review](memory-review.md) now share the same workspace and access boundary. Both owner API switches remain off by default.
+
+1. Open a page under **The app**. Review existing features and possible work matches. Describe a missing feature only if no feature already covers that edition. Check the name, purpose, area and edition before saving.
+2. Open **Decisions and feedback** on the confirmed record. Select a history. Submit the original words and reason. Propose a decision or goal from the saved note.
+3. Review the proposal beside the active guidance and their original sources. Acceptance or replacement changes the active rule. A pending edit or dismissal leaves the previous rule active. Only an explicit owner action can approve a proposal.
+4. Use **Edit name and aliases** to rename the feature. Retain the former name only by explicit choice. Earlier discussion selections and open reviews keep their original revisions.
+
+### Two simultaneous owner views
+
+A separate scratch rehearsal used the [offline browser helper](../../app/(main)/dearbuild/offline-browser.ts) with two Chrome contexts and one disposable PostgreSQL database. The test intercepted browser requests, applied synthetic same-origin headers and ran actual middleware and handlers in process. It used a simulated administrator, a minimal scan of the Library path and the identity handler to establish the Estio feature **Add source**.
+
+| Step | Observed result |
+| --- | --- |
+| Open Product at 390 px and 1,440 px. | Both views read the same feature and first revision. |
+| Submit feedback from the narrow view. Propose a decision to reuse duplicate video URLs and retain human notes. | The journal held the original note and pending decision. The owner opened the review and entered a reason. |
+| Rename the feature to **Import video** from the wide view. Retain **Add source** as an alias. | Product confirmed the new name after refreshing its records. |
+| Attempt acceptance from the earlier review. | HTTP 409. No acceptance entered the journal. Product refreshed the name and removed the previous approval control. |
+| Reopen the history and review the proposal again. | The original text, line break, emoji, surrounding spaces and proposal event ID matched. A new review reason led to an explicit acceptance. |
+| Ask “Improve how we add videos.” through the internal agent reader. | The advisory match returned the same feature ID with its new name, decision 2, the new reason and its exact original feedback ID. The prompt omitted the raw note. |
+
+The journal ended with three events. No job or Talk was created. The narrow view had no horizontal overflow. This test covers a rename during review. Task 2.7b adds a permanent browser test starting with an undescribed page, both editions, a replacement decision, a repeat visit and a scoped discussion.
+
+### Next Product work
+
+- **2.4a — Show intent and evidence together.** Start with one expanded confirmed feature. Keep accepted guidance, current implementation evidence, open work and unapproved ideas distinct. The latest 200 jobs cannot establish that no work exists. Reuse verified links and show incomplete coverage. Reserve delivery claims for independent release evidence.
+- **2.4b — Find related work.** Keep the approved name, aliases, edition filters and earlier links usable. Show related pages, processes and decisions with a clear way back. Keep files and generated identifiers behind details. A relevant open discussion should be easy to resume.
+- **2.4c — Collect questions that need an owner.** Surface conflicting evidence, changed selections, proposals needing review and held conversations in **Needs you**. Keep the private scope and draft when navigating. Check the empty, populated, narrow and keyboard paths. Do not fetch a separate history for each row on initial load.
+
+### Verification and limits
+
+The [combined recipe](combined-checks.md) now includes all DearBuild browser test files. At `a2e9a56a` all 608 Node tests passed with zero skips. The subsequent TypeScript check found a missing `TestContext` import in the new review helper after the browser fixture extraction. Revision `b28d64a5` restored that type import. The emitted test code matched byte for byte. All 71 browser tests passed again with no skips. Focused strict TypeScript and seven Python recovery tests passed. The browser cases are part of the 608 tests.
+
+Both inventory rehearsals returned 2,469 nodes, 9,333 links and 161 pages. Repeat reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+Git whitespace checks passed. The scratch runs removed temporary sources, clients and databases. Both clean, unpublished task checkouts remain available for integration. Neither had build output to reclaim. Real sign-in, physical devices, screen readers and full Next.js dispatch remain unverified. No shared database, provider call, worker activation, full application build, release integration, push or deployment was involved.
