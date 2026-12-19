@@ -1,0 +1,309 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+import type { LocalReleaseEvidence } from "./release-evidence";
+
+const code = ts.transpileModule(readFileSync("lib/build/release-evidence.ts", "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const blue = { revision: "a".repeat(40), buildId: "old_A-1", fingerprint: "1".repeat(64),
+  slot: "blue", at: "2026-12-19T13:00:00+00:00" } as const;
+const green = { revision: "b".repeat(40), buildId: "new_B-2", fingerprint: "2".repeat(64),
+  slot: "green", at: "2026-12-19T13:30:00.123456+00:00" } as const;
+const unknown = { status: "unknown" };
+const match = { status: "local-match", environment: "production", current: green, previous: blue };
+
+async function fixture(t: TestContext) {
+  const root = await fs.mkdtemp("/tmp/dearbuild-release-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const state = join(root, ".deploy-state");
+  const current = join(state, "current-release.json");
+  const live = join(root, "estio-app");
+  const slot = join(root, "estio-app-green");
+  const other = join(root, "estio-app-blue");
+  const next = join(slot, ".next");
+  const build = join(next, "BUILD_ID");
+  const source = join(next, "estio-source.sha256");
+  const marker = join(next, "estio-published");
+  const drain = join(next, "estio-draining");
+  await fs.mkdir(join(state, "history"), { recursive: true });
+  for (const artifact of [blue, green]) {
+    const dir = join(root, "estio-app-" + artifact.slot, ".next");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(join(dir, "BUILD_ID"), artifact.buildId);
+    await fs.writeFile(join(dir, "estio-source.sha256"), artifact.fingerprint + "\n");
+  }
+  async function point(target: string) {
+    await fs.rm(live, { force: true });
+    await fs.symlink(target, live);
+  }
+  await point(slot);
+  const record = { ...green, token: randomUUID(), previous: { ...blue, token: randomUUID() } };
+  async function replace(file: string, value: string | Buffer) {
+    await fs.writeFile(file + ".tmp", value);
+    await fs.rename(file + ".tmp", file);
+  }
+  async function publish(value: unknown = record) {
+    await replace(current, JSON.stringify(value) + "\n");
+    await fs.writeFile(marker, green.revision + "\n");
+  }
+
+  // Isolate process identity and redirect the fixed deploy root. The helper
+  // has no request, environment path override or injectable production reader.
+  const env = { NODE_ENV: "production", PROCESS_ROLE: "web", PORT: "3002", ESTIO_WEB_REVISION: green.revision as string };
+  const runtime = { env, dir: slot, physical: slot };
+  const hooks: { beforeStat?: (file: string) => Promise<void>; failOpen?: string } = {};
+  const deps: Record<string, unknown> = {
+    "server-only": {}, zod: require("zod"),
+    "node:path": { join: (base: string, ...parts: string[]) => join(base === "/home/martin" ? root : base, ...parts) },
+    "node:fs/promises": {
+      constants: fs.constants, readlink: fs.readlink,
+      open: async (file: string, flags: number) => {
+        if (file === hooks.failOpen) throw Object.assign(new Error(root + "/private"), { code: "EACCES" });
+        return fs.open(file, flags);
+      },
+      lstat: async (file: string, options: { bigint: true }) => {
+        await hooks.beforeStat?.(file);
+        return fs.lstat(file === "." ? runtime.physical : file, options);
+      },
+    },
+  };
+  const api = {} as typeof import("./release-evidence");
+  const logs: unknown[] = [];
+  vm.runInNewContext(code, {
+    exports: api, require: (id: string) => deps[id], Buffer, TextDecoder,
+    process: { env, cwd: () => runtime.dir },
+    console: new Proxy({}, { get: () => () => logs.push(true) }),
+  });
+  async function read(): Promise<LocalReleaseEvidence> {
+    const result = await api.readLocalReleaseEvidence();
+    assert.equal(logs.length, 0);
+    return structuredClone(result);
+  }
+  return { root, state, current, live, slot, other, build, source, marker, drain, point, record, replace,
+    publish, env, runtime, hooks, read };
+}
+
+test("actual guard bootstrap, first publish and republication retain only exact identities", async t => {
+  const f = await fixture(t);
+  await f.point(f.other);
+  // Only the isolated guard instance touches these files. No service, real
+  // lease, Caddy configuration or production state participates.
+  const guard = (action: "bootstrap" | "green" | "blue") => execFileSync("python3", ["-B", "-c", `
+import os, runpy, secrets, sys, time
+from pathlib import Path
+root, action = sys.argv[1:]
+module = runpy.run_path("scripts/deploy-server-guard.py")
+state = Path(root) / ".deploy-state"
+guard = module["Guard"](state, Path(root) / "estio-app", None, process_identity=str)
+if action == "bootstrap":
+    guard.bootstrap("a"*40, "old_A-1", "blue")
+else:
+    token = secrets.token_hex(16)
+    module["atomic_json"](state / "lease.json", dict(token=token, expectedRevision=guard.manifest()["revision"],
+        pid=os.getpid(), start=str(os.getpid()), heartbeatAt=time.time()))
+    if action == "green":
+        guard.publish(token, "b"*40, "new_B-2", "2"*64, "green")
+    else:
+        guard.publish(token, "a"*40, "old_A-1", "1"*64, "blue")
+print(guard.manifest()["at"])
+`, f.root, action], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  function web(slot: string, revision: string, port: string) {
+    f.runtime.dir = f.runtime.physical = slot;
+    f.env.ESTIO_WEB_REVISION = revision;
+    f.env.PORT = port;
+  }
+  const oldMarker = join(f.other, ".next", "estio-published");
+  web(f.other, blue.revision, "3001");
+  const initial = { ...blue, at: guard("bootstrap") };
+  await fs.writeFile(oldMarker, blue.revision + "\n");
+  assert.deepEqual(await f.read(), unknown);
+
+  await f.point(f.slot);
+  web(f.slot, green.revision, "3002");
+  const first = { ...green, at: guard("green") };
+  assert.deepEqual(await f.read(), unknown);
+  await fs.writeFile(f.marker, green.revision + "\n");
+  assert.deepEqual(await f.read(), { ...match, current: first, previous: initial });
+
+  await f.point(f.other);
+  web(f.other, blue.revision, "3001");
+  await fs.utimes(oldMarker, 1, 1);
+  const rollback = { ...blue, at: guard("blue") };
+  assert.deepEqual(await f.read(), unknown);
+  await fs.writeFile(oldMarker, blue.revision + "\n");
+  assert.deepEqual(await f.read(), { ...match, current: rollback, previous: first });
+
+  await f.point(f.slot);
+  web(f.slot, green.revision, "3002");
+  const again = { ...green, at: guard("green") };
+  assert.notEqual(again.at, first.at);
+  await fs.writeFile(f.marker, green.revision + "\n");
+  assert.deepEqual(await f.read(), { ...match, current: again, previous: rollback });
+});
+
+test("history ahead of current, failed switch, restored link and post-commit marker gap", async t => {
+  const f = await fixture(t);
+  await fs.writeFile(join(f.state, "history", f.record.token + ".json"), JSON.stringify(f.record));
+  await fs.writeFile(f.marker, green.revision + "\n");
+  assert.deepEqual(await f.read(), unknown);
+  await f.publish({ ...blue, token: randomUUID(), previous: { ...green, token: randomUUID() } });
+  assert.deepEqual(await f.read(), unknown);
+  await fs.rm(f.marker);
+  await f.replace(f.current, JSON.stringify(f.record));
+  assert.deepEqual(await f.read(), unknown);
+  await fs.writeFile(f.marker, green.revision + "\n");
+  assert.deepEqual(await f.read(), match);
+  await f.point(f.other);
+  assert.deepEqual(await f.read(), unknown);
+  await f.point(f.slot);
+  assert.deepEqual(await f.read(), match);
+  await fs.rm(f.live);
+  assert.deepEqual(await f.read(), unknown);
+});
+
+test("invalid or ambiguous publications never expose partial identity or diagnostics", async t => {
+  const f = await fixture(t);
+  const { previous, token } = f.record;
+  for (const changes of [
+    { revision: [green.revision] }, { revision: green.revision.toUpperCase() }, { fingerprint: "f".repeat(63) },
+    { slot: "red" }, { buildId: "../private" }, { buildId: "a".repeat(129) }, { token: undefined }, { token: "bad!" },
+    { at: "2026-02-29T13:30:00+00:00" }, { at: "2026-12-19T13:30:00.123Z" }, { at: null },
+    { previous: undefined }, { previous: null }, { previous: { ...previous, token } },
+    { previous: { ...previous, slot: "green" } }, { previous: { ...previous, fingerprint: null } },
+    { previous: { ...previous, previous: null } }, { previous: { ...blue, bootstrap: "unknown" } },
+    { customer: "private" }, { previous: { ...previous, detail: f.root } },
+  ]) {
+    await f.publish({ ...f.record, ...changes });
+    assert.deepEqual(await f.read(), unknown);
+  }
+  for (const raw of ["", "{", "null", "[]", JSON.stringify({ revision: green.revision, at: green.at }),
+    '{"revi\\u0073ion":"conflict",' + JSON.stringify(f.record).slice(1),
+    JSON.stringify(f.record) + " ".repeat(4096), Buffer.from([255])]) {
+    await f.replace(f.current, raw);
+    await fs.writeFile(f.marker, green.revision + "\n");
+    assert.deepEqual(await f.read(), unknown);
+  }
+});
+
+test("process role, port, revision and physical slot must agree independently", async t => {
+  const f = await fixture(t);
+  await f.publish();
+  const env = { ...f.env };
+  for (const change of [{ NODE_ENV: "test" }, { PROCESS_ROLE: "worker" }, { PORT: "3001" },
+    { ESTIO_WEB_REVISION: blue.revision }, { ESTIO_WEB_REVISION: undefined }]) {
+    Object.assign(f.env, change);
+    assert.deepEqual(await f.read(), unknown);
+    Object.assign(f.env, env);
+  }
+  f.runtime.dir = f.other;
+  assert.deepEqual(await f.read(), unknown);
+  f.runtime.dir = f.slot;
+  f.runtime.physical = f.other;
+  assert.deepEqual(await f.read(), unknown);
+  f.runtime.physical = f.slot;
+  assert.deepEqual(await f.read(), match);
+});
+
+test("unreadable evidence and incomplete marker writes cannot use prior cached results", async t => {
+  const f = await fixture(t);
+  await f.publish();
+  assert.deepEqual(await f.read(), match);
+  for (const file of [f.current, f.build, f.source, f.marker]) {
+    f.hooks.failOpen = file;
+    assert.deepEqual(await f.read(), unknown);
+  }
+  delete f.hooks.failOpen;
+  for (const partial of ["", green.revision.slice(0, 39), green.revision]) {
+    await fs.writeFile(f.marker, partial);
+    assert.deepEqual(await f.read(), unknown);
+  }
+  await fs.writeFile(f.marker, green.revision + "\n");
+  assert.deepEqual(await f.read(), match);
+});
+
+test("missing, stale, oversized and redirected inputs, drain and rollback all hold the read", async t => {
+  const f = await fixture(t);
+  await f.publish();
+  for (const [file, stale] of [[f.build, blue.buildId], [f.source, blue.fingerprint + "\n"],
+    [f.marker, blue.revision + "\n"], [f.current, "{}"]]) {
+    const saved = await fs.readFile(file);
+    await fs.rm(file);
+    assert.deepEqual(await f.read(), unknown);
+    await fs.writeFile(file, stale);
+    assert.deepEqual(await f.read(), unknown);
+    await f.replace(file, "x".repeat(5000));
+    assert.deepEqual(await f.read(), unknown);
+    await f.replace(file + ".copy", saved);
+    await fs.rm(file);
+    await fs.symlink(file + ".copy", file);
+    assert.deepEqual(await f.read(), unknown);
+    await f.replace(file, saved);
+    await fs.writeFile(f.marker, green.revision + "\n");
+    assert.deepEqual(await f.read(), match);
+  }
+  for (const content of ["", "rollback\n", blue.revision + "\n", "unreadable"]) {
+    await fs.writeFile(f.drain, content);
+    assert.deepEqual(await f.read(), unknown);
+  }
+  await fs.rm(f.drain);
+  await fs.symlink(f.drain + ".missing", f.drain);
+  assert.deepEqual(await f.read(), unknown);
+});
+
+test("the read rejects concurrent replacement, even with equal bytes and the same publication time", async t => {
+  const f = await fixture(t);
+  await f.publish();
+  for (const file of [f.build, f.source, f.marker, f.current]) {
+    const bytes = await fs.readFile(file);
+    f.hooks.beforeStat = async name => {
+      if (name !== f.build) return;
+      delete f.hooks.beforeStat;
+      await f.replace(file, bytes);
+    };
+    assert.deepEqual(await f.read(), unknown);
+    assert.equal(f.hooks.beforeStat, undefined);
+    await f.publish();
+  }
+  f.hooks.beforeStat = async name => {
+    if (name === f.build) await f.replace(f.current, JSON.stringify({ ...f.record, at: "2026-12-19T13:30:00.123457+00:00" }));
+  };
+  assert.deepEqual(await f.read(), unknown);
+  delete f.hooks.beforeStat;
+  await fs.writeFile(f.marker, green.revision + "\n");
+  assert.deepEqual(await f.read(), { ...match, current: { ...green, at: "2026-12-19T13:30:00.123457+00:00" } });
+});
+
+test("a drain, slot switch, process change or read error during observation gives only unknown", async t => {
+  const f = await fixture(t);
+  await f.publish();
+  for (const change of [
+    async () => fs.writeFile(f.drain, "rollback\n"),
+    async () => f.point(f.other),
+    async () => {
+      await fs.symlink(f.other, f.live + ".switch");
+      await fs.symlink(f.slot, f.live + ".restore");
+      await fs.rename(f.live + ".switch", f.live);
+      await fs.rename(f.live + ".restore", f.live);
+    },
+    async () => { f.env.ESTIO_WEB_REVISION = blue.revision; },
+  ]) {
+    f.hooks.beforeStat = async file => { if (file === f.build) await change(); };
+    assert.deepEqual(await f.read(), unknown);
+    await fs.rm(f.drain, { force: true });
+    await f.point(f.slot);
+    f.env.ESTIO_WEB_REVISION = green.revision;
+  }
+  for (const target of [f.drain, f.current, f.marker]) {
+    f.hooks.beforeStat = async file => {
+      if (file === target) throw Object.assign(new Error(f.root + "/private"), { code: "EACCES" });
+    };
+    assert.deepEqual(await f.read(), unknown);
+  }
+});
