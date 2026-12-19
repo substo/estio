@@ -16,6 +16,17 @@ Build owns **new `estio-build` assignments only** in four additive PostgreSQL ta
 6. **Approve models** in Model profiles. No names, IDs or JSON are typed. The Mac worker reports T3's current model catalog on every poll: current models of enabled T3 provider instances, read from `~/.t3/userdata/model-manifest.json` and `settings.json` with no model call. New releases and newly enabled providers therefore appear automatically as "Not allowed". For each model the owner picks Not allowed / Routine / Hard and whether it may write code; guidance notes (`lib/build/model-guidance.ts`, researched 2026-11-03) suggest a level but never approve anything. The server rejects any enabled model not in the reported catalog. Profile ID is `<provider>.<model>`, quota bucket is the provider subscription, and effort is T3's default (the T3 CLI cannot set it).
 7. Create a feature linked to a source/page, curate its approved intent, then propose a bounded assignment. **The owner never picks difficulty or a model.** On propose/revise the server runs `assessDifficulty` (zero-token, deterministic). An implementation is Hard when it has more than 4 files, touches a sensitive area (`prisma/`, `lib/auth`, `app/api/`, middleware, `lib/build/`, `scripts/`, deploy, `.sql`), has more than 20 dependent product-map links, or has more than 5 acceptance criteria. A review is Hard above 10 files or 5 criteria; everything else is Routine. The reason is stored as `spec.routing` and shown on the card. Routing prefers an approved model at that level, then any other approved model. A capacity fallback needs a stopped writer and a different provider bucket. No unapproved model ever runs. The base defaults to the last scanned Git HEAD. Approval binds scope, base, profile policy and affected row revisions. Endpoint is local review only; no commit, push, integration or deployment authority exists.
 
+## Mac worker recovery
+
+The last reported `co.estio.build-worker` configuration pointed to a deleted temporary checkout. Follow the [recovery procedure and disposable rehearsal](2026-12-19-dearbuild/worker-recovery.md) before any restart. No live repair or activation is recorded here.
+
+1. Review the release revision, worker code, private settings and existing service ownership. Run `scripts/build_worker_recovery.py` in its default dry run. Use `prepare` for a private backup and disabled diagnostic candidate.
+2. Obtain the full read-only ledger counts with `scripts/build-worker-readiness.sql`. Check the Mac and linked T3 threads independently. Preserve approvals, queues, checkpoints and locks. An expired lease can still have a live writer.
+3. Use local preflight first. Separate permission is required for authenticated contact and again for a pinned map update. Read back the map revision. Neither check establishes service presence.
+4. With explicit local authorization, use `install-disabled` or `restore` only for an already disabled and unloaded service. The helper never starts a service. Execution remains blocked pending a separate admission check for all worker loops.
+
+The workspace shows at most 200 jobs. Conversation lists are bounded and reading the workspace can archive completed conversations. Never infer an empty ledger from those lists. A plain worker `poll` writes presence and can change expired jobs. A pause and both CLI opt-outs still allow other worker activity.
+
 ## Local preflight and one-shot inventory
 
 **Do not use `--once` to test connectivity.** It runs a full cycle and can claim and execute work. With no arguments the worker also starts conversation, usage and release action loops. A paused queue does not stop these loops. Keep activation separate. Check pending jobs, conversations, approvals and expired leases before starting any service.
@@ -93,7 +104,7 @@ Final frozen-source Next production build passed (exit 0), with all three Build 
 
 ## Connection history
 
-On 2026-11-03 an authenticated poll and initial import reported 1,518 source records and 4,974 links. This is historical evidence. The [DearBuild plan](dearbuild-implementation-plan.md) records a later missing temporary script in the `co.estio.build-worker` LaunchAgent configuration. Check the actual service separately before relying on it. Pause and wait for running work to acknowledge stop before unloading a worker. Unexpected worker loss retains its lease fence for recovery.
+On 2026-11-03 an authenticated poll and initial import reported 1,518 source records and 4,974 links. This is historical evidence. Use the [Mac worker recovery procedure](#mac-worker-recovery) for the later missing script. Unexpected worker loss retains its lease fence for recovery.
 
 ## T3 bridge acceptance (2026-11-03)
 
