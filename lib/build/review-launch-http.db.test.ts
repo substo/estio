@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { createHash, createSecretKey, randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash, createHmac, createSecretKey, randomBytes } from "node:crypto";
 import test from "node:test";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { cookiePrefix, launchHeader, reviewHeaders } from "../auth/dearbuild-review-http";
 import type { Publication } from "./release-publication";
 import { body, locationId, member, origin, reviewFixture } from "./review-authority.test.fixture";
-import type { ReadLaunchAdmission } from "./review-launch-evidence";
+import { reviewNoteDetail } from "./review-history-api";
+import type { ReadLaunchAdmission, ReservedNoteEvidence } from "./review-launch-evidence";
+import { prepareLibraryReviewNote } from "./review-note";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const random = (size = 32) => randomBytes(size).toString("hex");
@@ -26,7 +29,7 @@ type Action = "begin" | "cancel" | "collect" | "issue" | "exchange" | "check" | 
 
 test("reserved Library launch through the private middleware and handler", { skip: !bin }, async t => {
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
-  const { db, sql, request, ambient, select, session, authority } = await reviewFixture(t, bin!);
+  const { db, sql, blocked, request, ambient, select, session, authority } = await reviewFixture(t, bin!);
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("External lookup"));
   let decorate = "", visits = 0;
@@ -114,14 +117,14 @@ test("reserved Library launch through the private middleware and handler", { ski
       body: "reserved=" + commitment(seed) + "\r\n" });
     return authority.renderLibraryReviewLaunch(page, evidence("render", seed));
   }
-  async function pending(seed: string) {
-    await empty(send(start(seed)));
+  async function pending(seed: string, deps: Evidence = evidence("begin")) {
+    await empty(send(start(seed), deps));
     const id = await render(seed);
     assert.ok(id && /^[0-9a-f]{32}$/.test(id));
     return id;
   }
-  async function receive(seed: string, id: string) {
-    const result = await send(collect(seed, id, { cookie: selection + "; " + cookiePrefix + random(16) + "=s." + random() }));
+  async function receive(seed: string, id: string, deps: Evidence = evidence("collect")) {
+    const result = await send(collect(seed, id, { cookie: selection + "; " + cookiePrefix + random(16) + "=s." + random() }), deps);
     assert.equal(result.status, 200);
     assert.deepEqual([...result.headers], [...new Headers({ ...reviewHeaders, "content-type": "text/plain" })]);
     const reference = await result.text();
@@ -369,6 +372,195 @@ test("reserved Library launch through the private middleware and handler", { ski
     assert.equal(await count(), before + 1);
     await deny(send(make("exchange", body, grant)));
     assert.ok(logs.every(log => log.mock.callCount() === 0));
+  });
+
+  await t.test("reserved Note from a fresh owner launch through End and private history", async t => {
+    sql("-c", `UPDATE "BuildProjectMember" SET role='OWNER'`);
+    const unavailable: ReservedNoteEvidence = { readAdmission: async () => null, readCapture: async () => null };
+    const complete = (action: Action, note = unavailable) => ({ ...evidence(action), note });
+    const seed = random();
+    const reference = await receive(seed, await pending(seed, complete("begin")), complete("collect"));
+    const grant = await issue(reference, complete("issue"));
+    const launch = grant[launchHeader], proof = grant[proofHeader];
+    const cookie = credential(await send(make("exchange", body, grant), complete("exchange")), launch, "s");
+    const tab = { [launchHeader]: launch, [proofHeader]: proof, cookie };
+    await empty(send(make("check", body, tab), complete("check")));
+
+    // The synthetic observer records the exchange and prepared draft before
+    // any Note request exists. Never derive either value from the inbound POST.
+    const sessionKey = cookie.split("=s.")[1];
+    const sessionBinding = createHmac("sha256", Buffer.from(sessionKey, "hex"))
+      .update("dearbuild.review.capture.v1:" + hash("dearbuild.review.http.v1:" + launch + ":" + proof)).digest("hex");
+    const draft = { comment: " Keep Café 📝\r\n ", goal: "Keep both lines",
+      selection: { kind: "page", routeTemplate: page.path, viewportClass: "wide" } } as const;
+    const prepared = prepareLibraryReviewNote(draft)!;
+    const sample = { ...target, sessionBinding, generation: original, captured: first, requestFingerprint: hash(prepared.body) };
+    const note = (patch: Patch = {}, bytes = prepared.body) => make("note", bytes, { ...tab, ...patch });
+    const readAdmission: ReservedNoteEvidence["readAdmission"] = async (scope, tx) => {
+      assert.ok(Object.isFrozen(scope));
+      assert.equal(scope.locationId, locationId);
+      assert.equal(scope.reviewerId, "private-admin");
+      if (tx) await tx.$queryRaw`SELECT 1 FROM effects FOR SHARE`;
+      return { ...target, method: "POST", originalTarget: "/api/build/review", action: "note", open: true, generation, serving };
+    };
+    function readers(source: Request, observed = sample): ReservedNoteEvidence {
+      return { readAdmission, readCapture: async (req, scope) =>
+        req === source && req.bodyUsed && Object.isFrozen(scope) ? observed : null };
+    }
+    const save = (req: NextRequest, pair = readers(req)) => send(req, complete("note", pair));
+
+    await t.test("disabled switches, protocol confusion and evidence headers fail before body reads", async () => {
+      const req = note();
+      delete process.env[enabled];
+      await empty(edge(req), 404);
+      await empty(handleReviewPost(req, complete("note", readers(req))), 404);
+      assert.ok(!req.bodyUsed);
+      process.env[enabled] = "1";
+      const deps = complete("note", readers(req));
+      for (const invalid of [null, legacy, evidence("note"), { ...deps, key: undefined }, { ...deps, read: null },
+        { ...deps, mode: "document" }, { ...deps, ...legacy }, { ...legacy, note: deps.note }, { ...legacy, readAdmission },
+        { ...deps, ...deps.note }, { ...deps, note: undefined }, { ...deps, note: null }, { ...deps, note: { readAdmission } },
+        { ...deps, note: { readCapture: deps.note.readCapture } }, { ...deps, note: { ...deps.note, readCapture: 1 } },
+        { ...deps, note: { ...deps.note, ...legacy } }, { ...deps, note: Object.create(deps.note) }]) {
+        await deny(send(req, invalid as Evidence));
+        assert.ok(!req.bodyUsed);
+      }
+      await deny(handleReviewPost(req, undefined as unknown as Evidence));
+      assert.ok(!req.bodyUsed);
+      const mixed = make("issue", body, { [proofHeader]: random() });
+      await deny(send(mixed, { ...legacy, note: deps.note }));
+      assert.ok(!mixed.bodyUsed);
+      for (const action of ["begin", "issue"] as const) {
+        const input = action === "begin" ? start(random()) : make(action, body, { [proofHeader]: random() });
+        await deny(send(input, { ...complete(action), note: { readAdmission } } as Evidence));
+        assert.ok(!input.bodyUsed);
+      }
+      for (const name of ["x-dearbuild-review-mode", referenceHeader, "x-estio-generation", "x-publication",
+        "x-session-binding", "x-request-fingerprint", "x-capture", "x-protocol", "sec-fetch-user", "rsc"]) {
+        for (const ambientOnly of [false, true]) {
+          const input = note(ambientOnly ? {} : { [name]: "claimed" });
+          if (ambientOnly) ambient().set(name, "claimed");
+          await deny(handleReviewPost(input, complete("note", readers(input))));
+          assert.ok(!input.bodyUsed);
+        }
+      }
+      const renamed = "0" + launch.slice(1);
+      const wrongMode = note({ [launchHeader]: renamed, cookie: cookie.replace(launch, renamed) });
+      await deny(save(wrongMode));
+      assert.ok(!wrongMode.bodyUsed);
+      const missing = note({ cookie: selection });
+      await empty(edge(missing), 404);
+      await deny(handleReviewPost(missing, complete("note", readers(missing))));
+      assert.ok(!missing.bodyUsed);
+    });
+
+    async function rejectStaleEvidence() {
+      await deny(save(note({ cookie: cookie.replace(sessionKey, random()) })));
+      await deny(save(note({ [proofHeader]: random() })));
+      await deny(save(note({}, prepared.body + " ")));
+      for (const observed of [{ ...sample, captured: repeated }, { ...sample, generation: random(16) },
+        { ...sample, sessionBinding: random() }]) {
+        const req = note();
+        await deny(save(req, readers(req, observed)));
+      }
+      for (const [next, release] of [[random(16), first], [original, repeated]] as const) {
+        generation = next;
+        serving = release;
+        const req = note();
+        await deny(save(req, readers(req, { ...sample, generation, captured: serving })));
+      }
+      generation = original;
+      serving = first;
+      const req = note();
+      await deny(blocked('SELECT 1 FROM "BuildReviewTicket" FOR UPDATE', () => save(req), async () => {
+        session.sessionStatus = "pending";
+      }));
+      session.sessionStatus = "active";
+    }
+
+    await t.test("new generation, republication, stale capture and early abort cannot insert", async () => {
+      await rejectStaleEvidence();
+      const early = new AbortController();
+      const req = new NextRequest(note(), { signal: early.signal });
+      await deny(blocked('SELECT 1 FROM "BuildReviewTicket" FOR UPDATE', () => save(req), async () => early.abort()));
+      assert.equal(await db.buildReviewNote.count(), 0);
+    });
+
+    await t.test("abort after commit loses the receipt, then only an exact retry recovers it", async () => {
+      const late = new AbortController();
+      const req = new NextRequest(note(), { signal: late.signal });
+      let locked = false;
+      await deny(save(req, { ...readers(req), async readAdmission(scope, tx) {
+        if (tx) locked = true;
+        else if (locked) late.abort();
+        return readAdmission(scope, tx);
+      } }));
+      assert.ok(locked && req.signal.aborted);
+      const saved = await db.buildReviewNote.findFirstOrThrow();
+      assert.equal(saved.eventId, prepared.eventId);
+      assert.equal(saved.requestFingerprint, sample.requestFingerprint);
+      await rejectStaleEvidence();
+      const changed = note({}, prepared.body + " ");
+      await deny(save(changed, readers(changed, { ...sample, requestFingerprint: hash(prepared.body + " ") })));
+      const response = await save(note());
+      assert.equal(response.status, 200);
+      assert.deepEqual([...response.headers], [...new Headers({ ...reviewHeaders, "content-type": "application/json" })]);
+      assert.deepEqual(await response.json(), { eventId: prepared.eventId, recordedAt: saved.recordedAt.toISOString() });
+      assert.deepEqual(await db.buildReviewNote.findMany(), [saved]);
+    });
+
+    await t.test("a competing End wins the ticket lock and blocks receipt recovery", async t => {
+      const context = new AsyncLocalStorage<Headers>();
+      t.mock.method(require("next/headers"), "headers", async () => context.getStore());
+      const end = make("end", body, tab);
+      const retry = note();
+      let pendingRetry!: Promise<Response>;
+      const ended = await blocked('SELECT 1 FROM "BuildReviewTicket" FOR UPDATE',
+        () => context.run(end.headers, () => send(end, complete("end"))), async tx => {
+          pendingRetry = context.run(retry.headers, () => save(retry));
+          void pendingRetry.catch(() => {});
+          for (let i = 0; i < 200; i++) {
+            const waiting = await tx.$queryRaw<unknown[]>`
+              SELECT 1 FROM pg_locks a, pg_locks b WHERE NOT a.granted AND NOT b.granted
+                AND pg_backend_pid() = ANY(pg_blocking_pids(a.pid)) AND a.pid = ANY(pg_blocking_pids(b.pid))`;
+            if (waiting.length) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          assert.fail("Note did not queue behind End");
+        });
+      assert.equal(ended.status, 204);
+      assert.deepEqual(ended.headers.getSetCookie(), [cookiePrefix + launch +
+        "=; Path=/api/build/review; Max-Age=0; Secure; HttpOnly; SameSite=Strict"]);
+      await deny(pendingRetry);
+    });
+    await deny(save(note()));
+    await deny(send(make("check", body, tab), complete("check")));
+
+    await t.test("the original owner can read one saved note without starting work", async t => {
+      const memory = "DEARBUILD_OWNER_MEMORY_ENABLED", previous = process.env[memory];
+      t.after(() => { if (previous === undefined) delete process.env[memory]; else process.env[memory] = previous; });
+      process.env[memory] = "1";
+      delete process.env[enabled];
+      select();
+      session.sessionId = "fresh-owner-session";
+      const { POST: owner } = await import("../../app/api/build/product-memory/route");
+      const req = new NextRequest(request({ url: origin + "/api/build/product-memory", headers: {
+        "x-studio-tenant": null, "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin", "sec-fetch-dest": "empty",
+        "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
+      }, body: JSON.stringify({ action: "read-review-note", eventId: prepared.eventId }) }));
+      assert.equal((await edge(req)).status, 200);
+      const result = await owner(req);
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get("cache-control"), "private, no-store");
+      const saved = await db.buildReviewNote.findFirstOrThrow();
+      assert.deepEqual(reviewNoteDetail.parse(await result.json()), { ...draft, eventId: prepared.eventId, origin,
+        recordedAt: saved.recordedAt.toISOString(), edition: "estio", environment: "production",
+        release: { revision: first.revision, buildId: first.buildId } });
+      assert.equal(await db.buildReviewNote.count(), 1);
+      assert.deepEqual(await Promise.all([db.buildJob.count(), db.buildTalk.count(), db.buildMemoryEvent.count(),
+        db.buildReviewNoteAssociation.count(), db.buildReviewGuidanceConsent.count(), db.buildRoutingInbox.count(),
+        db.buildRoutingAttempt.count(), db.buildRoutingReceipt.count()]), Array(8).fill(0));
+    });
   });
   assert.equal(network.mock.callCount(), 0);
 });

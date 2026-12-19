@@ -9,12 +9,12 @@ import {
 import {
   beginLibraryReviewLaunch, cancelLibraryReviewLaunch, collectLibraryReviewLaunch, exchangeReservedLibraryReviewDocument,
   checkReviewSession, endReviewSession, exchangeLibraryReviewDocument, exchangeReviewGrant, issueReviewGrant,
-  readLibraryReviewOpening, submitLibraryReviewNote,
+  readLibraryReviewOpening, submitLibraryReviewNote, submitReservedLibraryReviewNote,
 } from "./review-authority";
 import {
   captureCorrelation, currentView, documentGrantProof, launchProof, samePublication, type ReviewPostEvidence,
 } from "./review-document-evidence";
-import type { LaunchDependencies } from "./review-launch-evidence";
+import type { LaunchDependencies, ReservedNoteEvidence } from "./review-launch-evidence";
 import type { VerifyLibraryCapture } from "./review-note-capture";
 
 function verifyDocument(request: Request, sessionBinding: string, evidence: ReviewPostEvidence): VerifyLibraryCapture {
@@ -41,7 +41,7 @@ function success(launch: string, kind: "grant" | "session" | "clear", secret = "
   return new Response(null, { status: 204, headers });
 }
 
-type ReservedPost = LaunchDependencies & { readonly mode: "reserved" };
+type ReservedPost = LaunchDependencies & { readonly mode: "reserved"; readonly note?: ReservedNoteEvidence };
 type Evidence = ReviewPostEvidence | ReservedPost | null;
 
 // Issue and Check use the common document and session services. Separate the
@@ -53,19 +53,36 @@ function selector(reserved: boolean) {
   return bytes.toString("hex");
 }
 
-// Do not infer the mode from an action, cookie or reference. Missing,
-// incomplete or mixed dependencies must never select a weaker protocol.
+function exactFields(value: unknown, ...keys: string[]) {
+  if (!value || typeof value !== "object" || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return false;
+  return Reflect.ownKeys(value).length === keys.length && keys.every(key => {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    return field?.enumerable && "value" in field;
+  });
+}
+
+// Select and snapshot a complete server protocol before reading the body.
+// Only omission of the note pair means launch-only reserved mode.
 function protocol(evidence: Evidence) {
   if (evidence === null) return { mode: "session" } as const;
+  if (!evidence || typeof evidence !== "object") return null;
   if ("mode" in evidence) {
+    const withNote = "note" in evidence;
+    if (!exactFields(evidence, "mode", "key", "read", ...(withNote ? ["note"] : []))) return null;
     const { mode, key, read } = evidence;
     if (mode !== "reserved" || typeof read !== "function" || !(key instanceof KeyObject) ||
-        key.type !== "secret" || key.symmetricKeySize !== 32 || "readServing" in evidence || "readLiveView" in evidence) return null;
-    return { mode, key, read } as const;
+        key.type !== "secret" || key.symmetricKeySize !== 32) return null;
+    if (!withNote) return { mode, key, read, note: null } as const;
+    const { note } = evidence;
+    if (!note || !exactFields(note, "readAdmission", "readCapture")) return null;
+    const { readAdmission, readCapture } = note;
+    if (typeof readAdmission !== "function" || typeof readCapture !== "function") return null;
+    return { mode, key, read, note: { readAdmission, readCapture } } as const;
   }
-  if (typeof evidence.readServing !== "function" || typeof evidence.readLiveView !== "function" ||
-      "key" in evidence || "read" in evidence) return null;
-  return { mode: "document", evidence } as const;
+  if (!exactFields(evidence, "readServing", "readLiveView")) return null;
+  const { readServing, readLiveView } = evidence;
+  if (typeof readServing !== "function" || typeof readLiveView !== "function") return null;
+  return { mode: "document", evidence: { readServing, readLiveView } } as const;
 }
 
 async function activeSession() {
@@ -88,7 +105,7 @@ export async function handleReviewPost(request: Request, evidence: Evidence) {
     const selected = protocol(evidence);
     if (!selected) return deny();
     const reserved = selected.mode === "reserved";
-    if (reserved && (input.action === "note" || !reservedReviewHeaders(request.headers) || !reservedReviewHeaders(ambient) ||
+    if (reserved && (!reservedReviewHeaders(request.headers) || !reservedReviewHeaders(ambient) ||
         ["content-type", "content-length"].some(name => request.headers.get(name) !== ambient.get(name)))) return deny();
     if ("reservation" in input) {
       if (!reserved) return deny();
@@ -114,6 +131,20 @@ export async function handleReviewPost(request: Request, evidence: Evidence) {
       return await deliver() ? success(launch, "grant", grant.take()) : deny();
     }
     const { action, proof, launch, secret } = input;
+    if (action === "note") {
+      let receipt;
+      if (reserved) {
+        if (!selected.note) return deny();
+        receipt = await submitReservedLibraryReviewNote(request, selected.note);
+      } else {
+        if (selected.mode !== "document") return deny();
+        const tab = launchProof(launch, proof);
+        receipt = await submitLibraryReviewNote(request, tab, secret,
+          verifyDocument(request, captureCorrelation(secret, tab), selected.evidence));
+      }
+      const { eventId, recordedAt } = receipt;
+      return await deliver() ? Response.json({ eventId, recordedAt }, { headers: reviewHeaders }) : deny();
+    }
     const tab = launchProof(launch, proof);
     if (action === "exchange") {
       let session;
@@ -131,13 +162,6 @@ export async function handleReviewPost(request: Request, evidence: Evidence) {
     if (action === "end") {
       await endReviewSession(request, tab, secret);
       return await deliver() ? success(launch, "clear") : deny();
-    }
-    if (action === "note") {
-      if (selected.mode !== "document") return deny();
-      const { eventId, recordedAt } = await submitLibraryReviewNote(request, tab, secret,
-        verifyDocument(request, captureCorrelation(secret, tab), selected.evidence));
-      if (!reviewEnabled() || request.signal.aborted) return deny();
-      return Response.json({ eventId, recordedAt }, { headers: reviewHeaders });
     }
     await checkReviewSession(request, tab, secret);
     return await deliver() ? empty() : deny();
