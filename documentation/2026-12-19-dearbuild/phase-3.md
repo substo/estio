@@ -259,3 +259,49 @@ A temporary extension to the [host tests](../../tests/dearbuild-picker/review-ho
 The run passed 165 tests with zero skips, strict targeted TypeScript, seven Python recovery tests and Git whitespace checks. The [private database rehearsal](combined-checks.md) passed for empty, populated, repeated and restored fixtures. The 2,502-node inventory remained unchanged on the second scan. The clean unpublished task checkout stays available for integration. It had no build output to reclaim.
 
 The fixture did not attempt a manual save during the pause. Test that action separately in the picker and save adapter. Keep Exit available during suspension. Discard a delayed receipt across a pause. Require a deliberate retry after fresh authorization. Verify the same behavior on the actual pages with signed-in sessions before activation.
+
+## Connect workspace launch, selection and history
+
+| Local change | Task revision | Candidate | Current boundary |
+| --- | --- | --- | --- |
+| [Workspace and Library entry](review-page-entry.md) | `f2254545` | `887bc928` | Eligible components can launch and end a session in fixtures. The ordinary app lacks verified request evidence. |
+| [Opening publication](review-document-binding.md) | `dfe2678e` | `905aea28` | A one-time reference binds the original document to one session. Preexisting sessions have no opening digest. |
+| [Library target selection](library-selection.md) | `4ed3af49` | `9c3e015f` | Control, region and page selection work with the editor. The picker has no runtime mount. |
+| [Private editor transport](review-note-transport.md) | `149071bf` | `59759a9b` | A verified test tab can recover a lost receipt. The transport fixture uses a fixed target. |
+| [Owner history](review-note-history.md) | `812b7133` | `35f56ec1` | The original pilot owner can read earlier notes. The workspace has no caller yet. |
+| [Request classification](review-ingress.md) | `bfe62a1f` | `667902f5` | A small stock Next fixture received simulated original-request evidence. The application does not yet use this path. |
+
+### Slow Location checks on the page components
+
+Six temporary cases at `26b63074` launched the actual workspace and Library components through an offline Chrome popup. The fixture used simulated Clerk and HTTP responses. The workspace ran at 1,280 pixels and Library also ran at 390 pixels. Each tab held a Location read for 1.5 seconds.
+
+- A matching Location preserved the session. Keyboard exit sent one End request.
+- A different Location stopped Review. Exit during a pending check closed the local session without sending End. The server ticket can remain until expiry.
+- **Add source** opened normally after each outcome. The six cases form part of the [358-test run](phase-2.md#use-a-lease-from-the-store).
+
+### Read the original after restoration
+
+The [migration](../../prisma/migrations/20261219316000_dearbuild_review_document/migration.sql) adds a nullable session digest. The earlier client could drain both session types and create an unbound ticket. The previous application cannot backfill opening evidence. Rollback and restore require the [ticket purge](review-grant.md#binding-and-recovery). Preserve the notes.
+
+A temporary extension of the [document test](../../lib/build/review-document-binding.db.test.ts) used an OWNER membership. It saved one page observation and recovered the receipt once. The test restored PostgreSQL, rejected old credentials and cleared all tickets. A new owner session read the history with capture disabled and no selected Location. The reference list omitted prose. Detail preserved whitespace, CRLF, emoji, goal, revision and build ID. Demotion to REVIEWER denied the same lookup. No task, conversation or decision appeared.
+
+The history reader serves DearBuild product observations only. It requires the original author and current owner authority. Its 20 recent references have a partial flag. Library still requires authorized Studio access and an explicit Location. A history read cannot recover a receipt or prove the current placement of a pin.
+
+### Selection and save during a Location check
+
+At `905aea28`, 205 focused tests passed with no skips. The run covered migration, rollback, restore and compatibility with the earlier client. Strict targeted TypeScript and seven recovery checks passed.
+
+At `667902f5`, four additional temporary Chrome cases connected the page session to the selector and an injected save callback. They paused each tab in turn for 1.5 seconds. The editor disabled its controls and blocked a form submission. A matching Location preserved the exact draft. The owner could then save once. A different Location stopped Review and removed the text. **Add source** still worked after Review closed.
+
+A separate [transport test](review-note-transport.md) sent a fixed selection through the real handler to private PostgreSQL. It recovered a lost response with the same request bytes. The two tests still need a combined check with the selected target, opening document and serving publication.
+
+Two earlier Chrome runs stalled. A new run with GPU acceleration disabled in the temporary launch settings passed all 173 tests with zero skips. Strict targeted TypeScript and seven Python recovery checks also passed. All authentication and publication evidence used fixtures. Review remains disabled.
+
+### Next checks before opening Review
+
+1. **3.3e** — Bind each selected target to the private save operation. Recheck draft retention and interrupted saves with a real handler.
+2. **3.4b2c2 and 3.4b2c3** — Hold server commit `fc5f14e1` for its matching browser change. The [transport fixture](../../tests/dearbuild-picker/review-note-transport.browser.test.ts) still supplies one callback. The new server expects independent document and capture evidence. Verify the one-time exchange and reject any downgrade.
+3. **3.5a2 and 3.5b** — Expose authorized owner history through the private memory API. Let the owner review a proposed feature association. Keep corrections separate from the original comment.
+4. **3.2c2b5** — Verify the [original HTTPS request](review-ingress.md) before proxy normalization. An ordinary forwarded header cannot provide this evidence. Verify both web slots, publication changes, real sign-in and the assets delivered to ordinary visitors.
+
+Nine clean task checkouts from this group, including the assignment test and the held server change, remain unpublished. Retain them for integration. No build output required cleanup. No full Estio build, real proxy check, live sign-in, model call, worker activation, shared database change, push or deployment occurred.

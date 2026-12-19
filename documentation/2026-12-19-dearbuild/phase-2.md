@@ -983,3 +983,23 @@ A temporary extension opened a new Talk draft immediately afterward. It asked th
 The [combined fixture](combined-checks.md) passed 279 focused tests with zero skips, strict targeted TypeScript and seven recovery checks. The browser checks covered the mounted workspace, focus restoration, pending decisions, Talk preview and two-tab Review. Migration checks used private Prisma clients. The repeat scan changed no records across 2,498 nodes, 9,466 links and 161 pages. The [separate slow-response experiment](phase-3.md#slow-location-check-after-switching-tabs) identified an unresolved case outside this suite.
 
 Next, check the same guidance from an already assigned coding task. Test the first question and the refresh before an edit. Deny a changed or revoked assignment. Keep task authority separate from the owner's browser and from worker credentials.
+
+## 2.6c1 — Guidance for an assigned coding task
+
+The [assigned-task reader](briefing-pull.md) from `4d3434ac` entered the local candidate as `26b63074`. It returns an explicit unsupported result when it cannot verify the caller. A verified assignment can retrieve approved guidance at startup and again before editing. The result omits the transcript and task list. The reader cannot authorize an edit. It leaves work and release status unknown.
+
+### Use a lease from the store
+
+A temporary copy of the [briefing fixture](../../lib/build/briefing-pull.db.test.ts) kept its synthetic Talk plan and real owner approval. It replaced the seeded lease with an implementation claim through the [store](../../lib/build/store.ts). One claim acquired the task with its expected profile, base and conversation. A second claim returned no job. The fixture used the returned lease to construct the independent test assignment. No worker ran.
+
+- The simulated harness retrieved the renamed **Import video** feature and Estio decision 4 with feedback citation 1. It received neither the later draft nor the Substo decision.
+- The owner accepted another decision. The pre-edit read included it and kept decision 4. Both reads left the database unchanged. Approval loss, a different assignment and revoked access blocked the result.
+- The first combined run passed 358 tests with zero skips, including [workspace launch](phase-3.md#slow-location-checks-on-the-page-components). A strict type check found a nullable lease token in the temporary test. Moving its assertion before destructuring fixed the test. The ten claim cases, strict targeted TypeScript and seven recovery checks passed on repeat.
+
+### Next handoffs
+
+1. **2.7c completed locally** — [Assignment acceptance](briefing-assignment-flow.md) landed as `800d9182` from `ea79cebd`. In this separate fixture, the owner started a plan from a simulated reply. One real store claim succeeded. The simulated harness received one decision at startup. It saw the second decision only after owner acceptance. Each cited its own revision 2 and feedback 1. A rename invalidated the assignment even with an active lease. All 37 focused checks and strict targeted TypeScript passed on the combined candidate.
+2. **2.6c2** — Connect the reader to a private, local test harness. Verify that only the enrolled process and assigned run can receive the response. Discard earlier evidence when an assignment changes.
+3. **New owner conversations** — An unassigned question needs a separate scoped authorization. The current reader accepts only the first owner-approved implementation attempt. Never fabricate a job or treat a supplied thread ID as permission. Confirm the selected scope before sharing private evidence with a new harness.
+
+Live T3 integration remains unsupported. The pilot has no production verifier for the process, active run, model or assignment. No shared grant, model call, agent instruction or worker setting changed.
