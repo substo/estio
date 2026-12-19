@@ -1,3 +1,4 @@
+import { automationConfigSchema } from "../automation-policy";
 import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import { knowledgeMaintenanceVersion } from "../knowledge-maintenance-policy";
 import { knowledgeLibrarySectionsVersion, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion } from "../knowledge-agent/tools";
@@ -17,7 +18,7 @@ const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max
 export const providerCommand = z.object({ id: z.string().uuid(), kind: z.enum(["provider_login", "provider_logout"]), provider: z.enum(["codex", "claude"]) });
 export type ProviderCommand = z.infer<typeof providerCommand>;
 export const heartbeatState = z.object({ processingEnabled: z.boolean(), paused: z.boolean(),
-  config: z.object({ version: z.number().int().nonnegative(), value: z.unknown() }), commands: z.array(providerCommand).max(20), erasureCache: erasureCacheHeartbeat.optional() });
+  config: z.object({ version: z.number().int().nonnegative(), value: z.unknown() }), commands: z.array(providerCommand).max(20), erasureCache: erasureCacheHeartbeat.optional(), automation: automationConfigSchema.optional() });
 export type HeartbeatState = z.infer<typeof heartbeatState>;
 export interface ConfigAck { version: number; status: "applied" | "error"; unsupported?: Record<string, string>; error?: string }
 export interface CommandStatus {
@@ -98,6 +99,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   /** Codex is signed in with ChatGPT on this Mac and the local gate allows processing (character sheets). */
   sheetReady?: () => boolean;
   sourceDetailsReady?: () => boolean;
+  sourceAutomationReady?: () => { sourceCommentsReady: boolean; sourceMetadataReady: boolean };
   knowledgeAgentReady?: () => boolean;
   knowledgeCompletionDirectory?: string;
   knowledgeDiscoveryReady?: () => boolean;
@@ -118,7 +120,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   const completions = options.knowledgeCompletionDirectory ? createKnowledgeCompletionStore(options.knowledgeCompletionDirectory) : undefined;
   let maintenanceAllowed = false;
   const fail: StudioQueue["fail"] = (jobId, workerId, failure, leaseToken) =>
-    call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost"]));
+    call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost", "deferred"]));
   const sendCompletion = async (body: KnowledgeCompletion, recovering: boolean) => {
     let recorded: boolean;
     try {
@@ -152,7 +154,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
       const scheduled = mode === "normal" || mode === "interactive" || mode === "light";
       const body = { workerId, limit, leaseSeconds,
         ...(scheduled ? { resourceMode: mode } : mode === "importKnowledge" ? { importKnowledgeOnly: true } : mode ? { ownerVideoOnly: true } : {}),
-        textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true, knowledgeLibrarySectionsVersion, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) };
+        textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...options.sourceAutomationReady?.(), ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true, knowledgeLibrarySectionsVersion, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) };
       if (!scheduled) return call("claim", body, z.array(job).max(50));
       const reply = await call("claim_scheduled", body, z.object({ jobs: z.array(job).max(1), maintenanceAllowed: z.boolean() }));
       maintenanceAllowed = reply.maintenanceAllowed;

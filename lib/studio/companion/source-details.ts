@@ -10,7 +10,9 @@ import type { DeviceCredentials } from "./config";
 import { deviceCall, deviceFailureDetails } from "./http-queue";
 import { CompanionProcessError, runNativeProcess, type ProcessRunner } from "./process";
 import type { VideoLease } from "./video-api";
-import { baseYtDlp, classifyYtDlpFailure, type createYoutubePacing } from "./video-transcribe";
+import { baseYtDlp, classifyYtDlpFailure } from "./video-transcribe";
+import { PlatformRestriction, type AutomationGuard } from "./automation-guard";
+import { youtubeRestriction } from "./youtube-restriction";
 import type { VideoTools } from "./video-tools";
 import { collectYoutubeComments } from "./youtube-comments";
 import { classifyBrowserError } from "./youtube-search";
@@ -21,7 +23,7 @@ export function createSourceDetailsHandler(deps: {
   tools: () => Promise<VideoTools>;
   chrome: () => Promise<string | null>;
   enabled: () => boolean;
-  pacing: ReturnType<typeof createYoutubePacing>;
+  pacing: AutomationGuard;
   save: (lease: VideoLease, batch: SourceDetailsBatch) => Promise<boolean>;
   log?: (event: Record<string, unknown>) => void;
   run?: ProcessRunner;
@@ -37,7 +39,6 @@ export function createSourceDetailsHandler(deps: {
     const chrome = await deps.chrome();
     if (!tools.paths.ytDlp || !chrome) throw new StudioJobError("source_details_tools", `${action} needs Chrome and yt-dlp on your paired Mac.`, false);
 
-    const session = { counted: false };
     const signal = context.signal;
     const lease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
     const report = (event: string, fields: Record<string, unknown>) => deps.log?.({ event, jobId: job.id, ...fields });
@@ -63,138 +64,116 @@ export function createSourceDetailsHandler(deps: {
         return;
       }
     };
-    const stopForLimit = (kind: "rate_limited" | "bot_check") => {
-      deps.pacing.block(kind);
-      return new StudioJobError("source_details_limited", "YouTube limited access from your Mac. Try again in 30 minutes. Any saved details and comments are still available.", false);
-    };
-
-    const paced = async <T>(run: () => Promise<T>) => {
-      try {
-        return await deps.pacing.pace(() => {
-          signal.throwIfAborted();
-          return run();
-        }, session);
+    const session = deps.pacing.session(commentsOnly ? "comments" : "media");
+    return deps.pacing.run(session, signal, async () => {
+      if (!deps.enabled()) throw new StudioJobError("local_policy", "Mac processing is paused. Try again once it resumes.", false);
+      let metadataError: string | undefined;
+      let meta: SourceDetailsMetadata | null = null;
+      let limitWarning: PlatformRestriction | undefined;
+      if (!commentsOnly) try {
+        const { stdout, stderr } = await (deps.run ?? runNativeProcess)({
+          command: tools.paths.ytDlp!, args: [...baseYtDlp(tools), "--skip-download", "--print", youtubeSourceMetadataTemplate, "--", video.url],
+          cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304, stopOnStderr: text => Boolean(youtubeRestriction(text)),
+        });
+        limitWarning = youtubeRestriction(stderr);
+        const json = JSON.parse(stdout) as Record<string, unknown>;
+        meta = readSourceDetailsMeta({ ...parseYoutubeSourceMeta(json), description: json.description, channelUrl: json.channel_url ?? json.uploader_url });
       } catch (error) {
-        if (error instanceof StudioJobError && (error.code === "video_paced" || error.code === "video_rate_limited")) {
-          throw new StudioJobError(error.code, `YouTube is on a cooldown for this Mac. Try ${action} again in about ${Math.max(1, Math.ceil((error.retryAfterSeconds ?? 60) / 60))} minutes.`, false);
-        }
-        throw error;
+        const restriction = error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
+        if (restriction || limitWarning) throw restriction ?? limitWarning;
+        signal.throwIfAborted();
+        if (error instanceof StudioJobError) throw error;
+        metadataError = "YouTube did not return video details.";
       }
-    };
-    let metadataError: string | undefined;
-    let meta: SourceDetailsMetadata | null = null;
-    let limitWarning: StudioJobError | undefined;
-    if (!commentsOnly) try {
-      const { stdout, stderr } = await paced(() => (deps.run ?? runNativeProcess)({
-        command: tools.paths.ytDlp!, args: [...baseYtDlp(tools), "--retries", "0", "--extractor-retries", "0", "--skip-download", "--print", youtubeSourceMetadataTemplate, "--", video.url],
-        cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304,
-      }));
-      const failure = classifyYtDlpFailure(stderr);
-      if (failure === "rate_limited" || failure === "bot_check") limitWarning = stopForLimit(failure);
-      const json = JSON.parse(stdout) as Record<string, unknown>;
-      meta = readSourceDetailsMeta({ ...parseYoutubeSourceMeta(json), description: json.description, channelUrl: json.channel_url ?? json.uploader_url });
-    } catch (error) {
-      signal.throwIfAborted();
-      if (error instanceof StudioJobError) throw error;
-      if (error instanceof CompanionProcessError) {
-        const failure = classifyYtDlpFailure(error.stderr);
-        if (failure === "rate_limited" || failure === "bot_check") throw stopForLimit(failure);
-      }
-      metadataError = "YouTube did not return video details.";
-    }
 
-    if (meta) await save({ meta });
-    if (limitWarning) throw limitWarning;
-    const sentIds = new Set<string>();
-    const publish = async (rows: SourceDetailsRow[]) => {
-      const newRows: SourceDetailsRow[] = [];
-      for (const row of rows) {
-        if (sentIds.has(row.id)) continue;
-        if (sentIds.size >= SOURCE_DETAILS_LIMIT) break;
-        sentIds.add(row.id);
-        newRows.push(row);
-      }
-      if (newRows.length) await save({ rows: newRows });
-    };
-    const collectChrome = async (): Promise<Collection> => {
-      const result = await paced(() => (deps.collect ?? collectInChrome)(chrome, video, signal, publish, stopForLimit, commentsOnly,
-        reason => report("source_details_chrome_failed", { reason }))).catch(error => {
-        if (!commentsOnly || !(error instanceof StudioJobError) || error.code !== "source_details_browser") throw error;
-        return { status: "unavailable" as const, reason: error.message, unresolved_reply_threads: 0 };
-      });
-      report("source_details_collected", { collector: "chrome", outcome: result.status, rowsSent: sentIds.size, unresolvedReplyThreads: result.unresolved_reply_threads });
-      return result;
-    };
-    let result: Collection;
-    let reportedCommentCount: number | null = null;
-    if (commentsOnly) {
-      // Both collectors use one paced session. Chrome runs only when the bounded extraction is incomplete.
-      const extracted = await paced(async () => {
-        try {
-          return await collectWithYtDlp(deps.run ?? runNativeProcess, tools, video.url, signal, stopForLimit);
-        } catch (error) {
+      try { if (meta) await save({ meta }); }
+      finally { if (limitWarning) throw limitWarning; }
+      const sentIds = new Set<string>();
+      const publish = async (rows: SourceDetailsRow[]) => {
+        const newRows: SourceDetailsRow[] = [];
+        for (const row of rows) {
+          if (sentIds.has(row.id)) continue;
+          if (sentIds.size >= SOURCE_DETAILS_LIMIT) break;
+          sentIds.add(row.id);
+          newRows.push(row);
+        }
+        if (newRows.length) await save({ rows: newRows });
+      };
+      const collectChrome = async (): Promise<Collection> => {
+        const result = await (deps.collect ?? collectInChrome)(chrome, video, signal, publish, commentsOnly,
+          reason => report("source_details_chrome_failed", { reason })).catch(error => {
+          if (!commentsOnly || !(error instanceof StudioJobError) || error.code !== "source_details_browser") throw error;
+          return { status: "unavailable" as const, reason: error.message, unresolved_reply_threads: 0 };
+        });
+        report("source_details_collected", { collector: "chrome", outcome: result.status, rowsSent: sentIds.size, unresolvedReplyThreads: result.unresolved_reply_threads });
+        return result;
+      };
+      let result: Collection;
+      let reportedCommentCount: number | null = null;
+      if (commentsOnly) {
+        // Both collectors use one paced session. Chrome runs only when the bounded extraction is incomplete.
+        const extracted = await collectWithYtDlp(deps.run ?? runNativeProcess, tools, video.url, signal).catch(error => {
+          if (error instanceof PlatformRestriction || error instanceof StudioJobError) throw error;
+          const restriction = error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
+          if (restriction) throw restriction;
           signal.throwIfAborted();
-          if (error instanceof StudioJobError) throw error;
-          const failure = error instanceof CompanionProcessError ? classifyYtDlpFailure(error.stderr) : "unknown";
-          if (failure === "rate_limited" || failure === "bot_check") throw stopForLimit(failure);
-          report("source_details_extractor_failed", { reason: failure });
+          report("source_details_extractor_failed", { reason: error instanceof CompanionProcessError ? classifyYtDlpFailure(error.stderr) : "unknown" });
           return null;
+        });
+        reportedCommentCount = extracted?.expected ?? null;
+        const extractedRows = extracted?.rows ?? [];
+        for (let offset = 0; offset < extractedRows.length; offset += SOURCE_DETAILS_BATCH) {
+          await publish(extractedRows.slice(offset, offset + SOURCE_DETAILS_BATCH));
         }
-      });
-      reportedCommentCount = extracted?.expected ?? null;
-      const extractedRows = extracted?.rows ?? [];
-      for (let offset = 0; offset < extractedRows.length; offset += SOURCE_DETAILS_BATCH) {
-        await publish(extractedRows.slice(offset, offset + SOURCE_DETAILS_BATCH));
-      }
-      const complete = extracted?.confirmedEmpty || (sentIds.size > 0 && sentIds.size < SOURCE_DETAILS_LIMIT &&
-        reportedCommentCount !== null && sentIds.size === reportedCommentCount && extracted?.clean);
-      report("source_details_collected", { collector: "yt_dlp", outcome: complete ? "reached_end" : sentIds.size ? "limited" : "unavailable", rowsSent: sentIds.size });
-      if (complete) {
-        result = { status: "reached_end", unresolved_reply_threads: 0,
-          ...(extracted?.confirmedEmpty ? { reason: extracted.emptyReason } : {}) };
+        const complete = extracted?.confirmedEmpty || (sentIds.size > 0 && sentIds.size < SOURCE_DETAILS_LIMIT &&
+          reportedCommentCount !== null && sentIds.size === reportedCommentCount && extracted?.clean);
+        report("source_details_collected", { collector: "yt_dlp", outcome: complete ? "reached_end" : sentIds.size ? "limited" : "unavailable", rowsSent: sentIds.size });
+        if (complete) {
+          result = { status: "reached_end", unresolved_reply_threads: 0,
+            ...(extracted?.confirmedEmpty ? { reason: extracted.emptyReason } : {}) };
+        } else {
+          const browser = sentIds.size < SOURCE_DETAILS_LIMIT ? await collectChrome() : null;
+          if (browser?.reportedCommentCount != null) {
+            reportedCommentCount = Math.max(browser.reportedCommentCount, reportedCommentCount ?? 0);
+          }
+          const browserComplete = browser?.status === "reached_end" && browser.reportedCommentCount != null &&
+            browser.reportedCommentCount === reportedCommentCount && sentIds.size >= browser.reportedCommentCount;
+          result = browserComplete ? browser : {
+            status: sentIds.size ? "limited" : "unavailable",
+            unresolved_reply_threads: browser?.unresolved_reply_threads ?? 0,
+            reason: sentIds.size
+              ? "YouTube returned only part of the comments. Earlier saved comments are still available."
+              : extracted?.emptyReason ?? browser?.reason ?? "YouTube did not return comments. Try again.",
+          };
+        }
       } else {
-        const browser = sentIds.size < SOURCE_DETAILS_LIMIT ? await collectChrome() : null;
-        if (browser?.reportedCommentCount != null) {
-          reportedCommentCount = Math.max(browser.reportedCommentCount, reportedCommentCount ?? 0);
-        }
-        const browserComplete = browser?.status === "reached_end" && browser.reportedCommentCount != null &&
-          browser.reportedCommentCount === reportedCommentCount && sentIds.size >= browser.reportedCommentCount;
-        result = browserComplete ? browser : {
-          status: sentIds.size ? "limited" : "unavailable",
-          unresolved_reply_threads: browser?.unresolved_reply_threads ?? 0,
-          reason: sentIds.size
-            ? "YouTube returned only part of the comments. Earlier saved comments are still available."
-            : extracted?.emptyReason ?? browser?.reason ?? "YouTube did not return comments. Try again.",
-        };
+        result = meta?.commentCount === 0
+          ? { status: "reached_end", reason: "YouTube reports no comments for this video.", unresolved_reply_threads: 0 }
+          : await collectChrome();
+        reportedCommentCount = result.reportedCommentCount ?? null;
       }
-    } else {
-      result = meta?.commentCount === 0
-        ? { status: "reached_end", reason: "YouTube reports no comments for this video.", unresolved_reply_threads: 0 }
-        : await collectChrome();
-      reportedCommentCount = result.reportedCommentCount ?? null;
-    }
-    const reason = [metadataError, result.reason].filter(Boolean).join(" ").slice(0, 300);
-    await save({ outcome: metadataError && result.status === "reached_end" ? "interrupted" : result.status,
-      ...(reason ? { reason } : {}), unresolved: result.unresolved_reply_threads,
-      ...(reportedCommentCount === null ? {} : { reportedCommentCount }) });
-    if (commentsOnly && result.status === "unavailable" && !sentIds.size) {
-      throw new StudioJobError("source_comments_unavailable", reason || "YouTube did not return comments. Try again.", false);
-    }
-    return { sourceDetailsDone: true };
+      const reason = [metadataError, result.reason].filter(Boolean).join(" ").slice(0, 300);
+      await save({ outcome: metadataError && result.status === "reached_end" ? "interrupted" : result.status,
+        ...(reason ? { reason } : {}), unresolved: result.unresolved_reply_threads,
+        ...(reportedCommentCount === null ? {} : { reportedCommentCount }) });
+      if (commentsOnly && result.status === "unavailable" && !sentIds.size) {
+        throw new StudioJobError("source_comments_unavailable", reason || "YouTube did not return comments. Try again.", false);
+      }
+      return { sourceDetailsDone: true };
+    });
   };
 }
 
-async function collectWithYtDlp(run: ProcessRunner, tools: VideoTools, url: string, signal: AbortSignal,
-  stopForLimit: (kind: "rate_limited" | "bot_check") => StudioJobError) {
+async function collectWithYtDlp(run: ProcessRunner, tools: VideoTools, url: string, signal: AbortSignal) {
   const { stdout, stderr } = await run({
     command: tools.paths.ytDlp!,
-    args: [...baseYtDlp(tools, null, [`comment_sort=new;max_comments=${SOURCE_DETAILS_LIMIT},${SOURCE_DETAILS_LIMIT},${SOURCE_DETAILS_LIMIT},50`]),
-      "--retries", "0", "--extractor-retries", "0", "--skip-download", "--write-comments", "--no-quiet", "--print",
+    args: [...baseYtDlp(tools, [`comment_sort=new;max_comments=${SOURCE_DETAILS_LIMIT},${SOURCE_DETAILS_LIMIT},${SOURCE_DETAILS_LIMIT},50`]),
+      "--skip-download", "--write-comments", "--no-quiet", "--print",
       "%(.{comments,comment_count})j", "--", url],
-    cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304,
+    cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304, stopOnStderr: text => Boolean(youtubeRestriction(text)),
   });
-  const failure = classifyYtDlpFailure(stderr);
-  if (failure === "rate_limited" || failure === "bot_check") throw stopForLimit(failure);
+  const restriction = youtubeRestriction(stderr);
+  if (restriction) throw restriction;
   // yt-dlp's JSON comment_count counts extracted rows. Its progress line describes YouTube's total.
   const lines = stdout.trim().split(/\r?\n/);
   const data = JSON.parse(lines.find(line => line.startsWith("{")) ?? "") as Record<string, unknown>;
@@ -211,7 +190,7 @@ async function collectWithYtDlp(run: ProcessRunner, tools: VideoTools, url: stri
 async function collectInChrome(
   executablePath: string, video: { url: string; videoId: string }, signal: AbortSignal,
   rows: NonNullable<Parameters<typeof collectYoutubeComments>[5]>["rows"],
-  stopForLimit: (kind: "rate_limited" | "bot_check") => StudioJobError, preferNewest: boolean,
+  preferNewest: boolean,
   reportError: (reason: ReturnType<typeof classifyBrowserError>) => void,
 ): Promise<Collection> {
   // Use a temporary browser context. The saved YouTube profile remains available for related-video search.
@@ -223,24 +202,34 @@ async function collectInChrome(
   const combined = AbortSignal.any([timeout, signal, controller.signal]);
   const close = () => { void browser.close().catch(() => undefined); };
   combined.addEventListener("abort", close, { once: true });
-  let limitError: StudioJobError | undefined;
+  let limitError: PlatformRestriction | undefined;
   try {
     combined.throwIfAborted();
     const page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 900 } });
     await page.route(/^https:\/\/(?:[^/]+\.)?googlevideo\.com\//, route => route.abort());
     page.on("response", response => {
       const url = new URL(response.url());
-      if (url.hostname === "www.youtube.com" && response.status() === 429 && (url.pathname === "/watch" || url.pathname.startsWith("/youtubei/"))) {
-        limitError ??= stopForLimit("rate_limited");
+      const verifying = /(?:^|\.)google\.com$/.test(url.hostname) && url.pathname.startsWith("/sorry");
+      const youtube = /(?:^|\.)youtube\.com$/.test(url.hostname);
+      if (verifying || (youtube && response.status() === 429 && (response.request().isNavigationRequest() || url.pathname.startsWith("/youtubei/")))) {
+        const rateLimited = response.status() === 429;
+        limitError ??= new PlatformRestriction(verifying ? "verification" : "rate_limit", response.headers()["retry-after"], rateLimited);
         controller.abort();
       }
     });
     await page.goto(video.url + "&hl=en", { waitUntil: "domcontentloaded", timeout: 25_000 });
+    if (limitError) throw limitError;
+    if (/\/sorry(?:\/|\?|$)/.test(new URL(page.url()).pathname) || await page.locator("form#captcha-form").isVisible()) {
+      throw new PlatformRestriction("verification");
+    }
     const result = await collectYoutubeComments(page, video.videoId, SOURCE_DETAILS_LIMIT, undefined, preferNewest, { rows, signal: combined });
-    if (result.reason?.includes("browser verification")) throw stopForLimit("bot_check");
+    if (result.reason?.includes("browser verification")) throw new PlatformRestriction("verification");
+    const restriction = youtubeRestriction(result.reason ?? "");
+    if (restriction) throw restriction;
     return result;
   } catch (error) {
     if (limitError) throw limitError;
+    if (error instanceof PlatformRestriction) throw error;
     signal.throwIfAborted();
     if (error instanceof StudioJobError) throw error;
     reportError(classifyBrowserError(error));

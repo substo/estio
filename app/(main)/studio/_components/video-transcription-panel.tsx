@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Circle, Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { automationHref } from "@/lib/studio/automation-policy";
 import type { VideoStatus } from "@/lib/studio/video-transcription";
 import { VideoSlideTimeline } from "./video-slide-timeline";
 import { useBackoffRefresh } from "./auto-refresh";
@@ -33,6 +34,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   const { tone, text } = describeVideoState(latest, status.waiting, status.busyWith);
   const failure = status.lastAttempt ?? (tone === "bad" ? latest : null);
   const recovery = message || (failure ? failure.error_message ?? text : !latest && issue ? videoNotQueuedMessages[issue] : "");
+  const automationHold = [latest?.error_code, failure?.error_code].some(code => code?.startsWith("automation_"));
   const computerSetup = Boolean((!latest || message) && issue && !["no_authority", "service_error"].includes(issue))
     || status.waiting === "mac_paused" || status.waiting === "processing_off" || status.waiting === "tools_missing"
     || latest?.error_code === "video_tools_missing";
@@ -98,6 +100,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
         {busy && !pending && !status.steps.length ? <p className="mt-1 break-words text-muted-foreground">{currentStep?.detail || (latest?.status === "queued" && (status.waiting || latest.error_message) ? text
           : "You can stay here while Studio checks for updates.")}</p> : null}
         {progress && progress.stalledSeconds > 120 ? <p className="mt-1 text-muted-foreground">No recent update from your Mac. Studio is still checking.</p> : null}
+        {automationHold ? <Link className="fm-link mt-1 inline-block" href={`${automationHref}?from=studio#youtube-pacing`}>Automation settings</Link> : null}
         {!busy && recovery ? <p className="mt-1 break-words text-muted-foreground">{recovery}</p> : null}
         {!busy && ready && !recovery ? <p className="mt-1 text-muted-foreground">{latest?.transcript_applied === false
           ? "Your existing transcript is still saved. Retry transcription to use the Mac’s version."

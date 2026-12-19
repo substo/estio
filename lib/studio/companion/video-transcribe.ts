@@ -1,3 +1,6 @@
+import { AutomationPaused, createAutomationGuard, type AutomationGuard } from "./automation-guard";
+import { recommendedYoutubePacing } from "../automation-policy";
+import { youtubeRestriction } from "./youtube-restriction";
 import { checkSavedTranscript } from "./transcript-correction";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
@@ -53,11 +56,9 @@ export interface VideoTranscribeDeps {
   run?: ProcessRunner;
   tmpRoot?: string;
   readFile?: typeof readFile;
-  /** Test seams: the clock (cool-down) and the pause between player clients. */
+  /** Test seams for pacing and local processing. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-  /** Random 5-20 s pause between YouTube requests (seam for tests). */
-  jitterMs?: () => number;
   /** Where metadata and captions already fetched for a video are kept, so a re-run asks YouTube for nothing. Off when unset. */
   cacheDir?: string;
   ownedCacheDirectory?: (locationId: string, recordId: string) => Promise<string | undefined>;
@@ -65,7 +66,7 @@ export interface VideoTranscribeDeps {
   mediaCacheDir?: string;
   /** Diagnostic line for the companion log (never shown to users). */
   log?: (event: Record<string, unknown>) => void;
-  youtubePacing?: ReturnType<typeof createYoutubePacing>;
+  youtubePacing?: AutomationGuard;
 }
 const MB = 1024 * 1024;
 // No webpage URL: yt-dlp must not silently re-extract outside the paced fallback.
@@ -80,13 +81,6 @@ function slideMediaInfo(stdout: string) {
   if (!Number.isSafeInteger(resolution) || resolution < 1 || !codec || !/^[a-z0-9_]{1,24}$/.test(codec)) throw new Error("video_stream_missing");
   return { resolution, codec, detail: `yt-dlp, ${resolution}p ${codec === "h264" ? "H.264" : codec === "hevc" ? "H.265" : codec.toUpperCase()}` };
 }
-/** YouTube player clients, tried in order after yt-dlp's own default (null). Public videos only: no cookies or sign-in are ever used. */
-export const YOUTUBE_CLIENT_ORDER: ReadonlyArray<string | null> = [null, "tv", "web_safari", "mweb", "tv_simply"];
-/** After YouTube rate-limits or bot-checks this Mac, no YouTube request is made for this long. */
-export const YOUTUBE_COOLDOWN_SECONDS = 30 * 60;
-/** Human-like pacing: one YouTube request at a time, 5-20 s apart, and at most this many transcription jobs a rolling hour may touch YouTube (the metadata, captions and client retries of one job count once). */
-export const YOUTUBE_MAX_REQUESTS_PER_HOUR = 3;
-const defaultJitterMs = () => 5_000 + Math.floor(Math.random() * 15_000);
 export const MEDIA_CACHE_KEEP = 2;
 export const MEDIA_CACHE_DAYS = 14;
 /** Keep the newest few downloaded videos for a limited time; anything older goes. Best effort. */
@@ -102,15 +96,16 @@ export async function pruneMediaCache(dir: string, nowMs = Date.now(), scoped = 
   await Promise.all(files.filter((file, index) => index >= MEDIA_CACHE_KEEP || nowMs - file.at > MEDIA_CACHE_DAYS * 86_400_000)
     .map(file => rm(file.path, { force: true })));
 }
-export const baseYtDlp = (tools: VideoTools, client: string | null = null, youtubeArgs: string[] = []) => ["--ignore-config", "--no-playlist", "--no-cache-dir", "--quiet", "--no-progress", "--socket-timeout", "30", "--retries", "3",
+export const baseYtDlp = (tools: VideoTools, youtubeArgs: string[] = []) => ["--ignore-config", "--no-playlist", "--no-cache-dir", "--quiet", "--no-progress",
+  "--socket-timeout", "30", "--retries", "0", "--extractor-retries", "0", "--fragment-retries", "0",
   "--sleep-requests", "1", "--restrict-filenames", ...(tools.paths.ffmpeg ? ["--ffmpeg-location", dirname(tools.paths.ffmpeg)] : []),
   // Newer yt-dlp only enables deno by default; Homebrew node is passed by absolute path (a LaunchAgent PATH is minimal).
-  ...(tools.paths.node ? ["--js-runtimes", `node:${tools.paths.node}`] : []), ...(client || youtubeArgs.length ? ["--extractor-args", `youtube:${[...(client ? [`player_client=${client}`] : []), ...youtubeArgs].join(";")}`] : [])];
+  ...(tools.paths.node ? ["--js-runtimes", `node:${tools.paths.node}`] : []), ...(youtubeArgs.length ? ["--extractor-args", `youtube:${youtubeArgs.join(";")}`] : [])];
 export type YoutubeFailure = "rate_limited" | "bot_check" | "private" | "removed" | "age_restricted" | "network" | "unknown";
 /** Classify yt-dlp's error output. Text only informs the user message and the retry policy; it never selects a command. */
 export function classifyYtDlpFailure(stderr: string): YoutubeFailure {
-  if (/HTTP Error 429|too many requests/i.test(stderr)) return "rate_limited";
-  if (/sign in to confirm you.?re not a bot|confirm you.?re not a bot/i.test(stderr)) return "bot_check";
+  const restriction = youtubeRestriction(stderr);
+  if (restriction) return restriction.reason === "verification" ? "bot_check" : "rate_limited";
   if (/private video|members-only|join this channel/i.test(stderr)) return "private";
   if (/confirm your age|age-restricted|inappropriate for some users/i.test(stderr)) return "age_restricted";
   if (/video unavailable|has been removed|account.*terminated|no longer available|not available in your country|does not exist/i.test(stderr)) return "removed";
@@ -118,11 +113,8 @@ export function classifyYtDlpFailure(stderr: string): YoutubeFailure {
   return "unknown";
 }
 /** One accurate, user-facing failure per cause. Every message keeps the paste-a-transcript way out. */
-export function youtubeFailureError(kind: YoutubeFailure, retryAfterSeconds = YOUTUBE_COOLDOWN_SECONDS): StudioJobError {
-  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+function youtubeFailureError(kind: YoutubeFailure): StudioJobError {
   switch (kind) {
-    case "rate_limited": return new StudioJobError("video_rate_limited", `YouTube is rate-limiting this Mac. Studio will try again in about ${minutes} minutes; you can also paste a transcript instead.`, true, retryAfterSeconds);
-    case "bot_check": return new StudioJobError("video_rate_limited", `YouTube is asking this Mac to prove it is not a bot, which is usually a temporary limit on its connection. Studio will try again in about ${minutes} minutes; you can also paste a transcript instead.`, true, retryAfterSeconds);
     case "private": return new StudioJobError("video_private", "This video is private or members-only, so it cannot be transcribed. Paste a transcript instead.", false);
     case "removed": return new StudioJobError("video_unavailable", "YouTube says this video was removed or is not available. Paste a transcript instead.", false);
     case "age_restricted": return new StudioJobError("video_age_restricted", "This video is age-restricted and needs a YouTube sign-in, which Studio never uses. Paste a transcript instead.", false);
@@ -155,46 +147,15 @@ export function captionsFromJson3(data: unknown): TranscriptSegment[] {
 }
 function fail(code: string, message: string, retryable = false, retryAfter?: number): never { throw new StudioJobError(code, message, retryable, retryAfter); }
 
-/** One budget and cooldown for transcription and source details on this companion. */
-export function createYoutubePacing(deps: Pick<VideoTranscribeDeps, "now" | "sleep" | "jitterMs"> = {}) {
-  const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)));
-  /** Shared by every job on this Mac: one rate-limit answer from YouTube pauses all YouTube requests, not just this job. */
-  let blockedUntil = 0;
-  const jitter = deps.jitterMs ?? defaultJitterMs;
-  /** Serialised across every job on this Mac; a request waits for the previous one plus a random pause. */
-  let paceChain: Promise<unknown> = Promise.resolve(); let lastRequestAt = 0; const requestTimes: number[] = [];
-  const pace = <T,>(request: () => Promise<T>, session: { counted: boolean }): Promise<T> => {
-    const turn = paceChain.then(async () => {
-      const hourAgo = now() - 3_600_000;
-      while (requestTimes.length && requestTimes[0] < hourAgo) requestTimes.shift();
-      if (!session.counted && requestTimes.length >= YOUTUBE_MAX_REQUESTS_PER_HOUR) {
-        const wait = Math.ceil((requestTimes[0] + 3_600_000 - now()) / 1000);
-        throw new StudioJobError("video_paced", `Studio paces its YouTube requests to look like a person. It will try again in about ${Math.max(1, Math.ceil(wait / 60))} minutes; you can also paste a transcript instead.`, true, wait);
-      }
-      if (lastRequestAt) { const gap = jitter() - (now() - lastRequestAt); if (gap > 0) await sleep(gap); }
-      if (coolingDown() > 0) throw youtubeFailureError("rate_limited", coolingDown());
-      if (!session.counted) { session.counted = true; requestTimes.push(now()); }
-      lastRequestAt = now();
-      return request();
-    });
-    paceChain = turn.catch(() => undefined).then(() => { lastRequestAt = now(); });
-    return turn;
-  };
-  const coolingDown = () => Math.ceil((blockedUntil - now()) / 1000);
-  const block = (kind: "rate_limited" | "bot_check") => {
-    blockedUntil = now() + YOUTUBE_COOLDOWN_SECONDS * 1000;
-    return youtubeFailureError(kind);
-  };
-  return { pace, coolingDown, block };
+export function createYoutubePacing(now?: () => number) {
+  return createAutomationGuard({ platform: "YouTube", policy: () => recommendedYoutubePacing, now });
 }
 
 export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJobHandler {
   const run = deps.run ?? runNativeProcess;
   const read = deps.readFile ?? readFile;
   const now = deps.now ?? Date.now;
-  const { pace, coolingDown, block } = deps.youtubePacing ?? createYoutubePacing(deps);
-  let workingClient: string | null | undefined;
+  const pacing = deps.youtubePacing ?? createYoutubePacing(now);
   return async (job, context) => {
     if (job.payload.correctionOnly === true) {
       if (!deps.enabled()) fail("local_policy", "Turn on Mac processing to check the saved transcript.", true, 300);
@@ -282,10 +243,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       const data = JSON.parse(text);
       return Array.isArray(data?.captions?.segments) && data?.meta?.duration > 0 ? data : null;
     })().catch(() => null);
-    /** During a cool-down nothing asks YouTube; a video whose captions are already stored still gets its transcript (only the slide download waits). */
-    /** An older cache entry has no comments; it is only reused while cooling down, otherwise the one metadata request is made again so the page gets them. */
-    if (cached && !cached.source && coolingDown() <= 0) cached = null;
-    if (coolingDown() > 0 && !cached && !(slidesOnly && cachedMedia)) throw youtubeFailureError("rate_limited", coolingDown());
+    // Older captions can still serve an offline import when a refresh is held.
+    await pacing.refresh();
+    if (cached && !cached.source && !pacing.hold("media")) cached = null;
     const work = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "studio-video-"));
     /** Runs a script that writes {phase,percent,detail} to a progress file, and forwards it while the script works. */
     const withProgress = async <T,>(run: (progressFile: string) => Promise<T>): Promise<T> => {
@@ -297,61 +257,48 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     };
     const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
       if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, ...(command === tools.paths.python ? { niceness: 10 } : {}), ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
+      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout,
+        ...(command === tools.paths.ytDlp ? { stopOnStderr: (text: string) => Boolean(youtubeRestriction(text)) } : {}),
+        ...(command === tools.paths.python ? { niceness: 10 } : {}), ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
       catch (error) {
+        const restriction = command === tools.paths.ytDlp && error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
+        if (restriction) throw restriction;
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");
       }
     };
-    /** yt-dlp through the player-client ladder. A 429 stops everything and starts the cool-down; a bot check is tried on the other clients first. */
-    const session = { counted: false };
+    const session = pacing.session("media");
     const playbackFile = join(work, "playback.json");
     const logTiming = (phase: string, started: number, extra: Record<string, unknown> = {}) =>
       deps.log?.({ event: "video_io_timing", jobId: job.id, phase, elapsedMs: Math.round(performance.now() - started), ...extra });
-    const ytdlp = async (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
-      if (coolingDown() > 0) throw youtubeFailureError("rate_limited", coolingDown());
-      const order = workingClient === undefined ? YOUTUBE_CLIENT_ORDER : [workingClient, ...YOUTUBE_CLIENT_ORDER.filter(client => client !== workingClient)];
-      let last: unknown; let botChecked = false;
-      for (const [index, client] of order.entries()) {
-        const queuedAt = performance.now();
+    const ytdlp = (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal, onStdout?: ProcessRequest["onStdout"]) =>
+      pacing.run(session, processSignal, async () => {
+        if (!deps.enabled()) fail("local_policy", "Waiting for the Mac's processing settings.", true, 300);
+        const started = performance.now();
         try {
-          const out = await pace(async () => {
-            if (processSignal.aborted) throw new CompanionProcessError("cli_cancelled");
-            logTiming("youtube_pacing", queuedAt, { clientAttempt: index + 1 });
-            const started = performance.now();
-            try {
-              return await exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...(deps.cacheDir ? ["--cache-dir", join(deps.cacheDir, "yt-dlp")] : []), ...args], timeoutMs, maxOutputBytes, false, {}, processSignal, onStdout);
-            } finally { logTiming("youtube_process", started, { clientAttempt: index + 1 }); }
-          }, session);
-          workingClient = client;
-          return out;
+          const result = await exec(tools.paths.ytDlp!, [...baseYtDlp(tools, youtubeArgs),
+            ...(deps.cacheDir ? ["--cache-dir", join(deps.cacheDir, "yt-dlp")] : []), ...args],
+          timeoutMs, maxOutputBytes, false, {}, processSignal, onStdout);
+          const restriction = youtubeRestriction(result.stderr);
+          if (restriction) throw restriction;
+          return result;
         } catch (error) {
-          if (!(error instanceof CompanionProcessError) || ["cli_timeout", "cli_cancelled", "cli_unavailable", "cli_output_limit"].includes(error.code)) throw error;
-          last = error;
-          const kind = classifyYtDlpFailure(error.stderr);
-          if (kind === "rate_limited") throw block(kind);
-          if (kind === "bot_check") botChecked = true;
-          if (kind === "private" || kind === "removed") throw youtubeFailureError(kind);
-        }
-      }
-      if (botChecked) throw block("bot_check");
-      throw last;
-    };
+          if (error instanceof CompanionProcessError) {
+            const kind = classifyYtDlpFailure(error.stderr);
+            if (kind === "private" || kind === "removed" || kind === "age_restricted") throw youtubeFailureError(kind);
+          }
+          throw error;
+        } finally { logTiming("youtube_process", started); }
+      });
     /** Captions first: cheap, no media download. Original language, uploaded subtitles or YouTube's automatic ones. */
     let captionsMemo: Promise<{ segments: TranscriptSegment[]; language?: string } | null> | undefined;
     const captions = () => captionsMemo ??= cached ? Promise.resolve(cached.captions) : (async () => {
-      let stderr = "";
       try {
-        stderr = (await ytdlp(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", ".*-orig,en,en-.*", "--sub-format", "json3",
-          "-o", join(work, "captions.%(ext)s"), "--", video.url], 3 * 60_000)).stderr;
+        await ytdlp(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", ".*-orig,en,en-.*", "--sub-format", "json3",
+          "-o", join(work, "captions.%(ext)s"), "--", video.url], 3 * 60_000);
       } catch (error) { if (error instanceof StudioJobError) throw error; return null; }
       const picked = pickCaptionFile(await readdir(work));
-      if (!picked) {
-        // yt-dlp reports a rate-limited subtitle request as a warning and still exits 0.
-        if (/HTTP Error 429|too many requests/i.test(stderr)) throw block("rate_limited");
-        return null;
-      }
-      if ((await stat(join(work, picked.file))).size > 8 * MB) return null;
+      if (!picked || (await stat(join(work, picked.file))).size > 8 * MB) return null;
       const segments = normalizeSegments(captionsFromJson3(JSON.parse(String(await read(join(work, picked.file), "utf8")))), meta.duration + 60);
       const found = segments.map(s => s.text).join(" ").length >= 20 ? { segments, ...(picked.language ? { language: picked.language } : {}) } : null;
       if (found && cacheFile && !signal.aborted) {
@@ -381,7 +328,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       }
       throw new Error("video_media_missing");
     };
-    const audioFormat = ["-N", "4", "-f", "ba[abr>=48]/ba", "--format-sort-force", "-S", "+abr", "-o", join(work, "audio.%(ext)s")];
+    const audioFormat = ["-f", "ba[abr>=48]/ba", "--format-sort-force", "-S", "+abr", "-o", join(work, "audio.%(ext)s")];
     const downloadAudio = async () => {
       report("download", undefined, "Downloading audio for transcription");
       await ytdlp([...mediaLimits, ...audioFormat, "--", video.url], 40 * 60_000);
@@ -392,7 +339,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const savePlayback = visualToolsReady && !cachedMedia;
     const preparePlayback = async () => {
       if (!savePlayback) return;
-      // The file is append-only across player-client attempts. Keep the final record.
+      // Keep the final playback record if a bounded metadata retry wrote another one.
       const size = (await stat(playbackFile).catch(() => null))?.size ?? 0;
       if (size > 0 && size <= 4 * MB) {
         try {
@@ -443,13 +390,12 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
             }, 1000);
             try {
               // yt-dlp interprets unquoted numeric IDs as numbers. Format IDs are strings.
-              await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...mediaLimits, "-f", `bv*[format_id="${format.id}"]`,
-                "--sleep-requests", "0", "--no-check-formats", "--abort-on-unavailable-fragments", "--load-info-json", playbackFile, "-o", join(work, `${prefix}.%(ext)s`)],
-              remaining, 256 * 1024, false, {}, attemptSignal);
+              await ytdlp([...mediaLimits, "-f", `bv*[format_id="${format.id}"]`, "--no-check-formats", "--abort-on-unavailable-fragments",
+                "--load-info-json", playbackFile, "-o", join(work, `${prefix}.%(ext)s`)], remaining, 256 * 1024, [], attemptSignal);
               return await boundedFile(prefix, /^(mp4|mkv|webm)$/);
             } catch (error) {
               if (slidesSignal.aborted) throw error;
-              if (error instanceof CompanionProcessError && classifyYtDlpFailure(error.stderr) === "rate_limited") throw block("rate_limited");
+              if (error instanceof AutomationPaused) throw error;
               // yt-dlp can exit successfully without a file when --max-filesize
               // skips a rendition. Both that case and an overrun get a fallback.
               if (!oversize.signal.aborted && !(error instanceof Error && ["video_media_too_large", "video_media_missing"].includes(error.message))) throw error;
@@ -460,7 +406,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           }
           throw new Error("video_no_slide_format");
         };
-        if (reusablePlayback && coolingDown() <= 0) {
+        if (reusablePlayback) {
           try {
             path = await download("reused-video");
           } catch (error) {
@@ -573,7 +519,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       else if (!payload.gate) {
         try {
           const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
-          const out = await ytdlp([...limits, ...audioFormat, "--sleep-requests", "0", "--no-check-formats", "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`,
+          const out = await ytdlp([...limits, ...audioFormat, "--no-check-formats", "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`,
             ...(savePlayback ? ["--print-to-file", `before_dl:${PLAYBACK_TEMPLATE}`, playbackFile] : []), "--", video.url],
             40 * 60_000, 4 * MB, [], signal, () => report("download", undefined, "Downloading audio for transcription"));
           setMetadata(JSON.parse(out.stdout), out.stderr);
@@ -601,11 +547,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         setMetadata(JSON.parse(out.stdout), out.stderr);
         await preparePlayback();
         if (commentsTooLarge && source) source.commentsError = "Comments exceeded the safe size limit. Use Fetch comments to try again.";
-        if (classifyYtDlpFailure(out.stderr) === "rate_limited") {
-          const error = block("rate_limited");
-          if (source) await deps.api.meta?.(lease, source).catch(() => undefined);
-          throw error;
-        }
       } catch (error) {
         if (error instanceof StudioJobError) throw error;
         if (error instanceof CompanionProcessError && error.code === "cli_output_limit") {
@@ -616,14 +557,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       }
       // The fast audio path prints before download. Older cache entries can also lack comments.
       // Keep the transcript independent of this bounded, best-effort request.
-      if ((downloadedAudio || cached) && source && !source.comments.length && source.commentCount !== 0 && coolingDown() <= 0) {
+      if ((downloadedAudio || cached) && source && !source.comments.length && source.commentCount !== 0) {
         try {
           const out = await ytdlp(["--skip-download", "--write-comments", "--print", "%(.{comments,comment_count})j", "--", video.url],
             90_000, 4 * MB, [commentExtractorArgs]);
           const collected = parseYoutubeSourceMeta(JSON.parse(out.stdout), out.stderr);
           source.comments = collected.comments;
           source.commentsError = collected.commentsError;
-          if (classifyYtDlpFailure(out.stderr) === "rate_limited") block("rate_limited");
         } catch (error) {
           if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
           source.commentsError = "Comments could not be loaded during import. Use Fetch comments to try again.";
@@ -679,7 +619,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         if (typeof result.language === "string" && /^[a-z]{2,12}$/.test(result.language)) language = result.language;
         if (!segments.length) throw new Error("empty_transcript");
       } catch (error) {
-        if (error instanceof StudioJobError && error.code === "worker_lease_lost") throw error;
+        if (error instanceof AutomationPaused && !cached || error instanceof StudioJobError && error.code === "worker_lease_lost") throw error;
         audioFailure = error; segments = [];
       }
       if (!segments.length) {

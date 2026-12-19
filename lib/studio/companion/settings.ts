@@ -1,3 +1,4 @@
+import { defaultAutomationSettings, type AutomationConfig } from "../automation-policy";
 import { defaultDeviceConfig, readDeviceConfig, type StudioDeviceConfig } from "../devices-policy";
 import type { ConfigAck, HeartbeatState } from "./http-queue";
 import type { Hardware } from "./discovery";
@@ -20,11 +21,17 @@ export class DeviceSettings {
   config: StudioDeviceConfig = defaultDeviceConfig;
   appliedVersion = 0;
   pendingAck: ConfigAck | undefined;
+  automation: AutomationConfig = { version: 0, value: defaultAutomationSettings };
+  automationConfirmed = false;
   /** Returns true when a new config version arrived (so the caller can ack promptly). */
   update(state: HeartbeatState | null, sentAck?: ConfigAck): boolean {
     if (sentAck && this.pendingAck?.version === sentAck.version) this.pendingAck = undefined;
     if (!state) return false;
     this.state = { processingEnabled: state.processingEnabled, paused: state.paused };
+    if (state.automation && state.automation.version >= this.automation.version) {
+      this.automation = state.automation;
+      this.automationConfirmed = true;
+    }
     // Version 0 = nothing saved yet (defaults, nothing to acknowledge). A restart re-applies and re-acks the current version.
     if (state.config.version === 0 || state.config.version === this.appliedVersion) return false;
     const { config, ack } = applyDesiredConfig(state.config);

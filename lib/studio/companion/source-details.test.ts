@@ -27,7 +27,7 @@ const row = { id: "parent", parentId: null, text: "A visible comment", author: "
 test("fetches metadata without downloading or asking yt-dlp for comments, then saves browser batches before completion", async () => {
   const batches: SourceDetailsBatch[] = [];
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(),
     run: async request => {
       assert.ok(request.args.includes("--skip-download"));
       assert.ok(!request.args.includes("--write-comments"));
@@ -59,9 +59,10 @@ test("refreshes comments using bounded yt-dlp and skips Chrome after a complete 
   const outcomes: SourceDetailsBatch[] = [];
   const added: number[] = [];
   let fetch = 0;
+  let now = 60_000;
   let inserted = 0;
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(() => now),
     run: async request => {
       assert.ok(request.args.includes("--skip-download") && request.args.includes("--write-comments"));
       assert.ok(request.args.includes("youtube:comment_sort=new;max_comments=250,250,250,50"));
@@ -92,6 +93,7 @@ test("refreshes comments using bounded yt-dlp and skips Chrome after a complete 
   });
   for (let attempt = 0; attempt < 3; attempt++) {
     assert.deepEqual(await handler(commentsJob, context()), { sourceDetailsDone: true });
+    now += 3_600_000;
   }
   assert.deepEqual(added, [2, 2, 0]);
   assert.deepEqual(outcomes.map(batch => batch.reportedCommentCount), [2, 4, 4]);
@@ -103,7 +105,7 @@ test("refreshes comments using bounded yt-dlp and skips Chrome after a complete 
 test("Chrome supplements an incomplete extraction, but cannot declare an unverified end", async () => {
   const batches: SourceDetailsBatch[] = [];
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(),
     run: async () => ({ stdout: extractorOutput(4, { comment_count: 1, comments: [{ id: row.id, text: row.text }] }), stderr: "" }),
     save: async (_lease, batch) => { batches.push(batch); return true; },
     collect: async (_chrome, _video, _signal, publish) => {
@@ -123,8 +125,9 @@ test("Chrome supplements an incomplete extraction, but cannot declare an unverif
 test("counts an extractor and Chrome fallback as one hourly request per click", async () => {
   let extractions = 0;
   let browserReads = 0;
+  let now = 60_000;
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(() => now),
     run: async () => {
       extractions++;
       return { stdout: extractorOutput(2, { comment_count: 1, comments: [{ id: row.id, text: row.text }] }), stderr: "" };
@@ -136,10 +139,13 @@ test("counts an extractor and Chrome fallback as one hourly request per click", 
       return { status: "reached_end", unresolved_reply_threads: 0, reportedCommentCount: 2 };
     },
   });
-  for (let attempt = 0; attempt < 3; attempt++) await handler(commentsJob, context());
-  await assert.rejects(handler(commentsJob, context()), /cooldown/);
-  assert.equal(extractions, 3);
-  assert.equal(browserReads, 3);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await handler(commentsJob, context());
+    now += 60_000;
+  }
+  await assert.rejects(handler(commentsJob, context()), { code: "automation_hourly_limit" });
+  assert.equal(extractions, 2);
+  assert.equal(browserReads, 2);
 });
 
 test("an empty extraction needs an explicit zero and a successful comment read", async () => {
@@ -151,7 +157,7 @@ test("an empty extraction needs an explicit zero and a successful comment read",
     const batches: SourceDetailsBatch[] = [];
     let opened = false;
     const handler = createSourceDetailsHandler({
-      tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+      tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(),
       run: async () => ({ stdout: extractorOutput(0, JSON.parse(stdout)), stderr }),
       save: async (_lease, batch) => { batches.push(batch); return true; },
       collect: async () => { opened = true; return { status: "limited", unresolved_reply_threads: 0 }; },
@@ -171,7 +177,7 @@ test("an empty extraction needs an explicit zero and a successful comment read",
 test("fails visibly when Chrome is unavailable and yt-dlp finds no rows despite a positive count", async () => {
   const batches: SourceDetailsBatch[] = [];
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(),
     run: async () => ({ stdout: extractorOutput(57, { comment_count: 0, comments: [] }), stderr: "" }),
     save: async (_lease, batch) => { batches.push(batch); return true; },
     collect: async () => {
@@ -188,7 +194,7 @@ test("retries the same batch after a proxy reset and keeps HTTP details out of t
   const bodies: unknown[] = [];
   const logs: Record<string, unknown>[] = [];
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(),
     log: event => { logs.push(event); },
     run: async () => ({ stdout: "{}", stderr: "" }),
     save: (lease, batch) => deviceCall("https://substo.com", null, "source_details_batch", { ...lease, ...batch }, z.boolean(), {
@@ -215,7 +221,7 @@ test("retries the same batch after a proxy reset and keeps HTTP details out of t
 test("reports a rejected batch without retrying a permanent HTTP error", async () => {
   let requests = 0;
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing({ jitterMs: () => 0 }),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(),
     run: async () => ({ stdout: "{}", stderr: "" }),
     save: (lease, batch) => deviceCall("https://substo.com", null, "source_details_batch", { ...lease, ...batch }, z.boolean(), {
       fetcher: async () => { requests++; return new Response("Private upstream error", { status: 400 }); },
@@ -231,7 +237,7 @@ test("reports a rejected batch without retrying a permanent HTTP error", async (
 
 test("a 429 warning saves available metadata and blocks another fetch before it touches YouTube", async () => {
   const batches: SourceDetailsBatch[] = [];
-  const pacing = createYoutubePacing({ jitterMs: () => 0 });
+  const pacing = createYoutubePacing();
   let requests = 0;
   const handler = createSourceDetailsHandler({
     tools, chrome: async () => "/chrome", enabled: () => true, pacing,
@@ -239,10 +245,24 @@ test("a 429 warning saves available metadata and blocks another fetch before it 
     save: async (_lease, batch) => { batches.push(batch); return true; },
     collect: async () => assert.fail("Chrome must stay closed during a cooldown"),
   });
-  await assert.rejects(handler(job, context()), /30 minutes/);
+  await assert.rejects(handler(job, context()), { code: "automation_rate_limit" });
   assert.equal(batches[0].meta?.title, "Test");
-  assert.ok(pacing.coolingDown() > 1700);
-  await assert.rejects(handler(job, context()), /cooldown/);
+  assert.equal(pacing.hold("comments")?.reason, "rate_limit");
+  await assert.rejects(handler(commentsJob, context()), { code: "automation_rate_limit" });
+  assert.equal(requests, 1);
+});
+
+test("extractor verification stops Chrome fallback and puts both job buckets on hold", async () => {
+  const pacing = createYoutubePacing();
+  let requests = 0;
+  const handler = createSourceDetailsHandler({
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing,
+    run: async () => { requests++; return { stdout: "", stderr: "Sign in to confirm you’re not a bot" }; },
+    save: async () => assert.fail("There is nothing to save"),
+    collect: async () => assert.fail("Verification must stop Chrome fallback"),
+  });
+  await assert.rejects(handler(commentsJob, context()), { code: "automation_verification" });
+  await assert.rejects(handler(job, context()), { code: "automation_verification" });
   assert.equal(requests, 1);
 });
 

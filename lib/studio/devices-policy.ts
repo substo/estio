@@ -1,3 +1,4 @@
+import { automationReportSchema } from "./automation-policy";
 import { readTrendsBrowserCapability } from "./trends/devices/companion";
 import { readTrendsRelayCapability } from "./trends/devices/relay-policy";
 import { correctionCheck } from "./transcript-correction-policy";
@@ -188,6 +189,8 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   // Trends relay (phase 5, subtask 3): the protocol version only. The server refuses a relay lease for a Mac that does not report it.
   const trendsRelay = readTrendsRelayCapability(v.trendsRelay);
   if (trendsRelay) result.trendsRelay = trendsRelay;
+  const automation = automationReportSchema.safeParse(v.automation);
+  if (automation.success) result.automation = automation.data;
   if (v.deviceAiRouteVersion === 1) result.deviceAiRouteVersion = 1;
   if (v.nativeSubscriptionVersion === 1) {
     result.nativeSubscriptionVersion = 1;
@@ -483,7 +486,10 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     const { importKnowledgeOnly, ownerVideoOnly, waitForOwnerVideo, ...claim } = readDeviceCommand("claim", v);
     return { ...claim, resourceMode: v.resourceMode };
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeLibrarySectionsVersion === knowledgeLibrarySectionsVersion ? { knowledgeLibrarySectionsVersion } : {}), ...(v.knowledgeMaintenanceVersion === knowledgeMaintenanceVersion ? { knowledgeMaintenanceVersion } : {}), ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}), ...(v.knowledgeProjectOverviewVersion === 1 ? { knowledgeProjectOverviewVersion: 1 } : {}), ...(v.knowledgeProjectContinuationVersion === 1 ? { knowledgeProjectContinuationVersion: 1 } : {}), ...(v.knowledgeProjectOllamaVersion === 1 ? { knowledgeProjectOllamaVersion: 1 } : {}), ...(v.knowledgeProjectTopicVersion === 1 ? { knowledgeProjectTopicVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true,
+    ...(typeof v.sourceCommentsReady === "boolean" ? { sourceCommentsReady: v.sourceCommentsReady } : {}),
+    ...(typeof v.sourceMetadataReady === "boolean" ? { sourceMetadataReady: v.sourceMetadataReady } : {}),
+    ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeLibrarySectionsVersion === knowledgeLibrarySectionsVersion ? { knowledgeLibrarySectionsVersion } : {}), ...(v.knowledgeMaintenanceVersion === knowledgeMaintenanceVersion ? { knowledgeMaintenanceVersion } : {}), ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}), ...(v.knowledgeProjectOverviewVersion === 1 ? { knowledgeProjectOverviewVersion: 1 } : {}), ...(v.knowledgeProjectContinuationVersion === 1 ? { knowledgeProjectContinuationVersion: 1 } : {}), ...(v.knowledgeProjectOllamaVersion === 1 ? { knowledgeProjectOllamaVersion: 1 } : {}), ...(v.knowledgeProjectTopicVersion === 1 ? { knowledgeProjectTopicVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "knowledge_agent_tool") {

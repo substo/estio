@@ -2,6 +2,7 @@ import { businessProfileSchema } from "@/lib/business-profile/schema";
 import { onboardingStateSchema } from "@/lib/onboarding/state";
 import { brandProfileSchema } from "@/lib/brand-profile/schema";
 import { z } from "zod";
+import { automationSettingsSchema } from "../studio/automation-policy";
 import { SETTINGS_DOMAINS, type SettingsDomain } from "./constants";
 import { AiAutomationConfigSchema } from "@/lib/ai/automation/config";
 import { contactProfileVerificationConfigSchema } from "@/lib/ai/contact-profile-verification/config";
@@ -192,6 +193,7 @@ export const SETTINGS_DOMAIN_SCHEMAS: Record<SettingsDomain, z.ZodTypeAny> = {
     [SETTINGS_DOMAINS.LOCATION_BUSINESS]: businessProfileSchema,
     [SETTINGS_DOMAINS.LOCATION_ONBOARDING]: onboardingStateSchema,
     [SETTINGS_DOMAINS.LOCATION_PUBLIC_SITE]: publicSiteSchema,
+    [SETTINGS_DOMAINS.LOCATION_AUTOMATION]: automationSettingsSchema,
     [SETTINGS_DOMAINS.LOCATION_AI]: aiSchema,
     [SETTINGS_DOMAINS.LOCATION_INTEGRATIONS]: locationIntegrationsSchema,
     [SETTINGS_DOMAINS.LOCATION_CRM]: locationCrmSchema,

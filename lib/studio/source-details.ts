@@ -4,7 +4,7 @@ import { getStudioAccess, type StudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { readSourceDetailsCount, readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, type SourceDetailsMode, type SourceDetailsState } from "./source-details-policy";
-import { sourceDetailsMacWait, type SourceDetailsMac } from "./source-details-readiness";
+import { sourceDetailsAutomationHold, sourceDetailsMacWait, type SourceDetailsMac } from "./source-details-readiness";
 import { studioDb } from "./studio-db";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
 
@@ -65,6 +65,7 @@ export async function readSourceDetails(access: StudioAccess, recordId: string, 
     mode,
     status: data?.status ?? "idle", error: data?.error ?? null, meta: readSourceDetailsMeta(data?.meta), rows,
     waitingForMac: data?.status === "queued" ? sourceDetailsMacWait(data.mac, mode) : null,
+    automationHold: data?.status === "queued" ? sourceDetailsAutomationHold(data.mac, mode) : null,
     reportedCommentCount: readSourceDetailsCount(data?.reported_count),
     fetchedComments, fetchedReplies, outcome: readSourceDetailsOutcome(latest?.outcome),
     reason: typeof latest?.reason === "string" ? latest.reason : null,

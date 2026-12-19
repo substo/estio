@@ -1,3 +1,4 @@
+import type { AutomationHold } from "./automation-policy";
 import { readSourceMeta, type SourceComment, type SourceMeta } from "./youtube-source-meta";
 
 export const SOURCE_DETAILS_LIMIT = 250;
@@ -13,6 +14,7 @@ export type SourceDetailsState = {
   status: "idle" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
   error: string | null;
   waitingForMac: string | null;
+  automationHold?: AutomationHold | null;
   meta: SourceDetailsMetadata | null;
   rows: SourceDetailsRow[];
   fetchedComments: number;

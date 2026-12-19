@@ -44,6 +44,8 @@ export interface ProcessRequest {
   /** Interactive servers (Codex app-server): keep stdin open and stop the process once stdout satisfies this. */
   until?: (stdout: string) => boolean;
   onStdout?: (chunk: Buffer) => void;
+  /** Stop on a provider refusal recognized in a complete stderr line. */
+  stopOnStderr?: (text: string) => boolean;
   /** Inspect bounded stdout on failure before it is discarded. */
   onFailureStdout?: (stdout: string) => void;
 }
@@ -79,7 +81,7 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
   };
   const stop = (code: CompanionProcessError["code"]) => {
     if (failure) return;
-    failure = new CompanionProcessError(code); killGroup("SIGTERM");
+    failure = new CompanionProcessError(code, request.stopOnStderr ? stderr.slice(-4000) : ""); killGroup("SIGTERM");
     killTimer = setTimeout(() => killGroup("SIGKILL"), 250);
   };
   const timer = setTimeout(() => stop("cli_timeout"), request.timeoutMs ?? 90_000);
@@ -92,7 +94,13 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
       if (isOut) {
         stdout += chunk.toString("utf8");
         request.onStdout?.(chunk);
-      } else stderr += chunk.toString("utf8");
+      } else {
+        stderr += chunk.toString("utf8");
+        if (request.stopOnStderr) {
+          const lastLine = stderr.lastIndexOf("\n");
+          if (lastLine >= 0 && request.stopOnStderr(stderr.slice(0, lastLine))) stop("cli_failed");
+        }
+      }
       if (isOut && request.until && !satisfied && !failure && request.until(stdout)) { satisfied = true; child.stdin.end(); killGroup("SIGTERM"); }
     });
   }

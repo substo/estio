@@ -25,3 +25,13 @@ test("a queued fetch distinguishes a ready Mac from a local processing hold", ()
     knowledgeBackgroundWait: "memory_pressure" } }, "comments", now) ?? "", /Waiting for memory/);
   assert.match(sourceDetailsMacWait({ ...ready, report: { ...ready.report, sourceCommentsVersion: undefined } }, "comments", now) ?? "", /update/);
 });
+
+test("queued fetches show current automation holds for the matching bucket", async () => {
+  const { sourceDetailsAutomationHold } = await import("./source-details-readiness");
+  const mac = { ...ready, report: { ...ready.report, automation: {
+    protocol: 1, configVersion: 0, youtube: { comments: { reason: "hourly_limit", retryAt: now + 30_000 }, media: null },
+  } } };
+  assert.deepEqual(sourceDetailsAutomationHold(mac, "comments", now), { reason: "hourly_limit", retryAt: now + 30_000 });
+  assert.equal(sourceDetailsAutomationHold(mac, "details", now), null);
+  assert.equal(sourceDetailsAutomationHold(mac, "comments", now + 30_000), null);
+});

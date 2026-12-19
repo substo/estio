@@ -1,3 +1,4 @@
+import { activeAutomationHold, automationReportSchema } from "./automation-policy";
 import { deviceBackgroundWait, deviceOnline, deviceProcessingBlock } from "./devices-policy";
 import type { SourceDetailsMode } from "./source-details-policy";
 
@@ -23,4 +24,10 @@ export function sourceDetailsMacWait(mac: SourceDetailsMac | null, mode: SourceD
   if (!deviceBackgroundWait(report)) return null;
   if (report.knowledgeBackgroundWait === "memory_pressure") return "Waiting for memory to become available on your Mac.";
   return "Waiting for your Mac’s resources to become available.";
+}
+
+export function sourceDetailsAutomationHold(mac: SourceDetailsMac | null, mode: SourceDetailsMode, now = Date.now()) {
+  if (!mac || !deviceOnline(mac.seenAt, mac.report ?? {}, now)) return null;
+  const report = automationReportSchema.safeParse(mac.report?.automation);
+  return report.success ? activeAutomationHold(report.data.youtube[mode === "comments" ? "comments" : "media"], now) : null;
 }

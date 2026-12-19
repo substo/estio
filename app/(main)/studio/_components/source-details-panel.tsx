@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { automationHref, automationHoldMessage, automationRetryLabel } from "@/lib/studio/automation-policy";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { sourceDetailsCount, type SourceDetailsMode, type SourceDetailsState } from "@/lib/studio/source-details-policy";
@@ -76,11 +78,12 @@ export function SourceDetailsPanel({ locationId, recordId, initial, canFetch, yo
   const action = (mode: SourceDetailsMode) => {
     if (!canFetch) return null;
     const active = submitting === mode || (running && details?.mode === mode);
+    const queued = details?.mode === mode && details.status === "queued" && !submitting;
     const label = mode === "comments" ? "comments" : "details";
     return <Button type="button" className="shrink-0" size="sm" variant="outline"
       onClick={() => void request(mode)} disabled={Boolean(submitting) || running}>
-      {active ? <Loader2 aria-hidden="true" className="mr-1.5 h-4 w-4 motion-safe:animate-spin" /> : null}
-      {active ? `Fetching ${label}` : `Fetch ${label}`}
+      {active && !queued ? <Loader2 aria-hidden="true" className="mr-1.5 h-4 w-4 motion-safe:animate-spin" /> : null}
+      {queued ? "Fetch queued" : active ? `Fetching ${label}` : `Fetch ${label}`}
     </Button>;
   };
   const status = (mode: SourceDetailsMode) => {
@@ -93,11 +96,17 @@ export function SourceDetailsPanel({ locationId, recordId, initial, canFetch, yo
     const result = mode === "comments"
       ? `Saved ${counts} from this fetch.`
       : "Fetch finished.";
+    const hold = current?.status === "queued" ? current.automationHold : null;
     const text = error || (current ? pollError ||
-      (current.status === "queued" ? `Fetch queued. ${current.waitingForMac ?? "Waiting for your paired Mac."}`
+      (current.status === "queued" ? current.waitingForMac ?? (hold ? "" : "Waiting for your paired Mac.")
         : current.status === "running" ? `Loading on your Mac · ${counts} added`
         : current.status === "succeeded" ? [result, current.reason].filter(Boolean).join(" ") : "") : "");
-    return text ? <p role={error ? "alert" : "status"} className="text-sm text-muted-foreground">{text}</p> : null;
+    return text || hold ? <div role={error ? "alert" : "status"} className="text-sm text-muted-foreground">
+      {text ? <p>{text}</p> : null}
+      {hold ? <p>{automationHoldMessage(hold)}{"retryAt" in hold ? <> Earliest retry <time dateTime={new Date(hold.retryAt).toISOString()}>{automationRetryLabel(hold.retryAt)}</time>.</> : null}
+        {" "}<Link className="fm-link" href={`${automationHref}?from=studio#youtube-pacing`}>Automation settings</Link>
+      </p> : null}
+    </div> : null;
   };
   return <>
     <DetailsSection meta={details?.meta ?? legacy} description={details?.meta?.description || description} channelUrl={details?.meta?.channelUrl ?? channelUrl}

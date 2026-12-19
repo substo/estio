@@ -1,6 +1,7 @@
 /** Reviewed Server Actions for the generic CRM. Unknown modules/exports fail closed.
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
+  "settings/automation/actions.ts": ["saveAutomationAction"],
   "settings/website/actions.ts": ["saveWebsitePublicationAction"],
   "settings/website/redirects/actions.ts": ["manageWebsiteRedirectAction"],
   "companies/actions.ts": [

@@ -9,6 +9,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   { href: "/settings/knowledge", label: "Knowledge", description: "Shared review preferences, search, and AI controls.", firstPartyOnly: true },
   { href: "/settings/ai", label: "AI", description: "Connections, models, fallback order, and usage limits.", firstPartyOnly: true },
   { href: "/settings/voices", label: "Voices", description: "Narration voices: choose, record, clone, design and preview.", firstPartyOnly: true },
+  { href: "/settings/automation", label: "Automation", description: "YouTube pacing and Studio schedules.", firstPartyOnly: true },
   { href: "/settings/computer", label: "Devices", description: "Manage paired computers and mobile devices.", firstPartyOnly: true },
   { href: "/settings/team", label: "Team", description: "Members, roles, and invitations.", adminOnlyIn: "estio" },
   { href: "/settings/notifications", label: "Notifications", description: "Task reminders, quiet hours, and browser push." },

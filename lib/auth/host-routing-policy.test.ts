@@ -219,7 +219,7 @@ test("Substo reaches the shared /settings pages and may return to them after sig
     assert.equal(classifySubstoRoute(path), "blocked", path);
     assert.equal(safeAuthRedirect(path, "substo"), "/studio");
   }
-  for (const path of ["/settings/computer", "/settings/general", "/settings/team", "/settings/notifications", "/settings/website", "/settings/website/domains", "/settings/website/redirects"]) {
+  for (const path of ["/settings/computer", "/settings/automation", "/settings/general", "/settings/team", "/settings/notifications", "/settings/website", "/settings/website/domains", "/settings/website/redirects"]) {
     assert.equal(classifySubstoRoute(path), "settings", path);
     assert.equal(safeAuthRedirect(path, "substo"), path);
   }

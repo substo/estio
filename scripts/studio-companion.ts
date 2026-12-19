@@ -1,4 +1,6 @@
 #!/usr/bin/env tsx
+import { automationProtocol, recommendedYoutubePacing } from "../lib/studio/automation-policy";
+import { createAutomationGuard, fileAutomationStore } from "../lib/studio/companion/automation-guard";
 import { createConversationRecovery } from "../lib/studio/companion/knowledge-conversation-recovery";
 import { knowledgeMaintenanceVersion } from "../lib/studio/knowledge-maintenance-policy";
 import { KnowledgeOllama } from "../lib/studio/companion/knowledge-ollama";
@@ -52,7 +54,7 @@ import { runNativeProcess } from "../lib/studio/companion/process";
 import { discoverVideoTools, videoProcessEnvironment, type VideoTools } from "../lib/studio/companion/video-tools";
 import { createFootageTranscriber } from "../lib/studio/companion/footage-transcript";
 import { createSourceDetailsHandler, sourceDetailsWriter } from "../lib/studio/companion/source-details";
-import { createVideoTranscribeHandler, createYoutubePacing } from "../lib/studio/companion/video-transcribe";
+import { createVideoTranscribeHandler } from "../lib/studio/companion/video-transcribe";
 import { createVideoDeviceApi } from "../lib/studio/companion/video-api";
 import { fileURLToPath } from "node:url";
 import { createExportApi, createVideoAssembleHandler } from "../lib/studio/companion/video-assemble";
@@ -73,14 +75,16 @@ import { createTrendsDeviceApi } from "../lib/studio/companion/trends-browser-ap
 import { runTrendsRelay } from "../lib/studio/companion/trends-relay-command";
 import { TRENDS_RELAY_PROTOCOL_VERSION } from "../lib/studio/trends/devices/relay-policy";
 
-const version = "studio-companion-111";
+const version = "studio-companion-112";
 const rediscoverMs = 10 * 60_000;
-const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
+const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login | youtube-resume --verified | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
   youtube_browser_missing: "Google Chrome was not found on this Mac. Install it, then run youtube-login again.",
   trends_browser_missing: "Google Chrome was not found on this Mac. Install it, then run trends-browser again.",
   unsafe_trends_profile: "The Trends browser profile folder is not safe to use. Remove STUDIO_TRENDS_PROFILE or fix the folder permissions.",
   setup_replaced: "`setup` with a pasted device token was replaced by browser pairing. Run: npm run start:studio-companion -- pair --origin <https origin> --name 'My Mac'",
+  automation_busy: "YouTube work is still finishing on this Mac. Try the resume command again in a few seconds.",
+  automation_storage: "The Companion could not read or save its automation history. Check the Mac’s Companion logs.",
   invalid_arguments: usage, invalid_app_origin: "Use the app's https origin, for example --origin https://substo.com",
   pairing_denied: "Pairing was denied in the browser.", pairing_expired: "The pairing code expired. Run pair again.",
   pairing_consumed: "This pairing was already used. Run pair again.", invalid_pairing_url: "The app returned an unexpected approval link. Pairing stopped.",
@@ -132,6 +136,16 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     finally { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal); }
     return;
   }
+  if (command === "youtube-resume") {
+    if (rest.length !== 1 || rest[0] !== "--verified") throw new Error("invalid_arguments");
+    const guard = createAutomationGuard({ platform: "YouTube", policy: () => recommendedYoutubePacing,
+      store: fileAutomationStore(defaultConfigDir(), "youtube") });
+    const resumed = await guard.resumeVerification().catch(error => {
+      throw new Error(error.code ?? "automation_storage");
+    });
+    console.log(resumed ? "YouTube verification hold cleared. Current rate limits and pacing still apply." : "There is no YouTube verification hold on this Mac.");
+    return;
+  }
   const { flags, once } = parseArgs(rest);
   if (command === "youtube-login") { await openYoutubeLogin(); return; }
   if (command === "pair") {
@@ -177,6 +191,10 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const instanceId = randomUUID();
     const workerId = `mac:${config.deviceId}:${process.pid}`;
     const settings = new DeviceSettings();
+    const youtubePacing = createAutomationGuard({ platform: "YouTube",
+      policy: () => settings.automation.value.youtube ?? recommendedYoutubePacing,
+      store: fileAutomationStore(defaultConfigDir(), "youtube"), onChange: () => pulse() });
+    await youtubePacing.refresh();
     const ollama = new KnowledgeOllama(undefined, resources.current);
     let knowledgeOllamaModels = await ollama.discover(controller.signal);
     const localKnowledgeReady = () => knowledgeOllamaModels.length > 0;
@@ -216,7 +234,9 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let knowledgeT3Conversations: Awaited<ReturnType<typeof knowledgeT3ConversationCapability>> = "unavailable";
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
     let knowledgeProjectRoots = await projectRootInventory(await allowedRepositories());
-    const capabilities = () => ({ trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), trendsRelay: { protocolVersion: TRENDS_RELAY_PROTOCOL_VERSION }, ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
+    const capabilities = () => ({ automation: { protocol: automationProtocol,
+      configVersion: settings.automationConfirmed ? settings.automation.version : null,
+      youtube: { comments: youtubePacing.hold("comments"), media: youtubePacing.hold("media") } }, trendsBrowser: trendsBrowserCapability(readProfileIdentitySync(trendsBrowserProfile())), trendsRelay: { protocolVersion: TRENDS_RELAY_PROTOCOL_VERSION }, ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeLibrarySectionsVersion, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
       knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels, knowledgeResourceVersion: companionResourceVersion, knowledgeBackgroundWait: resources.waitReason(),
       videoSynthesisVersion: 1, knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, subjectCreationVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), sourceCommentsVersion: 1, videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
@@ -278,7 +298,10 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const inner = createDeviceStudioQueue(credentials, {
       knowledgeCompletionDirectory: join(defaultConfigDir(), `knowledge-completions-${config.deviceId}`),
       capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
-      (localKnowledgeReady() || (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version))), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
+      (localKnowledgeReady() || (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version))), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing
+        && (settings.automationConfirmed || !youtubePacing.hold("comments") && !youtubePacing.hold("media")),
+      sourceAutomationReady: () => ({ sourceCommentsReady: !youtubePacing.hold("comments"), sourceMetadataReady: !youtubePacing.hold("media") }),
+      configAck: () => settings.pendingAck,
       erasureCacheAck: erasureCache.acknowledgements,
       onHeartbeat: (state, sentAck, sentErasure) => {
         if (state?.erasureCache) void erasureCache.reconcile(state.erasureCache, sentErasure).catch(() => {
@@ -295,6 +318,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       } });
     const sendHeartbeat: StudioQueue["heartbeat"] = async (...args) => {
       knowledgeProjectRoots = await projectRootInventory(await allowedRepositories());
+      await youtubePacing.refresh();
       try { await inner.heartbeat(...args); }
       catch (error) {
         log({ event: "device_heartbeat_failure", ...deviceFailureDetails(error) });
@@ -303,7 +327,12 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     };
     let last: Parameters<StudioQueue["heartbeat"]> | undefined; let pulsing = false;
     pulse = () => { if (!last || pulsing) return; pulsing = true; void sendHeartbeat(...last).catch(() => {}).finally(() => { pulsing = false; }); };
-    const queue: StudioQueue = { ...inner, heartbeat: (...args) => { last = args; return sendHeartbeat(...args); } };
+    const queue: StudioQueue = { ...inner, heartbeat: (...args) => { last = args; return sendHeartbeat(...args); },
+      claim: async (...args) => {
+        await youtubePacing.refresh();
+        return inner.claim(...args);
+      },
+    };
     let nextDiscovery = providers.codex === unready ? 0 : Date.now() + rediscoverMs;
     let nextModelRefresh = 0;
     let nextCliCheck = 0;
@@ -360,7 +389,6 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const research = createOnboardingResearchHandler({ adapter: p => adapters[p], enabled: () => gate().processing, usage: usageNow, deviceId: config.deviceId, reportRoute });
     const withShutdown = (handler: StudioJobHandler): StudioJobHandler => (job, context) => handler(job, { ...context, signal: AbortSignal.any([context.signal, controller.signal]) });
     const textRun = createSubscriptionTextRunHandler({ log, adapter: p => adapters[p], usage: usageNow, enabled: () => gate().processing, config: () => settings.config, configVersion: () => settings.appliedVersion });
-    const youtubePacing = createYoutubePacing();
     const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => gate().processing,
       tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials), log });
     /** The tools were discovered when the Mac last refreshed (and a job is only claimed when they are ready), so a job starts at once; only a missing tool is looked for again. */

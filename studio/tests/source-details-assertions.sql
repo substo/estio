@@ -18,6 +18,8 @@ DECLARE
  batch jsonb;
  j uuid;
  outcome jsonb;
+ held_request uuid:=gen_random_uuid();
+ held_command jsonb;
 BEGIN
  UPDATE studio.studio_devices SET processing_enabled=true,paused=false,
   report='{"handlers":["studio.source_details"],"sourceDetailsReady":true,"sourceCommentsVersion":1}'
@@ -100,6 +102,50 @@ BEGIN
      WHERE (location_id,record_id,video_id)=(loc,source_id,'dQw4w9WgXcQ'))<>5
    OR (SELECT result->>'reportedCommentCount' FROM studio.studio_jobs WHERE id=j AND status='succeeded') IS DISTINCT FROM '7'
  THEN RAISE EXCEPTION 'Repeat did not preserve saved rows and refresh the reported total'; END IF;
+ -- Updated Macs leave locally held work queued before issuing a lease.
+ UPDATE studio.studio_devices SET report=report||'{"automation":{"protocol":1}}' WHERE token_hash=h;
+ j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,held_request,'comments')->>'jobId')::uuid;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceCommentsReady":false,"sourceMetadataReady":true}');
+ IF claim#>>'{0,id}'=j::text OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=j AND status='queued' AND attempts=0)
+   OR j IS DISTINCT FROM (studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid(),'comments')->>'jobId')::uuid
+ THEN RAISE EXCEPTION 'A locally held fetch was claimed, counted, or duplicated'; END IF;
+
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceCommentsReady":true}');
+ lease:=jsonb_build_object('workerId','mac','jobId',j,'leaseToken',claim#>>'{0,lease_token}');
+ IF claim#>>'{0,id}' IS DISTINCT FROM j::text THEN RAISE EXCEPTION 'Eligible fetch was not claimed'; END IF;
+ PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"rows":[{"id":"held-then-resumed","text":"Kept while held"}]}');
+ held_command:=lease||'{"failure":{"code":"automation_rate_limit","message":"YouTube rate-limited this Mac.","retryable":true}}';
+ BEGIN
+  PERFORM studio.studio_source_details_device_command(other,'substo','fail',held_command);
+  RAISE EXCEPTION 'A foreign device could report a hold';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ IF studio.studio_source_details_device_command(h,'substo','fail',held_command||jsonb_build_object('leaseToken',gen_random_uuid()))<>'"lease_lost"'
+ THEN RAISE EXCEPTION 'A stale device lease deferred a fetch'; END IF;
+ outcome:=studio.studio_source_details_device_command(h,'substo','fail',held_command);
+ IF outcome<>'"deferred"' THEN RAISE EXCEPTION 'Expected deferral, got %',outcome; END IF;
+ outcome:=studio.studio_source_details_device_command(h,'substo','fail',held_command);
+ IF outcome<>'"lease_lost"'
+   OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=j AND status='queued' AND attempts=0 AND lease_owner IS NULL AND run_after>clock_timestamp())
+   OR NOT EXISTS (SELECT FROM studio.studio_source_details_comments WHERE job_id=j AND item_key='held-then-resumed')
+ THEN RAISE EXCEPTION 'Deferred fetch lost its queue position, attempt, or saved comments'; END IF;
+ UPDATE studio.studio_jobs SET run_after=clock_timestamp() WHERE id=j;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceCommentsReady":true}');
+ IF claim#>>'{0,id}' IS DISTINCT FROM j::text OR claim#>>'{0,attempts}' IS DISTINCT FROM '1'
+   OR claim#>>'{0,lease_token}' IS NOT DISTINCT FROM lease->>'leaseToken'
+ THEN RAISE EXCEPTION 'Deferred fetch did not resume with one attempt and a new lease'; END IF;
+ lease:=lease||jsonb_build_object('leaseToken',claim#>>'{0,lease_token}');
+ outcome:=studio.studio_source_details_device_command(h,'substo','fail',lease||'{"failure":{"code":"local_policy","message":"Processing is paused.","retryable":false}}');
+ IF outcome<>'"deferred"' THEN RAISE EXCEPTION 'A processing gate change must also release its claim'; END IF;
+ UPDATE studio.studio_jobs SET run_after=clock_timestamp() WHERE id=j;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceCommentsReady":true}');
+ lease:=lease||jsonb_build_object('leaseToken',claim#>>'{0,lease_token}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"rows":[{"id":"held-then-resumed","text":"Changed on resume"}]}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"outcome":"limited"}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','complete',lease||'{"result":{"sourceDetailsDone":true}}');
+ IF (SELECT count(*) FROM studio.studio_source_details_comments WHERE job_id=j AND item_key='held-then-resumed' AND data->>'text'='Kept while held')<>1
+   OR j IS DISTINCT FROM (studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,held_request,'comments')->>'jobId')::uuid
+ THEN RAISE EXCEPTION 'A completion replay duplicated the job or its comments'; END IF;
  j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid(),'comments')->>'jobId')::uuid;
  claim:=studio.studio_source_details_device_command(h,'substo','claim',base);
  UPDATE studio.studio_devices SET processing_enabled=false WHERE token_hash=h;

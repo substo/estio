@@ -542,3 +542,35 @@ test("a lost Knowledge completion reply resends the exact receipt without invoki
   assert.equal(bodies.length, 2);
   assert.equal(bodies[0], bodies[1]);
 });
+
+test("heartbeat applies Location pacing independently of legacy Mac setup and ignores stale replies", async () => {
+  const settings = new DeviceSettings();
+  const original = { processingEnabled: true, paused: false, config: { version: 0, value: {} }, commands: [] };
+  settings.update(original);
+  assert.equal(settings.automationConfirmed, false);
+  assert.deepEqual(settings.automation.value, { youtube: null });
+
+  const value = { youtube: { commentsPerHour: 3, mediaPerHour: 1, spacingSeconds: 60 } };
+  const queue = createDeviceStudioQueue(credentials, {
+    sourceAutomationReady: () => ({ sourceCommentsReady: false, sourceMetadataReady: true }),
+    onHeartbeat: state => { settings.update(state); },
+    fetcher: async (url, init) => {
+      const operation = String(url).split("/").at(-1);
+      if (operation === "heartbeat") return envelope({ ...original, automation: { version: 3, value } });
+      if (operation === "fail") return envelope("deferred");
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.sourceCommentsReady, false);
+      assert.equal(body.sourceMetadataReady, true);
+      return envelope({ jobs: [], maintenanceAllowed: true });
+    },
+  });
+  await queue.heartbeat("mac:test", null, new Date());
+  assert.equal(settings.automationConfirmed, true);
+  assert.deepEqual(settings.automation, { version: 3, value });
+  assert.equal(settings.appliedVersion, 0);
+  settings.update({ ...original, automation: { version: 2, value: { youtube: null } } });
+  assert.deepEqual(settings.automation, { version: 3, value });
+  await queue.claim("mac:test", 1, 120, "normal");
+  const result = await queue.fail(id, "mac:test", { code: "automation_hourly_limit", message: "Local limit", retryable: true }, id);
+  assert.equal(result, "deferred");
+});

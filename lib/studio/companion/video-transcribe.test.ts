@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { truncate } from "node:fs/promises";
 import { join } from "node:path";
-import { captionsFromJson3, classifyYtDlpFailure, createVideoTranscribeHandler, pickCaptionFile, YOUTUBE_CLIENT_ORDER, YOUTUBE_COOLDOWN_SECONDS, type VideoTranscribeDeps } from "./video-transcribe";
+import { captionsFromJson3, classifyYtDlpFailure, createVideoTranscribeHandler, pickCaptionFile, type VideoTranscribeDeps } from "./video-transcribe";
 import { createKnowledgeErasureCache } from "./knowledge-erasure-cache";
 import { createLocalTextAdapter, type LocalTextAdapter } from "./providers";
 import { CompanionProcessError, type ProcessRequest } from "./process";
@@ -39,7 +39,7 @@ const rendition = (id: string, height: number, filesize?: number) =>
   ({ format_id: id, width: Math.round(height * 16 / 9), height, ext: "mp4", vcodec: "avc1", ...(filesize === undefined ? {} : { filesize }) });
 const playback = (formats = [rendition("1080", 1080)], overrides: Record<string, unknown> = {}) => ({ ...meta, ...overrides, id: "aaaaaaaaaaa", formats });
 
-interface Options { formats?: ReturnType<typeof rendition>[]; oversizedIds?: string[]; skippedIds?: string[]; reusePlayback?: boolean; reuseFails?: boolean; oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; clientFailures?: Record<string, string>; failAll?: string; captionsWarning?: string; clock?: { t: number } }
+interface Options { formats?: ReturnType<typeof rendition>[]; oversizedIds?: string[]; skippedIds?: string[]; reusePlayback?: boolean; reuseFails?: boolean; oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; failAll?: string; captionsWarning?: string; clock?: { t: number } }
 function fixture(options: Options = {}) {
   const metas: unknown[] = []; const runs: ProcessRequest[] = []; const chunks: TranscriptSegment[][] = []; const reserved: FrameDeclaration[][] = []; const uploads: Uint8Array[] = []; let workdir = "";
   const api: VideoDeviceApi = {
@@ -58,8 +58,7 @@ function fixture(options: Options = {}) {
       runs.push(request); workdir = request.cwd;
       const [command, ...args] = [request.command, ...request.args];
       if (command === "/tools/yt-dlp") {
-        const client = args.includes("--extractor-args") ? (/player_client=([^;]+)/.exec(args[args.indexOf("--extractor-args") + 1])?.[1] ?? "default") : "default";
-        const failure = options.failAll ?? options.clientFailures?.[client];
+        const failure = options.failAll;
         if (failure) throw new CompanionProcessError("cli_failed", failure);
         if (args.includes("--print") && args[args.indexOf("--print") + 1].includes(",formats,")) {
           return { stdout: JSON.stringify(playback(options.formats, options.metaOverride)), stderr: "" };
@@ -324,7 +323,6 @@ test("device boundary: new operations keep lease fields, bound sizes and reject 
 
 const cookieFree = (runs: ProcessRequest[]) => runs.every(r => !r.args.some(a => /cookie|--username|--password/i.test(a)));
 const ytRuns = (f: { runs: ProcessRequest[] }) => f.runs.filter(r => r.command === "/tools/yt-dlp");
-const clientOf = (r: ProcessRequest) => r.args.includes("--extractor-args") ? (/player_client=([^;]+)/.exec(r.args[r.args.indexOf("--extractor-args") + 1])?.[1] ?? "default") : "default";
 
 test("yt-dlp failures are classified for accurate messages", () => {
   assert.equal(classifyYtDlpFailure("ERROR: unable to download video data: HTTP Error 429: Too Many Requests"), "rate_limited");
@@ -351,7 +349,7 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   const audio = f.runs.find(isAudioDownload)!;
   const video = f.runs.find(isSlideDownload)!;
   assert.ok(audio.args.includes("ba[abr>=48]/ba"));
-  assert.equal(audio.args[audio.args.indexOf("-N") + 1], "4");
+  assert.ok(!audio.args.includes("-N"), "download fragments use the native serial setting");
   assert.ok(audio.args.includes("--no-simulate"));
   assert.equal(f.runs.filter(r => r.args.includes("--print")).length, 2);
   assert.equal(formatSelected(video.args), 'bv*[format_id="1080"]');
@@ -392,34 +390,37 @@ test("progress is reported through the phases and a failed report never fails th
   assert.deepEqual([...new Set(seen)].slice(0, 5), ["info", "download", "transcribe", "save", "slides_scan"]);
 });
 
-test("player clients are tried in order, and the one that works is reused", async () => {
-  const f = fixture({ captions: true, parakeetFails: true, clientFailures: { default: "ERROR: unexpected response", tv: "ERROR: nothing useful" } });
+test("transcription uses yt-dlp without overriding its client or enabling retries", async () => {
+  const f = fixture({ captions: true, parakeetFails: true });
   const result = await createVideoTranscribeHandler(f.deps())(job(), context()) as { method: string };
   assert.equal(result.method, "youtube-captions-fallback");
-  const clients = ytRuns(f).filter(run => run.args.includes(url)).map(clientOf);
-  assert.deepEqual(clients.slice(0, 3), ["default", "tv", "web_safari"]);
-  assert.ok(clients.slice(3).every(c => c === "web_safari"), "later calls reuse the working client");
-  assert.deepEqual(YOUTUBE_CLIENT_ORDER, [null, "tv", "web_safari", "mweb", "tv_simply"]);
+  for (const { args } of ytRuns(f)) {
+    assert.ok(args.every(arg => !arg.includes("player_client")));
+    assert.equal(args[args.indexOf("--retries") + 1], "0");
+    assert.equal(args[args.indexOf("--fragment-retries") + 1], "0");
+  }
 });
 
 test("HTTP 429 stops at once, starts a cool-down and every job waits it out without touching YouTube", async () => {
   const clock = { t: 1_000_000 };
   const f = fixture({ failAll: "ERROR: unable to download video data: HTTP Error 429: Too Many Requests", clock });
   const handler = createVideoTranscribeHandler(f.deps());
-  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited" && e.retryable && /rate-limiting this Mac/.test(e.message) && /30 minutes/.test(e.message) && /paste a transcript/.test(e.message));
+  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_rate_limit" && e.retryable && e.retryAfterSeconds === 1800);
   assert.equal(ytRuns(f).length, 1, "no other client is hammered after a 429");
   const before = f.runs.length; clock.t += 10 * 60_000;
-  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited" && /20 minutes/.test(e.message));
+  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_rate_limit" && e.retryAfterSeconds === 1200);
   assert.equal(f.runs.length, before, "cool-down: no process was started");
-  clock.t += YOUTUBE_COOLDOWN_SECONDS * 1000;
-  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
+  clock.t += 30 * 60_000;
+  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_rate_limit");
   assert.ok(f.runs.length > before, "after the cool-down YouTube is tried again");
 });
 
-test("a bot check is tried on every client, then reported as a temporary limit; private and removed videos stop at once", async () => {
+test("verification stops immediately and requires human action; private and removed videos also stop", async () => {
   const bot = fixture({ failAll: "ERROR: Sign in to confirm you’re not a bot" });
-  await assert.rejects(createVideoTranscribeHandler(bot.deps())(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited" && /not a bot/.test(e.message) && e.retryable);
-  assert.equal(ytRuns(bot).length, YOUTUBE_CLIENT_ORDER.length);
+  const handler = createVideoTranscribeHandler(bot.deps());
+  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_verification" && !e.retryable);
+  await assert.rejects(handler(job(), context()), { code: "automation_verification" });
+  assert.equal(ytRuns(bot).length, 1);
   const priv = fixture({ failAll: "ERROR: Private video. Sign in if you've been granted access" });
   await assert.rejects(createVideoTranscribeHandler(priv.deps())(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_private" && !e.retryable && /paste a transcript/i.test(e.message));
   assert.equal(ytRuns(priv).length, 1);
@@ -429,20 +430,21 @@ test("a bot check is tried on every client, then reported as a temporary limit; 
 
 test("a rate-limited subtitle request (a warning with exit 0) is not mistaken for 'no captions'", async () => {
   const f = fixture({ parakeetFails: true, captionsWarning: "WARNING: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests" });
-  await assert.rejects(createVideoTranscribeHandler(f.deps())(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
+  await assert.rejects(createVideoTranscribeHandler(f.deps())(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_rate_limit");
 });
 
-test("YouTube requests are paced: jitter between them, and only a few jobs an hour may touch YouTube", async () => {
-  const waits: number[] = [];
+test("transcription enforces spacing and a separate hourly limit for logical jobs", async () => {
   const clock = { t: 1_000_000 };
   const f = fixture({ captions: true, clock });
-  const handler = createVideoTranscribeHandler({ ...f.deps(), sleep: async ms => { waits.push(ms); }, jitterMs: () => 12_000 });
-  await handler(job(), context());
-  assert.ok(waits.length > 0 && waits.every(ms => ms === 12_000), "a pause of the jittered length between YouTube requests");
+  const handler = createVideoTranscribeHandler(f.deps());
   const again = async () => { f.chunks.length = 0; return handler(job(), context()); };
-  await again(); await again();
-  await assert.rejects(again(), (e: unknown) => e instanceof StudioJobError && e.code === "video_paced" && e.retryable);
-  clock.t += 3_600_000 + 1;
+  await again();
+  await assert.rejects(again(), { code: "automation_minimum_spacing" });
+  clock.t += 60_000;
+  await again();
+  clock.t += 60_000;
+  await assert.rejects(again(), { code: "automation_hourly_limit" });
+  clock.t += 3_600_000;
   await again();
 });
 
@@ -464,7 +466,7 @@ test("during a YouTube cool-down, stored captions still give a transcript and Yo
   const clock = { t: 1_000_000 };
   const f = fixture({ failAll: "ERROR: unable to download video data: HTTP Error 429: Too Many Requests", clock });
   const handler = createVideoTranscribeHandler({ ...f.deps(), cacheDir });
-  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
+  await assert.rejects(handler(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_rate_limit");
   await writeFile(join(cacheDir, "aaaaaaaaaaa.json"), JSON.stringify({ meta: { title: "t", description: "", channel: "c", duration: 120, live: false },
     captions: { segments: [{ start: 0, end: 5, text: "A stored caption line that is long enough to keep." }], language: "en" } }));
   const before = f.runs.length; f.chunks.length = 0;
@@ -581,7 +583,7 @@ test("redo slides only: a missing cached video downloads once under the pacing r
   assert.equal(ytRuns(f).filter(isSlideDownload).length, 1, "the second redo reuses the cached file");
   const limited = fixture({ clock, failAll: "HTTP Error 429: Too Many Requests" });
   const emptyCache = await mkdtemp(join(tmpdir(), "media-cache-"));
-  await assert.rejects(createVideoTranscribeHandler({ ...limited.deps(), mediaCacheDir: emptyCache })(slidesJob(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
+  await assert.rejects(createVideoTranscribeHandler({ ...limited.deps(), mediaCacheDir: emptyCache })(slidesJob(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "automation_rate_limit");
   const broken = fixture({ extractFails: true });
   const result = await createVideoTranscribeHandler({ ...broken.deps(), mediaCacheDir })(slidesJob(), context()) as { visual: { status: string; error?: string } };
   assert.equal(result.visual.status, "failed"); assert.match(result.visual.error ?? "", /could not finish reading the slides/);

@@ -1,3 +1,4 @@
+import { automationHref, studioSchedulesHref } from "@/lib/studio/automation-policy";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { randomUUID } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
@@ -16,23 +17,26 @@ import { TrendsMonitorSchedules } from "../../_components/trends-monitor";
 export const dynamic = "force-dynamic";
 export default async function SchedulesPage({ params, searchParams }: {
   params: Promise<{  }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; from?: string }>;
 }) {
   const { locationId } = await studioRouteParams(params);
-  const page = knowledgePage((await searchParams).page);
+  const { page: pageParam, from } = await searchParams;
+  const page = knowledgePage(pageParam);
   const [result, monitoring] = await Promise.all([listStudioSchedules(locationId, page), monitors.list(locationId)]);
   if (!result) notFound();
   const canEdit = !(await auth()).actor;
   const newId = randomUUID();
-  const base = `/studio/schedules`;
+  const base = studioSchedulesHref;
+  const back = `${automationHref}?from=${from === "crm" ? "crm" : "studio"}`;
+  const pageHref = (next: number) => `${base}?page=${next}${from === "crm" ? "&from=crm" : ""}`;
   const empty = result.schedules.length === 0;
   return <FormPage width="form">
     <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Studio", href: "/studio" }, { label: "Schedules" }]} />
+      <Crumbs items={[{ label: "Automation", href: back }, { label: "Schedules" }]} />
       <h1 className="fm-title fm-title--compact">Schedules</h1>
       <p className="fm-lead">Repeat a research or content workflow for {result.access.locationName}. A new schedule starts off. Open it to run it once, then turn it on to repeat.</p>
     </header>
-    {!result.schedules.length && page > 0 ? <p className="fm-body">There are no more schedules. <Link className="fm-link" href={base}>Back to the first page</Link></p> : null}
+    {!result.schedules.length && page > 0 ? <p className="fm-body">There are no more schedules. <Link className="fm-link" href={pageHref(0)}>Back to the first page</Link></p> : null}
     {result.schedules.length ? <ul style={{ display: "grid", gap: "0.75rem", margin: 0, padding: 0, listStyle: "none" }} aria-label="Saved schedules">
       {result.schedules.map(schedule => <li key={`${schedule.id}:${schedule.version}`} className="fm-panel" style={{ gap: "0.75rem", padding: "1.1rem 1.25rem" }}>
         <div className="fm-split">
@@ -53,8 +57,8 @@ export default async function SchedulesPage({ params, searchParams }: {
       <div style={{ paddingTop: "0.9rem" }}>{empty ? <p className="fm-meta" style={{ marginBottom: "0.9rem" }}>No schedules yet. Pick a workflow and when it should repeat.</p> : null}<ScheduleForm key={newId} locationId={locationId} id={newId} locationTimeZone={result.access.timeZone} /></div>
     </details> : <p className="fm-body">Return to your own account to change schedules.</p>}
     {page > 0 || result.hasMore ? <nav aria-label="Schedule pages" className="fm-decision">
-      {page > 0 ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page - 1}`}>Previous</Link> : null}
-      {result.hasMore ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page + 1}`}>Next</Link> : null}
+      {page > 0 ? <Link className="fm-btn fm-btn--sm" href={pageHref(page - 1)}>Previous</Link> : null}
+      {result.hasMore ? <Link className="fm-btn fm-btn--sm" href={pageHref(page + 1)}>Next</Link> : null}
     </nav> : null}
     {monitoring.ok && monitoring.data ? <TrendsMonitorSchedules workspace={{
       board: monitoring.data, locationId, locationName: result.access.locationName, tenantWord: crmVocabulary(result.access.app).tenant,

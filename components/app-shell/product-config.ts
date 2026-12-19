@@ -19,6 +19,7 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react"
+import { automationHref, studioSchedulesHref } from "@/lib/studio/automation-policy";
 import type { ProductKey, ProductTarget } from "@/components/product-switcher"
 import type { AdminNavGroup } from "@/app/(main)/admin/_components/admin-navigation"
 import { openEstioStudioLocation } from "@/app/(main)/studio/actions"
@@ -46,7 +47,6 @@ export function studioNavGroups(studioLocationId: string | null): AdminNavGroup[
         { href: `${base}/content`, label: "Content", icon: Clapperboard, activePath: (pathname) => pathname.startsWith(`${base}/content`) },
         { href: `${base}/knowledge`, label: "Knowledge", icon: BookOpenText, activePath: (pathname) => pathname.startsWith(`${base}/knowledge`) },
         { href: `${base}/youtube`, label: "Discovery", icon: Compass, activePath: (pathname) => pathname.startsWith(`${base}/youtube`) },
-        { href: `${base}/schedules`, label: "Schedules", icon: CalendarClock, activePath: (pathname) => pathname.startsWith(`${base}/schedules`) },
         { href: `${base}/jobs`, label: "Jobs", icon: ListChecks, activePath: (pathname) => pathname.startsWith(`${base}/jobs`) },
       ],
     })
@@ -59,6 +59,7 @@ const settingsIcons: Record<string, typeof Settings> = {
   "/account/connections": PlugZap,
   "/settings/ai": Sparkles,
   "/settings/knowledge": BookOpenText,
+  [automationHref]: CalendarClock,
   "/settings/computer": Laptop,
   "/settings/voices": Mic,
   "/settings/team": UsersRound,
@@ -81,7 +82,8 @@ export function settingsNavGroup(product: ProductKey, sections: SettingsSection[
       href: `${href}?from=${product}`,
       label,
       icon: settingsIcons[href] ?? Settings,
-      activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`)),
+      activePath: pathname => pathname === href || (href !== "/settings" && pathname.startsWith(`${href}/`))
+        || (href === automationHref && (pathname === studioSchedulesHref || pathname.startsWith(`${studioSchedulesHref}/`))),
     })),
   }
 }
