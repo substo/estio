@@ -13,6 +13,7 @@ import { btn, solid, field, label } from "./ui";
 import { ConfirmButton } from "./confirm";
 import { FormButton, FormPage, FormScope } from "@/components/form";
 import { ago, canMerge, cp, WorkflowControls, type Checkpoint, type Job } from "./progress";
+import { IdentityProvider, type IdentityRefresh } from "./identity-session";
 import { AppMap, ProductList } from "./product";
 import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
@@ -67,7 +68,7 @@ function Workspace() {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const requests = useRef({ started: 0, applied: 0, nodes: [] as WorkspaceNode[] });
   const currentProductNode = (id: string) => requests.current.nodes.find(node => node.id === id);
-  const load = useCallback(async () => {
+  const load = useCallback(async (review?: IdentityRefresh) => {
     if (isDenied()) return;
     // The regular poll, Talk and a command refresh can overlap. An older response cannot replace a newer result.
     const request = ++requests.current.started;
@@ -75,7 +76,7 @@ function Workspace() {
       const data = await read<Data>("", AbortSignal.timeout(10_000));
       if (!data || !Array.isArray(data.jobs) || !Array.isArray(data.nodes) || !Array.isArray(data.edges))
         throw new Error("Invalid DearBuild snapshot");
-      if (isDenied() || request <= requests.current.applied) return;
+      if (isDenied() || request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
       requests.current.nodes = data.nodes;
       setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false });
@@ -85,9 +86,10 @@ function Workspace() {
         const subject = t.plan?.subject;
         return t.plan?.subjectReview || (subject && (revisions.get(subject.id) ?? 0) > subject.revision);
       }).map(t => t.id));
+      review?.receive(data);
       return data.nodes;
     } catch {
-      if (isDenied() || request <= requests.current.applied) return;
+      if (isDenied() || request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
       setSnapshot(previous => ({ ...previous, version: request, failed: true }));
     }
@@ -192,9 +194,12 @@ function Workspace() {
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
       {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
         openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
-      {data && product && <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} refreshProduct={load} currentProductNode={currentProductNode}
-        talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />}
-      {data && product && <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />}
+      {data && product && <IdentityProvider data={data} map={product.map} navigation={navigation} failed={failed}
+        talking={!!talkView} refresh={load} currentNode={currentProductNode} draft={reviewDraft}>
+        <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} refreshProduct={load} currentProductNode={currentProductNode}
+          talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />
+        <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />
+      </IdentityProvider>}
       {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
     </FormPage>
   </FormScope>;

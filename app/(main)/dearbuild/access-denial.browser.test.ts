@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { after, before, test, type TestContext } from "node:test";
-import { build } from "esbuild";
-import { chromium, type Browser, type Page } from "playwright";
-import postcss from "postcss";
-import tailwindcss from "tailwindcss";
+import { test } from "node:test";
+import type { Page } from "playwright";
+import { call, denied, open, origin, pollingStopped, reply } from "./offline-browser";
 import { subjectConflict } from "@/lib/build/talk-subject";
 import { workspaceNode, type WorkspaceNode } from "@/lib/build/workspace-view";
 import type { OwnerMemoryPage, OwnerMemoryRequest, OwnerMemoryTarget } from "@/lib/build/product-memory-api";
 import type { Job } from "./progress";
 import type { Talk } from "./talk";
 
-const origin = "https://dearbuild.fixture.invalid";
 const transcript = "Private conversation transcript";
 const mapEntry = "Private feature fixture";
 const memory = "Private memory fixture";
@@ -49,134 +45,10 @@ const snapshot = {
 };
 const empty = { control: null, nodes: [], edges: [], jobs: [] };
 
-type Call = { url: string; method: string; input: unknown; signal: AbortSignal };
-declare global {
-  interface Window {
-    dearBuildFixture: {
-      calls: Call[];
-      reply: (index: number, status: number, value: unknown, plain?: boolean) => void;
-      disconnect: (index: number) => void;
-      refreshes: number;
-    };
-  }
-}
-
-let browser: Browser, js: string, css: string;
-before(async () => {
-  const bundle = await build({
-    stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
-      import { createRoot } from "react-dom/client";
-      import Workspace from "./app/(main)/dearbuild/workspace";
-      import Design from "./app/(main)/dearbuild/design/design-page";
-      const pending = [];
-      const fixture = window.dearBuildFixture = {
-        calls: [], refreshes: 0,
-        reply(index, status, value, plain) {
-          pending[index].resolve(new Response(plain ? value : JSON.stringify(value), { status }));
-        },
-        disconnect(index) { pending[index].reject(new TypeError("Mock network failure")); },
-      };
-      // The fixture can finish a response after abort to exercise the client response guard.
-      window.fetch = (url, options) => {
-        if (!url.startsWith("/api/build")) throw new Error("Unexpected fetch " + url);
-        fixture.calls.push({ url, method: options.method ?? "GET",
-          input: options.body ? JSON.parse(options.body) : null, signal: options.signal });
-        return new Promise((resolve, reject) => pending.push({ resolve, reject }));
-      };
-      createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
-        ? <Design recorded={null} /> : <Workspace />);
-    ` },
-    bundle: true, write: false, jsx: "automatic", platform: "browser", format: "esm",
-    define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
-    plugins: [{
-      name: "stub-design-router",
-      setup(plugin) {
-        plugin.onResolve({ filter: /^next\/navigation$/ }, ({ path }) => ({ path, namespace: "fixture" }));
-        plugin.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-          contents: "export const useRouter = () => ({ refresh() { window.dearBuildFixture.refreshes++; } });",
-        }));
-      },
-    }],
-  });
-  js = bundle.outputFiles[0].text;
-  const globals = await postcss([tailwindcss]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
-  css = [
-    globals.css,
-    ...await Promise.all(["components/form/tokens.css", "components/form/form.css", "app/(main)/dearbuild/design/design-page.css"]
-      .map(path => readFile(path, "utf8"))),
-  ].join("\n");
-  browser = await chromium.launch({ channel: "chrome", args: ["--disable-background-networking"] });
-});
-after(async () => { await browser?.close(); });
-
-async function open(t: TestContext, { width = 1440, design = false, hash = "" } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
-  const errors: string[] = [];
-  t.after(async () => {
-    await context.close();
-    assert.deepEqual(errors, []);
-  });
-  const page = await context.newPage();
-  page.setDefaultTimeout(5000);
-  page.on("pageerror", error => errors.push(error.message));
-  let documents = 0;
-  await context.route("**/*", route => {
-    const url = new URL(route.request().url());
-    if (url.origin === origin) {
-      if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: js });
-      if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
-      if (["/dearbuild", "/dearbuild/design"].includes(url.pathname)) {
-        documents++;
-        return route.fulfill({ contentType: "text/html", body: `
-          <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-          <link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>
-        ` });
-      }
-    }
-    errors.push("Unexpected request " + url.href);
-    return route.abort();
-  });
-  await page.clock.install();
-  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + hash);
-  assert.deepEqual(errors, []);
-  return { page, documents: () => documents };
-}
-
-async function call(page: Page, index: number, url = "/api/build", input: unknown = null) {
-  await page.waitForFunction(i => window.dearBuildFixture?.calls.length > i, index);
-  const actual = await page.evaluate(i => {
-    const { url, method, input } = window.dearBuildFixture.calls[i];
-    return { url, method, input };
-  }, index);
-  assert.deepEqual(actual, { url, method: input ? "POST" : "GET", input });
-}
-
-function reply(page: Page, index: number, status: number, value: unknown, plain = false) {
-  return page.evaluate(({ index, status, value, plain }) => window.dearBuildFixture.reply(index, status, value, plain),
-    { index, status, value, plain });
-}
-
 async function populate(page: Page, data = snapshot) {
   await call(page, 0);
   await reply(page, 0, 200, data);
   await page.getByText(mapEntry, { exact: true }).waitFor();
-}
-
-async function denied(page: Page) {
-  const alert = page.getByRole("alert").filter({ hasText: "DearBuild access denied" });
-  await alert.waitFor();
-  assert.match(await alert.innerText(), /authorized Estio account/);
-  await page.waitForFunction(() => document.activeElement?.textContent === "Reload DearBuild");
-  assert.equal(await page.getByRole("dialog").count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("heading", { name: "Product", exact: true }).count(), 0);
-  assert.doesNotMatch(await page.locator("body").textContent() ?? "", /Private |private submitted|private draft|late response|Raw denial/);
-  assert.equal(await page.getByRole("navigation", { name: "DearBuild" }).getByRole("link").count(), 3);
-}
-
-async function pollingStopped(page: Page, count: number) {
-  await page.clock.fastForward(46_000);
-  assert.deepEqual(await page.evaluate(() => window.dearBuildFixture.calls.map(c => c.signal.aborted)), Array(count).fill(true));
 }
 
 test("an older snapshot denial clears private content, blocks a late success, and permits a fresh document", async t => {

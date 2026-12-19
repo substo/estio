@@ -1,6 +1,6 @@
 "use client";
-import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { applyFilters, areas, defaultFilters, kindWords, statusWords, statuses, type Feature, type Filters, type Kind, type ProductMap, type Status } from "@/lib/build/features";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { matches, applyFilters, areas, defaultFilters, kindWords, statusWords, statuses, type Feature, type Filters, type Kind, type ProductMap, type Status } from "@/lib/build/features";
 import { undescribed, type Profile } from "@/lib/build/contract";
 import { activePage, removedSource } from "@/lib/build/pages";
 import { suggestedReferences } from "@/lib/build/watch-suggestions";
@@ -8,6 +8,8 @@ import type { WorkspaceNode as MapNode } from "@/lib/build/workspace-view";
 import type { Release } from "@/lib/build/release";
 import { Chevron, Dot, StoryView, WorkItem, type Job } from "./progress";
 import type { ProductNavigation } from "./product-navigation";
+import { useIdentity } from "./identity-session";
+import { IdentityAction } from "./product-identity";
 import { ProductMemory, useProductMemory, type ProductMemorySession } from "./product-memory";
 import { btn, solid, field, label } from "./ui";
 import { selectTalkSubject, type TalkSelection } from "./talk-selection";
@@ -42,6 +44,12 @@ type TalkLink = { talkOf: (job: Job) => { id: string; title: string } | null; jo
 type Ask = (text: string, selection?: TalkSelection) => void;
 export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, refreshProduct, currentProductNode, talkOf, jobNeedsSubjectReview, openTalk }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; refreshProduct: () => Promise<MapNode[] | undefined>; currentProductNode: (id: string) => MapNode | undefined } & TalkLink) {
   const { filters, changeFilters, chooseApp, target, followEntry, cancel, findName, retry } = navigation;
+  const identity = useIdentity();
+  const noticeText = identity.disabled ? "Product naming is unavailable." : identity.message;
+  const notice = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (noticeText && document.activeElement === document.body) notice.current?.focus();
+  }, [noticeText]);
   const memory = useProductMemory(refreshProduct, currentProductNode);
   const { setActive } = memory;
   useLayoutEffect(() => { setActive(null); }, [filters, target, setActive]);
@@ -69,10 +77,37 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
     element?.focus({ preventScroll: true });
     element?.scrollIntoView({ block: "center" });
   }, [target]);
+  const [confirmed, setConfirmed] = useState<{ id: string; revision: number }>();
+  useLayoutEffect(() => {
+    const { saved } = identity;
+    if (!saved) return;
+    identity.setSaved(null);
+    const entry = map.byId.get(saved.id);
+    if (nodes !== saved.nodes || !entry || entry.nodeId !== saved.id || map.features.filter(f => f.id === saved.id).length !== 1) return;
+    // Open the returned row from this refresh only. This is a local expansion,
+    // never a name lookup, link redirect or optimistic change to the map.
+    const visible = matches(entry, filters) ? filters : {
+      app: filters.app && matches(entry, { app: filters.app }) ? filters.app : undefined,
+    };
+    changeFilters({ ...visible, statuses: filters.statuses.includes(entry.status) ? filters.statuses : [...filters.statuses, entry.status] });
+    if (location.hash) history.pushState(null, "", location.pathname + location.search);
+    setOpen(previous => new Set([...previous, entry.id]));
+    setConfirmed({ id: entry.id, revision: saved.revision });
+  }, [identity, nodes, map, filters, changeFilters]);
+  useLayoutEffect(() => {
+    if (!confirmed) return;
+    const element = document.getElementById("identity-confirmed");
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: "center" });
+  }, [confirmed]);
   const doneHidden = !filters.statuses.includes("done");
 
-  return <section aria-labelledby="product-heading" className="space-y-3">
-    <h2 id="product-heading" className={label}>Product</h2>
+  return <section aria-labelledby="product-heading" className="space-y-3" onClickCapture={identity.leaveEditor}>
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="product-heading" className={label}>Product</h2>
+      <IdentityAction />
+    </div>
+    {noticeText && <p ref={notice} tabIndex={-1} role="alert" className="text-sm">{noticeText}</p>}
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <form className="flex min-w-0 basis-full flex-wrap items-center gap-2 sm:basis-52 sm:grow" onSubmit={e => {
@@ -118,7 +153,9 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
       {(target.kind === "unavailable" || target.kind === "changed") && <button className={btn} onClick={retry}>Retry link</button>}
     </div>}
 
-    {!map.features.length ? <p className="rounded-xl bg-form-soft p-6 text-center text-sm text-muted-foreground">Nothing here yet. The Mac maps the code when it connects; new ideas start in Talk.</p>
+    {!map.features.length ? <p className="rounded-xl bg-form-soft p-6 text-center text-sm text-muted-foreground">Nothing here yet. {nodes.some(activePage) && !identity.disabled
+        ? <>Open a page under The app to describe its first feature. <button className="underline" onClick={() => document.getElementById("app-heading")?.focus()}>Browse pages</button></>
+        : "The Mac maps the code when it connects. New ideas start in Talk."}</p>
       : !shown.length ? <div className="space-y-2 rounded-xl bg-form-soft p-6 text-center text-sm">
         <p>Nothing matches{filtered ? " these filters" : ""}.</p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -132,7 +169,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
           className="flex w-full items-start gap-3 px-4 py-3.5 text-left hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none">
           <Dot status={f.status} className="mt-[7px]" />
           <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-baseline gap-x-2"><span className="font-medium">{f.name}</span>
+            <span className="flex flex-wrap items-baseline gap-x-2"><span className="min-w-0 font-medium [overflow-wrap:anywhere]">{f.name}</span>
               <span className="text-xs text-muted-foreground">{kindWords[f.kind]}{f.kind !== "technology" ? ` · ${f.areas.join(", ")}` : ""}</span></span>
             {f.summary && !expanded(f.id) && <span className="mt-0.5 block truncate text-sm text-muted-foreground">{f.summary}</span>}
           </span>
@@ -140,7 +177,12 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
           <span className="sr-only sm:hidden">{statusWords[f.status]}</span>
           <Chevron open={expanded(f.id)} />
         </button>
-        {expanded(f.id) && <div id={`detail-${f.id}`} onClickCapture={target?.kind === "pending" ? cancel : undefined}><Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
+        {expanded(f.id) && <div id={`detail-${f.id}`} onClickCapture={target?.kind === "pending" ? cancel : undefined}>
+          {confirmed?.id === f.id && confirmed.revision === nodeById.get(f.id)?.revision &&
+            <p id="identity-confirmed" role="status" tabIndex={-1} className="px-4 pb-2 text-sm text-form-accent [overflow-wrap:anywhere] sm:pl-[2.6rem]">
+              Confirmed {f.name}. You can record feedback or open Talk.
+            </p>}
+          <Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
           reveal={followEntry} byTech={t => { changeFilters({ ...defaultFilters, app: filters.app, tech: t }); document.getElementById("product-heading")?.scrollIntoView({ behavior: "smooth" }); }} /></div>}
       </li>)}</ul>}
     {!!shown.length && doneHidden && counts.done > 0 && <button className="text-sm text-muted-foreground underline underline-offset-2" onClick={() => set({ statuses: [...filters.statuses, "done"] })}>Show done · {counts.done}</button>}
@@ -169,7 +211,7 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
   const history = [...map.history].filter(([, h]) => h.entryIds.includes(f.id));
   const usedBy = f.kind === "process" ? map.features.filter(x => x.processIds.includes(f.id)) : f.kind === "technology" ? map.features.filter(x => x.kind !== "technology" && x.kind !== "process" && x.tech.includes(f.name)) : [];
   const described = node && node.spec.kind === "feature" ? clean(node.spec.purpose) : node && node.spec.purpose !== undescribed ? node.spec.purpose : null;
-  return <div className="space-y-4 pb-5 pl-[2.6rem] pr-5">
+  return <div className="space-y-4 pb-5 pl-4 pr-5 [overflow-wrap:anywhere] sm:pl-[2.6rem]">
     {f.story ? <StoryView story={f.story} /> : <p className="text-sm leading-relaxed">{described ?? (f.kind === "page" ? "This page isn't described yet. The daily review describes pages one at a time." : f.summary)}</p>}
     {f.tech.length > 0 && f.kind !== "technology" && <div className="flex flex-wrap items-center gap-1.5 text-sm"><span className="text-xs text-muted-foreground">Uses</span>
       {f.tech.map(t => <button key={t} onClick={() => byTech(t)} className="rounded-full bg-muted px-2.5 py-0.5 text-xs hover:bg-muted/70" title={`Show everything that uses ${t}`}>{t}</button>)}</div>}
@@ -193,6 +235,7 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
           <p>Record {f.id}</p>
         </div></Group>}
     </div>
+    {node && ((node.id === f.id && node.spec.kind === f.kind) || (f.kind === "page" && activePage(node))) && <IdentityAction node={node} />}
     <button className={btn} onClick={() => {
       memory.setActive(null);
       const selection = node?.id === f.id && node.spec.kind === f.kind ? selectTalkSubject(node, edition) : undefined;
@@ -205,12 +248,13 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
 const sections = ["CRM", "Studio", "Public website", "Platform admin", "DearBuild", "Account & onboarding"];
 /** The app as users see it: section › page › features. Names only; addresses and details when a page is opened. */
 export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: ProductMap; nodes: MapNode[]; edges: Edge[]; busy: boolean; send: Send; ask: (text: string) => void; reveal: (entry: Feature) => void }) {
+  const identity = useIdentity();
   const [section, setSection] = useState<string | null>(null), [page, setPage] = useState<string | null>(null);
   const pages = useMemo(() => nodes.filter(activePage).sort((a, b) => a.spec.name.localeCompare(b.spec.name)), [nodes]);
   // Work on a page: entries whose work reaches into the page itself (not just a shared folder above it).
   const workOn = useMemo(() => { const m = new Map<string, Feature[]>(); for (const f of map.features) for (const p of f.workPageIds) m.set(p, [...(m.get(p) ?? []), f]); return m; }, [map]);
-  return <section aria-labelledby="app-heading" className="space-y-3">
-    <h2 id="app-heading" className={label}>The app</h2>
+  return <section aria-labelledby="app-heading" className="space-y-3" onClickCapture={identity.leaveEditor}>
+    <h2 id="app-heading" tabIndex={-1} className={label}>The app</h2>
     <ul className="divide-y divide-form-line overflow-hidden rounded-xl bg-form-soft">{sections.map(s => { const list = pages.filter(p => p.spec.section === s), isOpen = section === s;
       const doing = list.filter(p => workOn.get(p.id)?.some(f => f.status === "doing")).length;
       return <li key={s}>
@@ -238,15 +282,19 @@ export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: Pr
 }
 function PageDetail({ page, map, features, work, nodes, edges, ask, reveal }: { page: MapNode; map: ProductMap; features: Feature[]; work: Feature[]; nodes: MapNode[]; edges: Edge[]; ask: (text: string) => void; reveal: (entry: Feature) => void }) {
   const linked = (kind: string, from: boolean, id = page.id) => edges.filter(e => e.kind === kind && (from ? e.fromId === id : e.toId === id)).map(e => nodes.find(n => n.id === (from ? e.toId : e.fromId))).filter((n): n is MapNode => !!n);
+  const contained = new Set(linked("contains", true).map(n => n.id));
+  const records = features.filter(f => contained.has(f.id));
+  const possible = features.filter(f => !contained.has(f.id));
   const rules = linked("governed-by", true), refs = linked("inspires", false);
   const history = map.history.get(page.id);
   const old = history && nodes.find(n => n.id === history.previousId);
   const oldLinks = old ? [...linked("governed-by", true, old.id), ...linked("inspires", false, old.id)] : [];
   const described = page.spec.purpose !== undescribed;
-  return <div className="space-y-3 pb-4 pl-8 pr-5 pt-1 text-sm">
+  return <div className="space-y-3 pb-4 pl-8 pr-5 pt-1 text-sm [overflow-wrap:anywhere]">
     <p className={described ? "leading-relaxed" : "text-muted-foreground"}>{described ? page.spec.purpose : "Not described yet. The daily review describes pages one at a time, or ask about it below."}</p>
     {described && page.spec.journey && !/^Not /.test(page.spec.journey) && <p className="text-muted-foreground">{page.spec.journey}</p>}
-    {features.length > 0 && <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Features</p><Links items={features} reveal={reveal} /></div>}
+    {records.length > 0 && <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Features</p><Links items={records} reveal={reveal} /></div>}
+    {possible.length > 0 && <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Possible matches from work</p><Links items={possible} reveal={reveal} /></div>}
     {work.length > 0 && <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Work touching this page</p><Links items={work.filter(w => !features.includes(w))} reveal={reveal} /></div>}
     {rules.length > 0 && <p className="text-xs text-muted-foreground">Rules: {rules.map(r => r.spec.name).join(", ")}</p>}
     {refs.length > 0 && <p className="text-xs text-muted-foreground">Watching for ideas: {refs.map(r => r.spec.name).join(", ")}</p>}
@@ -257,6 +305,7 @@ function PageDetail({ page, map, features, work, nodes, edges, ask, reveal }: { 
       <Links items={history.entryIds.map(id => map.byId.get(id)!).filter(f => !features.includes(f) && !work.includes(f))} reveal={reveal} />
     </div>}
     <p className="text-xs text-muted-foreground">Address: <span className="font-mono">{page.spec.route}</span></p>
+    <IdentityAction node={page} />
     <button className={btn} onClick={() => ask(`About the ${page.spec.section} page "${page.spec.name}" (${page.spec.route}): `)}>Ask or change something here</button>
   </div>;
 }

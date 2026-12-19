@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FormButton, FormPage, FormScope } from "@/components/form";
+import type { OwnerIdentityRequest } from "@/lib/build/product-identity-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
 import { DearBuildNavigation } from "./navigation";
@@ -9,6 +10,7 @@ import { DearBuildNavigation } from "./navigation";
 type BuildRequests = {
   read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
+  productIdentity: (input: OwnerIdentityRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
   command: <T>(input: unknown) => Promise<T>;
   isDenied: () => boolean;
@@ -45,9 +47,10 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     access.throwIfAborted();
     if (!response.ok) {
       const error = await response.json().catch(() => null);
-      const valid = query !== "/product-memory" || (error && typeof error.error === "string" && Object.keys(error).length === 1);
+      const valid = (query !== "/product-memory" && query !== "/product-identity") || (error && typeof error.error === "string" && Object.keys(error).length === 1);
       throw new BuildRequestError(response.status, valid ? error?.error ?? "DearBuild request failed." : "DearBuild request failed.");
     }
+    if (query === "/product-identity" && response.status !== 200) throw new Error("Unexpected product identity response");
     if (query === "/product-memory" && response.status !== 200) throw new Error("Unexpected product memory response");
     const data: T = await response.json();
     access.throwIfAborted();
@@ -59,6 +62,9 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   const readProductLink = useCallback((query: ProductLinkQuery) =>
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }), [request]);
+  const productIdentity = useCallback((input: OwnerIdentityRequest) =>
+    request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
   const productMemory = useCallback((input: OwnerMemoryRequest) =>
     request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
@@ -67,7 +73,7 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (denied) return <AccessDenied current={current} />;
-  return <Requests.Provider value={{ read, readProductLink, productMemory, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readProductLink, productIdentity, productMemory, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessDenied({ current }: { current: "Workspace" | "Design" }) {
