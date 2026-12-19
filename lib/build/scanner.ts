@@ -32,10 +32,13 @@ export function isScanSource(p: string) {
   return /\.(tsx?|css)$/.test(p) && !/\.test\./.test(p);
 }
 
+export function sourceFileId(p: string) {
+  return `file-${createHash("sha256").update(p).digest("hex").slice(0, 24)}`;
+}
+
 /** The live worker and pinned inventory share identifiers, resolution rules and wire validation. */
 export function scanSources(head: string, paths: string[], readSource: (file: string) => string): Scan {
   if (paths.length > 5000) throw new Error("Inventory exceeds 5000 files; narrow scan explicitly before continuing");
-  const key = (p: string) => `file-${createHash("sha256").update(p).digest("hex").slice(0, 24)}`;
   const available = new Set(paths);
   const files = paths.map(p => {
     const source = readSource(p);
@@ -45,9 +48,9 @@ export function scanSources(head: string, paths: string[], readSource: (file: st
       if (!ref.startsWith(".") && !ref.startsWith("@/")) continue;
       const base = ref.startsWith("@/") ? ref.slice(2) : path.posix.normalize(path.posix.join(path.posix.dirname(p), ref));
       const resolved = [base, `${base}.ts`, `${base}.tsx`, `${base}.css`, `${base}/index.ts`, `${base}/index.tsx`].find(v => available.has(v));
-      if (resolved) imports.push(key(resolved)); else uncertain = true;
+      if (resolved) imports.push(sourceFileId(resolved)); else uncertain = true;
     }
-    return { id: key(p), path: p, hash: createHash("sha256").update(source).digest("hex"), imports: [...new Set(imports)], uncertain };
+    return { id: sourceFileId(p), path: p, hash: createHash("sha256").update(source).digest("hex"), imports: [...new Set(imports)], uncertain };
   });
   return scanSpec.parse({ head, files });
 }

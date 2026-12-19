@@ -603,65 +603,114 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
 }
 
 // Deterministic local snapshot reconciliation. Never turns generated descriptions into approved intent.
-export async function reconcile(project: BuildProjectContext, scan: import("./scanner").Scan) {
-  const { reverseAffected } = await import("./scanner");
+export async function reconcile(project: BuildProjectContext, input: import("./scanner").Scan) {
+  const where = controlKey(project);
+  const { projectId } = where.projectId_id;
+  const { reverseAffected, scanSpec, sourceFileId, isScanSource } = await import("./scanner");
+  // Validate direct callers too. Imports must resolve inside this exact snapshot.
+  const scan = scanSpec.parse(input);
+  const files = new Map(scan.files.map(f => [f.id, f]));
+  for (const f of scan.files) {
+    requireCondition(isScanSource(f.path) && f.id === sourceFileId(f.path), "Invalid inventory file identity");
+    requireCondition(new Set(f.imports).size === f.imports.length, "Duplicate inventory import");
+  }
   return mutate(project, async tx => {
-    const old = await tx.buildNode.findMany();
-    const oldEdges = await tx.buildEdge.findMany();
-    const changed: string[] = [];
-    const creates: { id: string; spec: Prisma.InputJsonValue }[] = [];
-    const renames: { id: string; patch: object }[] = [];
-    const control = await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } });
-    await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...(control.worker as object), head: scan.head, scannedAt: new Date().toISOString() }) } });
+    const old = await tx.buildNode.findMany({ where: { projectId }, select: { id: true, spec: true } });
+    const nodes = new Map(old.map(n => [n.id, nodeSpec.parse(n.spec)]));
+    const oldEdges = await tx.buildEdge.findMany({ where: { projectId } });
+    // Reject broken links before new nodes could accidentally satisfy an old reference.
+    const ownedEdgeIds: string[] = [];
+    const curatedUses = new Set<string>();
+    for (const e of oldEdges) {
+      requireCondition(nodes.has(e.fromId) && nodes.has(e.toId), "Invalid inventory edge");
+      if (e.kind !== "uses") continue;
+      if ((e.evidence as { source?: string } | null)?.source === "build-static-import") ownedEdgeIds.push(e.id);
+      else curatedUses.add(JSON.stringify([e.fromId, e.toId]));
+    }
     const nextEdges = scan.files.flatMap(f => f.imports.map(toId => ({ fromId: f.id, toId })));
+    const changed = new Set<string>();
+    const creates: Prisma.BuildNodeCreateManyInput[] = [];
+    const renames: { id: string; patch: object }[] = [];
+    const sourcePath = (spec: z.infer<typeof nodeSpec>) =>
+      (spec.kind === "page" || spec.kind === "resource") && spec.sourceRefs.length === 1 ? spec.sourceRefs[0] : null;
     for (const f of scan.files) {
-      const previous = old.find(n => n.id === f.id);
-      const prior = previous ? nodeSpec.parse(previous.spec) : null;
+      const prior = nodes.get(f.id);
+      requireCondition(!prior || sourcePath(prior) === f.path, "Inventory file identity conflict");
       const revision = `${scan.head}:${f.hash}`;
       // Screens come from page routes; everything else is a resource (evidence under screens). Owner renames are kept.
       const screen = experienceFor(f.path);
-      const derive = !prior || prior.naming === "derived" || prior.name === f.path;
+      const derive = !prior || prior.naming === "derived" || (!prior.naming && prior.name === f.path);
       const derived = derive ? (screen
         ? { name: screen.name, route: screen.route, section: screen.section, area: screen.area, product: screen.product, kind: "page" as const, naming: "derived" as const }
         : { name: f.path, kind: "resource" as const, naming: "derived" as const, product: f.path.includes("studio") ? "studio" as const : prior?.product ?? "shared" as const }) : {};
       const unchanged = prior?.sourceRevision.split(":").at(-1) === f.hash && prior.observed !== removedObservation;
       if (unchanged) {
         // Naming-only refresh: no freshness change and no dependency invalidation.
-        if (previous && Object.entries(derived).some(([k, v]) => prior[k as keyof typeof prior] !== v)) renames.push({ id: f.id, patch: derived });
+        if (Object.entries(derived).some(([k, v]) => prior[k as keyof typeof prior] !== v)) {
+          nodeSpec.parse({ ...prior, ...derived });
+          renames.push({ id: f.id, patch: derived });
+        }
         continue;
       }
-      changed.push(f.id);
-      const spec = {
+      changed.add(f.id);
+      const spec = nodeSpec.parse({
         name: f.path, purpose: undescribed, app: "both" as const,
         product: f.path.includes("studio") ? "studio" as const : "shared" as const,
         kind: "resource" as const,
         intent: "Not yet approved; curate this source record", journey: "Not yet inspected", checks: [],
         ...prior, ...derived, observed: `Tracked source; ${f.imports.length} resolved imports. ${f.uncertain ? "Unresolved/external/dynamic dependencies present." : "Static imports resolved; runtime dependencies uninspected."}`,
         sourceRefs: [f.path], sourceRevision: revision, freshness: "stale" as const, coverage: "inferred" as const,
-      };
-      if (!previous) creates.push({ id: f.id, spec: json(spec) });
-      else await tx.buildNode.update({ where: { id: f.id }, data: { spec: json(spec), revision: { increment: 1 } } });
+      });
+      if (!prior) creates.push({ projectId, id: f.id, spec: json(spec) });
+      else await tx.buildNode.update({ where: { projectId_id: { projectId, id: f.id } }, data: { spec: json(spec), revision: { increment: 1 } } });
     }
     if (creates.length) await tx.buildNode.createMany({ data: creates });
     // One statement for naming-only refreshes; per-row updates exceed the transaction limit on a full map.
-    if (renames.length) await tx.$executeRaw(Prisma.sql`UPDATE "BuildNode" AS n SET "spec" = n."spec" || v.patch, "revision" = n."revision" + 1, "updatedAt" = CURRENT_TIMESTAMP FROM jsonb_to_recordset(${JSON.stringify(renames)}::jsonb) AS v(id text, patch jsonb) WHERE n."id" = v.id`);
-    for (const n of old) {
-      const spec = nodeSpec.parse(n.spec);
-      if (n.id.startsWith("file-") && !scan.files.some(f => f.id === n.id) && spec.observed !== removedObservation) {
-        changed.push(n.id);
-        await tx.buildNode.update({ where: { id: n.id }, data: { spec: json({ ...spec, observed: removedObservation, freshness: "stale" }), revision: { increment: 1 } } });
-      }
+    if (renames.length) {
+      const count = await tx.$executeRaw(Prisma.sql`UPDATE "BuildNode" AS n
+        SET "spec" = n."spec" || v.patch, "revision" = n."revision" + 1, "updatedAt" = CURRENT_TIMESTAMP
+        FROM jsonb_to_recordset(${JSON.stringify(renames)}::jsonb) AS v(id text, patch jsonb)
+        WHERE n."projectId" = ${projectId} AND n."id" = v.id`);
+      requireCondition(count === renames.length, "Inventory name refresh conflict");
     }
-    if (!changed.length) return { changed: 0, affected: 0, renamed: renames.length, head: scan.head };
+    for (const [id, spec] of nodes) {
+      if (!id.startsWith("file-") || files.has(id) || spec.observed === removedObservation) continue;
+      // The prefix alone does not establish that the scanner owns a record.
+      const path = sourcePath(spec);
+      if (!path || sourceFileId(path) !== id) continue;
+      changed.add(id);
+      await tx.buildNode.update({ where: { projectId_id: { projectId, id } }, data: {
+        spec: json({ ...spec, observed: removedObservation, freshness: "stale" }), revision: { increment: 1 },
+      } });
+    }
+    const control = await tx.buildControl.findUniqueOrThrow({ where, select: { worker: true } });
+    const meta = control.worker as { head?: string; scannedAt?: string };
+    if (changed.size || renames.length || meta.head !== scan.head || !meta.scannedAt) {
+      await tx.buildControl.update({ where, data: { worker: json({ ...meta, head: scan.head, scannedAt: new Date().toISOString() }) } });
+    }
+    if (!changed.size) return { changed: 0, affected: 0, renamed: renames.length, head: scan.head };
     // Include deleted imports before replacing scanner-owned edges. Curated edges remain.
-    const globalChange = scan.files.some(f => changed.includes(f.id) && (/\.css$/.test(f.path) || f.uncertain)) || old.some(n => changed.includes(n.id) && nodeSpec.parse(n.spec).sourceRefs.some(p => /\.css$/.test(p)));
-    const affected = globalChange ? new Set([...old.map(n => n.id), ...scan.files.map(f => f.id)]) : reverseAffected(changed, [...oldEdges, ...nextEdges]);
-    const invalidated = [...affected].filter(nodeId => !changed.includes(nodeId));
-    if (invalidated.length) await tx.$executeRaw(Prisma.sql`UPDATE "BuildNode" SET "spec" = jsonb_set("spec", '{freshness}', '"stale"'::jsonb), "revision" = "revision" + 1, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" IN (${Prisma.join(invalidated)})`);
-    // Only scanner evidence owns these edges, never delete curated relationships.
-    const ownedEdgeIds = oldEdges.filter(e => (e.evidence as { source?: string }).source === "build-static-import").map(e => e.id);
-    await tx.buildEdge.deleteMany({ where: { id: { in: ownedEdgeIds } } });
-    if (nextEdges.length) await tx.buildEdge.createMany({ data: nextEdges.map(e => ({ ...e, kind: "uses", evidence: { source: "build-static-import", revision: scan.head, coverage: "inferred" } })), skipDuplicates: true });
-    return { changed: changed.length, affected: affected.size, head: scan.head };
+    const globalChange = [...changed].some(id => {
+      const file = files.get(id);
+      return file?.uncertain || file?.path.endsWith(".css") || nodes.get(id)?.sourceRefs.some(p => p.endsWith(".css"));
+    });
+    const affected = globalChange ? new Set([...nodes.keys(), ...files.keys()]) : reverseAffected([...changed], [...oldEdges, ...nextEdges]);
+    const invalidated = [...affected].filter(id => !changed.has(id));
+    if (invalidated.length) {
+      const count = await tx.$executeRaw(Prisma.sql`UPDATE "BuildNode"
+        SET "spec" = jsonb_set("spec", '{freshness}', '"stale"'::jsonb), "revision" = "revision" + 1, "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "projectId" = ${projectId} AND "id" IN (${Prisma.join(invalidated)})`);
+      requireCondition(count === invalidated.length, "Inventory invalidation conflict");
+    }
+    if (ownedEdgeIds.length) {
+      const result = await tx.buildEdge.deleteMany({ where: { projectId, id: { in: ownedEdgeIds } } });
+      requireCondition(result.count === ownedEdgeIds.length, "Inventory edge conflict");
+    }
+    // A curated uses link already supplies this relationship. All other unique conflicts must abort.
+    const imports = nextEdges.filter(e => !curatedUses.has(JSON.stringify([e.fromId, e.toId])));
+    if (imports.length) await tx.buildEdge.createMany({ data: imports.map(e => ({
+      projectId, ...e, kind: "uses", evidence: { source: "build-static-import", revision: scan.head, coverage: "inferred" },
+    })) });
+    return { changed: changed.size, affected: affected.size, head: scan.head };
   });
 }
