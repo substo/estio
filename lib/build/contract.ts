@@ -134,6 +134,11 @@ export function unattendedAllowanceReason(bucket: string, remaining: number | un
   if (remaining === undefined) return `${bucket} allowance is unreported`;
   return remaining < usageLow ? `${bucket} usage is low` : null;
 }
+export const openWorkStages = {
+  proposed: "proposal", approved: "queued", working: "in-progress", stopping: "stopping",
+  "waiting-for-capacity": "queued", "blocked-configuration": "blocked", "blocked-stale-approval": "blocked",
+  "blocked-lease-expired": "blocked", failed: "blocked", review: "awaiting-review",
+} as const;
 export function canRevoke(state: string) { return ["proposed", "approved", "review", "working", "waiting-for-capacity", "blocked-configuration", "blocked-stale-approval", "failed"].includes(state); }
 export function validLease(job: { state: string; leaseToken: string | null; workerId: string | null; leaseUntil: Date | null }, token: string, workerId: string, now: Date) {
   return job.state === "working" && job.leaseToken === token && job.workerId === workerId && !!job.leaseUntil && job.leaseUntil > now;

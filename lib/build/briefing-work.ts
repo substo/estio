@@ -3,20 +3,18 @@ import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { withBriefingSearch, type BriefingSearchQuery } from "./briefing-search";
-import { id, jobSpec, nodeSpec, type JobSpec } from "./contract";
+import { id, jobSpec, nodeSpec, openWorkStages as stages, type JobSpec } from "./contract";
 import { talkIdOfJob } from "./conversations";
 import { validateScopeEntry } from "./delivery";
+import { overviewTarget, type OverviewCitation } from "./product-overview-api";
+import type { BuildAdmin } from "./project-access";
+import { withBriefingSnapshot } from "./subject-briefing";
 import { planKey } from "./talk-policy";
 import { matchesTalkSubject, savedPlan, type TalkSubject } from "./talk-subject";
 
 type Tx = Prisma.TransactionClient;
 const candidateLimit = 32;
 const itemLimit = 8;
-const stages = {
-  proposed: "proposal", approved: "queued", working: "in-progress", stopping: "stopping",
-  "waiting-for-capacity": "queued", "blocked-configuration": "blocked", "blocked-stale-approval": "blocked",
-  "blocked-lease-expired": "blocked", failed: "blocked", review: "awaiting-review",
-} as const;
 type State = keyof typeof stages;
 type Item = { jobId: string; revision: number; state: State; title: string; stage: typeof stages[State] };
 type Candidate = { id: string; key: string; talkId: string | null; plan: unknown };
@@ -186,4 +184,37 @@ export function readBriefingWithWork(input: BriefingSearchQuery) {
     if (!("subject" in memory) || !memory.subject) return memory;
     return { ...memory, openWork: await openWork(tx, projectId, memory.subject), release: { status: "unknown" } } as const;
   });
+}
+
+function citation({ subjectId, app, recordId, revision }: OverviewCitation) {
+  return { subjectId, app, recordId, revision };
+}
+
+// A selected Product record needs no search or synthetic question. Keep the
+// direct reader's complete-unit budget, even though only references leave here.
+export function readProductOverview(target: TalkSubject, issued: BuildAdmin) {
+  return withBriefingSnapshot(async (tx, projectId, direct) => {
+    const selection = overviewTarget.parse(target);
+    const memory = await direct(selection);
+    if (!("subject" in memory) || !memory.subject) return memory;
+    const { id, revision, app, name, kind, scope } = memory.subject;
+    const work = await openWork(tx, projectId, memory.subject);
+    const items = work.items.map(({ jobId, revision, title, state, stage }) => ({ jobId, revision, title, state, stage }));
+    return {
+      status: memory.status, ...(memory.status !== "found" && { reason: memory.reason }),
+      subject: { id, revision, app, name, kind, scope },
+      scopes: memory.scopes.map(({ app, accepted, omitted }) => ({
+        app, omitted, accepted: accepted.map(unit => ({
+          kind: unit.kind, text: unit.text, reason: unit.reason,
+          citation: citation(unit.citation), feedbackCitation: citation(unit.feedback.citation),
+        })),
+      })),
+      openWork: {
+        status: work.status, ...(work.status === "review" && { reason: work.reason }),
+        proposals: items.filter(item => item.stage === "proposal"),
+        tasks: items.filter(item => item.stage !== "proposal"),
+      },
+      release: { status: "unknown" },
+    } as const;
+  }, issued);
 }

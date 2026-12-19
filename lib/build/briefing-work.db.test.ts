@@ -3,9 +3,11 @@ import test from "node:test";
 import type { Prisma } from "@prisma/client";
 import { jobSpec, profilesSpec } from "./contract";
 import type { OwnerMemoryRequest } from "./product-memory-api";
+import { ownerOverview } from "./product-overview-api";
 import { planKey } from "./talk-policy";
 import type { TalkSubject } from "./talk-subject";
 import { libraryBriefingCases, libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
+import { overviewFixture } from "./test-fixtures/owner-overview";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -40,12 +42,8 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
   const { POST: memory } = await import("../../app/api/build/product-memory/route");
   const { POST } = await import("../../app/api/build/route");
   const { talkWorker } = await import("./talk");
-  const previous = process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
-  process.env.DEARBUILD_OWNER_MEMORY_ENABLED = "1";
-  t.after(() => {
-    if (previous === undefined) delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
-    else process.env.DEARBUILD_OWNER_MEMORY_ENABLED = previous;
-  });
+  const { response: overviewResponse, read: readOverview } = await overviewFixture(t);
+  const overview = (target: TalkSubject = selection) => readOverview(target);
   const post = async (body: object) => {
     const response = await POST(request(body)), text = await response.text();
     assert.equal(response.status, 200, text);
@@ -113,6 +111,8 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     feedbackRecordId: "estio-feedback", feedbackRevision: 1, reason: "private-edit", text: libraryRules.current });
   await submit("estio", { action: "supersede", eventId: "replace", recordId: "estio-duplicate",
     expectedRevision: 3, activeRevision: 2, draftEventId: "edit", reason: "Accept reuse with human notes intact." });
+  await submit("estio", { action: "edit", eventId: "pending-edit", recordId: "estio-duplicate", expectedRevision: 4,
+    feedbackRecordId: "estio-feedback", feedbackRevision: 1, reason: "private-pending", text: libraryRules.proposed });
   await name(id, "Import video", 2, ["Add source"]);
   await add("blank", "Blank slate");
   await db.buildNode.create({ data: { id: "source", projectId,
@@ -165,6 +165,42 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     assert.deepEqual(await state(), before);
   });
 
+  await t.test("owner overview separates Library editions, approved guidance, proposals and older queued work", async () => {
+    const before = await state();
+    for (const app of ["estio", "substo"] as const) {
+      const target = { ...selection, app };
+      const estio = app === "estio";
+      const result = await overview(target);
+      const citation = { app, subjectId: id };
+      const proposals = [estio
+        ? { jobId: proposal.id, revision: 1, state: "proposed", stage: "proposal", title: "Keep notes" }
+        : { jobId: sibling.jobs[0].id, revision: 1, state: "proposed", stage: "proposal", title: "Always make another copy" }];
+      const tasks = estio ? [
+        { jobId: first.id, revision: 1, state: "approved", stage: "queued", title: "Recognize duplicates" },
+        { jobId: second.id, revision: 1, state: "approved", stage: "queued", title: "Explain reuse" },
+      ].sort((a, b) => a.jobId < b.jobId ? -1 : 1) : [];
+      assert.deepEqual(result, {
+        status: "found", subject: { ...target, scope: "both", name: "Import video", kind: "feature" },
+        scopes: [{ app, omitted: 0, accepted: [{
+          kind: "decision", text: estio ? libraryRules.current : libraryRules.substo,
+          reason: estio ? "Accept reuse with human notes intact." : "First decision",
+          citation: { ...citation, recordId: app + "-duplicate", revision: estio ? 4 : 2 },
+          feedbackCitation: { ...citation, recordId: app + "-feedback", revision: 1 },
+        }] }, { app: "both", omitted: 0, accepted: [] }],
+        openWork: { status: "verified", proposals, tasks }, release: unknown,
+      });
+      const invalid = [
+        { ...result, release: { status: "delivered" } },
+        { ...result, openWork: { status: "verified", proposals: [], tasks: proposals } },
+        { ...result, scopes: [{ ...result.scopes[0], app: "both" }, result.scopes[1]] },
+        { ...result, subject: { ...result.subject, actorId: "private" } },
+      ];
+      for (const body of invalid) assert.equal(ownerOverview.safeParse(body).success, false);
+    }
+    await overviewResponse({ ...selection, revision: 2 }, 409);
+    assert.deepEqual(await state(), before);
+  });
+
   await t.test("no accepted memory still permits verified work, no evidence stays unknown", async () => {
     const subject = { ...selection, id: "blank", revision: 2 };
     const input = { ...question, question: "Blank slate" };
@@ -178,7 +214,11 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
       assert.deepEqual(found.openWork.items.map(item => item.jobId), [blank.jobs[0].id]);
       assert.deepEqual(found.release, unknown);
     }
+    const withoutMemory = await overview(subject);
+    assert.equal(withoutMemory.status, "unknown");
+    assert.equal(withoutMemory.openWork.proposals[0].jobId, blank.jobs[0].id);
     await name("blank", "Clean slate", 2);
+    await overviewResponse(subject, 409);
     assert.deepEqual(await read({ ...explicit, selection: subject }), review);
     const renamed = await read({ ...explicit, selection: { ...subject, revision: 3 } });
     assert.ok("openWork" in renamed);
@@ -191,6 +231,7 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     assert.deepEqual(await read({ ...explicit, app: "substo" }), review);
     await add("tie", "Add video");
     assert.deepEqual(await read(question), { status: "review", reason: "ambiguous" });
+    assert.equal((await overview()).subject.id, id);
     assert.equal((await read(explicit)).status, "found");
     await name("tie", "Trim video", 2);
   });
@@ -208,6 +249,8 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     assert.equal(result.openWork.reason, "limit");
     assert.deepEqual(result.openWork.items.map(i => i.jobId),
       [...batch.jobs, ...extra.jobs].map(job => job.id).sort().slice(0, 8));
+    const view = await overview(subject);
+    assert.deepEqual(view.openWork, { status: "review", reason: "limit", proposals: result.openWork.items, tasks: [] });
     assert.deepEqual(await read(input), result);
     assert.deepEqual(await state(), before);
   });
@@ -225,16 +268,21 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
       assert.deepEqual(result.openWork.items.find(i => i.jobId === first.id),
         { jobId: first.id, state, stage, revision, title: spec.title });
       assert.deepEqual(result.release, unknown);
+      const view = await overview();
+      assert.deepEqual(view.openWork.tasks.find(i => i.jobId === first.id),
+        { jobId: first.id, state, stage, revision, title: spec.title });
+      assert.deepEqual(view.release, unknown);
     }
     await db.buildJob.update({ where: { id: first.id }, data: { state: "approved", revision: 1 } });
   });
 
-  async function duringWait(at: "subject" | "work", change: (tx: Prisma.TransactionClient) => Promise<unknown>) {
-    let pending!: ReturnType<typeof read>;
+  async function duringWait<T>(at: "subject" | "work", change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    run: () => Promise<T>) {
+    let pending!: Promise<T>;
     await db.$transaction(async tx => {
       if (at === "subject") await tx.$queryRaw`SELECT id FROM "BuildNode" WHERE id = ${id} FOR UPDATE`;
       else await tx.$executeRaw`LOCK TABLE "BuildJob" IN ACCESS EXCLUSIVE MODE`;
-      pending = read(question);
+      pending = run();
       for (let i = 0; i < 200; i++) {
         const waits = await tx.$queryRaw<unknown[]>`
           SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
@@ -252,7 +300,7 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     Object.defineProperty(session, "userId", { configurable: true, get() { gates++; return "clerk"; } });
     try {
       assert.deepEqual(await duringWait("subject", tx =>
-        tx.buildJob.update({ where: { id: first.id }, data: { state: "working" } })), original);
+        tx.buildJob.update({ where: { id: first.id }, data: { state: "working" } }), () => read(question)), original);
       assert.equal(gates, 1);
     } finally { Object.defineProperty(session, "userId", descriptor); }
     const fresh = await read(question);
@@ -260,16 +308,34 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     assert.equal(fresh.openWork.items.find(i => i.jobId === first.id)?.state, "working");
     await db.buildJob.update({ where: { id: first.id }, data: { state: "approved" } });
     const before = await state();
-    assert.deepEqual(await duringWait("work", tx => tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD'`), denied);
+    assert.deepEqual(await duringWait("work", tx => tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD'`, () => read(question)), denied);
     assert.deepEqual(await read(question), denied);
     await db.$executeRaw`UPDATE "User" SET "platformRole" = 'PLATFORM_ADMIN'`;
     assert.deepEqual(await duringWait("work", async tx => {
       await tx.$executeRaw`UPDATE "User" SET "clerkId" = 'retired'`;
       await tx.$executeRaw`INSERT INTO "User" VALUES ('new-admin','estio','PLATFORM_ADMIN','clerk')`;
-    }), denied);
+    }, () => read(question)), denied);
     sql("-c", `DELETE FROM "User" WHERE id='new-admin'; UPDATE "User" SET "clerkId"='clerk'`);
     assert.deepEqual(await state(), before);
   });
+
+  await t.test("overview holds one snapshot and denies revocation or reassignment during work lookup", async () => {
+    const before = await overview();
+    assert.deepEqual(await duringWait("subject", tx =>
+      tx.buildJob.update({ where: { id: first.id }, data: { state: "working" } }), overview), before);
+    assert.equal((await overview()).openWork.tasks.find(j => j.jobId === first.id)?.state, "working");
+    await db.buildJob.update({ where: { id: first.id }, data: { state: "approved" } });
+    const deny = () => overviewResponse(selection, 403);
+    await duringWait("work", tx => tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD'`, deny);
+    await db.$executeRaw`UPDATE "User" SET "platformRole" = 'PLATFORM_ADMIN'`;
+    await duringWait("work", async tx => {
+      await tx.$executeRaw`UPDATE "User" SET "clerkId" = 'retired'`;
+      await tx.$executeRaw`INSERT INTO "User" VALUES ('new-admin','estio','PLATFORM_ADMIN','clerk')`;
+    }, deny);
+    sql("-c", `DELETE FROM "User" WHERE id='new-admin'; UPDATE "User" SET "clerkId"='clerk'`);
+    assert.deepEqual(await overview(), before);
+  });
+  const cleanOverview = await overview();
 
   // Copies permit hostile cross-project data without weakening the pilot schema.
   sql("-c", `ALTER TABLE "BuildJob" RENAME TO fixture_jobs; CREATE TABLE "BuildJob" AS TABLE fixture_jobs;
@@ -295,6 +361,22 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
       INSERT INTO "BuildJob" TABLE fixture_jobs; INSERT INTO "BuildTalk" TABLE fixture_talks;
       INSERT INTO "BuildNode" TABLE fixture_nodes`);
     assert.deepEqual(await read(question), original);
+    assert.deepEqual(await overview(), cleanOverview);
+    reset();
+    await duringWait("subject", tx =>
+      tx.$executeRaw`UPDATE "BuildNode" SET revision = revision + 1 WHERE id = ${id}`,
+      () => overviewResponse(selection, 409));
+    reset(`INSERT INTO "BuildNode" SELECT * FROM fixture_nodes WHERE id = '${id}'`);
+    await overviewResponse(selection, 409);
+    reset(`UPDATE "BuildNode" SET "projectId"='foreign' WHERE id = '${id}'`);
+    await overviewResponse(selection, 409);
+    reset(`UPDATE "BuildTalk" SET "threadId" = (SELECT "threadId" FROM "BuildTalk" WHERE id = '${queued.talkId}')
+      WHERE id = '${pending.talkId}'`);
+    assert.deepEqual((await overview()).openWork, { status: "review", reason: "links", proposals: [], tasks: [] });
+    reset(job(`checkpoint=checkpoint || '{"talkId":"other"}'`));
+    assert.deepEqual((await overview()).openWork, {
+      status: "review", reason: "links", proposals: cleanOverview.openWork.proposals, tasks: [],
+    });
     for (const change of [
       job(`"projectId"='foreign'`), talk(`"projectId"='foreign'`),
       job(`key='unrelated'`), job(`state='external-working'`), job(`state='unknown-state'`),
@@ -342,6 +424,7 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
       assert.ok("openWork" in result);
       assert.equal(result.openWork.items.find(i => i.jobId === proposal.id)?.title, expected);
       assert.doesNotMatch(JSON.stringify(result), privateData);
+      assert.equal((await overview()).openWork.proposals[0].title, expected);
     }
     reset(`UPDATE "BuildJob" SET state='external-working', spec=jsonb_set(spec,'{nodeIds}','["${id}"]'),
       checkpoint='{"external":{"threadId":"private-thread"}}' WHERE id='${id}'`);
@@ -352,11 +435,14 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     reset(`UPDATE "BuildJob" SET spec=jsonb_set(spec,'{nodeIds}','["${id}"]') WHERE id LIKE 'noise-%'`);
     const overflow = await read(question);
     assert.ok("openWork" in overflow);
+    assert.deepEqual((await overview()).openWork, { status: "review", reason: "limit", proposals: [], tasks: [] });
     assert.deepEqual(overflow.openWork, { status: "review", reason: "limit", items: [] });
   });
 
   await t.test("work failure discards partial memory and ambiguous questions skip work entirely", async () => {
     reset(`ALTER TABLE "BuildJob" RENAME TO unavailable_jobs`);
+    await overviewResponse(selection, 503);
+    await overviewResponse({ ...selection, revision: 2 }, 409);
     assert.deepEqual(await read(question), { status: "unavailable", reason: "read-failed" });
     assert.deepEqual(await read({ ...question, question: "videos" }), { status: "review", reason: "ambiguous" });
     assert.deepEqual(await read({ ...question, question: "source" }), { status: "review", reason: "weak" });

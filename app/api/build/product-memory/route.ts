@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { readProductOverview } from "@/lib/build/briefing-work";
+import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overview-api";
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
 import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
@@ -10,6 +12,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
+  ownerOverviewRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -29,6 +32,13 @@ export async function POST(request: Request) {
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
+    if (input.action === "overview") {
+      const overview = await readProductOverview(input.target, actor);
+      if (overview.status === "denied") throw new BuildForbidden();
+      if (overview.status === "unavailable") return failure(503, "Product memory unavailable");
+      if (!("openWork" in overview)) return failure(409, "Product memory conflict");
+      return Response.json(ownerOverview.parse(overview), { headers });
+    }
     const result = input.action === "read"
       ? ownerMemoryPage.parse(await readOwnerMemory({ ...input.target, afterPosition: input.afterPosition }, actor))
       : ownerMemoryReceipt.parse(await writeOwnerMemory(request, { target: input.target, command: input.command }, actor));

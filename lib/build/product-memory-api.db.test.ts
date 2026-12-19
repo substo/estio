@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prisma } from "@prisma/client";
-import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryRequest } from "./product-memory-api";
+import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryRequest, type OwnerMemoryTarget } from "./product-memory-api";
+import { ownerOverview } from "./product-overview-api";
 import { BuildForbidden, getAdminProject } from "./project-access";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
@@ -13,10 +14,11 @@ const request = (body: BodyInit, extra: Record<string, string> = {}, query = "")
 const errors = { 400: "Invalid product memory request", 403: "Forbidden", 404: "Product memory disabled",
   409: "Product memory conflict", 503: "Product memory unavailable" };
 type Status = 200 | keyof typeof errors;
-type Target = OwnerMemoryRequest["target"];
+type Target = OwnerMemoryTarget;
 type Command = Extract<OwnerMemoryRequest, { action: "write" }>["command"];
 const target: Target = { subjectId: "library", kind: "feature", app: "estio", nodeRevision: 2 };
 const read = { action: "read", target };
+const overview = { action: "overview", target: { id: "library", revision: 2, app: "estio" } } satisfies OwnerMemoryRequest;
 const write = (command: Command, scope: Target = target) => ({ action: "write", target: scope, command });
 const capture = (key: string) => ({
   action: "feedback", submissionId: "private-submission-" + key, recordId: key, eventId: "capture-" + key,
@@ -86,7 +88,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     await send(new Request(url, { headers }), 403);
     for (const setting of [undefined, "true", "0", "1 "]) {
       if (setting !== undefined) process.env.DEARBUILD_OWNER_MEMORY_ENABLED = setting;
-      for (const payload of [read, write(note)]) {
+      for (const payload of [read, overview, write(note)]) {
         const req = request(JSON.stringify(payload));
         await send(req, 404);
         assert.equal(req.bodyUsed, false);
@@ -137,6 +139,27 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     assert.equal(await count(), 0);
   });
 
+  await t.test("overview requires exactly one permanent ID, current revision and concrete edition", async () => {
+    for (const patch of [
+      { app: "both" }, { app: undefined }, { revision: undefined }, { revision: 0 }, { revision: 2 ** 31 },
+      { revision: "2" }, { revision: 1.5 }, { id: undefined }, { id: "page:library" }, { id: "op-bad" },
+      { id: "file-library" }, { alias: "Library" }, { priorKey: "area:library" }, { projectId }, { kind: "feature" },
+    ]) await post({ ...overview, target: { ...overview.target, ...patch } }, 400);
+    for (const patch of [{ target }, { question: "Library" }, { afterPosition: 0 }, { command: note }, { actor: admin }])
+      await post({ ...overview, ...patch }, 400);
+    const body = JSON.stringify(overview);
+    await send(request(body, {}, "?id=library"), 400);
+    await send(request(body, { "x-build-project": projectId }), 400);
+    await send(request(body.replace('"app":', '"app":"substo","app":')), 400);
+    await send(request(body.padEnd(65537)), 400);
+    await send(request(body, { origin: "https://substo.com" }), 403);
+    session.actor = {};
+    await post(overview, 403);
+    session.actor = null;
+    await post(overview, 409);
+    assert.equal(await db.buildControl.count(), 0);
+  });
+
   const pinned = { memory: [{ pinned: true, text: "private-pinned" }] };
   await db.buildControl.create({ data: { projectId, worker: pinned } });
   const feature = { kind: "feature", name: "Add source", app: "both", product: "studio", purpose: "Add video",
@@ -144,6 +167,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     freshness: "unknown", checks: [], coverage: "inferred" };
   await db.buildNode.create({ data: { projectId, id: target.subjectId, spec: feature } });
   await post(read, 409);
+  await post({ ...overview, target: { ...overview.target, revision: 1 } }, 409);
   await confirm(request("{}"), { action: "confirm-feature", id: target.subjectId, name: feature.name, primaryArea: "Studio",
     revision: 1, app: "both", aliases: ["private-alias"], priorKeys: [] });
   const operation: Target = { subjectId: newProcessId(), kind: "process", nodeRevision: 1, app: "estio" };
@@ -170,6 +194,18 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     process.env.DEARBUILD_OWNER_MEMORY_ENABLED = "1";
   });
 
+  await t.test("an assigned process with only feedback has unknown guidance, work and release", async () => {
+    const target = { id: operation.subjectId, revision: 1, app: "estio" };
+    const body = { action: "overview", target };
+    const data = await send(request(JSON.stringify(body).padEnd(65536)), 200);
+    assert.deepEqual(ownerOverview.parse(data), {
+      status: "unknown", reason: "no-accepted-memory", subject: { ...target, kind: "process", name: "Import", scope: "estio" },
+      scopes: [{ app: "estio", accepted: [], omitted: 0 }],
+      openWork: { status: "unknown", proposals: [], tasks: [] }, release: { status: "unknown" },
+    });
+    await post({ ...body, target: { ...target, app: "substo" } }, 409);
+  });
+
   const restore = () => sql("-c", `DELETE FROM "User" WHERE id = 'replacement';
     UPDATE "User" SET "clerkId" = 'clerk', "platformRole" = 'PLATFORM_ADMIN' WHERE id = 'private-owner'`);
   await t.test("streaming cannot switch the original account or outlast a demotion", async () => {
@@ -177,7 +213,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     const readActor = await getAdminProject();
     assert.ok(readActor);
     await assert.rejects(writeOwnerMemory(request("{}"), { target, command: note }, readActor), BuildForbidden);
-    for (const body of [read, write(note)]) {
+    for (const body of [read, overview, write(note)]) {
       for (const revoke of [
         `UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-owner'`,
         `UPDATE "User" SET "clerkId" = 'old' WHERE id = 'private-owner';
@@ -281,7 +317,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     const ledger = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
     const node = (tx: Tx) => tx.$queryRaw`SELECT id FROM "BuildNode" WHERE id = 'library' FOR UPDATE`;
     const project = (tx: Tx) => tx.$queryRaw`SELECT id FROM "BuildProject" WHERE id = ${projectId} FOR UPDATE`;
-    for (const [lock, body] of [[ledger, write(replace)], [node, read], [node, write(note)], [project, write(replace)]] as const) {
+    for (const [lock, body] of [[ledger, write(replace)], [node, read], [node, overview], [node, write(note)], [project, write(replace)]] as const) {
       await check(await blocked(lock, body, tx =>
         tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-owner'`), 403);
       restore();
@@ -328,6 +364,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     await confirm(request("{}"), { action: "confirm-feature", id: target.subjectId, name: "Import video", primaryArea: "Studio",
       revision: 2, app: "both", aliases: ["Add source"], priorKeys: [] });
     await post(read, 409);
+    await post(overview, 409);
     await post(write(note), 409);
     target.nodeRevision++;
     assert.deepEqual(await page(target, 20), { ...before, target });
@@ -351,6 +388,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     sql("-c", `TRUNCATE "BuildMemoryEvent"; INSERT INTO "BuildMemoryEvent" TABLE fixture_original;
       UPDATE "BuildMemoryEvent" SET text = 'private-corrupt' WHERE "eventId" = 'capture-note'`);
     await post({ ...read, afterPosition: 20 }, 503);
+    await post({ ...overview, target: { ...overview.target, revision: 3 } }, 503);
     await post(write(note), 503);
     assert.equal((await page(operation)).items.length, 1);
   });

@@ -204,7 +204,7 @@ export { command as ownerMemoryCommand };
 
 // A streamed request must retain its entry actor. Direct calls still run the
 // normal gate. A fresh gate can veto an issued actor, never replace it.
-async function owner(request?: Request, issued?: BuildAdmin) {
+export async function ownerMemoryActor(request?: Request, issued?: BuildAdmin) {
   const fresh = await getAdminProject(request);
   if (!fresh) throw new BuildForbidden();
   if (!issued) return fresh;
@@ -221,7 +221,7 @@ export function isOwnerMemoryConflict(error: unknown) {
 /** Private pilot view. Paging limits disclosure, never the history used for replay. */
 export async function readOwnerMemory(input: z.input<typeof query>, issued?: BuildAdmin) {
   try {
-    const actor = await owner(undefined, issued);
+    const actor = await ownerMemoryActor(undefined, issued);
     const parsed = query.safeParse(input);
     requireCondition(parsed.success, conflict);
     const { afterPosition = 0, ...target } = parsed.data;
@@ -266,7 +266,7 @@ export async function readOwnerMemory(input: z.input<typeof query>, issued?: Bui
 export async function writeOwnerMemory(request: Request, input: z.input<typeof submission>, issued?: BuildAdmin) {
   try {
     if (request?.method !== "POST") throw new BuildForbidden();
-    const actor = await owner(request, issued);
+    const actor = await ownerMemoryActor(request, issued);
     const host = request.headers.get("host");
     if (resolveHostBrand(host, getHostBrandConfig()) !== "estio" ||
         request.headers.get("origin") !== getHostOrigin(host)) throw new BuildForbidden();
@@ -290,7 +290,7 @@ export async function writeOwnerMemory(request: Request, input: z.input<typeof s
       // A writer outside the shared lock may win a unique index. Never retry
       // the append or read an unscoped receipt from the aborted transaction.
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
-      await owner(request, actor);
+      await ownerMemoryActor(request, actor);
       return await run(true);
     }
   } catch (error) { return failure(error); }

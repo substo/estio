@@ -6,8 +6,8 @@ import { identityAdditions, productName } from "./contract";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { confirmedProductSubject } from "./product-identity-store";
 import type { ProductMemoryScope } from "./product-memory";
-import { verifyOwnerJournal } from "./product-memory-store";
-import { BuildForbidden, getAdminProject, projectIdOf } from "./project-access";
+import { ownerMemoryActor, verifyOwnerJournal } from "./product-memory-store";
+import { BuildForbidden, projectIdOf, type BuildAdmin } from "./project-access";
 import { BuildConflict, checkOperator } from "./store";
 import { talkSubject } from "./talk-subject";
 
@@ -129,10 +129,9 @@ export type DirectBriefing = (input: SubjectBriefingQuery) => ReturnType<typeof 
 /** Internal server readers only. Bind the direct lookup to the same actor and snapshot. */
 export async function withBriefingSnapshot<T>(read: (
   tx: Tx, projectId: string, direct: DirectBriefing,
-) => Promise<T>) {
+) => Promise<T>, issued?: BuildAdmin) {
   try {
-    const actor = await getAdminProject();
-    if (!actor) throw new BuildForbidden();
+    const actor = await ownerMemoryActor(undefined, issued);
     return await db.$transaction(async tx => {
       await checkOperator(tx, actor, "before");
       const projectId = projectIdOf(actor.project);

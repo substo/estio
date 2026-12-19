@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Prisma } from "@prisma/client";
 import type { SubjectBriefingQuery } from "./subject-briefing";
 import { libraryBriefingCases, libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
+import { overviewFixture } from "./test-fixtures/owner-overview";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -28,6 +29,7 @@ test("server-only subject briefing on a private PostgreSQL socket", { skip: !bin
   const { admin, session } = await buildTestAdmin(t, fixture, "private-admin");
   const projectId = admin.project.projectId;
   const { readSubjectBriefing: read } = await import("./subject-briefing");
+  const { read: overview, response: overviewResponse } = await overviewFixture(t);
   const { confirmProductIdentity: confirm, newProcessId } = await import("./product-identity-store");
   const { writeOwnerMemory: write, readOwnerMemory } = await import("./product-memory-store");
   type Input = Parameters<typeof write>[1];
@@ -209,6 +211,12 @@ test("server-only subject briefing on a private PostgreSQL socket", { skip: !bin
     assert.equal(scope.accepted.length, 8);
     assert.equal(scope.accepted.at(-1)?.citation.recordId, "goal-7");
     assert.doesNotMatch(JSON.stringify(result), /Do not split|a-large|goal-8|large-feedback/);
+    const view = await overview(selected);
+    assert.ok(view.status === "review" && view.reason === "omissions");
+    assert.equal(view.scopes[0].omitted, 2);
+    assert.equal(view.scopes[0].accepted.length, 8);
+    assert.equal(view.scopes[0].accepted[0].kind, "goal");
+    assert.doesNotMatch(JSON.stringify(view), /Do not split|a-large|goal-8|large-feedback/);
     assert.deepEqual(await read(selected), result);
     assert.deepEqual(await state(), before);
   });
@@ -220,6 +228,10 @@ test("server-only subject briefing on a private PostgreSQL socket", { skip: !bin
   await propose("shared", "shared-identical", libraryRules.current, shared);
   const overlap = await read(estio);
   await t.test("shared and edition memory have distinct citations with no implied winner", async () => {
+    const view = await overview(estio);
+    assert.ok(view.status === "review" && view.reason === "shared-overlap");
+    assert.deepEqual(view.scopes.map(s => s.accepted.map(u => [u.citation.app, u.feedbackCitation.app])),
+      [[["estio", "estio"]], [["both", "both"], ["both", "both"]]]);
     assert.equal(overlap.status, "review");
     assert.equal(overlap.reason, "shared-overlap");
     assert.deepEqual(overlap.scopes.map(s => [s.app, s.accepted[0].citation.app, s.accepted[0].feedback.citation.app,
@@ -268,6 +280,7 @@ test("server-only subject briefing on a private PostgreSQL socket", { skip: !bin
     reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,256)
       WHERE e."eventId" = 'shared-capture'`);
     assert.deepEqual(await read(estio), { status: "unavailable", reason: "history-limit" });
+    await overviewResponse(estio, 503);
     reset();
     sql("-c", 'ALTER TABLE "BuildMemoryEvent" RENAME TO fixture_unavailable');
     assert.deepEqual(await read(estio), failed);
@@ -280,6 +293,7 @@ test("server-only subject briefing on a private PostgreSQL socket", { skip: !bin
       UPDATE "BuildMemoryEvent" SET "projectId" = 'foreign', text = 'Reject duplicate URLs.';
       INSERT INTO "BuildMemoryEvent" TABLE fixture_events`);
     assert.deepEqual(await read(alias), overlap);
+    assert.equal((await overview(estio)).status, "review");
     sql("-c", `DELETE FROM "BuildNode" WHERE "projectId" = 'estio-pilot' AND id = 'synthetic-import-video'`);
     assert.deepEqual(await read(estio), review);
     assert.deepEqual(await read(alias), unknown);
