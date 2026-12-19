@@ -225,3 +225,6 @@ export async function diagnoseWorker(command: Diagnostic, env: NodeJS.ProcessEnv
   if (changed !== null) return { ...summary, ok: true, changed };
   return { ...summary, ok: false, error: "reconcile-unconfirmed" };
 }
+
+// Share the isolated, read-only Git probes with the offline Talk verifier.
+export { localGit, repository as isPilotRepository };
