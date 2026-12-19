@@ -5,7 +5,7 @@ import { edgeSpec, nodeSpec } from "./contract";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { confirmedProductSubject } from "./product-identity-store";
 import { verifyOwnerJournal } from "./product-memory-store";
-import { maxCandidates, maxEvents, withBriefingSnapshot } from "./subject-briefing";
+import { type DirectBriefing, maxCandidates, maxEvents, withBriefingSnapshot } from "./subject-briefing";
 import { talkSubject } from "./talk-subject";
 
 const query = talkSubject.pick({ app: true }).extend({
@@ -143,9 +143,8 @@ async function rank(tx: Tx, question: string, docs: Document[]) {
   return { status: "match", id: first.id } as const;
 }
 
-/** Advisory evidence only. A question never selects a Talk subject or authorizes work. */
-export function searchBriefing(input: BriefingSearchQuery) {
-  return withBriefingSnapshot(async (tx, projectId, direct) => {
+function search(input: BriefingSearchQuery) {
+  return async (tx: Tx, projectId: string, direct: DirectBriefing) => {
     const parsed = query.safeParse(input);
     if (!parsed.success) return review;
     const { app, selection, question } = parsed.data;
@@ -179,5 +178,18 @@ export function searchBriefing(input: BriefingSearchQuery) {
     const result = await direct({ id, app, revision });
     if (result.status !== "found") return result;
     return { ...result, status: "advisory", subject: { ...result.subject, primaryArea: subject.primaryArea } } as const;
-  });
+  };
+}
+
+/** Internal composition only. Finish all reads before the original account recheck. */
+export function withBriefingSearch<T>(input: BriefingSearchQuery, compose: (
+  tx: Tx, projectId: string, result: Awaited<ReturnType<ReturnType<typeof search>>>,
+) => Promise<T>) {
+  return withBriefingSnapshot(async (tx, projectId, direct) =>
+    compose(tx, projectId, await search(input)(tx, projectId, direct)));
+}
+
+/** Advisory evidence only. A question never selects a Talk subject or authorizes work. */
+export function searchBriefing(input: BriefingSearchQuery) {
+  return withBriefingSnapshot(search(input));
 }

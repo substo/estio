@@ -124,9 +124,11 @@ function serializationFailure(error: unknown) {
     (error.code === "P2034" || (error.code === "P2010" && error.meta?.code === "40001"));
 }
 
+export type DirectBriefing = (input: SubjectBriefingQuery) => ReturnType<typeof briefing>;
+
 /** Internal server readers only. Bind the direct lookup to the same actor and snapshot. */
 export async function withBriefingSnapshot<T>(read: (
-  tx: Tx, projectId: string, direct: (input: SubjectBriefingQuery) => ReturnType<typeof briefing>,
+  tx: Tx, projectId: string, direct: DirectBriefing,
 ) => Promise<T>) {
   try {
     const actor = await getAdminProject();
