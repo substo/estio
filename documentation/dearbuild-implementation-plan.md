@@ -112,3 +112,5 @@ Land dependent changes only after the parent change passes review. Parallel task
 - For UI changes record desktop and phone, populated, empty and filtered states, focus, keyboard and denial cases. For data changes use disposable PostgreSQL with repeated migrations, row counts, stale writes and project separation. For agents use synthetic events, deterministic clocks, fake T3 and fake providers before any live verification.
 - Record evidence in documentation under the run date. Identify simulated, local, authenticated and released results separately. Defer real model calls, worker activation, external publication and production data changes until authorized. A manual release stays with the canonical release workflow. The word “shipped” requires the serving revision and release evidence.
 - Keep the implementation backlog and test outcomes attached to this plan. A failing handoff returns to its owner with the exact failure. Review the combined result for changes in authority, data loss, silent execution, duplicated systems and new operational dependencies before the next release.
+
+[First-batch baseline and integration checks](2026-12-19-dearbuild/baseline.md)
