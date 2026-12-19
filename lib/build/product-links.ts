@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { id, productName } from "./contract";
+import { id, primaryArea, productName } from "./contract";
 import type { ProductMap } from "./features";
 
 export type ProductTarget = { kind: "job" | "subject"; id: string };
 export type ProductFragment = ProductTarget | { kind: "legacy"; id: string };
-export type ProductLinkResult = ProductTarget | { kind: "display"; id: string } | { kind: "unknown" | "review" };
 
 // Generated page/job keys can include an entire 120-character record ID.
 // Split processes append a file ID. Never widen the permanent ID grammar.
@@ -29,7 +28,8 @@ export function parseProductHash(hash: string): ProductFragment | null {
   return id.safeParse(key).success || displayKey.safeParse(key).success ? { kind: "legacy", id: key } : null;
 }
 
-const app = z.enum(["estio", "substo"]);
+// Omit app for the initial unfiltered view. "both" is stored scope, never a lookup edition.
+const app = z.enum(["estio", "substo"]).optional();
 const hash = z.string().transform((value, ctx) => {
   const fragment = parseProductHash(value);
   if (fragment) return fragment;
@@ -41,6 +41,23 @@ export const productLinkQuery = z.union([
   z.object({ app, alias: z.string().max(160).pipe(productName) }).strict(),
 ]);
 export type ProductLinkQuery = z.input<typeof productLinkQuery>;
+
+// Only the title and ledger state travel with the exact ID. A revoked job is
+// dropped from Product, but remains readable without a second request.
+const state = z.enum([
+  "proposed", "approved", "working", "stopping", "revoked", "review", "done", "failed",
+  "waiting-for-capacity", "blocked-configuration", "blocked-stale-approval", "blocked-lease-expired",
+  "external-working", "external-blocked", "external-review", "external-done", "external-failed",
+]);
+export const productLinkResult = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("job"), id, title: z.string().min(1).max(4000), state }).strict(),
+  z.object({ kind: z.literal("subject"), id, primaryArea }).strict(),
+  z.object({ kind: z.literal("display"), id: id.or(displayKey) }).strict(),
+  z.object({ kind: z.literal("choose-app") }).strict(),
+  z.object({ kind: z.literal("review") }).strict(),
+  z.object({ kind: z.literal("unknown") }).strict(),
+]);
+export type ProductLinkResult = z.infer<typeof productLinkResult>;
 
 /** Check the complete, unfiltered map before using a raw display key. This
  * can veto a destination, never authorize one. byId alone collapses duplicates. */

@@ -154,6 +154,14 @@ async function checkJobLinks(tx: Prisma.TransactionClient, project: BuildProject
   if (talkId) requireCondition(await tx.buildTalk.count({ where: { projectId, id: talkId } }), "Conversation not found");
 }
 
+/** Read a single Product destination without the workspace window or housekeeping. */
+export async function linkedJobSummary(tx: Prisma.TransactionClient, project: BuildProjectContext, id: string) {
+  const job = await tx.buildJob.findUnique({ where: { projectId: projectIdOf(project), id }, select: jobFields });
+  if (!job) return null;
+  await checkJobLinks(tx, project, job);
+  return { id: job.id, title: jobSpec.parse(job.spec).title, state: job.state };
+}
+
 async function currentJob(tx: Prisma.TransactionClient, project: BuildProjectContext, input: { id: string; revision: number }) {
   const projectId = projectIdOf(project);
   requireCondition(input.id && Number.isInteger(input.revision), "Task changed; reload");

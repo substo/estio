@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { productMap } from "./features";
-import { parseProductHash, productDisplayKey, productHash, productLinkQuery } from "./product-links";
+import { parseProductHash, productDisplayKey, productHash, productLinkQuery, productLinkResult } from "./product-links";
 
 test("typed destinations round-trip without reserving any valid raw ID prefix", () => {
   for (const id of ["job:x", "subject:x", "external-t3:a:b", "process:old", "A.b_c-0", "a".repeat(120)]) {
@@ -44,4 +44,15 @@ test("the unfiltered Product map can veto stale links even when byId lost the co
   assert.equal(productDisplayKey(map, "process:run-it:queue"), "conflict");
   assert.equal(productDisplayKey(map, "process:run-it:cron"), "present");
   assert.equal(productDisplayKey(map, "process:other"), "absent");
+});
+
+test("the browser contract allows only bounded display fields, even on a successful response", () => {
+  const job = { kind: "job", id: "job:old", title: "Work", state: "revoked" };
+  assert.deepEqual(productLinkResult.parse(job), job);
+  for (const bad of [{ ...job, title: "x".repeat(4001) }, { ...job, state: "unrecognized" },
+    { ...job, checkpoint: {} }, { ...job, scope: [] }, { kind: "job", id: job.id },
+    { kind: "subject", id: "subject", primaryArea: "Studio", aliases: [] },
+    { kind: "display", id: "feature", primaryArea: "Studio" }, { kind: "review", candidateIds: [] },
+    { kind: "unknown", message: "private" }, { kind: "choose-app", id: "fallback" }])
+    assert.equal(productLinkResult.safeParse(bad).success, false);
 });

@@ -18,8 +18,8 @@ const spec = jobSpec.parse({ title: "Private work", reason: "Synthetic", outcome
 const request = new Request("https://estio.co/dearbuild", { method: "POST",
   headers: { host: "estio.co", origin: "https://estio.co" } });
 const unknown = { kind: "unknown" }, review = { kind: "review" };
-const subject = (id: string) => ({ kind: "subject" as const, id });
-const job = (id: string) => ({ kind: "job" as const, id });
+const subject = (id: string, primaryArea = "Studio") => ({ kind: "subject" as const, id, primaryArea });
+const job = (id: string, state = "external-working") => ({ kind: "job" as const, id, title: spec.title, state });
 const display = (id: string) => ({ kind: "display" as const, id });
 
 test("resolve Product links in the authenticated pilot snapshot", { skip: !bin }, async t => {
@@ -105,7 +105,7 @@ test("resolve Product links in the authenticated pilot snapshot", { skip: !bin }
     assert.deepEqual(await alias("Add videos", "estio"), subject(id));
     assert.deepEqual(await link("#crm"), unknown);
     assert.deepEqual(await link("#!subject/crm"), unknown);
-    assert.deepEqual(await link("#crm", "substo"), subject("crm"));
+    assert.deepEqual(await link("#crm", "substo"), subject("crm", "CRM"));
     assert.deepEqual(await link("#!job/crm", "substo"), unknown);
   });
 
@@ -144,8 +144,8 @@ test("resolve Product links in the authenticated pilot snapshot", { skip: !bin }
     assert.deepEqual(await link("#area:fresh-work"), display("area:fresh-work"));
     assert.deepEqual(await link("#!subject/area:fresh-work"), unknown);
     assert.deepEqual(await link("#another-key"), unknown);
-    assert.deepEqual(await link("#job:solo"), job("job:solo"));
-    assert.deepEqual(await link("#!job/solo"), job("solo"));
+    assert.deepEqual(await link("#job:solo"), job("job:solo", "proposed"));
+    assert.deepEqual(await link("#!job/solo"), job("solo", "proposed"));
     await add("area:fresh-work", { name: "Separate feature" });
     assert.deepEqual(await link("#area:fresh-work"), review);
   });

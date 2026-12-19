@@ -4,13 +4,13 @@ import { z } from "zod";
 import db from "../db";
 import { requestParams } from "./http";
 import { checkOperator, json, mutateAsOperator, requireCondition } from "./store";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
 import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
 import { edgeSpec, featureId, id, identityAdditions, nodeSpec, primaryArea, processId, productName } from "./contract";
 import { pageRoute } from "./experience";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
-import { getAdminProject, projectIdOf, type BuildProjectContext } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
 
 type Node = ReturnType<typeof nodeSpec.parse>;
 type Link = NonNullable<ProductSubject["links"]>[number];
@@ -111,13 +111,11 @@ export function newProcessId() { return "op-" + randomUUID(); }
 
 /** Server readers share one operator recheck and snapshot. Resolve lazily so
  * a direct job link never depends on a product confirmation or graph edge. */
-export async function withProductIdentityRead<T>(read: (
+export async function withProductIdentityRead<T>(actor: BuildAdmin, read: (
   tx: Prisma.TransactionClient, projectId: string,
   resolve: (input: z.input<typeof lookup>) => Promise<ReturnType<typeof resolveProductIdentity>>,
 ) => Promise<T>) {
-  const actor = await getAdminProject();
-  requireCondition(actor, "Operator required");
-  const projectId = projectIdOf(actor.project);
+  const projectId = projectIdOf(adminProject(actor, "read"));
   return db.$transaction(async tx => {
     await checkOperator(tx, actor, "lock");
     return read(tx, projectId, async input => {
@@ -125,11 +123,21 @@ export async function withProductIdentityRead<T>(read: (
       const subjects = await productSubjects(tx, actor.project, app);
       return resolveProductIdentity({ projectId, app }, subjects, query);
     });
-  }, { isolationLevel: "RepeatableRead" });
+  }, { isolationLevel: "RepeatableRead" }).catch(async error => {
+    // A concurrent account update can abort FOR SHARE before it returns rows.
+    // Recheck the original binding on a fresh snapshot. Never retry the lookup.
+    if (error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === "P2034" || error.meta?.code === "40001")) {
+      await db.$transaction(tx => checkOperator(tx, actor, "lock"));
+    }
+    throw error;
+  });
 }
 
 export async function lookupProductIdentity(input: z.input<typeof lookup>) {
-  return withProductIdentityRead((_tx, _projectId, resolve) => resolve(input));
+  const actor = await getAdminProject();
+  if (!actor) throw new BuildForbidden();
+  return withProductIdentityRead(actor, (_tx, _projectId, resolve) => resolve(input));
 }
 
 export async function confirmProductIdentity(request: Request, input: z.input<typeof confirmation>) {
