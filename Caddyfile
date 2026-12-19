@@ -24,6 +24,19 @@ estio.co {
 	}
 	# IDX_VIEWING_RELAY_END
 
+	# Only attest the public port for an exact, origin-form filing POST.
+	# An absolute target can become the same upstream URI. Discard any
+	# caller port first, even when the original target or authority differs.
+	@filing {
+		method POST
+		expression `{http.request.uri} == "/api/build/review-note-association"`
+	}
+	route @filing {
+		request_header -X-Forwarded-Port
+		@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}`
+		request_header @canonical X-Forwarded-Port 443
+	}
+
 	reverse_proxy localhost:3002
 }
 

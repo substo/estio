@@ -51,11 +51,40 @@ test("Estio hosts remain unchanged", () => {
   assert.ok(blocks.has(":443"));
 });
 
+test("only the exact Estio HTTPS filing POST gets a proxy-owned port", () => {
+  for (const port of [3001, 3002]) {
+    const rendered = renderForPort(source, port);
+    const estio = siteBlocks(rendered).get("estio.co").filter(Boolean);
+    const filing = estio.indexOf("@filing {");
+    assert.ok(filing >= 0);
+    // Keep the delete before the conditional set. An absolute-form target can
+    // have the same upstream URI as the allowed origin-form request.
+    assert.deepEqual(estio.slice(filing), [
+      "@filing {",
+      "method POST",
+      'expression `{http.request.uri} == "/api/build/review-note-association"`',
+      "}",
+      "route @filing {",
+      "request_header -X-Forwarded-Port",
+      '@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}`',
+      "request_header @canonical X-Forwarded-Port 443",
+      "}",
+      `reverse_proxy localhost:${port}`,
+    ]);
+    assert.equal(rendered.match(/X-Forwarded-Port/gi)?.length, 2);
+  }
+});
+
 test("deploy port rendering moves every upstream, including the apex, to the target slot", () => {
   for (const port of [3001, 3002]) {
     const rendered = renderForPort(source, port);
     const other = port === 3001 ? 3002 : 3001;
     assert.ok(!rendered.includes(`localhost:${other}`));
-    assert.ok(siteBlocks(rendered).get("substo.com").includes(`reverse_proxy localhost:${port}`));
+    const blocks = siteBlocks(rendered);
+    for (const address of ["estio.co", "substo.com", ":443"]) {
+      assert.ok(blocks.get(address).includes(`reverse_proxy localhost:${port}`));
+    }
+    assert.ok(rendered.includes(`ask http://localhost:${port}/api/verify-domain`));
+    assert.equal(renderForPort(rendered, other), renderForPort(source, other));
   }
 });
