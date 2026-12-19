@@ -271,3 +271,27 @@ The first integration check found that an explicitly linked task could still rep
 The [combined checks](combined-checks.md) passed 382 Node tests with no skips, seven recovery tests, focused strict TypeScript and Git whitespace checks. The extra inventory rehearsal accepted 2,442 records, 9,189 links and 161 pages. The repeat changed no records. Missing evidence and incomplete scans failed. The workspace omitted the admission receipt and the server rejected authorization replay.
 
 The clean unpublished task checkout remains available for integration. It had no build output to reclaim. Temporary sources, clients and databases were removed. No signed-in browser, shared database, live worker, full build, release merge, push or deployment was involved.
+
+## Task 2.7a — Reusable Library history
+
+Included `b314d344` as `1f1ce3c3`. The [Library fixture](library-history.md) gives Estio and Substo different approved answers to “Improve how we add videos.” The example supplies the previously approved alias Add source. The offline resolver finds Import video. Estio cites decision revision 4 and feedback revision 1. Substo cites its own decision revision 2. The rejected matches include an older decision, a later draft, another feature and another project with identical record and event IDs.
+
+The initial fixture filename qualified as a source file. At `5f058240` the [fixture module](../../lib/build/test-fixtures/library-history.test.data.ts) follows the scanner's existing test exclusion. A direct scanner check accepted the original path and excluded the new path. All 14 focused history and revision tests passed. No rules from the synthetic example enter the product inventory.
+
+1. **2.3b1.** Round-trip the journal in a disposable, migrated database. Map the synthetic project ID only in the fixture. Verify ordered citations, exact feedback text, duplicate receipts, competing appends, foreign references and restoration.
+2. **2.3b2.** Check authorization, attribution, source evidence and the approved subject in the transaction. Test a conflict between an approved decision and a later draft. Restore the original guidance after a failed append.
+3. **2.5 and 2.7b.** Run the original sentence through authorized search without supplying the alias. Check the citation and exclusion lists in each edition. Distinguish an unavailable reader from an unknown subject. Verify agent prompt capture separately in 2.6. None of the synthetic decisions establishes actual Library behavior.
+
+## Tasks 2.1b6b and 2.1b6c — Loss of administrator access
+
+Included `117ae538` as `75777b4b`. [The browser tests](access-denial-view.md) run the React components and Form styles in Chrome with intercepted requests. A 401 or 403 removes the workspace, including open conversations and private details. It stops polling and prevents older responses from restoring data. Temporary failures still preserve the last successful view and show the warning. The phone fixture checks keyboard focus and a fresh reload. At `5f058240` the combined suite included these ten browser tests. All 396 Node tests passed with zero skips, along with seven recovery tests and focused strict TypeScript.
+
+Included `20bf21ec` as `0ee8e74e`. [The operator check](operator-recheck.md) binds the interactive actor at request entry. The transaction verifies the database account again after waits and locks it through commit. The original blocked edge edit returned 200 after demotion. The regression requires a generic 403 and unchanged rows. It also checks draft changes, Talk edits, approvals, Start and automatic archiving. A Clerk-only sign-out during an in-flight request is outside the database check.
+
+The server tests use real in-process handlers with simulated Clerk sessions. The browser tests exercise the response contract separately. Signed-in recovery, a real phone and screen-reader output still need verification. Keep the remaining Talk rename, prior-link and reader rollout checks in place.
+
+### Combined checks at 0ee8e74e
+
+All 405 Node tests passed with zero skips, including the browser denial and database revocation regressions. All seven Python recovery tests, focused strict TypeScript and Git whitespace checks passed. The [separate inventory rehearsal](combined-checks.md) covered 2,443 source records, 9,196 links and 161 pages. Repeat inventory changed zero records. The test rejected missing configuration, incomplete evidence and a second use of the authorization. The admission receipt stayed private.
+
+The three task checkouts are clean and retained for unpublished integration. None had compiler output to reclaim. Temporary sources, clients and databases were removed. The checks involved no shared data, external calls, live worker, full application build, release merge, push or deployment.
