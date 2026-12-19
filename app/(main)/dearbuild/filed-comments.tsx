@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton, FormDialog, ListRowButton } from "@/components/form";
-import { featureCommentsFor, featureCommentsRequest, type FeatureComments } from "@/lib/build/feature-comments-api";
+import { featureCommentPageFor, featureCommentsRequest, type FeatureCommentPage } from "@/lib/build/feature-comments-api";
 import { readReviewNoteRequest, reviewNoteDetail, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
@@ -11,13 +11,16 @@ import { memoryTarget } from "./memory-page";
 import type { ProductMemorySession } from "./product-memory";
 import { selectTalkSubject } from "./talk-selection";
 
-type Reference = FeatureComments["items"][number];
+type Boundary = FeatureCommentPage["after"];
+type Reference = FeatureCommentPage["items"][number];
 type OpenComment = { reference: Reference; note: NonNullable<ReviewNoteDetail>; routing: RoutingStatus };
+// Keep only the current page and the incoming boundaries needed to go back.
+type Listing = { page: FeatureCommentPage; newer: Boundary[] };
 type View =
-  | { kind: "loading" | "unavailable" | "invalid" | "product-changed" }
-  | { kind: "list"; index: FeatureComments; changed?: boolean }
-  | { kind: "checking"; index: FeatureComments }
-  | { kind: "detail"; index: FeatureComments; comment: OpenComment };
+  | { kind: "loading" | "unavailable" | "invalid" }
+  | { kind: "list"; listing: Listing; changed?: boolean }
+  | { kind: "checking"; listing: Listing }
+  | { kind: "detail"; listing: Listing; comment: OpenComment };
 type Read = { version: number; view: View };
 
 const disposition = { idea: "Idea", request: "Request", undecided: "Undecided" };
@@ -31,11 +34,6 @@ function RecordedTime({ at }: { at: string }) {
   return <time dateTime={at}>{dateTime.format(new Date(at))}</time>;
 }
 
-function sameReference(a: Reference, b: Reference) {
-  return a.eventId === b.eventId && a.recordedAt === b.recordedAt && a.classificationRevision === b.classificationRevision &&
-    a.disposition === b.disposition && a.featureRevision === b.featureRevision && a.relation === b.relation;
-}
-
 export function FiledComments({ node, app, session, navigation }: {
   node: WorkspaceNode;
   app?: "estio" | "substo";
@@ -46,14 +44,14 @@ export function FiledComments({ node, app, session, navigation }: {
   const memory = memoryTarget(node, "estio");
   const eligible = subject?.edition === "estio" && node.spec.kind === "feature" && node.spec.primaryArea === "Studio";
   const input = featureCommentsRequest.safeParse({
-    action: "feature-comments", target: { id: node.id, revision: node.revision, app: "estio" },
+    action: "feature-comments", target: { id: node.id, revision: node.revision, app: "estio" }, after: null,
   });
   const key = eligible ? JSON.stringify([node.id, node.revision, node.spec.name, node.spec.app, app]) : undefined;
   const observations = session.filedComments;
   const version = useSyncExternalStore(observations.subscribe, observations.version, observations.version);
   const [opened, setOpened] = useState<{ key: string; navigation: symbol }>();
   const [read, setRead] = useState<Read>();
-  const [refreshing, setRefreshing] = useState<string>();
+  const [conflict, setConflict] = useState<"refreshing" | "reselect">();
   const request = useRef<symbol | undefined>(undefined);
   const opener = useRef<HTMLButtonElement>(null);
   const refresh = useRef<HTMLButtonElement>(null);
@@ -61,26 +59,30 @@ export function FiledComments({ node, app, session, navigation }: {
   const previousRow = useRef<HTMLButtonElement | null>(null);
   const returnFocus = useRef<HTMLButtonElement[]>([]);
   const open = !!opened && opened.navigation === navigation && !!key && !session.disabled;
-  const productChanged = open && (opened.key !== key || read?.view.kind === "product-changed");
+  const selectionChanged = open && opened.key !== key;
+  const productChanged = selectionChanged || (open && !!conflict);
   const filingChanged = read?.version !== version;
   const view = open && !productChanged && !filingChanged ? read?.view : undefined;
   const inComment = view?.kind === "checking" || view?.kind === "detail";
-  const index = view && "index" in view ? view.index : undefined;
+  const listing = view && "listing" in view ? view.listing : undefined;
+  const canGoNewer = view?.kind === "list" && view.listing.newer.length > 0;
+  const canGoOlder = view?.kind === "list" && view.listing.page.next !== null;
 
   function close() {
     request.current = undefined;
     previousRow.current = null;
     setOpened(undefined);
     setRead(undefined);
-    setRefreshing(undefined);
+    setConflict(undefined);
   }
   useLayoutEffect(() => () => { request.current = undefined; }, [key, navigation]);
   useLayoutEffect(() => {
     if (!open && opened) close();
   }, [open, opened]);
   useLayoutEffect(() => {
-    if (read && (filingChanged || (opened && opened.key !== key))) setRead(undefined);
-  }, [read, filingChanged, opened, key]);
+    if (selectionChanged) setConflict("reselect");
+    if (read && (filingChanged || selectionChanged)) setRead(undefined);
+  }, [read, filingChanged, selectionChanged]);
   useLayoutEffect(() => {
     if (!open) return;
     if (inComment) back.current?.focus();
@@ -98,42 +100,48 @@ export function FiledComments({ node, app, session, navigation }: {
   const { target } = command;
   const canRead = () => session.canRequest() && session.targetIsCurrent(memory, expected) && !observations.pending();
 
-  async function load(reference?: Reference) {
+  async function load(after: Boundary = null, newer: Boundary[] = [], reference?: Reference) {
     if (!canRead()) return;
+    const pageRequest = featureCommentsRequest.parse({ ...command, after });
     const token = Symbol();
     const version = observations.version();
     request.current = token;
     const selected = () => request.current === token && session.canRequest();
     const current = () => selected() && canRead() && observations.version() === version;
     const show = (view: View) => setRead({ version, view });
-    if (reference && index) show({ kind: "checking", index });
+    if (reference && listing) show({ kind: "checking", listing });
     else show({ kind: "loading" });
 
-    async function readIndex() {
-      const value = await session.request(command, disableOn404);
+    async function readPage(selected?: Reference) {
+      const value = await session.request(pageRequest, disableOn404);
       if (!current()) return;
-      const result = featureCommentsFor(target).parse(value);
+      const result = featureCommentPageFor(target, after).parse(value);
+      const matches = !!selected && featureCommentPageFor(target, after, selected).safeParse(result).success &&
+        selected.classificationRevision >= observations.minimum(selected.eventId);
       const items = result.items.filter(item => item.classificationRevision >= observations.minimum(item.eventId));
       for (const item of items) observations.remember(item.eventId, item.classificationRevision);
-      return items.length === result.items.length ? result : {
-        ...result, items, partial: true, status: items.length ? "filed" : "unknown",
-      } satisfies FeatureComments;
+      const page: FeatureCommentPage = {
+        ...result, items, incomplete: result.incomplete || items.length < result.items.length,
+        status: items.length ? "filed" : "unknown",
+      };
+      return { listing: { page, newer }, matches };
     }
 
     async function refreshChanged() {
       show({ kind: "loading" });
-      const latest = await readIndex();
-      if (latest) show({ kind: "list", index: latest, changed: true });
+      const latest = await readPage();
+      if (latest && current()) show({ kind: "list", listing: latest.listing, changed: true });
     }
 
     try {
-      const fresh = await readIndex();
-      if (!fresh) return;
-      if (!reference || !fresh.items.some(item => sameReference(item, reference))) {
-        show({ kind: "list", index: fresh, changed: !!reference });
+      const fresh = await readPage(reference);
+      if (!fresh || !current()) return;
+      if (!reference || !fresh.matches) {
+        show({ kind: "list", listing: fresh.listing, changed: !!reference });
         return;
       }
 
+      show({ kind: "checking", listing: fresh.listing });
       const { eventId, recordedAt, classificationRevision, featureRevision } = reference;
       const detail = await session.request(readReviewNoteRequest.parse({ action: "read-review-note", eventId }), disableOn404);
       if (!current()) return;
@@ -151,15 +159,15 @@ export function FiledComments({ node, app, session, navigation }: {
           head.target?.id !== target.id || head.target.revision !== featureRevision)
         return await refreshChanged();
 
-      show({ kind: "detail", index: fresh, comment: { reference, note: note.data, routing } });
+      show({ kind: "detail", listing: fresh.listing, comment: { reference, note: note.data, routing } });
     } catch (error) {
       // The session and boundary handle disabled memory and denial even after close.
       if (current()) {
         if (error instanceof BuildRequestError && error.status === 409) {
-          show({ kind: "product-changed" });
-          setRefreshing(key);
+          setRead(undefined);
+          setConflict("refreshing");
           await session.refreshProduct();
-          if (selected()) setRefreshing(undefined);
+          if (selected()) setConflict("reselect");
         } else {
           show({ kind: error instanceof BuildRequestError && error.status === 400 ? "invalid" : "unavailable" });
         }
@@ -188,7 +196,7 @@ export function FiledComments({ node, app, session, navigation }: {
             ? <FormButton ref={refresh} size="sm" onClick={close}>Return to Product</FormButton>
             : <FormButton ref={refresh} size="sm" aria-disabled={observations.pending() || view?.kind === "invalid"}
                 onClick={() => { if (view?.kind !== "invalid") void load(); }}>Refresh filed comments</FormButton>}
-          {productChanged ? <p role="status">{refreshing === key ? "Product changed. Refreshing Product…" :
+          {productChanged ? <p role="status">{!selectionChanged && conflict === "refreshing" ? "Product changed. Refreshing Product…" :
             "Product changed. Return to Product and open Filed comments again."}</p>
             : observations.pending() ? <p role="status">Wait for the filing check to finish, then refresh.</p>
             : filingChanged ? <p role="status">Refresh filed comments to check for filing changes.</p>
@@ -197,17 +205,30 @@ export function FiledComments({ node, app, session, navigation }: {
             : view?.kind === "unavailable" ? <p role="alert">Couldn’t load filed comments. Refresh to try again.</p> : null}
           {view?.kind === "list" && view.changed &&
             <p role="status">Couldn’t verify the selected filing. Check this list and choose again.</p>}
-          {index && <>
-            {index.partial && <p role="status">The list may be incomplete due to the lookup limit or missing evidence.</p>}
-            {index.status === "unknown" && <p role="status">No filed comments could be verified. Other comments may exist.</p>}
-            {!!index.items.length && <ul className="fm-list">
-              {index.items.map((item, position) => <li key={item.eventId}>
+          {!productChanged && <div role="group" aria-label="Filed comment pages" className="flex flex-wrap items-center gap-2">
+            <FormButton size="sm" aria-disabled={!canGoNewer} onClick={() => {
+              if (!canGoNewer) return;
+              const { newer } = view.listing;
+              void load(newer[newer.length - 1], newer.slice(0, -1));
+            }}>Newer comments</FormButton>
+            <FormButton size="sm" aria-disabled={!canGoOlder} onClick={() => {
+              if (!canGoOlder) return;
+              const { page, newer } = view.listing;
+              void load(page.next, [...newer, page.after]);
+            }}>Older comments</FormButton>
+            {listing && <span className="fm-meta" role="status">Page {listing.newer.length + 1}</span>}
+          </div>}
+          {listing && <>
+            {listing.page.incomplete && <p role="status">Some filings on this page could not be verified.</p>}
+            {listing.page.status === "unknown" && <p role="status">No filed comments could be verified. Other comments may exist.</p>}
+            {!!listing.page.items.length && <ul className="fm-list">
+              {listing.page.items.map((item, position) => <li key={item.eventId}>
                 <ListRowButton title={<>Comment {position + 1} · <RecordedTime at={item.recordedAt} /></>}
                   sub={<>{disposition[item.disposition]} · Saved feature revision {item.featureRevision}<br />{reviewLabel(item)}</>}
                   onClick={event => {
                     if (view?.kind !== "list") return;
                     previousRow.current = event.currentTarget;
-                    void load(item);
+                    void load(listing.page.after, listing.newer, item);
                   }} />
               </li>)}
             </ul>}
@@ -216,7 +237,7 @@ export function FiledComments({ node, app, session, navigation }: {
         {inComment && <section aria-label="Original filed comment" className="min-w-0 space-y-3">
           <FormButton ref={back} size="sm" onClick={() => {
             request.current = undefined;
-            setRead({ version, view: { kind: "list", index: view.index } });
+            setRead({ version, view: { kind: "list", listing: view.listing } });
           }}>Back to filed comments</FormButton>
           {view.kind === "checking" ? <p role="status">Checking the filing and original comment…</p>
             : <CommentDetail {...view.comment} />}

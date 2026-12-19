@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { Locator, Page } from "playwright";
-import type { FeatureComments } from "@/lib/build/feature-comments-api";
+import type { FeatureCommentPage } from "@/lib/build/feature-comments-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import type { LibraryAssociationReview } from "@/lib/build/review-note-association-api";
 import type { RoutingStatus } from "@/lib/build/routing-owner-status-api";
@@ -22,8 +22,10 @@ const recordedAt = "2026-12-19T13:00:00.123Z";
 const idea = { eventId, recordedAt, classificationRevision: 4, disposition: "idea", featureRevision: 2, relation: "historical" } as const;
 const request = { ...idea, eventId: "abcdef01-2345-4678-9abc-000000000002", disposition: "request",
   featureRevision: 3, relation: "review" } as const;
-const index = { target, status: "filed", items: [request, idea], partial: true } satisfies FeatureComments;
-const empty = { target, status: "unknown", items: [], partial: false } satisfies FeatureComments;
+const pageResult = (items: FeatureCommentPage["items"], after: string | null = null, next: string | null = null,
+  incomplete = false): FeatureCommentPage => ({ target, status: items.length ? "filed" : "unknown", items, after, next, incomplete });
+const index = pageResult([request, idea], null, null, true);
+const empty = pageResult([]);
 const memory = { subjectId: feature.id, nodeRevision: feature.revision, kind: "feature", app: "estio" } as const;
 const history = { action: "read", target: memory, afterPosition: 0 } as const;
 const exact = "  <strong>Original Library note</strong>\n\n  " + "W".repeat(220) + " 📝  ";
@@ -67,7 +69,8 @@ async function start(t: TestContext, width: number) {
   const filing = (input: unknown) => request("/api/build/review-note-association", input);
   return { page, expect, filing, product };
 }
-const indexRequest = (value: FeatureComments = index) => ({ action: "feature-comments", target: value.target }) as const;
+const indexRequest = (value: FeatureCommentPage = index) =>
+  ({ action: "feature-comments", target: value.target, after: value.after }) as const;
 const detailRequest = { action: "read-review-note", eventId } as const;
 const routingRequest = { action: "read-review-note-routing", eventId } as const;
 const expand = (page: Page, id = feature.id) => row(page, id).locator("button[aria-controls^=detail-]").press("Enter");
@@ -115,7 +118,7 @@ for (const width of [1440, 390]) {
     const second = button(dialog(page), /^Comment 2/);
     await second.waitFor();
     assert.equal(await count(page), 3);
-    await dialog(page).getByText(/lookup limit or missing evidence/).waitFor();
+    await dialog(page).getByText(/Some filings on this page could not be verified/).waitFor();
     assert.equal(await second.locator("time").getAttribute("datetime"), recordedAt);
     await first.getByText("Review required", { exact: false }).waitFor();
     await second.getByText(/Saved feature revision 2/).waitFor();
@@ -161,14 +164,233 @@ for (const width of [1440, 390]) {
     await dialog(page).getByText("No filed comments could be verified. Other comments may exist.").waitFor();
     assert.equal(await dialog(page).getByRole("listitem").count(), 0);
     await refresh.press("Enter");
-    await (await expect(indexRequest())).reply({ ...empty, partial: true });
-    await dialog(page).getByText(/lookup limit or missing evidence/).waitFor();
+    await (await expect(indexRequest())).reply({ ...empty, incomplete: true });
+    await dialog(page).getByText(/Some filings on this page could not be verified/).waitFor();
     await button(dialog(page), "Close").click();
     await focused(trigger(page));
     assert.equal(await name.inputValue(), "Unsent Product name");
     assert.equal(await count(page), 8);
   });
 }
+
+const tied = Array.from({ length: 45 }, (_, i) => ({
+  ...idea, eventId: "abcdef01-2345-4678-9abc-" + String(45 - i).padStart(12, "0"),
+}));
+const cursor = (prefix: string) => prefix.repeat(117) + "A";
+const secondBoundary = cursor("B");
+const thirdBoundary = cursor("C");
+const freshThirdBoundary = cursor("D");
+const firstPage = pageResult(tied.slice(0, 20), null, secondBoundary);
+const secondPage = pageResult(tied.slice(20, 40), secondBoundary, thirdBoundary);
+const thirdPage = pageResult(tied.slice(40), thirdBoundary);
+
+for (const width of [1440, 390]) {
+  test(`reaches page 3 of tied comments and returns by keyboard at ${width}px`, async t => {
+    const { page, expect } = await start(t, width);
+    await edition(page, "estio");
+    await expand(page);
+    const filed = dialog(page);
+    const refresh = button(filed, "Refresh filed comments");
+    const newer = button(filed, "Newer comments");
+    const older = button(filed, "Older comments");
+    const rows = filed.getByRole("listitem");
+    const pageLabel = (position: number) => filed.getByText("Page " + position, { exact: true });
+
+    await trigger(page).press("Enter");
+    const pending = await expect(indexRequest(firstPage));
+    await focused(refresh);
+    assert.equal(await older.isDisabled(), true);
+    assert.equal(await newer.isDisabled(), true);
+    await pending.reply(firstPage);
+    await pageLabel(1).waitFor();
+    assert.equal(await rows.count(), 20);
+    assert.equal(await newer.isDisabled(), true);
+    await newer.press("Enter");
+    assert.equal(await count(page), 2);
+
+    await page.keyboard.press("Tab");
+    await focused(older);
+    await page.keyboard.press("Enter");
+    const second = await expect(indexRequest(secondPage));
+    await filed.getByText("Loading filed comments…").waitFor();
+    assert.equal(await older.isDisabled(), true);
+    assert.equal(await newer.isDisabled(), true);
+    await older.press("Enter");
+    assert.equal(await count(page), 3);
+    await second.reply(secondPage);
+    await pageLabel(2).waitFor();
+    await focused(older);
+    assert.equal(await rows.count(), 20);
+    await older.press("Enter");
+    await (await expect(indexRequest(thirdPage))).reply(thirdPage);
+    await pageLabel(3).waitFor();
+    assert.equal(await rows.count(), 5);
+    assert.equal(await older.isDisabled(), true);
+    assert.equal(await newer.isEnabled(), true);
+    assert.equal(await filed.getByText(/Some filings on this page could not be verified/).count(), 0);
+
+    const selected = button(filed, /^Comment 5 ·/);
+    await selected.press("Enter");
+    await (await expect(indexRequest(thirdPage))).reply(thirdPage);
+    await (await expect(detailRequest)).reply(note);
+    await (await expect(routingRequest)).reply(routing);
+    await filed.getByText(exact.trim()).waitFor();
+    const back = button(filed, "Back to filed comments");
+    await focused(back);
+    await back.press("Enter");
+    await focused(selected);
+
+    await newer.press("Enter");
+    const refreshedSecond = { ...secondPage, next: freshThirdBoundary };
+    await (await expect(indexRequest(secondPage))).reply(refreshedSecond);
+    await pageLabel(2).waitFor();
+    await focused(newer);
+    await older.press("Enter");
+    const refreshedThird = { ...thirdPage, after: freshThirdBoundary };
+    await (await expect(indexRequest(refreshedThird))).reply(refreshedThird);
+    await pageLabel(3).waitFor();
+    await newer.press("Enter");
+    await (await expect(indexRequest(secondPage))).reply(refreshedSecond);
+    await pageLabel(2).waitFor();
+    await newer.press("Enter");
+    await (await expect(indexRequest(firstPage))).reply(firstPage);
+    await pageLabel(1).waitFor();
+    assert.equal(await newer.isDisabled(), true);
+    assert.equal(await filed.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(await page.evaluate(() => [location.search, location.hash, localStorage.length, sessionStorage.length]), ["", "", 0, 0]);
+    assert.equal(await filed.locator(`[href*="${secondBoundary}"]`).count(), 0);
+    assert.doesNotMatch(await filed.textContent() ?? "", new RegExp(`${secondBoundary}|${thirdBoundary}|${freshThirdBoundary}`));
+    await closeDialog(page, filed, trigger(page));
+    await trigger(page).press("Enter");
+    await (await expect(indexRequest(firstPage))).reply(firstPage);
+    await pageLabel(1).waitFor();
+    assert.equal(await newer.isDisabled(), true);
+  });
+}
+
+test("an empty incomplete page allows continuation and a changed older filing needs a new choice", async t => {
+  const { page, expect } = await start(t, 390);
+  await edition(page, "estio");
+  await expand(page);
+  const filed = dialog(page);
+  const older = button(filed, "Older comments");
+  const newer = button(filed, "Newer comments");
+  const missing = filed.getByText("Some filings on this page could not be verified.");
+  const selected = button(filed, /^Comment 5 ·/);
+
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest(firstPage))).reply(firstPage);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  await older.press("Enter");
+  await (await expect(indexRequest(secondPage))).reply(pageResult([], secondBoundary, thirdBoundary, true));
+  await missing.waitFor();
+  await filed.getByText(/No filed comments could be verified/).waitFor();
+  assert.equal(await filed.getByRole("listitem").count(), 0);
+  assert.equal(await newer.isEnabled(), true);
+  await older.press("Enter");
+  await (await expect(indexRequest(thirdPage))).reply(thirdPage);
+  await selected.press("Enter");
+  const replacement = { ...idea, classificationRevision: 5, disposition: "request" } as const;
+  const corrected = pageResult([...thirdPage.items.slice(0, -1), replacement], thirdBoundary, null, true);
+  await (await expect(indexRequest(thirdPage))).reply(corrected);
+  await filed.getByText(/Check this list and choose again/).waitFor();
+  await missing.waitFor();
+  assert.equal(await older.isDisabled(), true);
+  assert.equal(await count(page), 5);
+  await selected.getByText(/Request · Saved feature revision 2/).waitFor();
+  await focused(button(filed, "Refresh filed comments"));
+
+  await selected.press("Enter");
+  await (await expect(indexRequest(thirdPage))).reply(corrected);
+  await (await expect(detailRequest)).reply(note);
+  await (await expect(routingRequest)).reply({
+    ...routing, current: { revision: 6, disposition: "undecided", target: null },
+  });
+  await (await expect(indexRequest(thirdPage))).reply(corrected);
+  await filed.getByText(/Check this list and choose again/).waitFor();
+  assert.equal(await selected.count(), 0);
+  assert.equal(await filed.getByRole("listitem").count(), 4);
+  assert.equal(await filed.getByRole("heading", { name: "Original comment" }).count(), 0);
+  await button(filed, "Refresh filed comments").press("Enter");
+  await (await expect(indexRequest(firstPage))).reply(firstPage);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  assert.equal(await newer.isDisabled(), true);
+});
+
+test("a cursor conflict reloads Product and discards the older page and its cursors", async t => {
+  const { page, expect, product } = await start(t, 1440);
+  await edition(page, "estio");
+  await expand(page);
+  const filed = dialog(page);
+  const older = button(filed, "Older comments");
+  const newer = button(filed, "Newer comments");
+
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest(firstPage))).reply(firstPage);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  await older.press("Enter");
+  await (await expect(indexRequest(secondPage))).reply({ error: "Product memory conflict" }, 409);
+  await product(feature);
+  await filed.getByText(/Return to Product and open Filed comments again/).waitFor();
+  assert.equal(await filed.getByRole("listitem").count(), 0);
+  assert.equal(await older.count(), 0);
+  assert.equal(await newer.count(), 0);
+  const returnToProduct = button(filed, "Return to Product");
+  await focused(returnToProduct);
+  await returnToProduct.press("Enter");
+  await focused(trigger(page));
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest(firstPage))).reply(firstPage);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  assert.equal(await newer.isDisabled(), true);
+
+  await older.press("Enter");
+  const stale = await expect(indexRequest(secondPage));
+  const updated = { ...feature, revision: feature.revision + 1 };
+  await page.clock.fastForward(15_000);
+  await product(updated);
+  await filed.getByText(/Return to Product and open Filed comments again/).waitFor();
+  await stale.reply(secondPage);
+  assert.equal(await filed.getByRole("listitem").count(), 0);
+  await returnToProduct.press("Enter");
+  await focused(trigger(page));
+  await trigger(page).press("Enter");
+  const updatedPage = { ...empty, target: { ...target, revision: updated.revision } };
+  await (await expect(indexRequest(updatedPage))).reply(updatedPage);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  assert.equal(await newer.isDisabled(), true);
+});
+
+test("late paging denial clears the Workspace after refresh, close and a new Product selection", async t => {
+  const { page, expect } = await start(t, 390);
+  await edition(page, "estio");
+  await expand(page);
+  await expand(page, own.id);
+  const filed = dialog(page);
+  const older = button(filed, "Older comments");
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest(firstPage))).reply(firstPage);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  await older.press("Enter");
+  const stale = await expect(indexRequest(secondPage));
+  await button(filed, "Refresh filed comments").press("Enter");
+  await (await expect(indexRequest(firstPage))).reply(firstPage);
+  await stale.reply(secondPage);
+  await page.clock.runFor(50);
+  await filed.getByText("Page 1", { exact: true }).waitFor();
+  assert.equal(await filed.getByText("Page 2", { exact: true }).count(), 0);
+  await older.press("Enter");
+  const pending = await expect(indexRequest(secondPage));
+  await closeDialog(page, filed, trigger(page));
+  await trigger(page, own.id).press("Enter");
+  const otherPage = { ...empty, target: { ...target, id: own.id } };
+  const other = await expect(indexRequest(otherPage));
+  await pending.reply({ error: "Forbidden" }, 403);
+  await denied(page);
+  await other.reply(otherPage);
+  await pollingStopped(page, 6);
+});
 
 test("a rename refreshes Product and a mixed correction or removal requires a new selection", async t => {
   const { page, expect, product } = await start(t, 1440);
@@ -215,7 +437,7 @@ test("a rename refreshes Product and a mixed correction or removal requires a ne
   // An older response cannot reintroduce a removed classification.
   await reconcile.reply(newer);
   await dialog(page).getByText(/No filed comments could be verified/).waitFor();
-  await dialog(page).getByText(/lookup limit or missing evidence/).waitFor();
+  await dialog(page).getByText(/Some filings on this page could not be verified/).waitFor();
   assert.equal(await dialog(page).getByRole("listitem").count(), 0);
 });
 
