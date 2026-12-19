@@ -10,15 +10,18 @@ import { AutoRefresh } from "../../_components/auto-refresh";
 import { StudioTime } from "../../_components/studio-time";
 import { canAuthorizeKnowledgePaste, knowledgeJobState } from "@/lib/studio/knowledge-job-status";
 import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { automationHref } from "@/lib/studio/automation-policy";
 import { AuthorizePasteBudgetButton, JobActionButton, WorkerCheckButton } from "./job-buttons";
 
 export const dynamic = "force-dynamic";
 const statusLabels = { queued: "Waiting", running: "Running", succeeded: "Done", failed: "Failed", cancelled: "Cancelled", dead: "Needs attention" } as const;
 const valid = (value: string | null) => Boolean(value && Number.isFinite(Date.parse(value)));
 
-export default async function StudioJobsPage({ params, searchParams }: { params: Promise<{  }>; searchParams: Promise<{ page?: string; job?: string }> }) {
+export default async function StudioJobsPage({ params, searchParams }: { params: Promise<{  }>; searchParams: Promise<{ page?: string; job?: string; from?: string }> }) {
   const { locationId } = await studioRouteParams(params);
-  const { page: pageParam, job: focus } = await searchParams;
+  const { page: pageParam, job: focus, from } = await searchParams;
+  const origin = from === "crm" || from === "studio" ? `from=${from}` : null;
+  const pageHref = (next: number) => `?page=${next}${origin ? `&${origin}` : ""}`;
   const page = Math.max(0, Math.min(1000, Math.trunc(Number(pageParam) || 0)));
   const [result, session] = await Promise.all([listStudioJobs(locationId, page, focus), auth()]);
   if (!result) notFound();
@@ -27,7 +30,7 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
     <FormPage width="form">
       <AutoRefresh active={result.jobs.some(job => job.status === "queued" && !job.videoAllowance || job.status === "running")} />
       <header style={{ display: "grid", gap: "0.6rem" }}>
-        <Crumbs items={[{ label: "Studio", href: "/studio" }, { label: "Jobs" }]} />
+        <Crumbs items={[origin ? { label: "Automation", href: `${automationHref}?${origin}` } : { label: "Studio", href: "/studio" }, { label: "Jobs" }]} />
         <div className="fm-page-head">
           <h1 className="fm-title fm-title--compact">Jobs</h1>
           {canManageStudioAi(result.access) ? <Link href="/studio/jobs/reconciliation" className="fm-btn fm-btn--sm">Review uncertain AI charges</Link> : null}
@@ -85,7 +88,7 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
             </details>
           </article>; })}
         {!result.jobs.length ? <EmptyState title={page > 0 ? "No more jobs" : "No jobs yet"}>{page > 0 ? "You have reached the end of the list." : "Transcriptions, reviews and other background work show up here while they run."}</EmptyState> : null}
-        {page > 0 || result.hasMore ? <nav aria-label="Job pages" className="fm-decision">{page > 0 ? <Link className="fm-btn fm-btn--sm" href={`?page=${page - 1}`}>Newer jobs</Link> : null}{result.hasMore ? <Link className="fm-btn fm-btn--sm" href={`?page=${page + 1}`}>Older jobs</Link> : null}</nav> : null}
+        {page > 0 || result.hasMore ? <nav aria-label="Job pages" className="fm-decision">{page > 0 ? <Link className="fm-btn fm-btn--sm" href={pageHref(page - 1)}>Newer jobs</Link> : null}{result.hasMore ? <Link className="fm-btn fm-btn--sm" href={pageHref(page + 1)}>Older jobs</Link> : null}</nav> : null}
       </section>
       <details className="fm-details">
         <summary>Server worker</summary>
