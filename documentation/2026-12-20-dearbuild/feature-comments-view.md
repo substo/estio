@@ -40,3 +40,18 @@ node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-concurr
 ```
 
 Check for zero skips and run Git whitespace checks. The local browser and handler checks exclude live sign-in, Next HTTP dispatch, production proxies, screen readers and physical touch. They use no shared database, agent, provider, work dispatch, full build or deployment.
+
+## Integration with Saved comments
+
+The local candidate includes `ca63a5d7` as `90677594` after [Check delivery](owner-delivery-view.md). The combined run passed 200 tests with zero skips, focused strict TypeScript and Git whitespace checks. Run the initial suites from [the delivery view checks](owner-delivery-view.md#local-checks) with the three private clients described above. Include these additional suites before generating the focused TypeScript configuration.
+
+```zsh
+suites+=(
+  'app/(main)/dearbuild/'{filed-comments,filed-comments-owner-journey,access-denial}.browser.test.ts
+  lib/build/{feature-comments.db,feature-comments-api,review-note-association.db,review-note-history.db}.test.ts
+)
+```
+
+The owner opened an original behind 25 newer observations. A rename kept the comment available. A correction between reads removed it from the previous feature. Explicit removal left no current feature assignment. The desktop and phone checks preserved unsent feedback and a name edit.
+
+The two views record the highest observed revision in separate places. A response that predates an observation in the other view still needs a regression test. The next check must cover both directions and preserve receipt recovery for an older command. The per-feature list remains limited to 20 references.
