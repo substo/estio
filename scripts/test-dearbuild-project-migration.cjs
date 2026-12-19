@@ -136,6 +136,8 @@ async function clients(db, Old, Current, populated) {
   const current = new Current({ datasourceUrl: url(db) });
   try {
     assert.equal(await current.buildProject.count(), 1);
+    assert.equal(await current.buildReviewTicket.count(), 0);
+    await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewTicket"'), /permission denied/);
     assert.equal(await current.buildProjectMember.count(), 0);
     const projectId = pilot;
     const project = await current.buildProject.findUniqueOrThrow({ where: { id: projectId },
@@ -177,13 +179,25 @@ async function main() {
   console.log(sql("postgres", "SHOW server_version"), "private socket only");
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
-  copyPackage("prisma");
-  copyPackage("@prisma/client");
-  const baseline = run("git", "-C", repo, "show", "3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:prisma/schema.prisma");
-  const Old = generate("old", baseline);
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  const Current = generate("current", schema);
-  console.log("Validated and generated both Prisma clients in scratch");
+  let Old, Current, cli = "node_modules/prisma/build/index.js";
+  if (process.argv.includes("--prepared-clients")) {
+    // combined-checks.md already generated both clients in a private archive.
+    const legacy = path.join(repo, "legacy-client");
+    assert.equal(process.env.DEARBUILD_TEST_LEGACY_CLIENT, legacy);
+    for (const file of [legacy, path.join(repo, cli), path.join(repo, "node_modules/@prisma/client"),
+      path.join(repo, "node_modules/.prisma/client")]) assert.equal(fs.realpathSync(file), file);
+    Old = require(legacy).PrismaClient;
+    Current = require("@prisma/client").PrismaClient;
+    cli = path.join(repo, cli);
+  } else {
+    copyPackage("prisma");
+    copyPackage("@prisma/client");
+    const baseline = run("git", "-C", repo, "show", "3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:prisma/schema.prisma");
+    Old = generate("old", baseline);
+    Current = generate("current", schema);
+    console.log("Validated and generated both Prisma clients in scratch");
+  }
   let original;
   for (const db of ["empty", "populated", "repeat", "restored"]) {
     const populated = db !== "empty";
@@ -216,6 +230,25 @@ async function main() {
       assert.deepEqual(snapshot(db, all, false), prior);
     }
     apply(db, memory);
+    const review = migration("20261219314000_dearbuild_review_grant");
+    if (db === "populated") {
+      rejected(db, fs.readFileSync(review, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+      assert.equal(sql(db, `SELECT to_regclass('"BuildReviewTicket"') IS NULL
+        AND to_regprocedure('public.build_rotate_review_version()') IS NULL
+        AND NOT EXISTS (SELECT FROM information_schema.columns WHERE column_name = 'reviewVersion')`), "t");
+      assert.deepEqual(snapshot(db, all, false), prior);
+    }
+    if (db === "repeat") {
+      sql(db, `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','account','REVIEWER','2026-01-01','2026-01-02')`);
+    }
+    const membership = sql(db, `SELECT to_jsonb(m) FROM "BuildProjectMember" m`);
+    apply(db, review);
+    assert.equal(sql(db, `SELECT to_jsonb(m) - 'reviewVersion' FROM "BuildProjectMember" m`), membership);
+    if (db === "repeat") {
+      assert.equal(sql(db, 'SELECT count("reviewVersion") FROM "BuildProjectMember"'), "1");
+      sql(db, 'DELETE FROM "BuildProjectMember"');
+    }
+    assert.equal(sql(db, 'SELECT count(*) FROM "BuildReviewTicket"'), "0");
     assert.deepEqual(snapshot(db, all, false), prior);
     assert.equal(sql(db, 'SELECT count(*) FROM "BuildMemoryEvent"'), "0");
     if (db === "populated") {
@@ -228,15 +261,16 @@ async function main() {
           buildMemberships BuildProjectMember[]
         }
         ${buildModels.join("\n")}`);
-      run(process.execPath, "node_modules/prisma/build/index.js", "migrate", "diff",
+      run(process.execPath, cli, "migrate", "diff",
         "--from-url", url(db), "--to-schema-datamodel", "fixture.prisma", "--exit-code");
-      all.push("BuildMemoryEvent");
+      all.push("BuildMemoryEvent", "BuildReviewTicket");
       run("pg_dump", "-Fc", "-f", "after.dump", db);
       run("createdb", "after_restore");
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");
       assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
       checkOwnership("after_restore");
       checkConstraints("after_restore");
+      await clients("after_restore", Old, Current, true);
     }
     await clients(db, Old, Current, populated);
     console.log(db, counts, "unchanged, project constraints and client checks passed");

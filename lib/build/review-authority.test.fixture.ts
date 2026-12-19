@@ -39,8 +39,9 @@ export async function reviewFixture(t: TestContext, bin: string) {
   sql("-c", `
     ALTER TABLE "User" ADD COLUMN "firstName" text, ADD COLUMN "lastName" text, ADD COLUMN phone text, ADD COLUMN "timeZone" text;
     CREATE TABLE "Location" (${locationColumns()}, PRIMARY KEY (id));
-    CREATE TABLE "_LocationToUser" ("A" text, "B" text, PRIMARY KEY ("A","B"));
-    CREATE TABLE "UserLocationRole" (id text PRIMARY KEY, "userId" text, "locationId" text, role text, "contactAccessScope" text);
+    CREATE TABLE "_LocationToUser" ("A" text REFERENCES "Location"(id), "B" text, PRIMARY KEY ("A","B"));
+    CREATE TABLE "UserLocationRole" (id text PRIMARY KEY, "userId" text, "locationId" text REFERENCES "Location"(id), role text,
+      "contactAccessScope" text, "createdAt" timestamp DEFAULT clock_timestamp());
     CREATE SCHEMA studio;
     CREATE TABLE studio.platform_profile_deletions (app text, clerk_user_id text, PRIMARY KEY (app,clerk_user_id));
     ${profile}
@@ -74,6 +75,26 @@ export async function reviewFixture(t: TestContext, bin: string) {
       body: options.body === undefined ? body : options.body, duplex: "half" } as RequestInit);
   }
 
-  return { ...fixture, ...admin, session, request, select: (...ids: string[]) => { selected = ids; },
+  // Observe an actual blocked statement before changing authority. Use the same
+  // blocker transaction for the change so premature authority locks fail quickly.
+  async function blocked<T>(lock: string, operation: () => Promise<T>, during: (tx: Prisma.TransactionClient) => Promise<void>) {
+    let result!: Promise<T>;
+    await fixture.db.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
+      await tx.$executeRawUnsafe(lock);
+      result = operation();
+      void result.catch(() => {});
+      for (let i = 0; i < 200; i++) {
+        const waits = await tx.$queryRaw<unknown[]>`
+          SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        if (waits.length) return during(tx);
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.fail("Review did not wait for the fixture lock");
+    });
+    return result;
+  }
+
+  return { ...fixture, ...admin, blocked, session, request, select: (...ids: string[]) => { selected = ids; },
     ambient: () => ambient, authority: await import("./review-authority") };
 }

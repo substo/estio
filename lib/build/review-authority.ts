@@ -1,6 +1,7 @@
 import "server-only";
+import { createHmac, randomBytes } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
-import { Prisma, type UserRole } from "@prisma/client";
+import { Prisma, type ContactAccessScope, type UserRole } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
@@ -25,6 +26,7 @@ type Binding = {
   locationId: string;
   access: "member" | "platform";
   role: UserRole;
+  scope: ContactAccessScope;
   target: typeof pilot;
 };
 
@@ -32,7 +34,8 @@ type Binding = {
 // the operator, session, request, Location or database versions from it.
 declare const review: unique symbol;
 export type ReviewAuthority = { readonly [review]: true };
-type Verified = Binding & { versions: string[] };
+type AuthorityRows = { versions: string[]; identity: string[] };
+type Verified = Binding & AuthorityRows;
 const issued = new WeakMap<ReviewAuthority, Verified>();
 
 function requireReview(value: unknown): asserts value {
@@ -88,7 +91,7 @@ async function studioContext(actor: BuildAdmin, locationId: string) {
   const studio = await getStudioAccess(locationId);
   requireReview(studio?.app === pilot.edition && studio.locationId === locationId &&
     studio.userId === actor.clerkUserId && studio.role === active.role);
-  return { access: active.location.access, role: studio.role };
+  return { access: active.location.access, role: studio.role, scope: active.location.contactAccessScope };
 }
 
 // xmin is only a short-lived, in-request change detector. Compare all original
@@ -98,9 +101,19 @@ async function authorityRows(tx: Prisma.TransactionClient, binding: Binding, loc
   const projectId = projectIdOf(adminProject(actor, "write"));
   const member = access === "member";
   requireReview(member || (access === "platform" && role === "ADMIN"));
-  const rows = await tx.$queryRaw<{ versions: string[] }[]>`
+  // Protect a platform-only selection against a concurrent team insertion.
+  // Both team foreign keys take KEY SHARE on the Location. Check absence in
+  // a fresh snapshot after waiting for any earlier insert to commit.
+  if (!member && lock) {
+    await tx.$queryRaw`SELECT 1 FROM public."Location" WHERE id = ${locationId} FOR UPDATE`;
+  }
+  const rows = await tx.$queryRaw<AuthorityRows[]>`
     SELECT ARRAY[u.xmin::text, m.xmin::text, o.xmin::text, e.xmin::text, l.xmin::text
-      ${member ? Prisma.sql`, r.xmin::text, link.xmin::text` : Prisma.empty}] AS versions
+      ${member ? Prisma.sql`, r.xmin::text, link.xmin::text` : Prisma.empty}] AS versions,
+      ARRAY[m.role::text, m."reviewVersion"::text, extract(epoch FROM l."createdAt")::text,
+        extract(epoch FROM pg_postmaster_start_time())::text, current_database()::text,
+        'public."BuildReviewTicket"'::regclass::oid::text
+        ${member ? Prisma.sql`, r.id, extract(epoch FROM r."createdAt")::text` : Prisma.empty}] AS identity
     FROM public."User" u
     JOIN public."BuildProjectMember" m ON m."userId" = u.id AND m."projectId" = ${projectId}
     JOIN public."BuildOrigin" o ON o."projectId" = m."projectId" AND o.origin = ${target.origin}
@@ -111,19 +124,23 @@ async function authorityRows(tx: Prisma.TransactionClient, binding: Binding, loc
       JOIN public."_LocationToUser" link ON link."A" = l.id AND link."B" = u.id` : Prisma.empty}
     WHERE u.id = ${actor.internalUserId} AND u."clerkId" = ${actor.clerkUserId}
       AND u."authRealm" = 'estio' AND u."platformRole" = 'PLATFORM_ADMIN'
+      ${member ? Prisma.sql`AND r."contactAccessScope"::text = ${binding.scope}` : Prisma.sql`
+        AND NOT EXISTS (SELECT FROM public."UserLocationRole" WHERE "userId" = u.id AND "locationId" = l.id)
+        AND NOT EXISTS (SELECT FROM public."_LocationToUser" WHERE "A" = l.id AND "B" = u.id)`}
       AND m.role IN ('OWNER', 'REVIEWER') AND m."revokedAt" IS NULL
       AND e.key = ${target.edition} AND o.environment = ${target.environment}
       AND NOT EXISTS (SELECT FROM studio.platform_profile_deletions
         WHERE app = ${target.edition} AND clerk_user_id = ${actor.clerkUserId})
     ${lock ? Prisma.sql`FOR SHARE` : Prisma.empty}`;
   requireReview(rows.length === 1);
-  return rows[0].versions;
+  return rows[0];
 }
 
 async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boolean) {
   await checkOperator(tx, binding.actor, lock ? "lock" : "before");
-  const versions = await authorityRows(tx, binding, lock);
+  const { versions, identity } = await authorityRows(tx, binding, lock);
   requireReview(versions.length === binding.versions.length && versions.every((v, i) => v === binding.versions[i]));
+  requireReview(identity.length === binding.identity.length && identity.every((v, i) => v === binding.identity[i]));
   // A missing tombstone cannot be row-locked. Share the profile deletion
   // writer's advisory lock and check again after any wait.
   if (lock) await tx.$queryRaw`SELECT studio.platform_require_active_profile(
@@ -138,7 +155,7 @@ export async function getReviewAuthority(request: Request): Promise<ReviewAuthor
     requireReview(actor.clerkUserId === userId);
     const studio = await studioContext(actor, locationId);
     const binding = { request, actor, sessionId, locationId, target: pilot, ...studio };
-    const verified = { ...binding, versions: await authorityRows(db, binding, false) };
+    const verified = { ...binding, ...await authorityRows(db, binding, false) };
     // Keep streamed input outside the transaction. A wait cannot replace the
     // original membership with another row under the same key.
     await readOwnerRequest(request, targetBody);
@@ -155,19 +172,133 @@ export async function getReviewAuthority(request: Request): Promise<ReviewAuthor
  * No return payload, external effects or use of the callback as an access gate. */
 export async function withReviewAuthority(request: Request, context: ReviewAuthority,
   operation: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> {
+  await transact(request, context, async tx => { await operation(tx); });
+}
+
+type Window = { start: number; end: number };
+
+async function requireLive(tx: Prisma.TransactionClient, window: Window) {
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  requireReview(window.start <= now.getTime() && now.getTime() < window.end);
+}
+
+async function transact(request: Request, context: ReviewAuthority,
+  operation: (tx: Prisma.TransactionClient, binding: Verified) => Promise<Window | void>) {
   const binding = issued.get(context);
   requireReview(binding && binding.request === request);
   issued.delete(context);
   try {
     await sameSession(binding);
     const studio = await studioContext(binding.actor, binding.locationId);
-    requireReview(studio.access === binding.access && studio.role === binding.role);
-    await db.$transaction(async tx => {
+    requireReview(studio.access === binding.access && studio.role === binding.role && studio.scope === binding.scope);
+    const window = await db.$transaction(async tx => {
       await verify(tx, binding, false);
-      await operation(tx);
+      const validity = await operation(tx, binding);
       await verify(tx, binding, true);
+      if (validity) await requireLive(tx, validity);
+      return validity;
     }, { isolationLevel: "ReadCommitted" });
+    // Suppress delivery on delayed commit or interruption. A committed exchange
+    // stays spent even if the caller never receives its session.
+    if (window) {
+      await requireLive(db, window);
+      await sameSession(binding);
+    }
   } catch {
     throw new BuildForbidden();
   }
+}
+
+const lifetime = { grant: 30_000, session: 600_000 } as const;
+type Kind = keyof typeof lifetime;
+type Action = "issue" | "exchange" | "check" | "end";
+const secret = /^[0-9a-f]{64}$/;
+
+// The random credential is the HMAC key. Neither it nor the message goes to
+// PostgreSQL. In particular, never persist the in-request xmin observations.
+function ticket(binding: Verified, kind: Kind, tabProof: string, credential: string) {
+  const { actor, target } = binding;
+  const projectId = projectIdOf(adminProject(actor, "write"));
+  const verifier = createHmac("sha256", Buffer.from(credential, "hex")).update(JSON.stringify([
+    "dearbuild.review.v1", kind, projectId, actor.internalUserId, actor.clerkUserId, binding.sessionId,
+    binding.locationId, binding.access, binding.role, binding.scope, binding.identity,
+    target.origin, target.environment, target.edition, target.routeTemplate, tabProof,
+  ])).digest("hex");
+  return { projectId, verifier, kind };
+}
+
+function validity(kind: Kind, issuedAt: Date): Window {
+  return { start: issuedAt.getTime(), end: issuedAt.getTime() + lifetime[kind] };
+}
+
+// No raw string in the result's enumerable properties, JSON or inspection.
+// Only the future server transport may take the secret, once, after commit.
+function delivery(value: string) {
+  return Object.freeze({ take() {
+    requireReview(value);
+    const result = value;
+    value = "";
+    return result;
+  } });
+}
+
+async function reviewRequest(request: Request, action: Action, tabProof: string, presented?: string) {
+  const context = await getReviewAuthority(request);
+  let next: string | undefined;
+  await transact(request, context, async (tx, binding) => {
+    requireReview(typeof tabProof === "string" && secret.test(tabProof));
+    let previous: Window | undefined;
+    if (action !== "issue") {
+      requireReview(typeof presented === "string" && secret.test(presented));
+      const kind = action === "exchange" ? "grant" : "session";
+      const key = ticket(binding, kind, tabProof, presented);
+      const where = Prisma.sql`WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier} AND kind = ${kind}`;
+      // Competing exchanges and ends serialize on the exact ticket. Deletion
+      // and the independent session insert succeed or roll back together.
+      const rows = await tx.$queryRaw<{ issuedAt: Date }[]>(action === "check"
+        ? Prisma.sql`SELECT "issuedAt" FROM public."BuildReviewTicket" ${where} FOR SHARE`
+        : Prisma.sql`DELETE FROM public."BuildReviewTicket" ${where} RETURNING "issuedAt"`);
+      requireReview(rows.length === 1);
+      previous = validity(kind, rows[0].issuedAt);
+      if (action !== "exchange") return previous;
+    }
+
+    const kind = action === "issue" ? "grant" : "session";
+    next = randomBytes(32).toString("hex");
+    const key = ticket(binding, kind, tabProof, next);
+    if (action === "issue") {
+      // Bounded opportunistic cleanup, independent of the validity check.
+      await tx.$executeRaw`DELETE FROM public."BuildReviewTicket" WHERE "projectId" = ${key.projectId}
+        AND verifier IN (SELECT verifier FROM public."BuildReviewTicket" WHERE "projectId" = ${key.projectId}
+          AND "issuedAt" <= clock_timestamp() - interval '10 minutes'
+          ORDER BY "issuedAt" LIMIT 32 FOR UPDATE SKIP LOCKED)`;
+    }
+    const [{ issuedAt }] = await tx.$queryRaw<{ issuedAt: Date }[]>`
+      INSERT INTO public."BuildReviewTicket" ("projectId", verifier, kind, "issuedAt")
+      VALUES (${key.projectId}, ${key.verifier}, ${kind}, date_trunc('milliseconds', clock_timestamp()))
+      RETURNING "issuedAt"`;
+    const current = validity(kind, issuedAt);
+    return previous ? { start: Math.max(previous.start, current.start), end: Math.min(previous.end, current.end) } : current;
+  });
+  return next && delivery(next);
+}
+
+export async function issueReviewGrant(request: Request, tabProof: string) {
+  const result = await reviewRequest(request, "issue", tabProof);
+  requireReview(result);
+  return result;
+}
+
+export async function exchangeReviewGrant(request: Request, tabProof: string, grant: string) {
+  const result = await reviewRequest(request, "exchange", tabProof, grant);
+  requireReview(result);
+  return result;
+}
+
+export async function checkReviewSession(request: Request, tabProof: string, session: string) {
+  await reviewRequest(request, "check", tabProof, session);
+}
+
+export async function endReviewSession(request: Request, tabProof: string, session: string) {
+  await reviewRequest(request, "end", tabProof, session);
 }

@@ -17,7 +17,7 @@ type Tx = Prisma.TransactionClient;
 const stage = async (tx: Tx) => { await tx.$executeRaw`UPDATE effects SET n = n + 1`; };
 
 test("Estio Library Review authority on disposable PostgreSQL", { skip: !bin }, async t => {
-  const { db, sql, admin, session, request, select, ambient, authority } = await reviewFixture(t, bin!);
+  const { db, sql, admin, session, request, select, ambient, authority, blocked } = await reviewFixture(t, bin!);
   const { getReviewAuthority: authorize, withReviewAuthority: run } = authority;
   const attempt = async (req = request(), operation = stage) => run(req, await authorize(req), operation);
   const count = async () => (await db.$queryRaw<{ n: number }[]>`SELECT n FROM effects`)[0].n;
@@ -219,26 +219,6 @@ test("Estio Library Review authority on disposable PostgreSQL", { skip: !bin }, 
     await deny(attempt(request(), async tx => { await stage(tx); throw new Error("private-session"); }));
     assert.equal(await count(), before);
   });
-
-  // Observe an actual blocked statement before changing authority. Use the same
-  // blocker transaction for the change so premature authority locks fail quickly.
-  async function blocked(lock: string, operation: () => Promise<void>, during: (tx: Tx) => Promise<void>) {
-    let result!: Promise<void>;
-    await db.$transaction(async tx => {
-      await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
-      await tx.$executeRawUnsafe(lock);
-      result = operation();
-      void result.catch(() => {});
-      for (let i = 0; i < 200; i++) {
-        const waits = await tx.$queryRaw<unknown[]>`
-          SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
-        if (waits.length) return during(tx);
-        await new Promise(resolve => setTimeout(resolve, 10));
-      }
-      assert.fail("Review did not wait for the fixture lock");
-    });
-    return result;
-  }
 
   await t.test("a blocked operation rolls back after revocation, same-key replacement or account reassignment", async () => {
     const before = await count();

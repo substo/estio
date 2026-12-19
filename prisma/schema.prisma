@@ -4381,6 +4381,7 @@ model BuildProject {
   name         String
   createdAt    DateTime             @default(now())
   members      BuildProjectMember[]
+  reviewTickets BuildReviewTicket[]
   repositories BuildRepository[]
   editions     BuildEdition[]
   controls     BuildControl[]
@@ -4400,6 +4401,7 @@ model BuildProjectMember {
   projectId String
   userId    String
   role      BuildMemberRole
+  reviewVersion String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt DateTime        @default(now())
   revokedAt DateTime?
   project   BuildProject    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4407,6 +4409,19 @@ model BuildProjectMember {
 
   @@id([projectId, userId])
   @@index([userId])
+}
+
+// Single-use grants and limited sessions. Binding is inside the verifier.
+// SQL rotates the membership reviewVersion on every insert or update.
+model BuildReviewTicket {
+  projectId String
+  verifier  String
+  kind      String
+  issuedAt  DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, verifier])
+  @@index([projectId, issuedAt])
 }
 
 model BuildRepository {
