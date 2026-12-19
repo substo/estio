@@ -5,12 +5,13 @@ import { backgroundTalkWhere, freshStarts, startDigest, planKey } from "./talk-p
 import db from "@/lib/db";
 import { Prisma, type BuildTalk } from "@prisma/client";
 import { z } from "zod";
-import { extractPlan, id, jobSpec, profilesSpec, proposalDraft, selectProfile, difficulty, type JobSpec } from "./contract";
+import { extractPlan, id, jobSpec, profilesSpec, selectProfile, difficulty, type JobSpec } from "./contract";
+import { historySize, matchesTalkSubject, savedPlan, subjectConflict, talkSource, talkSubject } from "./talk-subject";
 import { validateScopeEntry } from "./delivery";
-import { addMemory, checkOperator, finishAsOperator, json, mutate, mutateAsOperator, relayedApproval, requireCondition, routed, routing, type ApproveProposal } from "./store";
+import { addMemory, checkOperator, currentTalkSubject, finishAsOperator, json, mutate, mutateAsOperator, relayedApproval, requireCondition, routed, routing, type ApproveProposal } from "./store";
 import { extractRemember, memoryHeading, memoryText, type MemoryEntry } from "./memory";
 import { ownerDelimiter, talkPrompt, type PlaybookEdits } from "./playbook";
-import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike, type TalkArchive } from "./conversations";
+import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } from "./conversations";
 
 /**
  * Build conversations. The owner writes on the Build page; the Mac worker relays each turn to one T3 thread and syncs the
@@ -19,17 +20,9 @@ import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike, ty
  * question only answerable in T3) · error.
  */
 export type TalkMessage = { id: string; role: "owner" | "agent"; text: string; at?: string; sent?: boolean };
-export type TalkPlan = { runId: string; items: z.infer<typeof proposalDraft>[]; started: string[]; at: string; archived?: TalkArchive; reopened?: string; approvals?: string[]; executionJobId?: string; historyLimit?: number; historyBaseline?: number; historyMore?: boolean; historyShortened?: boolean };
+export type TalkPlan = NonNullable<z.infer<typeof savedPlan>>;
 const maxMessages = 1000, maxText = 20000;
 const thread = z.string().regex(/^[a-zA-Z0-9:._-]{1,120}$/);
-const historySize = z.number().int().min(1).max(maxMessages);
-const savedPlan = z.object({
-  runId: z.string().max(200), items: z.array(proposalDraft.strict()).max(8), started: z.array(z.string()).max(8),
-  at: z.string(), archived: z.object({ at: z.string(), by: z.enum(["owner", "auto"]), reason: z.string() }).strict().optional(),
-  reopened: z.string().optional(), approvals: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(2000).optional(),
-  executionJobId: id.optional(), historyLimit: historySize.optional(), historyBaseline: historySize.optional(),
-  historyMore: z.boolean().optional(), historyShortened: z.boolean().optional(),
-}).strict().nullable();
 const checkpointLinks = z.object({
   talkId: id.optional(), t3: z.object({ threadId: thread.optional() }).optional(),
   external: z.object({ threadId: thread.optional() }).optional(),
@@ -118,13 +111,14 @@ function talkProfile(profiles: unknown, worker: unknown) {
 }
 
 export const talkOwnerCommand = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("talk"), talkId: id.optional(), text: z.string().trim().min(1).max(8000), profileId: id.optional() }).strict(),
+  z.object({ action: z.literal("talk"), talkId: id.optional(), text: z.string().trim().min(1).max(8000), profileId: id.optional(), subject: talkSubject.optional() }).strict(),
   z.object({ action: z.literal("talk-job"), id }).strict(),
   z.object({ action: z.literal("talk-history"), id }).strict(),
   z.object({ action: z.literal("talk-start"), id, runId: z.string().max(200) }).strict(),
   z.object({ action: z.literal("talk-archive"), id }).strict(),
   z.object({ action: z.literal("talk-reopen"), id }).strict(),
-]);
+]).refine(input => input.action !== "talk" || !input.talkId || !input.subject,
+  { path: ["subject"], message: "Select a product record only for a new discussion" });
 // Single-conversation work stays independent of the shared Build lock. Lock the
 // account last, even for inserts which can wait inside the statement itself.
 function talkTransaction<T>(admin: BuildAdmin, run: (tx: Prisma.TransactionClient) => Promise<T>) {
@@ -179,7 +173,11 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
       requireCondition(control && profile, "Allow at least one model first (settings)");
       const head = (control.worker as { head?: string }).head;
       requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet; wake the Mac and try again");
-      return tx.buildTalk.create({ data: { projectId, title: input.text.split("\n")[0].slice(0, 80), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
+      const subject = input.subject;
+      if (subject) requireCondition(await currentTalkSubject(tx, project, subject), subjectConflict);
+      return tx.buildTalk.create({ data: {
+        plan: subject ? json({ runId: "", items: [], started: [], at: message.at, subject }) : Prisma.DbNull,
+        projectId, title: input.text.split("\n")[0].slice(0, 80), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
     });
     return talkTransaction(admin, async tx => {
       const { talk } = await lockOwnerTalk(tx, admin, input.talkId!);
@@ -201,6 +199,8 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
     const { talk, jobs } = await lockOwnerTalk(tx, admin, input.id);
     const plan = talk.plan as TalkPlan | null;
     requireCondition(talk.state !== "archived" && talk.state !== "execution" && plan?.items.length && plan.runId === input.runId, "The plan changed or is closed; reload");
+    requireCondition(!plan.subjectReview && (!plan.subject ||
+      await currentTalkSubject(tx, project, plan.subject, jobs.map(j => jobSpec.parse(j.spec)))), subjectConflict);
     const tasks = jobs.length ? jobs : await proposePlan(tx, project, talk, plan);
     const started = await startPlan(tx, project, talk, plan, tasks, approve);
     return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { plan: json(started) } });
@@ -208,19 +208,17 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
 }
 
 /** Stable proposal identity shared by plan cards and owner approval. */
-async function proposePlan(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: { id: string; title: string; messages: unknown; base?: string | null }, plan: TalkPlan) {
+async function proposePlan(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: { id: string; title: string; base?: string | null }, plan: TalkPlan) {
   const projectId = projectIdOf(project), jobs: PlanJob[] = [];
   const control = await tx.buildControl.findUniqueOrThrow({ where: controlKey(project) });
   const head = (control.worker as { head?: string }).head;
   requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet");
   const nodes = await tx.buildNode.findMany({ where: { projectId }, select: { id: true, spec: true } });
-  const about = /^About "([^"\n]+)" \(feature\):/.exec(messagesOf(talk.messages).find(m => m.role === "owner")?.text ?? talk.title)?.[1];
-  const features = nodes.filter(n => { const s = n.spec as { kind?: string; name?: string }; return s.kind === "feature" && s.name === about; });
   for (const [i, item] of plan.items.entries()) {
     const key = planKey(talk.id, plan.runId, i);
     item.scope.forEach(validateScopeEntry);
-    const nodeIds = nodes.filter(n => { const s = n.spec as { kind?: string; sourceRefs?: string[] }; return (s.kind === "resource" || s.kind === "page") && s.sourceRefs?.some(path => item.scope.some(scope => scope.endsWith("/") ? path.startsWith(scope) : path === scope)); }).map(n => n.id);
-    if (features.length === 1) nodeIds.unshift(features[0].id);
+    const nodeIds = nodes.filter(n => talkSource(n.spec, item.scope, plan.subject)).map(n => n.id);
+    if (plan.subject) nodeIds.unshift(plan.subject.id);
     const spec = await routed(tx, project, control, jobSpec.parse({ ...item, reason: planReason(talk.title, item.reason), nodeIds: [...new Set(nodeIds)].slice(0, 30), baseRevision: talk.base ?? head,
       endpoint: "review", taskType: "implementation", profileId: "auto", quality: difficulty.routine, tools: ["git-read", "code-write"], owner: "estio-build" }));
     // Existing plans were resolved as a unit. Any collision here, including
@@ -259,6 +257,20 @@ async function startPlan(tx: Prisma.TransactionClient, project: BuildProjectCont
   return { ...plan, started: [...started] };
 }
 
+// Show stale selections even before the next relay. Project only the review
+// flag, without modifying the saved plan or the auto-archive comparison.
+async function reviewSubjects<T extends Conversation>(project: BuildProjectContext, rows: T[]) {
+  const ids = rows.flatMap(row => (row.plan as TalkPlan | null)?.subject?.id ?? []);
+  if (!ids.length) return rows;
+  const nodes = await db.buildNode.findMany({ where: { projectId: projectIdOf(project), id: { in: ids } },
+    select: { id: true, revision: true, spec: true } });
+  return rows.map(row => {
+    const plan = row.plan as TalkPlan | null;
+    if (!plan?.subject || matchesTalkSubject(plan.subject, nodes, [])) return row;
+    return { ...row, plan: { ...plan, subjectReview: true } };
+  });
+}
+
 /**
  * Open conversations, after archiving those whose started work is all finished (autoArchive). Runs when the Build page
  * loads, so it needs no schedule; it is idempotent and only touches conversations that qualify.
@@ -288,20 +300,20 @@ export async function talks(admin: BuildAdmin) {
       if (r.count) hidden.add(t.id);
     }
   });
-  return checked.flatMap(({ talk }) => hidden.has(talk.id) ? [] : [talk]);
+  return reviewSubjects(project, checked.flatMap(({ talk }) => hidden.has(talk.id) ? [] : [talk]));
 }
 /** Archived conversations, newest first, without their transcripts (fetched one at a time with talk()). */
 export async function pastTalks(project: BuildProjectContext) {
   const projectId = projectIdOf(project);
   const rows = await db.buildTalk.findMany({ where: { projectId, state: "archived" }, orderBy: { updatedAt: "desc" }, take: 50, select: { id: true, title: true, state: true, threadId: true, plan: true, updatedAt: true } });
-  return (await checkedTalks(db, project, rows)).map(c => c.talk);
+  return reviewSubjects(project, (await checkedTalks(db, project, rows)).map(c => c.talk));
 }
 export async function talk(project: BuildProjectContext, id: string) {
   const projectId = projectIdOf(project);
   const row = await db.buildTalk.findUnique({ where: { projectId, id } });
   const [checked] = row ? await checkedTalks(db, project, [row]) : [];
   requireCondition(checked, "Conversation not found");
-  return checked.talk;
+  return (await reviewSubjects(project, [checked.talk]))[0];
 }
 
 const threadMessage = z.object({ role: z.string().max(40), text: z.string().max(maxText), runId: z.string().max(200).optional() }).strict();
@@ -355,12 +367,18 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     const fromThread: TalkMessage[] = input.messages.map((m, i) => ({ id: `t-${i}-${m.runId ?? ""}`.slice(0, 120), role: m.role === "user" ? "owner" as const : "agent" as const,
       text: (m.role === "user" && m.text.includes(ownerDelimiter) ? m.text.split(ownerDelimiter).at(-1)! : m.text).trim() })).filter(m => m.text);
     let plan = talk.plan as TalkPlan | null, tasks = jobs;
+    // Check before replacing the plan, withdrawing old cards or using a Start.
+    // Keep syncing transcript and replay evidence on conflict. Never silently
+    // refresh a revision or make a delayed Start eligible after a repair.
+    if (plan?.subject && !plan.subjectReview && !await currentTalkSubject(tx, project, plan.subject, tasks.map(j => jobSpec.parse(j.spec)))) {
+      plan = { ...plan, subjectReview: true };
+    }
     const last = [...input.messages].reverse().find(m => m.role === "assistant");
-    if (!input.running && last) {
+    if (!plan?.subjectReview && !input.running && last) {
       const notes = extractRemember(last.text);
       if (notes.length) await addMemory(tx, project, notes.map(text => ({ kind: "decision" as const, text })));
     }
-    if (!input.running && last?.runId && plan?.runId !== last.runId) {
+    if (!plan?.subjectReview && !input.running && last?.runId && plan?.runId !== last.runId) {
       const found = extractPlan(last.text);
       if (found.found && found.items.length && !found.dropped) {
         requireCondition(!plan?.items.length || tasks.length === plan.items.length, "Previous plan incomplete");
@@ -374,12 +392,12 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
             OR: old.map(({ id, key, revision }) => ({ id, key, revision })) }, data: { state: "revoked" } });
           requireCondition(changed.count === old.length, "Previous plan changed");
         }
-        plan = { runId: last.runId, items: found.items, started: [], at: new Date().toISOString(), approvals: plan?.approvals,
+        plan = { runId: last.runId, items: found.items, started: [], at: new Date().toISOString(), approvals: plan?.approvals, subject: plan?.subject,
           historyLimit: plan?.historyLimit, historyBaseline: plan?.historyBaseline };
         tasks = [];
       }
     }
-    if (plan?.items.length) {
+    if (plan?.items.length && !plan.subjectReview) {
       if (!tasks.length) tasks = await proposePlan(tx, project, { ...talk, base: input.base ?? talk.base }, plan);
       const started = tasks.filter(j => !["proposed", "revoked"].includes(j.state)).map(j => j.key);
       plan = { ...plan, started: [...new Set([...plan.started, ...started])] };
@@ -387,7 +405,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     // Only a new, provenance-bearing user message following the already saved plan may approve it.
     // A plan discovered in this snapshot is deliberately ineligible (no retroactive Start).
     const previous = talk.plan as TalkPlan | null;
-    if (plan && !plan.historyBaseline && previous?.runId === plan.runId) {
+    if (plan && !plan.subjectReview && !plan.historyBaseline && previous?.runId === plan.runId) {
       // extractPlan drops invalid items. Do not treat a partial match as
       // permission to start the saved subset, even under the same run ID.
       const incomplete = input.messages.findLastIndex(m => m.role === "assistant" && extractPlan(m.text).dropped > 0);

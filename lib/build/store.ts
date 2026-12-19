@@ -20,9 +20,10 @@ import { memoryHeading, memoryText, remember, type MemoryEntry, type MemoryKind 
 import { designSystemCommand } from "./design-system";
 import { recordDesignSystem } from "./design-system-store";
 import { remainingByBucket, unattendedAllowanceReason, usageFloor, usageSpec } from "./contract";
-import { difficulty, profileSpec } from "./contract";
+import { difficulty, profileSpec, type JobSpec } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
 import { talkIdOfJob } from "./conversations";
+import { matchesTalkSubject, savedPlan, subjectConflict, type TalkSubject } from "./talk-subject";
 import { planKey } from "./talk-policy";
 import { attemptView, guidanceFiles, reviewFiles, workspaceCheckpoint, workspaceEdge, workspaceNode, workspaceWorker } from "./workspace-view";
 import { adminProject, BuildForbidden, controlKey, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
@@ -130,6 +131,19 @@ async function scopedNodes(tx: Prisma.TransactionClient, project: BuildProjectCo
   const nodes = ids.length ? await tx.buildNode.findMany({ where: { projectId, id: { in: ids } }, select: { id: true, revision: true } }) : [];
   requireCondition(nodes.length === ids.length, "Unknown affected row");
   return nodes;
+}
+
+// Keep the selection stable through commit, including independent Talk creation.
+// Check affected rows in one scoped read, never by title, aliases or story.
+export async function currentTalkSubject(tx: Prisma.TransactionClient, project: BuildProjectContext,
+  subject: TalkSubject, tasks: JobSpec[] = []) {
+  try { for (const task of tasks) task.scope.forEach(validateScopeEntry); }
+  catch { return false; }
+  const ids = [...new Set([subject.id, ...tasks.flatMap(task => task.nodeIds)])];
+  const nodes = await tx.$queryRaw<{ id: string; spec: unknown; revision: number }[]>`
+    SELECT id, spec, revision FROM "BuildNode" WHERE "projectId" = ${projectIdOf(project)}
+      AND id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`;
+  return matchesTalkSubject(subject, nodes, tasks);
 }
 
 async function checkJobLinks(tx: Prisma.TransactionClient, project: BuildProjectContext, job: WorkspaceJob) {
@@ -390,6 +404,9 @@ export async function operator(admin: BuildAdmin, input: z.infer<typeof operator
         const job = await currentJob(tx, project, input);
         const workflow = (job.checkpoint as { workflow?: ThreadAction } | null)?.workflow;
         requireCondition(!workflow || workflow.state === "done" || (workflow.state === "blocked" && workflow.stopped === true), "Conversation action owns this task; check its status first");
+        if (input.action === "revise" || input.action === "resume" || input.action === "redo") {
+          await lockApprovalPlan(tx, project, job, input.action === "revise" ? input.spec : undefined);
+        }
         if (input.action === "revise") {
           requireCondition(job.state === "proposed", "Recover to proposal before changing scope");
           input.spec = await routed(tx, project, control, input.spec);
@@ -447,6 +464,30 @@ export function relayedApproval(tx: Prisma.TransactionClient, project: BuildProj
   return (control, job) => approveJob(tx, project, control, job, `t3:${digest}`);
 }
 
+// A legacy checkpoint can lose talkId. Always inspect the key's conversation
+// too, without turning a legacy key alone into permission to resume the queue.
+async function lockApprovalPlan(tx: Prisma.TransactionClient, project: BuildProjectContext, job: WorkspaceJob, edit?: JobSpec) {
+  const talkId = talkIdOfJob(job);
+  if (!talkId) return null;
+  const [talk] = await tx.$queryRaw<{ state: string; plan: Prisma.JsonValue }[]>`
+    SELECT state, plan FROM "BuildTalk" WHERE "projectId" = ${projectIdOf(project)} AND id = ${talkId} FOR UPDATE`;
+  requireCondition(talk, "Conversation not found");
+  const plan = talk.plan as { runId?: string; items?: unknown[]; started?: string[] } | null;
+  if (plan && typeof plan === "object" && ("subject" in plan || "subjectReview" in plan)) {
+    const parsed = savedPlan.safeParse(plan);
+    requireCondition(parsed.success && parsed.data?.subject && !parsed.data.subjectReview &&
+      talk.state !== "archived" && talk.state !== "execution" && !parsed.data.archived, subjectConflict);
+    const { subject, items, runId } = parsed.data;
+    const spec = jobSpec.parse(job.spec);
+    requireCondition(runId && items.some((_, i) => planKey(talkId, runId, i) === job.key) &&
+      await currentTalkSubject(tx, project, subject, edit ? [spec, edit] : [spec]), subjectConflict);
+    // Bound cards are created with both links. Do not approve a detached
+    // proposal that cannot also record its Start in the conversation.
+    requireCondition((job.checkpoint as { talkId?: string } | null)?.talkId === talkId, subjectConflict);
+  }
+  return plan;
+}
+
 /** Owner approval of a proposal's exact scope, bound to the current policy and map revisions. */
 async function approveJob(tx: Prisma.TransactionClient, project: BuildProjectContext, policy: PolicyVersion, proposal: WorkspaceJob, actor: string) {
   const projectId = projectIdOf(project);
@@ -457,12 +498,10 @@ async function approveJob(tx: Prisma.TransactionClient, project: BuildProjectCon
   const spec = jobSpec.parse(job.spec);
   const profile = selectProfile(profilesSpec.parse(control.profiles), spec, routing(control.worker));
   requireCondition(profile, "No enabled, qualified approved profile");
+  const plan = await lockApprovalPlan(tx, project, job);
   const nodes = await scopedNodes(tx, project, spec.nodeIds);
   const talkId = (job.checkpoint as { talkId?: string } | null)?.talkId;
   if (talkId) {
-    const [talk] = await tx.$queryRaw<{ plan: Prisma.JsonValue }[]>`
-      SELECT "plan" FROM "BuildTalk" WHERE "projectId" = ${projectId} AND "id" = ${talkId} FOR UPDATE`;
-    const plan = talk?.plan as { runId?: string; items?: unknown[]; started?: string[] } | null;
     requireCondition(plan && typeof plan.runId === "string" && plan.runId && Array.isArray(plan.items), "Plan changed; reload");
     const runId = plan.runId;
     const keys = new Set(plan.items.map((_, i) => planKey(talkId, runId, i)));
@@ -660,6 +699,11 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
   if (!talk?.threadId || !id.safeParse(talkId).success || !profile.success || (thread !== undefined && thread !== talk.threadId) ||
     !plan || plan.executionJobId !== undefined || typeof plan.runId !== "string" || !plan.runId ||
     !Array.isArray(plan.items) || !Array.isArray(plan.started) || !plan.started.includes(job.key)) return null;
+  if ("subject" in plan || "subjectReview" in plan) {
+    const parsed = savedPlan.safeParse(plan);
+    if (!parsed.success || !parsed.data?.subject || parsed.data.subjectReview || parsed.data.archived ||
+      !matchesTalkSubject(parsed.data.subject, nodes, [spec])) return null;
+  }
   const runId = plan.runId, keys = new Set(plan.items.map((_, i) => planKey(talkId, runId, i)));
   if (!plan.started.every(k => keys.has(k))) return null;
   const tasks = await tx.buildJob.findMany({ where: { projectId, key: { in: plan.started } }, select: { key: true, checkpoint: true } });
