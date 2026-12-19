@@ -88,7 +88,7 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 ### Remaining worker work
 
 - **2.1b4c** verifies incoming inventory on the server against independent evidence for the registered repository and reviewed revision. A valid worker request alone cannot establish that the submitted map is complete.
-- **2.1b5b** scopes conversation actions, release reports, usage and guidance updates. Check the combined worker preamble and lock order before accepting the changes.
+- **2.1b5b2** binds each dispatch and completion to a specific claim attempt. Keep the stable action ID for private receipts and recovery. Reject delayed messages from earlier attempts even when the worker and job are unchanged.
 - **2.1b5c** covers lease renewal, stop, completion, capacity fallback, drafts and review proposals. Check stale retries and failure after partial writes.
 - Bind authenticated worker identity to project, repository and permitted operations. Verify the approved source on the server before replacing the map. Tie a watch report to the poll, worker, project and reference revision that requested it.
 - Isolate checkpoints, cached evidence and delivery artifacts by trusted identity. Preserve earlier files during recovery. Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
@@ -108,3 +108,15 @@ Included `802d917d` from `t3/dearbuild-conversation-claim-test` as `4c4e0210`. T
 - The [combined checks](combined-checks.md) passed 274 Node tests with zero skips, seven recovery tests and focused strict TypeScript. The additional map check covered 2,436 records, 9,161 links and 161 pages. The repeat changed zero records. The workspace hid the receipt and denied reuse of the synthetic authorization.
 
 The task checkout was clean with no compiler output to reclaim. Keep it until integration because the change is unpublished. The temporary source copy, generated clients and fixture databases were removed. No live authentication, worker start, provider request, shared database access, full build, push or deployment occurred.
+
+## Task 2.1b5b — Worker actions and reports
+
+Included `5667c1f9` from `t3/dearbuild-worker-action-scope` as `f82dc4cf`. The [action tests and report checks](worker-action-scope.md) cover competing claims, dispatch, completion, paused queues, pinned deployments, legacy reports and concurrent updates. Pausing the task queue still permits separately approved conversation actions.
+
+The task base predated the project filter on lease expiry. The two branches conflicted at the start of the worker action handlers. Kept the scoped presence update and expiry filter from `23540e9d`. The shared transaction takes the Build advisory lock and locks the pilot control row before updating presence. The action and report handlers use that updated row, including its catalog and current policy. They do not repeat the older unscoped catalog update.
+
+Added a [regression test](../../lib/build/daily-scope.db.test.ts) at `5e6f1f2a`. Both projects have the same control and job IDs and an expired working lease. A legacy merge poll returns no work. Only the pilot heartbeat and expired job change. The pilot keeps its lease token. The other project stays identical. Restoring just the old expiry query in a disposable copy made the test fail because the foreign job changed to `blocked-lease-expired`.
+
+The [combined suite](combined-checks.md) passed 290 Node tests with zero skips, seven recovery tests and focused strict TypeScript. The additional map check stored 2,436 records, 9,161 links and 161 pages. A second reconciliation changed zero records. The workspace hid the receipt and rejected reuse of the synthetic authorization. Both scratch copies and the disposable clusters were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim.
+
+The current action protocol cannot distinguish a delayed receipt from a later compatible retry by the same worker. Task 2.1b5b2 owns that change. Authentication of worker identity and live operation remain separate. No live database, actual conversation action, service activation, full application build, push or deployment occurred.
