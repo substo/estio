@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { withoutPlan } from "@/lib/build/playbook";
 import { jobsOfTalk, talkIdOfJob, talkWords } from "@/lib/build/conversations";
@@ -13,12 +13,16 @@ import { btn, solid } from "./ui";
 import { cp, Dot, stateWord, WorkflowControls, type Job } from "./progress";
 import { useBuildRequests } from "./access-boundary";
 import { editionName, isSubjectConflict, reviewSubjectText, selectionIsCurrent, type TalkSelection } from "./talk-selection";
+import type { ProductMemorySession } from "./product-memory";
+import { TalkPreview } from "./talk-preview";
 
 export type Talk = { id: string; title: string; state: string; threadId: string | null; profile: { id?: string; model?: string } | null; messages: TalkMessage[]; plan: TalkPlan | null; error: string | null; updatedAt: string };
 export type PastTalk = Pick<Talk, "id" | "title" | "state" | "threadId" | "plan" | "updatedAt">;
-export type TalkDraft = { text: string; selection?: TalkSelection; profileId?: string; rejected?: TalkSubject };
+export type TalkDraft = { text: string; selection?: TalkSelection; profileId?: string; rejected?: TalkSubject;
+  previewRejected?: Pick<TalkSelection, "id" | "revision">;
+  position?: { start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"]; scrollTop: number } };
 /** What the conversation sheet shows: one conversation, a new one (optionally seeded), or the archived list. */
-export type TalkView = DiscussionView | { mode: "talk"; id: string } | { mode: "new"; draft?: TalkDraft; n: number } | { mode: "past" } | null;
+export type TalkView = DiscussionView | { mode: "talk"; id: string } | { mode: "new"; draft?: TalkDraft; n: number; returning?: boolean } | { mode: "past" } | null;
 
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 const live = (t: Pick<Talk, "state">) => ["queued", "thinking"].includes(t.state);
@@ -53,10 +57,10 @@ export function TalkEntry({ talks, past, open, subjectReviews }: { talks: Talk[]
 
 type SheetProps = { view: TalkView; setView: (v: TalkView) => void; talks: Talk[]; past: PastTalk[]; jobs: Job[]; paused: boolean; blocker: string | null;
   isCurrentView: (v: TalkView) => boolean; reload: () => Promise<unknown>; models: { id: string; name: string }[]; reveal: (jobId: string) => void;
-  nodes: ReadonlyMap<string, WorkspaceNode>; subjectReviews: ReadonlySet<string>; requireSubjectReview: (ids: string[]) => void;
+  nodes: ReadonlyMap<string, WorkspaceNode>; memory: ProductMemorySession; subjectReviews: ReadonlySet<string>; requireSubjectReview: (ids: string[]) => void;
   reviewInProduct: (id: string, draft?: TalkDraft) => void };
 /** The conversation sheet: a conversation with its plan linked to Product, a new conversation, or past conversations. */
-export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, paused, blocker, reload, models, reveal, nodes, subjectReviews, requireSubjectReview, reviewInProduct }: SheetProps) {
+export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, paused, blocker, reload, models, reveal, nodes, memory, subjectReviews, requireSubjectReview, reviewInProduct }: SheetProps) {
   const { read, command, isDenied } = useBuildRequests();
   const pending = useRef<TalkView>(null);
   const [busyView, setBusyView] = useState<TalkView>(null);
@@ -162,7 +166,8 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
     <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 focus:outline-none sm:max-w-xl"
       // Reading a conversation shouldn't raise the iPad keyboard or highlight a button; a new one focuses its box.
       onOpenAutoFocus={event => {
-        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (view?.mode !== "new" || !view.returning)
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const overview = discussion && returnFocus.current?.closest("section");
         productFallbacks.current = overview ? [
           overview.querySelector("h4"),
@@ -196,6 +201,7 @@ export function TalkSheet({ view, setView, isCurrentView, talks, past, jobs, pau
       </div>
       {view?.mode === "past" && <PastList past={past} open={id => setView({ mode: "talk", id })} />}
       {view?.mode === "new" && <Composer key={view.n} draft={view.draft} nodes={nodes} busy={busy} models={models} review={review}
+        preview={{ session: memory, isCurrentView: () => isCurrentView(view) }}
         onSend={async (text, profileId, subject, rejectSubject) => {
         const r = await post({ action: "talk", text, ...(profileId ? { profileId } : {}), ...(subject ? { subject } : {}) }, rejectSubject);
         if (isDenied() || !isCurrentView(view)) return false;
@@ -219,19 +225,33 @@ function PastList({ past, open }: { past: PastTalk[]; open: (id: string) => void
   </button></li>)}</ul>;
 }
 
-function Composer({ draft, saveDraft, nodes, busy, models, onSend, review, reply, maxLength = 8000, minLength = 1 }: {
+function Composer({ draft, saveDraft, nodes, busy, models, onSend, review, preview, reply, maxLength = 8000, minLength = 1 }: {
   draft?: TalkDraft; saveDraft?: (text: string) => void; nodes?: ReadonlyMap<string, WorkspaceNode>; busy: boolean; models: { id: string; name: string }[];
   onSend: (text: string, profileId?: string, subject?: TalkSubject, rejectSubject?: () => void) => Promise<boolean>;
   review?: (id: string, draft: TalkDraft) => void; reply?: boolean; maxLength?: number; minLength?: number;
+  preview?: { session: ProductMemorySession; isCurrentView: () => boolean };
 }) {
   const [text, setText] = useState(draft?.text ?? ""), [model, setModel] = useState(draft?.profileId ?? "auto");
   const [selection, setSelection] = useState(draft?.selection);
   const [rejected, setRejected] = useState(draft?.rejected);
+  const [previewRejected, setPreviewRejected] = useState(draft?.previewRejected);
   const message = useRef<HTMLTextAreaElement>(null);
+  const position = draft?.position;
+  useLayoutEffect(() => {
+    const field = message.current;
+    if (!field || !position) return;
+    field.setSelectionRange(position.start, position.end, position.direction);
+    field.scrollTop = position.scrollTop;
+  }, [position]);
   const subject = selection?.edition && { id: selection.id, revision: selection.revision, app: selection.edition };
   const stale = selection && ((nodes && !selectionIsCurrent(selection, nodes)) ||
     (subject && rejected?.id === subject.id && rejected.revision === subject.revision && rejected.app === subject.app));
   const profileId = model === "auto" ? undefined : model;
+  const reviewDraft = (id: string) => {
+    const field = message.current;
+    const position = field && { start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection, scrollTop: field.scrollTop };
+    review?.(id, { text, selection, profileId, rejected, previewRejected, position: position ?? undefined });
+  };
   const canSend = !busy && text.trim().length >= minLength && (!selection || (!!subject && !stale));
   const send = async () => {
     if (canSend && await onSend(text.trim(), profileId, subject, subject ? () => setRejected(subject) : undefined)) { setText(""); saveDraft?.(""); }
@@ -260,7 +280,7 @@ function Composer({ draft, saveDraft, nodes, busy, models, onSend, review, reply
       </label>}
       {stale && <div className="space-y-2">
         <p role="alert" className="text-sm text-form-danger">{reviewSubjectText}</p>
-        {review && <button className={btn} disabled={busy} onClick={() => review(selection.id, { text, selection, profileId, rejected })}>Review in Product</button>}
+        {review && <button className={btn} disabled={busy} onClick={() => reviewDraft(selection.id)}>Review in Product</button>}
       </div>}
     </div>}
     <div className="flex items-end gap-2">
@@ -271,6 +291,9 @@ function Composer({ draft, saveDraft, nodes, busy, models, onSend, review, reply
       <button disabled={!canSend} onClick={() => void send()} className={solid}>Send</button>
     </div>
     {!reply && models.length > 1 && <select aria-label="Model for this conversation" disabled={busy} className="fm-field !min-h-8 !w-auto text-xs" value={model} onChange={e => setModel(e.target.value)}><option value="auto">Model: Auto</option>{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select>}
+    {preview && <TalkPreview {...preview} text={text} selection={selection} stale={!!stale} sending={busy}
+      rejected={!!selection && previewRejected?.id === selection.id && previewRejected.revision === selection.revision}
+      reject={({ id, revision }) => setPreviewRejected({ id, revision })} review={reviewDraft} />}
   </div>;
 }
 

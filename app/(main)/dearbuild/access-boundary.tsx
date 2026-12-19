@@ -70,7 +70,7 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
   const productMemory = useCallback((input: OwnerMemoryRequest) =>
-    request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin",
+    request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
   const command = useCallback(<T,>(input: unknown, exactStatus = false) =>
     request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, exactStatus), [request]);

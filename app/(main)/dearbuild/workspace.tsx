@@ -15,6 +15,7 @@ import { FormButton, FormPage, FormScope } from "@/components/form";
 import { ago, canMerge, cp, OpenConversation, WorkflowControls, type Checkpoint, type Job } from "./progress";
 import { IdentityProvider, type IdentityRefresh } from "./identity-session";
 import { AppMap, ProductList } from "./product";
+import { useProductMemory } from "./product-memory";
 import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
 import { deployed, type Release } from "@/lib/build/release";
@@ -147,11 +148,11 @@ function Workspace() {
     : status.heartbeat.state !== "recent" ? "DearBuild has no recent contact from the Mac worker. Review Settings before starting this plan."
     : null;
   const models = data?.control?.profiles.filter(p => p.enabled) ?? [];
-  const openDraft = (draft: TalkDraft) => setTalkView({ mode: "new", draft, n: Date.now() });
+  const openDraft = (draft: TalkDraft, returning = false) => setTalkView({ mode: "new", draft, n: Date.now(), returning });
   const ask = (text: string, selection?: TalkSelection) => {
     const saved = selection ? reviewDraft : null;
     if (saved) setReviewDraft(null);
-    openDraft({ text: saved?.text ?? text, selection, profileId: saved?.profileId, rejected: saved?.rejected });
+    openDraft({ text: saved?.text ?? text, selection, profileId: saved?.profileId, rejected: saved?.rejected, position: saved?.position });
   };
   const product = useMemo(() => data && ({ map: productMap(data), jobs: data.jobs, nodes: data.nodes }), [data]);
   const navigation = useProductNavigation(product, snapshot.version, failed, !!talkView);
@@ -162,6 +163,14 @@ function Workspace() {
     navigation.follow({ kind: "subject", id }, requests.current.started);
   };
   const talkModels = models.filter(p => p.taskTypes.includes("review")).map(p => ({ id: p.id, name: w?.catalog?.find(c => c.provider === p.provider && c.model === p.model)?.name ?? p.model }));
+  const memory = useProductMemory(load, currentProductNode, {
+    reviews: subjectReviews,
+    requireReview: requireSubjectReview,
+    open(view) {
+      setTalkView(view);
+      return () => { if (isCurrentTalkView(view)) setTalkView(null); };
+    },
+  });
   // Work ↔ conversation: a task started from a conversation links back to it.
   const allTalks = useMemo(() => new Map([...(data?.pastTalks ?? []), ...(data?.talks ?? [])].map(t => [t.id, t])), [data?.talks, data?.pastTalks]);
   const talkOf = (j: Job) => { const id = talkIdOfJob(j), t = id ? allTalks.get(id) : undefined; return t ? { id: t.id, title: t.title } : null; };
@@ -189,21 +198,17 @@ function Workspace() {
       {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} subjectReviews={subjectReviews} />}
       {reviewDraft && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-form-soft p-3">
         <p role="status" className="text-sm">Your draft is saved. Open a confirmed Product record and choose Ask or change something to attach it.</p>
-        <button id="dearbuild-return-to-draft" className={btn} onClick={() => { openDraft(reviewDraft); setReviewDraft(null); }}>Return to draft</button>
+        <button id="dearbuild-return-to-draft" className={btn} onClick={() => { openDraft(reviewDraft, true); setReviewDraft(null); }}>Return to draft</button>
       </div>}
       {data && <TalkSheet view={talkView} setView={setTalkView} isCurrentView={isCurrentTalkView} talks={data.talks ?? emptyTalks} past={data.pastTalks ?? emptyTalks} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
-        nodes={nodes} subjectReviews={subjectReviews} requireSubjectReview={requireSubjectReview} reviewInProduct={reviewInProduct}
+        nodes={nodes} memory={memory} subjectReviews={subjectReviews} requireSubjectReview={requireSubjectReview} reviewInProduct={reviewInProduct}
         reveal={id => { setTalkView(null); navigation.follow({ kind: "job", id }); }}
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
       {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
         openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && product && <IdentityProvider data={data} map={product.map} navigation={navigation} failed={failed}
         talking={!!talkView} refresh={load} currentSnapshot={currentSnapshot} currentNode={currentProductNode} draft={reviewDraft}>
-        <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} refreshProduct={load} currentProductNode={currentProductNode}
-          discussions={{ reviews: subjectReviews, requireReview: requireSubjectReview, open(view) {
-            setTalkView(view);
-            return () => { if (isCurrentTalkView(view)) setTalkView(null); };
-          } }}
+        <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} memory={memory}
           talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />
         <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />
       </IdentityProvider>}

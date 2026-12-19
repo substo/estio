@@ -2,12 +2,13 @@
 
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
-import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
+import { ownerOverview, ownerOverviewRequest, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { ProductDiscussions } from "./product-discussions";
 import { memoryKey, memoryTarget } from "./memory-page";
 import { memoryError, type ProductMemorySession } from "./product-memory";
 import { editionName, selectTalkSubject } from "./talk-selection";
+import { Citation, scopeName } from "./memory-citation";
 
 type Edition = OwnerOverviewRequest["target"]["app"];
 type Work = OwnerOverview["openWork"];
@@ -17,7 +18,6 @@ type Read = { app: Edition } & (
 );
 type Refresh = { key: symbol; discussion: boolean; status: "loading" | "failed" | "ready" };
 const editions = ["estio", "substo"] as const;
-const scopeName = { ...editionName, both: "Shared" };
 const stages = {
   queued: "Queued", "in-progress": "In progress", stopping: "Stopping",
   blocked: "Blocked", "awaiting-review": "Awaiting review",
@@ -176,12 +176,6 @@ export function ProductOverview({ node, app, session, openJob }: {
       </section>}
     </>}
   </div>;
-}
-
-function Citation({ label, citation }: { label: string; citation: OverviewCitation }) {
-  return <p>{label} · {scopeName[citation.app]} · revision {citation.revision}
-    <span className="block font-mono text-xs">Subject {citation.subjectId} · Record {citation.recordId}</span>
-  </p>;
 }
 
 function OverviewSections({ overview, node, openJob }: { overview: OwnerOverview; node: WorkspaceNode; openJob: (id: string) => void }) {

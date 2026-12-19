@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ownerBriefingPreview } from "@/lib/build/briefing-preview-api";
+import { briefingLimits } from "@/lib/build/briefing-query";
 import { profilesSpec } from "@/lib/build/contract";
 import { ownerIdentityRequest } from "@/lib/build/product-identity-api";
 import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
@@ -294,6 +296,7 @@ test("Library owner goes from a scanned page to reviewed guidance, renamed Produ
     assert.deepEqual(detail.output, talk.output);
     await dialog.getByText(question, { exact: true }).first().waitFor();
     await dialog.getByRole("textbox", { name: "Message" }).waitFor();
+    assert.equal(await dialog.getByRole("button", { name: "Preview guidance", exact: true }).count(), 0);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await panel.getByText("Import video · Estio", { exact: true }).waitFor();
@@ -303,6 +306,58 @@ test("Library owner goes from a scanned page to reviewed guidance, renamed Produ
     assert.deepEqual(await journals(), before);
     assert.equal(await db.buildJob.count(), 0);
     assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
+  });
+
+  await t.test("the private preview reads each edition for a new draft while the previous question stays queued", async () => {
+    const state = () => Promise.all([
+      journals(), db.buildNode.findMany({ orderBy: { id: "asc" } }), db.buildEdge.findMany({ orderBy: { id: "asc" } }),
+      db.buildJob.findMany(), db.buildTalk.findMany(), db.buildControl.findFirstOrThrow(),
+    ]);
+    const beforePreview = await state();
+    const count = () => page.evaluate(() => window.dearBuildFixture.calls.length);
+    const priorCalls = await count();
+    await press("Ask or change something");
+    const draft = "  " + question + "  ";
+    const message = dialog.getByRole("textbox", { name: "Message" });
+    await message.fill(draft);
+    await press("Preview guidance");
+    const preview = dialog.getByRole("region", { name: "Guidance preview" });
+    assert.equal(await count(), priorCalls);
+    for (const app of ["estio", "substo"] as const) {
+      await dialog.getByRole("group", { name: "Product subject" }).getByRole("combobox").selectOption(app);
+      assert.equal(await preview.getByText(/^Guidance preview · /).count(), 0);
+      await press("Run preview");
+      const { input, output } = await next(memory);
+      const selection = { ...subject, app };
+      const { name, rule, review, words, reason } = editions[app];
+      const { original, decision } = saved[app];
+      const citation = { app, subjectId: id };
+      assert.deepEqual(input, { action: "preview", app, question: draft, selection });
+      assert.deepEqual(ownerBriefingPreview.parse(output), {
+        match: "explicit", status: "found", reason: null, incomplete: true, limits: briefingLimits,
+        subject: { ...selection, name: "Import video", kind: "feature", scope: "both" },
+        scopes: [{ app, omitted: 0, accepted: [{
+          kind: "decision", text: rule, reason: review,
+          citation: { ...citation, recordId: decision.recordId, revision: decision.revision },
+          feedbackCitation: { ...citation, recordId: original.recordId, revision: 1 },
+        }] }, { app: "both", accepted: [], omitted: 0 }],
+        openWork: { status: "unknown", reason: null, items: [] }, release: { status: "unknown" },
+      });
+      await preview.getByText(rule, { exact: true }).waitFor();
+      await preview.getByText("Reason and citations", { exact: true }).press("Enter");
+      await preview.getByText(review, { exact: true }).waitFor();
+      await preview.getByText(`Accepted revision · ${name} · revision ${decision.revision}`, { exact: false }).waitFor();
+      await preview.getByText(`Original feedback · ${name} · revision 1`, { exact: false }).waitFor();
+      const content = await preview.textContent() ?? "";
+      for (const hidden of [words.trim(), reason.trim(), libraryRules.previous, libraryRules.proposed,
+        app === "estio" ? libraryRules.substo : libraryRules.current]) assert.ok(!content.includes(hidden));
+      assert.equal(await message.inputValue(), draft);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    }
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await count(), priorCalls + 2);
+    assert.deepEqual(await state(), beforePreview);
   });
 
   const { readAgentBriefing } = await import("@/lib/build/agent-briefing");
