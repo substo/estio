@@ -229,4 +229,94 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
     await assert.rejects(create(consent(third, pending)), /Invalid guidance filing/);
   });
   await t.test("old client stays restricted after restore", { skip: !previous }, checkPrior);
+
+  // Generate valid historical rows before linking. Restore only this private
+  // fixture to exercise a writer that knows nothing about consent.
+  const reset = async (rows = [f, d, other, proposal]) => {
+    await db.$disconnect();
+    pg("pg_restore", ...socket, "--clean", "-e", "-d", "postgres", empty);
+    for (const row of rows) await db.buildMemoryEvent.create({ data: row });
+  };
+  type Command = Parameters<typeof writeOwnerMemory>[1]["command"];
+  const write = (command: Command) => writeOwnerMemory(post(), { target, command });
+  const accept = { action: "accept", eventId: randomUUID(), recordId: d.recordId, expectedRevision: 1,
+    draftEventId: d.eventId, activeRevision: null, reason: "Ordinary review" } as const;
+  const edit = { action: "edit", eventId: randomUUID(), recordId: d.recordId, expectedRevision: 2,
+    text: "Revised rule", reason: "Different evidence", feedbackRecordId: other.recordId, feedbackRevision: 1 } as const;
+  const alternate = { action: "draft", eventId: randomUUID(), recordId: randomUUID(), expectedRevision: 0,
+    kind: "goal", text: "Another rule", reason: "Reuse", feedbackRecordId: f.recordId, feedbackRevision: 1 } as const;
+  const swap = { ...edit, recordId: alternate.recordId, expectedRevision: 1, eventId: randomUUID() };
+  const rejected = { message: "Product memory changed or invalid" };
+  await reset();
+  for (const command of [accept, edit, alternate, swap]) await write(command);
+  const historical = await db.buildMemoryEvent.findMany({ where: { position: { gt: 4 } }, orderBy: { position: "asc" } });
+  assert.equal(historical.length, 4);
+  await reset();
+  await t.test("an ordinary acceptance waiting on a concurrent consent sees the committed link", async () => {
+    await assert.rejects(blocked(async tx => {
+      await tx.buildReviewGuidanceConsent.create({ data });
+    }, () => write(accept), async () => {
+      assert.equal(await table.count(), 0);
+    }), rejected);
+    assert.equal(await table.count(), 1);
+    await assert.rejects(write({ ...edit, expectedRevision: 1 }), rejected);
+    await assert.rejects(write({ ...edit, recordId: proposal.recordId, expectedRevision: 1,
+      feedbackRecordId: f.recordId }), rejected);
+    assert.equal(await db.buildMemoryEvent.count(), 4);
+  });
+
+  await t.test("an older client with INSERT can bypass the guard but cannot free either chain", { skip: !previous }, async () => {
+    const Prior = require(previous!).PrismaClient as typeof PrismaClient;
+    const prior = new Prior({ datasourceUrl: url.replace("fixture@", "pre_consent@") });
+    try {
+      await assert.rejects(prior.buildMemoryEvent.create({ data: historical[0] }), /permission denied/);
+      sql("-c", 'GRANT INSERT ON "BuildMemoryEvent" TO pre_consent');
+      await assert.rejects(prior.$queryRawUnsafe('SELECT * FROM "BuildReviewGuidanceConsent"'), /permission denied/);
+      for (const row of historical) await prior.buildMemoryEvent.create({ data: row });
+    } finally {
+      sql("-c", 'REVOKE INSERT ON "BuildMemoryEvent" FROM pre_consent');
+      await prior.$disconnect();
+    }
+    const page = await readOwnerMemory(target);
+    assert.deepEqual(page.items.filter(item => item.current).map(item => item.eventId), [accept.eventId]);
+    for (const command of [accept, edit, alternate, swap]) await assert.rejects(write(command), rejected);
+    await assert.rejects(write({ ...accept, action: "supersede", eventId: randomUUID(),
+      expectedRevision: 3, draftEventId: edit.eventId, activeRevision: 2 }), rejected);
+    await assert.rejects(write({ ...accept, recordId: alternate.recordId, eventId: randomUUID(),
+      expectedRevision: 2, draftEventId: swap.eventId }), rejected);
+    assert.deepEqual(await readOwnerMemory(target), page);
+    const unrelated = { ...accept, eventId: randomUUID(), recordId: proposal.recordId, draftEventId: proposal.eventId };
+    const saved = await write(unrelated);
+    assert.equal(saved.duplicate, false);
+    assert.deepEqual(await write(unrelated), { ...saved, duplicate: true });
+  });
+
+  await t.test("the unique-index receipt retry checks a link installed after the first attempt", async () => {
+    await reset([f]);
+    const { lockBuildLedger } = await import("./store");
+    const original = { ...alternate, kind: "decision", recordId: d.recordId, eventId: d.eventId,
+      text: d.text!, reason: d.reason } as const;
+    let linking!: Promise<void>;
+    // The competing insert holds the unique index. Queue consent on the
+    // ledger before releasing that insert, ahead of the receipt-only retry.
+    await assert.rejects(blocked(async tx => {
+      await tx.buildMemoryEvent.create({ data: d });
+    }, () => write(original), async tx => {
+      linking = db.$transaction(async writer => {
+        await lockBuildLedger(writer);
+        await writer.buildReviewGuidanceConsent.create({ data });
+      });
+      void linking.catch(() => {});
+      for (let i = 0; i < 200; i++) {
+        const waits = await tx.$queryRaw<unknown[]>`
+          SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=741903211 AND NOT granted`;
+        if (waits.length) return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.fail("Consent did not wait for the ledger");
+    }), rejected);
+    await linking;
+    assert.equal(await db.buildMemoryEvent.count(), 2);
+    assert.equal((await read()).draftEventId, d.eventId);
+  });
 });

@@ -289,6 +289,61 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
       assert.equal(data.includes(token), false);
     }
   };
+  const { POST } = await import("../../app/api/build/product-memory/route");
+  type Command = Parameters<typeof writeOwnerMemory>[1]["command"];
+  const accept = { action: "accept", eventId: randomUUID(), recordId: d.recordId, reason: "Ordinary review",
+    draftEventId: d.eventId, expectedRevision: 1, activeRevision: null } as const;
+  const draft = { ...d, action: "draft", kind: "decision", expectedRevision: 0,
+    feedbackRecordId: f.recordId, feedbackRevision: 1 } as const;
+  const direct = (command: Command, nodeRevision = 2) =>
+    writeOwnerMemory(make({}), { target: { ...target, nodeRevision }, command });
+  const rejected = { message: "Product memory changed or invalid" };
+  async function rejectHttp(command: object, nodeRevision = 2, status = 409) {
+    const response = await POST(make({ action: "write", target: { ...target, nodeRevision }, command },
+      origin + "/api/build/product-memory"));
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const errors: Record<number, string> = { 400: "Invalid product memory request", 403: "Forbidden",
+      409: "Product memory conflict", 503: "Product memory unavailable" };
+    assert.deepEqual(await response.json(), { error: errors[status] });
+  }
+
+  await t.test("ordinary review, edit, draft replay and new citations fail without disclosing the link", async () => {
+    const page = await readOwnerMemory(target, admin);
+    const edit = { action: "edit", expectedRevision: 1, eventId: randomUUID(), recordId: d.recordId,
+      feedbackRecordId: f.recordId, feedbackRevision: 1, text: "Replace the rule.", reason: "Change" } as const;
+    for (const command of [accept, { ...accept, action: "dismiss" }, edit, draft,
+      { ...draft, eventId: randomUUID(), recordId: randomUUID() },
+      { ...draft, eventId: randomUUID(), recordId: randomUUID(), kind: "goal" }] as const) {
+      await Promise.all([assert.rejects(direct(command), rejected), rejectHttp(command)]);
+    }
+    await rejectHttp({ ...accept, recordId: randomUUID() });
+    for (const patch of [{ consentId }, { reviewRef: submitted.reviewRef }, { mode: "new" }, { bypass: true }]) {
+      await assert.rejects(direct({ ...accept, ...patch }), rejected);
+      await rejectHttp({ ...accept, ...patch }, 2, 400);
+    }
+    session.userId = "second";
+    try { await rejectHttp(accept); }
+    finally { session.userId = "clerk"; }
+    assert.deepEqual(await readOwnerMemory(target, admin), page);
+    assert.deepEqual(await count(), [2, 1]);
+    assert.equal((await send(submitted))?.status, "saved");
+  });
+
+  await t.test("a blocked lookup cannot expose a conflict after revocation or fall back on missing storage", async () => {
+    await blocked('LOCK TABLE "BuildReviewGuidanceConsent" IN ACCESS EXCLUSIVE MODE',
+      () => rejectHttp(accept, 2, 403), async tx => {
+        await tx.$executeRaw`UPDATE "User" SET "platformRole"='STANDARD' WHERE id='private-admin'`;
+      });
+    sql("-c", `UPDATE "User" SET "platformRole"='PLATFORM_ADMIN' WHERE id='private-admin';
+      ALTER TABLE "BuildReviewGuidanceConsent" RENAME TO fixture_private`);
+    try {
+      await assert.rejects(direct(accept), { message: "Product memory unavailable" });
+      await rejectHttp(accept, 2, 503);
+      assert.deepEqual((await readOwnerMemory(target)).items.map(item => item.status), ["recorded", "draft"]);
+    } finally { sql("-c", 'ALTER TABLE fixture_private RENAME TO "BuildReviewGuidanceConsent"'); }
+  });
+
   await t.test("pending is visible in Product alone. Neither edition receives new agent guidance", async () => {
     const pending = await readPendingDecisions(admin);
     assert.deepEqual(pending, { status: "complete", items: [{ target, kind: "decision", recordId: d.recordId,
@@ -376,6 +431,31 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     assert.deepEqual(await count(), [6, 2]);
     assert.deepEqual(await db.buildReviewNote.findUnique({ where: { projectId_eventId: { projectId, eventId } } }), original);
     assert.deepEqual(await effects(), before);
+  });
+
+  await t.test("correction, removal, rename and revoked membership never free the original decision", async () => {
+    const receipt = await send(submitted);
+    assert.equal(receipt?.status, "saved");
+    const pending = await readPendingDecisions(admin);
+    const currentTarget = { ...target, nodeRevision: 3 };
+    const page = await readOwnerMemory(currentTarget);
+    await assert.rejects(direct(accept, 3), rejected);
+    await rejectHttp(accept, 3);
+    sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`);
+    try {
+      await rejectHttp(accept, 3);
+      await deny(send(submitted));
+    } finally { sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=NULL'); }
+    assert.deepEqual(await send(submitted), receipt);
+    assert.deepEqual(await readPendingDecisions(admin), pending);
+    assert.deepEqual(await readOwnerMemory(currentTarget), page);
+    for (const app of ["estio", "substo"] as const) {
+      const briefing = await readAgentBriefing({ app, question: "Improve imports.", selection: { id: add, app, revision: 3 } });
+      assert.ok("scopes" in briefing);
+      assert.deepEqual(briefing.scopes.flatMap(scope => scope.accepted), []);
+      assert.equal(briefing.promptBlock.includes(d.text), false);
+      checkPublic(briefing);
+    }
   });
 
   await t.test("a malformed later event blocks receipt recovery and new appends", async () => {

@@ -266,10 +266,34 @@ export async function readOwnerMemory(input: z.input<typeof query>, issued?: Bui
   } catch (error) { return failure(error); }
 }
 
+// A later edit can change the citation. Check the entire verified record and
+// every original it has used, including the proposed citation. Never project
+// private provenance or depend on the current filing, author or feature name.
+async function requireUnlinkedProposal(tx: Prisma.TransactionClient, state: Journal, input: z.infer<typeof command>) {
+  // Feedback is immutable. Its only retry is the exact original submission.
+  if (input.action === "feedback") return;
+  const records = new Set([input.recordId]);
+  if ("feedbackRecordId" in input) records.add(input.feedbackRecordId);
+  for (const { recordId, evidence } of state.revisions) {
+    if (recordId === input.recordId && evidence.kind === "memory") records.add(evidence.recordId);
+  }
+  const ids = state.events.filter(e => records.has(e.change.recordId)).map(e => e.change.eventId);
+  // Row filtering could make a protected record appear unlinked.
+  const [result] = await tx.$queryRaw<{ allowed: boolean }[]>`
+    SELECT NOT pg_catalog.row_security_active('public."BuildReviewGuidanceConsent"'::regclass)
+      AND NOT EXISTS (
+        SELECT FROM public."BuildReviewGuidanceConsent"
+        WHERE "projectId" = ${state.where.projectId}
+          AND ("draftEventId" = ANY(${ids}::text[]) OR "feedbackEventId" = ANY(${ids}::text[]))
+      ) AS allowed`;
+  requireCondition(result?.allowed === true, conflict);
+}
+
 async function saveEvent(tx: Prisma.TransactionClient, scope: ProductMemoryScope, input: z.infer<typeof command>,
   actorId: string, mode: "write" | "receipt" | "new") {
   const state = await journal(tx, scope);
   const { event, duplicate } = revise(scope, state, input, actorId);
+  await requireUnlinkedProposal(tx, state, input);
   requireCondition(!duplicate || mode !== "new", conflict);
   if (!duplicate) {
     requireCondition(mode !== "receipt", conflict);
@@ -308,6 +332,12 @@ export async function writeOwnerMemory(request: Request, input: z.input<typeof s
     requireCondition(parsed.success, conflict);
     const { target, command } = parsed.data;
     const run = (receiptOnly: boolean) => mutateAsOperator(actor, async tx => {
+      // Take the project lock after the ledger, before the node. KEY SHARE
+      // excludes consent's FOR UPDATE through commit but lets a concurrent
+      // rename finish its own KEY SHARE trigger. Read links after the wait.
+      const projects = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM public."BuildProject" WHERE id = ${projectIdOf(actor.project)} FOR KEY SHARE`;
+      requireCondition(projects.length === 1, conflict);
       const scope = await lockScope(tx, actor, target);
       return saveEvent(tx, scope, command, actor.internalUserId, receiptOnly ? "receipt" : "write");
     });
