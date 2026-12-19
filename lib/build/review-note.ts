@@ -6,6 +6,10 @@ const regionUnits = 1000;
 export const libraryReviewProseLimit = 4000;
 const eventIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+export function isLibraryReviewEventId(value: unknown): value is string {
+  return typeof value === "string" && value.length === 36 && eventIdPattern.test(value);
+}
+
 type LibraryPage = Pick<LibraryPinPlacement, "routeTemplate" | "viewportClass">;
 type RegionBounds = { left: number; top: number; right: number; bottom: number };
 
@@ -102,7 +106,7 @@ export function normalizeLibraryReviewNote(input: unknown): LibraryReviewNote | 
   try {
     const fields = exactFields(input, ["eventId", ...draftFields], ["goal"]);
     const eventId = fields?.eventId;
-    if (!fields || typeof eventId !== "string" || eventId.length !== 36 || !eventIdPattern.test(eventId)) return;
+    if (!fields || !isLibraryReviewEventId(eventId)) return;
     const draft = normalizeDraft(fields);
     if (draft) return { eventId, ...draft };
   } catch {
