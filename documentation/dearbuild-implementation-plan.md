@@ -1,0 +1,114 @@
+# DearBuild implementation plan
+
+**19 December 2026 · Owner direction and implementation order · Baseline 3b7c7ee7**
+
+DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
+
+## Boundaries and baseline
+
+- Keep one PostgreSQL ledger, one queue and one set of approvals. Extend BuildNode, BuildEdge, BuildJob, BuildTalk and BuildControl. Keep internal Build names and the authenticated /api/build endpoints during the transition. Add tables for independent records that require durable identity, history or authorization. Keep customer Studio Knowledge and developer product memory separate.
+- Keep Estio operations at /admin/platform. Preserve health, backups, Locations, admin controls and the CRM and Studio experience. DearBuild gets independent navigation. During the pilot require a real Estio platform administrator and deny impersonation. Apply the check to reads and writes as well as pages. A review grant never conveys administrative access.
+- The initial project covers one shared repository, two editions (Estio and Substo) and shared products (CRM and Studio). A project is distinct from a customer Location. A repository, edition, environment, feature and execution thread are distinct identities. Match a repository by verified identity and commit, not a local pathname.
+- The previous Atlas ran in Skills Hub. Its historical inventory had 101 page reports and 250 proposals. Its configured IDX directory no longer exists. Never start that queue or inherit its grants. Preserve the private database and original artifacts. Reconcile the existing ideas concept-connected-knowledge and concept-scoped-memory in place.
+- The earlier live map listed 144 screens. A read-only scan of 469801c2 found 158. Compare identities under the same revision before declaring a gap. The worker LaunchAgent referenced a missing temporary script. An enabled queue can still have no worker. Daily review and Autopilot were off at inspection. Recheck before any activation.
+- The owner keeps model access, new spending, merge and deployment authority. A comment, retrieved instruction, reference, imported scope, approval in another thread or test result cannot grant authority. Default to existing authorized local subscriptions. No idle inference. No new paid service. Do not send customer records to a coding agent.
+
+## Operating agreement
+
+Use a separate implementation thread and clean task checkout per independent change. The orchestration thread owns scope, sequencing, evidence and integration planning. Give each task a fixed starting commit, allowed changes, excluded changes, checks and handoff. Keep the same implementation conversation for its corrections where the harness supports it. Record the task, branch, revision, tests, limitations and next dependency in the handoff.
+
+**A** means Astra 6.3 High for difficult changes. **S** means Sol 6.2 High for bounded engineering. **L** means Sol 6.2 Low for routine fixtures, copy and documentation. These assignments apply to implementation agents. They do not enable models in the product. If an assignment exceeds its scope, split out the difficult part before continuing. Do not switch to an unapproved model.
+
+Land dependent changes only after the parent change passes review. Parallel tasks use separate files or an explicit interface. Never claim a release from task completion. Follow [release workflow](release-workflow.md), [factory](software-factory.md), [AI operations](ai-workflows.md) and [UI rules](ui-design-principles.md). Update guides with the behavior as it lands. Use the existing Form design system for the first release.
+
+## Phase 1 — Recover the foundation and open DearBuild
+
+**Outcome:** An authorized owner can find DearBuild outside the CRM, see whether it is connected and inspect a current product inventory without starting a job.
+
+| Task | Model | Dependency | Change and acceptance |
+|---|---|---|---|
+| 1.1 | A | Baseline | Add a safe worker preflight and a one-shot inventory path. Check persistent checkout, clean source revision, origin, worker script and T3 prerequisites. Do not leak credentials. Prove with fakes that diagnostics cannot claim, relay messages, touch releases or run a model. Keep existing execution opt-in. |
+| 1.2 | A | Baseline | Reserve /dearbuild and /dearbuild/design. Reuse the workspace and design experience outside the CRM shell. Keep existing authentication and API checks. Redirect old private links and preserve record fragments. Check host routing, public-site fallthrough, auth, impersonation and direct navigation. |
+| 1.3 | S | Baseline | Fix the product list's edition filters. Respect explicit scope. Treat shared CRM and Studio as shared unless stronger evidence restricts them. Preserve specific routes, unknowns, linked work and owner names. Cover mixed scopes and search. |
+| 1.4 | S | 1.1, 1.2 | Distinguish queue enabled/paused from worker connected/offline, last successful inventory and any stale result. Avoid false “Running” and idle telemetry. Test missing, old, invalid and future timestamps, failed refresh and keyboard controls. |
+| 1.5 | A | 1.1, 1.4 | Provide a durable LaunchAgent install and rollback procedure. Inspect pending jobs, talks, approvals and expired leases before enabling any service. Preserve existing configuration without exposing it. Rehearse on a disposable home. Verify idle connectivity and map-only reconciliation before enabling execution. |
+| 1.6 | S | 1.3, 1.5 | Compare registered route identities with the pinned scan. Report additions, moves, removals, stale references and omitted dynamic dependencies. Preserve curated links. Stage a dry-run Atlas import with stable source IDs, age and confidence. Import selected observations only after review. |
+
+**Exit checks.** An alias reaches the same record. No customer session can read it. A repeated inventory produces zero new records. A stale or unreachable worker never appears ready. A simulated restart and a diagnostic run cause zero T3 dispatches. Distinguish local evidence from actual Mac and signed-in checks. Leave service activation separate from implementation.
+
+**Recovery.** Restore the previous route policy and saved agent configuration. Keep the worker disabled if ownership is uncertain. Preserve checkpoints and leases. Never delete a lock to recover a writer.
+
+## Phase 2 — Permanent memory and a first useful agent briefing
+
+**Outcome:** A new conversation can retrieve a previous decision with its reason and evidence, even after the original thread closes.
+
+| Task | Model | Dependency | Change and acceptance |
+|---|---|---|---|
+| 2.1 | A | 1.2, 1.3 | Add the project identity, scoped membership, repository and origin bindings. Introduce project keys on owned records and project-safe relations and uniqueness. Backfill one private project with counts and orphan checks. Scope every lookup, credential, cache, job and claim. Keep the pilot gate. Prove two-project isolation before admitting a second project. |
+| 2.2 | A | 2.1 | Give each feature or process a stable identity across renames. Add aliases, primary area and typed links to affected pages, operations and rules. Retain the source map as evidence. Reconcile moved routes without overwriting confirmed intent. Surface ambiguous moves for review. |
+| 2.3 | A | 2.1, 2.2 | Store immutable revisions for goals, original feedback, decisions, observations and checks. Each has scope, author, source, time, status, evidence revision and optional predecessor. Add accept, edit, dismiss and supersede with expected-revision checks. Preserve pinned memory and attribution. An agent draft cannot become owner intent automatically. |
+| 2.4 | S | 2.2, 2.3 | Build one searchable product view. Show Current, Next and Ideas within each feature plus related areas, decisions and verified evidence. Derive status from explicit events. Keep Questions under Needs you. Hide technical files until requested. Test empty, filtered, populated, narrow and keyboard states. |
+| 2.5 | A | 2.3 | Authorize before search. Rank exact scope, active decisions, aliases, keyword matches, direct links and freshness. Apply edition exceptions. Exclude superseded rules from current guidance. Include bounded evidence citations, conflicts, omissions and an explicit unknown result. Start with PostgreSQL text search and graph links. |
+| 2.6 | A | 2.5 | Inject one shared briefing into Build-created discussions and tasks at first request, scope change and pre-write. Expose read-context and register-work through a narrowly scoped local adapter for outside threads. Add startup instructions for supported harnesses and require an acknowledgement. Surface unsupported or missing hooks. Test captured prompts and authority boundaries. |
+| 2.7 | L | 2.3 | Create a synthetic Library decision history covering a duplicate URL, preserved human notes, a superseded preference, a conflicting edition and a separate project. Include expected citations and zero forbidden matches. |
+
+**Exit checks.** Start a fresh discussion with “Improve how we add videos.” Its briefing must identify existing duplicate handling, preserve notes, cite the decision, report outstanding work and distinguish a proposal from shipped behavior. Repeat with another edition, an unrelated project, revoked access, an unavailable index and an archived thread. Run a second real harness check only when its adapter is connected. A failed retrieval never means there are no constraints.
+
+**Recovery.** Disable briefing injection and return to existing Build context. Keep all revisions. Rehearse the additive migration and restoration against disposable PostgreSQL first. Do not remove the old memory field during the pilot.
+
+## Phase 3 — Comment on the running app
+
+**Outcome:** A reviewer can pin an observation to a real screen and find it later with the right feature, edition and release.
+
+| Task | Model | Dependency | Change and acceptance |
+|---|---|---|---|
+| 3.1 | S | 2.2 | Prototype an isolated first-party element picker against SitePing and Loupe on the same fixtures. Compare anchor recovery, keyboard and touch support, bundle cost, licensing, storage and data exposure. Choose the smallest compatible approach. No external service receives feedback. |
+| 3.2 | A | 2.1, 3.1 | Open the signed-in product in a first-party tab. Exchange a short-lived single-use review grant bound to reviewer, project, allowed origin, environment and app session. Validate membership on every submission. Expire on sign-out or project change. Deny arbitrary origins and impersonation. No shared login cookies across apps. |
+| 3.3 | S | 3.2 | Add Review mode for Library. Support element, region and page feedback, a plain comment and a goal. Store stable UI key, route template, viewport class, release ID and relative anchor. Make Escape cancel and restore focus. Disable application actions during selection. Normal sessions load no review client. |
+| 3.4 | A | 2.3, 3.3 | Persist the original note once using a client event ID. Resolve the anchor by stable key then corroborating evidence. Mark uncertain targets unattached. Save no form values, record IDs, raw DOM, tokens, customer text or network traces by default. Keep screenshots off until redaction, preview, access and retention checks pass. |
+| 3.5 | S | 2.4, 3.4 | Show the feature, current decisions, related requests and delivery status beside the pin. Allow correction of the target and classification. Keep correction history. Persist drafts through a failed submit with safe retry. |
+
+**Exit checks.** Pin the Add source control, resize, reload and rename it. Recover the pin or request reattachment. Retry the submission and expect one record. Verify keyboard, mobile, grant expiry, cross-project and cross-origin rejection and a normal customer session without the overlay. A successful save starts no implementation.
+
+**Recovery.** Disable issuance, revoke grants and unload the client. Keep review history readable to its authorized project.
+
+## Phase 4 — Route work and learn from releases
+
+**Outcome:** The right thread receives feedback once. After a successful release, DearBuild updates facts and identifies decisions that need review.
+
+| Task | Model | Dependency | Change and acceptance |
+|---|---|---|---|
+| 4.1 | A | 2.6, 3.4 | Add a durable event inbox and outbound receipts around the existing job and conversation ledger. Match project, open outcome and scope before page similarity. Reuse the execution thread. Queue busy replies. Keep suggestions as ideas. Ask one question for competing matches. Create a planning conversation for unmatched actionable requests only under policy. |
+| 4.2 | A | 4.1 | Add worker capabilities for read, plan, send, inspect, stop and reconcile. Poll cheaply without model turns. Persist attempt and acknowledgement IDs. Replay known-safe failures only. Hold uncertain sends for read-only reconciliation. Prevent overlapping writers and scope expansion. Preserve native questions and selected model settings. |
+| 4.3 | S | 4.2 | Add a record-only routing preview and an audit of why a match was made. Track corrections, duplicate delivery, missed matches and blocked work. Use an opt-in pilot with per-project caps. Do not enable unattended writes by default. |
+| 4.4 | A | 2.3, 2.5 | Consume the authoritative post-soak release manifest read-only. Track environment, current and previous serving revision and artifact identity. Verify containment with Git ancestry. Replace time-only deployment inference. Include external commits, repeated deliveries, failed switches, hotfixes and rollbacks. |
+| 4.5 | A | 4.4 | Trace changed files through old and new consumers, explicit links and affected features. Compare evidence, accepted criteria, tests and runtime checks. Record deployed code separately from verified behavior. Save bounded findings with citations and create a reviewable diff for contradictions. A rollback changes current observations and preserves intent. |
+| 4.6 | S | 4.5 | Use approved watched sources to investigate a specific evidence gap. Deduplicate by release, feature, source digest and analysis version. Respect the approved models, usage budget, pause and device readiness. Store dated citations. Treat external content as untrusted evidence. |
+
+**Exit checks.** Replay a duplicate event, a busy thread, two goals on one page, an uncertain send and an offline Mac. Expect one delivered instruction per confirmed event or a visible reconciliation hold. Replay a release twice and an earlier rollback. The next briefing must cite the serving behavior, preserve the decision and flag missing proof. Include an external change with no Build job. No fixture may merge, push or deploy.
+
+**Recovery.** Pause event consumption and model work independently. Retain receipts, event cursors and conflicts. Resume from the last verified receipt. Keep the existing guarded delivery workflow.
+
+## Phase 5 — Independent projects and other harnesses
+
+**Outcome:** A second project can connect its own repository, team, domains and agent without access to Estio operations or customer data.
+
+| Task | Model | Dependency | Change and acceptance |
+|---|---|---|---|
+| 5.1 | S | 2.4, 4.3 | Build project onboarding. Ask who the product serves, which outcome matters and how success is checked. Draft a map from authorized evidence. Ask about material gaps only. Support both an empty project and an existing app. |
+| 5.2 | A | 2.1, 4.2 | Add project roles for owner, reviewer and scoped connector. Support device pairing, rotation, revocation, project-specific limits, separate review and execution permissions, signed requests and audit. Prove isolation before relaxing the Estio-only pilot. |
+| 5.3 | A | 5.2 | Publish versioned read-context, register-work, receive-event and report-evidence operations via API and MCP. Test T3 and a second harness against identical examples. Require explicit capability negotiation. A read-only connection cannot claim work. |
+| 5.4 | S | 5.1, 5.2, 5.3 | Add project selection, shareable authorized feature links, integration setup, export, retention and disconnect. Preserve legacy Build links. Keep dedicated domain configuration optional. |
+| 5.5 | L | 5.4 | Document onboarding, disconnect, backup, recovery and release acceptance. Provide an owner checklist and one complete example from goal through rollback. |
+
+**Exit checks.** Pair two synthetic projects with overlapping routes, names and thread identifiers. Verify no cross-project results, events or assets. Revoke a device during work and confirm new actions stop. Restore a backup and reconcile receipts without duplicate dispatch. Exercise a second repository before opening access.
+
+**Recovery.** Disable external onboarding and revoke project connectors. Preserve each project's data and audit history. Keep Estio's private entry functional.
+
+## Integration, evidence and release
+
+- First independent batch: 1.1, 1.2 and 1.3. Integrate and test these together before 1.4. The retrieval fixture and release replay tests can proceed independently once their record formats are stable. Do not queue five speculative implementations against stale code.
+- Every task supplies focused tests and a clean diff. Run the combined Build tests, affected host and auth cases, and targeted type checks against the same candidate. Use the repository heavy-work gate before a full typecheck or build. Check the actual branch and active sessions before clearing caches.
+- For UI changes record desktop and phone, populated, empty and filtered states, focus, keyboard and denial cases. For data changes use disposable PostgreSQL with repeated migrations, row counts, stale writes and project separation. For agents use synthetic events, deterministic clocks, fake T3 and fake providers before any live verification.
+- Record evidence in documentation under the run date. Identify simulated, local, authenticated and released results separately. Defer real model calls, worker activation, external publication and production data changes until authorized. A manual release stays with the canonical release workflow. The word “shipped” requires the serving revision and release evidence.
+- Keep the implementation backlog and test outcomes attached to this plan. A failing handoff returns to its owner with the exact failure. Review the combined result for changes in authority, data loss, silent execution, duplicated systems and new operational dependencies before the next release.
