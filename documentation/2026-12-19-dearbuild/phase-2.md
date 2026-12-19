@@ -295,3 +295,25 @@ The server tests use real in-process handlers with simulated Clerk sessions. The
 All 405 Node tests passed with zero skips, including the browser denial and database revocation regressions. All seven Python recovery tests, focused strict TypeScript and Git whitespace checks passed. The [separate inventory rehearsal](combined-checks.md) covered 2,443 source records, 9,196 links and 161 pages. Repeat inventory changed zero records. The test rejected missing configuration, incomplete evidence and a second use of the authorization. The admission receipt stayed private.
 
 The three task checkouts are clean and retained for unpublished integration. None had compiler output to reclaim. Temporary sources, clients and databases were removed. The checks involved no shared data, external calls, live worker, full application build, release merge, push or deployment.
+
+## Task 2.3b1 — Store and restore immutable product decisions
+
+Included `9be7b912` as `7c3bb569`. The [migration](memory-migration.md) adds an append-only event table. Permanent citations identify the project, subject, edition, record and revision. The event position orders the history for one subject and edition. Two events can have identical timestamps. An owner can replace a decision without changing the earlier record. Source text and review reasons remain available for replay. The existing pinned memory stays in place.
+
+Ran `node scripts/test-dearbuild-project-migration.cjs` on the combined candidate with PostgreSQL 17.10 on a private socket. Empty, populated, repeated and restored fixtures passed. Populated counts remained one control, two nodes, one edge, two jobs and one conversation. The rehearsal checked original values, forced rollback, the Prisma schema comparison and both generated clients. Both schemas still have the unrelated warning about SetNull on a required relation.
+
+### Service and review sequence
+
+1. **2.3b2 — First-party submissions.** Start with an authenticated pilot administrator writing a note. Retain the exact source text once. Check the confirmed subject and edition in the same transaction. An explicit proposal can cite the saved note. Show the proposed text and evidence before accepting, dismissing or superseding. Recheck the actor after waits and compare the precise draft revision. A retry cannot override a later decision.
+2. **2.3b3 — Other sources.** Add each source only with independent provenance. A mutable Talk transcript needs a retained message snapshot tied to the verified discussion, author, subject and edition. An agent draft still needs owner review. Keep release observations separate from decisions. A trusted release ID and applicable evidence are required before describing behavior as verified.
+3. **2.3c — Review surface.** Reuse the workspace access boundary. Show the current guidance, proposed change, reason and source together. Retain drafts on temporary errors. On a conflict, refresh and ask for review of the new version. On denial, remove private content. Check keyboard, phone and recovery behavior. Approval changes memory only.
+
+The table enforces event ordering and references. The application must verify authority, consent and source authenticity. Keep identity and memory writes in disposable fixtures pending those checks and compatible rollback readers.
+
+### Combined checks at 7c3bb569
+
+The [isolated setup](combined-checks.md) generated previous and current Prisma clients in scratch. With a separate build active, the combined run used one test file at a time at reduced priority. All 115 tests passed with zero skips. The selection covered Library history, revision rules, database replay, administrator revocation, identity storage, leases, daily selection, conversation scope and admission.
+
+The restore test compared 12 events across four scopes before and after the dump. It verified that the accepted Estio rule remained at revision 4 despite draft 5. The original feedback retained its whitespace. Substo kept its own rule. A separate recovery check successfully appended an explicit synthetic review at revision 6 on each copy. A restricted writer could append events but could not edit, delete or truncate history.
+
+The task branch passed focused strict TypeScript. This combined run did not repeat the compiler, browser or full suite during another checkout's build. Git whitespace checks passed. Temporary sources, clients and clusters were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, release merge, push or deployment was involved.
