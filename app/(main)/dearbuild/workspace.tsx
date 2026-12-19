@@ -268,9 +268,9 @@ function WorkerStatusDetails({ status }: { status: WorkspaceStatus }) {
     unconfirmed,
   }[heartbeat.state];
   const inventoryLabel = {
-    recent: "Last successful inventory",
-    old: "Last successful inventory is at least 24 hours old",
-    missing: "No successful inventory recorded",
+    recent: "Last saved update",
+    old: "Last saved update is 24+ hours old",
+    missing: "No inventory saved",
     invalid: "Inventory timestamp or revision is invalid",
     future: "Inventory timestamp is ahead of this browser’s clock",
     unconfirmed,
@@ -287,7 +287,7 @@ function WorkerStatusDetails({ status }: { status: WorkspaceStatus }) {
         <dt className="font-medium">Repository inventory</dt>
         <dd className="text-muted-foreground">{inventoryLabel}{("head" in inventory) && <> · <ReportTime at={inventory.at} />
           <br /><code className="break-all text-xs">{inventory.head}</code></>}</dd>
-        <dd className="text-xs text-muted-foreground">Inventory updates the app map. Work needs its own approval.</dd>
+        <dd className="text-xs text-muted-foreground">Unchanged scans keep this time. Inventory updates the app map. Work needs its own approval.</dd>
       </div>
     </dl>
   </>;
