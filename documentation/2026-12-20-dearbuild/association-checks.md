@@ -73,7 +73,7 @@ The seven fixture checks passed. The two positive reads reported incomplete cove
 
 ### Remaining acceptance
 
-- Verify the original public request through stock Next.js. The in-process tests supply the exact public URL. A local URL reconstructed behind the proxy can cause a denial before filing.
+- The [stock Next.js check](association-next-route.md) verified the listener binding locally. Verify that trusted ingress replaces the public port with 443 on both deployment slots. Repeat the test with real authentication.
 - Use the existing Workspace access boundary. An authorized disabled response keeps read-only comparison available. A loss of access clears the private workspace.
 - Let the owner inspect every purpose before choosing one. Show the difference between an earlier receipt and the current choice. Require explicit removal and deliberate retries.
 
