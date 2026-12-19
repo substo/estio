@@ -223,3 +223,32 @@ The [combined checks](combined-checks.md) passed 364 Node tests with zero skips,
 2. **2.2c2 — Prior links.** Resolve approved earlier keys and aliases on the authorized server in a concrete edition. Keep direct job links and historical pages working. A reused display key or conflicting match needs review. Return only the permitted current result. Keep confirmation history private. Ignore a late response if the person has changed the link, edition or search.
 3. **2.2c3 — Conversation links.** [Ask or change something](../../app/(main)/dearbuild/product.tsx) currently supplies editable text. [Plan creation](../../lib/build/talk.ts) extracts a name from that text. Pass a separately validated subject ID, edition and revision when starting a scoped conversation. Keep the link through transcript replacement, history limits, plan changes and reopening. Recheck the stored subject and operator authority before attaching work. A copied title cannot grant a link or authorize Start. Keep older discussions readable.
 4. **Acceptance.** Open a prior Studio Library link after renaming Add source to Import video. Start a discussion and change the visible text. Refresh the transcript and generate a plan with synthetic data. Check that the task still identifies the original feature. Test the same label in CRM, the other edition, a stale revision and a conflicting link. No uncertain match can silently move an older decision.
+
+## Task 2.1b6a — Findings and acceptance tests
+
+Included [the isolation audit](project-isolation-audit.md) from `ecbd7aac` as `877ee6ac`. It examined `3b3c53c3` on synthetic data. The later fixture correction at `1c23e53e` covered the outdated poll response. Task 2.2b2 restricted the workspace snapshot. Neither change resolved the administrator race or the incorrect selection after a rename. Keep confirmation writes in disposable fixtures.
+
+| Finding | Work and test for the combined candidate |
+| --- | --- |
+| P1.1 • Edit after access ended | 2.1b6b must pass the authenticated account into each interactive transaction. Block an edge edit, revoke access, then release the lock. Expect HTTP 403 and unchanged rows. Repeat for approvals and independent Talk writes. Cover archiving during a read. |
+| P2.2 • Previous data remains visible | 2.1b6c must clear all private views on explicit denial. Test an open transcript, an outstanding successful response and further polling. A temporary outage must still preserve the last successful view and warn the user. |
+| P1.2 • Work follows a name | 2.2c1 must keep a story-only job separate from a managed feature, before and after the rename. Its title cannot replace the approved summary. A name approval alone cannot mark work done. 2.2c3 must never attach an Estio discussion to the Substo feature that now has the original name. |
+| P2.1 • Edition and link conflicts | 2.2c1 must show a confirmed shared feature under either edition while keeping an Estio-only page separate. 2.2c2 must distinguish a job fragment from a feature with an identical ID. Check scoped jobs beyond the latest 200. Preserve the existing job destination and use typed destinations for new links. |
+
+**Order.** Combine server and client access changes before testing late requests against the same candidate. Combine the current Product map before resolving old links. Make the Talk change after the transaction update. Repeat the original audit cases against the combined candidate before any shared write. Reader compatibility also requires a safe rollback revision.
+
+**Live execution remains separate.** E1 requires independent environment, repository and T3 thread ownership before any transcript read. Bind each sync to the verified thread and poll. E2 requires a current profile, permissions and model before any send. E3 requires a trusted destination, repository and admission check for each loop. Test a binding change while a request waits, plus restoration and slot changes. Keep unverified external threads out of relay. Keep M1–M3 for the Phase 5 project boundary.
+
+## Task 2.3a — Original feedback and reviewed guidance
+
+Included `323006d1` as `cb67b22e`. At `5959cb29` the [offline journal](product-memory.md) uses the same feature and process ID checks as the workspace. An agent draft leaves the accepted decision active. An owner must explicitly replace it. Dismissing an edit or replaying an earlier request cannot change the active decision.
+
+In the Library test, revision 4 supersedes revision 2. It directs the agent to reuse the existing source and preserve human notes. The original feedback remains at revision 1 of a separate record. The test reopens the serialized history after a rename. It proves the offline rules only. No database or harness reads this journal yet.
+
+**Persistence sequence.** First rehearse an additive migration and restore using disposable data. Keep an ordered event history with project-scoped record and event IDs. Enforce unique original submissions, predecessor checks and exact citations across the same subject and edition. Then connect the authenticated service. Recheck the actor and subject inside the transaction. Verify source evidence independently. Compare the latest revision and active decision together on retries and concurrent edits. Retain the old memory field. Use the same Library example for retrieval and briefing tests.
+
+### Combined checks at 5959cb29
+
+The [combined checks](combined-checks.md) passed 374 Node tests with zero skips, seven recovery tests and focused strict TypeScript. The additional map rehearsal stored 2,442 records, 9,188 links and 161 pages. A repeat made no changes. Missing evidence and incomplete inventory failed. The workspace hid the admission receipt and rejected reuse of the authorization. These results include the corrected storage fixture. They do not cover the separate audit reproductions or establish pilot readiness.
+
+Git whitespace checks passed. Temporary sources, clients and databases were removed. Both task checkouts remain clean and retained for integration because their commits are unpublished. They had no compiler cache to reclaim. No shared database, live worker, full application build, release merge, push or deployment occurred.

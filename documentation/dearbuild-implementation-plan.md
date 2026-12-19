@@ -4,6 +4,14 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## Pilot readiness
+
+Follow the [Phase 1 checks](2026-12-19-dearbuild/phase-1.md) and [Phase 2 integration record](2026-12-19-dearbuild/phase-2.md). Local checks use synthetic data. The [isolation audit](2026-12-19-dearbuild/project-isolation-audit.md) separates three decisions.
+
+- **Private memory.** Before shared confirmation writes, test administrator revocation during a transaction, clear private views on denial and prevent a rename from moving work. Verify the current and rollback readers. Use permanent IDs for Product and Talk. Handle ambiguous links explicitly.
+- **Live agents.** Before any relay or execution, verify thread ownership, current model permissions, each loop's destination and repository, and admission and revocation. Test recovery without starting a second writer.
+- **Other projects.** Before onboarding, verify membership, database privileges, project-specific keys, links and diagnostic counts. Keep the one-project restriction until both directions of isolation pass.
+
 ## Boundaries and baseline
 
 - Keep one PostgreSQL ledger, one queue and one set of approvals. Extend BuildNode, BuildEdge, BuildJob, BuildTalk and BuildControl. Keep internal Build names and the authenticated /api/build endpoints during the transition. Add tables for independent records that require durable identity, history or authorization. Keep customer Studio Knowledge and developer product memory separate.
