@@ -621,3 +621,35 @@ The command received every character. The adapter marked the history as shortene
 The [isolated recipe](combined-checks.md) passed 575 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The additional scratch rehearsals above do not increase that count. The full map contained 2,463 nodes, 9,302 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and authorization replay failed as expected. The separate Library rehearsal preserved both the page link and edition-specific work after a rename.
 
 Git whitespace checks passed. Temporary sources, clients and databases were removed. All three unpublished task checkouts remain available for integration. None had build output to reclaim. No shared database, live agent, full build, release integration, push or deployment was involved.
+
+## Task 2.6b1 — Recheck the chosen model
+
+Included `477b05bf` as `30878966`. The [eligibility check](talk-eligibility.md) covers the server portion of [audit finding E2](project-isolation-audit.md#before-live-execution). Talk checks current policy during creation, a reply and a worker poll. A saved choice must still match its full profile. Removing or changing the profile withholds the question. Restoring the original eligible profile returns the same pending message ID. A changed subject also blocks delivery.
+
+A poll has no authority to start a task. A history-only result omits the saved profile, title, playbook and pending text. Receipt and sync responses contain only the conversation and thread IDs. These controls do not establish the identity of the external thread. A change after the poll can still precede a send. Keep live delivery disabled pending independent verification, immediate rechecks and delivery receipts.
+
+### Combined checks at 30878966
+
+The [isolated recipe](combined-checks.md) passed 583 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The inventory stored 2,464 nodes, 9,306 links and 161 pages. A second scan changed zero records. Missing evidence, partial inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+A separate scratch copy of the [eligibility tests](../../lib/build/talk-eligibility.db.test.ts) called the [worker POST](../../app/api/build/worker/route.ts) for each poll. The test generated independent synthetic worker and reporting credentials. The reporting credential always returned 403. The worker received the filtered no-store response. All eight repeated checks passed, including revocation during a database lock wait. These do not increase the combined count.
+
+### Queue and display limits reproduced
+
+A second scratch test used the real workspace GET, the [Talk status text](../../lib/build/conversations.ts) and disposable PostgreSQL. The synthetic legacy note needed an ID for the workspace reader. Adding that ID to the test data resolved the initial invalid fixture. The test revoked the selected profile on an unsent question. Poll returned no turn. The workspace still said “Sending to the Mac…”.
+
+The test then created older queued questions with a disallowed profile followed by one eligible question. It repeated each poll three times without recording delivery. Polling left the rows unchanged.
+
+| Older held questions | Eligible question returned | Eligible question in the workspace |
+| --- | --- | --- |
+| 24 | All three polls | Yes |
+| 25 | No polls | Yes |
+| 26 | No polls | Yes |
+
+The poll checks the oldest 25 rows in each group. The open list shows the latest 20. The oldest blocking conversation did not appear in that list. Repeating the same query cannot clear a stable backlog.
+
+- **2.6b1a — Reach eligible questions.** Provide bounded progress past held rows in active and background groups. Do not solve this by raising the fixed limit. Keep the final profile and subject checks. Preserve pending IDs and the five-result limit per group. Do not change timestamps or delivery state to rotate the list. Test 24, 25, 26 and multiple batches, tied times, busy rows, concurrent updates, project isolation and restoration.
+- **2.6b1b — Explain a held question.** Return a minimal, authorized status for an affected conversation. Distinguish a changed profile, a temporary capacity stop and a stale subject. Show the saved model instead of the name of a replacement with the same ID. Provide access to older held conversations. Preserve the draft. Never resend or change models on the owner's behalf. Check keyboard, phone and restored access.
+- **2.6b2 — Preserve history.** Continue the [long-message correction](#transcript-risk-before-live-delivery) independently. Verify the corrected transcript with the new minimal receipts and with a later history-only poll.
+
+Git whitespace checks passed. The test scripts removed temporary clients, sources and databases. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No live worker, shared database, provider call, full application build, release integration, push or deployment was involved.
