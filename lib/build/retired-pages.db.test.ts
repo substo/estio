@@ -26,13 +26,11 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
   const save = async (id: string, patch: object) => db.buildNode.update({ where: { id }, data: {
     spec: json(nodeSpec.parse({ ...(await read(id)).spec, ...patch })), revision: { increment: 1 },
   } });
-  const curatedEdges = (data: { edges: { evidence: unknown }[] }) =>
-    data.edges.filter(e => (e.evidence as { source: string }).source === "owner");
+  const curatedEdges = () => db.buildEdge.findMany({ where: { evidence: { path: ["source"], equals: "owner" } }, orderBy: { id: "asc" } });
   const state = async () => {
     const data = await snapshot(project);
-    const nodes = data.nodes.map(n => ({ ...n, spec: nodeSpec.parse(n.spec) }));
     const jobs = data.jobs.map(j => ({ ...j, spec: jobSpec.parse(j.spec), updatedAt: j.updatedAt.toISOString() }));
-    return { nodes, jobs, edges: data.edges.sort((a, b) => a.id.localeCompare(b.id)) };
+    return { nodes: data.nodes, jobs, edges: data.edges.sort((a, b) => a.id.localeCompare(b.id)) };
   };
   assert.equal((await reconcile(project, first)).changed, 4);
   const original = (await read(build.id)).spec;
@@ -50,7 +48,7 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
     acceptance: ["Inspect"], baseRevision: first.head, endpoint: "review", taskType: "review", profileId: "test", quality: 2, tools: ["git-read"], owner: "estio-build" });
   const work = await db.buildJob.create({ data: { key: "history", state: "done", spec: historical,
     approval: { actor: "owner", nodes: [{ id: build.id, revision: 2 }] }, checkpoint: { result: { text: "Decisions: keep the ledger" } } } });
-  const before = await state();
+  const before = await state(), originalEdges = await curatedEdges(), saved = await read(build.id);
   assert.equal(before.nodes.filter(activePage).length, 3);
   assert.equal((await reconcile(project, second)).changed, 5);
   const moved = await state();
@@ -58,8 +56,9 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
   assert.deepEqual(moved.jobs, before.jobs);
   assert.equal((moved.jobs[0].checkpoint as { result?: { decisions?: string } }).result?.decisions, "keep the ledger");
   assert.deepEqual(await db.buildJob.findUnique({ where: { id: work.id } }), work);
-  assert.deepEqual(curatedEdges(moved), curatedEdges(before));
-  assert.deepEqual((await read(build.id)).spec, { ...before.nodes.find(n => n.id === build.id)!.spec, observed: removedObservation, freshness: "stale" });
+  assert.deepEqual(await curatedEdges(), originalEdges);
+  assert.equal(moved.nodes.find(n => n.id === build.id)?.spec.name, "Team workshop");
+  assert.deepEqual((await read(build.id)).spec, { ...saved.spec, observed: removedObservation, freshness: "stale" });
   assert.equal((await read(workspace.id)).spec.purpose, undescribed);
   assert.equal((await read(workspace.id)).spec.evidenceRevision, undefined);
   const map = productMap(moved);
@@ -98,7 +97,7 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
 
   // An active second link still works. Repeating inventory cannot queue it a second time.
   await db.buildEdge.create({ data: link("watch-old", form.id, "inspires") });
-  const curated = curatedEdges(await state());
+  const curated = await curatedEdges();
   const expectReview = async (target: typeof form, reason: string) => {
     const result = await claim();
     assert.ok("job" in result && result.job);
@@ -124,7 +123,7 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
   assert.equal((await read(build.id)).spec.name, "Team workshop");
   assert.equal((await read(build.id)).spec.freshness, "stale");
   assert.equal((await read(design.id)).spec.purpose, undescribed);
-  assert.deepEqual(curatedEdges(restored), curated);
+  assert.deepEqual(await curatedEdges(), curated);
   assert.deepEqual(productMap(restored).featuresOfPage.get(build.id), ["feature-old"]);
   await expectReview(design, "page");
   await nextDay();

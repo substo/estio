@@ -24,7 +24,7 @@ import { difficulty, profileSpec } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
 import { talkIdOfJob } from "./conversations";
 import { planKey } from "./talk-policy";
-import { approvalView, attemptView, guidanceFiles, reviewFiles, workspaceCheckpoint, workspaceWorker } from "./workspace-view";
+import { attemptView, guidanceFiles, reviewFiles, workspaceCheckpoint, workspaceEdge, workspaceNode, workspaceWorker } from "./workspace-view";
 import { controlKey, projectIdOf, type BuildProjectContext } from "./project-access";
 
 export class BuildConflict extends Error {}
@@ -113,7 +113,7 @@ export async function snapshot(project: BuildProjectContext) {
   const projectId = projectIdOf(project);
   const [control, nodes, edges, jobs, release] = await Promise.all([
     db.buildControl.findUnique({ where: controlKey(project), select: { paused: true, revision: true, profiles: true, worker: true } }),
-    db.buildNode.findMany({ where: { projectId }, orderBy: { id: "asc" }, select: { id: true, revision: true, spec: true, updatedAt: true } }),
+    db.buildNode.findMany({ where: { projectId }, orderBy: { id: "asc" }, select: { id: true, revision: true, spec: true } }),
     db.buildEdge.findMany({ where: { projectId, scopedFrom: { projectId }, scopedTo: { projectId } },
       select: { id: true, fromId: true, toId: true, kind: true, evidence: true } }),
     db.buildJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" }, take: 200,
@@ -127,9 +127,10 @@ export async function snapshot(project: BuildProjectContext) {
   const profiles = profilesSpec.safeParse(control?.profiles ?? []);
   requireCondition(profiles.success, "Invalid profile policy");
   const listed = control && { ...control, profiles: profiles.data, worker: workspaceWorker(control.worker) };
-  return { control: listed, release, nodes, edges,
-    jobs: jobs.map(({ projectId: _project, checkpoint, approval, attempt, ...job }) => ({ ...job,
-      checkpoint: workspaceCheckpoint(checkpoint, control?.worker), approval: approvalView.parse(approval), attempt: attemptView.parse(attempt) })),
+  return { control: listed, release, nodes: nodes.map(workspaceNode), edges: edges.map(workspaceEdge),
+    jobs: jobs.map(({ id, key, revision, state, spec, createdAt, updatedAt, checkpoint, attempt }) => ({
+      id, key, revision, state, spec, createdAt, updatedAt,
+      checkpoint: workspaceCheckpoint(checkpoint, control?.worker), attempt: attemptView.parse(attempt) })),
     execution: "Inspection available. Subscription CLI review and isolated delivery require explicit Mac worker opt-in. No merge or deploy" };
 }
 

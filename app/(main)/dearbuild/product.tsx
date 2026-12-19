@@ -4,11 +4,11 @@ import { applyFilters, areas, defaultFilters, kindWords, statusWords, statuses, 
 import { undescribed, type Profile } from "@/lib/build/contract";
 import { activePage, removedSource } from "@/lib/build/pages";
 import { suggestedReferences } from "@/lib/build/watch-suggestions";
+import type { WorkspaceNode as MapNode } from "@/lib/build/workspace-view";
 import type { Release } from "@/lib/build/release";
 import { Chevron, Dot, StoryView, WorkItem, type Job } from "./progress";
 import { btn, solid, field, label } from "./ui";
 
-type MapNode = { id: string; revision: number; spec: { kind: string; name: string; purpose: string; section?: string; route?: string; journey?: string; observed?: string; intent?: string; draft?: unknown; watch?: { status: string; url: string; latest?: string; seen?: string } } };
 type Edge = { fromId: string; toId: string; kind: string };
 type Send = (command: unknown) => Promise<boolean>;
 export type Focus = { id: string; n: number } | null;

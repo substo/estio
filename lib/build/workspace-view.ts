@@ -1,10 +1,69 @@
 import { z } from "zod";
-import { catalogSpec, usageSpec } from "./contract";
+import { catalogSpec, edgeSpec, featureId, id, nodeSpec, primaryArea, processId, usageSpec } from "./contract";
 import { decisionsOf } from "./playbook";
 import { storyFrom } from "./story";
 
 // Browser contracts are allowlists. In particular a new worker admission field,
 // a daily grant, or an attempt receipt must never become public by default.
+type Stored = z.infer<typeof nodeSpec>;
+type Area = z.infer<typeof primaryArea>;
+type NodeView = Pick<Stored, "name" | "purpose" | "app" | "product" | "naming" | "section" | "route"> & {
+  sourceRefs?: string[];
+  observed?: string;
+  coverage?: Stored["coverage"];
+  journey?: string;
+  intent?: string;
+  draft?: { purpose: string; features: { name: string }[] };
+  watch?: Pick<NonNullable<Stored["watch"]>, "status" | "url" | "latest" | "seen">;
+} & (
+  | { kind: "process"; primaryArea: Area }
+  | { kind: "feature"; primaryArea?: Area }
+  | { kind: Exclude<Stored["kind"], "feature" | "process"> }
+);
+export type WorkspaceNode = { id: string; revision: number; spec: NodeView };
+
+// Validate the full record first. Returning Zod issues through the operator
+// route could disclose private keys. A partial map could imply false ownership.
+export function workspaceNode(row: { id: string; revision: number; spec: unknown }): WorkspaceNode {
+  const parsed = nodeSpec.safeParse(row.spec);
+  if (!parsed.success || !id.safeParse(row.id).success || !Number.isInteger(row.revision) || row.revision < 1)
+    throw new Error("Invalid workspace node");
+  const { kind, name, purpose, app, product, naming, section, route, sourceRefs, observed, coverage,
+    journey, intent, draft, watch, productIdentity } = parsed.data;
+  if (productIdentity && (productIdentity.confirmations.at(-1)!.revision > row.revision ||
+      !(kind === "process" ? processId : featureId).safeParse(row.id).success))
+    throw new Error("Invalid workspace node");
+  if ((draft && kind !== "page") || (watch && kind !== "reference"))
+    throw new Error("Invalid workspace node");
+
+  const base = { name, purpose, app, product, naming };
+  const node = (spec: NodeView): WorkspaceNode => ({ id: row.id, revision: row.revision, spec });
+  switch (kind) {
+    case "process":
+      return node({ ...base, kind, primaryArea: productIdentity!.primaryArea });
+    case "feature":
+      return node({ ...base, kind, section, route, sourceRefs, observed, coverage, primaryArea: productIdentity?.primaryArea });
+    case "page":
+      return node({ ...base, kind, section, route, sourceRefs, observed, journey,
+        draft: draft && { purpose: draft.purpose, features: draft.features.map(f => ({ name: f.name })) } });
+    case "resource":
+      return node({ ...base, kind, section, route, sourceRefs, observed });
+    case "reference":
+      return node({ ...base, kind, intent, observed,
+        watch: watch && { status: watch.status, url: watch.url, latest: watch.latest, seen: watch.seen } });
+    case "rule":
+      return node({ ...base, kind });
+  }
+}
+
+export function workspaceEdge({ id, fromId, toId, kind, evidence }: {
+  id: string; fromId: string; toId: string; kind: string; evidence: unknown;
+}) {
+  const edge = edgeSpec.safeParse({ fromId, toId, kind, evidence });
+  if (!edge.success) throw new Error("Invalid workspace edge");
+  return { id, fromId, toId, kind: edge.data.kind };
+}
+
 const text = z.string();
 const edit = z.object({ text, at: text, previous: text.optional() }).optional();
 export const guidanceFiles = z.object({
@@ -60,4 +119,3 @@ export function workspaceCheckpoint(value: unknown, worker: unknown) {
 }
 
 export const attemptView = z.object({ profile: z.object({ model: text }) }).nullable().catch(null);
-export const approvalView = z.object({ actor: text, auto: z.boolean(), at: text, revision: z.number() }).partial().nullable().catch(null);

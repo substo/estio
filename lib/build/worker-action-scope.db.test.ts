@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
-import { jobSpec, profilesSpec } from "./contract";
+import { jobSpec, nodeSpec, profilesSpec } from "./contract";
 import { projectForDatabaseOperator, projectIdOf } from "./project-access";
 import { planKey } from "./talk-policy";
 import { buildTestDatabase } from "./test-postgres";
@@ -54,7 +54,11 @@ test("worker action ownership, approval links and receipt fences", { skip: !bin 
 
   await t.test("owner approval and a stopped result work on the original migrated tables", async () => {
     await db.buildControl.create({ data: { projectId, profiles, paused: true, worker: { workerAdmission: "private-note" } } });
-    await db.buildNode.create({ data: { projectId, id: "page", spec: {} } });
+    await db.buildNode.create({ data: { projectId, id: "page", spec: nodeSpec.parse({
+      kind: "page", name: "Library", app: "both", product: "studio", purpose: "Browse", intent: "Keep notes",
+      journey: "Add source", observed: "Ready", sourceRefs: spec.scope, sourceRevision: sha,
+      freshness: "unknown", checks: [], coverage: "confirmed",
+    }) } });
     await owner({ action: "propose", key: "pilot", spec });
     const { id } = await db.buildJob.findUniqueOrThrow({ where: { key: "pilot" } });
     await owner({ action: "approve", id, revision: 1 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import { jobSpec, nodeSpec } from "./contract";
 import { productMap } from "./features";
@@ -28,7 +28,7 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
   sql("-c", `CREATE TYPE "AuthRealm" AS ENUM ('estio','substo');
     CREATE TYPE "PlatformRole" AS ENUM ('STANDARD','PLATFORM_ADMIN');
     ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
-    INSERT INTO "User" VALUES ('owner','estio','PLATFORM_ADMIN','clerk'),('member','estio','STANDARD','other')`);
+    INSERT INTO "User" VALUES ('private-identity-actor','estio','PLATFORM_ADMIN','clerk'),('member','estio','STANDARD','other')`);
 
   // Simulate only framework request context. Run the server gate and account query.
   const session = { host: "estio.co", userId: "clerk", actor: null as object | null };
@@ -112,7 +112,7 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
       for (let i = 0; i < 100; i++) {
         const waits = await tx.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
         if (waits.length) {
-          await tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'owner'`;
+          await tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-identity-actor'`;
           return;
         }
         await new Promise(resolve => setTimeout(resolve, 10));
@@ -121,7 +121,7 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
     });
     await pending;
     await assert.rejects(find("Add source"), /Operator required/);
-    sql("-c", `UPDATE "User" SET "platformRole" = 'PLATFORM_ADMIN' WHERE id = 'owner'`);
+    sql("-c", `UPDATE "User" SET "platformRole" = 'PLATFORM_ADMIN' WHERE id = 'private-identity-actor'`);
     assert.deepEqual(await state(), before);
   });
 
@@ -141,14 +141,20 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
     assert.deepEqual(rest, { ...feature, coverage: "confirmed", naming: "owner", name: "Import video" });
     assert.equal(productIdentity!.confirmations[1].previousName, "Add source");
     assert.deepEqual(productIdentity!.confirmations.map(c => [c.actorId, c.revision, Number.isFinite(Date.parse(c.at))]),
-      [["owner", 2, true], ["owner", 3, true]]);
+      [["private-identity-actor", 2, true], ["private-identity-actor", 3, true]]);
     await confirm(request, { ...create, name: "Import video", revision: 3, aliases: ["Add source"] });
     assert.equal((await find("ADD   SOURCE")).reason, "confirmed-alias");
     const workspace = await snapshot(project);
-    const map = productMap({ nodes: workspace.nodes.map(n => ({ id: n.id, spec: nodeSpec.parse(n.spec) })),
-      edges: workspace.edges, jobs: workspace.jobs.map(j => ({ ...j, spec: jobSpec.parse(j.spec), updatedAt: j.updatedAt.toISOString() })) });
+    const jobs = workspace.jobs.map(j => ({ ...j, spec: jobSpec.parse(j.spec), updatedAt: j.updatedAt.toISOString() }));
+    const map = productMap({ nodes: workspace.nodes, edges: workspace.edges, jobs });
+    const stored = await db.buildNode.findMany({ where: { projectId }, orderBy: { id: "asc" } });
+    assert.deepEqual(map, productMap({ nodes: stored.map(n => ({ id: n.id, spec: nodeSpec.parse(n.spec) })),
+      edges: workspace.edges, jobs }));
     assert.equal(map.byJob.get("task"), id);
     assert.equal(map.byId.get(id)?.name, "Import video");
+    assert.deepEqual(map.featuresOfPage.get("file-library"), [id]);
+    assert.equal(map.featuresOfPage.has("file-retired"), false);
+    assert.equal(map.byId.get("process:refresh")?.kind, "process");
     const after = await state();
     before[1] = before[1].filter(n => n.id !== id);
     after[1] = after[1].filter(n => n.id !== id);
@@ -210,6 +216,101 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
     await assert.rejects(confirm(request, { ...assign, id: newProcessId(), app: "both" }), /already confirmed/);
     await assert.rejects(confirm(request, { ...create, revision: 4, aliases: [" Add    videos "] }));
     assert.deepEqual(await state(), before);
+  });
+
+  const { GET } = await import("../../app/api/build/route");
+  const get = () => GET(new Request("https://estio.co/api/build", { headers: { host: "estio.co" } }));
+  const privateIdentity = /productIdentity|confirmations|actorId|previousName|priorKeys|aliases|private-identity-actor|Add source|Add videos|area:studio-library|Refresh sources|process:(sync|refresh)-sources/i;
+  await t.test("operator, claim and Talk use current records without copying product approvals", async () => {
+    const { POST } = await import("../../app/api/build/worker/route");
+    const { talkOwner } = await import("./talk");
+    const workerId = "fixture-worker", token = randomBytes(32).toString("hex");
+    Object.assign(process.env, { BUILD_WORKER_ID: workerId, BUILD_WORKER_HTTP_SECRET: token,
+      BUILD_EXTERNAL_SECRET: randomBytes(32).toString("hex") });
+    const post = async (command: object) => {
+      const response = await POST(new Request("https://estio.co/api/build/worker", {
+        method: "POST", headers: { host: "estio.co", authorization: "Bearer " + token },
+        body: JSON.stringify({ ...command, workerId }),
+      }));
+      assert.equal(response.status, 200);
+      const text = await response.text();
+      assert.doesNotMatch(text, privateIdentity);
+      return JSON.parse(text);
+    };
+    const records = () => Promise.all([read(id), read(processId)]);
+    const before = await records();
+    const head = "a".repeat(40);
+    const control = await db.buildControl.update({ where: { id: "build" }, data: { worker: { head } } });
+    await post({ action: "poll", catalog: [{ provider: "fixture", model: "fixture", name: "Fixture" }] });
+    await send({ action: "profiles", revision: control.revision, profiles: [{
+      id: "fixture", enabled: true, model: "fixture", account: "test", provider: "fixture", billing: "subscription",
+      options: {}, quotaBucket: "test", taskTypes: ["review", "inspect"], tools: ["git-read"],
+      dataScope: "estio-repository", quality: 3, concurrency: 1, maxAttempts: 1, fallbacks: [],
+    }] });
+    const text = 'About "Import video" (feature): Keep the note.';
+    const talk = await talkOwner(project, { action: "talk", text, profileId: "fixture" }, "owner");
+    const relay = await post({ action: "talk-poll" });
+    assert.equal(relay.talks[0].id, talk.id);
+    assert.equal(relay.talks[0].unsent[0].text, text);
+
+    const key = "read-current-identity";
+    await send({ action: "propose", key, spec: {
+      title: "Inspect Library", reason: "Synthetic", outcome: "Checked", scope: ["lib/video.ts"],
+      nodeIds: [processId, "file-library"], acceptance: ["Checked"], baseRevision: head, endpoint: "review",
+      taskType: "inspect", profileId: "auto", quality: 2, tools: ["git-read"], owner: "estio-build",
+    } });
+    const proposal = await db.buildJob.findUniqueOrThrow({ where: { key } });
+    await operator(project, { action: "approve", id: proposal.id, revision: proposal.revision }, "private-task-actor");
+    await send({ action: "pause", paused: false });
+    const { job } = await post({ action: "claim" });
+    assert.equal(job.id, proposal.id);
+    assert.ok(job.context.affected.some((n: { id: string }) => n.id === processId));
+    assert.ok(job.context.linked.some((n: { id: string }) => n.id === id));
+
+    const workspace = await snapshot(project);
+    const response = await get();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.deepEqual(body.nodes, JSON.parse(JSON.stringify(workspace.nodes)));
+    assert.equal(body.talks[0].id, talk.id);
+    assert.equal(body.pastTalks[0].title, "Video library");
+    for (const value of [workspace, body]) {
+      assert.doesNotMatch(JSON.stringify(value), privateIdentity);
+      assert.doesNotMatch(JSON.stringify(value), /private-task-actor|"approval"|leaseToken|leaseUntil/);
+    }
+    const current = workspace.nodes.find(n => n.id === processId)!;
+    assert.deepEqual(current, { id: processId, revision: 3, spec: { kind: "process", name: "Reload",
+      purpose: assign.purpose, app: "estio", product: "studio", primaryArea: "Studio", naming: "owner" } });
+    assert.equal(nodeSpec.safeParse(current.spec).success, false);
+    const subject = workspace.nodes.find(n => n.id === id)!;
+    assert.equal(subject.spec.kind, "feature");
+    assert.equal(subject.spec.primaryArea, "Studio");
+    assert.equal(subject.spec.name, "Import video");
+    assert.deepEqual(await records(), before);
+    assert.equal((await find("Add videos")).reason, "confirmed-alias");
+    assert.equal((await lookup({ ...estio, key: assign.priorKeys[0] })).reason, "confirmed-key");
+    assert.deepEqual(await lookup({ ...substo, key: assign.priorKeys[0] }), unknown);
+  });
+
+  await t.test("invalid stored evidence fails the entire read without disclosing validation details", async () => {
+    const saved = await read(processId);
+    const spec = nodeSpec.parse(saved.spec);
+    const where = { id: processId };
+    try {
+      for (const patch of [{ privateUnreviewedHint: "private-identity-actor" },
+        { productIdentity: { ...spec.productIdentity, confirmations: [] } }, { freshness: "verified" }]) {
+        await db.buildNode.update({ where, data: { spec: json({ ...spec, ...patch }) } });
+        await assert.rejects(snapshot(project), /Invalid workspace node/);
+        const response = await get();
+        assert.equal(response.status, 500);
+        assert.deepEqual(await response.json(), { error: "Build request failed; check database readiness and reload" });
+      }
+    } finally {
+      await db.buildNode.update({ where, data: { spec: json(saved.spec), updatedAt: saved.updatedAt } });
+    }
+    assert.deepEqual(await read(processId), saved);
+    assert.equal((await get()).status, 200);
   });
 
   await t.test("duplicate labels, aliases and display key collisions require review only in the affected edition", async () => {

@@ -4,6 +4,8 @@ import { isAllowedRequestOrigin } from "../auth/request-origin-policy";
 const text = z.string().trim().min(1).max(4000);
 export const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/);
 export const primaryArea = z.enum(["CRM", "Studio", "Website", "Platform"]);
+export const processId = id.regex(/^op-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+export const featureId = id.refine(value => !/^(file-|op-|(?:process|area|job|page|tech):)/.test(value));
 export const productName = z.string().trim().min(1).max(160);
 export const identityAdditions = z.object({
   aliases: z.array(productName).max(12),

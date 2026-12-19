@@ -6,7 +6,7 @@ import { json, mutate, requireCondition } from "./store";
 import type { Prisma } from "@prisma/client";
 import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
 import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
-import { edgeSpec, id, identityAdditions, nodeSpec, primaryArea, productName } from "./contract";
+import { edgeSpec, featureId, id, identityAdditions, nodeSpec, primaryArea, processId, productName } from "./contract";
 import { pageRoute } from "./experience";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { getAdminProject, projectIdOf, type BuildProjectContext } from "./project-access";
@@ -14,9 +14,6 @@ import { getAdminProject, projectIdOf, type BuildProjectContext } from "./projec
 type Node = ReturnType<typeof nodeSpec.parse>;
 type Link = NonNullable<ProductSubject["links"]>[number];
 type Edition = "estio" | "substo";
-
-const processId = id.regex(/^op-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-const featureId = id.refine(value => !/^(file-|op-|(?:process|area|job|page|tech):)/.test(value));
 
 // Scanner defaults are not edition evidence. Only a corroborated page route can
 // narrow that default. An unscoped import or queue file supplies no such proof.

@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DearBuildNavigation } from "./navigation";
 import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
-import type { z } from "zod";
-import { difficulty, type nodeSpec, type Profile } from "@/lib/build/contract";
+import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import { difficulty, type Profile } from "@/lib/build/contract";
 import { modelGuidance, unknownGuidance } from "@/lib/build/model-guidance";
 import { loop } from "@/lib/build/factory-guide";
 import { TalkEntry, TalkSheet, type PastTalk, type Talk, type TalkView } from "./talk";
@@ -21,9 +21,8 @@ import type { MemoryEntry } from "@/lib/build/memory";
 import type { Usage } from "@/lib/build/contract";
 import { deriveWorkspaceStatus, heartbeatMaxAge, inventoryMaxAge, pendingBlockers, type WorkspaceStatus } from "./status";
 
-type Node = { id: string; revision: number; spec: z.infer<typeof nodeSpec>; updatedAt: string };
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
-type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: Node[]; edges: { fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
+type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
 type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
 type Tier = "off" | "routine" | "hard";
