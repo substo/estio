@@ -3,10 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { forwardingRejection } from "@/lib/ops/action-forwarding";
 import { APP_DOMAIN, APP_URL, SYSTEM_DOMAINS } from "@/lib/app-config";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
+import { reviewEnabled, reviewHeaders, reviewInput } from "@/lib/auth/dearbuild-review-http";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
-import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, dearBuildRoute, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
+import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, dearBuildRoute, reviewPath, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isRedirectRequest } from "@/lib/website-redirects/policy";
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
@@ -22,6 +23,8 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   // Remove port if present (robust regex)
   hostname = hostname ? hostname.replace(/:\d+$/, "") : "";
   const url = req.nextUrl;
+  // Review uses handler authorization. Never send this POST to a page or satellite.
+  if (url.pathname === reviewPath) return NextResponse.next();
 
   // Substo is a separate Clerk realm with an explicit CRM allowlist.
   if (getRequestBrand(req) === "substo") {
@@ -268,7 +271,7 @@ export default async function middleware(req: NextRequest, evt: any) {
   // Reserve the entire namespace before any tenant resolution, public rewrite or static-file bypass.
   const buildRoute = dearBuildRoute(req.nextUrl.pathname);
   if (buildRoute && (buildRoute === "blocked" || getRequestBrand(req) !== "estio")) {
-    return new NextResponse("Not Found", { status: 404 });
+    return new NextResponse("Not Found", { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
   if (isLegacyWebsitePath(req.nextUrl.pathname)) {
     return new NextResponse("Not Found", { status: 404 });
@@ -276,6 +279,20 @@ export default async function middleware(req: NextRequest, evt: any) {
   const rejected = forwardingRejection(req.method, req.headers);
   if (rejected) {
     return new NextResponse(null, { status: rejected, headers: { "Cache-Control": "no-store" } });
+  }
+  if (req.nextUrl.pathname === reviewPath) {
+    const deny = () => new NextResponse(null, { status: 404, headers: reviewHeaders });
+    try {
+      if (!reviewEnabled() || !reviewInput(req)) return deny();
+      const result = await clerkHandler(req, evt);
+      if (!result || result.status !== 200 || result.headers.has("location")) return deny();
+      // Clerk can decorate NextResponse.next() as a rewrite to the same URL.
+      const rewrite = result.headers.get("x-middleware-rewrite");
+      if (rewrite !== null ? rewrite !== req.url : result.headers.get("x-middleware-next") !== "1") return deny();
+      return result;
+    } catch {
+      return deny();
+    }
   }
   if (isPrivateWebsitePreviewPath(req.nextUrl.pathname) && getRequestBrand(req) === "tenant") {
     return new NextResponse("Not Found", { status: 404 });
