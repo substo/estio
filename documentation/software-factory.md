@@ -106,6 +106,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | Private workspace and Design | Local candidate | Checks host, account and role before access | Open a record or inspect Form | DearBuild navigation |
 | [Assigned task guidance](2026-12-19-dearbuild/briefing-pull.md) | Offline test only | Checks the current assignment and approved guidance at startup and before an edit | Keep edit approval separate | No live caller |
 | [First question](2026-12-19-dearbuild/new-conversation-briefing.md) | Offline test only | Checks the enrolled run and the owner's permission before any task exists | Confirm the subject, edition and destination | No live caller |
+| [Library routing evidence](2026-12-20-dearbuild/association-routing.md) | Offline test only | Checks the latest saved feature choice against discussions and linked work | Keep delivery and work approval separate | No live caller |
 | Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to DearBuild (side sheet) |
 | External progress | Local candidate | Keeps reports and existing planning links visible. Blocks reported threads as history sources. | Review the report | Product → Work |
 | Needs you | Live | Collects results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates and queue or worker blockers for pending work | The decision shown inline | Needs you |
