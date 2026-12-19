@@ -4,6 +4,7 @@ import type { ThreadAction } from "@/lib/build/thread-action";
 import type { z } from "zod";
 import { difficulty, type jobSpec, type Profile } from "@/lib/build/contract";
 import { richParts, type Story } from "@/lib/build/story";
+import { executionThreadOfJob } from "@/lib/build/conversations";
 import { workStatus, type Status } from "@/lib/build/features";
 import { mergeWords, type Release } from "@/lib/build/release";
 
@@ -77,6 +78,11 @@ function Technical({ job, model }: { job: Job; model?: string }) {
   </details>;
 }
 
+export function OpenConversation({ job, openTalk }: { job: Job; openTalk?: (id: string) => void }) {
+  if (!openTalk || !executionThreadOfJob(job)) return null;
+  return <button className={btn} onClick={() => openTalk(`job:${job.id}`)}>Open conversation</button>;
+}
+
 /** One piece of work inside a feature: a single line; opened, its own story or outcome, merge, feedback and details. */
 export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, subjectReview, openTalk, opened }: { job: Job; sameStory: boolean; profiles: Profile[]; release: Release | null; busy: boolean; send: Send;
   talk?: { id: string; title: string } | null; subjectReview: boolean; openTalk?: (id: string) => void; opened?: boolean }) {
@@ -93,7 +99,7 @@ export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, 
     </button>
     {open && <div className="space-y-2 pb-3 pl-7 pr-2">
       {c.story && !sameStory ? <StoryView story={c.story} /> : <div className="space-y-1 text-sm"><p>{job.spec.outcome}</p><p className="text-xs text-muted-foreground">{review ? "Review the conversation’s Product record before starting work." : statusLine(job, release)}</p></div>}
-      {(c.t3?.threadId || c.external?.threadId) && openTalk && <button className={btn} onClick={() => openTalk(`job:${job.id}`)}>Open conversation</button>}
+      <OpenConversation job={job} openTalk={openTalk} />
       {talk && openTalk && <p className="text-sm"><span className="text-muted-foreground">From conversation: </span><button className="underline underline-offset-2" onClick={() => openTalk(talk.id)}>{talk.title}</button></p>}
       {c.feedback?.map((f, i) => <p key={i} className="text-xs">{f.decision === "redo" ? "You asked" : "You noted"}: {f.note}</p>)}
       {job.state === "done" && canMerge(job) && <button className={btn} disabled={busy} onClick={() => void send({ action: "merge", id: job.id, revision: job.revision })}>Accept and merge</button>}

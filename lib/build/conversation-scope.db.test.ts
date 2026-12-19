@@ -274,7 +274,7 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     await assert.rejects(open());
     assert.equal((await read(mirror)).projectId, "other");
     const external = await db.buildJob.create({ data: { projectId, key: "external", spec, checkpoint: { external: { threadId: "external" } } } });
-    assert.equal((await owner({ action: "talk-job", id: external.id })).threadId, "external");
+    await assert.rejects(owner({ action: "talk-job", id: external.id }));
   });
 
   await t.test("mixed plans, stale links and missing tasks cannot approve, archive, roll over or update memory", async () => {

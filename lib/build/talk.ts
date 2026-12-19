@@ -14,7 +14,7 @@ import { validateScopeEntry } from "./delivery";
 import { addMemory, checkOperator, currentTalkSubject, finishAsOperator, json, mutate, mutateAsOperator, relayedApproval, requireCondition, routed, type ApproveProposal } from "./store";
 import { extractRemember, memoryHeading, memoryText, type MemoryEntry } from "./memory";
 import { ownerDelimiter, talkPrompt, type PlaybookEdits } from "./playbook";
-import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } from "./conversations";
+import { executionThreadOfJob, threadIdPattern, talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } from "./conversations";
 
 /**
  * Build conversations. The owner writes on the Build page; the Mac worker relays each turn to one T3 thread and syncs the
@@ -25,7 +25,7 @@ import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } f
 export type { TalkMessage } from "./talk-history";
 export type TalkPlan = NonNullable<z.infer<typeof savedPlan>>;
 const maxPending = 50;
-const thread = z.string().regex(/^[a-zA-Z0-9:._-]{1,120}$/);
+const thread = z.string().regex(threadIdPattern);
 const checkpointLinks = z.object({
   talkId: id.optional(), t3: z.object({ threadId: thread.optional() }).optional(),
   external: z.object({ threadId: thread.optional() }).optional(),
@@ -53,7 +53,7 @@ async function linkedJobs(tx: Prisma.TransactionClient, project: BuildProjectCon
     const t3 = checkpoint.data?.t3?.threadId, external = checkpoint.data?.external?.threadId;
     if ((implicit && explicit && implicit !== explicit) || (t3 && external && t3 !== external)) return [];
     const nodes = [...spec.data.nodeIds, ...(approval.data?.nodes ?? []).map(n => n.id), ...(approval.data?.spec?.nodeIds ?? [])];
-    return [{ job, nodes, spec: spec.data, talkId: explicit ?? implicit, threadId: t3 ?? external }];
+    return [{ job, nodes, spec: spec.data, talkId: explicit ?? implicit, threadId: executionThreadOfJob(job) }];
   });
   const nodeIds = [...new Set(jobs.flatMap(j => j.nodes))], talkIds = [...new Set(jobs.flatMap(j => j.talkId ? [j.talkId] : []))];
   const nodes = new Set(nodeIds.length ? (await tx.buildNode.findMany({ where: { projectId, id: { in: nodeIds } }, select: { id: true } })).map(n => n.id) : []);
@@ -143,7 +143,7 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
   input = talkOwnerCommand.parse(input);
   if (input.action === "talk-job") return mutateAsOperator(admin, async tx => {
     const { jobs: [link] } = await linkedJobs(tx, project, [], [input.id]);
-    requireCondition(link?.threadId, "This task has not opened its execution thread yet");
+    requireCondition(link?.threadId, "Execution history is unavailable for this task");
     const { job, threadId, spec } = link;
     // BuildTalk still has a global primary key. Never rebind an old transcript
     // or turn a conflicting planning conversation into an execution mirror.

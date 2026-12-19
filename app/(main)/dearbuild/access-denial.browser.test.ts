@@ -585,6 +585,84 @@ async function focused(page: Page) {
   return page.evaluate(() => document.activeElement?.textContent);
 }
 
+const outsideThread = "73b15758-ef2d-45c2-9055-69d72ce849f6";
+const outsideId = "external-t3:" + outsideThread + ":library";
+const outsideReport = { threadId: outsideThread, at, status: "working", note: "Outside progress", evidence: ["Fixture evidence"] };
+const outsideJob: Job = {
+  ...proposed, id: outsideId, key: outsideId, state: "external-working",
+  spec: { ...proposed.spec, title: "Reported import" },
+  checkpoint: { external: outsideReport, t3: { threadId: outsideThread }, talkId: activeTalk.id },
+};
+
+for (const width of [1440, 390]) test(`Product keeps reported work and its planning link without offering reported history at ${width}px`, async t => {
+  const { page } = await open(t, { width });
+  const inside = { ...job, spec: { ...proposed.spec, title: "Internal import" } };
+  await loadSubjects(page, subjectSnapshot({ jobs: [outsideJob, inside], talks: [{ ...activeTalk, state: "idle" }] }));
+  const row = productRow(page, estioFeature.id);
+  const openHistory = row.getByRole("button", { name: "Open conversation" });
+  await fragment(page, "#" + outsideId, 1);
+  await reply(page, 1, 200, { kind: "job", id: outsideId, title: outsideJob.spec.title, state: outsideJob.state });
+  assert.match(await focused(page) ?? "", /Reported import/);
+  assert.equal(await openHistory.count(), 0);
+  await row.getByText("Technical details", { exact: true }).press("Enter");
+  await row.getByText(outsideReport.note, { exact: true }).waitFor();
+  await row.getByText("Fixture evidence", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  const planning = row.getByRole("button", { name: activeTalk.title, exact: true });
+  await planning.press("Enter");
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  await closeTalk(page);
+  assert.equal(await planning.evaluate(el => el === document.activeElement), true);
+  await search(page).fill("unmatched phrase");
+  await page.getByText("Nothing matches these filters.").waitFor();
+  await search(page).fill("Reported import");
+  await rowButton(page, estioFeature.id).press("Enter");
+  await row.getByRole("button", { name: /Reported import/ }).press("Enter");
+  await planning.waitFor();
+  assert.equal(await openHistory.count(), 0);
+  await row.getByRole("button", { name: /Internal import/ }).press("Enter");
+  await openHistory.press("Enter");
+  await call(page, 2, "/api/build", { action: "talk-job", id: inside.id });
+  const id = "execution-" + inside.id;
+  const execution = { ...activeTalk, id, state: "execution", threadId: "fixture-thread",
+    plan: { runId: "", items: [], started: [], at, executionJobId: inside.id } };
+  await reply(page, 2, 200, execution);
+  await call(page, 3, "/api/build?talk=" + id);
+  await reply(page, 3, 200, execution);
+  await sheet(page).getByText(transcript, { exact: true }).waitFor();
+  await closeTalk(page);
+});
+
+test("Needs you offers execution history only for internal results and workflows", async t => {
+  const { page } = await open(t);
+  const t3 = { threadId: outsideThread };
+  const workflow = { state: "blocked", kind: "merge" };
+  const jobs = [
+    { ...job, id: "legacy", checkpoint: { external: outsideReport } },
+    { ...job, id: "mixed", state: "failed", checkpoint: { external: outsideReport, t3 } },
+    { ...job, id: "conflict", checkpoint: { external: outsideReport, t3: { threadId: "other" } } },
+    { ...job, id: "reserved", key: outsideId, state: "done", checkpoint: { workflow, t3 } },
+    { ...job, id: outsideId, state: "failed" },
+    { ...job, id: "missing", state: "done", checkpoint: { workflow } },
+    job, { ...job, id: "flow", state: "done", checkpoint: { workflow, t3: { threadId: "inside" } } },
+  ].map(j => ({ ...j, spec: { ...proposed.spec, title: "Result " + j.id } }));
+  await loadSubjects(page, subjectSnapshot({ jobs }));
+  const needs = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Needs you/ }) });
+  await needs.getByText("Result mixed: attempt stopped").waitFor();
+  await needs.getByText("Result reserved", { exact: true }).waitFor();
+  const buttons = needs.getByRole("button", { name: "Open conversation" });
+  assert.equal(await buttons.count(), 2);
+  await buttons.first().press("Enter");
+  await call(page, 1, "/api/build", { action: "talk-job", id: job.id });
+  await closeTalk(page);
+  await buttons.last().press("Enter");
+  await call(page, 2, "/api/build", { action: "talk-job", id: "flow" });
+  await reply(page, 2, 403, "Raw denial", true);
+  await denied(page);
+  await reply(page, 1, 200, activeTalk);
+  await denied(page);
+});
+
 test("Product links preserve encoded fragments on reload, select only the job owner, and handle Back", async t => {
   const hash = "#feature%2Doriginal";
   const { page, documents } = await open(t, { hash });

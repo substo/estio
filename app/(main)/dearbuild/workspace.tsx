@@ -12,7 +12,7 @@ import { Playbook } from "./playbook";
 import { btn, solid, field, label } from "./ui";
 import { ConfirmButton } from "./confirm";
 import { FormButton, FormPage, FormScope } from "@/components/form";
-import { ago, canMerge, cp, WorkflowControls, type Checkpoint, type Job } from "./progress";
+import { ago, canMerge, cp, OpenConversation, WorkflowControls, type Checkpoint, type Job } from "./progress";
 import { IdentityProvider, type IdentityRefresh } from "./identity-session";
 import { AppMap, ProductList } from "./product";
 import { useProductNavigation } from "./product-navigation";
@@ -258,7 +258,7 @@ function NeedsYou({ data, busy, send, status, subjectReviews, jobNeedsSubjectRev
         && !(c.workflow?.kind === "deploy" && c.workflow.state === "done" && c.workflow.sha === c.releaseCandidate)
         && deployed(c.merge, data.release) !== true));
   }))
-    rows.push(<Row key={`flow-${j.id}`} icon={Rocket} title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><button className={btn} onClick={() => openTalk(`job:${j.id}`)}>Open conversation</button></Row>);
+    rows.push(<Row key={`flow-${j.id}`} icon={Rocket} title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><OpenConversation job={j} openTalk={openTalk} /></Row>);
   for (const j of data.jobs.filter(j => cp(j).merge?.state === "failed"))
     rows.push(<Row key={`m-${j.id}`} icon={GitMerge} title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}><button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button></Row>);
   for (const n of data.nodes.filter(n => n.spec.draft))
@@ -291,13 +291,13 @@ function Result({ job, busy, send, failed, retry, openTalk }: { openTalk: (id: s
       {failed && c.evidence?.errors?.length ? <details className="text-xs"><summary className="cursor-pointer">Verification details</summary><ul className="list-disc pl-4">{c.evidence.errors.map((error, i) => <li key={i}>{error}</li>)}</ul></details> : null}
       <WorkflowControls job={job} busy={busy} send={send} />
       {c.review?.length ? <ChangedFiles job={job} files={c.review} /> : null}
-      {failed && <p className="text-xs">{c.evidence?.ok === false ? "Verification blocked this result. The changes are preserved; this is not a request for your answer. Review the conversation and verification details before retrying." : "The attempt stopped. Open the conversation to see what happened before requesting more work."}</p>}
+      {failed && <p className="text-xs">{c.evidence?.ok === false ? "Verification blocked this result. DearBuild kept the changes. Review the verification details before retrying." : "The attempt stopped. Review the task details before requesting more work."}</p>}
       {text && <><button className="underline" onClick={() => setMore(!more)}>{more ? "Hide report" : "Full report"}</button>{more && <p className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-form-surface p-2 text-foreground">{text}</p>}</>}
       {redo && <div className="flex flex-wrap items-end gap-2 pt-1"><textarea autoFocus rows={3} className={`${field} min-w-60 flex-1`} placeholder="Add your comments: what should the agent change?" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /><button className={solid} disabled={busy || note.trim().length < 3} onClick={async () => { if (await send({ action: "redo", id: job.id, revision: job.revision, note: note.trim() })) { setNote(""); setRedo(false); } }}>Send</button></div>}
     </div>}>
     {!failed && canMerge(job) && <button className={solid} disabled={busy || locked} title="Accept and merge into the release branch" onClick={() => send({ action: "merge", id: job.id, revision: job.revision })}>Accept and merge</button>}
     {!failed && <button className={canMerge(job) ? btn : solid} disabled={busy || locked} onClick={() => send({ action: "accept", id: job.id, revision: job.revision })}>{canMerge(job) ? "Accept, merge later" : "Accept"}</button>}
-    {(c.t3?.threadId || c.external?.threadId) && <button className={btn} onClick={() => openTalk(`job:${job.id}`)}>Open conversation</button>}
+    <OpenConversation job={job} openTalk={openTalk} />
     {failed && retry && <button className={btn} disabled={busy || locked} onClick={retry}>Restart attempt</button>}
     <button className={btn} disabled={busy || locked} onClick={() => setRedo(!redo)}>Request changes…</button>
   </Row>;

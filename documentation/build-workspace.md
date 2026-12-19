@@ -218,6 +218,8 @@ The owner found the open transcript at the top confusing: it didn't go away and 
 
 ## T3 sync, actionable plans and task conversations (2026-11-07)
 
+The [19 December local change](2026-12-19-dearbuild/external-history.md) supersedes the external viewer behavior below. Outside reports remain visible without granting access to thread history.
+
 Open idle/waiting conversations now receive bounded fair background reads, so direct replies in T3 appear in Build. Concrete plans create stable proposed jobs linked to their subject feature; Product shows Ready to start and Start. Start from either entry point updates the saved plan and resumes the queue. Only a fresh provenance-bearing exact Start after the already saved concrete plan can approve it; historical commands and history expansion cannot backdate approval. Archived conversations remain untouched.
 
 Work subcards open their execution conversation in the existing sheet, including external T3 work. Read-only execution mirrors reuse BuildTalk and never parse proposals or dispatch messages. Returned-result replies use the existing scoped Redo action. The viewer links to planning, the task and the exact T3 thread, and discloses bounded/shortened history. No schema migration or new dependency.
