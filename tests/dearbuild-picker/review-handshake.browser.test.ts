@@ -136,27 +136,40 @@ test("copied address, synthetic click and blocked popup never issue", async t =>
   assert.deepEqual(actions, []);
 });
 
-test("same-origin third window cannot claim the handshake or inject a port", async t => {
-  const { page, actions } = await fixture(t, allow, `
-    if (location.pathname === "/dearbuild") {
-      const openTab = window.open;
-      window.open = (...args) => {
-        const tab = openTab(...args);
-        window.postMessage({type:"dearbuild.library.v1",hello:"a".repeat(64)}, location.origin);
-        return tab;
-      };
-    } else {
-      const frame = document.createElement("iframe");
-      document.body.append(frame);
-      frame.contentWindow.eval(\`
-        const type = "dearbuild.library.v1";
-        parent.opener.postMessage({type,hello:"b".repeat(64)}, location.origin === "null" ? "https://estio.co" : location.origin);
-        parent.postMessage({type,challenge:"c".repeat(64)}, "https://estio.co", [new MessageChannel().port2]);
-      \`);
-    }
-  `);
-  const tab = await open(page);
+test("another top-level Library cannot answer for the new popup", async t => {
+  const { page, context, actions } = await fixture(t);
+  const decoyOpened = page.waitForEvent("popup");
+  await page.evaluate(() => { window.open("/studio/library", "_blank"); });
+  const decoy = await decoyOpened;
+  await decoy.waitForLoadState();
+  // Hold the real navigation until the decoy has sent a correctly shaped hello.
+  const gate = Promise.withResolvers<void>();
+  await context.route(library, async route => { await gate.promise; await route.fallback(); });
+  const loading = context.waitForEvent("request", r => r.url() === library);
+  const opening = open(page);
+  await loading;
+  await decoy.evaluate(() => {
+    window.opener.postMessage({ type: "dearbuild.library.v1", hello: "b".repeat(64) }, location.origin);
+  });
+  gate.resolve();
+  const tab = await opening;
   assert.equal(await finished(tab), 1);
+  assert.ok(!await decoy.evaluate(() => window.reviewFixture.ready));
+  assert.deepEqual(actions, ["issue", "exchange", "check"]);
+});
+
+test("Library reload cannot inherit a pending check or restart the handshake", async t => {
+  const release = Promise.withResolvers<void>();
+  const { page, actions } = await fixture(t, async (...args) => {
+    if (args[1] === "check") await release.promise;
+    await allow(...args);
+  });
+  const request = page.context().waitForEvent("request", r => r.headers()["x-dearbuild-review-action"] === "check");
+  const tab = await open(page);
+  await request;
+  await tab.reload();
+  release.resolve();
+  assert.equal(await finished(tab), 0);
   assert.deepEqual(actions, ["issue", "exchange", "check"]);
 });
 

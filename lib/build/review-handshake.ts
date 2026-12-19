@@ -35,7 +35,7 @@ function identity(host: ReviewHost): Identity {
   requireValid(!host.signal.aborted && value && typeof value.account === "string" && value.account.trim() &&
     typeof value.session === "string" && value.session.trim() && typeof value.location === "string" &&
     /^[A-Za-z0-9_-]{1,255}$/.test(value.location));
-  return { account: value.account, session: value.session, location: value.location };
+  return Object.freeze({ account: value.account, session: value.session, location: value.location });
 }
 
 function same(host: ReviewHost, expected: Identity) {
@@ -46,6 +46,7 @@ function same(host: ReviewHost, expected: Identity) {
 // Use a synchronous, document-scoped rendezvous to check both hosts even while
 // a port message, Web Lock or HTTP response is pending. No credential lives on
 // the document. The separate bundles share only this symbol and wire protocol.
+const attempted = new WeakSet<Document>();
 const pending = Symbol.for("estio.dearbuild.library.pending.v1");
 type Peer = { tab: Window; live(): boolean; signal: AbortSignal };
 type Waiting = Document & {
@@ -65,11 +66,13 @@ function lifetime(local: Peer) {
   const { signal } = controller;
   const stop = () => controller.abort();
   let deadline = Date.now() + timeout;
+  let elapsedLimit = performance.now() + timeout;
   let timer = window.setTimeout(stop, timeout);
   let peer: Peer | undefined;
   function verify() {
     try {
-      requireValid(!signal.aborted && Date.now() < deadline && local.live() && (!peer || peer.live()));
+      requireValid(!signal.aborted && Date.now() < deadline && performance.now() < elapsedLimit &&
+        local.live() && (!peer || peer.live()));
     } catch {
       stop();
       throw new Error("Review unavailable");
@@ -97,10 +100,11 @@ function lifetime(local: Peer) {
       watch(other);
       verify();
     },
-    expireAt(time: number) {
+    expireAt(time: number, elapsed: number) {
       deadline = time;
+      elapsedLimit = elapsed;
       clearTimeout(timer);
-      timer = window.setTimeout(stop, time - Date.now());
+      timer = window.setTimeout(stop, Math.min(time - Date.now(), elapsed - performance.now()));
       verify();
     },
   };
@@ -141,7 +145,8 @@ async function post(action: "issue" | "exchange" | "check" | "end", tenant: stri
     body: '{"routeTemplate":"/studio/library"}',
   });
   const selector = response.headers.get(launchHeader);
-  requireValid(response.url === endpoint && !response.redirected && response.status === 204 && (await response.arrayBuffer()).byteLength === 0);
+  requireValid(response.url === endpoint && !response.redirected && response.status === 204 &&
+    (await response.arrayBuffer()).byteLength === 0);
   if (action === "issue") {
     requireValid(selector && selectorFormat.test(selector));
     return selector;
@@ -164,7 +169,8 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
       click.target instanceof Element && click.target.ownerDocument === document && navigator.userActivation.isActive &&
       navigator.locks && at(window, launcher, document));
     const expected = identity(host);
-    const active = life = lifetime(context(host, launcher, expected));
+    const active = lifetime(context(host, launcher, expected));
+    life = active;
     active.verify();
     const tab = window.open(library, "_blank");
     requireValid(tab && tab !== window);
@@ -176,7 +182,10 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
     const challenge = randomHex();
     const receiver = doc[pending]?.(hello.data.hello, challenge, expected, active.local);
     requireValid(receiver && receiver.tab === tab);
-    active.bind(receiver);
+    active.bind({
+      tab, signal: receiver.signal,
+      live: () => at(tab, library, doc) && tab.opener === window && receiver.live(),
+    });
     const channel = new MessageChannel();
     port = channel.port1;
     tab.postMessage({ type: "dearbuild.library.v1", challenge }, origin, [channel.port2]);
@@ -212,16 +221,21 @@ export async function receiveLibraryReview(host: ReviewHost,
     const owner: Window | null = window.opener;
     requireValid(owner && owner !== window && freshLibrary(window, doc, owner));
     const ownerDoc = owner.document;
-    requireValid(at(owner, launcher, ownerDoc) && !doc[pending]);
+    requireValid(at(owner, launcher, ownerDoc) && !doc[pending] && !attempted.has(doc));
+    attempted.add(doc);
     const expected = identity(host);
-    const active = life = lifetime(context(host, library, expected, owner));
+    const active = lifetime(context(host, library, expected, owner));
+    life = active;
     active.verify();
     const hello = randomHex();
     let challenge = "";
     doc[pending] = (nonce, value, context, peer) => {
       requireValid(peer.tab === owner && nonce === hello && !challenge && same(host, context) && at(owner, launcher, ownerDoc));
       challenge = value;
-      active.bind(peer);
+      active.bind({
+        tab: owner, signal: peer.signal,
+        live: () => at(owner, launcher, ownerDoc) && peer.live(),
+      });
       return { tab: window, signal: active.signal, live: () => {
         active.verify();
         return true;
@@ -245,12 +259,12 @@ export async function receiveLibraryReview(host: ReviewHost,
     active.verify();
     requireValid(typeof result.data === "string" && selectorFormat.test(result.data));
     selector = result.data;
-    const expires = Date.now() + 600_000;
+    const expires = Date.now() + 600_000, elapsed = performance.now() + 600_000;
     await post("exchange", expected.location, proof, active.signal, selector);
     active.verify();
     await post("check", expected.location, proof, active.signal, selector);
     active.verify();
-    active.expireAt(expires);
+    active.expireAt(expires, elapsed);
     ready(Object.freeze({
       async check() {
         try {
