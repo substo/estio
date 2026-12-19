@@ -459,3 +459,28 @@ The [scanner](../../lib/build/scanner.ts) inventories files. A discovered page m
 The [isolated suite](combined-checks.md) passed 491 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The test inventory stored 2,452 records, 9,245 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated authorization failed as expected. The workspace response omitted the private receipt.
 
 Git whitespace checks passed. The test script removed temporary sources, clients and databases. The clean task checkout remains available for integration because the work is unpublished. It had no build output to reclaim. The handler tests simulated authentication. They did not cover a signed-in review interface or production-scale replay. No shared database, live worker, full build, push or deployment was involved.
+
+## Task 2.5b — Find an earlier decision from a question
+
+Included `3ad76b8f` as `884db38d`. The [question reader](briefing-search.md) accepts a concrete edition and an optional reviewed Talk selection. A selection keeps precedence even when stale. An unselected question can return advisory evidence. It cannot attach a feature, approve a task or prove that a change shipped.
+
+The Library rehearsal asked “Improve how we add videos.” after **Add source** became **Import video**. The search used the approved alias and current name. It distinguished **Trim video**. Estio returned decision 4 to reuse the existing source and preserve human notes, with its review reason and original feedback 1. Substo returned its own decision 2. Neither result included the earlier Estio rule or pending draft 5. A competing match with the same score required review. No candidate text appeared in that response.
+
+The pilot uses PostgreSQL English text search. It handles word order, punctuation and common word forms. It can miss a paraphrase or withhold a distinctive single-word match. Search checks at most 128 confirmed subjects, 256 events per journal, 1,024 events in total, 256 direct links and 2 MiB of normalized documents. An invalid applicable journal or excessive input can prevent a result. A failed search is never evidence that no constraints apply.
+
+### Integration check with the owner API
+
+In a temporary copy of [the search fixture](../../lib/build/briefing-search.db.test.ts), I replaced its direct submission helper with calls to the [owner POST handler](../../app/api/build/product-memory/route.ts). Only that isolated test process enabled owner memory. Each write used the existing target and command and checked HTTP 200, event ID, record ID and resulting revision. All 13 tests passed with no skips. This separate run used simulated request headers and a disposable database. The committed search tests still use the direct service.
+
+### From retrieval to an agent briefing
+
+1. **2.5c1 — Open work.** Include tasks with a verified subject and edition in the same authorized read. Distinguish proposals from work in progress, work awaiting review and blocked work. Check tasks outside the recent workspace window. Withhold conflicting or unverified links. A shared feature ID alone cannot establish the edition of a task.
+2. **2.6a — Prepare agent context.** The owner view includes original feedback. Use a smaller projection for coding agents. Include the approved rule, reason and exact citations. Keep raw notes and private identifiers out of the default prompt. Keep advisory results separate from an explicit selection. An ambiguous, incomplete or unavailable result must not grant authority or silently remove earlier constraints.
+3. **2.6b — Check actual handoff.** The current [Talk adapter](../../lib/build/t3.ts) sends the playbook on thread creation. Later turns send the owner's message alone. The [worker](../../scripts/build-worker.ts) builds task prompts separately. Test the first question, a changed scope and a pre-write refresh with a fake adapter. Preserve owner text and approval boundaries. Check the prompt and acknowledgement separately. The interactive reader requires an administrator session. Define the worker's independent authorization before any live delivery.
+4. **4.4 — Release evidence.** Keep shipped behavior unknown until the verified release record supports it. A completed task or approved preference cannot establish what customers can use.
+
+### Combined checks at 884db38d
+
+The [isolated suite](combined-checks.md) passed 504 Node tests with no skips, seven Python recovery tests and focused strict TypeScript. The separate API rehearsal above repeated 13 cases and does not increase the count of distinct tests. The full-map check stored 2,453 records, 9,251 links and 161 pages. A repeat made zero changes. Missing evidence, partial inventory and repeated authorization failed as expected. The workspace response omitted the private receipt.
+
+Git whitespace checks passed. The test script removed its temporary sources, clients and databases. The clean task checkout remains available for integration because the work is unpublished. It had no build output to reclaim. No signed-in browser, live agent delivery, shared database, full application build, release integration, push or deployment was involved.
