@@ -25,7 +25,7 @@ const entry = compile("scripts/build-worker.ts");
 const diagnostics = compile("lib/build/worker-diagnostics.ts");
 
 type Fixture = {
-  env?: NodeJS.ProcessEnv; status?: string; remote?: string; moved?: boolean; missingT3?: boolean;
+  env?: Partial<NodeJS.ProcessEnv>; status?: string; remote?: string; moved?: boolean; missingT3?: boolean;
   scriptPath?: string; altered?: boolean; revision?: string; index?: string; fail?: "network" | "response" | "head";
   repo?: string; tree?: string; branch?: string; paused?: boolean; cycles?: number; afterSend?: boolean;
   results?: unknown[]; missingOnCycle?: number; movedOnPoll?: boolean;
@@ -270,7 +270,7 @@ function gitFixture(t: test.TestContext) {
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture",
     "-c", "user.email=fixture@example.invalid", ...args], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-    env: { PATH: process.env.PATH, HOME: repo, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+    env: { NODE_ENV: "test", PATH: process.env.PATH, HOME: repo, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
       GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" } }).trim();
   const write = (file: string, value: string | Buffer) => {
     mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
