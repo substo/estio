@@ -243,3 +243,19 @@ The endpoint run passed 176 focused tests at `cbfd3cfc`. The editor run passed 7
 - **3.4b2c** — Verify the original document, active session and serving publication. Test a release change during the transaction. Repeat with signed-in Next dispatch and production-equivalent forwarding before activation.
 - **3.5a** — Retrieve a stored observation under current reviewer or owner authority. Test leaving Review and returning after a rename. Retain the original comment, goal and placement. Do not rely on an expired ticket or event ID for access.
 - **3.5b** — Show the confirmed feature, approved guidance and pending work. Test two distinct purposes on one page. Require a deliberate choice on ambiguity. Preserve a correction separately and verify that the original note remains intact. A saved comment starts no work.
+
+## 3.2c2b2a — Preserve an unsent draft during a Location check
+
+The [revalidation fix](review-revalidation.md) from `fe10d2c6` entered the test candidate as `8225d767`. The two [previously failing focus checks](#slow-location-check-after-switching-tabs) now pass. Once Review is ready, either tab can pause the session. A pending check blocks operations and invalidates earlier successes. Both tabs must match again. One continuous pause has a 15-second limit. Each Location read still has eight seconds. A pause cannot extend the original session.
+
+### Two tabs with an unsent comment
+
+A temporary extension to the [host tests](../../tests/dearbuild-picker/review-host-signals.browser.test.ts) mounted the [editor fixture](../../tests/dearbuild-picker/review-editor.test.fixture.tsx) in the Library tab. The fixture connected session cancellation to editor access loss. Chrome ran the real host hooks and handshake. The test simulated Clerk, focus events and HTTP responses.
+
+1. Enter a multiline comment with an emoji and a goal with surrounding spaces. Hold both Location requests. Return a match to DearBuild first. Keep Library pending for another 1.5 seconds. Check returned false and sent no request. The draft stayed in memory.
+2. Return the original Location to Library. Both fields retained the exact text. The same Review session passed a fresh Check. Explicit End cleared the editor.
+3. Repeat with a different Library Location. Review stopped and removed the text fields. Neither case called Save. The browser received no second session.
+
+The run passed 165 tests with zero skips, strict targeted TypeScript, seven Python recovery tests and Git whitespace checks. The [private database rehearsal](combined-checks.md) passed for empty, populated, repeated and restored fixtures. The 2,502-node inventory remained unchanged on the second scan. The clean unpublished task checkout stays available for integration. It had no build output to reclaim.
+
+The fixture did not attempt a manual save during the pause. Test that action separately in the picker and save adapter. Keep Exit available during suspension. Discard a delayed receipt across a pause. Require a deliberate retry after fresh authorization. Verify the same behavior on the actual pages with signed-in sessions before activation.
