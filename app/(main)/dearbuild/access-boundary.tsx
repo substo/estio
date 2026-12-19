@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FormButton, FormPage, FormScope } from "@/components/form";
-import type { OwnerIdentityRequest } from "@/lib/build/product-identity-api";
+import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build/product-identity-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
 import { DearBuildNavigation } from "./navigation";
@@ -10,7 +10,7 @@ import { DearBuildNavigation } from "./navigation";
 type BuildRequests = {
   read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
-  productIdentity: (input: OwnerIdentityRequest) => Promise<unknown>;
+  productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
   command: <T>(input: unknown) => Promise<T>;
   isDenied: () => boolean;
@@ -62,7 +62,7 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   const readProductLink = useCallback((query: ProductLinkQuery) =>
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }), [request]);
-  const productIdentity = useCallback((input: OwnerIdentityRequest) =>
+  const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
   const productMemory = useCallback((input: OwnerMemoryRequest) =>

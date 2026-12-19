@@ -6,13 +6,13 @@ import { areas, pageName } from "@/lib/build/features";
 import { activePage } from "@/lib/build/pages";
 import { ownerIdentityRequest, type OwnerIdentityRequest as Command } from "@/lib/build/product-identity-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
-import { useIdentity, useIdentitySubmission } from "./identity-session";
+import { useIdentity, useIdentitySubmission, usePageFeatureComparison } from "./identity-session";
+import { pageCreationIsCurrent, pageFeatures, reviewScope } from "./page-feature-review";
 import { editionName } from "./talk-selection";
 
 const editions = { ...editionName, both: "Estio and Substo" };
 const apps = ["estio", "substo", "both"] as const;
 const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean);
-const overlaps = (a: Command["app"], b: Command["app"]) => a === "both" || b === "both" || a === b;
 const field = "fm-field mt-1 block !w-full !bg-form-soft";
 const button = "max-w-full !whitespace-normal";
 
@@ -69,6 +69,8 @@ export function IdentityAction({ node }: { node?: WorkspaceNode }) {
 function Editor({ node, close }: { node?: WorkspaceNode; close: () => void }) {
   const { data, map, navigation, failed } = useIdentity();
   const submission = useIdentitySubmission(node);
+  const comparisonFlow = usePageFeatureComparison();
+  const { comparison } = comparisonFlow;
   const { attempt, error, busy } = submission;
   const page = node?.spec.kind === "page" ? node : undefined;
   const record = page ? undefined : node;
@@ -88,21 +90,33 @@ function Editor({ node, close }: { node?: WorkspaceNode; close: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const renamed = record && name.trim() !== record.spec.name;
   const assigned = !node ? data.nodes.filter(n => n.spec.kind === "process") : [];
-  const existing = page ? data.nodes.filter(n => n.spec.kind === "feature" &&
-    data.edges.some(e => e.fromId === page.id && e.kind === "contains" && e.toId === n.id)) : [];
-  const available = apps.filter(a => (!node || node.spec.app === "both" || node.spec.app === a) &&
-    !existing.some(n => overlaps(a, n.spec.app)));
-  const blocked = page && !available.length;
+  const existing = page ? [...new Map(pageFeatures(data, page.id).map(f => [f.id, f])).values()] : [];
+  const [describing, setDescribing] = useState(() => !existing.length);
+  const available = apps.filter(a => !node || node.spec.app === "both" || node.spec.app === a);
+  const reviewing = !!command;
   useLayoutEffect(() => {
     if (busy) return;
-    if (command || blocked) title.current?.focus();
+    if (reviewing || !describing) title.current?.focus();
     else input.current?.focus();
-  }, [command, blocked, busy]);
+  }, [reviewing, describing, busy, comparison?.kind]);
+
+  function edit() {
+    submission.clearError();
+    comparisonFlow.reset();
+    setReview(undefined);
+  }
+
+  function openFeature(id: string) {
+    const entry = map.byId.get(id);
+    if (entry?.nodeId !== id || entry.kind !== "feature") return;
+    close();
+    navigation.followEntry(entry);
+  }
 
   function prepare(event: FormEvent) {
     event.preventDefault();
     if (busy || failed || command) return;
-    if (!available.some(a => a === app)) return setInvalid("Check the existing features and choose an available edition.");
+    if (!available.some(a => a === app)) return setInvalid("Choose an edition for this record.");
     const subject = { name, app, primaryArea };
     const additions = {
       aliases: [...(renamed && retain ? [record.spec.name] : []), ...lines(aliases)],
@@ -116,20 +130,45 @@ function Editor({ node, close }: { node?: WorkspaceNode; close: () => void }) {
     } : {
       ...subject, ...additions, action: process ? "edit-process" : "confirm-feature", id: node.id, revision: node.revision,
     });
-    if (!parsed.success) return setInvalid("Check the name, purpose and additions. Use up to 12 aliases and 12 valid keys.");
+    if (!parsed.success) return setInvalid(page ? "Check the name, purpose, area and edition." :
+      "Check the name, purpose and additions. Use up to 12 aliases and 12 valid keys.");
     if (renamed && !retain && additions.aliases.some(alias => alias.toLowerCase() === record.spec.name.toLowerCase()))
       return setInvalid("Remove the earlier name from new aliases. Use the checkbox to keep it.");
     if (area && !renamed && !additions.aliases.length && !additions.priorKeys.length)
       return setInvalid("Change the name or add an alias or key.");
     setInvalid("");
     setReview(parsed.data);
+    if (parsed.data.action === "create-feature-from-page" && reviewScope(data, parsed.data).length)
+      void comparisonFlow.compare(parsed.data);
+  }
+
+  const compared = comparison?.kind === "ready" ? comparison : undefined;
+  const distinct = command?.action === "create-feature-from-page" ?
+    command.distinctPurpose?.review ?? compared?.review : undefined;
+  const showOutcome = command && (attempt || !comparison || comparison.kind === "ready");
+
+  async function submit(input?: Command) {
+    if (!input || attempt || !comparison) return submission.submit(input);
+    if (!compared?.confirmed || error) return;
+    const parsed = ownerIdentityRequest.safeParse({
+      action: "create-feature-from-page", ...compared.review.proposal,
+      distinctPurpose: { confirmation: "different-purpose", review: compared.review },
+    });
+    if (!parsed.success) {
+      comparisonFlow.confirm(false);
+      return;
+    }
+    await submission.submit(parsed.data);
   }
 
   return <>
     <h3 ref={title} tabIndex={-1} className="font-medium">{page ? pageName(page) : record?.spec.name ?? "New background process"}</h3>
     {page && <>
       <p>{page.spec.route}</p>
-      {existing.length > 0 && <p>Already on this page · {existing.map(n => n.spec.name + " (" + editions[n.spec.app] + ")").join(", ")}</p>}
+      {!command && existing.length > 0 && <>
+        <FeatureChoices features={existing} openFeature={openFeature} />
+        <p>Two buttons can do the same thing. If they do, open the existing feature.</p>
+      </>}
       {page.spec.draft?.features.length ? <p>Unconfirmed suggestions · {page.spec.draft.features.map(f => f.name).join(", ")}. Check for duplicates first.</p> : null}
     </>}
     {assigned.length > 0 && !command && <div>
@@ -142,8 +181,27 @@ function Editor({ node, close }: { node?: WorkspaceNode; close: () => void }) {
       </li>)}</ul>
     </div>}
     {record && <p>{record.spec.purpose}</p>}
-    {blocked && !attempt ? <p role="alert">An existing feature covers this edition. Review it before adding anything else.</p>
-      : command ? <Review command={command} node={node} /> :
+    {command ? distinct ?
+      <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-2">
+          <FeatureChoices features={distinct.features} openFeature={attempt ? undefined : openFeature} />
+          <section aria-label="Proposed feature" className="min-w-0 space-y-2 rounded-lg bg-form-soft p-3">
+            <h4 className="font-medium">Proposed feature</h4>
+            <Review command={command} node={node} />
+          </section>
+        </div>
+        {!attempt && !error && comparison?.kind === "ready" && <>
+          <p>Compare what each feature lets people do. If the purpose is the same, open the existing feature. If you are unsure, close this review.</p>
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 shrink-0" checked={comparison.confirmed}
+            onChange={event => comparisonFlow.confirm(event.target.checked)} />
+            This feature has a different purpose from every feature listed above.
+          </label>
+        </>}
+      </div> : <Review command={command} node={node} /> : !describing ?
+      <div className="flex flex-wrap gap-2">
+        <FormButton size="sm" variant="primary" disabled={failed} onClick={() => setDescribing(true)}>Describe a different purpose</FormButton>
+        <FormButton size="sm" onClick={close}>Close</FormButton>
+      </div> :
       <form className="space-y-3" onSubmit={prepare}>
         {!record && <p>{page ? "Describe what this feature lets people do. You can record feedback after confirmation." :
           "Assign a separate record. This does not link a scheduled task, file or other work."}</p>}
@@ -177,10 +235,42 @@ function Editor({ node, close }: { node?: WorkspaceNode; close: () => void }) {
         </div>
       </form>}
     {error && <p role="alert">{error}</p>}
-    {command && <Outcome {...submission} command={command} close={close} edit={() => setReview(undefined)}
-      allowed={available.includes(command.app) || (!!attempt && existing.every(n => n.id === command.id || !overlaps(n.spec.app, command.app)))} />}
-    {blocked && !command && <FormButton size="sm" onClick={close}>Close</FormButton>}
+    {showOutcome && <Outcome {...submission} submit={submit} command={command} close={close} edit={edit}
+      allowed={command.action === "create-feature-from-page" ? pageCreationIsCurrent(data, command, distinct) : available.includes(command.app)}
+      awaitingConfirmation={!attempt && comparison?.kind === "ready" && (!comparison.confirmed || !!error)} />}
+    {!attempt && comparison && comparison.kind !== "ready" && <>
+      {comparison.kind === "loading" || comparison.kind === "refreshing" ?
+        <p role="status">{comparison.kind === "loading" ? "Checking existing features…" : "Refreshing Product…"}</p> :
+        <p role="alert">{comparison.kind === "invalid" ? "Check the name, purpose, area and edition before comparing again." :
+          comparison.kind === "unavailable" ? "Could not check the existing features. Try the comparison again." :
+          comparison.kind === "stale" ? "Refresh Product before comparing again." :
+          "Product changed or the page links need review. Check the existing features before comparing again."}</p>}
+      <div className="flex flex-wrap gap-2">
+        {comparison.kind === "unavailable" && <FormButton size="sm" disabled={failed}
+          onClick={() => void comparisonFlow.compare(comparison.command)}>Retry comparison</FormButton>}
+        {comparison.kind === "stale" && <FormButton size="sm" onClick={() => void comparisonFlow.refresh()}>Refresh Product</FormButton>}
+        <FormButton size="sm" onClick={edit}>Edit details</FormButton>
+        <FormButton size="sm" onClick={close}>Close</FormButton>
+      </div>
+    </>}
   </>;
+}
+
+function FeatureChoices({ features, openFeature }: {
+  features: ReturnType<typeof pageFeatures>; openFeature?: (id: string) => void;
+}) {
+  return <section aria-label="Existing features" className="min-w-0 space-y-2">
+    <h4 className="font-medium">Existing features</h4>
+    <ul className="space-y-2">{features.map(feature => <li key={feature.id} className="space-y-1 rounded-lg bg-form-soft p-3">
+      <p className="font-medium">{feature.name}</p>
+      <p className="whitespace-pre-wrap">{feature.purpose}</p>
+      <p className="text-muted-foreground">{editions[feature.app]}{feature.primaryArea && " · " + feature.primaryArea}</p>
+      {openFeature && <FormButton size="sm" className={button} onClick={() => openFeature(feature.id)}>Open {feature.name}</FormButton>}
+      <details><summary className="cursor-pointer">Technical details</summary>
+        <p>{feature.id} · revision {feature.revision}</p>
+      </details>
+    </li>)}</ul>
+  </section>;
 }
 
 function Review({ command, node }: { command: Command; node?: WorkspaceNode }) {
@@ -212,9 +302,9 @@ function Review({ command, node }: { command: Command; node?: WorkspaceNode }) {
   </div>;
 }
 
-function Outcome({ command, attempt, checked, busy, submit, hold, sameFilter, close, edit, allowed }:
-  Omit<ReturnType<typeof useIdentitySubmission>, "error"> & {
-    command: Command; close: () => void; edit: () => void; allowed: boolean;
+function Outcome({ command, attempt, checked, busy, submit, hold, sameFilter, close, edit, allowed, awaitingConfirmation }:
+  Omit<ReturnType<typeof useIdentitySubmission>, "error" | "clearError"> & {
+    command: Command; close: () => void; edit: () => void; allowed: boolean; awaitingConfirmation: boolean;
   }) {
   const { failed } = useIdentity();
   if (busy) return <p role="status">Checking Product…</p>;
@@ -226,7 +316,7 @@ function Outcome({ command, attempt, checked, busy, submit, hold, sameFilter, cl
     {(hold || !allowed) && <p role="alert">{hold || "The page changed. Review existing features before continuing."}</p>}
     <div className="flex flex-wrap gap-2">
       {recheck ? <FormButton size="sm" disabled={!sameFilter} onClick={() => void submit()}>Check Product</FormButton> :
-        <FormButton size="sm" variant="primary" className={button} disabled={failed || !!hold || !allowed}
+        <FormButton size="sm" variant="primary" className={button} disabled={failed || !!hold || !allowed || awaitingConfirmation}
           onClick={() => void submit(command)}>{attempt ? "Retry exact request" : command.action === "create-feature-from-page" ?
             "Create feature" : command.action === "assign-process" ? "Confirm process" : "Confirm name"}</FormButton>}
       {!attempt && <FormButton size="sm" onClick={edit}>Edit details</FormButton>}

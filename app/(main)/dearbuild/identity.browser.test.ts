@@ -111,16 +111,16 @@ test("Library first use on a phone requires explicit scope and opens the refresh
   assert.equal(await count(page), 3);
 });
 
-test("Library lists existing features first, blocks overlap and confirms the stored row with its exact revision", async t => {
+test("Library offers existing features first and confirms the stored row with its exact revision", async t => {
   const page = await start(t, withFeature(feature));
   await showPage(page);
   const app = page.getByRole("region", { name: "The app" });
   const text = await app.innerText();
   assert.ok(text.indexOf("Add source") >= 0 && text.indexOf("Add source") < text.indexOf("Describe missing feature"));
   await button(page, "Describe missing feature").click();
-  await page.getByText(/An existing feature covers/).waitFor();
+  await button(page, "Open Add source").waitFor();
   assert.equal(await nameInput(page).count(), 0);
-  await app.getByRole("button", { name: /Add source/ }).click();
+  await button(page, "Open Add source").click();
   await call(page, 1, "/api/build/product-link", { hash: "#" + feature.id });
   await reply(page, 1, 200, { kind: "display", id: feature.id });
   await button(page, "Confirm feature").click();
@@ -132,8 +132,7 @@ test("Library lists existing features first, blocks overlap and confirms the sto
   await refresh(page, 3, withFeature(confirmed));
   await confirmedRow(page, feature.id);
   await button(page, "Describe missing feature").click();
-  assert.equal(await page.locator("option[value=estio]:disabled").count(), 1);
-  assert.equal(await page.locator("option[value=both]:disabled").count(), 1);
+  await button(page, "Describe a different purpose").click();
   await describe(page, "Other edition", "substo");
   await button(page, "Create feature").waitFor();
   assert.equal(await count(page), 4);
@@ -248,7 +247,7 @@ test("conflict refreshes the map and requires a new review, including a new over
   await reply(page, 2, 200, withFeature(feature));
   await page.getByText(/Review the refreshed records/).waitFor();
   await button(page, "Describe missing feature").click();
-  await page.getByText(/existing feature covers/).waitFor();
+  await button(page, "Open Add source").waitFor();
   assert.equal(await count(page), 3);
 });
 

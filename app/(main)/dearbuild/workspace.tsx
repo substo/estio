@@ -26,7 +26,7 @@ import { DearBuildAccess, useBuildRequests } from "./access-boundary";
 import { isSubjectConflict, reviewSubjectText, type TalkSelection } from "./talk-selection";
 
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
-type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
+type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { id?: string; fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
 type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
 type Tier = "off" | "routine" | "hard";
@@ -66,8 +66,9 @@ function Workspace() {
   }, []);
   const [queueChanging, setQueueChanging] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
-  const requests = useRef({ started: 0, applied: 0, nodes: [] as WorkspaceNode[] });
-  const currentProductNode = (id: string) => requests.current.nodes.find(node => node.id === id);
+  const requests = useRef({ started: 0, applied: 0, data: null as Data | null });
+  const currentSnapshot = () => requests.current.data;
+  const currentProductNode = (id: string) => currentSnapshot()?.nodes.find(node => node.id === id);
   const load = useCallback(async (review?: IdentityRefresh) => {
     if (isDenied()) return;
     // The regular poll, Talk and a command refresh can overlap. An older response cannot replace a newer result.
@@ -78,7 +79,7 @@ function Workspace() {
         throw new Error("Invalid DearBuild snapshot");
       if (isDenied() || request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
-      requests.current.nodes = data.nodes;
+      requests.current.data = data;
       setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false });
       const revisions = new Map(data.nodes.map(node => [node.id, node.revision]));
       // The server can read the map and the conversation at different times.
@@ -195,7 +196,7 @@ function Workspace() {
       {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
         openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && product && <IdentityProvider data={data} map={product.map} navigation={navigation} failed={failed}
-        talking={!!talkView} refresh={load} currentNode={currentProductNode} draft={reviewDraft}>
+        talking={!!talkView} refresh={load} currentSnapshot={currentSnapshot} currentNode={currentProductNode} draft={reviewDraft}>
         <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} refreshProduct={load} currentProductNode={currentProductNode}
           talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />
         <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />
