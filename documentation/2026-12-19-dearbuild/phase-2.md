@@ -87,7 +87,7 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 
 ### Remaining worker work
 
-- **2.1b5a** exercises a real saved plan through approval and a single simulated worker claim. Compare individual approval with Start. Test duplicate requests and a later pause.
+- **2.1b4c** verifies incoming inventory on the server against independent evidence for the registered repository and reviewed revision. A valid worker request alone cannot establish that the submitted map is complete.
 - **2.1b5b** scopes conversation actions, release reports, usage and guidance updates. Check the combined worker preamble and lock order before accepting the changes.
 - **2.1b5c** covers lease renewal, stop, completion, capacity fallback, drafts and review proposals. Check stale retries and failure after partial writes.
 - Bind authenticated worker identity to project, repository and permitted operations. Verify the approved source on the server before replacing the map. Tie a watch report to the poll, worker, project and reference revision that requested it.
@@ -98,3 +98,13 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 The isolated [combined suite](combined-checks.md) ran with one Node test process at a time. All 271 Node tests passed with zero skips. All seven Python recovery tests passed. The separate full-map check stored 2,436 records, 9,161 links and 161 pages. A second reconciliation changed zero records. The workspace response omitted the synthetic admission receipt. Reusing the authorization failed. The final run used the focused TypeScript results from the two revisions above and did not repeat the compiler step.
 
 The temporary clusters and fixture copies were removed. All three unpublished task checkouts remain clean and retained for integration. There was no build output to reclaim. No full application build, live authentication, shared database access, worker activation, push or deployment took place.
+
+## Task 2.1b5a — From a conversation to one worker
+
+Included `802d917d` from `t3/dearbuild-conversation-claim-test` as `4c4e0210`. The [handoff fixture](conversation-claim.md) uses the real plan, approval and claim code in disposable PostgreSQL. The example asks to keep the Library note when a URL already exists. It checks the handoff only. The fixture does not implement the Library change or prove that another conversation can retrieve it yet.
+
+- The approved job kept its planning thread, project, base revision, tool permissions, profile, page and linked dependency. Two simultaneous claims produced one 60-second lease. Repeating the claim did not create another attempt.
+- After an explicit pause, replaying Start left the queue paused. A fresh approval of one card resumed the queue and added only that card to the plan's started list. The other card stayed proposed. This follows the [existing Start behavior](../software-factory.md#conversation-sync-and-plan-cards-2026-11-07).
+- The [combined checks](combined-checks.md) passed 274 Node tests with zero skips, seven recovery tests and focused strict TypeScript. The additional map check covered 2,436 records, 9,161 links and 161 pages. The repeat changed zero records. The workspace hid the receipt and denied reuse of the synthetic authorization.
+
+The task checkout was clean with no compiler output to reclaim. Keep it until integration because the change is unpublished. The temporary source copy, generated clients and fixture databases were removed. No live authentication, worker start, provider request, shared database access, full build, push or deployment occurred.
