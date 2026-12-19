@@ -6,6 +6,7 @@ import db from "@/lib/db";
 import { Prisma, type BuildTalk } from "@prisma/client";
 import { z } from "zod";
 import { extractPlan, id, jobSpec, difficulty } from "./contract";
+import { boundedHistory, dispatch, maxMessages, pendingOwner, promptDigest, reconcileHistory, threadMessage, type TalkMessage } from "./talk-history";
 import { lockTalkPolicy } from "./talk-eligibility";
 import { historySize, matchesTalkSubject, savedPlan, subjectConflict, talkSource, talkSubject } from "./talk-subject";
 import { validateScopeEntry } from "./delivery";
@@ -16,13 +17,13 @@ import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } f
 
 /**
  * Build conversations. The owner writes on the Build page; the Mac worker relays each turn to one T3 thread and syncs the
- * thread's messages back. The thread is the source of truth, so a conversation continued in T3 shows here too.
+ * thread's messages back. Page submissions keep their original IDs. Native T3 messages also appear here.
  * States: idle (agent replied) · queued (owner message not yet relayed) · thinking (T3 run active) · waiting (T3 asks a
  * question only answerable in T3) · error.
  */
-export type TalkMessage = { id: string; role: "owner" | "agent"; text: string; at?: string; sent?: boolean };
+export type { TalkMessage } from "./talk-history";
 export type TalkPlan = NonNullable<z.infer<typeof savedPlan>>;
-const maxMessages = 1000, maxText = 20000, maxPending = 50;
+const maxPending = 50;
 const thread = z.string().regex(/^[a-zA-Z0-9:._-]{1,120}$/);
 const checkpointLinks = z.object({
   talkId: id.optional(), t3: z.object({ threadId: thread.optional() }).optional(),
@@ -106,7 +107,6 @@ async function lockTalk(tx: Prisma.TransactionClient, project: BuildProjectConte
   return checked;
 }
 const messagesOf = (v: unknown) => (Array.isArray(v) ? v : []) as TalkMessage[];
-const pendingOwner = (m: TalkMessage) => m.role === "owner" && m.sent === false;
 const modelConflict = "That conversation model is unavailable. Check the allowed models and allowance.";
 
 async function currentSelection(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: Conversation, jobs: PlanJob[]) {
@@ -178,7 +178,7 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
       requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet; wake the Mac and try again");
       return tx.buildTalk.create({ data: {
         plan: subject ? json({ runId: "", items: [], started: [], at: message.at, subject }) : Prisma.DbNull,
-        projectId, title: input.text.split("\n")[0].slice(0, 80), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
+        projectId, title: input.text.split("\n")[0].slice(0, 80).replace(/[\uD800-\uDBFF]$/, ""), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
     });
     return talkTransaction(admin, async tx => {
       const { talk, jobs } = await lockOwnerTalk(tx, admin, input.talkId!);
@@ -186,12 +186,9 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
       requireCondition(await currentSelection(tx, project, talk, jobs), subjectConflict);
       const profile = (await lockTalkPolicy(tx, project)).pinned(talk.profile);
       requireCondition(profile && (!input.profileId || profile.id === input.profileId), modelConflict);
-      const messages = [...messagesOf(talk.messages), message];
+      const { messages, fits } = boundedHistory([...messagesOf(talk.messages), message]);
+      requireCondition(fits, "This conversation is full. Start a new discussion");
       requireCondition(messages.filter(pendingOwner).length <= maxPending, "Wait for pending messages before adding another");
-      if (messages.length > maxMessages) {
-        const oldest = messages.findIndex(m => !pendingOwner(m));
-        messages.splice(oldest, 1);
-      }
       return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: {
         messages: json(messages), state: talk.state === "thinking" ? "thinking" : "queued", error: null,
       } });
@@ -372,16 +369,15 @@ async function pollTalks(tx: Prisma.TransactionClient, project: BuildProjectCont
       const memory = memoryText(meta.memory, 4000);
       playbook = talkPrompt(meta.playbook, memory ? `${memoryHeading}\n${memory}` : "");
     }
-    talks.push({ id: talk.id, threadId: talk.threadId, messageLimit: (talk.plan as TalkPlan | null)?.historyLimit ?? 60,
+    talks.push({ id: talk.id, ...(talk.state === "execution" ? { execution: true } : {}), threadId: talk.threadId, messageLimit: (talk.plan as TalkPlan | null)?.historyLimit ?? 60,
       title: profile ? talk.title : "", base: profile ? talk.base : null, profile, playbook, delimiter: ownerDelimiter, unsent });
   }
   return { talks };
 }
 
-const threadMessage = z.object({ role: z.string().max(40), text: z.string().max(maxText), runId: z.string().max(200).optional() }).strict();
 export const talkWorkerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("talk-poll"), workerId: id }).strict(),
-  z.object({ action: z.literal("talk-sent"), workerId: id, id, threadId: thread, messageIds: z.array(z.string().max(40)).max(maxPending) }).strict(),
+  z.object({ action: z.literal("talk-sent"), workerId: id, id, threadId: thread, messageIds: z.array(z.string().max(40)).max(maxPending), dispatch: dispatch.optional() }).strict(),
   z.object({ action: z.literal("talk-sync"), workerId: id, id, messages: z.array(threadMessage).max(maxMessages), running: z.boolean(), needsAnswer: z.boolean(), error: z.string().max(500).optional(), base: z.string().regex(/^[a-f0-9]{40}$/).optional(), historyLimit: historySize.optional(), historyMore: z.boolean().optional(), historyShortened: z.boolean().optional() }).strict(),
 ]);
 export async function talkWorker(project: BuildProjectContext, input: z.infer<typeof talkWorkerCommand>) {
@@ -402,22 +398,25 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
       requireCondition(!talk.threadId || talk.threadId === input.threadId, "Conversation is bound to another thread");
       const current = messagesOf(talk.messages);
       const ack = current.filter(m => m.role === "owner" && m.sent !== undefined && input.messageIds.includes(m.id));
-      requireCondition(ack.length && ack.length === input.messageIds.length, "Unknown pending message");
+      requireCondition(ack.length && isDeepStrictEqual(ack.map(m => m.id), input.messageIds), "Unknown pending message");
       if (talk.threadId && ack.every(m => m.sent)) return talk;
       requireCondition(ack.every(m => !m.sent), "Delivery changed");
       if (!talk.threadId) {
         requireCondition(!await tx.buildTalk.count({ where: { projectId, threadId: input.threadId } }), "Thread already linked");
       }
-      const messages = current.map(m => ack.includes(m) ? { ...m, sent: true } : m);
+      if (talk.threadId && input.dispatch)
+        requireCondition(input.dispatch.digest === promptDigest(ack.map(m => m.text).join("\n\n")), "Delivery content changed");
+      const delivery = input.dispatch && { dispatch: { ...input.dispatch, batch: ack[0].id } };
+      const { messages, fits } = boundedHistory(current.map(m => ack.includes(m) ? { ...m, sent: true, ...delivery } : m));
+      requireCondition(fits, "Conversation delivery exceeds the history limit");
       return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { threadId: input.threadId, messages: json(messages), state: "thinking" } });
     }
     requireCondition(talk.threadId || (input.error && !input.messages.length), "Conversation has no thread");
     if (input.error) return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { state: "error", error: input.error } });
 
-    // The thread is the record: rebuild from it, keep page messages not yet relayed, and pick up the latest plan.
-    const unsent = messagesOf(talk.messages).filter(pendingOwner);
-    const fromThread: TalkMessage[] = input.messages.map((m, i) => ({ id: `t-${i}-${m.runId ?? ""}`.slice(0, 120), role: m.role === "user" ? "owner" as const : "agent" as const,
-      text: (m.role === "user" && m.text.includes(ownerDelimiter) ? m.text.split(ownerDelimiter).at(-1)! : m.text).trim() })).filter(m => m.text);
+    const current = messagesOf(talk.messages);
+    const history = reconcileHistory(current, input.messages, input.historyMore, input.historyShortened);
+    const controls = history.controls && !input.historyShortened;
     let plan = talk.plan as TalkPlan | null, tasks = jobs;
     // Check before replacing the plan, withdrawing old cards or using a Start.
     // Keep syncing transcript and replay evidence on conflict. Never silently
@@ -425,12 +424,13 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     if (plan?.subject && !plan.subjectReview && !await currentTalkSubject(tx, project, plan.subject, tasks.map(j => jobSpec.parse(j.spec)))) {
       plan = { ...plan, subjectReview: true };
     }
-    const last = [...input.messages].reverse().find(m => m.role === "assistant");
-    if (!plan?.subjectReview && !input.running && last) {
+    const assistant = controls && !plan?.subjectReview && !input.running ? input.messages.findLast(m => m.role === "assistant") : undefined;
+    const last = assistant?.runId ? assistant : undefined;
+    if (last) {
       const notes = extractRemember(last.text);
       if (notes.length) await addMemory(tx, project, notes.map(text => ({ kind: "decision" as const, text })));
     }
-    if (!plan?.subjectReview && !input.running && last?.runId && plan?.runId !== last.runId) {
+    if (last?.runId && plan?.runId !== last.runId) {
       const found = extractPlan(last.text);
       if (found.found && found.items.length && !found.dropped) {
         requireCondition(!plan?.items.length || tasks.length === plan.items.length, "Previous plan incomplete");
@@ -449,7 +449,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
         tasks = [];
       }
     }
-    if (plan?.items.length && !plan.subjectReview) {
+    if (controls && plan?.items.length && !plan.subjectReview) {
       if (!tasks.length) tasks = await proposePlan(tx, project, { ...talk, base: input.base ?? talk.base }, plan);
       const started = tasks.filter(j => !["proposed", "revoked"].includes(j.state)).map(j => j.key);
       plan = { ...plan, started: [...new Set([...plan.started, ...started])] };
@@ -457,7 +457,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     // Only a new, provenance-bearing user message following the already saved plan may approve it.
     // A plan discovered in this snapshot is deliberately ineligible (no retroactive Start).
     const previous = talk.plan as TalkPlan | null;
-    if (plan && !plan.subjectReview && !plan.historyBaseline && previous?.runId === plan.runId) {
+    if (controls && plan && !plan.subjectReview && !plan.historyBaseline && previous?.runId === plan.runId) {
       // extractPlan drops invalid items. Do not treat a partial match as
       // permission to start the saved subset, even under the same run ID.
       const incomplete = input.messages.findLastIndex(m => m.role === "assistant" && extractPlan(m.text).dropped > 0);
@@ -470,11 +470,11 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     // Baseline every observed message, including historical Starts before this plan was saved.
     if (plan) plan = { ...plan, approvals: [...new Set([...(plan.approvals ?? []), ...input.messages.filter(m => m.role === "user").map(m => startDigest(talk.threadId, m))])].slice(-2000) };
 
-    if (plan?.historyBaseline && (input.historyLimit ?? 0) >= plan.historyBaseline) plan = { ...plan, historyBaseline: undefined };
-    if (plan || input.historyMore || input.historyShortened) plan = { runId: "", items: [], started: [], at: new Date().toISOString(), ...plan, historyMore: input.historyMore, historyShortened: input.historyShortened };
-    const state = input.needsAnswer ? "waiting" : input.running ? "thinking" : unsent.length ? "queued" : "idle";
-    const messages = [...fromThread, ...unsent];
-    return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { base: input.base ?? talk.base, messages: json(messages.slice(-maxMessages)), plan: plan ? json(plan) : Prisma.DbNull, state, error: null } });
+    if (history.controls && plan?.historyBaseline && (input.historyLimit ?? 0) >= plan.historyBaseline) plan = { ...plan, historyBaseline: undefined };
+    const historyShortened = history.incomplete;
+    if (plan || history.more || historyShortened) plan = { runId: "", items: [], started: [], at: new Date().toISOString(), ...plan, historyMore: history.more, historyShortened };
+    const state = input.needsAnswer ? "waiting" : input.running ? "thinking" : current.some(pendingOwner) ? "queued" : "idle";
+    return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { base: input.base ?? talk.base, messages: json(history.messages), plan: plan ? json(plan) : Prisma.DbNull, state, error: null } });
   });
   // A sync or receipt must never double as a poll for another queued turn.
   return { id: result.id, threadId: result.threadId };

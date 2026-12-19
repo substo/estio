@@ -180,7 +180,8 @@ test("Talk binds only a checked selection in disposable PostgreSQL", { skip: !bi
     await post({ action: "talk-history", id });
     const historical = start("historic");
     const truncated = await sync(id, [reply("one"), historical], { historyLimit: 120, historyMore: true, historyShortened: true });
-    assert.equal(truncated.messages.length, 2);
+    assert.deepEqual(truncated.messages.slice(0, 2), row.messages.map((m: object) => ({ ...m, sent: true })));
+    assert.deepEqual(truncated.messages.slice(2).map((m: { text: string }) => m.text), [reply("one").text, historical.text]);
     assert.deepEqual(truncated.plan.subject, current);
     assert.equal(truncated.plan.historyLimit, 120);
     assert.equal(truncated.plan.historyMore, true);

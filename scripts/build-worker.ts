@@ -201,11 +201,11 @@ async function runWorker(once: boolean) {
     for (;;) {
       try {
         const { talks } = await call({ action: "talk-poll", workerId });
-        for (const talk of talks as { id: string; title: string; threadId: string | null; base: string | null; profile: { provider?: string; model?: string } | null; playbook: string; delimiter: string; unsent: { id: string; text: string }[] }[]) {
+        for (const talk of talks as (Parameters<typeof talkTurn>[0]["talk"] & { id: string })[]) {
           if (inflight.has(talk.id)) continue;
           inflight.add(talk.id);
           void talkTurn({ command: t3Command, checkout, branch: t3Branch(`talk:${talk.id}`, `talk ${talk.title}`), talk,
-            sent: (threadId, messageIds) => call({ action: "talk-sent", workerId, id: talk.id, threadId, messageIds }),
+            sent: (threadId, messageIds, dispatch) => call({ action: "talk-sent", workerId, id: talk.id, threadId, messageIds, dispatch }),
             report: sync => call({ action: "talk-sync", workerId, id: talk.id, ...sync }) })
             .catch(error => call({ action: "talk-sync", workerId, id: talk.id, messages: [], running: false, needsAnswer: false, error: (error instanceof Error ? error.message : "Conversation relay failed").slice(0, 500) }).catch(() => undefined))
             .finally(() => inflight.delete(talk.id));

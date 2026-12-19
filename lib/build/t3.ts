@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { runCliProcess, capacity, type CliOutcome } from "./cli";
+import { historyBytes, maxMessages, maxText, promptDigest, talkRunId, type Dispatch, type HistoryMessage } from "./talk-history";
 import type { Profile } from "./contract";
 
 /** Visible T3 Code thread as the Build executor. Dispatch is a local CLI call, not a model turn. */
 export type T3Thread = { threadId: string; worktreePath: string; branch: string };
 export type T3Outcome = CliOutcome & { thread?: T3Thread; needsAnswer?: boolean };
-type Show = { thread?: { threadId?: string; model?: string; providerInstanceId?: string; status?: string; activeRunId?: string | null; latestRunId?: string | null; pendingRequestCount?: number; worktreePath?: string | null; branch?: string | null }; messages?: { role?: string; text?: string; runId?: string }[] };
+type Show = { thread?: { threadId?: string; model?: string; providerInstanceId?: string; status?: string; activeRunId?: string | null; latestRunId?: string | null; pendingRequestCount?: number; worktreePath?: string | null; branch?: string | null }; messages?: { role?: string; text?: string; runId?: string; truncated?: boolean }[] };
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 export function t3Branch(jobId: string, title: string) {
@@ -96,50 +97,82 @@ export function t3Catalog(manifest: Manifest, settings: Settings) {
   return out.slice(0, 200);
 }
 
-export type TalkSync = { messages: { role: string; text: string; runId?: string }[]; running: boolean; needsAnswer: boolean; historyLimit?: number; historyMore?: boolean; historyShortened?: boolean; base?: string };
+export type TalkSync = { messages: HistoryMessage[]; running: boolean; needsAnswer: boolean; historyLimit?: number; historyMore?: boolean; historyShortened?: boolean; base?: string };
 /**
  * One conversation turn: relays the owner's unsent messages to the conversation's T3 thread (starting it, read-only by
  * instruction, in its own worktree at the latest scanned code), then reports the thread's messages until the run ends.
  */
 export async function talkTurn(input: { command: string; checkout: string; branch: string;
-  talk: { title: string; threadId: string | null; base: string | null; profile: { provider?: string; model?: string } | null; playbook: string; delimiter: string; messageLimit?: number; unsent: { id: string; text: string }[] };
-  sent: (threadId: string, ids: string[]) => Promise<void>; report: (sync: TalkSync) => Promise<void>; timeoutMs?: number }) {
+  talk: { title: string; threadId: string | null; base: string | null; profile: { provider?: string; model?: string } | null; playbook: string; delimiter: string; messageLimit?: number; execution?: boolean; unsent: { id: string; text: string }[] };
+  sent: (threadId: string, ids: string[], dispatch: Dispatch) => Promise<void>; report: (sync: TalkSync) => Promise<void>; timeoutMs?: number }) {
   const { talk } = input;
   let threadId = talk.threadId ?? "";
   if (talk.unsent.length) {
     const text = talk.unsent.map(m => m.text).join("\n\n");
-    let before: string | null | undefined;
+    const prompt = threadId ? text : `${talk.playbook}${talk.delimiter}${text}`;
+    let before: Show["thread"], result: Record<string, unknown>;
     if (!threadId) {
       if (!talk.profile?.provider || !talk.profile.model || !/^[a-f0-9]{40}$/.test(talk.base ?? "")) throw new Error("Conversation has no approved model or base");
-      const started = await t3(input.command, ["thread", "start", input.checkout, "-", "--title", `Talk: ${talk.title}`.slice(0, 80), "--provider", talk.profile.provider,
-        "--model", talk.profile.model, "--worktree", talk.base!, "--branch", input.branch, "--json"], input.checkout, `${talk.playbook}${talk.delimiter}${text}`);
-      threadId = String(started.threadId ?? "");
+      result = await t3(input.command, ["thread", "start", input.checkout, "-", "--title", `Talk: ${talk.title}`.slice(0, 80), "--provider", talk.profile.provider,
+        "--model", talk.profile.model, "--worktree", talk.base!, "--branch", input.branch, "--json"], input.checkout, prompt);
+      threadId = String(result.threadId ?? "");
     } else {
-      before = (await showThread(input.command, input.checkout, threadId)).thread?.latestRunId;
-      await t3(input.command, ["thread", "send", threadId, "-", "--json"], input.checkout, text);
+      before = (await showThread(input.command, input.checkout, threadId)).thread;
+      result = await t3(input.command, ["thread", "send", threadId, "-", "--json"], input.checkout, prompt);
     }
     if (!/^[a-zA-Z0-9:._-]{1,120}$/.test(threadId)) throw new Error("T3 did not return a thread id");
-    await input.sent(threadId, talk.unsent.map(m => m.id));
-    // Wait for the new run so the previous idle state is not reported as the reply.
-    for (let i = 0; i < 60; i++) {
-      const t = (await showThread(input.command, input.checkout, threadId)).thread;
-      if (t?.activeRunId || (t?.latestRunId && t.latestRunId !== before)) break;
-      await sleep(1000);
+    // Prefer the command's run. Older commands expose it only in the first
+    // changed thread state. Never bind to an already active or previous run.
+    const previous = [before?.activeRunId, before?.latestRunId];
+    const fresh = (id: unknown) => {
+      const parsed = talkRunId.safeParse(id);
+      return parsed.success && !previous.includes(parsed.data) ? parsed.data : undefined;
+    };
+    let runId = fresh(result.runId);
+    try {
+      for (let i = 0; i < 60; i++) {
+        const t = (await showThread(input.command, input.checkout, threadId)).thread;
+        const changed = [...new Set([fresh(t?.activeRunId), fresh(t?.latestRunId)].filter(Boolean))];
+        if (changed.length) {
+          if (result.runId === undefined && changed.length === 1 && (!talk.threadId || (before?.latestRunId && !before.activeRunId)))
+            runId = changed[0];
+          break;
+        }
+        if (t?.status === "completed" && !t.activeRunId && !t.latestRunId) break;
+        await sleep(1000);
+      }
+    } finally {
+      // The command already accepted stdin, even if the history read failed.
+      await input.sent(threadId, talk.unsent.map(m => m.id), { digest: promptDigest(prompt), runId });
     }
   }
   if (!threadId) return;
   const deadline = Date.now() + (input.timeoutMs ?? 2 * 60 * 60_000);
   for (;;) {
-    const limit = Math.max(1, Math.min(1000, talk.messageLimit ?? 60));
+    const limit = Math.max(1, Math.min(maxMessages, talk.messageLimit ?? 60));
     const show = await showThread(input.command, input.checkout, threadId, limit + 1);
     const t = show.thread ?? {};
     const running = !!t.activeRunId || t.status === "running", needsAnswer = (t.pendingRequestCount ?? 0) > 0;
-    const source = (show.messages ?? []).filter(m => m.text);
-    const messages = source.slice(-limit).map(m => ({ role: String(m.role ?? "assistant").slice(0, 40), text: String(m.text).slice(0, 20000), runId: m.runId?.slice(0, 200) }));
+    const source = (show.messages ?? []).filter(m => typeof m.text === "string" && m.text);
+    let historyShortened = false;
+    const messages = source.slice(-limit).map(m => {
+      const role = typeof m.role === "string" ? m.role.slice(0, 40) : "", text = m.text!;
+      const runId = talkRunId.safeParse(m.runId).success ? m.runId : undefined;
+      if (m.truncated || (m.runId != null && !runId)) historyShortened = true;
+      // Fingerprint the complete echo before applying either display bound.
+      // Keep short native user messages intact for the independent Start check.
+      if (!talk.execution && role === "user" && (text.includes(talk.delimiter) || text.length > maxText))
+        return { role, text: "", runId, echo: promptDigest(text) };
+      if (!talk.execution && role === "assistant" && text.includes(talk.delimiter)) {
+        historyShortened = true;
+        return { role, text: "", runId };
+      }
+      if (text.length > maxText) historyShortened = true;
+      return { role, text: text.slice(0, maxText).replace(/[\uD800-\uDBFF]$/, ""), runId };
+    });
     let bytes = Buffer.byteLength(JSON.stringify(messages));
     let historyMore = source.length > limit;
-    const historyShortened = source.some(m => String(m.text).length > 20000);
-    while (bytes > 3 * 1024 * 1024 && messages.length > 1) { bytes -= Buffer.byteLength(JSON.stringify(messages.shift())) + 1; historyMore = true; }
+    while (bytes > historyBytes && messages.length > 1) { bytes -= Buffer.byteLength(JSON.stringify(messages.shift())) + 1; historyMore = true; }
     let base: string | undefined;
     if (t.worktreePath) try { base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: t.worktreePath, encoding: "utf8", timeout: 10000 }).trim(); } catch { /* no workspace yet */ }
     await input.report({ messages, running, needsAnswer, ...(base && /^[a-f0-9]{40}$/.test(base) ? { base } : {}), historyLimit: limit, historyMore, historyShortened });
