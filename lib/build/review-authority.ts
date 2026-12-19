@@ -5,19 +5,23 @@ import { Prisma, type ContactAccessScope, type UserRole } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
+import { reviewEnabled } from "../auth/dearbuild-review-http";
 import { getHostBrandConfig, resolveHostBrand } from "../auth/host-brand";
 import { resolveTenantContext } from "../auth/tenant-context";
 import db from "../db";
 import { getStudioAccess } from "../studio/access";
 import { requestParams } from "./http";
-import { ownerRequestActor, readOwnerRequest } from "./owner-request";
+import { ownerRequestActor, readOwnerRequest, readOwnerRequestBytes } from "./owner-request";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { bindLibraryCapture, type VerifyLibraryCapture } from "./review-note-capture";
+import { reviewNoteColumns } from "./review-note-storage";
 import { checkOperator } from "./store";
 
 const pilot = Object.freeze({
   environment: "production", edition: "estio", origin: "https://estio.co", routeTemplate: "/studio/library",
 } as const);
 const targetBody = z.object({ routeTemplate: z.literal(pilot.routeTemplate) }).strict();
+const noteOverride = /^x?(?:dearbuild|build|estio)?(?:review)?(?:user|reviewer|release|revision|buildid|publication|fingerprint|sourcefingerprint|slot)(?:id)?$/;
 const overrideHeader = /^x(?:dearbuild|build|estio)?(?:review)?(?:project|environment|edition|realm|origin|location|actor|session|target|route)(?:id|key|slug|context|template)?$/;
 type Binding = {
   request: Request;
@@ -168,14 +172,18 @@ async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boo
   await sameSession(binding);
 }
 
+async function requestBinding(request: Request): Promise<Verified> {
+  const { userId, sessionId, locationId } = await requestState(request);
+  const actor = await ownerRequestActor(request);
+  requireReview(actor.clerkUserId === userId);
+  const studio = await studioContext(actor, locationId);
+  const binding = { request, actor, sessionId, locationId, target: pilot, ...studio };
+  return { ...binding, ...await authorityRows(db, binding, "before") };
+}
+
 export async function getReviewAuthority(request: Request): Promise<ReviewAuthority> {
   try {
-    const { userId, sessionId, locationId } = await requestState(request);
-    const actor = await ownerRequestActor(request);
-    requireReview(actor.clerkUserId === userId);
-    const studio = await studioContext(actor, locationId);
-    const binding = { request, actor, sessionId, locationId, target: pilot, ...studio };
-    const verified = { ...binding, ...await authorityRows(db, binding, "before") };
+    const verified = await requestBinding(request);
     // Keep streamed input outside the transaction. A wait cannot replace the
     // original membership with another row under the same key.
     await readOwnerRequest(request, targetBody);
@@ -208,24 +216,37 @@ async function transact(request: Request, context: ReviewAuthority,
   requireReview(binding && binding.request === request);
   issued.delete(context);
   try {
-    await sameSession(binding);
-    const studio = await studioContext(binding.actor, binding.locationId);
-    requireReview(studio.access === binding.access && studio.role === binding.role && studio.scope === binding.scope);
-    const window = await db.$transaction(async tx => {
-      await verify(tx, binding, false);
-      const validity = await operation(tx, binding);
-      await verify(tx, binding, true);
-      if (validity) await requireLive(tx, validity);
-      return validity;
-    }, { isolationLevel: "ReadCommitted" });
-    // Suppress delivery on delayed commit or interruption. A committed exchange
-    // stays spent even if the caller never receives its session.
-    if (window) {
-      await requireLive(db, window);
-      await sameSession(binding);
-    }
+    await guarded(binding, operation);
   } catch {
     throw new BuildForbidden();
+  }
+}
+
+// Private so a caller cannot reuse a binding or observe a database failure.
+// Both public entry paths sanitize errors before they leave this module.
+async function guarded(binding: Verified,
+  operation: (tx: Prisma.TransactionClient, binding: Verified) => Promise<Window | void>,
+  recheck?: () => Promise<void>) {
+  await sameSession(binding);
+  const studio = await studioContext(binding.actor, binding.locationId);
+  requireReview(studio.access === binding.access && studio.role === binding.role && studio.scope === binding.scope);
+  const window = await db.$transaction(async tx => {
+    await verify(tx, binding, false);
+    const validity = await operation(tx, binding);
+    await verify(tx, binding, true);
+    if (recheck) {
+      await recheck();
+      await sameSession(binding);
+    }
+    if (validity) await requireLive(tx, validity);
+    return validity;
+  }, { isolationLevel: "ReadCommitted" });
+  // Suppress delivery on delayed commit or interruption. A committed exchange
+  // stays spent even if the caller never receives its session.
+  if (window) {
+    await recheck?.();
+    await requireLive(db, window);
+    await sameSession(binding);
   }
 }
 
@@ -262,25 +283,32 @@ function delivery(value: string) {
   } });
 }
 
+async function presentedTicket(tx: Prisma.TransactionClient, binding: Verified, kind: Kind,
+  tabProof: string, presented: string | undefined, consume: boolean) {
+  requireReview(typeof presented === "string" && secret.test(presented));
+  requireReview(typeof tabProof === "string" && secret.test(tabProof));
+  const key = ticket(binding, kind, tabProof, presented);
+  const where = Prisma.sql`WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier} AND kind = ${kind}`;
+  // Competing exchanges and ends serialize on the exact ticket. Deletion
+  // and the independent session insert succeed or roll back together.
+  const rows = await tx.$queryRaw<{ issuedAt: Date }[]>(consume
+    ? Prisma.sql`DELETE FROM public."BuildReviewTicket" ${where} RETURNING "issuedAt"`
+    : Prisma.sql`SELECT "issuedAt" FROM public."BuildReviewTicket" ${where} FOR SHARE`);
+  requireReview(rows.length === 1);
+  return { key, window: validity(kind, rows[0].issuedAt) };
+}
+
 async function reviewRequest(request: Request, action: Action, tabProof: string, presented?: string) {
   const context = await getReviewAuthority(request);
   let next: string | undefined;
   await transact(request, context, async (tx, binding) => {
-    requireReview(typeof tabProof === "string" && secret.test(tabProof));
     let previous: Window | undefined;
     if (action !== "issue") {
-      requireReview(typeof presented === "string" && secret.test(presented));
       const kind = action === "exchange" ? "grant" : "session";
-      const key = ticket(binding, kind, tabProof, presented);
-      const where = Prisma.sql`WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier} AND kind = ${kind}`;
-      // Competing exchanges and ends serialize on the exact ticket. Deletion
-      // and the independent session insert succeed or roll back together.
-      const rows = await tx.$queryRaw<{ issuedAt: Date }[]>(action === "check"
-        ? Prisma.sql`SELECT "issuedAt" FROM public."BuildReviewTicket" ${where} FOR SHARE`
-        : Prisma.sql`DELETE FROM public."BuildReviewTicket" ${where} RETURNING "issuedAt"`);
-      requireReview(rows.length === 1);
-      previous = validity(kind, rows[0].issuedAt);
+      previous = (await presentedTicket(tx, binding, kind, tabProof, presented, action !== "check")).window;
       if (action !== "exchange") return previous;
+    } else {
+      requireReview(typeof tabProof === "string" && secret.test(tabProof));
     }
 
     const kind = action === "issue" ? "grant" : "session";
@@ -321,4 +349,74 @@ export async function checkReviewSession(request: Request, tabProof: string, ses
 
 export async function endReviewSession(request: Request, tabProof: string, session: string) {
   await reviewRequest(request, "end", tabProof, session);
+}
+
+// No HTTP caller. Use the same launch-bound tab proof as Check and End.
+// A failed or uncertain commit never causes a second insert.
+export async function submitLibraryReviewNote(request: Request, tabProof: string, session: string,
+  verifyCapture: VerifyLibraryCapture) {
+  try {
+    requireReview(reviewEnabled() && typeof verifyCapture === "function");
+    for (const name of request.headers.keys()) {
+      requireReview(!noteOverride.test(name.replace(/[^a-z0-9]/g, "")));
+    }
+    const binding = await requestBinding(request);
+    const bytes = await readOwnerRequestBytes(request);
+    await verify(db, binding, false);
+    const { actor, target, locationId } = binding;
+    const projectId = projectIdOf(adminProject(actor, "write"));
+    const reviewerId = actor.internalUserId;
+    const { release, recheck } = await bindLibraryCapture(verifyCapture, { projectId, reviewerId, locationId, ...target });
+
+    const duplicate = new Error();
+    async function attempt(mode: "insert" | "receipt") {
+      let receipt: Readonly<{ eventId: string; recordedAt: string }> | undefined;
+      await guarded(binding, async tx => {
+        const { key, window } = await presentedTicket(tx, binding, "session", tabProof, session, false);
+        await recheck();
+        // A ticket or capture wait may outlive access. Check again before
+        // touching the note, then take final authority locks after all DML.
+        await verify(tx, binding, false);
+        await requireLive(tx, window);
+        const data = reviewNoteColumns(bytes, {
+          projectId: key.projectId, reviewerId, editionKey: target.edition, origin: target.origin,
+          environment: target.environment, sessionVerifier: key.verifier, release,
+        });
+        requireReview(data);
+        const select = { recordedAt: true } as const;
+        const { eventId } = data;
+        let row: { recordedAt: Date };
+        if (mode === "insert") {
+          try {
+            row = await tx.buildReviewNote.create({ data, select });
+          } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw duplicate;
+            throw error;
+          }
+        } else {
+          // Match every column, including nulls and both digests, in PostgreSQL.
+          // No part of a mismatched winner needs to leave the database.
+          row = await tx.buildReviewNote.findUniqueOrThrow({
+            where: { projectId_eventId: { projectId, eventId }, ...data }, select,
+          });
+        }
+        receipt = Object.freeze({ eventId, recordedAt: row.recordedAt.toISOString() });
+        return window;
+      }, recheck);
+      requireReview(receipt);
+      return receipt;
+    }
+
+    try {
+      return await attempt("insert");
+    } catch (error) {
+      if (error !== duplicate) throw error;
+      // The failed transaction has rolled back. Reauthorize the original
+      // operator, then repeat Studio, row, session and capture checks in full.
+      await ownerRequestActor(request, actor);
+      return await attempt("receipt");
+    }
+  } catch {
+    throw new BuildForbidden();
+  }
 }

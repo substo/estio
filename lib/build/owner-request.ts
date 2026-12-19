@@ -26,7 +26,9 @@ function fieldCount(value: unknown): number {
 
 const limit = 64 * 1024;
 
-export async function readOwnerRequest<T>(request: Request, schema: { parse(value: unknown): T }): Promise<T> {
+// Preserve the original wire bytes for operations with byte-exact retry identity.
+// Each caller still needs its own strict UTF-8, duplicate and shape checks.
+export async function readOwnerRequestBytes(request: Request) {
   const length = request.headers.get("content-length");
   if (requestParams(request).size || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type") ?? "") ||
       (length !== null && (!/^\d+$/.test(length) || Number(length) > limit))) throw new Error();
@@ -45,7 +47,11 @@ export async function readOwnerRequest<T>(request: Request, schema: { parse(valu
     size += part.value.byteLength;
   }
   if (length !== null && size !== Number(length)) throw new Error();
-  const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
+  return bytes.subarray(0, size);
+}
+
+export async function readOwnerRequest<T>(request: Request, schema: { parse(value: unknown): T }): Promise<T> {
+  const source = new TextDecoder("utf-8", { fatal: true }).decode(await readOwnerRequestBytes(request));
   const input = schema.parse(JSON.parse(source));
   // JSON.parse retains the last duplicate. Count every colon outside strings
   // against the validated fields. Both strict schemas have bounded depth and
