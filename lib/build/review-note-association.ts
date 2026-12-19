@@ -1,10 +1,9 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type BuildReviewNoteAssociation } from "@prisma/client";
-import { z } from "zod";
 import { readOwnerRequest } from "./owner-request";
 import { BuildForbidden, validBuildCredential } from "./project-access";
-import { readReviewNoteRequest } from "./review-history-api";
+import { associationRequest, type LibraryAssociationRequest } from "./review-note-association-api";
 import {
   appendReviewNoteAssociation, associationCommand, AssociationConflict, associationEvidenceDigest,
   latestReviewNoteAssociation, reviewNoteAssociationHistory, reviewNoteAssociationRetry,
@@ -13,19 +12,9 @@ import {
 import { libraryAssociationSnapshot } from "./review-note-features";
 import { pinLibraryAssociationOwner, type SavedNote } from "./review-note-history";
 
-const eventId = readReviewNoteRequest.shape.eventId;
-// Base64url of a 12-byte nonce, 16-byte tag, 75-byte v1 digest and 32-byte freshness hash.
-const command = associationCommand.extend({
-  eventId, reviewRef: z.string().length(180).regex(/^[A-Za-z0-9_-]+$/),
-});
-const requestSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("review"), eventId }).strict(),
-  z.object({ action: z.literal("history"), eventId,
-    beforeRevision: z.number().int().positive().max(2147483647).optional() }).strict(),
-  command.extend({ action: z.literal("file"), target: command.shape.target.unwrap() }),
-  command.extend({ action: z.literal("unfile"), target: z.null() }),
-]);
-export type LibraryAssociationRequest = z.infer<typeof requestSchema>;
+export type { LibraryAssociationRequest };
+export class AssociationDisabled extends BuildForbidden {}
+
 type Target = AssociationChange["target"];
 type Action = { action: "file"; target: NonNullable<Target> } | { action: "unfile"; target: null };
 type Option = Action & { changeId: string; expectedRevision: number };
@@ -48,7 +37,7 @@ function receipt({ eventId, changeId, revision, recordedAt }: Row) {
 // graph on retry. Only a NEW append must match the current session and snapshot.
 function key() {
   const value = process.env.DEARBUILD_ASSOCIATION_REVIEW_KEY;
-  if (!validBuildCredential(value)) throw new BuildForbidden();
+  if (!validBuildCredential(value)) return null;
   return Buffer.from(value, "hex");
 }
 
@@ -126,8 +115,13 @@ export async function libraryNoteAssociation(request: Request) {
   try {
     const run = await pinLibraryAssociationOwner(request);
     const secret = key();
+    if (!secret) {
+      // Only a still-authorized owner may distinguish missing configuration.
+      await run(null, false, async () => null);
+      throw new AssociationDisabled();
+    }
     let input: LibraryAssociationRequest;
-    try { input = await readOwnerRequest(request, requestSchema); }
+    try { input = await readOwnerRequest(request, associationRequest); }
     catch {
       await run(null, false, async () => null);
       return { status: "invalid" } as const;
@@ -148,7 +142,8 @@ export async function libraryNoteAssociation(request: Request) {
       // recover only an exact winner. Never reissue the insert.
       return await attempt(true);
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof AssociationDisabled) throw error;
     throw new BuildForbidden();
   }
 }

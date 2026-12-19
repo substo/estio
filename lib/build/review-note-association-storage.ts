@@ -5,6 +5,7 @@ import { z } from "zod";
 import { featureId, id } from "./contract";
 import { pageFeatureLimit } from "./product-identity-api";
 import { isLibraryReviewEventId, isLibraryReviewProse } from "./review-note";
+import { associationCommand, associationHistoryLimit } from "./review-note-association-api";
 import { reviewNoteFeaturesFor, type ReviewNoteFeatures } from "./review-note-features-api";
 import { sourceFileId } from "./scanner";
 
@@ -16,14 +17,10 @@ const revision = z.number().int().positive().max(2147483647);
 const uuid = z.string().refine(isLibraryReviewEventId);
 const prose = z.string().refine(isLibraryReviewProse);
 const scope = z.object({ projectId: id, eventId: uuid, authorId: id, editionKey: z.literal("estio") }).strict();
-const change = z.object({
-  changeId: uuid, expectedRevision: z.number().int().nonnegative().max(2147483646),
-  target: z.object({ id: featureId, revision }).strict().nullable(),
-  disposition: z.enum(["idea", "request", "undecided"]), reason: prose.optional(), outcome: prose.optional(),
+const change = associationCommand.extend({
   evidenceDigest: z.string().regex(/^library-v1:[0-9a-f]{64}$/),
-}).strict();
-// Request validation shares the typed change fields. Only the server supplies the digest.
-export const associationCommand = change.omit({ evidenceDigest: true });
+});
+export { associationCommand };
 const graph = z.object({
   inventoryHead: z.string().regex(/^[0-9a-f]{40}$/),
   pageId: z.literal(sourceFileId("app/(main)/studio/(tenant)/library/page.tsx")),
@@ -110,6 +107,6 @@ export function reviewNoteAssociationHistory(tx: Tx, owner: AssociationScope, be
   const where = scope.parse(owner);
   return tx.buildReviewNoteAssociation.findMany({
     where: beforeRevision === undefined ? where : { ...where, revision: { lt: revision.parse(beforeRevision) } },
-    orderBy: { revision: "desc" }, take: 20,
+    orderBy: { revision: "desc" }, take: associationHistoryLimit,
   });
 }

@@ -9,7 +9,7 @@ import { reviewEnabled, reviewHeaders, reviewInput } from "@/lib/auth/dearbuild-
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
-import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, dearBuildRoute, reviewPath, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
+import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, dearBuildRoute, associationPath, reviewPath, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isRedirectRequest } from "@/lib/website-redirects/policy";
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
@@ -26,7 +26,7 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   hostname = hostname ? hostname.replace(/:\d+$/, "") : "";
   const url = req.nextUrl;
   // Review uses handler authorization. Never send this POST to a page or satellite.
-  if (url.pathname === reviewPath) return NextResponse.next();
+  if (url.pathname === reviewPath || url.pathname === associationPath) return NextResponse.next();
 
   // Substo is a separate Clerk realm with an explicit CRM allowlist.
   if (getRequestBrand(req) === "substo") {
@@ -289,14 +289,18 @@ async function routeRequest(req: NextRequest, evt: any) {
   if (isLegacyWebsitePath(req.nextUrl.pathname)) {
     return new NextResponse("Not Found", { status: 404 });
   }
+  const association = req.nextUrl.pathname === associationPath;
   const rejected = forwardingRejection(req.method, req.headers);
   if (rejected) {
-    return new NextResponse(null, { status: rejected, headers: { "Cache-Control": "no-store" } });
+    return new NextResponse(null, { status: rejected, headers: association ? reviewHeaders : { "Cache-Control": "no-store" } });
   }
-  if (req.nextUrl.pathname === reviewPath) {
-    const deny = () => new NextResponse(null, { status: 404, headers: reviewHeaders });
+  if (association || req.nextUrl.pathname === reviewPath) {
+    const deny = () => new NextResponse(null, { status: association ? 403 : 404, headers: reviewHeaders });
     try {
-      if (!reviewEnabled() || !reviewInput(req)) return deny();
+      if (association) {
+        if (req.method !== "POST" || req.headers.get("host") !== "estio.co" ||
+            req.url !== "https://estio.co" + associationPath) return deny();
+      } else if (!reviewEnabled() || !reviewInput(req)) return deny();
       const result = await clerkHandler(req, evt);
       if (!result || result.status !== 200 || result.headers.has("location")) return deny();
       // Clerk can decorate NextResponse.next() as a rewrite to the same URL.

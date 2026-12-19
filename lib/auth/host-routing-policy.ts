@@ -4,6 +4,7 @@ import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
 import { isSubstoSettingsPage } from "./settings-route-policy";
 import type { HostBrand } from "./host-brand";
 
+export const associationPath = "/api/build/review-note-association";
 export const reviewPath = "/api/build/review";
 
 function isPathOrNested(pathname: string, root: string): boolean {
@@ -12,7 +13,7 @@ function isPathOrNested(pathname: string, root: string): boolean {
 
 /** Only the named first-party entries can serve this namespace. Never fall through to a builder site. */
 export function dearBuildRoute(pathname: string): "page" | "api" | "blocked" | null {
-  if (pathname === reviewPath) return "api";
+  if (pathname === reviewPath || pathname === associationPath) return "api";
   if (/^\/(?:dearbuild|admin\/platform\/build)(?:\/design)?\/?$/.test(pathname)) return "page";
   if (/^\/api\/build(?:\/(?:worker|external|product-link|product-memory|product-identity))?\/?$/.test(pathname)) return "api";
   let path = pathname;

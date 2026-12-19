@@ -15,7 +15,7 @@ const candidate = z.object({
 }).strict();
 
 export const reviewNoteFeaturesByteLimit = 32 * 1024;
-const choices = z.object({
+export const reviewNoteFeatureChoices = z.object({
   eventId: reviewNoteFeaturesRequest.shape.eventId,
   status: z.enum(["suggestion", "choose", "review"]),
   reason: z.enum(["linked-name", "linked-alias", "multiple-features", "page-or-region", "placement-uncertain",
@@ -42,8 +42,8 @@ const choices = z.object({
     default: return status === "review" && !partial && candidates.length === 1;
   }
 });
-export type ReviewNoteFeatures = z.infer<typeof choices>;
+export type ReviewNoteFeatures = z.infer<typeof reviewNoteFeatureChoices>;
 
 export function reviewNoteFeaturesFor(eventId: string) {
-  return choices.refine(value => value.eventId === eventId).nullable();
+  return reviewNoteFeatureChoices.refine(value => value.eventId === eventId).nullable();
 }
