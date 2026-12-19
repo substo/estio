@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db from "../db";
@@ -108,16 +109,27 @@ const confirmation = z.discriminatedUnion("action", [
 /** Allocate once per intended process. Reuse on retry, even after a lost response. */
 export function newProcessId() { return "op-" + randomUUID(); }
 
-export async function lookupProductIdentity(input: z.input<typeof lookup>) {
+/** Server readers share one operator recheck and snapshot. Resolve lazily so
+ * a direct job link never depends on a product confirmation or graph edge. */
+export async function withProductIdentityRead<T>(read: (
+  tx: Prisma.TransactionClient, projectId: string,
+  resolve: (input: z.input<typeof lookup>) => Promise<ReturnType<typeof resolveProductIdentity>>,
+) => Promise<T>) {
   const actor = await getAdminProject();
   requireCondition(actor, "Operator required");
   const projectId = projectIdOf(actor.project);
-  const { app, ...query } = lookup.parse(input);
   return db.$transaction(async tx => {
     await checkOperator(tx, actor, "lock");
-    const subjects = await productSubjects(tx, actor.project, app);
-    return resolveProductIdentity({ projectId, app }, subjects, query);
+    return read(tx, projectId, async input => {
+      const { app, ...query } = lookup.parse(input);
+      const subjects = await productSubjects(tx, actor.project, app);
+      return resolveProductIdentity({ projectId, app }, subjects, query);
+    });
   }, { isolationLevel: "RepeatableRead" });
+}
+
+export async function lookupProductIdentity(input: z.input<typeof lookup>) {
+  return withProductIdentityRead((_tx, _projectId, resolve) => resolve(input));
 }
 
 export async function confirmProductIdentity(request: Request, input: z.input<typeof confirmation>) {
