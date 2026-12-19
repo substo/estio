@@ -7,7 +7,8 @@ import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
 export const origin = "https://dearbuild.fixture.invalid";
-type Call = { url: string; method: string; input: unknown; signal: AbortSignal };
+type Call = { url: string; method: string; input: unknown; signal: AbortSignal;
+  body?: string; headers: Record<string, string> };
 declare global {
   interface Window {
     dearBuildFixture: {
@@ -38,6 +39,7 @@ before(async () => {
       window.fetch = (url, options) => {
         if (!url.startsWith("/api/build")) throw new Error("Unexpected fetch " + url);
         fixture.calls.push({ url, method: options.method ?? "GET",
+          body: options.body, headers: Object.fromEntries(new Headers(options.headers)),
           input: options.body ? JSON.parse(options.body) : null, signal: options.signal });
         return new Promise((resolve, reject) => pending.push({ resolve, reject }));
       };

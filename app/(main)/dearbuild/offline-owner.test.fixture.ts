@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
+import { buildTestAdmin, buildTestDatabase } from "@/lib/build/test-postgres";
+import { open, reply } from "./offline-browser";
+
+/** Step through actual Workspace fetches. Only the Clerk session and Next request context are simulated. */
+export async function openOwner(t: TestContext, bin: string, width: number) {
+  const fetch = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected external request"));
+  t.after(() => assert.equal(fetch.mock.callCount(), 0));
+  for (const [key, value] of Object.entries({
+    NEXT_PUBLIC_APP_DOMAIN: "estio.co", NEXT_PUBLIC_CLERK_DOMAIN: "",
+    ESTIO_APP_HOSTS: "estio.co", SUBSTO_APP_HOSTS: "substo.com",
+    DEARBUILD_OWNER_IDENTITY_ENABLED: "1", DEARBUILD_OWNER_MEMORY_ENABLED: "1",
+  })) {
+    const saved = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; });
+  }
+
+  const { createRouteMatcher } = await import("@clerk/nextjs/server");
+  const fixture = await buildTestDatabase(t, bin);
+  const { session, admin } = await buildTestAdmin(t, fixture);
+  // Extend only buildTestAdmin's temporary module. It restores the real module on teardown.
+  const auth = Object.assign(async () => session, {
+    protect: async () => assert.fail("Build APIs authorize in the handler"),
+  });
+  const clerk = t.mock.fn();
+  Object.assign(require("@clerk/nextjs/server"), {
+    createRouteMatcher,
+    clerkMiddleware: (callback: (authContext: typeof auth, req: NextRequest) => Promise<Response>) =>
+      (req: NextRequest) => { clerk(); return callback(auth, req); },
+  });
+  const { default: middleware, config } = await import("../../../middleware");
+  const workspace = await import("../../api/build/route");
+  const handlers = {
+    "GET /api/build": workspace.GET,
+    "POST /api/build": workspace.POST,
+    "POST /api/build/product-link": (await import("../../api/build/product-link/route")).POST,
+    "POST /api/build/product-memory": (await import("../../api/build/product-memory/route")).POST,
+    "POST /api/build/product-identity": (await import("../../api/build/product-identity/route")).POST,
+  };
+
+  const { page, documents } = await open(t, { width });
+  // Keep interval polls out of the deliberate request sequence.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  let documentNumber = 0, index = 0;
+  async function next(route: keyof typeof handlers, { status = 200, loseReceipt = false } = {}) {
+    if (documents() !== documentNumber) {
+      documentNumber = documents();
+      index = 0;
+    }
+    const i = index++;
+    await page.waitForFunction(i => window.dearBuildFixture?.calls.length > i, i);
+    const call = await page.evaluate(i => {
+      const { method, url, headers, body, input } = window.dearBuildFixture.calls[i];
+      return { method, url, headers, body, input };
+    }, i);
+    assert.equal(call.method + " " + call.url, route);
+    if (route === "POST /api/build") assert.partialDeepStrictEqual(call.input, { action: "talk" });
+    const origin = "https://estio.co";
+    const req = new NextRequest(origin + call.url, {
+      method: call.method, body: call.body,
+      headers: { ...call.headers, host: "estio.co", origin, "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(unstable_doesMiddlewareMatch({ config, url: req.url }), true);
+    const before = clerk.mock.callCount();
+    const pass = await middleware(req, undefined);
+    assert.equal(pass?.status, 200, route);
+    assert.equal(pass.headers.get("x-middleware-next"), "1");
+    assert.equal(pass.headers.get("location"), null);
+    assert.equal(pass.headers.get("x-middleware-rewrite"), null);
+    assert.equal(clerk.mock.callCount(), before + 1);
+    const result = await handlers[route](req);
+    assert.equal(result.status, status, route);
+    assert.equal(result.headers.get("cache-control"), route.includes("/product-") ? "private, no-store" : "no-store");
+    const text = await result.text();
+    const output: unknown = JSON.parse(text);
+    if (loseReceipt) await page.evaluate(i => window.dearBuildFixture.disconnect(i), i);
+    else await reply(page, i, result.status, text, true);
+    return { ...call, output };
+  }
+  return { page, next, db: fixture.db, session, project: admin.project };
+}

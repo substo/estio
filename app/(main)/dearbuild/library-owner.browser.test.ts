@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { profilesSpec } from "@/lib/build/contract";
+import { ownerIdentityRequest } from "@/lib/build/product-identity-api";
+import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
+import { scanSources } from "@/lib/build/scanner";
+import { libraryBriefingCases, libraryRules } from "@/lib/build/test-fixtures/library-history.test.data";
+import { denied } from "./offline-browser";
+import { openOwner } from "./offline-owner.test.fixture";
+
+const bin = process.env.DEARBUILD_TEST_PG_BIN;
+const library = "app/(main)/studio/(tenant)/library/page.tsx";
+const question = libraryBriefingCases.estio.text;
+const editions = {
+  estio: {
+    name: "Estio", words: "  I added the same URL twice.\n\n  Keep my original notes 📝.  ",
+    reason: "  Private Estio source reason.\n ", rule: libraryRules.current, review: "Keep one copy and retain human input.",
+  },
+  substo: {
+    name: "Substo", words: "  I want each repeated URL to appear separately.  ",
+    reason: "Private Substo source reason.", rule: libraryRules.substo, review: "Each import needs independent notes.",
+  },
+};
+type Edition = keyof typeof editions;
+type Owner = Awaited<ReturnType<typeof openOwner>>;
+const memory = "POST /api/build/product-memory";
+const identity = "POST /api/build/product-identity";
+const workspace = "GET /api/build";
+
+async function history(owner: Owner, target: OwnerMemoryTarget) {
+  const { input, output } = await owner.next(memory);
+  assert.deepEqual(input, { action: "read", target, afterPosition: 0 });
+  const result = ownerMemoryPage.parse(output);
+  assert.deepEqual(result.target, target);
+  assert.equal(result.nextPosition, null);
+  return result.items;
+}
+
+async function recordEdition(owner: Owner, id: string, app: Edition) {
+  const { page, next } = owner;
+  const { ownerMemoryCommand } = await import("@/lib/build/product-memory-store");
+  const target = { app, subjectId: id, kind: "feature", nodeRevision: 1 } as const;
+  const { name, words, reason, rule, review } = editions[app];
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).press("Enter");
+  const field = (name: string) => page.getByRole("textbox", { name, exact: true });
+  const current = page.getByRole("heading", { name: "Current decisions and goals" }).locator("..");
+  await press(name);
+  assert.deepEqual(await history(owner, target), []);
+  await field("Your exact words").fill(words);
+  await field("Reason").fill(reason);
+  await press("Record feedback");
+
+  async function write(action: string, expectedRevision: number) {
+    const { input, output } = await next(memory);
+    const receipt = ownerMemoryReceipt.parse(output);
+    const { recordId, eventId, revision, duplicate } = receipt;
+    assert.equal(duplicate, false);
+    assert.equal(revision, expectedRevision + 1);
+    const command = ownerMemoryCommand.parse((input as { command: unknown }).command);
+    assert.deepEqual(input, { action: "write", target, command });
+    assert.equal(command.action, action);
+    assert.equal(command.expectedRevision, expectedRevision);
+    assert.equal(command.recordId, recordId);
+    assert.equal(command.eventId, eventId);
+    const items = await history(owner, target);
+    const row = items.at(-1)!;
+    assert.partialDeepStrictEqual(row, { recordId, eventId, revision, at: receipt.at });
+    return row;
+  }
+
+  const original = await write("feedback", 0);
+  assert.equal(original.text, words);
+  assert.equal(original.reason, reason);
+  await page.getByText(/^Feedback ·/).press("Enter");
+  const feedback = { recordId: original.recordId, revision: 1 };
+  async function propose(text: string, revision: number) {
+    await press(revision ? "Propose edit" : "Propose decision");
+    await field("Proposed decision").fill(text);
+    await field("Proposal reason").fill("Private draft rationale " + revision);
+    await press("Save proposal");
+    const draft = await write(revision ? "edit" : "draft", revision);
+    assert.equal(draft.text, text);
+    assert.equal(draft.status, "draft");
+    assert.deepEqual(draft.feedback, feedback);
+    return draft;
+  }
+  async function accept(text: string, reason: string, revision: number) {
+    const draft = await propose(text, revision);
+    await press("Review proposal");
+    assert.deepEqual((await history(owner, target)).at(-1), draft);
+    await field("Review reason").fill(reason);
+    await press(revision ? "Replace current decision" : "Accept decision");
+    const accepted = await write(revision ? "supersede" : "accept", revision + 1);
+    assert.equal(accepted.recordId, draft.recordId);
+    assert.equal(accepted.current, true);
+    assert.equal(accepted.text, text);
+    assert.equal(accepted.reason, reason);
+    assert.deepEqual(accepted.feedback, feedback);
+    await current.getByText(text, { exact: true }).waitFor();
+    return accepted;
+  }
+  if (app === "substo") return { original, decision: await accept(rule, review, 0) };
+  const earlier = await accept(libraryRules.previous, "Confirm before a duplicate import.", 0);
+  const decision = await accept(rule, review, 2);
+  assert.equal(decision.recordId, earlier.recordId);
+  // A genuinely pending edit must stay distinct from current guidance on reload and in the briefing.
+  assert.equal((await propose(libraryRules.proposed, 4)).recordId, decision.recordId);
+  await current.getByText(rule, { exact: true }).waitFor();
+  return { original, decision };
+}
+
+test("Library owner goes from a scanned page to reviewed guidance, renamed Product, Talk and briefing",
+  { skip: !bin, timeout: 90_000 }, async t => {
+  const owner = await openOwner(t, bin!, 390);
+  const { page, db, project, next, session } = owner;
+  const { reconcile } = await import("@/lib/build/store");
+  const scan = scanSources("b".repeat(40), [library], () => "export default function Library() { return null; }");
+  const pageId = scan.files[0].id;
+  assert.equal((await reconcile(project, scan)).changed, 1);
+  const profiles = profilesSpec.parse([{ id: "fake", enabled: true, model: "fake", provider: "fake", account: "test",
+    billing: "subscription", options: {}, quotaBucket: "test", taskTypes: ["review"], tools: ["git-read"],
+    dataScope: "estio-repository", quality: 3, concurrency: 1, maxAttempts: 1, fallbacks: [] }]);
+  const control = await db.buildControl.update({ where: { id: "build" }, data: { profiles, paused: true } });
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).press("Enter");
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  const appMap = page.getByRole("region", { name: "The app" });
+  await next(workspace);
+  await appMap.getByRole("button", { name: /^Studio/ }).press("Enter");
+  await appMap.getByRole("button", { name: /^Library/ }).press("Enter");
+  await press("Describe missing feature");
+  const purpose = "Save video URLs in Library without losing human notes.";
+  await name.fill("Add source");
+  await page.getByLabel("Purpose", { exact: true }).fill(purpose);
+  await page.getByLabel("Primary area").selectOption("Studio");
+  await page.getByRole("combobox", { name: "Edition", exact: true }).selectOption("both");
+  await press("Review details");
+  await press("Create feature");
+  const create = await next(identity);
+  const { id } = ownerIdentityRequest.parse(create.input);
+  assert.deepEqual(create.input, { action: "create-feature-from-page", id, pageId, pageRevision: 1,
+    name: "Add source", purpose, app: "both", primaryArea: "Studio" });
+  assert.deepEqual(create.output, { id, revision: 1 });
+  await next(workspace);
+  const row = page.locator('[id="item-' + id + '"]');
+  await row.getByText(/Confirmed .*You can record feedback/).waitFor();
+  await press("Decisions and feedback");
+  const saved = {
+    estio: await recordEdition(owner, id, "estio"),
+    substo: await recordEdition(owner, id, "substo"),
+  };
+  await press("Close decisions and feedback");
+  assert.equal(await db.buildMemoryEvent.count(), 9);
+  assert.equal(await db.buildJob.count(), 0);
+  assert.equal(await db.buildTalk.count(), 0);
+  assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
+
+  await press("Edit name and aliases");
+  await name.fill("Import video");
+  const keep = page.getByRole("checkbox", { name: /Keep “Add source”/ });
+  assert.equal(await keep.isChecked(), false);
+  await keep.check();
+  await press("Review details");
+  await press("Confirm name");
+  const rename = await next(identity);
+  assert.deepEqual(rename.input, { action: "confirm-feature", id, revision: 1, app: "both", primaryArea: "Studio",
+    name: "Import video", aliases: ["Add source"], priorKeys: [] });
+  assert.deepEqual(rename.output, { id, revision: 2 });
+  await next(workspace);
+  await row.getByText(/Confirmed .*You can record feedback/).waitFor();
+  await page.reload();
+  await next(workspace);
+  const search = page.getByRole("searchbox");
+  await search.fill("Add source");
+  await search.press("Enter");
+  const alias = await next("POST /api/build/product-link");
+  assert.deepEqual(alias.input, { alias: "Add source" });
+  assert.deepEqual(alias.output, { kind: "subject", id, primaryArea: "Studio" });
+  await row.getByRole("button", { name: "Decisions and feedback" }).press("Enter");
+  assert.equal(await page.evaluate(() => location.hash), "#!subject/" + id);
+  assert.deepEqual(await db.buildEdge.findMany({ select: { fromId: true, kind: true, toId: true } }),
+    [{ fromId: pageId, kind: "contains", toId: id }]);
+  for (const app of ["estio", "substo"] as const) {
+    const { name, words, reason, rule, review } = editions[app];
+    await press(name);
+    const items = await history(owner, { subjectId: id, nodeRevision: 2, app, kind: "feature" });
+    assert.deepEqual(items[0], saved[app].original);
+    assert.deepEqual(items.filter(i => i.current), [{ ...saved[app].decision, head: app === "substo" }]);
+    if (app === "estio") {
+      assert.partialDeepStrictEqual(items.at(-1), { revision: 5, status: "draft", text: libraryRules.proposed });
+      await page.getByRole("heading", { name: "Pending changes" }).locator("..").getByText(libraryRules.proposed).waitFor();
+    }
+    const current = page.getByRole("heading", { name: "Current decisions and goals" }).locator("..");
+    await current.getByText(rule, { exact: true }).waitFor();
+    await current.getByText("Reason", { exact: true }).press("Enter");
+    await current.getByText(review, { exact: true }).waitFor();
+    await current.getByRole("button", { name: "Show original feedback" }).press("Enter");
+    const source = page.locator("details[open]").filter({ hasText: "Feedback ·" });
+    for (const value of [words, reason]) assert.equal(await source.getByText(value, { exact: true }).textContent(), value);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  }
+  await press("Close decisions and feedback");
+  await press("Ask or change something");
+  const subject = { id, revision: 2, app: "estio" } as const;
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Edition").selectOption("estio");
+  await dialog.getByText("Import video · Estio", { exact: true }).waitFor();
+  await dialog.getByRole("textbox", { name: "Message" }).fill(question);
+  await press("Send");
+  const talk = await next("POST /api/build");
+  assert.deepEqual(talk.input, { action: "talk", subject, text: question });
+  await next(workspace);
+  const talks = await db.buildTalk.findMany();
+  assert.equal(talks.length, 1);
+  const [stored] = talks;
+  assert.equal(stored.state, "queued");
+  assert.equal(stored.threadId, null);
+  assert.deepEqual(stored.profile, profiles[0]);
+  const messages = stored.messages as { at: string; id: string }[];
+  assert.deepEqual(stored.messages, [{ id: messages[0].id, role: "owner", text: question, at: messages[0].at, sent: false }]);
+  assert.deepEqual(stored.plan, { subject, items: [], started: [], runId: "", at: messages[0].at });
+  assert.partialDeepStrictEqual(talk.output, { id: stored.id, state: "queued", plan: stored.plan, messages: stored.messages });
+  await dialog.getByText(question, { exact: true }).first().waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  const { readAgentBriefing } = await import("@/lib/build/agent-briefing");
+  for (const app of ["estio", "substo"] as const) {
+    const result = await readAgentBriefing({ app, question });
+    assert.ok("subject" in result);
+    assert.equal(result.status, "advisory");
+    assert.equal(result.match, "advisory");
+    assert.deepEqual(result.subject, { ...subject, app, name: "Import video", kind: "feature", scope: "both" });
+    const scope = { app, projectId: project.projectId, subjectId: id };
+    const { original, decision } = saved[app];
+    assert.deepEqual(result.scopes, [{ app, omitted: 0, accepted: [{
+      kind: "decision", text: editions[app].rule, reason: editions[app].review,
+      citation: { ...scope, recordId: decision.recordId, revision: app === "estio" ? 4 : 2 },
+      feedbackCitation: { ...scope, recordId: original.recordId, revision: 1 },
+    }] }, { app: "both", accepted: [], omitted: 0 }]);
+    assert.deepEqual(result.openWork, { status: "unknown", reason: null, items: [] });
+    assert.deepEqual(result.release, { status: "unknown" });
+    assert.equal(result.incomplete, true);
+    const selected = await readAgentBriefing({ app, question, selection: { ...subject, app } });
+    assert.ok("subject" in selected);
+    assert.equal(selected.match, "explicit");
+    assert.deepEqual(selected.subject, result.subject);
+    assert.deepEqual(selected.scopes, result.scopes);
+    const { promptBlock, ...data } = result;
+    assert.deepEqual(JSON.parse(promptBlock.split("\n").at(-2)!), data);
+    assert.doesNotMatch(promptBlock, /I added the same URL|I want each repeated URL|Private |submissionId|eventId|aliases/);
+    for (const hidden of [libraryRules.previous, libraryRules.proposed, app === "estio" ? libraryRules.substo : libraryRules.current])
+      assert.ok(!promptBlock.includes(hidden));
+  }
+  const stale = await readAgentBriefing({ app: "estio", question, selection: { ...subject, revision: 1 } });
+  assert.ok("match" in stale);
+  assert.equal(stale.match, "none");
+  assert.equal(stale.reason, "identity");
+  assert.ok(!("subject" in stale) && !("scopes" in stale));
+  assert.ok(!stale.promptBlock.includes(id));
+
+  await t.test("lost receipt on the empty shared history requires an exact owner retry", async () => {
+    await press("Decisions and feedback");
+    await press("Shared history");
+    const target = { app: "both", subjectId: id, kind: "feature", nodeRevision: 2 } as const;
+    assert.deepEqual(await history(owner, target), []);
+    const text = "  Shared note.\nKeep these spaces 📝.  ", reason = "Private shared reason.";
+    await page.getByRole("textbox", { name: "Your exact words" }).fill(text);
+    await page.getByRole("textbox", { name: "Reason", exact: true }).fill(reason);
+    const count = () => page.evaluate(() => window.dearBuildFixture.calls.length);
+    const priorCalls = await count();
+    await press("Record feedback");
+    // Discard the real success only after the handler has committed.
+    const first = await next(memory, { loseReceipt: true });
+    const receipt = ownerMemoryReceipt.parse(first.output);
+    assert.equal(receipt.duplicate, false);
+    assert.equal(receipt.revision, 1);
+    const events = () => db.buildMemoryEvent.findMany({ where: { app: "both" } });
+    const committed = await events();
+    assert.equal(committed.length, 1);
+    const { recordId, eventId, at } = committed[0];
+    const { submissionId } = (first.input as { command: { submissionId: string } }).command;
+    assert.equal(new Set([recordId, eventId, submissionId]).size, 3);
+    assert.deepEqual(first.input, { action: "write", target, command: {
+      action: "feedback", recordId, eventId, submissionId, expectedRevision: 0, text, reason,
+    } });
+    assert.deepEqual(receipt, { recordId, eventId, at: at.toISOString(), revision: 1, duplicate: false });
+    await page.getByText(/couldn’t confirm whether/).waitFor();
+    assert.equal(await count(), priorCalls + 1);
+    await press("Retry same feedback");
+    const retry = await next(memory);
+    assert.equal(retry.body, first.body);
+    assert.deepEqual(retry.output, { ...receipt, duplicate: true });
+    const items = await history(owner, target);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].eventId, eventId);
+    assert.equal(items[0].text, text);
+    await page.getByText("Feedback recorded.", { exact: true }).waitFor();
+    assert.deepEqual(await events(), committed);
+  });
+
+  assert.equal(await db.buildMemoryEvent.count(), 10);
+  assert.equal(await db.buildJob.count(), 0);
+  assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
+  assert.deepEqual(await db.buildTalk.findMany(), [stored]);
+  session.actor = {};
+  await press("Estio");
+  await next(memory, { status: 403 });
+  await denied(page);
+  assert.deepEqual(await readAgentBriefing({ app: "estio", question }), { status: "denied" });
+});
