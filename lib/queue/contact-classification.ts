@@ -155,9 +155,12 @@ export async function initContactClassificationWorker() {
             console.error(`[Queue] Contact classification job failed (${job?.id || "unknown"}): ${err.message}`);
         });
 
-        await enqueueActiveContactClassificationRuns().catch((error) => {
-            console.error("[Queue] Failed to enqueue active contact classification runs on startup:", error);
+        // Staging must not recover locks or enqueue jobs before ownership passes.
+        const recover = () => enqueueActiveContactClassificationRuns().catch(() => {
+            console.error("Error: Contact classification recovery failed");
         });
+        if (process.env.PROCESS_ROLE === "crm-worker") worker.once("resumed", recover);
+        else await recover();
 
         return worker;
     })();

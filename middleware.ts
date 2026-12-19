@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
+import { forwardingRejection } from "@/lib/ops/action-forwarding";
 import { APP_DOMAIN, APP_URL, SYSTEM_DOMAINS } from "@/lib/app-config";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
@@ -208,6 +209,10 @@ function withPublicSiteHeaders(response: NextResponse) {
 // Standard Middleware for Production (Live Keys)
 // With Live Keys, Clerk handles domain logic natively.
 export default async function middleware(req: NextRequest, evt: any) {
+  const rejected = forwardingRejection(req.method, req.headers);
+  if (rejected) {
+    return new NextResponse(null, { status: rejected, headers: { "Cache-Control": "no-store" } });
+  }
   if (isSubstoSitePath(req.nextUrl.pathname) && getRequestBrand(req) !== "substo") {
     return new NextResponse("Not Found", { status: 404 });
   }

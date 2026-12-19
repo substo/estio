@@ -63,10 +63,13 @@ class SlotTests(unittest.TestCase):
                 self.assertFalse(slot.quiet_legacy(hold))
                 hold.with_name("legacy-idle").write_text("55")
                 self.assertTrue(slot.quiet_legacy(hold))
+                self.assertFalse(slot.quiet_legacy(hold, []))
+                self.assertFalse(slot.quiet_legacy(hold, [
+                    {"name":"estio-crm-green","pid":56,"pm2_env":{"status":"online"}}]))
             with patch.object(slot, "BASE", self.root), patch.object(slot,"STATE",self.state), \
                  patch.object(slot,"current",return_value=True), patch.object(slot,"idle",return_value=True), \
                  patch.object(slot.time,"monotonic",side_effect=[0,0,10,30,900]), patch.object(slot.time,"sleep") as wait, \
-                 patch.object(slot.subprocess,"check_output",return_value=b'[{"name":"estio-app-blue"}]'), \
+                 patch.object(slot.subprocess,"check_output",return_value=b'[{"name":"estio-app-blue"},{"name":"estio-crm-green","pid":55,"pm2_env":{"status":"online"}}]'), \
                  patch.object(slot.subprocess,"run") as run:
                 slot.retire("blue","first",900)
                 self.assertEqual(wait.call_count, 2 if expected == 30 else 3)

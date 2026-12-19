@@ -78,16 +78,23 @@ test("bundled CRM entrypoint starts all five real factories paused and follows p
       async pause(){this.paused=true}
       isPaused(){return this.paused}
       isRunning(){return !this.paused}
-      resume(){this.paused=false}
+      resume(){this.paused=false;this.emit("resumed")}
       async close(){}
     }
     module.exports={Worker};
+  `);
+  const recovery = path.join(dir,"recovery.cjs");
+  fs.writeFileSync(recovery, `
+    module.exports={
+      recoverStaleContactClassificationRuns:async()=>require("node:fs").appendFileSync("recoveries","1"),
+      listActiveContactClassificationRunIds:async()=>[],
+    };
   `);
   const preload = path.join(dir,"offline.cjs");
   fs.writeFileSync(preload, 'require("node:net").Socket.prototype.connect = () => { throw Error("offline test"); };');
   require("esbuild").buildSync({
     entryPoints:["instrumentation.ts"], platform:"node", format:"cjs", bundle:true, packages:"external",
-    alias:{"bullmq":stub, "server-only":require.resolve("next/dist/compiled/server-only/empty")},
+    alias:{"bullmq":stub,"@/lib/ai/contact-classification/job":recovery, "server-only":require.resolve("next/dist/compiled/server-only/empty")},
     outfile:path.join(green,".next/server/instrumentation.js"),logLevel:"error",
   });
   const child = spawn(process.execPath, ["--require",preload,path.resolve("scripts/start-crm-worker.cjs")],
@@ -105,11 +112,13 @@ test("bundled CRM entrypoint starts all five real factories paused and follows p
     assert.fail(status+" "+error);
   }
   await expect("paused");
+  assert(!fs.existsSync(path.join(green,"recoveries")));
   const names=fs.readFileSync(path.join(green,"workers"),"utf8").trim().split("\n");
   assert.equal(new Set(names).size,5);
   point(green);
   release("green");
   await expect("active");
+  assert.equal(fs.readFileSync(path.join(green,"recoveries"),"utf8"),"1");
   point(blue);
   await expect("paused");
   child.kill("SIGTERM");

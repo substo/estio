@@ -90,7 +90,10 @@ export const brief = sample
       .pick({ connections: true, limit: true, locks: true, slow: true, waiting: true, latency: true })
       .nullable(),
     services: z
-      .array(service.pick({ role: true, crashes: true, errors: true, exhausted: true, phase: true, peak: true }))
+      .array(service.pick({
+        role: true, crashes: true, errors: true, exhausted: true, phase: true, peak: true,
+        forwardLoops: true, forwardBusy: true, forwardTimeouts: true,
+      }))
       .max(7),
     events: z.array(checks).max(48),
     activity: report.shape.activity.element.array().max(8).optional(),
@@ -218,11 +221,15 @@ export function describe(b: Brief, kind: Kind, prior: string) {
       `Over ${Math.round((b.at - priorHost.at) / minute)} min, disk use ${delta(h.disk - h.free - priorHost.disk)} and memory use ${delta(h.memory - h.available - priorHost.ram)}.`,
     );
   }
-  for (const p of b.services)
+  for (const p of b.services) {
     lines.push(
       `${p.role} had ${p.crashes} unexpected restarts, ${p.errors} errors, ${p.exhausted} heap failures` +
         (p.peak === null ? "." : `, peak heap ${p.peak} MiB.`) + (p.phase ? ` Slot state: ${p.phase}.` : ""),
     );
+    if (p.forwardLoops || p.forwardBusy || p.forwardTimeouts) {
+      lines.push(`Server Actions on ${p.role} had ${p.forwardLoops ?? 0} blocked repeat forwards, ${p.forwardBusy ?? 0} capacity refusals and ${p.forwardTimeouts ?? 0} header timeouts.`);
+    }
+  }
   if (b.release)
     lines.push(`Active release ${b.release.revision} (${b.release.slot}), published ${utc(b.release.at)}.`);
   const transition = [...open, ...cleared].find((e) => e.switching)?.switching;

@@ -48,12 +48,17 @@ def current(old, token, base=BASE, caddy=Path("/etc/caddy/Caddyfile")):
             ports == {str(PORTS[target])})
 
 
-def quiet_legacy(hold):
+def quiet_legacy(hold, apps=None):
     if not hold.exists():
         return True
     idle_file = hold.with_name("legacy-idle")
     try:
         pid = idle_file.read_text().strip()
+        if apps is not None:
+            slot = hold.resolve().parent.parent.name.removeprefix("estio-app-")
+            if not any(p.get("name") == "estio-crm-" + slot and str(p.get("pid")) == pid
+                       and p.get("pm2_env", {}).get("status") == "online" for p in apps):
+                return False
         return (pid.isdigit() and 0 <= time.time() - idle_file.stat().st_mtime < 3 and
                 hold.with_name("crm-state").read_text().strip() == pid + " paused")
     except OSError:
@@ -82,10 +87,14 @@ def retire(old, token, grace):
                     if idle(PORTS[old]) and quiet_legacy(legacy):
                         name = "estio-app-" + old
                         apps = json.loads(subprocess.check_output(["pm2", "jlist"], timeout=10))
+                        if not quiet_legacy(legacy, apps):
+                            quiet = None
+                            continue
                         if any(p["name"] == name for p in apps):
                             subprocess.run(["pm2", "delete", name], check=True, timeout=60)
-                        legacy.unlink(missing_ok=True)
+                        # Do not let a reboot restore embedded consumers alongside the new worker.
                         subprocess.run(["pm2", "save"], check=True, timeout=20)
+                        legacy.unlink(missing_ok=True)
                         return
         else:
             quiet = None

@@ -70,13 +70,22 @@ export function tail(path: string, old: Positions, next: Positions) {
   }
 }
 export function classify(text: string) {
+  let forwardLoops = 0, forwardBusy = 0;
+  for (const [, loops, busy] of text.matchAll(/\[action-guard\] loops=(\d{1,9}) busy=(\d{1,9})\b/g)) {
+    forwardLoops += Number(loops);
+    forwardBusy += Number(busy);
+  }
+  const forwardTimeouts = text.match(/failed to forward action response TypeError: fetch failed[^\r\n]*(?:\r?\n[^\r\n]*){0,6}UND_ERR_HEADERS_TIMEOUT/g)?.length ?? 0;
   return {
+    ...(forwardLoops ? { forwardLoops } : {}),
+    ...(forwardBusy ? { forwardBusy } : {}),
+    ...(forwardTimeouts ? { forwardTimeouts } : {}),
     ...memory(text),
     exhausted: text.match(/FATAL ERROR:.*(?:heap limit|heap out of memory)/gi)?.length ?? 0,
-    errors:
+    errors: Number(!!(forwardLoops || forwardBusy || forwardTimeouts)) + (
       text.match(
         /\[process\] (?:uncaughtException|unhandledRejection)|\[health-error\] (?:estio|substo|other) |^\s*(?:Error|TypeError|RangeError|PrismaClient\w*Error):/gm,
-      )?.length ?? 0,
+      )?.length ?? 0),
     estio: text.match(/\[health-error\] estio /g)?.length ?? 0,
     substo: text.match(/\[health-error\] substo /g)?.length ?? 0,
   };

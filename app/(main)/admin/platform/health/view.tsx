@@ -160,6 +160,11 @@ function DatabasePanel({ d }: { d: Sample["db"] }) {
     </section>
   );
 }
+function forwardCounts(p: Pick<Report["activity"][number], "forwardLoops" | "forwardBusy" | "forwardTimeouts">) {
+  if (!p.forwardLoops && !p.forwardBusy && !p.forwardTimeouts) return null;
+  return `Server Actions · ${p.forwardLoops ?? 0} repeat forwards blocked · ${p.forwardBusy ?? 0} refused at capacity · ${p.forwardTimeouts ?? 0} header timeouts`;
+}
+
 function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
   return (
     <section className={styles.card}>
@@ -201,6 +206,7 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
                   {p.gcMs !== undefined && " · " + p.gcCount + " garbage collections in " + p.gcMs + " ms"}
                 </p>
               )}
+              {forwardCounts(p) && <p>{forwardCounts(p)}</p>}
               {p.work?.length ? (
                 <>
                   <p>Heap samples cover the whole process while each workload ran. Workloads can overlap.</p>
@@ -221,6 +227,7 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
             <p key={e.at + e.role}>
               {time(e.at)} · {names[e.role]}{e.phase && " · " + e.phase} · {e.revision ?? "Unknown release"} ·{" "}
               {e.planned ? "Release restart" : e.crashes + " unexpected restarts"} · {e.errors} errors ·{" "}
+              {forwardCounts(e) && <span>{forwardCounts(e)} · </span>}
               {e.work?.map(w => <span key={w.name}>{w.name} · {w.started} started · Process peak {w.peak} MiB · </span>)}
               {e.exitCode !== undefined && "PM2 exit code " + e.exitCode + " · "}
               {e.exhausted} heap failures{e.peak !== null ? " · Peak sample " + e.peak + " MiB" : ""}

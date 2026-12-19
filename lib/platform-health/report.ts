@@ -10,15 +10,18 @@ const pct = count.max(100);
 const slot = z.enum(["blue", "green"]);
 const revision = z.string().regex(/^[a-f0-9]{8}$/);
 export const release = z.object({ slot, revision, at: count });
-export const workloads = ["api", "page", "cron", "whatsapp", "sms", "lid", "contacts", "property"] as const;
+export const workloads = ["api", "page", "cron", "forward", "whatsapp", "sms", "lid", "contacts", "property"] as const;
 const diagnostics = {
-  work: z.array(z.object({ name: z.enum(workloads), started: count, active: count, peak: count })).max(8).optional(),
+  work: z.array(z.object({ name: z.enum(workloads), started: count, active: count, peak: count })).max(workloads.length).optional(),
   phase: z.enum(["serving", "draining", "candidate", "inactive", "unknown"]).optional(),
   processRevision: revision.optional(),
   pid: count.optional(),
   limit: count.optional(),
   gcCount: count.optional(),
   gcMs: count.optional(),
+  forwardLoops: count.optional(),
+  forwardBusy: count.optional(),
+  forwardTimeouts: count.optional(),
   exitCode: z.number().int().optional(),
   peakPid: count.optional(),
   peakAt: count.optional(),

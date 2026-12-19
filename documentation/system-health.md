@@ -123,3 +123,5 @@ The process sampler reports an interval peak, the PID for that peak, its V8 heap
 Compare the peak PID with the last PID, PM2 counter change and exit code, kernel kill delta, workload counts and both probes. A PM2 exit code can describe a wrapper. A periodic sample can miss the final allocation. An unmatched fatal signature has no exact exit attribution. Use an isolated synthetic replay to investigate a repeating workload. Never capture message contents, request paths, job payloads or heap dumps in the health report.
 
 See [worker handoff and validation](2026-12-18/web-memory-drain.md).
+
+The service panel also counts blocked repeat Server Action forwards, capacity refusals and header timeouts. Review [heap evidence and forwarding checks](2026-12-19/web-worker-heap.md) when these counts rise.

@@ -2,7 +2,8 @@ import { getHeapStatistics } from "node:v8";
 import { monitorEventLoopDelay, PerformanceObserver } from "node:perf_hooks";
 import { channel } from "node:diagnostics_channel";
 import type { Worker } from "bullmq";
-import type { ServerResponse } from "node:http";
+import { createForwardingGuard } from "./action-forwarding";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const FLAG = Symbol.for("estio.processDiagnostics");
 const mb = (bytes: number) => Math.round(bytes / 1048576);
@@ -40,11 +41,12 @@ export function installProcessDiagnostics(intervalMs = 60_000) {
   scope[FLAG] = true;
   process.on("uncaughtExceptionMonitor", (_error, origin) => console.error("[process] uncaughtException", origin));
   process.on("unhandledRejection", () => console.error("[process] unhandledRejection"));
+  const forwarding = createForwardingGuard();
   if (process.env.PROCESS_ROLE === "web") {
     channel("http.server.request.start").subscribe(message => {
-      const { request, response } = message as { request: { url?: string }; response: ServerResponse };
+      const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
       const path = request.url ?? "";
-      const name = path.startsWith("/api/cron/") ? "cron" : path.startsWith("/api/") ? "api" : "page";
+      const name = forwarding.observe(request, response) ? "forward" : path.startsWith("/api/cron/") ? "cron" : path.startsWith("/api/") ? "api" : "page";
       response.once("close", start(name));
     });
   }
@@ -69,6 +71,8 @@ export function installProcessDiagnostics(intervalMs = 60_000) {
       }
       counts.started = counts.peak = 0;
     }
+    const { loops, busy } = forwarding.sample();
+    if (loops || busy) console.warn(`[action-guard] loops=${loops} busy=${busy}`);
     console[maxMs >= 1000 ? "warn" : "log"](
       `[process] pid=${process.pid} uptimeS=${Math.round(process.uptime())} rssMb=${mb(rss)} heapMb=${mb(heapUsed)}/${mb(heapTotal)} loopLagP99Ms=${p99Ms}` +
       ` loopLagMaxMs=${maxMs} limitMb=${mb(getHeapStatistics().heap_size_limit)} externalMb=${mb(external)} buffersMb=${mb(arrayBuffers)} handles=${process.getActiveResourcesInfo().length}` +
