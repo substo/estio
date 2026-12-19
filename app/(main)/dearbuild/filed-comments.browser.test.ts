@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import type { Locator, Page } from "playwright";
 import type { FeatureComments } from "@/lib/build/feature-comments-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
+import type { LibraryAssociationReview } from "@/lib/build/review-note-association-api";
 import type { RoutingStatus } from "@/lib/build/routing-owner-status-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { call, denied, open, pollingStopped, reply } from "./offline-browser";
@@ -49,17 +50,22 @@ async function start(t: TestContext, width: number) {
   await reply(page, 0, 200, snapshot());
   await page.getByRole("heading", { name: "Product", exact: true }).waitFor();
   let next = 1;
-  async function expect(input: OwnerMemoryRequest) {
+  async function request(url: string, input: unknown) {
     const current = next++;
-    await call(page, current, "/api/build/product-memory", input);
-    return { reply: (value: unknown, status = 200) => reply(page, current, status, value) };
+    await call(page, current, url, input);
+    return {
+      reply: (value: unknown, status = 200) => reply(page, current, status, value),
+      disconnect: () => page.evaluate(i => window.dearBuildFixture.disconnect(i), current),
+    };
   }
   async function product(node: WorkspaceNode) {
     const current = next++;
     await call(page, current);
     await reply(page, current, 200, snapshot(node));
   }
-  return { page, expect, product };
+  const expect = (input: OwnerMemoryRequest) => request("/api/build/product-memory", input);
+  const filing = (input: unknown) => request("/api/build/review-note-association", input);
+  return { page, expect, filing, product };
 }
 const indexRequest = (value: FeatureComments = index) => ({ action: "feature-comments", target: value.target }) as const;
 const detailRequest = { action: "read-review-note", eventId } as const;
@@ -269,4 +275,191 @@ test("the index ignores malformed successes and a late 404 closes Product memory
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.doesNotMatch(await page.locator("body").textContent() ?? "", /Private upstream message/);
   assert.equal(await count(page), 4);
+});
+
+const removal = { ...routing, current: { revision: 5, disposition: "undecided", target: null } } satisfies RoutingStatus;
+const reviewRequest = { action: "review", eventId } as const;
+
+async function selectSavedComment({ page, expect }: Awaited<ReturnType<typeof start>>) {
+  const saved = page.getByRole("dialog", { name: "Saved comments" });
+  await button(page, "Saved comments").press("Enter");
+  await (await expect({ action: "recent-review-notes" })).reply({
+    items: [{ eventId, recordedAt, kind: "page", placementKey: null }], partial: false,
+  });
+  await button(saved, /^Library page/).press("Enter");
+  await (await expect(detailRequest)).reply(note);
+  return saved;
+}
+
+async function closeDialog(page: Page, view: Locator, opener: Locator) {
+  await page.keyboard.press("Escape");
+  await view.waitFor({ state: "detached" });
+  await focused(opener);
+}
+
+function filingReview(revision: number, assigned: boolean): LibraryAssociationReview {
+  const featureTarget = { id: feature.id, revision: 2 };
+  return {
+    status: "review", eventId,
+    current: { revision, recordedAt, target: assigned ? featureTarget : null, disposition: "idea", reason: null, outcome: null },
+    choices: { status: "suggestion", eventId, partial: false, reason: "linked-name", candidates: [{
+      ...featureTarget, name: feature.spec.name, purpose: feature.spec.purpose, app: "both",
+      match: "name", placement: "consistent", link: "verified",
+    }] },
+    options: [
+      { action: "file", target: featureTarget, expectedRevision: revision, reviewRef: "a".repeat(180),
+        changeId: "abcdef01-2345-4678-9abc-00000000400" + revision },
+      { action: "unfile", target: null, expectedRevision: revision, reviewRef: "b".repeat(180),
+        changeId: "abcdef01-2345-4678-9abc-00000000500" + revision },
+    ],
+  };
+}
+
+test("a delivery removal excludes the older Product reference without hiding another event", async t => {
+  const fixture = await start(t, 390);
+  const { page, expect, filing } = fixture;
+  await edition(page, "estio");
+  await expand(page);
+
+  const saved = await selectSavedComment(fixture);
+  await button(saved, "Review filing").press("Enter");
+  await (await filing(reviewRequest)).reply({ error: "Review note filing disabled" }, 404);
+  await saved.getByText(/Filing and correction history are disabled/).waitFor();
+  await button(saved, "Check delivery").press("Enter");
+  await (await expect(routingRequest)).reply(removal);
+  await saved.getByText("Unfiled · Assignment removed").waitFor();
+  await closeDialog(page, saved, button(page, "Saved comments"));
+
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest())).reply(index);
+  const filed = dialog(page);
+  await filed.getByText(/Request · Saved feature revision 3/).waitFor();
+  assert.equal(await filed.getByRole("listitem").count(), 1);
+
+  await button(filed, "Refresh filed comments").press("Enter");
+  await (await expect(indexRequest())).reply({ ...index, items: [idea] });
+  await filed.getByText(/No filed comments could be verified/).waitFor();
+  assert.equal(await filed.getByRole("listitem").count(), 0);
+
+  await page.reload();
+  await call(page, 0);
+  await reply(page, 0, 200, snapshot());
+  await page.getByRole("heading", { name: "Product", exact: true }).waitFor();
+  await edition(page, "estio");
+  await expand(page);
+  await trigger(page).press("Enter");
+  await call(page, 1, "/api/build/product-memory", indexRequest());
+  await reply(page, 1, 200, index);
+  await filed.getByText(/Idea · Saved feature revision 2/).waitFor();
+  assert.equal(await filed.getByRole("listitem").count(), 2);
+});
+
+test("a Product routing check rejects older delivery and filing reviews in Saved comments", async t => {
+  const fixture = await start(t, 1440);
+  const { page, expect, filing } = fixture;
+  await edition(page, "estio");
+  await expand(page);
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest())).reply(index);
+  const filed = dialog(page);
+  await button(filed, /^Comment 2/).press("Enter");
+  await (await expect(indexRequest())).reply(index);
+  await (await expect(detailRequest)).reply(note);
+  await (await expect(routingRequest)).reply(removal);
+  await (await expect(indexRequest())).reply(index);
+  await filed.getByText(/Check this list and choose again/).waitFor();
+  await closeDialog(page, filed, trigger(page));
+
+  const saved = await selectSavedComment(fixture);
+  await button(saved, "Check delivery").press("Enter");
+  await (await expect(routingRequest)).reply(routing);
+  await saved.getByText(/Couldn’t check delivery/).waitFor();
+  assert.equal(await saved.getByText("Change 4 · Idea", { exact: true }).count(), 0);
+  await button(saved, "Review filing").press("Enter");
+  const expectedHeading = saved.getByRole("heading", { name: "Comment filing · Estio" });
+  await focused(expectedHeading);
+  await (await filing(reviewRequest)).reply(filingReview(4, true));
+  await saved.getByText(/Couldn’t check the current filing/).waitFor();
+  assert.equal(await saved.getByRole("heading", { name: "Current filing" }).count(), 0);
+  await button(saved, "Refresh filing").press("Enter");
+  await (await filing(reviewRequest)).reply(filingReview(5, false));
+  await saved.getByText("Unfiled · Assignment removed", { exact: true }).waitFor();
+  await button(saved, "Back to features").press("Enter");
+  await focused(button(saved, "Review filing"));
+  await button(saved, "Refresh delivery").press("Enter");
+  await (await expect(routingRequest)).reply(removal);
+  await saved.getByText("Unfiled · Assignment removed", { exact: true }).waitFor();
+  assert.equal(await saved.getByText(exact.trim()).textContent(), exact);
+});
+
+test("an exact older receipt resolves a retry and a late correction advances Product", async t => {
+  const fixture = await start(t, 1440);
+  const { page, expect, filing } = fixture;
+  await edition(page, "estio");
+  await expand(page);
+  const saved = await selectSavedComment(fixture);
+  const panel = saved.getByRole("region", { name: "Comment filing" });
+  const reason = "  Keep the original note.\n ";
+  const why = panel.getByRole("textbox", { name: "Why (optional)" });
+  const filed = dialog(page);
+  const newer = { ...index, items: [{ ...idea, classificationRevision: 5 }] };
+
+  async function submitRemoval(revision: number, draft?: string) {
+    await panel.getByRole("radio", { name: "Remove assignment" }).check();
+    await panel.getByRole("radio", { name: /^Undecided/ }).check();
+    if (draft) await why.fill(draft);
+    await button(panel, "Confirm removal").press("Enter");
+    const command = { ...filingReview(revision, true).options[1], eventId, disposition: "undecided",
+      ...(draft ? { reason: draft } : {}) };
+    return { request: await filing(command), command };
+  }
+  const receipt = (revision: number, changeId: string) => ({ status: "saved", revision, changeId, eventId, recordedAt });
+  await button(saved, "Review filing").press("Enter");
+  await (await filing(reviewRequest)).reply(filingReview(3, true));
+  const first = await submitRemoval(3, reason);
+  await first.request.disconnect();
+  await button(panel, "Retry same change").waitFor();
+  await closeDialog(page, saved, button(page, "Saved comments"));
+
+  await trigger(page).press("Enter");
+  await (await expect(indexRequest())).reply(newer);
+  await button(filed, /^Comment 1/).waitFor();
+  await closeDialog(page, filed, trigger(page));
+
+  await selectSavedComment(fixture);
+  await button(saved, "Review filing").press("Enter");
+  await (await filing(reviewRequest)).reply(filingReview(5, true));
+  assert.equal(await panel.getByText(reason.trim()).textContent(), "Why · " + reason);
+  await button(panel, "Retry same change").press("Enter");
+  const retry = await filing(first.command);
+  const bodies = await page.evaluate(() => window.dearBuildFixture.calls
+    .filter(call => call.url === "/api/build/review-note-association" && (call.input as { action?: string }).action === "unfile")
+    .map(call => call.body));
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0], bodies[1]);
+  await retry.reply(receipt(4, first.command.changeId));
+  await (await filing(reviewRequest)).reply(filingReview(4, false));
+  await panel.getByText("Change 4 was saved.").waitFor();
+  await panel.getByText(/Couldn’t check the current filing/).waitFor();
+  assert.equal(await panel.getByRole("heading", { name: "Current filing" }).count(), 0);
+  assert.equal(await button(panel, "Retry same change").count(), 0);
+
+  await button(panel, "Refresh filing").press("Enter");
+  await (await filing(reviewRequest)).reply(filingReview(5, true));
+  await why.waitFor();
+  assert.equal(await why.inputValue(), "");
+  const latest = await submitRemoval(5);
+  await closeDialog(page, saved, button(page, "Saved comments"));
+  await trigger(page).press("Enter");
+  await filed.getByText(/Wait for the filing check to finish, then refresh/).waitFor();
+  assert.equal(await button(filed, "Refresh filed comments").isDisabled(), true);
+  await latest.request.reply(receipt(6, latest.command.changeId));
+
+  await filed.getByText(/Refresh filed comments to check for filing changes/).waitFor();
+  await focused(button(filed, "Refresh filed comments"));
+  await button(filed, "Refresh filed comments").press("Enter");
+  await (await expect(indexRequest())).reply(newer);
+  await filed.getByText(/No filed comments could be verified/).waitFor();
+  assert.equal(await filed.getByRole("listitem").count(), 0);
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
 });

@@ -6,7 +6,7 @@ The result shows the current assignment at the time of the check. It distinguish
 
 **Compare features** is a separate read. The check shows a feature name only when a complete authorized comparison contains the exact feature ID and revision. The routing result must also confirm that the comparison matches the filing. The panel shows the saved reference and asks for review when the comparison is stale or unknown. [Feature view](../../app/(main)/dearbuild/review-note-features-view.tsx)
 
-Opening the filing review clears any delivery result and marks the open disclosure for refresh. Returning from filing keeps draft prose and the exact uncertain command available. Wait for a filing response that is still in progress before checking delivery. The session keeps the highest validated classification revision per event, including a late filing receipt. A refresh, closure or note change discards obsolete responses. The access boundary still handles late denials. [Filing session](../../app/(main)/dearbuild/use-comment-filing.ts)
+Opening the filing review clears any delivery result and marks the open disclosure for refresh. Returning from filing keeps draft prose and the exact uncertain command available. Wait for a filing response that is still in progress before checking delivery. A delivery check or filing review must match or exceed the latest validated revision for that comment in Product or Saved comments. An exact older receipt can confirm a saved change. The subsequent review still requires the latest known revision. A refresh, closure or note change discards obsolete view results. The access boundary still handles late denials. [Filing session](../../app/(main)/dearbuild/use-comment-filing.ts)
 
 ## Local checks
 

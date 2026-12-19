@@ -47,9 +47,10 @@ export function useCommentDelivery({ eventId, session, filing, comparisonPending
       // Keep obsolete reads under the shared access signal so late denials still apply.
       const value = await session.request(input);
       if (!active()) return;
-      const data = routingStatusFor(eventId, filing.minimumRevision(eventId)).parse(value);
+      const { filedComments } = session;
+      const data = routingStatusFor(eventId, filedComments.minimum(eventId)).parse(value);
       if (data === null) return missing();
-      filing.observeRevision(eventId, data.current?.revision ?? 0);
+      if (data.current) filedComments.remember(eventId, data.current.revision, true);
       setCheck({ state: "ready", data });
     } catch (error) {
       if (error instanceof BuildRequestError && error.status === 404) disable();

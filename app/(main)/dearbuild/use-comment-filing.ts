@@ -13,11 +13,10 @@ type Draft = { reason: string; outcome: string };
 type Recovery = { draft: Draft; pending?: FilingIntent };
 const empty = { reason: "", outcome: "" };
 
-// Drafts, revision floors and unresolved writes survive leaving a comment.
+// Drafts and unresolved writes survive leaving a comment.
 export function useFilingSession(unavailable: boolean) {
-  const { association, isDenied } = useBuildRequests();
+  const { association, isDenied, filedComments } = useBuildRequests();
   const [records] = useState(() => new Map<string, Recovery>());
-  const [revisions] = useState(() => new Map<string, number>());
   const [writes, setWrites] = useState(() => new Map<string, number>());
   const [disabled, setDisabled] = useState(false);
   const stopped = useRef(false);
@@ -25,11 +24,8 @@ export function useFilingSession(unavailable: boolean) {
   useLayoutEffect(() => {
     memoryAvailable.current = !unavailable;
     if (unavailable) setWrites(new Map());
-    return () => {
-      memoryAvailable.current = false;
-      revisions.clear();
-    };
-  }, [revisions, unavailable]);
+    return () => { memoryAvailable.current = false; };
+  }, [unavailable]);
   useLayoutEffect(() => {
     stopped.current = unavailable || disabled;
     if (stopped.current) records.clear();
@@ -50,10 +46,6 @@ export function useFilingSession(unavailable: boolean) {
       throw error;
     }
   }
-  const minimumRevision = (eventId: string) => revisions.get(eventId) ?? 0;
-  function observeRevision(eventId: string, revision: number) {
-    if (memoryAvailable.current && !isDenied() && revision > minimumRevision(eventId)) revisions.set(eventId, revision);
-  }
   function countWrite(eventId: string, delta: number) {
     if (!memoryAvailable.current || isDenied()) return;
     setWrites(previous => {
@@ -68,15 +60,13 @@ export function useFilingSession(unavailable: boolean) {
     const { eventId } = command;
     countWrite(eventId, 1);
     try {
-      const receipt = associationReceiptFor(command).parse(await send(command));
-      // A late receipt raises the floor without changing the saved retry command.
-      if (receipt) observeRevision(eventId, receipt.revision);
-      return receipt;
+      // The transport records validated receipts even after this editor closes.
+      return associationReceiptFor(command).parse(await send(command));
     } finally {
       countWrite(eventId, -1);
     }
   }
-  return { records, disabled, send, submit, available: () => !stopped.current, minimumRevision, observeRevision,
+  return { records, disabled, send, submit, available: () => !stopped.current, minimumRevision: filedComments.minimum,
     writing: (eventId: string) => writes.has(eventId) };
 }
 export type FilingSession = ReturnType<typeof useFilingSession>;
@@ -171,7 +161,6 @@ export function useCommentFiling({ eventId, filing, canRequest, missing }: Filin
       if (!active()) return;
       const snapshot = associationReviewFor(eventId, filing.minimumRevision(eventId)).parse(value);
       if (!snapshot) return unavailable();
-      filing.observeRevision(eventId, snapshot.current?.revision ?? 0);
       setReview(snapshot);
     } catch (error) {
       if (!active()) return;

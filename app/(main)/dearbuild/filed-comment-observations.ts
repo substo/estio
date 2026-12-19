@@ -1,5 +1,5 @@
-// One Workspace session. Keep revisions and change signals without retaining
-// commands, receipts, or original prose.
+// Shared by Product and Saved comments for one Workspace session. Keep only
+// revision floors and change signals here.
 export function filedCommentObservations() {
   const minimums = new Map<string, number>();
   const listeners = new Set<() => void>();

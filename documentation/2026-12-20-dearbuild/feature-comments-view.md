@@ -12,7 +12,7 @@ The [Product memory session](../../app/(main)/dearbuild/product-memory.tsx) send
 
 The original lookup checks the event and time directly. It can therefore retrieve an observation outside Saved comments' recent 20. The view then checks the exact routing head and target. A removed assignment, a correction or conflicting evidence clears the selection and requires a fresh choice. A Product conflict refreshes Product and requires the owner to reopen the feature's current view.
 
-The [session observations](../../app/(main)/dearbuild/filed-comment-observations.ts) keep the highest validated classification revision per event. The existing filing transport contributes observed review and receipt revisions. A filing submission and its settlement invalidate the displayed index. If a submission is pending, wait for the response and explicitly refresh. An uncertain reply can still have saved a change. Each feature reads its own index on the next open.
+Product and Saved comments share the highest validated classification revision for each event in the Workspace session. A removal seen in **Check delivery** excludes the older assignment from the Product index. The existing filing transport contributes review and receipt revisions, including valid receipts that arrive after the dialog closes. A filing submission and its settlement invalidate the displayed index. If a submission is pending, wait for the response and refresh the index. An uncertain reply can still have saved a change. Each feature reads its own index on the next open. [Session observations](../../app/(main)/dearbuild/filed-comment-observations.ts)
 
 Requests share the Workspace access signal. Close and refresh discard obsolete results. Late access denial clears the Workspace. A 404 on these reads closes Product memory for the session. These reads provide separate observations. A correction can commit after the last check. Use the existing **Review filing** flow for changes.
 
@@ -54,4 +54,12 @@ suites+=(
 
 The owner opened an original behind 25 newer observations. A rename kept the comment available. A correction between reads removed it from the previous feature. Explicit removal left no current feature assignment. The desktop and phone checks preserved unsent feedback and a name edit.
 
-The two views record the highest observed revision in separate places. A response that predates an observation in the other view still needs a regression test. The next check must cover both directions and preserve receipt recovery for an older command. The per-feature list remains limited to 20 references.
+At this checkpoint the two views tracked filing revisions separately. The follow-up below unifies them. The per-feature list remains limited to 20 references.
+
+## Shared revision verification
+
+On base `90677594`, offline Chrome showed the original in Product under assignment 4 after **Check delivery** had seen removal 5. After Product saw removal 5, Saved comments accepted both delivery and filing review at 4. The regression checks now reject both stale paths. They also check another event, a fresh Workspace session, and recovery of an exact older receipt. A late successful correction raises the minimum for the next Product refresh. [Browser checks](../../app/(main)/dearbuild/filed-comments.browser.test.ts)
+
+All 123 intercepted Chrome tests and three real-handler journeys passed with zero skips. The intercepted suites were `filed-comments`, `review-note-filing`, `access-denial`, `saved-comments`, `review-note-features-view` and `product-overview`. The real-handler suites were `filed-comments-owner-journey`, `filing-owner-journey` and `compare-owner-journey`. They used disposable PostgreSQL 17 on private Unix sockets and the current Prisma schema in an isolated source archive.
+
+Focused strict TypeScript passed under the local heavy work gate. It covered the Workspace, middleware, fixture and all nine browser suites. Git whitespace checks passed. The acceptance limits above also apply to this run.
