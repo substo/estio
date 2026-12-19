@@ -46,7 +46,8 @@ test("worker lease operations use only the trusted project and current attempt",
       await db.buildNode.findMany(query), await db.buildTalk.findMany(query)];
   };
   const reset = async (settings: object = {}) => {
-    sql("-c", 'TRUNCATE "BuildControl", "BuildNode", "BuildEdge", "BuildJob", "BuildTalk"');
+    // The migrated node table can have permanent memory references. Never truncate its dependents.
+    sql("-c", 'TRUNCATE "BuildControl", "BuildEdge", "BuildJob", "BuildTalk"; DELETE FROM "BuildNode"');
     const usage = { remaining: 90, windows: [], at: new Date().toISOString() };
     await db.buildControl.create({ data: { projectId, paused: false, profiles: [primary, fallback],
       worker: json({ head, usage: { first: usage, next: usage }, ...settings }) } });

@@ -17,6 +17,7 @@ const options = { cwd: root, env, encoding: "utf8" };
 const run = (binary, ...args) => execFileSync(binary, args, options).trim();
 const migration = name => path.join(repo, "prisma/migrations", name, "migration.sql");
 const change = migration("20261219311000_dearbuild_project_foundation");
+const memory = migration("20261219313000_dearbuild_product_memory");
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
 const url = (db, role = "fixture") => `postgresql://${role}@localhost:${env.PGPORT}/${db}?host=${root}`;
@@ -205,6 +206,18 @@ async function main() {
     assert.deepEqual(snapshot(db), before);
     checkOwnership(db);
     if (populated) checkConstraints(db);
+    apply(db, migration("20261219312000_dearbuild_worker_admission"));
+    const all = [...tables, "BuildProject", "BuildProjectMember", "BuildRepository", "BuildEdition", "BuildOrigin", "User"];
+    const prior = snapshot(db, all, false);
+    if (db === "populated") {
+      rejected(db, fs.readFileSync(memory, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+      assert.equal(sql(db, `SELECT to_regclass('"BuildMemoryEvent"') IS NULL
+        AND to_regprocedure('public.build_check_memory_append()') IS NULL`), "t");
+      assert.deepEqual(snapshot(db, all, false), prior);
+    }
+    apply(db, memory);
+    assert.deepEqual(snapshot(db, all, false), prior);
+    assert.equal(sql(db, 'SELECT count(*) FROM "BuildMemoryEvent"'), "0");
     if (db === "populated") {
       // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
       const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);
@@ -217,7 +230,7 @@ async function main() {
         ${buildModels.join("\n")}`);
       run(process.execPath, "node_modules/prisma/build/index.js", "migrate", "diff",
         "--from-url", url(db), "--to-schema-datamodel", "fixture.prisma", "--exit-code");
-      const all = [...tables, "BuildProject", "BuildProjectMember", "BuildRepository", "BuildEdition", "BuildOrigin"];
+      all.push("BuildMemoryEvent");
       run("pg_dump", "-Fc", "-f", "after.dump", db);
       run("createdb", "after_restore");
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");

@@ -20,13 +20,15 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
   pg("initdb", "-D", dir + "/db", "--username=fixture", "--encoding=UTF8", "--no-locale", "--auth=trust");
   pg("pg_ctl", "-D", dir + "/db", "-l", dir + "/log", "-o", `-k ${dir} -h '' -p 55439`, "-w", "start");
   started = true;
-  const sql = (...args: string[]) => pg("psql", "-X", "-h", dir, "-p", "55439", "-U", "fixture", "-d", "postgres", "-v", "ON_ERROR_STOP=1", ...args);
+  const socket = ["-h", dir, "-p", "55439", "-U", "fixture"];
+  const sql = (...args: string[]) => pg("psql", "-X", ...socket, "-d", "postgres", "-v", "ON_ERROR_STOP=1", ...args);
   sql("-c", 'CREATE TABLE "User" (id text PRIMARY KEY)');
   for (const migration of [
     "20261103120000_build_workspace",
     "20261104120000_build_talk",
     "20261219311000_dearbuild_project_foundation",
     "20261219312000_dearbuild_worker_admission",
+    "20261219313000_dearbuild_product_memory",
   ]) {
     sql("-f", `prisma/migrations/${migration}/migration.sql`);
   }
@@ -35,7 +37,7 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
   process.env.BUILD_RELEASE_MANIFEST = dir + "/absent";
   const { default: db } = await import("../db");
   disconnect = () => db.$disconnect();
-  return { db, sql, url, dir };
+  return { db, sql, url, dir, pg, socket };
 }
 
 // Simulate only framework request context. Use the real gate, account query,

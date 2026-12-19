@@ -4462,7 +4462,40 @@ model BuildNode {
   incoming  BuildEdge[] @relation("BuildTo")
   scopedOutgoing BuildEdge[] @relation("BuildScopedFrom")
   scopedIncoming BuildEdge[] @relation("BuildScopedTo")
+  memoryEvents BuildMemoryEvent[]
   @@unique([projectId, id])
+}
+
+// Exact ProductMemoryEvent fields. SQL checks the chain, scope, references
+// and original feedback uniqueness. Only the journal reader derives status.
+model BuildMemoryEvent {
+  projectId        String
+  subjectId        String
+  subject          BuildNode @relation(fields: [projectId, subjectId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
+  app              String
+  position         BigInt
+  eventId          String
+  recordId         String
+  revision         Int
+  expectedRevision Int
+  actor            String
+  actorId          String
+  at               DateTime  @db.Timestamptz(3)
+  source           String
+  sourceId         String
+  action           String
+  reason           String
+  kind             String?
+  text             String?
+  evidenceSourceId String?
+  sourceRevision   String?
+  evidenceRecordId String?
+  evidenceRevision Int?
+  supersedes       Int?
+
+  @@id([projectId, eventId])
+  @@unique([projectId, recordId, revision])
+  @@unique([projectId, subjectId, app, position])
 }
 
 model BuildEdge {
