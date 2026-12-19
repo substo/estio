@@ -207,13 +207,33 @@ async function runWorker(once: boolean) {
   };
   // The worker relays approvals and verifies evidence; the conversation executes every command.
   const mergeLoop = async () => {
+    const protocol = "action-attempt-v1";
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     for (;;) {
       try {
         const sha = execFileSync("git", ["ls-remote", "--exit-code", "origin", "refs/heads/release/studio-go-live"], { cwd: checkout, encoding: "utf8", timeout: 30000 }).split(/\s/)[0];
         await call({ action: "release-candidate", workerId, sha });
-        const { job } = await call({ action: "thread-action-claim", workerId });
+        const { job, attempt } = await call({ action: "thread-action-claim", workerId, protocol });
         if (job) {
           const c = job.checkpoint, action = c.workflow;
+          // Keep the private attempt outside the workflow passed to the thread and receipt helper.
+          const matches = (value: Record<string, unknown> | undefined) => value?.protocol === protocol && value.workerId === workerId
+            && value.id === job.id && value.actionId === action.id && value.attemptId === attempt.attemptId;
+          if (typeof job.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/.test(job.id)
+            || typeof action.id !== "string" || !uuid.test(action.id)
+            || action.state !== "queued" || !["merge", "deploy"].includes(action.kind)
+            || [action.reconcile, action.resume, action.dispatched].some(flag => flag !== undefined && typeof flag !== "boolean")
+            || action.stopped || (!action.reconcile && !!action.resume !== !!action.dispatched)
+            || action.claim !== undefined || action.attemptId !== undefined
+            || typeof attempt?.attemptId !== "string" || !uuid.test(attempt.attemptId) || attempt.attemptId === action.id
+            || !matches(attempt)) throw new Error("Missing or invalid conversation claim");
+          const identity = { workerId, id: job.id, actionId: action.id, attemptId: attempt.attemptId };
+          const dispatched = async () => {
+            if (action.reconcile) throw new Error("Cannot dispatch a status check");
+            const ack = await call({ action: "thread-action-dispatched", ...identity }).catch(() => null);
+            if (ack?.dispatched !== true || !matches(ack.attempt)) throw new Error("Dispatch unconfirmed. Check the conversation before retrying.");
+          };
+          let result;
           try {
             if (process.env.BUILD_CLI_IMPLEMENTATION !== "1") throw new Error("Conversation execution is not enabled on this Mac");
             if (action.kind === "merge" && !action.reconcile && !action.resume) {
@@ -221,16 +241,17 @@ async function runWorker(once: boolean) {
               if (!evidence.ok || evidence.diffDigest !== c.evidence.diffDigest) throw new Error("Reviewed files changed; review them again before merging");
             }
             if (action.kind === "deploy") execFileSync("git", ["merge-base", "--is-ancestor", c.merge.sha, action.revision], { cwd: checkout });
-            const result = await runThreadAction({ action, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
-              worktree: c.t3.worktreePath, threadId: c.t3.threadId, branch: c.t3.branch, title: job.spec.title, base: job.spec.baseRevision, files: c.evidence.files, profile: job.profile, dispatched: async () => { await call({ action: "thread-action-dispatched", workerId, id: job.id, actionId: action.id }); } });
-            await call({ action: "thread-action-complete", workerId, id: job.id, actionId: action.id, ok: true, stopped: true, ...result });
+            result = await runThreadAction({ action, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
+              worktree: c.t3.worktreePath, threadId: c.t3.threadId, branch: c.t3.branch, title: job.spec.title, base: job.spec.baseRevision, files: c.evidence.files, profile: job.profile, dispatched });
           } catch (error) {
             const state = await showThread(t3Command, checkout, c.t3.threadId).catch(() => null);
             const stopped = !!state?.thread && !state.thread.activeRunId && !state.thread.pendingRequestCount && ["completed", "failed", "interrupted", "cancelled", "idle"].includes(state.thread.status ?? "");
-            await call({ action: "thread-action-complete", workerId, id: job.id, actionId: action.id, ok: false, stopped, text: (error instanceof Error ? error.message : "Conversation action failed").slice(0, 6000) });
+            await call({ action: "thread-action-complete", ...identity, ok: false, stopped, text: (error instanceof Error ? error.message : "Conversation action failed").slice(0, 6000) });
           }
+          // A lost completion response is ambiguous. Never follow it with a contradictory failure.
+          if (result) await call({ action: "thread-action-complete", ...identity, ok: true, stopped: true, sha: result.sha, text: result.text });
         }
-      } catch (error) { console.error("Build conversation action failed", error instanceof Error ? error.message : ""); }
+      } catch { console.error("Build conversation action failed. Check the action status and worker protocol."); }
       await new Promise(resolve => setTimeout(resolve, 10000));
     }
   };

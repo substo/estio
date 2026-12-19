@@ -229,7 +229,8 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
         const job = await currentJob(tx, project, input);
         const c = job.checkpoint as { workflow?: ThreadAction };
         requireCondition(c?.workflow && ["running", "blocked"].includes(c.workflow.state), "No interrupted action to check");
-        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, state: "queued", reconcile: true, stopped: false } }) } });
+        // Retire any interrupted claim, including one issued before attempt IDs existed.
+        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, claim: undefined, state: "queued", reconcile: true, stopped: false } }) } });
       }
       case "merge":
       case "deploy": {
@@ -605,14 +606,17 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
   return { spec, approval, conversation: { threadId: talk.threadId, base: talk.base, profile: profile.data } };
 }
 
+const actionProtocol = "action-attempt-v1";
+const actionAttemptId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+const actionReport = { workerId: id, id, actionId: z.string().uuid(), attemptId: actionAttemptId };
 export const workerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("poll"), workerId: id, catalog: catalogSpec.optional() }).strict(),
   z.object({ action: z.literal("usage"), workerId: id, usage: usageSpec }).strict(),
   z.object({ action: z.literal("merge-poll"), workerId: id }).strict(),
   z.object({ action: z.literal("release-candidate"), workerId: id, sha: z.string().regex(/^[a-f0-9]{40}$/) }).strict(),
-  z.object({ action: z.literal("thread-action-claim"), workerId: id }).strict(),
-  z.object({ action: z.literal("thread-action-dispatched"), workerId: id, id, actionId: z.string().uuid() }).strict(),
-  z.object({ action: z.literal("thread-action-complete"), workerId: id, id, actionId: z.string().uuid(), ok: z.boolean(), stopped: z.boolean(), sha: z.string().regex(/^[a-f0-9]{40}$/).optional(), text: z.string().max(6000) }).strict(),
+  z.object({ action: z.literal("thread-action-claim"), workerId: id, protocol: z.literal(actionProtocol) }).strict(),
+  z.object({ action: z.literal("thread-action-dispatched"), ...actionReport }).strict(),
+  z.object({ action: z.literal("thread-action-complete"), ...actionReport, ok: z.boolean(), stopped: z.boolean(), sha: z.string().regex(/^[a-f0-9]{40}$/).optional(), text: z.string().max(6000) }).strict(),
   z.object({ action: z.literal("merge-update"), workerId: id, id, merge: z.object({ state: z.enum(["merging", "resolving", "merged", "failed"]), sha: z.string().regex(/^[a-f0-9]{40}$/).optional(), reason: z.string().max(500).optional(), threadId: z.string().max(120).optional(), branch: z.string().max(200).optional(), local: z.string().max(300).optional(), targetSha: z.string().regex(/^[a-f0-9]{40}$/).optional(), taskSha: z.string().regex(/^[a-f0-9]{40}$/).optional() }).strict() }).strict(),
   z.object({ action: z.literal("docs"), workerId: id, files: z.array(z.object({ path: z.string().regex(/^[a-zA-Z0-9._/-]{1,200}$/), text: z.string().max(60000) }).strict()).max(20) }).strict(),
   z.object({ action: z.literal("watch-report"), workerId: id, results: z.array(z.object({ id, latest: z.string().max(200).optional(), summary: z.string().max(600) }).strict()).max(20) }).strict(),
@@ -737,7 +741,8 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
         revision: sha.optional(), reconcile: z.boolean().optional(), resume: z.boolean().optional(),
         stopped: z.boolean().optional(), dispatched: z.boolean().optional(), comment: z.string().optional(),
         reason: z.string().optional(), text: z.string().optional(),
-        claim: z.object({ workerId: id, revision: positive, dispatched: z.boolean(), digest: z.string() }).optional(),
+        // A pre-upgrade owner check may still carry the previous claim. Never accept its reports.
+        claim: z.object({ workerId: id, attemptId: actionAttemptId.optional(), revision: positive, dispatched: z.boolean(), digest: z.string() }).strict().optional(),
       }).strict().safeParse(c.workflow);
       requireCondition(parsed.success && !parsed.data.stopped, "Invalid conversation action");
       const { claim, ...action } = parsed.data;
@@ -753,24 +758,29 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       // including a retry whose earlier turn was already dispatched.
       const digest = createHash("sha256").update(canonical({ projectId, id: job.id, key: job.key, spec, approval: job.approval,
         attempt: job.attempt, t3, evidence, merge: merge ?? null, action: { ...action, state: "running", dispatched: false } })).digest("hex");
+      const attempt = (attemptId: string) => ({ protocol: actionProtocol, workerId: input.workerId, id: job.id, actionId: action.id, attemptId });
       if (input.action === "thread-action-claim") {
-        requireCondition(action.state === "queued" && (action.reconcile || !!action.resume === !!action.dispatched), "Invalid queued action");
+        requireCondition(input.protocol === actionProtocol && action.state === "queued" &&
+          (action.reconcile || (!claim && !!action.resume === !!action.dispatched)), "Invalid queued action");
         if (!action.reconcile && (!available || !pinned)) {
           const reason = !pinned ? "Release changed since approval; approve the new release explicitly"
             : "The conversation model is unavailable or no longer approved; open the thread to resolve capacity";
           await save({ workflow: { ...action, state: "blocked", stopped: true, reason } });
           return { job: null };
         }
-        const ownership = { workerId: input.workerId, revision: job.revision, dispatched: false, digest };
+        const ownership = { workerId: input.workerId, attemptId: randomUUID(), revision: job.revision, dispatched: false, digest };
         await save({ workflow: { ...action, state: "running", claim: ownership } });
-        return { job: { id: job.id, spec, checkpoint: { workflow: action, t3, evidence, merge }, profile: allowed ?? profile } };
+        return { attempt: attempt(ownership.attemptId), job: { id: job.id, spec, checkpoint: { workflow: action, t3, evidence, merge }, profile: allowed ?? profile } };
       }
       requireCondition(action.id === input.actionId && action.state === "running" && claim?.workerId === input.workerId
+        && claim.attemptId && claim.attemptId === input.attemptId
         && claim.revision === job.revision && claim.digest === digest && (!claim.dispatched || action.dispatched), "Action already completed or superseded");
       if (input.action === "thread-action-dispatched") {
         requireCondition(!action.reconcile && !claim.dispatched && available && pinned, "Action superseded before dispatch");
-        return save({ workflow: { ...action, dispatched: true, claim: { ...claim, dispatched: true } } });
+        await save({ workflow: { ...action, dispatched: true, claim: { ...claim, dispatched: true } } });
+        return { dispatched: true, attempt: attempt(claim.attemptId) };
       }
+      requireCondition(!input.text.toLowerCase().includes(claim.attemptId), "Private claim data in conversation report");
       requireCondition(!input.ok || (input.sha && input.stopped && (claim.dispatched || action.reconcile)
         && (action.kind === "merge" || (pinned && action.revision === input.sha))), "Verified revision and stopped conversation required");
       const workflow = { ...action, stopped: input.stopped, state: input.ok ? "done" : "blocked", text: input.text,

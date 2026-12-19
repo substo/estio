@@ -238,4 +238,6 @@ Ignored untracked `.next/` output and `tsconfig.tsbuildinfo` are compiler artifa
 
 ### Conversation action implementation evidence
 
+The [2.1b5b2 candidate](2026-12-19-dearbuild/action-attempts.md) keeps the action ID across checks and owner retries. Each claim gets a private attempt ID. An earlier report cannot advance a later claim, even on the same Mac. Upgrade both ends of the relay before use. Check an interrupted action through **Check conversation status**. Only an explicit retry permits another send.
+
 Code: `lib/build/thread-action.ts`, `thread-merge.ts`, `scripts/build-thread-merge.ts`, worker action relay and the existing store/UI. Actions are claimed once under the Build lock and fence implementation dispatch. Interrupted running actions stay visible for explicit read-only reconciliation. Old `merge-poll` returns no work. No real provider, merge or deployment is exercised by verification; Git fixtures use disposable local remotes, and queue tests use disposable PostgreSQL. This is not a per-command security sandbox: T3 retains its configured permissions, while prompts, private receipts, pre-push verification and release guards constrain the supported workflow.

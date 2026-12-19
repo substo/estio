@@ -22,20 +22,34 @@ const task = { spec, revision: 2, state: "review", approval, attempt: { profile:
 
 test("worker action ownership, approval links and receipt fences", { skip: !bin }, async t => {
   const { db, sql } = await buildTestDatabase(t, bin!);
-  const { worker, workerCommand, operator, operatorCommand, json } = await import("./store");
+  const { worker, workerCommand, operator, operatorCommand, json, snapshot } = await import("./store");
   const project = projectForDatabaseOperator(), projectId = projectIdOf(project);
   const send = async (input: object) => worker(project, workerCommand.parse({ workerId: "one", ...input }));
   const owner = (input: object) => operator(project, operatorCommand.parse(input), "owner");
   const control = () => db.buildControl.findUniqueOrThrow({ where: { id: "build" } });
   const read = (id: string) => db.buildJob.findUniqueOrThrow({ where: { id } });
+  const protocol = "action-attempt-v1";
+  type Identity = { workerId: string; id: string; actionId: string; attemptId: string };
   const claim = async (workerId = "one") => {
-    const response = await send({ action: "thread-action-claim", workerId });
+    const response = await send({ action: "thread-action-claim", workerId, protocol });
     assert.doesNotMatch(JSON.stringify(response), /foreign-secret|private-note|leaseToken|workerAdmission/);
     assert.ok("job" in response);
-    return response.job as { id: string; checkpoint: { workflow: { id: string; reconcile?: boolean; resume?: boolean } } } | null;
+    if (!response.job) {
+      assert.deepEqual(response, { job: null });
+      return null;
+    }
+    assert.ok("attempt" in response && response.attempt);
+    const { job, attempt } = response;
+    const { attemptId } = attempt;
+    const identity = { workerId, id: job.id, actionId: job.checkpoint.workflow.id, attemptId };
+    assert.deepEqual(attempt, { protocol, ...identity });
+    assert.match(attemptId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.notEqual(attemptId, identity.actionId);
+    assert.doesNotMatch(JSON.stringify(job), /attemptId|"claim"/);
+    return { ...job, identity };
   };
-  const dispatch = (id: string, actionId: string, workerId = "one") => send({ action: "thread-action-dispatched", workerId, id, actionId });
-  const finish = (id: string, actionId: string, patch: object = {}) => send({ action: "thread-action-complete", id, actionId,
+  const dispatch = (identity: Identity) => send({ action: "thread-action-dispatched", ...identity });
+  const finish = (identity: Identity, patch: object = {}) => send({ action: "thread-action-complete", ...identity,
     ok: true, stopped: true, sha, text: "Synthetic verification", ...patch });
 
   await t.test("owner approval and a stopped result work on the original migrated tables", async () => {
@@ -51,10 +65,87 @@ test("worker action ownership, approval links and receipt fences", { skip: !bin 
     await owner({ action: "merge", id, revision: 2 });
     const job = (await claim())!;
     assert.equal(job.id, id);
-    await dispatch(id, job.checkpoint.workflow.id);
-    await finish(id, job.checkpoint.workflow.id);
+    const { identity } = job;
+    const saved = (await read(id)).checkpoint as { workflow: { claim: { attemptId: string } } };
+    assert.equal(saved.workflow.claim.attemptId, identity.attemptId);
+    const visible = JSON.stringify(await snapshot(project));
+    assert.ok(!visible.includes(identity.attemptId) && !visible.includes("attemptId"));
+    assert.deepEqual(await dispatch(identity), { dispatched: true, attempt: { protocol, ...identity } });
+    await assert.rejects(finish(identity, { ok: false, text: identity.attemptId }));
+    const done = await finish(identity);
+    assert.doesNotMatch(JSON.stringify([done, await read(id), await snapshot(project)]), /attemptId/);
     assert.equal((await read(id)).state, "done");
     assert.equal((await control()).paused, true);
+  });
+
+  await t.test("only an attempt-aware worker can claim and reports require the exact issued ID", async () => {
+    const id = "negotiate", workflow = queued();
+    const row = await db.buildJob.create({ data: { ...task, projectId, id, key: id, checkpoint: { ...delivery, workflow } } });
+    const presence = await control();
+    for (const fields of [{}, { protocol: "other" }, { protocol: 1 }, { protocol, attemptId: randomUUID() }]) {
+      await assert.rejects(send({ action: "thread-action-claim", ...fields }));
+    }
+    assert.deepEqual(await read(id), row);
+    assert.deepEqual(await control(), presence);
+    const { identity } = (await claim())!;
+    const running = await read(id), afterClaim = await control();
+    for (const attemptId of [undefined, null, "", "invalid", 1, [identity.attemptId], identity.attemptId + " ", workflow.id, randomUUID()]) {
+      const bad = { ...identity, attemptId };
+      await assert.rejects(send({ action: "thread-action-dispatched", ...bad }));
+      for (const ok of [true, false]) await assert.rejects(finish(identity, { ok, attemptId }));
+    }
+    assert.deepEqual(await read(id), running);
+    assert.deepEqual(await control(), afterClaim);
+    await finish(identity, { ok: false, sha: undefined });
+    await owner({ action: "continue-workflow", id, revision: 2, text: "Retry" });
+    const retry = (await claim())!;
+    assert.equal(retry.checkpoint.workflow.resume, false);
+    // Rejected late reports must roll back the preamble's expiry and presence writes too.
+    const expires = await db.buildJob.create({ data: { projectId, id: "expires", key: "expires",
+      spec, state: "working", leaseUntil: new Date(0) } });
+    const before = await control();
+    await assert.rejects(dispatch(identity), /superseded/);
+    await assert.rejects(finish(identity, { ok: false }), /superseded/);
+    assert.deepEqual(await read("expires"), expires);
+    assert.deepEqual(await control(), before);
+    await db.buildJob.delete({ where: { id: "expires" } });
+    await dispatch(retry.identity);
+    await assert.rejects(finish(identity), /superseded/);
+    await assert.rejects(finish(identity, { ok: false }), /superseded/);
+    await finish(retry.identity);
+  });
+
+  await t.test("pre-upgrade running claims require an owner check, even with no previous claim record", async () => {
+    for (const format of ["old-claim", "no-claim", "old-owner-check"]) {
+      const id = format, workflow = queued();
+      await db.buildJob.create({ data: { ...task, projectId, id, key: id, checkpoint: { ...delivery, workflow } } });
+      const { identity } = (await claim())!;
+      await dispatch(identity);
+      const path = format === "no-claim" ? "{workflow,claim}" : "{workflow,claim,attemptId}";
+      sql("-c", `UPDATE "BuildJob" SET checkpoint = checkpoint #- '${path}' WHERE id = '${id}'`);
+      assert.equal(await claim(), null);
+      const held = await read(id), presence = await control();
+      await assert.rejects(dispatch(identity));
+      await assert.rejects(finish(identity));
+      await assert.rejects(finish(identity, { ok: false }));
+      await assert.rejects(finish(identity, { attemptId: undefined, ok: false }));
+      await assert.rejects(send({ action: "merge-update", id, merge: { state: "merged", sha } }));
+      await assert.rejects(owner({ action: "continue-workflow", id, revision: 2, text: "Retry" }));
+      assert.deepEqual(await read(id), held);
+      assert.deepEqual(await control(), presence);
+      if (format === "old-owner-check") {
+        // The previous operator kept the old claim when queuing a read-only check.
+        sql("-c", `UPDATE "BuildJob" SET revision = 3, checkpoint = jsonb_set(checkpoint, '{workflow}',
+          (checkpoint->'workflow') || '{"state":"queued","reconcile":true,"stopped":false}') WHERE id = 'old-owner-check'`);
+      } else await owner({ action: "check-workflow", id, revision: 2 });
+      const check = (await claim())!;
+      assert.equal(check.checkpoint.workflow.reconcile, true);
+      assert.equal(check.identity.actionId, workflow.id);
+      assert.notEqual(check.identity.attemptId, identity.attemptId);
+      await assert.rejects(dispatch(check.identity));
+      await assert.rejects(finish(identity));
+      await finish(check.identity);
+    }
   });
 
   // Only private table copies admit deliberately inconsistent links. The pilot constraint stays installed.
@@ -81,8 +172,9 @@ test("worker action ownership, approval links and receipt fences", { skip: !bin 
   await t.test("foreign actions never enter the queue, accept receipts or change memory", async () => {
     assert.equal(await claim(), null);
     const before = await control();
-    await assert.rejects(dispatch("running", action.id));
-    await assert.rejects(finish("running", action.id));
+    const identity = { id: "running", actionId: action.id, workerId: "one", attemptId: randomUUID() };
+    await assert.rejects(dispatch(identity));
+    await assert.rejects(finish(identity));
     await assert.rejects(send({ action: "merge-update", id: "old-merge", merge: { state: "merged", sha } }));
     assert.deepEqual(await control(), before);
     assert.deepEqual(await others(), untouched);
@@ -143,27 +235,28 @@ test("worker action ownership, approval links and receipt fences", { skip: !bin 
     const winner = results[0] ? "one" : "two", loser = results[0] ? "two" : "one";
     const job = results[0] ?? results[1]!;
     assert.equal(job.id, id);
-    const actionId = job.checkpoint.workflow.id;
+    const { identity } = job;
+    assert.equal(identity.workerId, winner);
     const running = await read(id);
-    await assert.rejects(dispatch(id, randomUUID(), winner));
-    await assert.rejects(dispatch(id, actionId, loser));
-    await assert.rejects(finish(id, actionId, { workerId: winner }));
+    await assert.rejects(dispatch({ ...identity, actionId: randomUUID() }));
+    await assert.rejects(dispatch({ ...identity, workerId: loser }));
+    await assert.rejects(finish(identity));
     assert.deepEqual(await read(id), running);
-    const dispatches = await Promise.allSettled([dispatch(id, actionId, winner), dispatch(id, actionId, winner)]);
+    const dispatches = await Promise.allSettled([dispatch(identity), dispatch(identity)]);
     assert.equal(dispatches.filter(x => x.status === "fulfilled").length, 1);
-    await assert.rejects(finish(id, actionId, { workerId: loser }));
-    await assert.rejects(finish(id, actionId, { workerId: winner, stopped: false }));
-    await assert.rejects(finish(id, actionId, { workerId: winner, sha: undefined }));
+    await assert.rejects(finish(identity, { workerId: loser }));
+    await assert.rejects(finish(identity, { stopped: false }));
+    await assert.rejects(finish(identity, { sha: undefined }));
     await db.buildTalk.update({ where: { id: "local" }, data: { projectId: "other" } });
-    await assert.rejects(finish(id, actionId, { workerId: winner }));
+    await assert.rejects(finish(identity));
     await db.buildTalk.update({ where: { id: "local" }, data: { projectId } });
-    const settled = await Promise.allSettled([finish(id, actionId, { workerId: winner }), finish(id, actionId, { workerId: winner })]);
+    const settled = await Promise.allSettled([finish(identity), finish(identity)]);
     assert.equal(settled.filter(x => x.status === "fulfilled").length, 1);
     const done = await read(id);
     assert.equal(done.state, "done");
     assert.equal((done.checkpoint as { merge: { sha: string } }).merge.sha, sha);
     assert.equal((await control()).paused, true);
-    await assert.rejects(finish(id, actionId, { workerId: winner }));
+    await assert.rejects(finish(identity));
     assert.deepEqual(await read(id), done);
   });
 
@@ -175,22 +268,30 @@ test("worker action ownership, approval links and receipt fences", { skip: !bin 
     await candidate(otherSha);
     assert.equal(await claim(), null);
     await owner({ action: "deploy", id, revision: 3, sha: otherSha });
-    const actionId = (await claim())!.checkpoint.workflow.id;
+    const { identity } = (await claim())!;
     await candidate(sha);
-    await assert.rejects(dispatch(id, actionId));
+    await assert.rejects(dispatch(identity));
     await candidate(otherSha);
-    await dispatch(id, actionId);
-    await assert.rejects(finish(id, actionId));
-    await finish(id, actionId, { sha: otherSha });
+    await dispatch(identity);
+    await assert.rejects(finish(identity));
+    await finish(identity, { sha: otherSha });
     assert.equal((await read(id)).state, "done");
   });
 
   await t.test("unknown stops fence new work, checks are read-only and explicit retry dispatches once", async () => {
     const id = "retry", workflow = queued();
     await db.buildJob.create({ data: { ...task, projectId, id, key: id, checkpoint: { ...delivery, workflow } } });
-    await claim();
-    await dispatch(id, workflow.id);
-    await finish(id, workflow.id, { ok: false, stopped: false, sha: undefined });
+    const first = (await claim())!.identity;
+    const stale = async (identity: Identity) => {
+      const row = await read(id), presence = await control();
+      await assert.rejects(dispatch(identity), /superseded/);
+      await assert.rejects(finish(identity), /superseded/);
+      await assert.rejects(finish(identity, { ok: false, sha: undefined, stopped: true }), /superseded/);
+      assert.deepEqual(await read(id), row);
+      assert.deepEqual(await control(), presence);
+    };
+    await dispatch(first);
+    await finish(first, { ok: false, stopped: false, sha: undefined });
     await db.buildJob.create({ data: { ...task, projectId, id: "later", key: "later", checkpoint: { ...delivery, workflow: queued() } } });
     assert.equal(await claim(), null);
     await assert.rejects(owner({ action: "continue-workflow", id, revision: 2, text: "Retry" }));
@@ -199,37 +300,54 @@ test("worker action ownership, approval links and receipt fences", { skip: !bin 
     const check = (await claim())!;
     assert.equal(check.id, id);
     assert.equal(check.checkpoint.workflow.reconcile, true);
-    await assert.rejects(dispatch(id, workflow.id));
-    await finish(id, workflow.id, { ok: false, stopped: true, sha: undefined });
+    await stale(first);
+    await assert.rejects(dispatch(check.identity));
+    // Interrupt the check itself and reclaim it on the very same worker.
+    await owner({ action: "check-workflow", id, revision: 3 });
+    assert.doesNotMatch(JSON.stringify(await read(id)), /attemptId/);
+    const secondCheck = (await claim())!;
+    assert.equal(secondCheck.checkpoint.workflow.reconcile, true);
+    await stale(check.identity);
+    await finish(secondCheck.identity, { ok: false, stopped: true, sha: undefined });
     assert.equal(await claim(), null);
     await db.buildControl.update({ where: { id: "build" }, data: { profiles } });
-    await owner({ action: "continue-workflow", id, revision: 3, text: "Retry" });
-    assert.equal((await claim())!.checkpoint.workflow.resume, true);
-    await dispatch(id, workflow.id);
-    await assert.rejects(dispatch(id, workflow.id));
-    await finish(id, workflow.id);
+    await owner({ action: "continue-workflow", id, revision: 4, text: "Retry" });
+    const retry = (await claim())!;
+    assert.equal(retry.checkpoint.workflow.resume, true);
+    const attempts = [first, check.identity, secondCheck.identity, retry.identity];
+    assert.equal(new Set(attempts.map(a => a.attemptId)).size, attempts.length);
+    assert.ok(attempts.every(a => a.actionId === workflow.id && a.id === id && a.workerId === "one"));
+    await stale(first);
+    await stale(secondCheck.identity);
+    await dispatch(retry.identity);
+    await assert.rejects(dispatch(retry.identity));
+    await stale(first);
+    await stale(check.identity);
+    await finish(retry.identity);
   });
 
   await t.test("recheck approval, version and policy after claim, preserve read-only recovery", async () => {
     const id = "changed", workflow = queued();
     await db.buildJob.create({ data: { ...task, projectId, id, key: id, checkpoint: { ...delivery, workflow } } });
-    assert.equal((await claim())!.id, id);
+    const { identity } = (await claim())!;
+    assert.equal(identity.id, id);
     const running = await read(id);
     await db.buildJob.update({ where: { id }, data: { approval: { ...approval, nodes: [{ id: "foreign", revision: 1 }] } } });
-    await assert.rejects(dispatch(id, workflow.id));
+    await assert.rejects(dispatch(identity));
     await db.buildJob.update({ where: { id }, data: { approval, revision: 3 } });
-    await assert.rejects(dispatch(id, workflow.id));
+    await assert.rejects(dispatch(identity));
     await db.buildJob.update({ where: { id }, data: { revision: 2, checkpoint: json({ ...running.checkpoint as object,
       t3: { ...delivery.t3, threadId: "changed" } }) } });
-    await assert.rejects(dispatch(id, workflow.id));
+    await assert.rejects(dispatch(identity));
     await db.buildJob.update({ where: { id }, data: { checkpoint: json(running.checkpoint) } });
     await db.buildControl.update({ where: { id: "build" }, data: { profiles: [] } });
-    await assert.rejects(dispatch(id, workflow.id));
+    await assert.rejects(dispatch(identity));
     await owner({ action: "check-workflow", id, revision: 2 });
-    await assert.rejects(finish(id, workflow.id));
-    assert.equal((await claim("two"))!.checkpoint.workflow.reconcile, true);
-    await assert.rejects(finish(id, workflow.id));
-    await finish(id, workflow.id, { workerId: "two" });
+    await assert.rejects(finish(identity));
+    const check = (await claim("two"))!;
+    assert.equal(check.checkpoint.workflow.reconcile, true);
+    await assert.rejects(finish(identity));
+    await finish(check.identity);
     assert.equal((await read(id)).state, "done");
   });
 
