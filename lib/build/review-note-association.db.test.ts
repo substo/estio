@@ -42,7 +42,7 @@ test("original owner reviews and corrects one Library observation", { skip: !bin
     t.after(() => { if (saved === undefined) delete process.env[setting]; else process.env[setting] = saved; });
   }
   process.env[key] = randomBytes(32).toString("hex");
-  const make = (body: BodyInit, patch: Record<string, string | null> = {}, path = origin + "/private-fixture") =>
+  const make = (body: BodyInit, patch: Record<string, string | null> = {}, path = origin + "/api/build/review-note-association") =>
     request({ url: path, headers: { ...headers, ...patch }, body });
   const send = (input: object) => service(make(JSON.stringify(input)));
   const deny = (task: Promise<unknown>) => assert.rejects(task, error => {
@@ -83,6 +83,8 @@ test("original owner reviews and corrects one Library observation", { skip: !bin
     }
     await reject(make(bytes, {}, origin + "/fixture?eventId=" + eventId));
     await reject(make(bytes, {}, "https://substo.com/fixture"));
+    await reject(make(bytes, {}, origin + "/private-fixture"));
+    await reject(make(bytes, { "x-forwarded-port": "443" }, "https://localhost:3001/api/build/review-note-association"));
     const mismatch = make(bytes);
     ambient().set("cookie", "__session=changed");
     await reject(mismatch);

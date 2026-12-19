@@ -2,6 +2,7 @@ import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
+import { associationRequestBound } from "../auth/association-ingress";
 import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
@@ -174,9 +175,8 @@ export async function pinLibraryAssociationOwner(request: Request) {
   const entry = { request, actor, sessionId: initial.sessionId };
   const projectId = projectIdOf(adminProject(actor, "write"));
   const scope = { ...library, projectId, reviewerId: actor.internalUserId };
-  const url = new URL(request.url);
   if (initial.userId !== actor.clerkUserId || request.bodyUsed || requestParams(request).size ||
-      url.origin !== library.origin || url.username || url.password || url.hash) throw new BuildForbidden();
+      !associationRequestBound(request)) throw new BuildForbidden();
 
   const selector = /^x(?:dearbuild|build|estio)?(?:review)?(?:realm|target|feature|association|change|scope|evidence|inventory|page|edge)(?:id|key|revision|digest)?$/;
   for (const name of request.headers.keys()) {

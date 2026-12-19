@@ -1,4 +1,4 @@
-import { associationPath } from "@/lib/auth/host-routing-policy";
+import { associationRequestBound } from "@/lib/auth/association-ingress";
 import { BuildForbidden } from "@/lib/build/project-access";
 import { AssociationDisabled, libraryNoteAssociation } from "@/lib/build/review-note-association";
 import { associationDisabled, associationSuccess } from "@/lib/build/review-note-association-api";
@@ -13,7 +13,7 @@ function failure(status: number, error: string) {
 
 export async function POST(request: Request) {
   try {
-    if (request.method !== "POST" || request.url !== "https://estio.co" + associationPath) throw new BuildForbidden();
+    if (!associationRequestBound(request)) throw new BuildForbidden();
     // The service pins the owner before it reads the original stream.
     const result = await libraryNoteAssociation(request);
     if (result?.status === "invalid") return failure(400, "Invalid review note association");

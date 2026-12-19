@@ -118,7 +118,10 @@ test("the handler delegates the unread request once and withholds unexpected rec
   t.after(() => { if (saved) require.cache[name] = saved; else delete require.cache[name]; });
   const { POST } = await import("../../app/api/build/review-note-association/route");
   for (const index of [0, 1]) {
-    const req = new Request("https://estio.co/api/build/review-note-association", { method: "POST", body: "{}" });
+    const req = new Request("https://estio.co/api/build/review-note-association", {
+      method: "POST", body: "{}", headers: { host: "estio.co", origin: "https://estio.co",
+        "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https" },
+    });
     const response = await POST(req);
     assert.equal(calls.length, index + 1);
     assert.equal(calls[index], req);

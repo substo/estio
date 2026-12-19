@@ -5,6 +5,7 @@ import { documentHeader } from "@/lib/auth/review-navigation";
 import { forwardingRejection } from "@/lib/ops/action-forwarding";
 import { APP_DOMAIN, APP_URL, SYSTEM_DOMAINS } from "@/lib/app-config";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
+import { associationCandidate } from "@/lib/auth/association-request";
 import { reviewEnabled, reviewHeaders, reviewInput } from "@/lib/auth/dearbuild-review-http";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
@@ -298,8 +299,7 @@ async function routeRequest(req: NextRequest, evt: any) {
     const deny = () => new NextResponse(null, { status: association ? 403 : 404, headers: reviewHeaders });
     try {
       if (association) {
-        if (req.method !== "POST" || req.headers.get("host") !== "estio.co" ||
-            req.url !== "https://estio.co" + associationPath) return deny();
+        if (!associationCandidate(req)) return deny();
       } else if (!reviewEnabled() || !reviewInput(req)) return deny();
       const result = await clerkHandler(req, evt);
       if (!result || result.status !== 200 || result.headers.has("location")) return deny();

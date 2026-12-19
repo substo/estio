@@ -169,8 +169,13 @@ test("private association middleware and owner POST on disposable PostgreSQL", {
 
   await t.test("owner checks precede streaming and strict bodies cannot select scope", async () => {
     const bytes = JSON.stringify(review);
-    for (const name of ["x-build-project", "x-feature-id", "x-event-id", "x-session-id", "x-studio-tenant",
-      "origin", "sec-fetch-site", "x-forwarded-host", "x-forwarded-proto", "authorization"]) {
+    for (const name of ["origin", "sec-fetch-site", "x-forwarded-host", "x-forwarded-proto", "authorization"]) {
+      const req = make(bytes, { [name]: "other" });
+      assert.equal((await middleware(req, undefined))?.status, 403);
+      assert.equal((await POST(req)).status, 403);
+      assert.ok(!req.bodyUsed);
+    }
+    for (const name of ["x-build-project", "x-feature-id", "x-event-id", "x-session-id", "x-studio-tenant"]) {
       const req = make(bytes, { [name]: "other" });
       await check(req, 403);
       assert.ok(!req.bodyUsed);
