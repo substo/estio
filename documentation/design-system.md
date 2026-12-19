@@ -7,7 +7,7 @@
 1. Build stores the choice on its control record (`worker.designSystem`, `lib/build/design-system.ts`). The registry there lists the known systems with their canvas, guide, tokens and specimen page.
 2. Recording a choice writes one pinned product-memory note, for example: `Design system: Form (design/taste/form/index.html; guide documentation/design-system.md; tokens components/form/tokens.css). Read the canvas before UI work on this project.` Recording again replaces that note. Clearing removes it.
 3. Every new Build conversation and task receives pinned product memory first, so agents get the design system for the project they are building. Agents do not get it from `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`. Those files only explain how to use the taste skills.
-4. Record or change the choice from **DearBuild › Design** (`/dearbuild/design`), with the owner command `{"action":"design-system","id":"form"}` on `/api/build`, or from the Mac worker: `echo '{"action":"design-system","id":"form"}' | npx tsx scripts/build-external.ts` (worker environment). `"id": null` clears it.
+4. Record or change the choice from **DearBuild › Design** (`/dearbuild/design`), with the owner command `{"action":"design-system","id":"form"}` on `/api/build`, or with the [reporting credential](2026-12-19-dearbuild/worker-identity.md) using `echo '{"action":"design-system","id":"form"}' | node --env-file=.env.build-external.local --import tsx scripts/build-external.ts`. `"id": null` clears it.
 
 To add a system: extract its canvas (below), add its tokens and components, then add an entry to `designSystems` in `lib/build/design-system.ts`. The registry test checks that its files exist.
 

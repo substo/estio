@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { compileFunction } from "node:vm";
 import ts from "typescript";
 import * as realms from "../auth/auth-realm";
 import * as hosts from "../auth/host-brand";
-import { sameOrigin } from "./contract";
+import { id, sameOrigin } from "./contract";
+import { inventoryRepository } from "./inventory-evidence";
 import * as design from "./design-system";
 import { ZodError } from "zod";
 
@@ -14,7 +15,10 @@ import { ZodError } from "zod";
 function fixture() {
   const identity = { host: "estio.co", userId: "user", actor: null as object | null, role: "PLATFORM_ADMIN", realm: "estio" };
   const calls: string[] = [];
-  const secret = "synthetic-bearer".repeat(3);
+  const secret = randomBytes(32).toString("hex"), reporting = randomBytes(32).toString("hex");
+  const env: Record<string, string | undefined> = {
+    BUILD_WORKER_HTTP_SECRET: secret, BUILD_WORKER_ID: "mac", BUILD_EXTERNAL_SECRET: reporting,
+  };
   const deps: Record<string, unknown> = {
     "server-only": {}, react: { cache: (fn: unknown) => fn },
     "react/jsx-runtime": { jsx: (type: unknown) => type },
@@ -31,7 +35,7 @@ function fixture() {
       } },
     } },
     "./workspace": { default: "workspace" }, "./design-page": { default: "design" }, "./design-page.css": {},
-    "./design-system": design, "./contract": { sameOrigin }, "./store": { BuildConflict: class extends Error {} },
+    "./design-system": design, "./contract": { id, sameOrigin }, "./inventory-evidence": { inventoryRepository }, "./store": { BuildConflict: class extends Error {} },
     "@/lib/build/scanner": {}, "@/lib/build/external": {},
     "@/lib/build/store": {
       snapshot: async (project: unknown) => { assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push("read"); return {}; },
@@ -62,7 +66,7 @@ function fixture() {
     compileFunction(code, ["require", "exports", "process"])((name: string) => {
       assert.ok(name in deps, name);
       return deps[name];
-    }, exports, { env: { BUILD_WORKER_SECRET: secret } });
+    }, exports, { env });
     return exports;
   }
   deps["@/lib/auth/platform-access"] = load("lib/auth/platform-access.ts");
@@ -72,7 +76,7 @@ function fixture() {
   deps["@/lib/build/design-system-store"] = load("lib/build/design-system-store.ts");
   const http = load("lib/build/http.ts");
   deps["@/lib/build/http"] = http;
-  return { identity, calls, http, secret, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
+  return { identity, calls, env, secret, reporting, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
     pages: ["", "/design"].map(suffix => ({
       suffix, page: load(`app/(main)/dearbuild${suffix}/page.tsx`).default,
       legacy: load(`app/(main)/admin/platform/build${suffix}/route.ts`).GET,
@@ -122,25 +126,63 @@ test("Estio administrator can open both pages and legacy URLs preserve repeated 
   assert.deepEqual(calls, ["design", "read", "open", "past", "conversation", "guide", "task", "path", "operator"]);
 });
 
-test("the existing worker bearer only authenticates on an Estio host", () => {
-  const { http } = fixture();
-  const secret = "test".repeat(10);
-  for (const host of ["estio.co", "substo.com", "customer.example"]) {
-    const request = new Request(`https://${host}/api/build/worker`, { headers: { host, authorization: `Bearer ${secret}` } });
-    assert.equal(http.workerAuthorized(request, secret), host === "estio.co");
-    assert.equal(http.workerAuthorized(request, "other".repeat(8)), false);
+test("bearer roles fail closed before parsing or data access and rotate independently", async () => {
+  const { worker, external, secret, reporting, env, calls } = fixture();
+  const valid = { ...env };
+  const legacy = randomBytes(32).toString("hex");
+  const check = async (route: typeof worker, authorization: string, allowed = false, host = "estio.co") => {
+    const request = new Request("https://estio.co/api/build", {
+      method: "POST", headers: { host, authorization, "x-forwarded-host": "estio.co" }, body: "invalid",
+    });
+    const result = await route.POST(request);
+    assert.equal(result.status, allowed ? 400 : 403);
+    assert.equal(request.bodyUsed, allowed);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await result.json(), { error: allowed ? "Invalid JSON" : "Forbidden" });
+  };
+  for (const [route, token, key] of [[worker, secret, "BUILD_WORKER_HTTP_SECRET"], [external, reporting, "BUILD_EXTERNAL_SECRET"]] as const) {
+    for (const host of ["estio.co", "substo.com", "customer.example", ""]) {
+      await check(route, `Bearer ${token}`, host === "estio.co", host);
+    }
+    for (const bad of ["", token, "Basic " + token, "Bearer  " + token, "Bearer " + legacy, "Bearer " + (route === worker ? reporting : secret)]) {
+      await check(route, bad);
+    }
+    for (const invalid of [undefined, "", "disabled", "a".repeat(63), " ".repeat(64), "z".repeat(64)]) {
+      env[key] = invalid;
+      await check(route, "Bearer " + token);
+      await check(route, "Bearer " + invalid);
+    }
+    env[key] = legacy;
+    await check(route, "Bearer " + token);
+    await check(route, "Bearer " + legacy, true);
+    env.BUILD_WORKER_SECRET = legacy;
+    await check(route, "Bearer " + legacy);
+    env[key] = undefined;
+    await check(route, "Bearer " + legacy);
+    await check(route === worker ? external : worker, "Bearer " + (route === worker ? reporting : secret), true);
+    delete env.BUILD_WORKER_SECRET;
+    Object.assign(env, valid);
   }
+  for (const invalid of [undefined, "", "bad id", "-mac", "m".repeat(121)]) {
+    env.BUILD_WORKER_ID = invalid;
+    await check(worker, "Bearer " + secret);
+    await check(external, "Bearer " + reporting, true);
+  }
+  Object.assign(env, valid, { BUILD_EXTERNAL_SECRET: secret });
+  await check(worker, "Bearer " + secret);
+  await check(external, "Bearer " + secret);
+  assert.deepEqual(calls, []);
 });
 
 test("every API rejects project selectors after authentication, before dispatch, without echoing input", async () => {
-  const { calls, api, external, worker, secret } = fixture();
+  const { calls, api, external, worker, secret, reporting } = fixture();
   const url = "https://estio.co/api/build";
   const headers = { host: "estio.co", origin: "https://estio.co", authorization: `Bearer ${secret}` };
   const query = "?projectId=private&projectId=estio-pilot";
   assert.equal((await api.GET(new Request(url + query, { headers }))).status, 400);
   for (const route of [api, external, worker]) {
     const post = (body: string, search = "", extra = {}) => route.POST(new Request(url + search,
-      { method: "POST", headers: { ...headers, ...extra }, body }));
+      { method: "POST", headers: { ...headers, authorization: `Bearer ${route === external ? reporting : secret}`, ...extra }, body }));
     for (const result of [
       await post("{}", query), await post("{}", "?project=private"), await post("{}", "?project_id="), await post("{}", "?projectId[]=private"),
       await post('{"projectId":"private","projectId":null}'), await post('{"project":"estio-pilot"}'),

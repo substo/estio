@@ -51,6 +51,7 @@ import {buildTestDatabase} from "./test-postgres";
 import {projectForDatabaseOperator} from "./project-access";
 import {scanSources,isScanSource} from "./scanner";
 import {readFileSync} from "node:fs";
+import {randomBytes} from "node:crypto";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
 import {authorizeWorkerStart,admitWorkerStart} from "./worker-admission";
@@ -68,11 +69,14 @@ test("reconcile full map twice and admit one synthetic start with the guard inst
   const evidence=execFileSync(process.execPath,["--import","tsx","scripts/build-inventory-evidence.ts",root,revision],
     {encoding:"utf8"}).trim();
   assert.ok(evidence.startsWith("dearbuild-v1:estio-pilot:estio-repository:github.com/substo/estio:"+revision+":"));
-  const secret="fixture-only-".repeat(4);
-  process.env.BUILD_WORKER_SECRET=secret;
-  const post=async(input:typeof scan,status=200)=>{
+  const secret=randomBytes(32).toString("hex");
+  process.env.BUILD_WORKER_HTTP_SECRET=secret;
+  process.env.BUILD_WORKER_ID="mac";
+  const reporting=randomBytes(32).toString("hex");
+  process.env.BUILD_EXTERNAL_SECRET=reporting;
+  const post=async(input:typeof scan,status=200,token=secret)=>{
     const response=await POST(new Request("https://estio.co/api/build/worker",{
-      method:"POST",headers:{host:"estio.co",authorization:"Bearer "+secret},
+      method:"POST",headers:{host:"estio.co",authorization:"Bearer "+token},
       body:JSON.stringify({action:"reconcile",scan:input}),
     }));
     assert.equal(response.status,status);
@@ -85,6 +89,8 @@ test("reconcile full map twice and admit one synthetic start with the guard inst
   await post(scan,409);
   assert.equal(await db.buildControl.count(),0);
   process.env.BUILD_INVENTORY_EVIDENCE=evidence;
+  await post(scan,403,reporting);
+  assert.equal(await db.buildControl.count(),0);
   const first=await post(scan);
   const counts=async()=>Promise.all([db.buildNode.count(),db.buildEdge.count(),db.buildControl.findFirstOrThrow(),db.buildJob.count(),db.buildTalk.count(),db.buildNode.count({where:{spec:{path:['kind'],equals:'page'}}})]);
   const before=await counts();

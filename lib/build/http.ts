@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { BuildConflict } from "./store";
-export { workerAuthorized } from "./project-access";
 
 class ProjectOverride extends Error {}
 
@@ -30,6 +29,10 @@ export async function body(request: Request) {
   return input;
 }
 export function response(value: unknown, status = 200) { return NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } }); }
+// Strict validation can include caller-controlled keys and values in Zod messages.
+export function bearerFailure(error: unknown) {
+  return error instanceof ZodError ? response({ error: "Invalid Build command" }, 400) : failure(error);
+}
 export function failure(error: unknown) {
   if (error instanceof ProjectOverride) return response({ error: "Project selection is unavailable" }, 400);
   if (error instanceof ZodError) return response({ error: error.issues.map(i => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);

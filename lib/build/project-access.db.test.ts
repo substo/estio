@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { PrismaClient } from "@prisma/client";
@@ -26,10 +27,10 @@ test("pilot reports, stories and Design share the existing lock and preserve oth
   const project = projectForDatabaseOperator();
   const projectId = projectIdOf(project);
   const id = externalId(threadId);
-  process.env.BUILD_WORKER_SECRET = "synthetic-worker".repeat(3);
+  process.env.BUILD_EXTERNAL_SECRET = randomBytes(32).toString("hex");
   const report = async (input: unknown) => {
     const response = await POST(new Request("https://estio.co/api/build/external", {
-      method: "POST", headers: { host: "estio.co", authorization: `Bearer ${process.env.BUILD_WORKER_SECRET}` },
+      method: "POST", headers: { host: "estio.co", authorization: `Bearer ${process.env.BUILD_EXTERNAL_SECRET}` },
       body: JSON.stringify(input),
     }));
     assert.equal(response.headers.get("cache-control"), "no-store");
@@ -53,7 +54,7 @@ test("pilot reports, stories and Design share the existing lock and preserve oth
     assert.equal(await db.buildJob.count(), 0);
   });
 
-  await t.test("authorized operator and worker share a paused pilot with no membership", async () => {
+  await t.test("authorized operator and reporter share a paused pilot with no membership", async () => {
     assert.equal(await readDesignSystem(db, project), null);
     await mutate(project, async tx => {
       const [probe] = await db.$queryRaw<{ acquired: boolean }[]>`SELECT pg_try_advisory_xact_lock(741903211) AS acquired`;

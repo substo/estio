@@ -7,8 +7,8 @@ Local candidate on `t3/dearbuild-project-boundary`, based on `fd18538469bb25eb37
 [Project access](../../lib/build/project-access.ts) binds the existing authority to one project, `estio-pilot`. A project context supplies scope only. It never authenticates a caller.
 
 - For an interactive read, call `getAdminProject()`. For a write, pass the request to `getAdminProject(request)`. Both require the Estio host, an Estio platform administrator and no impersonation. Writes also require the existing origin check.
-- For either bearer endpoint, call `getWorkerProject(request)`. The Estio host and the existing worker secret must match. The secret stays on the server.
-- Use `projectForDatabaseOperator()` only in direct database tools with existing operator authority. The external CLI uses this path only with `--database`. The normal CLI sends the existing bearer request. The seed tool still defaults to a read-only preview.
+- For worker requests, call `getWorkerBinding(request)` and check the registered repository and worker ID before dispatch. For reports, call `getExternalProject(request)`. Both require the Estio host. [Task 2.1b5d](worker-identity.md) replaces the shared bearer.
+- Use `projectForDatabaseOperator()` only in direct database tools with existing operator authority. The external CLI uses this path only with `--database`. The normal CLI sends only the reporting bearer. The seed tool still defaults to a read-only preview.
 - Reject missing authority before parsing user input. The operator, worker and external APIs reject project selectors in query keys, headers and top-level JSON keys. Even a matching pilot ID or a repeated selector returns HTTP 400. No command needs a project field.
 - Pass the required `BuildProjectContext` through the call. Use `projectIdOf(project)` or `controlKey(project)` before database access. The frozen server object must match by identity. Missing contexts, JSON, copies and forged IDs fail. Never derive scope from a Location, edition, thread, job, repository, membership or URL.
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
@@ -84,8 +85,9 @@ test("worker POST accepts only the complete independently reviewed inventory", {
   const { db, sql } = await buildTestDatabase(t, bin!);
   const { POST } = await import("../../app/api/build/worker/route");
   const { root, head, commit, generate } = repository(t);
-  const secret = "synthetic-worker-".repeat(3);
-  process.env.BUILD_WORKER_SECRET = secret;
+  const secret = randomBytes(32).toString("hex");
+  process.env.BUILD_WORKER_HTTP_SECRET = secret;
+  process.env.BUILD_WORKER_ID = "mac";
   const initial = scan(head);
   const evidence = generate(head);
   const post = (scan: Scan, extra = {}, token = secret) => POST(new Request("https://estio.co/api/build/worker", {
@@ -125,7 +127,7 @@ test("worker POST accepts only the complete independently reviewed inventory", {
     process.env.BUILD_INVENTORY_EVIDENCE = evidence;
     assert.equal((await post(initial, {}, "bad")).status, 403);
     const registration = await db.buildRepository.delete({ where: { id: "estio-repository" } });
-    await reject(initial);
+    await reject(initial, 403);
     await db.buildRepository.create({ data: registration });
     assert.equal(await db.buildControl.count(), 0);
   });
@@ -201,7 +203,7 @@ test("worker POST accepts only the complete independently reviewed inventory", {
       CREATE TABLE "BuildRepository" AS TABLE registered;`);
     for (const patch of [{ identity: "github.com/other/estio" }, { id: "other" }, { projectId: "other" }]) {
       await db.buildRepository.updateMany({ data: patch });
-      await reject(next);
+      await reject(next, 403);
       sql("-c", 'TRUNCATE "BuildRepository"; INSERT INTO "BuildRepository" TABLE registered');
     }
   });

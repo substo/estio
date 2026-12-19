@@ -1,5 +1,7 @@
 import { projectForDatabaseOperator } from "./project-access";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { externalCommand, externalId, trackExternal } from "./external";
 const project = projectForDatabaseOperator();
@@ -45,4 +47,28 @@ test("registration uses stable ledger key, and duplicate registration cannot ove
   assert.equal(record.approval, undefined);
   await assert.rejects(trackExternal(tx, project, command), /conflict/);
   await assert.rejects(trackExternal(tx, project, { ...command, revision: 1 }), /immutable/);
+});
+
+test("external CLI sends only the reporting bearer to the pilot and never falls back to worker authority", () => {
+  const worker = randomBytes(32).toString("hex"), reporter = randomBytes(32).toString("hex");
+  const fake = `globalThis.fetch = async (url, options) => {
+    if (url.href !== "https://estio.co/api/build/external" || options.redirect !== "error" ||
+        options.headers.authorization !== "Bearer " + process.env.BUILD_EXTERNAL_SECRET) process.exit(2);
+    return Response.json({ accepted: true });
+  };`;
+  const run = (env: Record<string, string>, allowed = false) => {
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--import", "data:text/javascript," + encodeURIComponent(fake),
+      "scripts/build-external.ts"], {
+      env: { NODE_ENV: "test", PATH: process.env.PATH, BUILD_ORIGIN: "https://estio.co",
+        BUILD_WORKER_SECRET: worker, BUILD_WORKER_HTTP_SECRET: worker, ...env },
+      encoding: "utf8", input: JSON.stringify({ threadId, revision: 1, status: "working", note: "test" }),
+    });
+    assert.equal(result.status, allowed ? 0 : 1);
+    for (const token of [worker, reporter]) assert.ok(!(result.stdout + result.stderr).includes(token));
+    assert.equal(result.stdout.trim(), allowed ? '{"accepted":true}' : "");
+  };
+  run({});
+  run({ BUILD_EXTERNAL_SECRET: "short" });
+  run({ BUILD_EXTERNAL_SECRET: reporter, BUILD_ORIGIN: "https://substo.com" });
+  run({ BUILD_EXTERNAL_SECRET: reporter }, true);
 });

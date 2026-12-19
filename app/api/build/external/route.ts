@@ -1,12 +1,12 @@
-import { getWorkerProject } from "@/lib/build/project-access";
-import { body, failure, response } from "@/lib/build/http";
+import { getExternalProject } from "@/lib/build/project-access";
+import { body, bearerFailure, response } from "@/lib/build/http";
 import { mutate } from "@/lib/build/store";
 import { externalCommand, setStory, storyCommand, trackExternal } from "@/lib/build/external";
 import { recordDesignSystem } from "@/lib/build/design-system-store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
-  const project = getWorkerProject(request);
+  const project = getExternalProject(request);
   if (!project) return response({ error: "Forbidden" }, 403);
   try {
     const raw = await body(request);
@@ -16,5 +16,5 @@ export async function POST(request: Request) {
     if (raw?.action === "story") { const input = storyCommand.parse(raw); return response(await mutate(project, tx => setStory(tx, project, input.id, input.story, "worker"))); }
     const input = externalCommand.parse(raw);
     return response(await mutate(project, tx => trackExternal(tx, project, input)));
-  } catch (error) { return failure(error); }
+  } catch (error) { return bearerFailure(error); }
 }

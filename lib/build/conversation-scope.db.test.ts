@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { compileFunction } from "node:vm";
@@ -99,8 +100,9 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
   compileFunction(js, ["require", "exports"])((name: string) => deps[name], route);
   const worker = await import("../../app/api/build/worker/route");
   const url = "https://estio.co/api/build";
-  process.env.BUILD_WORKER_SECRET = "test-worker".repeat(4);
-  const headers = { host: "estio.co", origin: "https://estio.co", authorization: `Bearer ${process.env.BUILD_WORKER_SECRET}` };
+  process.env.BUILD_WORKER_HTTP_SECRET = randomBytes(32).toString("hex");
+  process.env.BUILD_WORKER_ID = workerId;
+  const headers = { host: "estio.co", origin: "https://estio.co", authorization: `Bearer ${process.env.BUILD_WORKER_HTTP_SECRET}` };
   const post = (handler: typeof route.POST, data: unknown) => handler(new Request(url, { method: "POST", headers, body: JSON.stringify(data) }));
   await t.test("API denies selectors and foreign records, including raw locks and delivery reports", async () => {
     assert.equal((await route.GET(new Request(url + "?talk=local"))).status, 200);

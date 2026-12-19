@@ -59,7 +59,7 @@ The owner reads Build on an iPad, so each piece of work reads as a short story i
 
 - **Where it lives:** `checkpoint.story` on the BuildJob (`lib/build/story.ts`, zod-validated: area up to 60 characters, concept up to 600, at most 12 achieved, 12 how-it-works and 8 next bullets of up to 280 characters; backticks and commit hashes are stripped). Not the spec: the spec is the approved, immutable scope, and a story is description that changes as work moves on. No new table. Setting a story never bumps the record's revision, so approvals and external revisions stay valid. The server keeps the story whenever the worker or an external report rewrites the checkpoint.
 - **From tasks:** the "Doing a task" playbook asks every report to end with a "Story:" section (Area, Concept, Achieved, How it works, Next) before "Decisions:". On completion the server parses it (`storyOf`) into the record, keeping the previous area if the report gives none. Long reports keep their start and end, so the story survives truncation.
-- **From anywhere else:** the owner action `{"action":"story","id","story"}` on `/api/build`, and the same command on `/api/build/external` with the worker credential (client: `scripts/build-external.ts`, also with `--database`). External reports can carry `story` too, and an optional `key` so one T3 thread can report several pieces of work (`external-t3:<thread>:<key>`).
+- **From anywhere else:** the owner action `{"action":"story","id","story"}` on `/api/build`, and the same command on `/api/build/external` with the separate reporting credential (client: `scripts/build-external.ts`, also with `--database`). External reports can carry `story` too, and an optional `key` so one T3 thread can report several pieces of work (`external-t3:<thread>:<key>`).
 - **Seeding:** `scripts/build/seed-stories.ts` (dry run by default, `--apply` to write) writes the stories for Business data consolidation, Business onboarding, Studio Library and Build, registering the missing ones as external work.
 
 ## The product list
@@ -181,6 +181,8 @@ External references and what we take from them. **Live in Build → The app › 
 
 ## Decision log
 
+- 2026-12-19. Bind worker HTTP access to the pilot repository and configured worker ID. Use a separate reporting credential. Keep startup admission and owner authority separate.
+
 - 2026-12-19. Keep the pilot pinned to `estio-pilot` after existing authority checks. Do not infer membership or select a project from a request.
 
 - 2026-12-19. Give DearBuild a separate entry and navigation. Keep the existing ledger and the Estio administrator gate. Preserve old bookmarks with authenticated HTTP redirects. See [local checks](2026-12-19/dearbuild-1-2.md).
@@ -212,7 +214,7 @@ External references and what we take from them. **Live in Build → The app › 
 
 Owner-authorized work already running in T3 can be recorded without dispatching another implementation. `lib/build/external.ts` writes the existing BuildJob ledger under `external-t3:<thread UUID>` (or `external-t3:<thread UUID>:<key>` when one thread reports several pieces of work), with immutable scope, revision-checked updates and bounded status/evidence history. External states never enter the worker claim/lease lifecycle, auto-approval or merge flow. The Product list shows these as reported external work; reports are not independent verification or release evidence. Stale reports retain their timestamp rather than pretending a live heartbeat.
 
-An operator posts JSON to `/api/build/external`, authenticated with the existing private worker bearer credential. `node --env-file=.env.build-worker.local --import tsx scripts/build-external.ts < command.json` is the client. For registration before the endpoint is deployed, an operator with existing database authority can use `node --env-file=.env.prod --import tsx scripts/build-external.ts --database < command.json`. Never copy credentials into commands or reports. Neither path queues work or authorizes merge/deploy.
+An operator posts JSON to `/api/build/external`, with a private [reporting credential](2026-12-19-dearbuild/worker-identity.md). Keep this credential outside the worker environment. `node --env-file=.env.build-external.local --import tsx scripts/build-external.ts < command.json` is the client. For registration before the endpoint is deployed, an operator with existing database authority can use `node --env-file=.env.prod --import tsx scripts/build-external.ts --database < command.json`. Never copy credentials into commands or reports. Neither path queues work or authorizes merge/deploy.
 
 Registration requires `threadId`, `spec` (the existing jobSpec), `status` and `note`, and may add `key` and a plain-language `story` (see Work stories). Updates require `threadId`, the last returned `revision`, `status`, `note`, and optionally `evidence` (required for `review` or `done`); omit `spec`. Status is working / blocked / review / done / failed. The returned ID and dashboard fragment are stable. External done means the executor reports completion, not owner acceptance, merge or deployment.
 
