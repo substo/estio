@@ -1,4 +1,6 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
+import type { AssociationReview } from "./review-note-association-storage";
 import { edgeSpec, nodeSpec } from "./contract";
 import { activePage } from "./pages";
 import { resolveProductIdentity } from "./product-identity";
@@ -8,7 +10,7 @@ import { confirmedProductSubject } from "./product-identity-store";
 import { BuildForbidden } from "./project-access";
 import type { LibraryReviewNote } from "./review-note";
 import { reviewNoteFeaturesByteLimit, type ReviewNoteFeatures } from "./review-note-features-api";
-import { withLibraryReviewNote, type ReviewHistoryEntry } from "./review-note-history";
+import { withLibraryReviewNote, type ReviewHistoryEntry, type SavedNote } from "./review-note-history";
 import { sourceFileId } from "./scanner";
 
 const file = "app/(main)/studio/(tenant)/library/page.tsx";
@@ -100,8 +102,8 @@ function decide(note: LibraryReviewNote, changed: boolean, candidates: Candidate
   return { status: "suggestion", reason: match === "alias" ? "linked-alias" : "linked-name", partial, candidates };
 }
 
-function incomplete(reason: "library-unavailable" | "incomplete-links" | "limit"): Result {
-  return { status: "review", reason, partial: true, candidates: [] };
+function incomplete(reason: "library-unavailable" | "incomplete-links" | "limit"): Snapshot {
+  return { result: { status: "review", reason, partial: true, candidates: [] } };
 }
 
 /** Private owner advice only. No association, pin resolution, approval or work. */
@@ -120,47 +122,80 @@ export async function readLibraryNoteFeatures(eventId: string, entry: ReviewHist
 function libraryNoteFeatures(eventId: string, entry?: ReviewHistoryEntry) {
   return withLibraryReviewNote<Result>(eventId, async (tx, projectId, note) => {
     if (note.eventId !== eventId) throw new BuildForbidden();
-    const pages = await tx.$queryRaw<Page[]>`
-      SELECT n.id, n.revision, n.spec, c.worker->>'head' AS head
-      FROM "BuildNode" n JOIN "BuildControl" c ON c."projectId" = n."projectId" AND c.id = 'build'
-      WHERE n."projectId" = ${projectId} AND n.spec->>'kind' = 'page'
-        AND n.spec->>'route' = '/studio/library' AND n.spec->>'app' IN ('estio', 'both')
-        AND c.worker->>'head' ~ '^[a-f0-9]{40}$' AND c.worker->>'scannedAt' IS NOT NULL
-      LIMIT 2`;
-    const [page] = pages;
-    if (pages.length !== 1 || page.id !== pageId) return incomplete("library-unavailable");
-    const parsed = nodeSpec.safeParse(page.spec);
-    if (!parsed.success) return incomplete("library-unavailable");
-    const spec = parsed.data;
-    const app = scannedPageApp(spec);
-    if (!activePage({ id: page.id, spec }) || spec.watch || spec.product !== "studio" ||
-        spec.sourceRefs[0] !== file || (app !== "estio" && app !== "both") ||
-        !spec.observed.startsWith("Tracked source; ") || !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(spec.sourceRevision))
-      return incomplete("library-unavailable");
-
-    const links = await tx.$queryRaw<Link[]>`
-      SELECT e.id AS "edgeId", e."fromId", e."toId", e.evidence, n.id, n.revision, n.spec
-      FROM "BuildEdge" e
-      LEFT JOIN "BuildNode" n ON n."projectId" = e."projectId"
-        AND n.id = CASE WHEN e."fromId" = ${page.id} THEN e."toId" ELSE e."fromId" END
-      WHERE e."projectId" = ${projectId} AND e.kind = 'contains'
-        AND (e."fromId" = ${page.id} OR e."toId" = ${page.id})
-        AND (n.spec->>'app' IS DISTINCT FROM 'substo') AND (n.spec->>'kind' IS DISTINCT FROM 'process')
-      ORDER BY n.id COLLATE "C" LIMIT ${pageFeatureLimit + 1}`;
-    if (links.length > pageFeatureLimit) return incomplete("limit");
-    if (new Set(links.map(row => row.id)).size !== links.length ||
-        new Set(links.map(row => row.edgeId)).size !== links.length) return incomplete("incomplete-links");
-    const candidates: Candidate[] = [];
-    let partial = false;
-    for (const row of links) {
-      let item;
-      try { item = candidate(projectId, page, spec, row, note); }
-      catch { /* Missing or malformed identity. Never expose the source or promote a surviving match. */ }
-      if (!item) partial = true;
-      else candidates.push(item);
-    }
-    const result = decide(note, page.head !== note.release.revision, candidates, partial);
-    const output = entry ? { eventId, ...result } : result;
-    return Buffer.byteLength(JSON.stringify(output)) <= reviewNoteFeaturesByteLimit ? result : incomplete("limit");
+    return (await matchLibraryFeatures(tx, projectId, note, !!entry)).result;
   }, entry);
+}
+
+type Snapshot = { result: Result; page?: Page; links?: Link[] };
+async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string,
+  note: SavedNote, includeEvent: boolean): Promise<Snapshot> {
+  const { eventId } = note;
+  const pages = await tx.$queryRaw<Page[]>`
+    SELECT n.id, n.revision, n.spec, c.worker->>'head' AS head
+    FROM "BuildNode" n JOIN "BuildControl" c ON c."projectId" = n."projectId" AND c.id = 'build'
+    WHERE n."projectId" = ${projectId} AND n.spec->>'kind' = 'page'
+      AND n.spec->>'route' = '/studio/library' AND n.spec->>'app' IN ('estio', 'both')
+      AND c.worker->>'head' ~ '^[a-f0-9]{40}$' AND c.worker->>'scannedAt' IS NOT NULL
+    LIMIT 2`;
+  const [page] = pages;
+  if (pages.length !== 1 || page.id !== pageId) return incomplete("library-unavailable");
+  const parsed = nodeSpec.safeParse(page.spec);
+  if (!parsed.success) return incomplete("library-unavailable");
+  const spec = parsed.data;
+  const app = scannedPageApp(spec);
+  if (!activePage({ id: page.id, spec }) || spec.watch || spec.product !== "studio" ||
+      spec.sourceRefs[0] !== file || (app !== "estio" && app !== "both") ||
+      !spec.observed.startsWith("Tracked source; ") || !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(spec.sourceRevision))
+    return incomplete("library-unavailable");
+
+  const links = await tx.$queryRaw<Link[]>`
+    SELECT e.id AS "edgeId", e."fromId", e."toId", e.evidence, n.id, n.revision, n.spec
+    FROM "BuildEdge" e
+    LEFT JOIN "BuildNode" n ON n."projectId" = e."projectId"
+      AND n.id = CASE WHEN e."fromId" = ${page.id} THEN e."toId" ELSE e."fromId" END
+    WHERE e."projectId" = ${projectId} AND e.kind = 'contains'
+      AND (e."fromId" = ${page.id} OR e."toId" = ${page.id})
+      AND (n.spec->>'app' IS DISTINCT FROM 'substo') AND (n.spec->>'kind' IS DISTINCT FROM 'process')
+    ORDER BY n.id COLLATE "C" LIMIT ${pageFeatureLimit + 1}`;
+  if (links.length > pageFeatureLimit) return incomplete("limit");
+  if (new Set(links.map(row => row.id)).size !== links.length ||
+      new Set(links.map(row => row.edgeId)).size !== links.length) return incomplete("incomplete-links");
+  const candidates: Candidate[] = [];
+  let partial = false;
+  for (const row of links) {
+    let item;
+    try { item = candidate(projectId, page, spec, row, note); }
+    catch { /* Missing or malformed identity. Never expose the source or promote a surviving match. */ }
+    if (!item) partial = true;
+    else candidates.push(item);
+  }
+  const result = decide(note, page.head !== note.release.revision, candidates, partial);
+  const output = includeEvent ? { eventId, ...result } : result;
+  if (Buffer.byteLength(JSON.stringify(output)) > reviewNoteFeaturesByteLimit) return incomplete("limit");
+  return { result, page, links };
+}
+
+/** Internal only. Called inside the original author's guarded transaction.
+ * Never spread this result into a browser response. */
+export async function libraryAssociationSnapshot(tx: Prisma.TransactionClient, projectId: string, note: SavedNote) {
+  const { result, page, links } = await matchLibraryFeatures(tx, projectId, note, true);
+  const choices = { eventId: note.eventId, ...result };
+  const unavailable = { choices, review: null, identity: null };
+  if (result.partial || !page || !links) return unavailable;
+  const pageSourceRevision = nodeSpec.parse(page.spec).sourceRevision;
+  if ((page.spec as { sourceRevision: string }).sourceRevision !== pageSourceRevision) return unavailable;
+
+  // edgeSpec trims text. Check the original revision and description marker
+  // before accepting that interpretation. Preserve the exact evidence for v1.
+  const directed: AssociationReview["links"] = [];
+  for (const { edgeId, fromId, toId, evidence } of links) {
+    const raw = evidence as AssociationReview["links"][number]["evidence"];
+    if (raw.revision !== raw.revision.trim() ||
+        (raw.source.trim() === "Owner described feature" && raw.source !== raw.source.trim())) return unavailable;
+    directed.push({ id: edgeId, fromId, toId, kind: "contains", evidence: raw });
+  }
+  const review: AssociationReview = { choices, inventoryHead: page.head, pageId: page.id,
+    pageRevision: page.revision, pageSourceRevision, links: directed };
+  // Bind even a change to confirmation history that leaves the visible match unchanged.
+  return { choices, review, identity: [page.spec, ...links.map(row => row.spec)] };
 }

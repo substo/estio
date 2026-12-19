@@ -3,11 +3,12 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import db from "../db";
+import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
 import { recentReviewNoteLimit } from "./review-history-api";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
-import { checkOperator } from "./store";
+import { checkOperator, lockBuildLedger } from "./store";
 
 const library = {
   origin: "https://estio.co", environment: "production", editionKey: "estio", routeTemplate: "/studio/library",
@@ -120,7 +121,7 @@ export function readLibraryReviewNote(eventId: string, entry?: ReviewHistoryEntr
   return withLibraryReviewNote(eventId, async (_tx, _projectId, note) => note, entry);
 }
 
-type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"> & {
+export type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"> & {
   recordedAt: string; edition: Scope["editionKey"];
   release: { revision: string; buildId: string };
 };
@@ -130,31 +131,98 @@ export function withLibraryReviewNote<T>(eventId: string, project: (
   tx: Pick<Tx, "$queryRaw">, projectId: string, note: SavedNote,
 ) => Promise<T>, entry?: ReviewHistoryEntry) {
   return readAsAuthor(entry, async (tx, scope) => {
-    if (!isLibraryReviewEventId(eventId)) throw new BuildForbidden();
-    const row = await tx.buildReviewNote.findUnique({
-      where: { projectId_eventId: { projectId: scope.projectId, eventId }, ...scope },
-      select: {
-        eventId: true, recordedAt: true, comment: true, goal: true, releaseRevision: true, buildId: true,
-        routeTemplate: true, viewportClass: true, kind: true, placementKey: true, placementVersion: true,
-        pointX: true, pointY: true, frame: true, regionLeft: true, regionTop: true, regionRight: true, regionBottom: true,
-      },
-    });
-    if (!row) return null;
-    const { kind, routeTemplate, viewportClass, comment, goal, pointX, pointY } = row;
-    const page = { routeTemplate, viewportClass };
-    const selection = kind === "element" ? {
-      kind, placement: { ...page, key: row.placementKey, version: row.placementVersion,
-        position: { x: (pointX ?? NaN) / 1000, y: (pointY ?? NaN) / 1000 } },
-    } : kind === "region" ? {
-      kind, ...page, frame: row.frame,
-      bounds: { left: row.regionLeft, top: row.regionTop, right: row.regionRight, bottom: row.regionBottom },
-    } : { kind, ...page };
-    const note = normalizeLibraryReviewNote({ eventId: row.eventId, comment, ...(goal !== null && { goal }), selection });
-    if (!note) throw new BuildForbidden();
-    return project(tx, scope.projectId, {
-      ...note, recordedAt: row.recordedAt.toISOString(), edition: scope.editionKey,
-      origin: scope.origin, environment: scope.environment,
-      release: { revision: row.releaseRevision, buildId: row.buildId },
-    });
+    const note = await savedNote(tx, scope, eventId);
+    return note && project(tx, scope.projectId, note);
   }, "RepeatableRead");
+}
+
+async function savedNote(tx: Tx, scope: Scope, eventId: string): Promise<SavedNote | null> {
+  if (!isLibraryReviewEventId(eventId)) throw new BuildForbidden();
+  const row = await tx.buildReviewNote.findUnique({
+    where: { projectId_eventId: { projectId: scope.projectId, eventId }, ...scope },
+    select: {
+      eventId: true, recordedAt: true, comment: true, goal: true, releaseRevision: true, buildId: true,
+      routeTemplate: true, viewportClass: true, kind: true, placementKey: true, placementVersion: true,
+      pointX: true, pointY: true, frame: true, regionLeft: true, regionTop: true, regionRight: true, regionBottom: true,
+    },
+  });
+  if (!row) return null;
+  const { kind, routeTemplate, viewportClass, comment, goal, pointX, pointY } = row;
+  const page = { routeTemplate, viewportClass };
+  const selection = kind === "element" ? {
+    kind, placement: { ...page, key: row.placementKey, version: row.placementVersion,
+      position: { x: (pointX ?? NaN) / 1000, y: (pointY ?? NaN) / 1000 } },
+  } : kind === "region" ? {
+    kind, ...page, frame: row.frame,
+    bounds: { left: row.regionLeft, top: row.regionTop, right: row.regionRight, bottom: row.regionBottom },
+  } : { kind, ...page };
+  const note = normalizeLibraryReviewNote({ eventId: row.eventId, comment, ...(goal !== null && { goal }), selection });
+  if (!note) throw new BuildForbidden();
+  return {
+    ...note, recordedAt: row.recordedAt.toISOString(), edition: scope.editionKey,
+    origin: scope.origin, environment: scope.environment,
+    release: { revision: row.releaseRevision, buildId: row.buildId },
+  };
+}
+
+// Private association operations need the same history gate *before* the body,
+// including a baseline for a delete/reinsert under the same membership key.
+export async function pinLibraryAssociationOwner(request: Request) {
+  const original = JSON.stringify([...request.headers]);
+  const initial = await activeOwnerSession();
+  const actor = await ownerRequestActor(request);
+  const entry = { request, actor, sessionId: initial.sessionId };
+  const projectId = projectIdOf(adminProject(actor, "write"));
+  const scope = { ...library, projectId, reviewerId: actor.internalUserId };
+  const url = new URL(request.url);
+  if (initial.userId !== actor.clerkUserId || request.bodyUsed || requestParams(request).size ||
+      url.origin !== library.origin || url.username || url.password || url.hash) throw new BuildForbidden();
+
+  const selector = /^x(?:dearbuild|build|estio)?(?:review)?(?:realm|target|feature|association|change|scope|evidence|inventory|page|edge)(?:id|key|revision|digest)?$/;
+  for (const name of request.headers.keys()) {
+    if (selector.test(name.replace(/[-_.]/g, ""))) throw new BuildForbidden();
+  }
+
+  async function session() {
+    await ownerSession(entry);
+    if (JSON.stringify([...request.headers]) !== original) throw new BuildForbidden();
+  }
+  await session();
+  const versions = await ownerVersions(db, scope, false);
+  await checkOperator(db, actor, "before");
+  await session();
+
+  async function authorize(tx: Tx, lock: boolean) {
+    await checkOperator(tx, actor, lock ? "lock" : "before");
+    const now = await ownerVersions(tx, scope, lock);
+    if (versions.some((v, i) => v !== now[i])) throw new BuildForbidden();
+    await session();
+  }
+
+  return async function run<T>(eventId: string | null, write: boolean, operation: (
+    tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string,
+  ) => Promise<T>) {
+    await session();
+    await ownerRequestActor(request, actor);
+    const result = await db.$transaction(async tx => {
+      if (write) {
+        await lockBuildLedger(tx);
+        // Every node, edge, control and association mutation takes KEY SHARE
+        // via build_guard_write. Wait here, then read a new statement snapshot.
+        // Locking only existing edges would admit a competing insert.
+        const projects = await tx.$queryRaw<unknown[]>`
+          SELECT 1 FROM public."BuildProject" WHERE id = ${projectId} FOR UPDATE`;
+        if (projects.length !== 1) throw new BuildForbidden();
+      }
+      await authorize(tx, false);
+      const note = eventId && await savedNote(tx, scope, eventId);
+      const value = note ? await operation(tx, note, actor.internalUserId, projectId,
+        JSON.stringify([actor.clerkUserId, entry.sessionId, versions])) : null;
+      // Conflicts are values. They pass exactly the same final checks as receipts.
+      await authorize(tx, true);
+      return value;
+    }, { isolationLevel: write ? "ReadCommitted" : "RepeatableRead", timeout: 30000 });
+    await session();
+    return result;
+  };
 }

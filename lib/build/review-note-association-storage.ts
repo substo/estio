@@ -22,6 +22,8 @@ const change = z.object({
   disposition: z.enum(["idea", "request", "undecided"]), reason: prose.optional(), outcome: prose.optional(),
   evidenceDigest: z.string().regex(/^library-v1:[0-9a-f]{64}$/),
 }).strict();
+// Request validation shares the typed change fields. Only the server supplies the digest.
+export const associationCommand = change.omit({ evidenceDigest: true });
 const graph = z.object({
   inventoryHead: z.string().regex(/^[0-9a-f]{40}$/),
   pageId: z.literal(sourceFileId("app/(main)/studio/(tenant)/library/page.tsx")),

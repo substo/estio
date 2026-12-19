@@ -127,7 +127,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | Merge assist | Live | Verifies, commits, merges and pushes; an agent resolves conflicts, checked before push | Press Merge | Needs you, Product |
 | Product memory | Live | Records accepted, merged, redone and decided work; gives it to new conversations and tasks | Add, pin or remove notes | Playbook |
 | [Saved Studio Library comments](2026-12-19-dearbuild/review-history-view.md) | Local candidate | Checks current owner access and returns recent comment references | Open Saved comments, then select one original | Workspace header |
-| [Library feature corrections](2026-12-19-dearbuild/review-note-association-storage.md) | Local storage only | Keeps each owner choice and its evidence separately from the original comment | No action available | No runtime caller |
+| [Library feature corrections](2026-12-19-dearbuild/review-note-association.md) | Local server service | Checks the original owner and current choices before saving a correction or removal | No action available | No handler or UI |
 | Deploy | Stays with you | Never deploys | Deploy | `deploy-local-build.sh` |
 
 Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`. They bind the same revisions as an owner approval and show "Approved by policy". The policy is `autoApprovable` and `autoApprovePolicy` in `lib/build/contract.ts`. It is evaluated on every new proposal (owner or review) by `autoDecide` in `lib/build/store.ts`. Widen it only after Watching shows good judgement.
@@ -163,7 +163,7 @@ Task 2.6c1 tested a read for one assigned task. A local adapter still needs inde
 
 Task 2.6c3a separates the first question from task approval. Live use still requires verified enrollment and revocable owner permission for each disclosure.
 
-Task 3.5a2 supplies the private history API. Task 3.5a3 shows the original Library comments. Task 3.5c1 adds storage for owner corrections. Task 3.5c2 still needs an authorized transaction and fresh feature checks. Signed-in acceptance remains open.
+Task 3.5a2 supplies the private history API. Task 3.5a3 shows the original Library comments. Task 3.5b3 lets the owner compare features. Task 3.5c1 stores corrections. The [3.5c2 service](2026-12-19-dearbuild/review-note-association.md) checks the owner and complete feature list again before saving. The private filing handler, owner controls and signed-in acceptance remain open.
 
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 

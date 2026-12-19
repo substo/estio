@@ -34,11 +34,16 @@ function canonical(v: unknown): string { return JSON.stringify(v && typeof v ===
 const checkpointSpec = z.record(z.unknown()).refine(v => Buffer.byteLength(JSON.stringify(v)) <= 256000, "Checkpoint exceeds 256KB; keep full artifacts on worker");
 export const json = (value: unknown) => value as Prisma.InputJsonValue;
 
+// Also used by writes which must never create a missing control row.
+export async function lockBuildLedger(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
+}
+
 // Shared ledger mutations (including pause and approval) keep the existing Build lock.
 async function ledgerTransaction<T>(project: BuildProjectContext, admin: BuildAdmin | null, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
   const where = controlKey(project);
   return db.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
+    await lockBuildLedger(tx);
     if (admin) await checkOperator(tx, admin, "before");
     await tx.buildControl.upsert({ where, create: where.projectId_id, update: {} });
     return admin ? finishAsOperator(tx, admin, () => fn(tx)) : fn(tx);
