@@ -3,6 +3,7 @@ import test from "node:test";
 import { profilesSpec } from "@/lib/build/contract";
 import { ownerIdentityRequest } from "@/lib/build/product-identity-api";
 import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
+import { ownerOverview } from "@/lib/build/product-overview-api";
 import { scanSources } from "@/lib/build/scanner";
 import { libraryBriefingCases, libraryRules } from "@/lib/build/test-fixtures/library-history.test.data";
 import { denied } from "./offline-browser";
@@ -109,7 +110,7 @@ async function recordEdition(owner: Owner, id: string, app: Edition) {
   return { original, decision };
 }
 
-test("Library owner goes from a scanned page to reviewed guidance, renamed Product, Talk and briefing",
+test("Library owner goes from a scanned page to reviewed guidance, renamed Product overviews, Talk and briefing",
   { skip: !bin, timeout: 90_000 }, async t => {
   const owner = await openOwner(t, bin!, 390);
   const { page, db, project, next, session } = owner;
@@ -175,10 +176,53 @@ test("Library owner goes from a scanned page to reviewed guidance, renamed Produ
   const alias = await next("POST /api/build/product-link");
   assert.deepEqual(alias.input, { alias: "Add source" });
   assert.deepEqual(alias.output, { kind: "subject", id, primaryArea: "Studio" });
-  await row.getByRole("button", { name: "Decisions and feedback" }).press("Enter");
+  await row.getByRole("button", { name: "Product overview", exact: true }).press("Enter");
   assert.equal(await page.evaluate(() => location.hash), "#!subject/" + id);
   assert.deepEqual(await db.buildEdge.findMany({ select: { fromId: true, kind: true, toId: true } }),
     [{ fromId: pageId, kind: "contains", toId: id }]);
+  const journals = () => db.buildMemoryEvent.findMany({ orderBy: { eventId: "asc" } });
+  const before = await journals();
+  const panel = row.getByRole("region", { name: "Product overview" });
+  await panel.getByText("Choose an edition for this shared record.").waitFor();
+  for (const app of ["estio", "substo"] as const) {
+    const { name, words, reason, rule, review } = editions[app];
+    await panel.getByRole("button", { name, exact: true }).press("Enter");
+    const { input, output } = await next(memory);
+    const selection = { id, revision: 2, app };
+    const { decision, original } = saved[app];
+    const citation = { app, subjectId: id };
+    assert.deepEqual(input, { action: "overview", target: selection });
+    assert.deepEqual(ownerOverview.parse(output), {
+      status: "found", subject: { ...selection, name: "Import video", kind: "feature", scope: "both" },
+      scopes: [{ app, omitted: 0, accepted: [{
+        kind: "decision", text: rule, reason: review,
+        citation: { ...citation, recordId: decision.recordId, revision: decision.revision },
+        feedbackCitation: { ...citation, recordId: original.recordId, revision: 1 },
+      }] }, { app: "both", accepted: [], omitted: 0 }],
+      openWork: { status: "unknown", proposals: [], tasks: [] }, release: { status: "unknown" },
+    });
+    await panel.getByText(rule, { exact: true }).waitFor();
+    await panel.getByText("Open work is unknown.", { exact: true }).waitFor();
+    await panel.getByText(/Release status is unknown/).waitFor();
+    const details = panel.locator("details").filter({ hasText: "Reason and citations" });
+    assert.equal(await details.getByText(review, { exact: true }).isVisible(), false);
+    await details.locator("summary").press("Enter");
+    await details.getByText(review, { exact: true }).waitFor();
+    await details.getByText(`Accepted revision · ${name} · revision ${decision.revision}`, { exact: false }).waitFor();
+    await details.getByText(`Subject ${id} · Record ${decision.recordId}`, { exact: true }).waitFor();
+    await details.getByText(`Original feedback · ${name} · revision 1`, { exact: false }).waitFor();
+    await details.getByText(`Subject ${id} · Record ${original.recordId}`, { exact: true }).waitFor();
+    const content = await panel.textContent() ?? "";
+    for (const hidden of [words.trim(), reason.trim(), libraryRules.previous, libraryRules.proposed,
+      app === "estio" ? libraryRules.substo : libraryRules.current]) assert.ok(!content.includes(hidden));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  }
+  await press("Close product overview");
+  assert.deepEqual(await journals(), before);
+  assert.equal(await db.buildJob.count(), 0);
+  assert.equal(await db.buildTalk.count(), 0);
+  assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
+  await row.getByRole("button", { name: "Decisions and feedback" }).press("Enter");
   for (const app of ["estio", "substo"] as const) {
     const { name, words, reason, rule, review } = editions[app];
     await press(name);

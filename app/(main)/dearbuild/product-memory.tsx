@@ -6,7 +6,7 @@ import { ownerMemoryProse, type OwnerMemoryRequest, type OwnerMemoryTarget } fro
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
 import { historyKey, memoryKey, memoryTarget, readMemoryPage, type MemoryPage, type MemoryRow } from "./memory-page";
-import { editionName, selectTalkSubject } from "./talk-selection";
+import { editionName, selectTalkSubject, type TalkSelection } from "./talk-selection";
 import { canSend, changeKey, changeRequest, matchChange, recordedChange, resultMessage, signature,
   startChange, validReceipt, type Change, type Choice, type Mode, type Write } from "./memory-review";
 import { MemoryReviewForm, SavedChange } from "./memory-review-form";
@@ -22,7 +22,7 @@ const unknown = "DearBuild couldn’t confirm whether it recorded your feedback.
 const prose = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 const blank = (target: OwnerMemoryTarget): Draft => ({ target, text: "", reason: "" });
 
-function memoryError(error: unknown, status: number, message: string) {
+export function memoryError(error: unknown, status: number, message: string) {
   return error instanceof BuildRequestError && error.status === status && error.message === message;
 }
 
@@ -40,17 +40,21 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
   const drafts = useRef(new Map<string, Draft>()).current;
   const changes = useRef(new Map<string, Change>()).current;
   const conflicts = useRef(new Set<string>()).current;
+  const rejectedOverviews = useRef(new Set<string>()).current;
   const clear = useCallback(() => {
     drafts.clear();
     changes.clear();
     conflicts.clear();
-  }, [drafts, changes, conflicts]);
+    rejectedOverviews.clear();
+  }, [drafts, changes, conflicts, rejectedOverviews]);
   useLayoutEffect(() => clear, [clear]);
 
   const canRequest = () => !disabledNow.current && !isDenied();
-  const targetIsCurrent = (target: OwnerMemoryTarget) => {
-    const current = memoryTarget(currentProductNode(target.subjectId), target.app);
-    return !!current && memoryKey(current) === memoryKey(target);
+  const targetIsCurrent = (target: OwnerMemoryTarget, expected?: Pick<TalkSelection, "name" | "availableIn">) => {
+    const node = currentProductNode(target.subjectId);
+    const current = memoryTarget(node, target.app);
+    return !!current && memoryKey(current) === memoryKey(target) &&
+      (!expected || (node?.spec.name === expected.name && node.spec.app === expected.availableIn));
   };
   async function request(input: OwnerMemoryRequest) {
     if (!canRequest()) throw new Error("Product memory unavailable");
@@ -67,7 +71,7 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
     }
   }
 
-  return { active, setActive, isActive, disabled, drafts, changes, conflicts, request, canRequest, refreshProduct, targetIsCurrent };
+  return { active, setActive, isActive, disabled, drafts, changes, conflicts, rejectedOverviews, request, canRequest, refreshProduct, targetIsCurrent };
 }
 export type ProductMemorySession = ReturnType<typeof useProductMemory>;
 

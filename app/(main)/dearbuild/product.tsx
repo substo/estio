@@ -11,6 +11,7 @@ import type { ProductNavigation } from "./product-navigation";
 import { useIdentity } from "./identity-session";
 import { IdentityAction } from "./product-identity";
 import { ProductMemory, useProductMemory, type ProductMemorySession } from "./product-memory";
+import { ProductOverview } from "./product-overview";
 import { btn, solid, field, label } from "./ui";
 import { selectTalkSubject, type TalkSelection } from "./talk-selection";
 
@@ -183,7 +184,8 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
               Confirmed {f.name}. You can record feedback or open Talk.
             </p>}
           <Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
-          reveal={followEntry} byTech={t => { changeFilters({ ...defaultFilters, app: filters.app, tech: t }); document.getElementById("product-heading")?.scrollIntoView({ behavior: "smooth" }); }} /></div>}
+          reveal={followEntry} openVerifiedJob={id => navigation.follow({ kind: "job", id })}
+          byTech={t => { changeFilters({ ...defaultFilters, app: filters.app, tech: t }); document.getElementById("product-heading")?.scrollIntoView({ behavior: "smooth" }); }} /></div>}
       </li>)}</ul>}
     {!!shown.length && doneHidden && counts.done > 0 && <button className="text-sm text-muted-foreground underline underline-offset-2" onClick={() => set({ statuses: [...filters.statuses, "done"] })}>Show done · {counts.done}</button>}
   </section>;
@@ -203,7 +205,7 @@ function Links({ items, reveal }: { items: Feature[]; reveal: (entry: Feature) =
 }
 
 /** An opened entry: its story, then its work, pages, processes, related features and technologies; files last. */
-function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; reveal: (entry: Feature) => void; byTech: (t: string) => void } & TalkLink & { openJob?: string }) {
+function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob, openVerifiedJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; reveal: (entry: Feature) => void; byTech: (t: string) => void; openVerifiedJob: (id: string) => void } & TalkLink & { openJob?: string }) {
   const node = f.nodeId ? nodeById.get(f.nodeId) : undefined;
   const work = f.jobIds.map(id => jobById.get(id)).filter((j): j is Job => !!j && j.state !== "revoked");
   const pages = f.pageIds.map(id => nodeById.get(id)).filter((n): n is MapNode => !!n);
@@ -213,6 +215,8 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
   const described = node && node.spec.kind === "feature" ? clean(node.spec.purpose) : node && node.spec.purpose !== undescribed ? node.spec.purpose : null;
   return <div className="space-y-4 pb-5 pl-4 pr-5 [overflow-wrap:anywhere] sm:pl-[2.6rem]">
     {f.story ? <StoryView story={f.story} /> : <p className="text-sm leading-relaxed">{described ?? (f.kind === "page" ? "This page isn't described yet. The daily review describes pages one at a time." : f.summary)}</p>}
+    {node?.id === f.id && node.spec.kind === f.kind &&
+      <ProductOverview node={node} app={edition} session={memory} openJob={openVerifiedJob} />}
     {f.tech.length > 0 && f.kind !== "technology" && <div className="flex flex-wrap items-center gap-1.5 text-sm"><span className="text-xs text-muted-foreground">Uses</span>
       {f.tech.map(t => <button key={t} onClick={() => byTech(t)} className="rounded-full bg-muted px-2.5 py-0.5 text-xs hover:bg-muted/70" title={`Show everything that uses ${t}`}>{t}</button>)}</div>}
     <div className="space-y-2.5">
