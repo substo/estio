@@ -4,6 +4,8 @@ import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 import { isSubstoCrmAction } from "@/lib/auth/substo-crm-actions";
+import { editorUrlChange, normalizeEditorSlug } from "@/lib/website-redirects/editor-path";
+import { RedirectValidationError } from "@/lib/website-redirects/policy";
 
 function load(file: string, dependencies: Record<string, unknown>): any {
     const module = { exports: {} };
@@ -217,11 +219,99 @@ test("redirect actions require an active admin and the matching Location in both
         form.set("locationId", "other-location");
         assert.match((await save()).error, /active Location changed/);
         form.set("locationId", location.id);
+        form.set("kind", "save");
+        form.delete("id");
         assert.equal((await save()).saved, true);
+        for (const kind of ["delete", "set-enabled"]) {
+            form.set("kind", kind);
+            form.set("enabled", "false");
+            for (const id of [null, "", new Blob(["invalid"])]) {
+                if (id === null) form.delete("id");
+                else form.set("id", id);
+                assert.match((await save()).error, /Check the redirect fields/);
+            }
+        }
+        form.set("kind", "save");
     }
     assert.equal(writes.length, 2);
     assert.deepEqual(writes.map(item => JSON.parse(JSON.stringify(item))), [
         { locationId: "estio-active", realm: "estio", userId: "estio-admin", platformAccess: false },
         { locationId: "substo-active", realm: "substo", userId: "substo-admin", platformAccess: false },
     ]);
+});
+
+test("page and post actions lock before reading or writing and honor explicit consent", async () => {
+    const previous = { slug: "old-page", published: true };
+    const next = { slug: "new-page", published: true };
+    const events: string[] = [];
+    let realm: "estio" | "substo" = "estio";
+    let role = "ADMIN";
+    const content = {
+        findFirst: async ({ where }: { where: { id: string; locationId: string } }) => {
+            assert.equal(where.id, "content");
+            assert.equal(where.locationId, "active");
+            events.push("read");
+            return previous;
+        },
+        update: async ({ where, data }: { where: { locationId: string }; data: typeof next }) => {
+            assert.equal(where.locationId, "active");
+            assert.equal(data.slug, next.slug);
+            events.push("update");
+        },
+    };
+    const tx = { contentPage: content, blogPost: content };
+    const actions = load("app/(main)/admin/content/actions.ts", {
+        "@/lib/auth/crm-action-guard": { assertCrmActionAllowed: async (module: string, action: string) => {
+            assert.equal(isSubstoCrmAction(module, action), true);
+        } },
+        "@clerk/nextjs/server": { auth: async () => ({ userId: "clerk-user" }) },
+        "@/lib/auth/request-realm": { getRequestAuthRealm: async () => realm },
+        "@/lib/auth/location-context": { getLocationContext: async () => ({ id: "active" }) },
+        "@/lib/auth/active-location": { resolveActiveLocation: async () => ({
+            role, user: { id: "user" }, location: { id: "active", authRealm: realm, access: "membership" },
+        }) },
+        "@/lib/auth/permissions": { verifyUserHasAccessToLocation: async () => true },
+        "@/lib/website/knowledge-publication-policy": { isKnowledgeWebsiteReservation: () => false },
+        "@/lib/db": { user: { findUnique: async () => ({ id: "user" }) },
+            $transaction: async (run: (transaction: typeof tx) => unknown) => run(tx),
+        },
+        "@/lib/public-site-domains/service": { lockWebsiteLocation: async (transaction: typeof tx, id: string) => {
+            assert.equal(transaction, tx);
+            assert.equal(id, "active");
+            events.push("lock");
+        } },
+        "@/lib/website-redirects/editor-path": { normalizeEditorSlug },
+        "@/lib/website-redirects/policy": { RedirectValidationError },
+        "@/lib/website-redirects/editor-save": { saveEditorRedirect: async (
+            transaction: typeof tx, actor: { realm: string; userId: string }, kind: "page" | "post",
+            current: typeof previous, input: typeof next, consent: string,
+        ) => {
+            assert.equal(transaction, tx);
+            assert.equal(actor.realm, realm);
+            assert.equal(actor.userId, "user");
+            assert.equal(current, previous);
+            assert.equal(editorUrlChange(kind, realm, current, input)?.consent, consent);
+            events.push("redirect");
+        } },
+        "next/cache": { revalidatePath: () => {} },
+        "next/navigation": { redirect: () => { throw new Error("Navigate after save"); } },
+    });
+    for (realm of ["estio", "substo"] as const) {
+        for (const kind of ["page", "post"] as const) {
+            const save = kind === "page" ? actions.upsertPage : actions.upsertPost;
+            const form = new FormData();
+            for (const [key, value] of Object.entries({
+                id: "content", locationId: "active", title: "Test", slug: "New page", published: "on",
+            })) form.set(key, value);
+            await assert.rejects(save({}, form), /Navigate after save/);
+            assert.deepEqual(events.splice(0), ["lock", "read", "update"]);
+            form.set("websiteRedirectConsent", editorUrlChange(kind, realm, previous, next)!.consent);
+            role = "MEMBER";
+            assert.match((await save({}, form)).message, /admin access/);
+            assert.deepEqual(events, []);
+            role = "ADMIN";
+            await assert.rejects(save({}, form), /Navigate after save/);
+            assert.deepEqual(events.splice(0), ["lock", "read", "update", "redirect"]);
+        }
+    }
 });

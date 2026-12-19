@@ -7,7 +7,7 @@ import {
 } from "./policy";
 
 type Website = { id: string; authRealm: RedirectRealm; isPlatformMaster: boolean };
-type RedirectActor = { locationId: string; realm: RedirectRealm; userId: string; platformAccess: boolean };
+export type RedirectActor = { locationId: string; realm: RedirectRealm; userId: string; platformAccess: boolean };
 
 function liveContent(source: string): Prisma.LocationWhereInput[] {
   const segments = source.slice(1).split("/");
@@ -56,6 +56,13 @@ type RedirectMutation =
  * Let validation errors escape the transaction to roll back the content update.
  */
 export async function mutateWebsiteRedirect(tx: Prisma.TransactionClient, actor: RedirectActor, mutation: RedirectMutation) {
+  if ((mutation.kind !== "save" || mutation.id !== undefined)
+    && (typeof mutation.id !== "string" || !mutation.id.trim())) {
+    throw new RedirectValidationError("A redirect ID is required.");
+  }
+  if (mutation.kind === "set-enabled" && typeof mutation.enabled !== "boolean") {
+    throw new RedirectValidationError("Choose whether the redirect is enabled.");
+  }
   const website = await authorizeMutation(tx, actor);
   const where = { id: mutation.id, locationId: website.id };
   const existing = mutation.id ? await tx.websiteRedirect.findFirst({ where }) : null;

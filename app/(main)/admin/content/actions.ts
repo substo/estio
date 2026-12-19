@@ -10,7 +10,12 @@ import { redirect } from "next/navigation";
 import { verifyUserHasAccessToLocation, verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 import { saveWebsiteLayout } from "@/lib/website/settings-service";
 import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
+import { resolveActiveLocation } from "@/lib/auth/active-location";
 import { getLocationContext } from "@/lib/auth/location-context";
+import { lockWebsiteLocation } from "@/lib/public-site-domains/service";
+import { normalizeEditorSlug } from "@/lib/website-redirects/editor-path";
+import { saveEditorRedirect } from "@/lib/website-redirects/editor-save";
+import { RedirectValidationError } from "@/lib/website-redirects/policy";
 
 // Reserved slugs to prevent breaking the app
 const RESERVED_SLUGS = ["search", "property", "blog", "api", "dashboard", "sign-in"];
@@ -51,6 +56,17 @@ async function assertLocationAdmin(clerkUserId: string, locationId: string, acti
     if (locationId !== activeLocationId) return false;
     const isAdmin = await verifyUserIsLocationAdmin(clerkUserId, locationId);
     return isAdmin;
+}
+
+async function resolveRedirectActor(locationId: string) {
+    const { user, role, location } = await resolveActiveLocation();
+    if (!user || role !== "ADMIN" || location?.id !== locationId) {
+        throw new RedirectValidationError("Location admin access is required to create a redirect.");
+    }
+    return {
+        locationId, userId: user.id, realm: location.authRealm,
+        platformAccess: location.access === "platform" && user.platformRole === "PLATFORM_ADMIN",
+    };
 }
 
 // Helper to extract Cloudflare Image IDs from blocks
@@ -99,7 +115,7 @@ export async function upsertPage(prevState: any, formData: FormData) {
     if (id && isKnowledgeWebsiteReservation(id)) return { message: "Manage this page in Knowledge publication." };
 
     const title = formData.get("title") as string;
-    let slug = formData.get("slug") as string;
+    const slug = normalizeEditorSlug(String(formData.get("slug") || ""));
     const content = formData.get("content") as string; // Legacy/Fallback HTML
     const blocksJson = formData.get("blocks") as string; // JSON String of blocks
     const published = formData.get("published") === "on";
@@ -116,70 +132,41 @@ export async function upsertPage(prevState: any, formData: FormData) {
         }
     }
 
-    // Slugify
-    slug = slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-
+    if (!slug) return { message: "Enter a website address with letters or numbers." };
     if (RESERVED_SLUGS.includes(slug)) {
         return { message: `The slug '${slug}' is reserved. Please choose another.` };
     }
 
+    const consent = formData.get("websiteRedirectConsent");
     try {
-        if (id) {
-            const existingScoped = await db.contentPage.findFirst({
+        const actor = consent === null ? null : await resolveRedirectActor(locationId);
+        const oldBlocks = await db.$transaction(async tx => {
+            await lockWebsiteLocation(tx, locationId);
+            const existing = id ? await tx.contentPage.findFirst({
                 where: { id, locationId },
-                select: { id: true, blocks: true },
-            });
-            if (!existingScoped) {
-                return { message: "Unauthorized" };
+                select: { slug: true, published: true, blocks: true },
+            }) : null;
+            if (id && !existing) throw new RedirectValidationError("Unauthorized");
+
+            const data = { title, slug, content, blocks, published, headerStyle, heroImage, metaTitle, metaDescription };
+            if (id) await tx.contentPage.update({ where: { id, locationId }, data });
+            else await tx.contentPage.create({ data: { ...data, locationId } });
+            if (actor) await saveEditorRedirect(tx, actor, "page", existing, data, consent);
+            return existing?.blocks;
+        });
+
+        if (oldBlocks) {
+            const newIds = extractImageIds(blocks);
+            const idsToDelete = [...extractImageIds(oldBlocks)].filter(imageId => !newIds.has(imageId));
+            if (idsToDelete.length) {
+                void import("@/lib/cloudflareImages")
+                    .then(({ deleteImage }) => Promise.allSettled(idsToDelete.map(imageId => deleteImage(imageId))))
+                    .catch(error => console.error("[upsertPage] Image cleanup failed", error));
             }
-
-            // --- IMAGE CLEANUP LOGIC ---
-            // 1. Fetch existing page to get old blocks
-            if (existingScoped.blocks) {
-                const oldIds = extractImageIds(existingScoped.blocks);
-                const newIds = extractImageIds(blocks);
-
-                // Find IDs present in Old but NOT in New
-                const idsToDelete = Array.from(oldIds).filter(x => !newIds.has(x));
-
-                if (idsToDelete.length > 0) {
-                    console.log(`[upsertPage] Found ${idsToDelete.length} orphaned images to delete.`);
-                    // Dynamic import to avoid top-level issues if any
-                    const { deleteImage } = await import("@/lib/cloudflareImages");
-
-                    // Delete in background so we don't block the save if it's slow
-                    // Use Promise.allSettled to ensure individual failures don't crash the logic
-                    Promise.allSettled(idsToDelete.map(imgId => {
-                        console.log(`[upsertPage] Deleting orphaned image: ${imgId}`);
-                        return deleteImage(imgId);
-                    }));
-                }
-            }
-            // ---------------------------
-
-            // @ts-ignore
-            await (db.contentPage as any).update({
-                where: { id },
-                data: { title, slug, content, blocks, published, headerStyle, heroImage, metaTitle, metaDescription },
-            });
-        } else {
-            // @ts-ignore
-            await (db.contentPage as any).create({
-                data: {
-                    locationId,
-                    title,
-                    slug,
-                    content,
-                    blocks,
-                    published,
-                    headerStyle,
-                    heroImage,
-                    metaTitle,
-                    metaDescription
-                }
-            });
         }
+        if (actor) revalidatePath("/settings/website/redirects");
     } catch (e) {
+        if (e instanceof RedirectValidationError) return { message: e.message };
         console.error(e);
         return { message: "Error saving page. Slug might be duplicate." };
     }
@@ -235,46 +222,40 @@ export async function upsertPost(prevState: any, formData: FormData) {
     if (!hasAccess) return { message: "Unauthorized" };
 
     const title = formData.get("title") as string;
-    let slug = formData.get("slug") as string;
+    const slug = normalizeEditorSlug(String(formData.get("slug") || ""));
     const content = formData.get("content") as string;
     const coverImage = formData.get("coverImage") as string;
     const published = formData.get("published") === "on";
-    slug = slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
+    if (!slug) return { message: "Enter a website address with letters or numbers." };
     if (RESERVED_SLUGS.includes(slug)) {
         return { message: `The slug '${slug}' is reserved.` };
     }
 
+    const consent = formData.get("websiteRedirectConsent");
     try {
-        const data = {
-            locationId,
-            title,
-            slug,
-            content,
-            coverImage,
-            published,
-            publishedAt: published ? new Date() : null, // Simple logic: set date on publish
-        };
-
-        if (id) {
-            const existing = await db.blogPost.findFirst({
+        const actor = consent === null ? null : await resolveRedirectActor(locationId);
+        await db.$transaction(async tx => {
+            await lockWebsiteLocation(tx, locationId);
+            const existing = id ? await tx.blogPost.findFirst({
                 where: { id, locationId },
-                select: { id: true, publishedAt: true },
-            });
-            if (!existing) {
-                return { message: "Unauthorized" };
-            }
+                select: { slug: true, published: true, publishedAt: true },
+            }) : null;
+            if (id && !existing) throw new RedirectValidationError("Unauthorized");
 
-            // Saving a post that is already published keeps its original publish date.
-            await db.blogPost.update({
-                where: { id },
-                data: { title, slug, content, coverImage, published, publishedAt: published ? (existing.publishedAt ?? new Date()) : null },
-            });
-        } else {
-            await db.blogPost.create({ data });
-        }
+            const data = {
+                title, slug, content, coverImage, published,
+                publishedAt: published ? (existing?.publishedAt ?? new Date()) : null,
+            };
+            if (id) await tx.blogPost.update({ where: { id, locationId }, data });
+            else await tx.blogPost.create({ data: { ...data, locationId } });
+            if (actor) await saveEditorRedirect(tx, actor, "post", existing, data, consent);
+        });
+        if (actor) revalidatePath("/settings/website/redirects");
     } catch (e) {
-        return { message: "Error saving post." };
+        if (e instanceof RedirectValidationError) return { message: e.message };
+        console.error(e);
+        return { message: "Error saving post. The address might already be in use." };
     }
 
     revalidatePath("/admin/content/posts");

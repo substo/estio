@@ -17,6 +17,9 @@ export async function manageWebsiteRedirectAction(_previous: RedirectActionState
 
   const kind = form.get("kind");
   const id = form.get("id");
+  if (id !== null && (typeof id !== "string" || !id.trim())) {
+    return { error: "Check the redirect fields and try again." };
+  }
   const source = form.get("source");
   const destination = form.get("destination");
   const status = form.get("status");
@@ -28,7 +31,7 @@ export async function manageWebsiteRedirectAction(_previous: RedirectActionState
   try {
     if (kind === "save" && typeof source === "string" && typeof destination === "string" && (status === "301" || status === "302")) {
       await db.$transaction(tx => mutateWebsiteRedirect(tx, actor, {
-        kind, id: typeof id === "string" && id ? id : undefined,
+        kind, id: id ?? undefined,
         rule: { source, destination, status: Number(status), enabled: form.get("enabled") === "on" },
       }));
     } else if (kind === "set-enabled" && typeof id === "string" && id && (enabled === "true" || enabled === "false")) {
