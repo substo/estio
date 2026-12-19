@@ -45,3 +45,13 @@ The [project migration](project-migration.md) seeds separate Estio and Substo or
 4. **Return to context.** Use the [Product overview](product-overview-api.md) for a confirmed feature and concrete edition. Distinguish guidance, proposals, active work and observed release evidence. Offer correction when the target is unclear. Keep the original feedback available through the approved access path.
 
 Before live use, check physical touch, keyboard and screen-reader operation, signed-in navigation, access expiry and recovery. Keep review disabled until the chosen rollout and rollback paths both work.
+
+## 3.2a — Verify the reviewer
+
+Local revision `62849297` includes `edf375c5`. The [Review authority service](review-authority.md) verifies the original Estio administrator, session, pilot membership, registered origin, selected Location and Library access. It checks database authority again before commit. Opening DearBuild still needs no Location. Review cannot select one for the user.
+
+The service has no route or caller. The proposed request path and environment setting are inactive. No real account received membership. A Clerk-only revocation during an existing request can remain invisible to that request.
+
+The [combined check](phase-2.md#integration-evidence) included 92 targeted tests with zero skips, focused strict TypeScript and seven Python recovery tests. The inventory returned 2,474 nodes, 9,363 links and 161 pages. A second reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+Next, exchange one short-lived grant for a separate, limited review session. A second redemption must fail. Verify session and Location changes, two tabs, expiry, access loss, rollback and deliberate exit before connecting a signed-in tab. Keep the picker disconnected until the target verifies the same authority.

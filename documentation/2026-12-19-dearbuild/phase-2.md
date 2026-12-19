@@ -794,3 +794,39 @@ Check the same source markers at owner authorization, action claim, dispatch, co
 The [combined recipe](combined-checks.md) passed 654 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The additional Library scenario and the conflicting action probe ran separately. The full inventory returned 2,472 nodes, 9,347 links and 161 pages. Repeat reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected.
 
 Git whitespace checks passed. The test scripts removed temporary sources, clients and databases. The clean unpublished task checkout stays available for integration. It had no build output to reclaim. No live sign-in, provider request, shared database change, full build, release integration, push or deployment occurred.
+
+## Product overview, separate purposes and conversation actions
+
+### 2.4a2 — Follow an approved decision
+
+The [Product overview](product-overview-ui.md) is in local revision `08777d9e` from `5d7be5cf`. Expand a confirmed feature or assigned process. Open **Product overview** and select an edition for a shared record.
+
+- **Current** shows accepted decisions, reasons and citations. Implementation observations stay separate. Release status remains unknown.
+- **Next** shows verified tasks. A link can open an older task outside the 200 recent jobs. The view reports incomplete coverage.
+- **Ideas** shows unapproved job proposals. Pending edits to accepted guidance remain in **Decisions and feedback**.
+
+In the Library test, the earlier name **Add source** led to **Import video**. Estio showed decision 4. Substo showed decision 2. Each cited its own feedback revision 1. Estio edit 5 stayed pending. Opening the two overviews left the journal and paused queue unchanged.
+
+### 2.2d3a — Distinguish another purpose from another button
+
+Included `8609232d` as `4eaac18c`. The [identity API](distinct-features.md) compares a new purpose with all applicable confirmed features on that page. It requires a fresh, complete review and an explicit choice. An incomplete comparison cannot authorize a second feature. The ordinary creation command still rejects overlap.
+
+Two buttons for importing a video can share one feature. **Search saved sources** has a separate purpose. The server rehearsal preserved the import decision when it saved the search decision. Losing the response and repeating the exact reviewed request created no duplicate. The browser comparison is the next step. No pin moved.
+
+### 2.6b3a2 — Result of the conflicting action check
+
+Included `728bc3e7` as `5df048dc`. The [action checks](action-source.md) close the earlier local finding for mixed task records. A reserved external key or an external checkpoint now blocks the action, even when both thread IDs agree. The check runs again at dispatch, completion and recovery. An uncertain writer still blocks another writer. No automatic repair occurs.
+
+The next checks must establish the actual destination before reading messages or sending a prompt. A missing proof must stop delivery. A later receipt must identify the exact attempt and pending owner messages. Keep live execution disabled.
+
+### Integration evidence
+
+- At `08777d9e`, all 662 Node tests passed with no skips. At `05fe9456`, all 681 passed with no skips. Both runs passed focused strict TypeScript and seven Python recovery tests. Each inventory returned 2,473 nodes, 9,354 links and 161 pages. Repeat reconciliation changed zero records.
+- At `62849297`, the [reviewer checks](phase-3.md#32a--verify-the-reviewer) ran alongside the Library flow, action and identity fixtures. A temporary copy changed the overview test width and expected scroll width from 390 to 320 pixels. The long decision, keyboard path and older task link passed. The second edition discarded the earlier response. The run passed all 92 targeted tests, focused strict TypeScript and seven Python recovery tests. Counts overlap.
+- The [combined checks](combined-checks.md) use isolated copies. During initial setup for 2.2d3a, a child shell lost its temporary path and regenerated the shared dependency client. The task restored it from the canonical release schema. An independent private generation from `6c601eb0` matched all 18 files. Fifteen matched byte for byte. Three JavaScript files differed only in the absolute output and schema paths. The original pre-incident files were unavailable. The release checkout stayed Git-clean.
+- Revision `05fe9456` checks the scratch directory and both Prisma paths before each generation. Negative checks stopped a missing directory variable, a different working directory and linked packages. The positive runs generated both clients in the private copy.
+- A temporary Git merge tree combined `62849297` and local release `6c601eb0` without changing either branch. The only overlapping file was the host routing test. All 29 host and Product routing tests passed on that tree.
+- The Studio pacing and policy migrations use the same numeric prefixes as the DearBuild project and admission migrations. Two disposable PostgreSQL 17 clusters tested the full directory names with Prisma CLI 6.19.2. One applied the Studio subset before adding DearBuild. The other applied both in directory order. Each ledger contained 50 distinct completed entries and zero pilot memberships. Each repeat reported no pending migrations.
+- That rehearsal used the 42 migrations listed by the release character sheet test, the Studio schema, two CRM fixtures, two earlier Build migrations and three DearBuild migrations. It did not exercise the entire production migration history or the deploy script's default Prisma 6.19.0.
+
+All four clean unpublished task checkouts remain available for integration. None had application build output to reclaim. Temporary copies and disposable databases were removed. Live authentication, full Next.js dispatch, physical devices, screen readers and production privileges remain unverified. No full build, worker activation, release merge, push or deployment occurred.

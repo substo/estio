@@ -11,8 +11,8 @@ Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md).
 | Phase | Local evidence | Next acceptance |
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
-| 2. Memory | The [overview API](2026-12-19-dearbuild/product-overview-api.md) returns decisions and open work for one edition. [Talk history](2026-12-19-dearbuild/talk-history.md) retains the question. | Connect the overview to Product. Verify the destination and delivery receipt before using a live agent. |
-| 3. Review | Selected the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) after the offline comparison. | Verify reviewer access, grant expiry and safe recovery before connecting Studio. |
+| 2. Memory | The [Product overview](2026-12-19-dearbuild/product-overview-ui.md) separates accepted guidance, open tasks and ideas. The [server](2026-12-19-dearbuild/distinct-features.md) checks a second purpose on the same page. | Let the owner compare purposes and resume a related discussion. Verify the destination and delivery receipt before using a live agent. |
+| 3. Review | Selected the [DearBuild picker](2026-12-19-dearbuild/phase-3.md). The [access check](2026-12-19-dearbuild/review-authority.md) verifies the reviewer and Library context in fixtures. | Test one-time entry, expiry, revocation and recovery before connecting Studio. |
 | 4. Routing and releases | The existing queue and approval records provide the starting point. | Route one comment once. Keep release status unknown until the serving revision is verified. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -21,7 +21,7 @@ Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md).
 Follow the [Phase 1 checks](2026-12-19-dearbuild/phase-1.md) and [Phase 2 integration record](2026-12-19-dearbuild/phase-2.md). Local checks use synthetic data. The [isolation audit](2026-12-19-dearbuild/project-isolation-audit.md) separates three decisions.
 
 - **Private memory.** Before shared confirmation writes, test administrator revocation during a transaction, clear private views on denial and prevent a rename from moving work. Verify the current and rollback readers. Use permanent IDs for Product and Talk. Handle ambiguous links explicitly.
-- **Live agents.** The [history checks](2026-12-19-dearbuild/external-history.md) exclude external reports. Close the [conflicting action finding](2026-12-19-dearbuild/phase-2.md#open-finding-for-26b3a2--conflicting-action-records) before activation. Verify thread ownership, current model permissions, each loop's destination and repository, and admission and revocation. Test recovery without starting a second writer.
+- **Live agents.** The [history checks](2026-12-19-dearbuild/external-history.md) exclude external reports. The [action checks](2026-12-19-dearbuild/action-source.md) block mixed internal and external records in fixtures. Verify thread ownership, current model permissions, each loop's destination and repository, and admission and revocation. Test recovery without starting a second writer.
 - **Other projects.** Before onboarding, verify membership, database privileges, project-specific keys, links and diagnostic counts. Keep the one-project restriction until both directions of isolation pass.
 
 ## Boundaries and baseline
