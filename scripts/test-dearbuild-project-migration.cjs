@@ -22,6 +22,7 @@ const notes = migration("20261219315000_dearbuild_review_note");
 const associations = migration("20261219317000_dearbuild_review_note_association");
 const inbox = migration("20261219318000_dearbuild_routing_inbox");
 const launches = migration("20261220010000_dearbuild_review_launch");
+const consent = migration("20261220020000_dearbuild_review_guidance_consent");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -141,6 +142,8 @@ async function clients(db, Old, Current, populated) {
   const current = new Current({ datasourceUrl: url(db) });
   try {
     assert.equal(await current.buildProject.count(), 1);
+    assert.equal(await current.buildReviewGuidanceConsent.count(), 0);
+    await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewGuidanceConsent"'), /permission denied/);
     assert.equal(await current.buildReviewLaunch.count(), 0);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewLaunch"'), /permission denied/);
     assert.equal(await current.buildReviewTicket.count(), 0);
@@ -340,6 +343,30 @@ async function preLaunchClient(db, Prior) {
   } finally { await prior.$disconnect(); }
 }
 
+// Keep the pre-existing note and filing from the earlier rehearsal. Even
+// matching owner IDs in an old journal never imply permission to link rows.
+function consentMigration(db, all) {
+  apply(db, launches);
+  sql(db, `INSERT INTO "BuildMemoryEvent" ("projectId","subjectId",app,position,"eventId","recordId",revision,
+    "expectedRevision",actor,"actorId",at,source,"sourceId",action,reason,kind,text,"evidenceSourceId","sourceRevision",
+    "evidenceRecordId","evidenceRevision") VALUES
+    ('estio-pilot','feature','estio',1,'e1','r1',1,0,'owner','account',now(),'feedback','s1','record','why',
+     'feedback','original','s1','v1',NULL,NULL),
+    ('estio-pilot','feature','estio',2,'e2','r2',1,0,'owner','account',now(),'conversation','s2','draft','why',
+     'decision','proposal',NULL,NULL,'r1',1)`);
+  const before = snapshot(db, all, false);
+  const source = fs.readFileSync(consent, "utf8");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, `SELECT to_regclass('"BuildReviewGuidanceConsent"') IS NULL
+    AND to_regprocedure('public.build_check_guidance_consent()') IS NULL
+    AND to_regprocedure('public.build_guidance_hash(json)') IS NULL`), "t");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, consent);
+  rejected(db, source, "already exists");
+  assert.deepEqual(snapshot(db, all, false), before);
+  assert.equal(sql(db, 'SELECT count(*) FROM "BuildReviewGuidanceConsent"'), "0");
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -482,6 +509,11 @@ async function main() {
     apply(db, launches);
     assert.deepEqual(snapshot(db, all, false), beforeLaunch);
     all.push("BuildReviewLaunch");
+    if (db === "populated") consentMigration("pre_association", all);
+    const beforeConsent = snapshot(db, all, false);
+    apply(db, consent);
+    assert.deepEqual(snapshot(db, all, false), beforeConsent);
+    all.push("BuildReviewGuidanceConsent");
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
@@ -494,6 +526,7 @@ async function main() {
           platformRole String?
           buildMemberships BuildProjectMember[]
           buildReviewNotes BuildReviewNote[]
+          buildGuidanceConsents BuildReviewGuidanceConsent[]
         }
         ${buildModels.join("\n")}`);
       run(process.execPath, cli, "migrate", "diff",

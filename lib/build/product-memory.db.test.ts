@@ -74,6 +74,7 @@ test("permanent DearBuild memory on a private socket", { skip: !bin }, async t =
   })) });
   sql("-c", `CREATE ROLE journal LOGIN;
     GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "BuildMemoryEvent" TO journal;
+    GRANT TRUNCATE ON "BuildReviewGuidanceConsent" TO journal;
     CREATE ROLE legacy LOGIN;
     GRANT SELECT, INSERT, UPDATE, DELETE ON "BuildControl", "BuildNode", "BuildEdge", "BuildJob", "BuildTalk" TO legacy`);
   const socketUrl = (name: string, role: string) => url.replace("fixture@", role + "@").replace("/postgres?", "/" + name + "?");
@@ -224,7 +225,8 @@ test("permanent DearBuild memory on a private socket", { skip: !bin }, async t =
       try {
         await assert.rejects(writer.buildMemoryEvent.updateMany({ data: { reason: "replaced" } }), /append only/);
         await assert.rejects(writer.buildMemoryEvent.deleteMany(), /append only/);
-        await assert.rejects(writer.$executeRawUnsafe('TRUNCATE "BuildMemoryEvent"'), /append only/);
+        await assert.rejects(writer.$executeRawUnsafe('TRUNCATE "BuildMemoryEvent"'), /foreign key constraint/);
+        await assert.rejects(writer.$executeRawUnsafe('TRUNCATE "BuildMemoryEvent", "BuildReviewGuidanceConsent"'), /append only/);
         await assert.rejects(writer.buildMemoryEvent.create({ data: { ...fresh, evidenceRevision: 4 } }), /Invalid memory citation/);
         await assert.rejects(writer.buildMemoryEvent.create({
           data: { ...feedback, position: next, eventId: "new", recordId: "new" },

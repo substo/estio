@@ -1,5 +1,7 @@
 # Can a Library observation lead to cited guidance?
 
+The [later consent migration](guidance-consent-storage.md) adds private storage only. This earlier experiment still has no connected writer or review guard.
+
 Offline feasibility test on `t3/owner-review-guidance`, based on `2e7d698daaed14a8cd72dd855ddfb1dbef7126dd`. The [journey](../../lib/build/review-guidance.db.test.ts) has no application caller. It uses two existing histories. **The decision and its shareable source have durable citations. The private filing has no durable link to either.** Do not connect this sequence to a production action.
 
 ## Owner journey
@@ -15,7 +17,7 @@ The test checks receipts, pending items, Product history, overview, briefing pre
 
 ## Missing production contract
 
-The [memory journal](../2026-12-19-dearbuild/memory-store.md) retains the exact first-party submission. Its source ID identifies that submission. The draft cites that feedback. The acceptance binds the draft. No current column records consent to link these events to a private observation. Do not reuse source IDs, reason fields, event IDs or evidence types for this. A strict reader rejects inconsistent events.
+The [memory journal](../2026-12-19-dearbuild/memory-store.md) retains the exact first-party submission. Its source ID identifies that submission. The draft cites that feedback. The acceptance binds the draft. In this experiment, no column records consent to link these events to a private observation. Do not reuse source IDs, reason fields, event IDs or evidence types for this. A strict reader rejects inconsistent events.
 
 The test makes independent calls with a single writer. A filing, session or membership can change between calls. A failure can leave feedback without a draft. The ordinary memory writer does not enforce original Review authorship, project OWNER membership, consent or filing freshness. Its ordinary approval path can still review a draft. The fixture's copy comparison cannot detect confidential text in arbitrary new prose. These gaps prevent a safe connected release.
 

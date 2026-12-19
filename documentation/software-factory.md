@@ -131,6 +131,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | [Comments filed under a feature](2026-12-20-dearbuild/feature-comments-view.md) | Local candidate, disabled by default | Checks the original author, filing and feature revision | Open a confirmed Studio feature. For shared features, choose Estio in the App filter. | Product → Filed comments |
 | [Library feature corrections](2026-12-20-dearbuild/association-owner-view.md) | Local candidate, disabled by default | Checks the original owner and current features. Keeps each change. | Select a feature or remove its assignment. Classify the comment and confirm. | Saved comments → Review filing |
 | [Comment delivery](2026-12-20-dearbuild/owner-delivery-view.md) | Local candidate, disabled by default | Shows the latest assignment and identifies the change that the reported delivery concerns | Select a comment and check delivery. Refresh after a correction. | Saved comments → Check delivery |
+| [Library proposal consent](2026-12-20-dearbuild/guidance-consent-storage.md) | Local storage only | Keeps a private link to the original filing, project feedback and decision draft | No connected action | Database only |
 | Deploy | Stays with you | Never deploys | Deploy | `deploy-local-build.sh` |
 
 Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`. They bind the same revisions as an owner approval and show "Approved by policy". The policy is `autoApprovable` and `autoApprovePolicy` in `lib/build/contract.ts`. It is evaluated on every new proposal (owner or review) by `autoDecide` in `lib/build/store.ts`. Widen it only after Watching shows good judgement.
@@ -172,6 +173,8 @@ If the reply is lost, **Retry same change** resubmits the original request. A su
 
 Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for both filing and Product memory. Live forwarding and signed-in acceptance remain open.
 
+The [private consent table](2026-12-20-dearbuild/guidance-consent-storage.md) has no application caller. Keep proposal submission disabled until one transaction saves all three rows and every review path checks the link.
+
 The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The browser prototype still uses a test store. The service needs a private transport and verified publication before live use.
 
 To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. The [feature index](2026-12-20-dearbuild/feature-comments.md) shows up to 20 references for that feature. A partial list can also indicate missing evidence.
@@ -208,6 +211,8 @@ External references and what we take from them. **Live in Build → The app › 
 | Grok research notes (2026-11-03, see `project-coordinator-prompts.md`) | Coordinator, specialists, durable ledger, routines, evidence, approval gates | Taken: ledger, evidence before done, owner gates, start small |
 
 ## Decision log
+
+- 2026-12-20. Keep Library provenance private. Bind consent to the exact owner-written project messages and reasons. Require separate approval for a decision.
 
 - 2026-12-20. Keep the original Library observation and each owner correction. An unfiled note remains valid. A request starts no work. A recovered receipt cannot replace a later correction.
 

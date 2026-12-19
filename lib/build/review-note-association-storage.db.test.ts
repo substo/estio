@@ -38,7 +38,7 @@ test("Library owner association storage on private PostgreSQL", { skip: !bin }, 
       disposition,reason,outcome,"evidenceDigest","inventoryHead","pageId","pageRevision","pageSourceRevision",
       "featureId","featureRevision","edgeId","edgeSource","edgeRevision") ON "BuildReviewNoteAssociation" TO association_writer;
     GRANT UPDATE, DELETE, TRUNCATE ON "BuildReviewNoteAssociation" TO association_writer;
-    GRANT TRUNCATE ON "BuildRoutingAttempt", "BuildRoutingReceipt" TO association_writer`);
+    GRANT TRUNCATE ON "BuildRoutingAttempt", "BuildRoutingReceipt", "BuildReviewGuidanceConsent" TO association_writer`);
   const original = await db.buildReviewNote.create({ data: note });
   const client = (name = "postgres") => {
     const connection = new PrismaClient({ datasourceUrl: url.replace("fixture@", "association_writer@")
@@ -308,7 +308,7 @@ test("Library owner association storage on private PostgreSQL", { skip: !bin }, 
       assert.deepEqual(await retry(limited, owner, first), confirmed);
       await assert.rejects(limited.buildReviewNoteAssociation.updateMany({ data: { disposition: "idea" } }), /append only/);
       await assert.rejects(limited.buildReviewNoteAssociation.deleteMany(), /append only/);
-      await assert.rejects(limited.$executeRawUnsafe('TRUNCATE "BuildReviewNoteAssociation", "BuildRoutingAttempt", "BuildRoutingReceipt"'), /append only/);
+      await assert.rejects(limited.$executeRawUnsafe('TRUNCATE "BuildReviewNoteAssociation", "BuildRoutingAttempt", "BuildRoutingReceipt", "BuildReviewGuidanceConsent"'), /append only/);
       await assert.rejects(limited.buildReviewNoteAssociation.create({ data: { ...raw, revision: 5, expectedRevision: 4 } }),
         /Missing association predecessor/);
       const refreshed: AssociationReview = { ...review, links: [links[1]], choices: {
