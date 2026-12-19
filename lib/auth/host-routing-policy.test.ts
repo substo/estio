@@ -215,11 +215,11 @@ test("Substo reaches the shared /settings pages and may return to them after sig
   assert.equal(classifySubstoRoute("/settings/ai"), "settings");
   // AI settings by type: voice, music and sound effects, images. Anything else under /settings/ai stays closed.
   for (const path of ["/settings/ai/connections", "/settings/ai/voice", "/settings/ai/audio", "/settings/ai/images", "/settings/ai/character"]) assert.equal(classifySubstoRoute(path), "settings", path);
-  for (const path of ["/settings-malicious", "/settings/ai/extra", "/settings/website/navigation", "/settings/website/domains/extra", "/settings/website/redirects", "/settings/website-extra", "/settings/integrations/ghl", "/settings/prospecting", "/settings/location-data"]) {
+  for (const path of ["/settings-malicious", "/settings/ai/extra", "/settings/website/navigation", "/settings/website/domains/extra", "/settings/website/redirects/extra", "/settings/website/redirects-extra", "/settings/website-extra", "/settings/integrations/ghl", "/settings/prospecting", "/settings/location-data"]) {
     assert.equal(classifySubstoRoute(path), "blocked", path);
     assert.equal(safeAuthRedirect(path, "substo"), "/studio");
   }
-  for (const path of ["/settings/computer", "/settings/general", "/settings/team", "/settings/notifications", "/settings/website", "/settings/website/domains"]) {
+  for (const path of ["/settings/computer", "/settings/general", "/settings/team", "/settings/notifications", "/settings/website", "/settings/website/domains", "/settings/website/redirects"]) {
     assert.equal(classifySubstoRoute(path), "settings", path);
     assert.equal(safeAuthRedirect(path, "substo"), path);
   }
@@ -331,4 +331,39 @@ test("Next leaves trailing slashes on legacy website paths for the 404 firewall"
   const ordinary = await unstable_getResponseFromNextConfig({ url: "https://estio.co/about/", nextConfig });
   assert.equal(ordinary.status, 308);
   assert.equal(ordinary.headers.get("location"), "https://estio.co/about");
+});
+
+test("website rules redirect only public GET and HEAD and preserve the configured Location header", async (t) => {
+  const before = process.env.SUBSTO_APP_HOSTS;
+  process.env.SUBSTO_APP_HOSTS = "substo.com";
+  const hosts = ["estio.co", "substo.com", "estio.customer.example", "substo.customer.example"];
+  const fetchMock = t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const host = input.searchParams.get("hostname") || "";
+    const path = input.searchParams.get("path");
+    if (!hosts.includes(host)) return new Response(null, { status: 404 });
+    return Response.json({
+      realm: host.startsWith("substo") ? "substo" : "estio",
+      published: true,
+      siteSlug: "brand-one",
+      websiteRedirect: path === "/old-page" ? { status: 301, destination: "/new-page?keep=1#heading" }
+        : path === "/old-post" ? { status: 302, destination: "https://external.example/post" } : null,
+    });
+  });
+  const call = (host: string, method: string, path: string) =>
+    middleware(new NextRequest(`https://${host}${path}`, { method, headers: { host } }), undefined);
+  try {
+    for (const host of hosts) {
+      const first = await call(host, "GET", "/old-page?drop=1");
+      assert.equal(first?.status, 301, host);
+      assert.equal(first?.headers.get("location"), "/new-page?keep=1#heading");
+      assert.equal(first?.headers.get("cache-control"), "no-store");
+      const second = await call(host, "HEAD", "/old-post");
+      assert.equal(second?.status, 302);
+      assert.equal(second?.headers.get("location"), "https://external.example/post");
+      if (host.startsWith("substo")) assert.equal((await call(host, "GET", "/old-page-extra"))?.headers.get("location"), null);
+    }
+    assert.equal((await call("unverified.example", "GET", "/old-page"))?.status, 404);
+    assert.equal((await call("substo.customer.example", "POST", "/old-page"))?.status, 405);
+    assert.equal(fetchMock.mock.calls.at(-1)?.arguments[0].searchParams.has("path"), false);
+  } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
 });

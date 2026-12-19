@@ -70,12 +70,12 @@ test("personal connections are in Settings independently of the selected Locatio
   }
 });
 
-test("Website settings are available to active members and have a dedicated Domains page", () => {
+test("Website settings are available to active members and have dedicated Domains and Redirects pages", () => {
   for (const app of ["estio", "substo"] as const) {
     assert.ok(menu(app, "MEMBER", false).includes("/settings/website"));
     assert.ok(!menu(app, null, false).includes("/settings/website"));
   }
   assert.ok(pageExists("/settings/website/domains"));
+  assert.ok(pageExists("/settings/website/redirects"));
   assert.ok(!pageExists("/admin/content/website"));
-  assert.ok(!pageExists("/settings/website/redirects"));
 });

@@ -34,7 +34,7 @@ const pages = [
   "/admin/companies", "/admin/companies/estio-company/view", "/admin/projects", "/admin/conversations",
   "/admin/content/pages/page-id/preview", "/admin/content/website/appearance", "/admin/content/website/navigation", "/admin/content/home",
   "/admin/content/pages", "/admin/content/pages/estio-page", "/admin/content/posts", "/admin/content/posts/estio-post",
-  "/settings", "/settings/website", "/settings/website/domains", "/settings/notifications", "/settings/team", "/admin/user-profile", "/select-location",
+  "/settings", "/settings/website", "/settings/website/domains", "/settings/website/redirects", "/settings/notifications", "/settings/team", "/admin/user-profile", "/select-location",
 ];
 const apis = [
   "/api/active-location", "/api/admin/location-session-activity", "/api/admin/conversations/estio-conversation/message-window",

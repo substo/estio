@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const sections = [
   { href: "/settings/website", label: "General" },
   { href: "/settings/website/domains", label: "Domains" },
+  { href: "/settings/website/redirects", label: "Redirects" },
 ] as const;
 
 export function WebsiteSettingsNav() {

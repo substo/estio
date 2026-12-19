@@ -186,3 +186,42 @@ test("preview access requires the signed-in active Location on the matching app 
         assert.equal(await check(), location);
     }
 });
+
+test("redirect actions require an active admin and the matching Location in both apps", async () => {
+    let actor: unknown = {};
+    const writes: unknown[] = [];
+    const actions = load("app/(main)/settings/website/redirects/actions.ts", {
+        "@/lib/auth/crm-action-guard": { assertCrmActionAllowed: async (module: string, action: string) => {
+            assert.equal(isSubstoCrmAction(module, action), true);
+            assert.equal(isSubstoCrmAction(module, "unreviewedAction"), false);
+        } },
+        "@/lib/auth/active-location": { resolveActiveLocation: async () => actor },
+        "@/lib/db": { $transaction: async (run: (tx: object) => unknown) => run({}) },
+        "@/lib/website-redirects/service": { mutateWebsiteRedirect: async (_tx: unknown, owner: unknown) => writes.push(owner) },
+        "next/cache": { revalidatePath: (path: string) => assert.equal(path, "/settings/website/redirects") },
+    });
+    const form = new FormData();
+    form.set("kind", "save");
+    form.set("source", "/old-page");
+    form.set("destination", "/new-page");
+    form.set("status", "301");
+    const save = () => actions.manageWebsiteRedirectAction({}, form);
+    assert.match((await save()).error, /admin access/);
+    for (const authRealm of ["estio", "substo"]) {
+        const location = { id: `${authRealm}-active`, authRealm, access: "membership" };
+        const user = { id: `${authRealm}-admin` };
+        actor = { location, user, role: "MEMBER" };
+        form.set("locationId", location.id);
+        assert.match((await save()).error, /admin access/);
+        actor = { location, user, role: "ADMIN" };
+        form.set("locationId", "other-location");
+        assert.match((await save()).error, /active Location changed/);
+        form.set("locationId", location.id);
+        assert.equal((await save()).saved, true);
+    }
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes.map(item => JSON.parse(JSON.stringify(item))), [
+        { locationId: "estio-active", realm: "estio", userId: "estio-admin", platformAccess: false },
+        { locationId: "substo-active", realm: "substo", userId: "substo-admin", platformAccess: false },
+    ]);
+});

@@ -12,6 +12,7 @@ const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings/general",
   "/settings/website",
   "/settings/website/domains",
+  "/settings/website/redirects",
   "/settings/knowledge",
   "/settings/notifications",
   "/settings/team",

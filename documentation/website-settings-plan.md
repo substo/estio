@@ -28,3 +28,15 @@ Both apps use Location publication and active primary bindings. Estio platform a
 Apply Phase 3 rules only after host resolution, the legacy-path refusal, the publication gate and canonical alias handling. For first-party roots, match only requests eligible for the public website renderer. Keep app routes, private previews, token-bound Live Assist links and provisioning endpoints outside the redirect runtime. Estio sign-in from an unpublished customer domain uses the first-party app. Keep public requests free of redirects to internal renderer paths.
 
 Release smoke should cover an active Estio customer, an active Substo customer, their aliases and both platform roots. Check page, blog and sitemap availability, direct legacy 404s, the signed-in settings and private previews on both apps. Use isolated data for publication and domain changes. Signed-in mobile and keyboard checks remain open.
+
+## Phase 3 handoff
+
+Manage rules in **Settings → Website → Redirects**. Members can view their active Location's rules. Admins can add, edit, enable, disable and delete them.
+
+Sources match the public pathname exactly and are case-sensitive. Use canonical paths without a trailing slash. Substo sources follow its public page and blog route shapes. A request query does not affect matching. The redirect drops the incoming query and uses the configured destination, including any query or fragment entered there. Local destinations stay on the canonical host. Published content and Knowledge reservations take priority over rules. Loop detection follows local paths and the Location’s own domain bindings. External sites control their own responses.
+
+The runtime sends 301 or 302 for GET and HEAD with `Cache-Control: no-store`. Customer rule lookup uses the existing domain resolver call. Platform roots look up rules only for eligible source paths. An active alias still sends 308 to the primary hostname before any website rule applies. `www.estio.co` canonically redirects to the apex at Caddy. `www.substo.com` is an external funnel and does not inherit Substo apex rules. Keep both host arrangements during release.
+
+Phase 4 can call `mutateWebsiteRedirect` in the same Prisma transaction as the editor save. Lock the Location first. Update the content, then create the redirect with no rule ID. Let validation errors roll back both changes. A rule for the old path can only be created after the content moves. Resolve reversions and duplicate rules explicitly in the editor.
+
+Smoke test the Redirects tab and a temporary rule in each realm. Check an exact GET and HEAD, a nearby path, an unverified hostname, and an active alias. Repeat the Phase 2 checks for legacy paths and signed-in previews. The database test uses an isolated PostgreSQL instance named `estio_website_redirect_test`, with the base schema and the Phase 3 migration applied.

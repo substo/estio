@@ -49,6 +49,7 @@ model Location {
   users                         User[]                         @relation("LocationToUser")
   userRoles                     UserLocationRole[]
   contentPages                  ContentPage[]
+  websiteRedirects              WebsiteRedirect[]
   blogPosts                     BlogPost[]
   leadSources                   LeadSource[]
   dealContexts                  DealContext[]
@@ -197,6 +198,19 @@ model LeadSource {
 
   @@unique([locationId, name])
   @@index([locationId])
+}
+
+model WebsiteRedirect {
+  id          String   @id @default(cuid())
+  locationId  String
+  source      String   @db.VarChar(512)
+  destination String   @db.VarChar(2048)
+  status      Int      @default(301)
+  enabled     Boolean  @default(true)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, source])
 }
 
 model ContentPage {

@@ -2,6 +2,7 @@
  * Providers, property workflows, GHL, public sites and legacy team writes stay Estio-only. */
 const ALLOWED: Record<string, readonly string[]> = {
   "settings/website/actions.ts": ["saveWebsitePublicationAction"],
+  "settings/website/redirects/actions.ts": ["manageWebsiteRedirectAction"],
   "companies/actions.ts": [
     "createCompany",
     "updateCompany",

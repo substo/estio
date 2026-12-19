@@ -8,6 +8,7 @@ import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
+import { isRedirectRequest } from "@/lib/website-redirects/policy";
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
 import { isEstioAppPath, isEstioPublicSiteRequest, isEstioWebsiteSessionPath } from "@/lib/auth/estio-public-site-policy";
 
@@ -158,13 +159,54 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   } : {};
 });
 
+type DomainResolution = {
+  redirect?: boolean;
+  canonicalHostname?: string;
+  realm?: string;
+  siteSlug?: string;
+  published?: boolean;
+  websiteRedirect?: { destination: string; status: number } | null;
+};
+
+function websiteRedirectResponse(rule: DomainResolution["websiteRedirect"]) {
+  if (!rule || (rule.status !== 301 && rule.status !== 302)) return null;
+  return new NextResponse(null, {
+    status: rule.status,
+    headers: { Location: rule.destination, "Cache-Control": "no-store" },
+  });
+}
+
+function domainResolverUrl(hostname: string) {
+  const resolverUrl = new URL("/api/public-site-domains/resolve", APP_URL);
+  resolverUrl.searchParams.set("hostname", hostname);
+  return resolverUrl;
+}
+
+async function platformRedirect(req: NextRequest, hostname: string, realm: "estio" | "substo") {
+  if (!isRedirectRequest(req.method, req.nextUrl.pathname, realm)) return null;
+  try {
+    const resolverUrl = domainResolverUrl(hostname);
+    resolverUrl.searchParams.set("path", req.nextUrl.pathname);
+    const response = await fetch(resolverUrl, { cache: "no-store" });
+    if (response.ok) {
+      const result = await response.json() as DomainResolution;
+      if (result.realm === realm && result.published) return websiteRedirectResponse(result.websiteRedirect);
+    }
+  } catch {
+    console.error("[website-redirects] platform lookup unavailable");
+  }
+  return null;
+}
+
 /** Resolve the host before choosing either app's renderer or authentication realm. */
 async function tenantDomainResponse(req: NextRequest) {
   const hostname = (req.headers.get("host") || "").replace(/:\d+$/, "");
   const url = req.nextUrl;
   try {
-    const resolverUrl = new URL("/api/public-site-domains/resolve", APP_URL);
-    resolverUrl.searchParams.set("hostname", hostname);
+    const resolverUrl = domainResolverUrl(hostname);
+    if (isRedirectRequest(req.method, url.pathname, "estio") || isRedirectRequest(req.method, url.pathname, "substo")) {
+      resolverUrl.searchParams.set("path", url.pathname);
+    }
     const resolverResponse = await fetch(resolverUrl, { cache: "no-store" });
     if (resolverResponse.status === 404) {
       return new NextResponse("Not Found", { status: 404 });
@@ -172,7 +214,7 @@ async function tenantDomainResponse(req: NextRequest) {
     if (!resolverResponse.ok) {
       throw new Error(`Domain resolver returned ${resolverResponse.status}`);
     }
-    const resolution = await resolverResponse.json() as { redirect?: boolean; canonicalHostname?: string; realm?: string; siteSlug?: string; published?: boolean };
+    const resolution = await resolverResponse.json() as DomainResolution;
     if (resolution.realm !== "estio" && resolution.realm !== "substo") return new NextResponse("Not Found", { status: 404 });
     const estioAppPath = resolution.realm === "estio" && (
       (isEstioAppPath(url.pathname) && url.pathname !== "/robots.txt") || isEstioWebsiteSessionPath(url.pathname)
@@ -190,6 +232,10 @@ async function tenantDomainResponse(req: NextRequest) {
       destination.hostname = resolution.canonicalHostname;
       destination.port = "";
       return NextResponse.redirect(destination, { status: 308, headers: { "Cache-Control": "no-store" } });
+    }
+    if (resolution.published && !estioAppPath && isRedirectRequest(req.method, url.pathname, resolution.realm)) {
+      const redirect = websiteRedirectResponse(resolution.websiteRedirect);
+      if (redirect) return redirect;
     }
     if (resolution.realm === "substo") {
       const target = `/sites/${resolution.siteSlug}${url.pathname === "/" ? "" : url.pathname}`;
@@ -251,6 +297,10 @@ export default async function middleware(req: NextRequest, evt: any) {
     // substo.com's own pages are the platform Location's website, served from the root of the host.
     const platformSite = substoPlatformSiteRewrite(req.method, req.nextUrl.pathname);
     if (platformSite) {
+      if ((req.headers.get("host") || "").replace(/:\d+$/, "") === "substo.com") {
+        const redirect = await platformRedirect(req, "substo.com", "substo");
+        if (redirect) return redirect;
+      }
       return withPublicSiteHeaders(NextResponse.rewrite(new URL(`${platformSite}${req.nextUrl.search}`, req.url)));
     }
     if (classifySubstoRoute(req.nextUrl.pathname) === "blocked") {
@@ -269,6 +319,10 @@ export default async function middleware(req: NextRequest, evt: any) {
     }
   } else if (skipsLegacyEstioMiddleware(req.nextUrl.pathname)) {
     return NextResponse.next();
+  }
+  if ((req.headers.get("host") || "").replace(/:\d+$/, "") === APP_DOMAIN && isEstioPublicSiteRequest(req.method, req.nextUrl.pathname)) {
+    const redirect = await platformRedirect(req, APP_DOMAIN, "estio");
+    if (redirect) return redirect;
   }
   const res = await clerkHandler(req, evt);
   if (res && isPrivateWebsitePreviewPath(req.nextUrl.pathname)) {
