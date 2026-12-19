@@ -130,6 +130,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | [Saved Studio Library comments](2026-12-19-dearbuild/review-history-view.md) | Local candidate | Checks current owner access and returns recent comment references | Open Saved comments, then select one original | Workspace header |
 | [Comments filed under a feature](2026-12-20-dearbuild/feature-comments.md) | Local API | Returns up to 20 of the original author’s references for one confirmed Estio Studio feature | Product view pending | Private Product memory handler |
 | [Library feature corrections](2026-12-20-dearbuild/association-owner-view.md) | Local candidate, disabled by default | Checks the original owner and current features. Keeps each change. | Select a feature or remove its assignment. Classify the comment and confirm. | Saved comments → Review filing |
+| [Comment delivery](2026-12-20-dearbuild/owner-delivery-view.md) | Local candidate, disabled by default | Shows the latest assignment and identifies the change that the reported delivery concerns | Select a comment and check delivery. Refresh after a correction. | Saved comments → Check delivery |
 | Deploy | Stays with you | Never deploys | Deploy | `deploy-local-build.sh` |
 
 Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`. They bind the same revisions as an owner approval and show "Approved by policy". The policy is `autoApprovable` and `autoApprovePolicy` in `lib/build/contract.ts`. It is evaluated on every new proposal (owner or review) by `autoDecide` in `lib/build/store.ts`. Widen it only after Watching shows good judgement.
@@ -172,6 +173,10 @@ If the reply is lost, **Retry same change** resubmits the original request. A su
 Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for both filing and Product memory. Live forwarding and signed-in acceptance remain open.
 
 The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The browser prototype still uses a test store. The service needs a private transport and verified publication before live use.
+
+Select **Check delivery** to see the last checked assignment and any earlier delivery evidence. After a filing change, select **Refresh delivery**. A confirmation for an earlier assignment stays with that change. The check sends no message and starts no work.
+
+The [offline guidance test](2026-12-20-dearbuild/review-guidance.md) keeps the original observation private. The owner writes separate feedback and a proposed rule for the project. Only accepted guidance enters the briefing. The workspace cannot yet record consent and both submissions in one transaction.
 
 The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
 

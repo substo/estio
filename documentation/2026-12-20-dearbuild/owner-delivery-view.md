@@ -35,3 +35,17 @@ The intercepted Chrome checks cover 1440 × 844 and 390 × 844, keyboard disclos
 All 93 tests passed with zero skips on code tree `21a5460da85534b253f61f68d2613e6297f5b197`. Strict focused TypeScript and Git whitespace checks passed. Only this evidence file changed after the run. The temporary source archive and client were removed.
 
 The checks used Node 26.6.0, Chrome 159.0.8154.108, PostgreSQL 17.10, Prisma Client 6.19.2 and TypeScript 5.9.3. Prisma validation reported the existing `SetNull` warning on a required field. The checks use synthetic data and simulated Clerk and Next request context. They exclude live sign-in, full Next HTTP dispatch, production proxies, physical touch, screen readers and release verification.
+
+## Combined verification · 20 December 2026
+
+The local candidate includes the delivery view at `8dc06ff0` from `6f19c81d`. The [private guidance journey](review-guidance.md) followed at `85a7e224` from `ec2da22f`. All 232 tests passed with zero skips. Focused strict TypeScript and Git whitespace checks passed.
+
+Repeat the suites above with the additional files below. Prepare the current, legacy and [pre-association](association-owner-api.md#local-verification) clients in the same private archive. Use one test process at a time and a 90-second test timeout.
+
+```zsh
+suites+=(lib/build/{review-guidance.db,review-note-association.db,review-note-history.db,product-memory-api.db,product-memory-store.db,product-memory.db,product-memory,product-identity-store.db,subject-briefing.db,operator-recheck.db,feature-comments.db,feature-comments-api,routing-conditional-handoff.db}.test.ts)
+```
+
+The check distinguishes a confirmation for an earlier assignment from the current filing. The separate guidance test verifies two citations after acceptance. It gives the agent no private observation data. The test makes separate writes and supplies simulated consent. A connected release needs one transaction and checks on each review path.
+
+A temporary archive of the Git merge tree with local release revision `6c601eb0` passed all 40 host, brand, Product routing and public site checks. The first run omitted the public directory. The repeat included the matching public files. Only the host routing test had changes on both branches. The Studio automation and DearBuild migrations share two time prefixes and have distinct full directory names. Rehearse the combined migration sequence before release. This check made no release merge and applied no migrations to a shared database.
