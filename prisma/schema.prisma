@@ -285,6 +285,7 @@ model User {
 
   locations     Location[]         @relation("LocationToUser")
   locationRoles UserLocationRole[]
+  buildMemberships BuildProjectMember[]
   assignedContacts Contact[] @relation("ContactAssignedUser")
   assignedDeals    DealContext[] @relation("DealAssignedUser")
 
@@ -4374,38 +4375,117 @@ model SmsRelayOutbox {
   @@index([messageId])
 }
 
+// The migration pins this table to one private project until all access is scoped.
+model BuildProject {
+  id           String               @id
+  name         String
+  createdAt    DateTime             @default(now())
+  members      BuildProjectMember[]
+  repositories BuildRepository[]
+  editions     BuildEdition[]
+  controls     BuildControl[]
+  nodes        BuildNode[]
+  edges        BuildEdge[]
+  jobs         BuildJob[]
+  talks        BuildTalk[]
+}
+
+enum BuildMemberRole {
+  OWNER
+  REVIEWER
+}
+
+// Explicit project membership only. The Estio pilot gate remains mandatory.
+model BuildProjectMember {
+  projectId String
+  userId    String
+  role      BuildMemberRole
+  createdAt DateTime        @default(now())
+  revokedAt DateTime?
+  project   BuildProject    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+model BuildRepository {
+  id        String       @id
+  projectId String
+  identity  String       // Canonical host/owner/repository, independent of transport and checkout.
+  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([projectId, identity])
+}
+
+model BuildEdition {
+  projectId String
+  key       String
+  project   BuildProject  @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  origins   BuildOrigin[]
+
+  @@id([projectId, key])
+}
+
+model BuildOrigin {
+  projectId   String
+  editionKey  String
+  environment String
+  origin      String
+  edition     BuildEdition @relation(fields: [projectId, editionKey], references: [projectId, key], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, origin])
+}
+
 // Independent Build-owned records. Never claim/import Atlas delivery assignments.
+// Keep pilot defaults and legacy lookup keys while old clients can still write.
 model BuildControl {
   id        String   @id @default("build")
+  projectId String   @default("estio-pilot")
+  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   paused    Boolean  @default(true)
   revision  Int      @default(1)
   profiles  Json     @default("[]")
   worker    Json     @default("{}")
   updatedAt DateTime @updatedAt
+  @@unique([projectId, id])
 }
 
 model BuildNode {
   id        String   @id
+  projectId String   @default("estio-pilot")
+  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   revision  Int      @default(1)
   spec      Json
   updatedAt DateTime @updatedAt
   outgoing  BuildEdge[] @relation("BuildFrom")
   incoming  BuildEdge[] @relation("BuildTo")
+  scopedOutgoing BuildEdge[] @relation("BuildScopedFrom")
+  scopedIncoming BuildEdge[] @relation("BuildScopedTo")
+  @@unique([projectId, id])
 }
 
 model BuildEdge {
   id       String @id @default(cuid())
+  projectId String @default("estio-pilot")
+  project  BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   fromId   String
   toId     String
   kind     String
   evidence Json
   from     BuildNode @relation("BuildFrom", fields: [fromId], references: [id], onDelete: Restrict)
   to       BuildNode @relation("BuildTo", fields: [toId], references: [id], onDelete: Restrict)
+  scopedFrom BuildNode @relation("BuildScopedFrom", fields: [projectId, fromId], references: [projectId, id], onDelete: Restrict, onUpdate: NoAction)
+  scopedTo   BuildNode @relation("BuildScopedTo", fields: [projectId, toId], references: [projectId, id], onDelete: Restrict, onUpdate: NoAction)
   @@unique([fromId, toId, kind])
+  @@unique([projectId, fromId, toId, kind])
+  @@index([projectId, toId])
 }
 
 model BuildJob {
   id          String   @id @default(cuid())
+  projectId   String   @default("estio-pilot")
+  project     BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   key         String   @unique
   revision    Int      @default(1)
   state       String   @default("proposed")
@@ -4419,11 +4499,15 @@ model BuildJob {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   @@index([state, createdAt])
+  @@unique([projectId, key])
+  @@index([projectId, state, createdAt])
 }
 
 // Build conversations: the owner talks on the Build page; the Mac worker relays each turn to one T3 thread.
 model BuildTalk {
   id        String   @id @default(cuid())
+  projectId String   @default("estio-pilot")
+  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   title     String
   state     String   @default("idle")
   threadId  String?
@@ -4435,4 +4519,6 @@ model BuildTalk {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([state, updatedAt])
+  @@index([projectId, state, updatedAt])
+  @@index([projectId, threadId])
 }

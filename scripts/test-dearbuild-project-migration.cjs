@@ -1,0 +1,236 @@
+// Run with node scripts/test-dearbuild-project-migration.cjs. No URL or cluster arguments.
+const assert = require("node:assert/strict");
+const { execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const repo = path.resolve(__dirname, "..");
+const pg = ["/opt/homebrew/opt/postgresql@17/bin", "/usr/lib/postgresql/17/bin"]
+  .find(dir => fs.existsSync(path.join(dir, "initdb")));
+const root = fs.mkdtempSync("/tmp/dearbuild-db-");
+const env = {
+  PATH: pg ? pg + ":" + process.env.PATH : process.env.PATH,
+  LC_ALL: "C", HOME: root, TMPDIR: root, PGHOST: root, PGUSER: "fixture", PGPORT: "55489",
+  CHECKPOINT_DISABLE: "1", PRISMA_GENERATE_SKIP_AUTOINSTALL: "1",
+};
+const options = { cwd: root, env, encoding: "utf8" };
+const run = (binary, ...args) => execFileSync(binary, args, options).trim();
+const migration = name => path.join(repo, "prisma/migrations", name, "migration.sql");
+const change = migration("20261219311000_dearbuild_project_foundation");
+const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
+const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
+const url = (db, role = "fixture") => `postgresql://${role}@localhost:${env.PGPORT}/${db}?host=${root}`;
+const pilot = "estio-pilot";
+const tables = ["BuildControl", "BuildNode", "BuildEdge", "BuildJob", "BuildTalk"];
+
+// Run the CLI from real private copies. Never resolve a generator or output through the checkout symlink.
+function copyPackage(name) {
+  const src = path.join(repo, "node_modules", name);
+  const dst = path.join(root, "node_modules", name);
+  if (fs.existsSync(dst)) return;
+  fs.cpSync(src, dst, { recursive: true, dereference: true });
+  for (const dep of Object.keys(JSON.parse(fs.readFileSync(path.join(src, "package.json"))).dependencies || {})) {
+    if (!fs.existsSync(path.join(src, "node_modules", dep))) copyPackage(dep);
+  }
+}
+
+function generate(name, schema) {
+  const file = path.join(root, name + ".prisma");
+  fs.writeFileSync(file, schema.replace('provider = "prisma-client-js"', `$&\n  output = "./${name}"`));
+  const cli = "node_modules/prisma/build/index.js";
+  run(process.execPath, cli, "validate", "--schema", file);
+  run(process.execPath, cli, "generate", "--schema", file);
+  return require(path.join(root, name)).PrismaClient;
+}
+
+function recreate(db, populated) {
+  run("createdb", db);
+  sql(db, `CREATE TABLE "User" (id text PRIMARY KEY, "platformRole" text);
+    INSERT INTO "User" VALUES ('account', 'PLATFORM_ADMIN')`);
+  apply(db, migration("20261103120000_build_workspace"));
+  apply(db, migration("20261104120000_build_talk"));
+  sql(db, `GRANT SELECT, INSERT, UPDATE, DELETE ON ${tables.map(name => '"' + name + '"').join(",")} TO legacy`);
+  if (!populated) return;
+  sql(db, `
+    INSERT INTO "BuildControl" VALUES ('build', false, 9, '[{"id":"profile"}]',
+      '{"memory":[{"text":"keep","pinned":true}],"daily":{"enabled":false}}', '2026-01-02 03:04:05.123');
+    INSERT INTO "BuildNode" VALUES ('page', 2, '{"route":"/library"}', '2026-01-01'),
+      ('feature', 7, '{"intent":"approved"}', '2026-01-02');
+    INSERT INTO "BuildEdge" VALUES ('link', 'page', 'feature', 'contains', '{"source":"confirmed"}');
+    INSERT INTO "BuildJob" VALUES ('job', 'work', 8, 'running', '{"nodeIds":["page"]}',
+      '{"revision":2}', '{"number":4}', '{"talkId":"talk","story":{"area":"Library"}}',
+      'synthetic-lease', '2030-01-01 01:02:03.456', 'worker', '2026-01-01', '2026-01-02'),
+      ('past', 'external-t3:past', 3, 'done', '{}', NULL, NULL, '{"history":[1,2]}',
+      NULL, NULL, NULL, '2026-01-02', '2026-01-03');
+    INSERT INTO "BuildTalk" VALUES ('talk', 'Idea', 'archived', 'thread', 'base', '{"id":"profile"}',
+      '[{"text":"first"},{"text":"last"}]', '{"steps":[1,2]}', 'old error', '2026-01-01', '2026-01-02');
+  `);
+}
+
+function snapshot(db, names = tables, omitProject = true) {
+  return names.map(name => JSON.parse(sql(db, `
+    SELECT coalesce(jsonb_agg(row ORDER BY row), '[]')
+    FROM (SELECT to_jsonb(t) ${omitProject ? "- 'projectId'" : ""} AS row FROM "${name}" t) rows`)));
+}
+
+function rejected(db, query, reason) {
+  const result = spawnSync("psql", ["-Xq", "-v", "ON_ERROR_STOP=1", "-d", db], { ...options, input: query });
+  assert.equal(result.status, 3, result.stderr);
+  assert.ok(result.stderr.includes(reason), result.stderr);
+}
+
+function checkOwnership(db) {
+  for (const name of tables) {
+    assert.equal(sql(db, `SELECT count(*) FROM "${name}" t LEFT JOIN "BuildProject" p ON t."projectId" = p.id
+      WHERE p.id IS DISTINCT FROM '${pilot}'`), "0", name);
+  }
+  assert.equal(sql(db, `SELECT count(*) FROM "BuildEdge" e
+    LEFT JOIN "BuildNode" a ON (e."projectId", e."fromId") = (a."projectId", a.id)
+    LEFT JOIN "BuildNode" b ON (e."projectId", e."toId") = (b."projectId", b.id)
+    WHERE a.id IS NULL OR b.id IS NULL`), "0");
+}
+
+function checkConstraints(db) {
+  // The added foreign keys must not break legacy ON UPDATE CASCADE, including after restore.
+  assert.equal(sql(db, `BEGIN;
+    UPDATE "BuildNode" SET id = id || '-renamed' WHERE id IN ('page','feature');
+    SET CONSTRAINTS ALL IMMEDIATE;
+    SELECT "fromId","toId" FROM "BuildEdge" WHERE id = 'link';
+    ROLLBACK;`), "page-renamed|feature-renamed");
+  const second = `INSERT INTO "BuildProject" (id, name) VALUES ('other','Other');`;
+  rejected(db, second, "BuildProject_pilot_only");
+  rejected(db, `INSERT INTO "BuildJob" (id,key,spec,"updatedAt","projectId")
+    VALUES ('missing','missing','{}',now(),'other')`, "BuildJob_projectId_fkey");
+  rejected(db, `INSERT INTO "BuildProjectMember" ("projectId","userId",role)
+    VALUES ('${pilot}','account','OWNER'), ('${pilot}','account','REVIEWER')`, "BuildProjectMember_pkey");
+  rejected(db, `INSERT INTO "BuildProjectMember" ("projectId","userId",role)
+    VALUES ('${pilot}','missing','OWNER')`, "BuildProjectMember_userId_fkey");
+  rejected(db, `INSERT INTO "BuildOrigin" VALUES ('${pilot}','unknown','test','https://test.example')`,
+    "BuildOrigin_projectId_editionKey_fkey");
+  rejected(db, `INSERT INTO "BuildOrigin" VALUES ('${pilot}','estio','test','https://test.example/path')`,
+    "BuildOrigin_https_only");
+  // Only this disposable transaction can see a second project. Disconnect rolls back each rejection.
+  const isolated = `BEGIN;
+    ALTER TABLE "BuildProject" DROP CONSTRAINT "BuildProject_pilot_only";
+    ${second}
+    INSERT INTO "BuildNode" (id,spec,"updatedAt","projectId") VALUES ('foreign','{}',now(),'other');`;
+  // Force deferred checks before rollback without committing the synthetic project.
+  const crossProject = (write, reason) => rejected(db, isolated + write + " SET CONSTRAINTS ALL IMMEDIATE; ROLLBACK;", reason);
+  for (const field of ["fromId", "toId"]) {
+    crossProject(`UPDATE "BuildEdge" SET "${field}" = 'foreign' WHERE id = 'link';`,
+      `BuildEdge_projectId_${field}_fkey`);
+  }
+  crossProject(`INSERT INTO "BuildEdge" (id,"fromId","toId",kind,evidence)
+    VALUES ('bad','page','foreign','uses','{}');`, "BuildEdge_projectId_toId_fkey");
+  crossProject(`UPDATE "BuildNode" SET "projectId" = 'other' WHERE id = 'page';`,
+    "BuildEdge_projectId_fromId_fkey");
+  crossProject(`INSERT INTO "BuildOrigin" VALUES ('other','estio','test','https://test.example');`,
+    "BuildOrigin_projectId_editionKey_fkey");
+  assert.equal(sql(db, 'SELECT id FROM "BuildProject"'), pilot);
+  rejected(db, second, "BuildProject_pilot_only");
+}
+
+async function clients(db, Old, Current, populated) {
+  const old = new Old({ datasourceUrl: url(db, "legacy") });
+  const current = new Current({ datasourceUrl: url(db) });
+  try {
+    assert.equal(await current.buildProject.count(), 1);
+    assert.equal(await current.buildProjectMember.count(), 0);
+    const projectId = pilot;
+    const project = await current.buildProject.findUniqueOrThrow({ where: { id: projectId },
+      include: { repositories: true, editions: { orderBy: { key: "asc" }, include: { origins: true } } } });
+    assert.deepEqual(project.repositories.map(r => r.identity), ["github.com/substo/estio"]);
+    assert.deepEqual(project.editions.map(e => [e.key, e.origins]), ["estio", "substo"].map((editionKey, i) =>
+      [editionKey, [{ projectId, editionKey, environment: "production", origin: i ? "https://substo.com" : "https://estio.co" }]]));
+    await old.buildControl.upsert({ where: { id: "build" }, create: {}, update: { revision: { increment: 1 } } });
+    await old.buildNode.createMany({ data: [{ id: "a", spec: {} }, { id: "b", spec: {} }] });
+    const edge = { fromId: "a", toId: "b", kind: "uses" };
+    await old.buildEdge.upsert({ where: { fromId_toId_kind: edge }, create: { ...edge, evidence: {} }, update: {} });
+    await old.buildJob.upsert({ where: { key: "new" }, create: { key: "new", spec: {} }, update: {} });
+    await old.buildTalk.create({ data: { title: "new" } });
+    assert.equal((await current.buildJob.findUniqueOrThrow({ where: { projectId_key: { projectId, key: "new" } } })).projectId, pilot);
+    const saved = await current.buildEdge.findUniqueOrThrow({
+      where: { projectId_fromId_toId_kind: { projectId, ...edge } }, include: { scopedFrom: true, scopedTo: true } });
+    assert.equal(saved.scopedFrom.id, "a");
+    assert.equal(saved.scopedTo.id, "b");
+    // The regenerated client must also accept the current application's unscoped writes.
+    await current.buildEdge.create({ data: { fromId: "b", toId: "a", kind: "uses", evidence: {} } });
+    await current.buildJob.create({ data: { key: "regenerated", spec: {} } });
+    if (populated) {
+      assert.equal((await old.buildJob.findUniqueOrThrow({ where: { leaseToken: "synthetic-lease" } })).revision, 8);
+      const stale = await old.buildJob.updateMany({ where: { id: "job", revision: 7 }, data: { state: "done" } });
+      assert.equal(stale.count, 0);
+      assert.equal((await old.buildJob.findUniqueOrThrow({ where: { key: "work" } })).state, "running");
+    }
+    checkOwnership(db);
+  } finally {
+    await Promise.all([old.$disconnect(), current.$disconnect()]);
+  }
+}
+
+async function main() {
+  assert.match(run("pg_ctl", "--version"), / 17\./);
+  run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
+  run("pg_ctl", "-D", "data", "-l", "postgres.log", "-o", `-k ${root} -h '' -p ${env.PGPORT}`, "-w", "start");
+  assert.equal(sql("postgres", "SHOW listen_addresses"), "");
+  console.log(sql("postgres", "SHOW server_version"), "private socket only");
+  sql("postgres", "CREATE ROLE legacy LOGIN");
+  env.DATABASE_URL = env.DIRECT_URL = url("postgres");
+  copyPackage("prisma");
+  copyPackage("@prisma/client");
+  const baseline = run("git", "-C", repo, "show", "0ad2054d476c822d637c847b77f77abdf3db08e5:prisma/schema.prisma");
+  const Old = generate("old", baseline);
+  const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
+  const Current = generate("current", schema);
+  console.log("Validated and generated both Prisma clients in scratch");
+  let original;
+  for (const db of ["empty", "populated", "repeat", "restored"]) {
+    const populated = db !== "empty";
+    if (db === "restored") {
+      run("createdb", db);
+      run("pg_restore", "-e", "-d", db, "before.dump");
+    } else recreate(db, populated);
+    const before = snapshot(db);
+    const counts = before.map(rows => rows.length);
+    assert.deepEqual(counts, populated ? [1, 2, 1, 2, 1] : [0, 0, 0, 0, 0]);
+    if (db === "populated") {
+      original = before;
+      run("pg_dump", "-Fc", "-f", "before.dump", db);
+      rejected(db, fs.readFileSync(change, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+      assert.equal(sql(db, `SELECT to_regclass('"BuildProject"') IS NULL AND NOT EXISTS
+        (SELECT FROM information_schema.columns WHERE column_name = 'projectId')`), "t");
+      assert.deepEqual(snapshot(db), before);
+    } else if (populated) assert.deepEqual(before, original, db);
+    apply(db, change);
+    assert.deepEqual(snapshot(db), before);
+    checkOwnership(db);
+    if (populated) checkConstraints(db);
+    if (db === "populated") {
+      // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
+      const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);
+      fs.writeFileSync(path.join(root, "fixture.prisma"), `${schema.slice(0, schema.indexOf("model Location {"))}
+        model User {
+          id String @id
+          platformRole String?
+          buildMemberships BuildProjectMember[]
+        }
+        ${buildModels.join("\n")}`);
+      run(process.execPath, "node_modules/prisma/build/index.js", "migrate", "diff",
+        "--from-url", url(db), "--to-schema-datamodel", "fixture.prisma", "--exit-code");
+      const all = [...tables, "BuildProject", "BuildProjectMember", "BuildRepository", "BuildEdition", "BuildOrigin"];
+      run("pg_dump", "-Fc", "-f", "after.dump", db);
+      run("createdb", "after_restore");
+      run("pg_restore", "-e", "-d", "after_restore", "after.dump");
+      assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
+      checkOwnership("after_restore");
+      checkConstraints("after_restore");
+    }
+    await clients(db, Old, Current, populated);
+    console.log(db, counts, "unchanged, project constraints and client checks passed");
+  }
+}
+
+main().finally(() => {
+  if (fs.existsSync(path.join(root, "data/postmaster.pid"))) run("pg_ctl", "-D", "data", "-m", "fast", "-w", "stop");
+  fs.rmSync(root, { recursive: true, force: true });
+});
