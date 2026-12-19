@@ -514,3 +514,30 @@ This fixture accepted the initial rule at revision 2 and cited note 1. The [long
 - **2.3c2b** adds proposal and review controls after the read and capture path is stable. **2.2d2** adds name and page confirmation using the same access boundary. Integrate changes to the common Product controls in sequence.
 
 The real handlers used disposable PostgreSQL and simulated sign-in. Browser tests used synthetic responses. The combined rehearsal called the destination function directly. Signed-in navigation, physical phones, screen readers, effective production privileges and the combined pre-write audit remain open. No live worker, shared database, full application build, release integration, push or deployment was involved. The scripts removed temporary sources, clients and databases. Both clean, unpublished task checkouts remain available for integration. Neither had build output to reclaim.
+
+## Task 2.5c1 — Find the open work behind a decision
+
+Included `501d6cee` as `bd7224b0`. The [private reader](briefing-work.md) checks the selected feature, approved guidance and pending Talk tasks in one database snapshot. A question can suggest a feature. Only a verified selection can identify it explicitly. An old or conflicting selection cannot silently choose a different feature.
+
+### Library rehearsal at bd7224b0
+
+The [work test](../../lib/build/briefing-work.db.test.ts) uses the owner memory and Talk request handlers. In a separate scratch copy, the rehearsal replaced the direct identity store call with the [identity POST](identity-api.md). It checked HTTP 200, the original ID and the next revision for each confirmation and rename. Only the test process enabled this API. The fixture used simulated sign-in, synthetic plans and disposable PostgreSQL.
+
+After **Add source** became **Import video**, the question “Improve how we add videos.” found these separate answers. The test added 205 newer unrelated jobs, including one with the feature ID.
+
+| Edition | Approved guidance | Verified open work |
+| --- | --- | --- |
+| Estio | Decision 4 cites feedback 1. Reuse an existing source for a duplicate URL and keep human notes. | **Keep notes** remained a proposal. **Recognize duplicates** and **Explain reuse** were queued. |
+| Substo | Create a separate source for each import of a duplicate URL. | Only the Substo task appeared. |
+
+The explicit Estio selection returned the same rule, reason, original feedback and three tasks. Reads left the stored records unchanged. Broken links or more than eight results require review. Release status stays unknown until Phase 4.4 supplies separate evidence.
+
+The [combined checks](combined-checks.md) passed 540 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The scratch API rehearsal passed all 11 repeated checks. These do not increase the suite count. The inventory stored 2,459 nodes, 9,281 links and 161 pages. A second scan changed zero records. Missing evidence, partial inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+### Agent handoff
+
+Task 2.6a will test the first question with a local substitute for the coding agent. Inspect its actual input. Check that the approved rule, reason and source citations arrive without raw feedback, task titles or private history. Keep the original question intact. Treat a suggested match as advice. A briefing cannot approve a task or prove that a change shipped.
+
+Task 2.6b covers changes of subject, later messages, checks before edits and delivery acknowledgements. The worker needs its own authorization before live delivery. Keep interactive access separate.
+
+The test script removed temporary clients, sources and databases. The clean task checkout remains available for integration because the work is unpublished. It had no build output to reclaim. No live agent, shared database, full application build, release integration, push or deployment was involved.
