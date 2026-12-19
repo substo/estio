@@ -1800,3 +1800,119 @@ test("memory review stops on disablement and ignores a pending receipt after wor
   await denied(page);
   await pollingStopped(page, 6);
 });
+
+const pendingLookup = { action: "pending-decisions" };
+const pendingItem = (row: JournalRow, target = featureHistory) => ({
+  target, kind: row.kind, recordId: row.recordId, eventId: row.eventId, revision: row.revision, position: row.position,
+});
+const pendingPanel = (page: Page) => page.getByRole("region", { name: "Review decisions" });
+const pendingOpener = (page: Page) => changeButton(page, "Review decision for Import video · Estio");
+const pendingPage = { ...history([editRule]), related: [original, other, { ...accepted, head: false }] };
+
+async function pendingList(page: Page, index: number, items = [pendingItem(editRule)]) {
+  await changeButton(page, index === 1 ? "Review decisions" : "Refresh decisions").press("Enter");
+  await call(page, index, memoryApi, pendingLookup);
+  await reply(page, index, 200, { status: "complete", items });
+  await call(page, index + 1);
+}
+
+for (const width of [390, 1440]) test(`Needs you and Product keep one exact review draft without polling at ${width}px`, async t => {
+  const { page } = await open(t, { width });
+  await loadSubjects(page);
+  const needs = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Needs you/ }) });
+  await needs.getByText("No tasks or conversations need attention.").waitFor();
+  assert.doesNotMatch(await needs.innerText(), /Nothing is waiting|No decisions/);
+  const data = subjectSnapshot({ jobs: [proposed] });
+  await pendingList(page, 1);
+  await reply(page, 2, 200, data);
+  await needs.getByRole("button", { name: "Start", exact: true }).waitFor();
+  await pendingOpener(page).press("Enter");
+  await respondHistory(page, 3, pendingPage, 4);
+  await reviewReason(page).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Review decision");
+  await page.keyboard.press("Tab");
+  assert.ok(await reviewReason(page).evaluate(el => el === document.activeElement));
+  await reviewReason(page).fill(reviewText);
+  await page.clock.runFor(15_000);
+  await call(page, 4);
+  await reply(page, 4, 200, data);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 5);
+  assert.equal(await reviewReason(page).inputValue(), reviewText);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  await openMemory(page);
+  await respondHistory(page, 5, history(editRows));
+  assert.equal(await pendingPanel(page).getByRole("textbox").count(), 0);
+  await reviewChange(page, 6, history(editRows));
+  assert.equal(await reviewReason(page).inputValue(), reviewText);
+  await reviewReason(page).fill("From Product");
+  await pendingOpener(page).press("Enter");
+  await respondHistory(page, 7, pendingPage, 4);
+  assert.equal(await reviewReason(page).inputValue(), "From Product");
+  await changeButton(page, "Close review").press("Enter");
+  assert.ok(await pendingOpener(page).evaluate(el => el === document.activeElement));
+  await pendingOpener(page).press("Enter");
+  await respondHistory(page, 8, pendingPage, 4);
+  await changeButton(page, "Dismiss proposal").press("Enter");
+  const { receipt } = await changeWrite(page, 9, { ...expectedReview("dismiss"), reason: "From Product" });
+  await reply(page, 9, 200, receipt);
+  await call(page, 10, memoryApi, historyRead(featureHistory, 4));
+  await reply(page, 10, 503, memoryUnavailable);
+  await pendingPanel(page).getByText("Dismissal recorded.").waitFor();
+  await pendingPanel(page).getByText(/Couldn’t load decisions/).waitFor();
+  assert.equal(await reviewReason(page).count(), 0);
+  await changeButton(page, "Refresh decisions").press("Enter");
+  await call(page, 11, memoryApi, pendingLookup);
+  await reply(page, 11, 200, { status: "complete", items: [] });
+  await pendingPanel(page).getByText("No decisions or goals need review.").waitFor();
+  await page.keyboard.press("Escape");
+  assert.ok(await changeButton(page, "Review decisions").evaluate(el => el === document.activeElement));
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 12);
+});
+
+test("Needs you requires a successful Product refresh and invalidates a selected name on rename", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await pendingList(page, 1);
+  await reply(page, 2, 503, {});
+  await pendingPanel(page).getByText(/Couldn’t verify these proposals/).waitFor();
+  assert.equal(await pendingOpener(page).count(), 0);
+  await pendingList(page, 3);
+  await reply(page, 4, 200, subjectSnapshot());
+  await pendingOpener(page).press("Enter");
+  await respondHistory(page, 5, pendingPage, 4);
+  await reviewReason(page).fill("Private earlier reason");
+  await page.clock.runFor(15_000);
+  await call(page, 6);
+  const renamed = { ...estioFeature, revision: 4, spec: { ...estioFeature.spec, name: "Save a video" } };
+  const target = { ...featureHistory, nodeRevision: 4 };
+  const data = subjectSnapshot({ nodes: [renamed] });
+  await reply(page, 6, 200, data);
+  await pendingPanel(page).getByText(/Product changed/).waitFor();
+  assert.ok(await changeButton(page, "Refresh decisions").evaluate(el => el === document.activeElement));
+  assert.equal(await reviewReason(page).count(), 0);
+  await pendingList(page, 7, [pendingItem(editRule, target)]);
+  await reply(page, 8, 200, data);
+  await changeButton(page, "Review decision for Save a video · Estio").press("Enter");
+  await respondHistory(page, 9, { ...pendingPage, target }, 4);
+  assert.equal(await reviewReason(page).inputValue(), "");
+  await pendingPanel(page).getByText("Unsent review · #5").press("Enter");
+  await pendingPanel(page).getByText("Private earlier reason").waitFor();
+});
+
+test("a late pending write denial clears Product feedback and stops all workspace requests", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await pendingList(page, 1);
+  await reply(page, 2, 200, subjectSnapshot());
+  await pendingOpener(page).press("Enter");
+  await respondHistory(page, 3, pendingPage, 4);
+  await reviewReason(page).fill(reviewText);
+  await changeButton(page, "Replace current decision").press("Enter");
+  await changeWrite(page, 4, expectedReview("supersede"));
+  await openMemory(page, substoFeature.id);
+  await showEmptyHistory(page, 5, substoHistory);
+  await wordsField(page).fill("Private unsent feedback");
+  await reply(page, 4, 403, { error: "Forbidden" });
+  await denied(page);
+  await pollingStopped(page, 6);
+});

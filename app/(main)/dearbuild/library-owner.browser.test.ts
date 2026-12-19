@@ -3,6 +3,7 @@ import test from "node:test";
 import { ownerBriefingPreview } from "@/lib/build/briefing-preview-api";
 import { briefingLimits } from "@/lib/build/briefing-query";
 import { profilesSpec } from "@/lib/build/contract";
+import { pendingDecisions } from "@/lib/build/pending-decisions-api";
 import { ownerIdentityRequest } from "@/lib/build/product-identity-api";
 import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
 import { ownerDiscussions } from "@/lib/build/subject-discussions-api";
@@ -435,7 +436,101 @@ test("Library owner goes from a scanned page to reviewed guidance, renamed Produ
     assert.deepEqual(await events(), committed);
   });
 
-  assert.equal(await db.buildMemoryEvent.count(), 10);
+  await t.test("Needs you rejects a superseded Library draft, then records one exact replacement", async () => {
+    await press("Close decisions and feedback");
+    const target = { app: "estio", subjectId: id, kind: "feature", nodeRevision: 2 } as const;
+    const { original, decision } = saved.estio;
+    const { recordId } = decision;
+    const panel = page.getByRole("region", { name: "Review decisions" });
+    const opener = "Review decision for Import video · Estio";
+    const reason = panel.getByRole("textbox", { name: "Review reason" });
+    const replace = panel.getByRole("button", { name: "Replace current decision" });
+    const staleReason = "I reviewed only the first proposal.";
+    const freshReason = "Keep the original notes and the new capture.";
+    const text = "Save the new capture separately and preserve human notes.";
+    async function list() {
+      const result = await next(memory);
+      assert.deepEqual(result.input, { action: "pending-decisions" });
+      return pendingDecisions.parse(result.output);
+    }
+    async function read(afterPosition: number) {
+      const result = await next(memory);
+      assert.deepEqual(result.input, { action: "read", target, afterPosition });
+      return ownerMemoryPage.parse(result.output);
+    }
+    async function select(revision: number, eventId: string) {
+      await press(opener);
+      const { items, related } = await read(revision);
+      assert.equal(items.length, 1);
+      assert.partialDeepStrictEqual(items[0], { head: true, status: "draft", activeRevision: 4, recordId, revision, eventId });
+      assert.deepEqual(related, [original, { ...decision, head: false }]);
+      await panel.getByText(items[0].text, { exact: true }).waitFor();
+      await panel.getByText(decision.text, { exact: true }).waitFor();
+      assert.equal(await panel.getByText(original.text, { exact: true }).count(), 2);
+      assert.equal(await reason.inputValue(), "");
+      assert.ok(await replace.isDisabled());
+    }
+    await press("Review decisions");
+    const first = await list();
+    assert.ok(first.status === "complete");
+    const eventId = first.items[0].eventId;
+    const ref = { target, recordId, kind: "decision", revision: 5, position: 6, eventId };
+    assert.deepEqual(first.items, [ref]);
+    await next(workspace);
+    await select(5, eventId);
+    await reason.fill(staleReason);
+
+    // Simulate another open editor. The fixture sends this competing edit
+    // through the same middleware, handler and disposable journal.
+    const edit = { action: "edit", expectedRevision: 5, recordId, eventId: crypto.randomUUID(),
+      reason: "Keep both captures.", text, feedbackRecordId: original.recordId, feedbackRevision: 1 };
+    await page.evaluate(input => {
+      void fetch("/api/build/product-memory", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(input) });
+    }, { action: "write", target, command: edit });
+    assert.partialDeepStrictEqual(ownerMemoryReceipt.parse((await next(memory)).output),
+      { recordId, eventId: edit.eventId, revision: 6, duplicate: false });
+    const edited = await journals();
+    assert.equal(edited.length, 11);
+    await replace.press("Enter");
+    const stale = await next(memory, { status: 409 });
+    const review = { action: "supersede", recordId, draftEventId: eventId, expectedRevision: 5, activeRevision: 4, reason: staleReason };
+    assert.partialDeepStrictEqual(stale.input, { action: "write", target, command: review });
+    assert.deepEqual(await journals(), edited);
+    await next(workspace);
+    assert.deepEqual(await list(), { status: "complete", items: [{ ...ref, revision: 6, position: 7, eventId: edit.eventId }] });
+    await panel.getByText(/Select a proposal from the refreshed list/).waitFor();
+    assert.equal(await reason.count(), 0);
+    await select(6, edit.eventId);
+    await panel.getByText("Unsent review · #6").press("Enter");
+    await panel.getByText(staleReason, { exact: true }).waitFor();
+    await reason.fill(freshReason);
+    await replace.press("Enter");
+    const accepted = await next(memory, { loseReceipt: true });
+    const receipt = ownerMemoryReceipt.parse(accepted.output);
+    assert.partialDeepStrictEqual(receipt, { recordId, revision: 7, duplicate: false });
+    assert.deepEqual(accepted.input, { action: "write", target, command: { ...review, draftEventId: edit.eventId,
+      eventId: receipt.eventId, expectedRevision: 6, reason: freshReason } });
+    const committed = await journals();
+    assert.equal(committed.length, 12);
+    await panel.getByText(/couldn’t confirm your review/).waitFor();
+    await press("Check history");
+    const checked = await read(6);
+    assert.partialDeepStrictEqual(checked.items[1], { revision: 7, current: true, head: true,
+      recordId, eventId: receipt.eventId, reason: freshReason, text });
+    await panel.getByText("Replacement recorded.").waitFor();
+    await press("Refresh decisions");
+    assert.deepEqual(await list(), { status: "complete", items: [] });
+    await panel.getByText("No decisions or goals need review.").waitFor();
+    assert.deepEqual(await journals(), committed);
+    assert.equal(await db.buildJob.count(), 0);
+    assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
+    assert.deepEqual(await db.buildTalk.findMany(), [stored]);
+    await press("Review decisions");
+    await press("Decisions and feedback");
+  });
+
+  assert.equal(await db.buildMemoryEvent.count(), 12);
   assert.equal(await db.buildJob.count(), 0);
   assert.deepEqual(await db.buildControl.findFirstOrThrow(), control);
   assert.deepEqual(await db.buildTalk.findMany(), [stored]);

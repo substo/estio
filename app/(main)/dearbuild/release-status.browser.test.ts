@@ -63,7 +63,7 @@ for (const width of [1440, 390]) test(`Release changes keep deployment history s
   const done = { kind: "deploy", state: "done", sha: feature };
   const jobs = [task("Recorded", { workflow: done, nextStep: "Deployed and verified" }), task("Manual")];
   await load(page, jobs, published(feature));
-  await needs(page).getByText("Nothing is waiting for you.").waitFor();
+  await needs(page).getByText("No tasks or conversations need attention.").waitFor();
   await page.getByRole("group", { name: "Status" }).getByRole("button", { name: /^Done/ }).press("Enter");
   const row = product(page);
   await row.locator(":scope > button").press("Enter");
@@ -84,7 +84,7 @@ for (const width of [1440, 390]) test(`Release changes keep deployment history s
     assert.doesNotMatch(await row.innerText(), /\bdeployed\b|\bshipped\b/i);
     assert.equal(await row.getByRole("button", deploy).count(), 0);
     assert.equal(await needs(page).getByRole("button", deploy).count(), 0);
-    await needs(page).getByText("Nothing is waiting for you.").waitFor();
+    await needs(page).getByText("No tasks or conversations need attention.").waitFor();
   }
   await history.press("Enter");
   await row.getByRole("button", { name: /^Manual/ }).press("Enter");

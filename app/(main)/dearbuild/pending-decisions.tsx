@@ -43,8 +43,9 @@ function resolveSubject(nodes: readonly WorkspaceNode[], { target }: PendingDeci
 
 const statusIs = (error: unknown, status: number) => error instanceof BuildRequestError && error.status === status;
 
-export function PendingDecisions({ session, nodes, renderReview }: {
-  session: Pick<ProductMemorySession, "request" | "canRequest" | "disabled" | "refreshProduct" | "targetIsCurrent" | "changes">;
+export function PendingDecisions({ session, nodes, failed = false, renderReview }: {
+  session: ProductMemorySession;
+  failed?: boolean;
   nodes: readonly WorkspaceNode[];
   renderReview: (selection: PendingDecisionReview) => ReactNode;
 }) {
@@ -90,15 +91,22 @@ export function PendingDecisions({ session, nodes, renderReview }: {
   }
 
   const rows = list && list !== "loading" && "rows" in list ? list.rows : undefined;
-  const stale = rows?.some(row => !identityMatches(row, nodes));
+  // Only one memory editor can own the session's drafts and commands.
+  useLayoutEffect(() => {
+    if (reviewRequest.current && session.active !== reviewRequest.current) {
+      reviewRequest.current = undefined;
+      setReview(undefined);
+    }
+  }, [session.active]);
+  const stale = !!rows?.length && (failed || rows.some(row => !identityMatches(row, nodes)));
   useLayoutEffect(() => {
     if (stale) {
       reviewRequest.current = undefined;
       setReview(undefined);
-      setList({ message: "Product changed. Refresh decisions to check the current proposals." });
+      setList({ message: failed ? unavailable : "Product changed. Refresh decisions to check the current proposals." });
       if (document.activeElement === document.body) refresh.current?.focus();
     }
-  }, [stale]);
+  }, [stale, failed]);
 
   function close() {
     clear();
@@ -131,6 +139,10 @@ export function PendingDecisions({ session, nodes, renderReview }: {
     try {
       const refreshed = recovered ? await session.refreshProduct() : undefined;
       if (!current()) return;
+      if (recovered && !refreshed) {
+        setList({ message: unavailable });
+        return;
+      }
       const result = pendingDecisions.safeParse(await session.request({ action: "pending-decisions" }));
       if (!current()) return;
       if (!result.success || result.data.status === "incomplete") {
@@ -162,8 +174,9 @@ export function PendingDecisions({ session, nodes, renderReview }: {
     if (review?.row === row && review.status !== "error") return closeReview(button);
     const token = Symbol();
     reviewRequest.current = token;
+    session.setActive(token);
     const { item, subject } = row;
-    const active = () => reviewRequest.current === token && session.canRequest();
+    const active = () => reviewRequest.current === token && session.isActive(token) && session.canRequest();
     const current = () => active() && identityMatches(row, latest.current) && session.targetIsCurrent(item.target, subject);
     function refreshAfterConflict() {
       if (!active()) return;
@@ -221,16 +234,17 @@ export function PendingDecisions({ session, nodes, renderReview }: {
           {list.truncated && <p role="status">More proposals exist. This list shows the first {list.rows.length}.</p>}
           {!list.rows.length && <p role="status">No decisions or goals need review.</p>}
           {!!list.rows.length && <ul className="divide-y divide-form-line">
-            {list.rows.map(row => {
+            {list.rows.map((row, index) => {
               const { item, subject } = row;
+              const version = region + "-version-" + index;
               const selected = review?.row === row ? review : undefined;
               return <li key={item.eventId} className="min-w-0 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-medium">{subject.name}</p>
-                    <p className="text-xs text-muted-foreground">{edition[item.target.app]}</p>
+                    <p className="text-xs text-muted-foreground">{edition[item.target.app]} · <span id={version}>Version {item.revision} · #{item.position}</span></p>
                   </div>
-                  <FormButton size="sm" aria-expanded={!!selected && selected.status !== "error"}
+                  <FormButton size="sm" aria-describedby={version} aria-expanded={!!selected && selected.status !== "error"}
                     aria-label={`Review ${item.kind} for ${subject.name} · ${edition[item.target.app]}`}
                     aria-controls={selected?.status === "ready" ? editor : undefined}
                     onClick={event => void select(row, event.currentTarget)}>Review {item.kind}</FormButton>

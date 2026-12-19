@@ -15,7 +15,8 @@ import { FormButton, FormPage, FormScope } from "@/components/form";
 import { ago, canMerge, cp, OpenConversation, WorkflowControls, type Checkpoint, type Job } from "./progress";
 import { IdentityProvider, type IdentityRefresh } from "./identity-session";
 import { AppMap, ProductList } from "./product";
-import { useProductMemory } from "./product-memory";
+import { PendingDecisions } from "./pending-decisions";
+import { PendingReview, useProductMemory, type ProductMemorySession } from "./product-memory";
 import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
 import type { Release } from "@/lib/build/release";
@@ -204,7 +205,7 @@ function Workspace() {
         nodes={nodes} memory={memory} subjectReviews={subjectReviews} requireSubjectReview={requireSubjectReview} reviewInProduct={reviewInProduct}
         reveal={id => { setTalkView(null); navigation.follow({ kind: "job", id }); }}
         blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
-      {data && <NeedsYou data={data} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
+      {data && <NeedsYou data={data} memory={memory} failed={failed} busy={busy} send={send} status={status} subjectReviews={subjectReviews} jobNeedsSubjectReview={jobNeedsSubjectReview}
         openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && product && <IdentityProvider data={data} map={product.map} navigation={navigation} failed={failed}
         talking={!!talkView} refresh={load} currentSnapshot={currentSnapshot} currentNode={currentProductNode} draft={reviewDraft}>
@@ -232,8 +233,8 @@ function Row({ icon: Icon, title, detail, children }: { icon: LucideIcon; title:
     {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}</div>;
 }
 
-/** Only what needs the owner, in plain words, with the one decision inline. Empty means nothing is waiting. */
-function NeedsYou({ data, busy, send, status, subjectReviews, jobNeedsSubjectReview, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; status: WorkspaceStatus; subjectReviews: ReadonlySet<string>; jobNeedsSubjectReview: (job: Job) => boolean; openSettings: () => void; openTalk: (id: string) => void }) {
+/** The workspace count excludes guidance. Only the explicit decision lookup checks for proposals. */
+function NeedsYou({ data, memory, failed, busy, send, status, subjectReviews, jobNeedsSubjectReview, openSettings, openTalk }: { data: Data; memory: ProductMemorySession; failed: boolean; busy: boolean; send: Send; status: WorkspaceStatus; subjectReviews: ReadonlySet<string>; jobNeedsSubjectReview: (job: Job) => boolean; openSettings: () => void; openTalk: (id: string) => void }) {
   const rows: ReactNode[] = [];
   const retry = async (j: Job) => {
     if (await send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed on the DearBuild page that the previous attempt is not running" }))
@@ -275,8 +276,10 @@ function NeedsYou({ data, busy, send, status, subjectReviews, jobNeedsSubjectRev
   return <section className="space-y-2">
     <h2 className={label}>Needs you{rows.length ? ` · ${rows.length}` : ""}</h2>
     {rows.length ? <div className="space-y-2">{rows}</div> : <p className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">
-      {status.queue === "unconfirmed" ? "Nothing was waiting at the last refresh." : "Nothing is waiting for you."}
+      {status.queue === "unconfirmed" ? "No tasks or conversations needed attention at the last refresh." : "No tasks or conversations need attention."}
     </p>}
+    <PendingDecisions session={memory} nodes={data.nodes} failed={failed}
+      renderReview={selection => <PendingReview session={memory} selection={selection} />} />
   </section>;
 }
 function plainBlock(j: Job) {

@@ -401,7 +401,14 @@ async function write(page: Page, index: number, text: string) {
   return request.command.eventId;
 }
 
-test("the test review adapter sends an explicit replacement with the exact draft and receipt", async t => {
+function replaced(eventId: string, reason: string): OwnerMemoryPage {
+  return { ...history, items: [
+    { ...proposed, head: false, activeRevision: 4 },
+    { ...proposed, eventId, reason, position: 22, revision: 4, action: "supersede", status: "accepted", current: true, activeRevision: 4 },
+  ], related: [secondOriginal] };
+}
+
+test("the shared review controller sends an exact replacement and reads the selected page once after the receipt", async t => {
   const page = await open(t);
   await startList(page);
   await selectEstio(page);
@@ -411,10 +418,12 @@ test("the test review adapter sends an explicit replacement with the exact draft
   await approve.press("Enter");
   const eventId = await write(page, 3, "Keep the confirmed rule.");
   await reply(page, 3, { recordId: estio.recordId, eventId, at, revision: 4, duplicate: false });
+  await call(page, 4, read(estio));
+  await reply(page, 4, replaced(eventId, "Keep the confirmed rule."));
   await panel(page).getByText("Replacement recorded.").waitFor();
   await button(page, "Return to proposals").press("Enter");
   assert.ok(await reviewEstio(page).evaluate(el => el === document.activeElement));
-  await noMore(page, 4);
+  await noMore(page, 5);
 });
 
 test("a lost review response keeps the submitted reason and blocks another write in the fixture", async t => {
@@ -423,7 +432,7 @@ test("a lost review response keeps the submitted reason and blocks another write
   await selectEstio(page);
   await reason(page).fill("Submitted reason with a lost receipt");
   await button(page, "Replace current decision").press("Enter");
-  await write(page, 3, "Submitted reason with a lost receipt");
+  const eventId = await write(page, 3, "Submitted reason with a lost receipt");
   await page.evaluate(() => window.pendingFixture.disconnect(3));
   const uncertain = panel(page).getByRole("alert").filter({ hasText: "DearBuild couldn’t confirm your review." });
   await uncertain.waitFor();
@@ -434,7 +443,21 @@ test("a lost review response keeps the submitted reason and blocks another write
   await reply(page, 4, history);
   await uncertain.waitFor();
   assert.equal(await button(page, "Replace current decision").count(), 0);
-  await noMore(page, 5);
+  await button(page, "Retry same review").press("Enter");
+  assert.equal(await write(page, 5, "Submitted reason with a lost receipt"), eventId);
+  await reply(page, 5, { recordId: estio.recordId, eventId: "wrong-receipt", at, revision: 4, duplicate: true });
+  await uncertain.waitFor();
+  await button(page, "Check history").press("Enter");
+  await call(page, 6, read(estio));
+  await reply(page, 6, replaced(eventId, "Wrong reason"));
+  await uncertain.waitFor();
+  assert.equal(await button(page, "Retry same review").count(), 0);
+  await button(page, "Check history").press("Enter");
+  await call(page, 7, read(estio));
+  await reply(page, 7, replaced(eventId, "Submitted reason with a lost receipt"));
+  await panel(page).getByText("Replacement recorded.").waitFor();
+  assert.equal(await uncertain.count(), 0);
+  await noMore(page, 8);
 });
 
 test("a stale edit conflicts and a new draft needs a fresh review reason", async t => {
@@ -459,6 +482,8 @@ test("a stale edit conflicts and a new draft needs a fresh review reason", async
   await panel(page).getByText("A different edit to review.").waitFor();
   assert.equal(await reason(page).inputValue(), "");
   assert.ok(await button(page, "Replace current decision").isDisabled());
+  await panel(page).getByText("Unsent review · #21").press("Enter");
+  await panel(page).getByText("Words for the earlier draft").waitFor();
   await noMore(page, 7);
 });
 
@@ -502,3 +527,114 @@ for (const status of [401, 403, 404]) {
     await noMore(page, 5);
   });
 }
+
+test("two decisions on one record have distinct positions and cannot share reasons or retry commands", async t => {
+  const page = await open(t, 390);
+  const second = { ...estio, recordId: "guidance-estio-2", eventId: "event-second", position: 22, revision: 1 };
+  const draft = { ...proposed, recordId: second.recordId, eventId: second.eventId, text: "Separate decision",
+    action: "draft" as const, position: 22, revision: 1, activeRevision: null };
+  const secondPage = { ...history, items: [draft], related: [secondOriginal] };
+  await startList(page, [estio, second]);
+  const firstButton = reviewEstio(page).nth(0), secondButton = reviewEstio(page).nth(1);
+  const description = async (index: number) => reviewEstio(page).nth(index).evaluate(button =>
+    document.getElementById(button.getAttribute("aria-describedby")!)?.textContent);
+  assert.equal(await description(0), "Version 3 · #21");
+  assert.equal(await description(1), "Version 1 · #22");
+  await firstButton.press("Enter");
+  await call(page, 2, read(estio));
+  await reply(page, 2, { ...history, items: [proposed, draft] });
+  await reason(page).fill("First only");
+  await secondButton.press("Enter");
+  await call(page, 3, read(second));
+  await reply(page, 3, secondPage);
+  assert.equal(await reason(page).inputValue(), "");
+  assert.doesNotMatch(await panel(page).textContent() ?? "", /First only/);
+  await firstButton.press("Enter");
+  await call(page, 4, read(estio));
+  await reply(page, 4, { ...history, items: [proposed, draft] });
+  assert.equal(await reason(page).inputValue(), "First only");
+  await button(page, "Replace current decision").press("Enter");
+  await write(page, 5, "First only");
+  await page.evaluate(() => window.pendingFixture.disconnect(5));
+  await button(page, "Retry same review").waitFor();
+  await secondButton.press("Enter");
+  await call(page, 6, read(second));
+  await reply(page, 6, secondPage);
+  await panel(page).getByText(/Check the submitted change in Product/).waitFor();
+  assert.equal(await button(page, "Retry same review").count(), 0);
+  assert.equal(await reason(page).count(), 0);
+  await noMore(page, 7);
+});
+
+test("a saved review requires the same proposal, acceptance and originals even with an unchanged event ID", async t => {
+  const page = await open(t);
+  await startList(page);
+  await selectEstio(page);
+  await reason(page).fill("Original reason for copying");
+  await page.keyboard.press("Escape");
+  const changed = [
+    { ...history, items: [{ ...proposed, reason: "Changed proposal" }] },
+    { ...history, related: [firstOriginal, secondOriginal, { ...currentDecision, text: "Changed acceptance" }] },
+    { ...history, related: [{ ...firstOriginal, reason: "Other reason" }, secondOriginal, currentDecision] },
+    { ...history, related: [firstOriginal, { ...secondOriginal, text: "Other note" }, currentDecision] },
+  ];
+  for (const [i, data] of changed.entries()) {
+    await reviewEstio(page).press("Enter");
+    await call(page, 3 + i, read(estio));
+    await reply(page, 3 + i, data);
+    await panel(page).getByText(/saved version or original feedback changed/).waitFor();
+    assert.equal(await reason(page).count(), 0);
+    await panel(page).getByText("Unsent review · #21").press("Enter");
+    await panel(page).getByText("Original reason for copying").waitFor();
+    await page.keyboard.press("Escape");
+  }
+  await selectEstio(page, 7);
+  assert.equal(await reason(page).inputValue(), "Original reason for copying");
+  await noMore(page, 8);
+});
+
+test("shared guidance keeps its own reason across edition changes and a rejected write", async t => {
+  const page = await open(t, 390);
+  await startList(page, [estio, shared, substo]);
+  const openShared = button(page, "Review decision for Import video · Shared history");
+  const sharedPage = { ...history, target: shared.target,
+    items: [{ ...proposed, recordId: shared.recordId, eventId: shared.eventId }],
+    related: [firstOriginal, secondOriginal, { ...currentDecision, recordId: shared.recordId }] };
+  async function selectShared(index: number) {
+    await openShared.press("Enter");
+    await call(page, index, read(shared));
+    await reply(page, index, sharedPage);
+    await reason(page).waitFor();
+  }
+  await selectShared(2);
+  await reason(page).fill("Shared reason");
+  await selectEstio(page, 3);
+  assert.equal(await reason(page).inputValue(), "");
+  await reason(page).fill("Estio reason");
+  await reviewSubsto(page).press("Enter");
+  await call(page, 4, read(substo));
+  await reply(page, 4, substoHistory);
+  assert.equal(await reason(page).inputValue(), "");
+  await reason(page).fill("Substo reason");
+  await selectShared(5);
+  assert.equal(await reason(page).inputValue(), "Shared reason");
+  const dismiss = button(page, "Dismiss proposal");
+  await dismiss.press("Enter");
+  await page.waitForFunction(() => window.pendingFixture.calls.length > 6);
+  const input = await page.evaluate(() => window.pendingFixture.calls[6].input);
+  assert.partialDeepStrictEqual(input, { action: "write", target: shared.target, command: {
+    action: "dismiss", reason: "Shared reason", recordId: shared.recordId, draftEventId: shared.eventId,
+    expectedRevision: 3, activeRevision: 2,
+  } });
+  await reply(page, 6, { error: "Invalid product memory request" }, 400);
+  await panel(page).getByText("Check your words and reason before sending again.").waitFor();
+  assert.equal(await reason(page).inputValue(), "Shared reason");
+  assert.ok(await dismiss.isDisabled());
+  await reason(page).fill("Corrected shared reason");
+  assert.ok(await dismiss.isEnabled());
+  await page.keyboard.press("Escape");
+  assert.ok(await openShared.evaluate(el => el === document.activeElement));
+  await selectEstio(page, 7);
+  assert.equal(await reason(page).inputValue(), "Estio reason");
+  await noMore(page, 8);
+});

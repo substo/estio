@@ -9,6 +9,7 @@ import { historyKey, memoryKey, memoryTarget, readMemoryPage, type MemoryPage, t
 import { editionName, selectTalkSubject, type TalkSelection } from "./talk-selection";
 import { canSend, changeKey, changeRequest, matchChange, recordedChange, resultMessage, signature,
   startChange, validReceipt, type Change, type Choice, type Mode, type Write } from "./memory-review";
+import type { PendingDecisionReview } from "./pending-decisions";
 import type { DiscussionActions } from "./product-discussions";
 import { MemoryReviewForm, SavedChange } from "./memory-review-form";
 
@@ -150,21 +151,25 @@ export function ProductMemory({ node, app, session }: {
   </div>;
 }
 
-function MemoryHistory({ target, session, isSelected }: {
+export function PendingReview({ selection, session }: { selection: PendingDecisionReview; session: ProductMemorySession }) {
+  return <MemoryHistory session={session} target={selection.change.target} isSelected={selection.current} selection={selection} />;
+}
+
+function MemoryHistory({ target, session, isSelected, selection }: {
+  selection?: PendingDecisionReview;
   target: OwnerMemoryTarget;
   session: ProductMemorySession;
   isSelected: () => boolean;
 }) {
   const key = memoryKey(target);
   const [draft, setDraft] = useState(() => session.drafts.get(key) ?? blank(target));
-  const [page, setPage] = useState<MemoryPage>();
-  const [cursors, setCursors] = useState([0]);
-  const [busy, setBusy] = useState(true);
+  const [page, setPage] = useState<MemoryPage | undefined>(selection?.page);
+  const [cursors, setCursors] = useState([selection?.afterPosition ?? 0]);
+  const [busy, setBusy] = useState(!selection);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const alive = useRef(false);
   const running = useRef(false);
-  const [editing, setEditing] = useState<Change>();
   const trigger = useRef<HTMLButtonElement | null>(null);
   const editorId = useId();
   const savedChanges = [...session.changes.values()].filter(item => historyKey(item.target) === historyKey(target));
@@ -172,14 +177,22 @@ function MemoryHistory({ target, session, isSelected }: {
   const heading = useRef<HTMLHeadingElement>(null);
   const words = useRef<HTMLTextAreaElement>(null);
   const limitId = useId();
-  const current = () => alive.current && isSelected() && session.canRequest() && session.targetIsCurrent(target);
-  useLayoutEffect(() => {
-    alive.current = true;
-    heading.current?.focus();
-    return () => { alive.current = false; };
-  }, []);
   const older = [...session.drafts.values()].find(saved =>
     memoryKey(saved.target) !== key && historyKey(saved.target) === historyKey(target));
+  const feedbackPending = !!draft.intent || !!older?.intent;
+  const current = () => alive.current && isSelected() && session.canRequest() && session.targetIsCurrent(target);
+  function restore(page: MemoryPage, initial: Change) {
+    const saved = session.changes.get(changeKey(initial));
+    return saved ? matchChange(page, saved) : initial;
+  }
+  // Needs you has already fetched and validated the exact draft page.
+  const [editing, setEditing] = useState<Change | undefined>(() => selection && !pending && !feedbackPending
+    ? restore(selection.page, selection.change) : undefined);
+  useLayoutEffect(() => {
+    alive.current = true;
+    if (!selection || !editing) heading.current?.focus();
+    return () => { alive.current = false; };
+  }, []);
 
   function save(draft: Draft) {
     if (draft.text || draft.reason || draft.intent) session.drafts.set(key, draft);
@@ -217,6 +230,7 @@ function MemoryHistory({ target, session, isSelected }: {
   }
 
   async function refreshConflict(history = cursors) {
+    if (selection) return selection.refreshAfterConflict();
     session.conflicts.add(key);
     setEditing(undefined);
     setError(conflict);
@@ -240,7 +254,7 @@ function MemoryHistory({ target, session, isSelected }: {
     setCursors(next);
     if (focus) heading.current?.focus();
     try {
-      if (session.conflicts.has(key)) return await refreshConflict(next);
+      if (!selection && session.conflicts.has(key)) return await refreshConflict(next);
       const result = await read(next);
       if (!current() || !result || !review) return;
       const verified = matchChange(result, review);
@@ -263,7 +277,7 @@ function MemoryHistory({ target, session, isSelected }: {
     }
   }
   const openHistory = useEffectEvent(() => void load([0], false));
-  useEffect(() => { openHistory(); }, []);
+  useEffect(() => { if (!selection) openHistory(); }, [selection]);
 
   const validWords = ownerMemoryProse.safeParse(draft.text).success;
   const validReason = ownerMemoryProse.safeParse(draft.reason).success;
@@ -326,6 +340,7 @@ function MemoryHistory({ target, session, isSelected }: {
   }
 
   function update(change: Change) {
+    if (!current()) return;
     session.changes.set(changeKey(change), change);
     setEditing(change);
   }
@@ -334,11 +349,10 @@ function MemoryHistory({ target, session, isSelected }: {
     trigger.current?.focus();
   }
   function begin(mode: Mode, row: MemoryRow, button: HTMLButtonElement) {
-    if (!current() || running.current || !page || pending || draft.intent || older?.intent) return;
+    if (!current() || running.current || !page || pending || feedbackPending) return;
     const initial = startChange(target, page, mode, row);
     if (!initial) return;
-    const saved = session.changes.get(changeKey(initial));
-    const selected = saved ? matchChange(page, saved) : initial;
+    const selected = restore(page, initial);
     setNotice("");
     setError("");
     if (!selected) {
@@ -351,11 +365,17 @@ function MemoryHistory({ target, session, isSelected }: {
     else setEditing(selected);
   }
 
+  function canRetry(change: Change) {
+    if (!page || change !== pending || change.rejected || feedbackPending || memoryKey(change.target) !== key) return false;
+    // Product can recover any command in this history. A pending row can
+    // only retry the exact comparison selected here.
+    return !selection || (changeKey(change) === changeKey(selection.change) && !!matchChange(page, change));
+  }
   function sendChange(change: Change, choice: Choice | "retry") {
-    if (!current() || running.current || !page || draft.intent || older?.intent || memoryKey(change.target) !== key) return;
+    if (!current() || running.current || !page || feedbackPending || memoryKey(change.target) !== key) return;
     let intent: Write;
     if (choice === "retry") {
-      if (pending !== change || !change.intent || change.rejected) return;
+      if (!change.intent || !canRetry(change)) return;
       intent = change.intent;
     } else {
       if (pending || !canSend(change, choice) || !matchChange(page, change)) return;
@@ -383,7 +403,7 @@ function MemoryHistory({ target, session, isSelected }: {
     if (!row.head || !page) return null;
     const button = (mode: Mode, label: string) => {
       const expanded = editing?.version.row === row && editing.mode === mode;
-      return <FormButton size="sm" disabled={busy || !!pending || !!draft.intent || !!older?.intent}
+      return <FormButton size="sm" disabled={busy || !!pending || feedbackPending}
         aria-expanded={expanded} aria-controls={expanded ? editorId : undefined}
         onClick={event => expanded ? closeEditor() : begin(mode, row, event.currentTarget)}>{label}</FormButton>;
     };
@@ -392,23 +412,44 @@ function MemoryHistory({ target, session, isSelected }: {
         {row.kind === "feedback" ? <>{button("decision", "Propose decision")}{button("goal", "Propose goal")}</>
           : <>{row.status === "draft" && button("review", "Review proposal")}{button("edit", "Propose edit")}</>}
       </div>
-      {editing?.version.row === row && <MemoryReviewForm key={changeKey(editing)} id={editorId} change={editing} edition={edition[target.app]}
-        originals={page.rows.filter(r => r.kind === "feedback")} busy={busy} update={update} close={closeEditor}
-        send={choice => sendChange(editing, choice)} />}
+      {editing?.version.row === row && editor}
     </>;
   }
 
-  const pageNumber = cursors.length;
-  return <div className="space-y-4">
-    <h5 tabIndex={-1} ref={heading} className="font-medium">Decisions and feedback · {edition[target.app]}</h5>
+  const editor = editing && page && <MemoryReviewForm key={changeKey(editing)} id={selection?.id ?? editorId}
+    change={editing} edition={selection?.edition ?? edition[target.app]} originals={page.rows.filter(r => r.kind === "feedback")}
+    busy={busy} update={update} close={selection?.close ?? closeEditor} send={choice => sendChange(editing, choice)} />;
+  const visibleChanges = selection ? savedChanges.filter(change =>
+    change.mode === "review" && change.version.row.recordId === selection.change.version.row.recordId) : savedChanges;
+  const messages = <>
     {busy && <p role="status" className="text-muted-foreground">{draft.intent ? "Checking feedback…" : pending ? "Checking your change…" : "Loading history…"}</p>}
     {error && <p role="alert" className="text-form-danger">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {notice && page?.next != null && <p>Check later pages for the latest changes.</p>}
-    {!busy && savedChanges.map(change => editing && changeKey(change) === changeKey(editing) ? null :
+    {!busy && visibleChanges.map(change => editing && changeKey(change) === changeKey(editing) ? null :
       <SavedChange key={changeKey(change)} change={change}
-        retry={page && change.intent && !change.rejected && memoryKey(change.target) === key ? () => sendChange(change, "retry") : undefined}
+        retry={canRetry(change) ? () => sendChange(change, "retry") : undefined}
         check={page && change.intent ? () => void load(cursors) : undefined} />)}
+    {!busy && !page && <FormButton size="sm" onClick={() => void load(cursors)}>Reload history</FormButton>}
+  </>;
+
+  if (selection) return <div id={editor ? undefined : selection.id} className="space-y-2">
+    <h5 tabIndex={-1} ref={heading} className={editor ? "sr-only" : "font-medium"}>Proposal · {selection.edition}</h5>
+    {messages}
+    {editor || <>
+      {!busy && (feedbackPending || (pending && !canRetry(pending))) &&
+        <p>Check the submitted change in Product under Decisions and feedback before continuing.</p>}
+      {!busy && page && !pending && !feedbackPending && !notice &&
+        <p role="alert">The saved version or original feedback changed. Check the history.</p>}
+      {notice && <p>Refresh decisions to check the remaining proposals.</p>}
+      <FormButton size="sm" variant="ghost" onClick={selection.close}>Return to proposals</FormButton>
+    </>}
+  </div>;
+
+  const pageNumber = cursors.length;
+  return <div className="space-y-4">
+    <h5 tabIndex={-1} ref={heading} className="font-medium">Decisions and feedback · {edition[target.app]}</h5>
+    {messages}
     {page && <MemoryRows controls={controls} key={pageNumber} page={page} partial={pageNumber > 1 || page.next !== null} />}
     {(pageNumber > 1 || page?.next != null) && <div role="group" aria-label="History pages" className="flex flex-wrap items-center gap-2">
       <FormButton size="sm" disabled={busy || pageNumber === 1} onClick={() => void load(cursors.slice(0, -1))}>Previous page</FormButton>
@@ -416,7 +457,6 @@ function MemoryHistory({ target, session, isSelected }: {
       <FormButton size="sm" disabled={busy || page?.next == null}
         onClick={() => { if (page?.next != null) void load([...cursors, page.next]); }}>Next page</FormButton>
     </div>}
-    {!busy && !page && <FormButton size="sm" onClick={() => void load(cursors)}>Reload history</FormButton>}
 
     {older && <div className="space-y-2">
       {older.intent ? <>

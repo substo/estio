@@ -2,11 +2,9 @@ import { useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { FormPage, FormScope } from "@/components/form";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
-import { BuildRequestError, DearBuildAccess, useBuildRequests } from "./access-boundary";
-import { changeKey, changeRequest, canSend, matchChange, resultMessage, validReceipt, type Change, type Choice } from "./memory-review";
-import { MemoryReviewForm, SavedChange } from "./memory-review-form";
-import { PendingDecisions, type PendingDecisionReview } from "./pending-decisions";
-import { useProductMemory, type ProductMemorySession } from "./product-memory";
+import { DearBuildAccess, useBuildRequests } from "./access-boundary";
+import { PendingDecisions } from "./pending-decisions";
+import { PendingReview, useProductMemory } from "./product-memory";
 
 type Request = { url: string; method: string; input: unknown; cache?: RequestCache; signal?: AbortSignal | null };
 declare global {
@@ -37,54 +35,6 @@ window.fetch = (url, options) => {
   return new Promise((resolve, reject) => pending.push({ resolve, reject }));
 };
 
-function FixtureReview({ selection, session }: { selection: PendingDecisionReview; session: ProductMemorySession }) {
-  const { page, change: initial, current, close } = selection;
-  const key = changeKey(initial);
-  const [change, setChange] = useState(() => {
-    const saved = session.changes.get(key);
-    return (saved && matchChange(page, saved)) ?? initial;
-  });
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const running = useRef(false);
-  function update(next: Change) {
-    session.changes.set(key, next);
-    setChange(next);
-  }
-  // Exercise the real form and protocol helpers. Product history owns production recovery.
-  async function send(choice: Choice) {
-    if (!current() || running.current || !canSend(change, choice) || !matchChange(page, change)) return;
-    const intent = changeRequest(change, choice);
-    running.current = true;
-    setBusy(true);
-    session.changes.set(key, { ...change, intent });
-    try {
-      const value = await session.request(intent);
-      if (!current()) return;
-      if (validReceipt(value, intent.command)) {
-        session.changes.delete(key);
-        setNotice(resultMessage(intent.command.action));
-      } else setChange({ ...change, intent });
-    } catch (error) {
-      if (!current()) return;
-      if (error instanceof BuildRequestError && error.status === 409) {
-        session.changes.set(key, change);
-        selection.refreshAfterConflict();
-      } else setChange({ ...change, intent });
-    } finally {
-      running.current = false;
-      if (current()) setBusy(false);
-    }
-  }
-
-  if (notice || change.intent) return <div id={selection.id} className="space-y-2">
-    {notice ? <p role="status">{notice}</p> : <SavedChange change={change} />}
-    <button className="fm-chip" type="button" onClick={close}>Return to proposals</button>
-  </div>;
-  return <MemoryReviewForm id={selection.id} edition={selection.edition} change={change} originals={[]} busy={busy}
-    update={update} close={close} send={choice => void send(choice)} />;
-}
-
 function FixtureWorkspace() {
   const { read, isDenied } = useBuildRequests();
   const [nodes, setNodes] = useState<WorkspaceNode[]>([]);
@@ -109,7 +59,7 @@ function FixtureWorkspace() {
       <section aria-labelledby={heading} className="min-w-0 space-y-2">
         <h2 id={heading}>Needs you</h2>
         <PendingDecisions session={session} nodes={nodes}
-          renderReview={selection => <FixtureReview selection={selection} session={session} />} />
+          renderReview={selection => <PendingReview selection={selection} session={session} />} />
       </section>
     </FormPage>
   </FormScope>;
