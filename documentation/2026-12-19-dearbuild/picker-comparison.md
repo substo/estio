@@ -2,6 +2,8 @@
 
 Use the first-party picker for the pilot. It recovered a pin after resize, reload and rename. It requested reattachment when the unique key, route or semantic version failed verification. SitePing attached an existing note to the wrong control when that control reused the original label. Loupe kept its original document coordinates when the control moved. [Phase 3 plan](../dearbuild-implementation-plan.md#phase-3--comment-on-the-running-app) · [First-party prototype](picker-prototype.md)
 
+The [pilot decision and repeat checks](phase-3.md) include the subsequent DearBuild selection fix. The measurements below describe the original comparison.
+
 ## Candidates and source evidence
 
 | Candidate | Verified identity and version | Relevant license |

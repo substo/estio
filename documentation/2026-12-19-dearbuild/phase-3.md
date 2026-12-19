@@ -1,0 +1,47 @@
+# DearBuild Phase 3 — Review the running app
+
+[Implementation plan](../dearbuild-implementation-plan.md) · [Prototype](picker-prototype.md) · [Comparison](picker-comparison.md)
+
+## 3.1c — Use the DearBuild picker for Studio Library
+
+The decision applies to a private pilot. The prototype still runs only in an offline fixture. It stores one note in memory. A test supplies the original JSON after a reload. No real review client, grant, database submission or agent delivery is active.
+
+The main risk is attaching a genuine preference to the wrong feature. The second risk is activating an application control while the reviewer tries to comment. Both risks matter more than package size.
+
+- **DearBuild.** Use a declared placement key, its semantic version, the route template and a point relative to the selected control. The same key can keep a pin after a label change. An uncertain target requires reattachment. The tested keyboard and pointer selections left the Library action counters at zero.
+- **SitePing 0.12.7.** In the in-memory widget test, a replacement button inherited the pin when it reused the missing button's label. The marker gave no approximation warning. Keyboard input could activate a Library button. The captured source row included a synthetic private title.
+- **Loupe 1.0.1.** With the Chrome content script and a simulated extension bridge, the pin stayed at its document coordinates after resize. Keyboard input could activate the underlying button. The captured context included synthetic URL parameters, a fragment and source markup.
+
+These results apply to the tested versions and configurations. The [comparison report](picker-comparison.md) identifies source artifacts, asset boundaries, test instrumentation and untested paths. We did not install a browser extension or add a runtime dependency.
+
+### Combined verification at eeee2b54
+
+Local integration included `33b86f3c` as `eeee2b54`. The comparison originally used the picker from `587c86ca`. The rerun included the [selection correction](picker-prototype.md#selection-during-a-library-update) from `7d8aabe7`.
+
+- All seven picker tests passed. The two revised assets total 5,280 bytes minified and 2,324 bytes compressed separately. The comparison's original size table refers to the previous version.
+- Verified the two browser archives against the recorded digests. Repeated all five comparison checks using Chrome 159.0.8154.108. Each check reproduced the documented behavior. A passing comparison check can confirm an unwanted result.
+- Two additional scratch cases passed. At 390 px, the test gave both buttons the same label, reversed their order and replayed the saved note after reload. The pin stayed on the original control. Removing it required reattachment. A route change during editing blocked the save, kept the comment and goal visible and allowed Escape to restore focus.
+- Targeted strict TypeScript, comparison script syntax and Git whitespace checks passed. Source inspection found no picker entry in the application or dependency manifests. Verify the actual assets delivered to ordinary sessions after integration.
+- The script removed temporary downloads and source copies. The clean unpublished task checkout stays available for integration. It had no build output to reclaim. This check used synthetic content and intercepted requests. No live application, shared data, full build, worker, push or deployment was involved.
+
+## 3.2 — Authorize review separately from ordinary Studio access
+
+Start on the Estio origin with an authorized Studio Library session. The [workspace gate](../../lib/build/access.ts) permits an Estio administrator to open DearBuild without a Location. The [Studio gate](../../lib/studio/access.ts) also checks the active Location and profile. Preserve both rules. Review must never select a customer Location on the user's behalf.
+
+| Step | Scope | Acceptance |
+| --- | --- | --- |
+| 3.2a · Verify the reviewer | Use the signed-in Estio session, administrator check, explicit active pilot membership, registered environment and origin, and current Studio access. Derive the target on the server. | Deny impersonation, revoked membership, missing or changed Location, changed session, unrelated host, edition or route. Verify the original actor again at commit. Use only synthetic accounts. |
+| 3.2b · Issue and redeem a review grant | Issue a short-lived single-use grant for the verified session and Library target. Store only a verifier and bounded server-side binding. Separate grant redemption from the limited review session. | Race two redemptions. Only one succeeds. Verify expiry, revocation, rollback, restored records and concurrent tabs. A grant cannot fetch other project data, approve guidance or start a task. |
+| 3.2c · Open the signed-in Library | Launch a separate first-party tab from an explicit owner action. Keep credentials and reviewer data out of addresses, referrers, persistent browser storage and logs. Verify both ends of the handoff. | A copied link, ordinary Library visit or unrelated tab cannot enter Review. Recheck the authorized target before loading review code. Test middleware, actual handlers and disabled defaults. |
+| 3.2d · End review | Recheck access for every request. Remove the overlay and sensitive state on denial, sign-out or a changed context. Restore normal interaction when review ends. | Stop late responses from restoring the overlay. Verify that normal sessions download no review bundle. Check revocation with two tabs and an outstanding save. |
+
+The [project migration](project-migration.md) seeds separate Estio and Substo origins. It grants no membership. Keep the two realms separate. A Substo review needs its own verified app session and an explicit reviewer mapping before the pilot can cover it. Do not copy Estio credentials or infer an account match from an email address.
+
+## 3.3–3.5 — Connect a pin to a decision
+
+1. **Declare placements.** Give the Library header and empty-state buttons separate keys. Both can point to the same import feature. A search control can point to a different feature. Check edition, route, release and declared meaning before showing a pin. Never use a matching label alone.
+2. **Capture intent.** Keep the original comment and optional goal. Use plain text. Handle element, region and page selections separately. Do not silently downgrade an uncertain element to a page comment. Save no DOM text, URL parameters, customer IDs, screenshots or field values automatically.
+3. **Record once.** Bind the client event ID to the authorized reviewer and original request. After a lost response, repeat only the exact submission. Preserve reattachment and classification history. A comment creates no implementation approval.
+4. **Return to context.** Use the [Product overview](product-overview-api.md) for a confirmed feature and concrete edition. Distinguish guidance, proposals, active work and observed release evidence. Offer correction when the target is unclear. Keep the original feedback available through the approved access path.
+
+Before live use, check physical touch, keyboard and screen-reader operation, signed-in navigation, access expiry and recovery. Keep review disabled until the chosen rollout and rollback paths both work.

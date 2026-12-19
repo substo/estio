@@ -12,7 +12,7 @@ Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md).
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [overview API](2026-12-19-dearbuild/product-overview-api.md) returns decisions and open work for one edition. [Talk history](2026-12-19-dearbuild/talk-history.md) retains the question. | Connect the overview to Product. Verify the destination and delivery receipt before using a live agent. |
-| 3. Review | The [offline picker](2026-12-19-dearbuild/picker-prototype.md) keeps the pin through rename and resize. | Compare the three options on identical controls. Verify review access before loading any picker in Studio. |
+| 3. Review | Selected the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) after the offline comparison. | Verify reviewer access, grant expiry and safe recovery before connecting Studio. |
 | 4. Routing and releases | The existing queue and approval records provide the starting point. | Route one comment once. Keep release status unknown until the serving revision is verified. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -94,11 +94,11 @@ Land dependent changes only after the parent change passes review. Parallel task
 
 **Recovery.** Disable issuance, revoke grants and unload the client. Keep review history readable to its authorized project.
 
-### First picker trial
+### Pilot decision
 
-1. **3.1a · First-party fixture.** Select the nested icon inside **Add source** by pointer and select its button by keyboard. Confirm one stable target. Type a comment and a goal. Verify that selection never activates the underlying import. Cancel and check focus.
-2. **3.1b · Comparison.** Repeat the same cases for each candidate that can run locally. Record the version, license, added bundle size, network requests and browser storage. Record any unsupported case. Do not send user data to a service.
-3. **3.1c · Decision.** Require the same stable key and context after a rename, resize or reload. Reject ambiguous targets, changed editions and wrong pages. Confirm that normal sessions load no review code. Select the smallest option that passes. Review the grant design before connecting it to a signed-in app.
+Use the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) for the first Estio Library trial. The [offline comparison](2026-12-19-dearbuild/picker-comparison.md) reproduced incorrect pin placement and unintended keyboard actions in the tested alternatives. The prototype keeps the original note when a target becomes uncertain. It still needs an authorized review session and durable storage.
+
+Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-review-separately-from-ordinary-studio-access). Keep the workspace independent of Location selection. Require an active, authorized Studio Location for review. Keep Substo sessions separate.
 
 ## Phase 4 — Route work and learn from releases
 
@@ -146,3 +146,5 @@ Land dependent changes only after the parent change passes review. Parallel task
 [Phase 1 implementation and verification log](2026-12-19-dearbuild/phase-1.md)
 
 [Phase 2 project access plan and verification log](2026-12-19-dearbuild/phase-2.md)
+
+[Phase 3 picker decision and review access plan](2026-12-19-dearbuild/phase-3.md)
