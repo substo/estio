@@ -22,7 +22,7 @@ import { recordDesignSystem } from "./design-system-store";
 import { remainingByBucket, unattendedAllowanceReason, usageFloor, usageSpec } from "./contract";
 import { difficulty, profileSpec, type JobSpec } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
-import { talkIdOfJob } from "./conversations";
+import { hasActionSource, talkIdOfJob } from "./conversations";
 import { matchesTalkSubject, savedPlan, subjectConflict, type TalkSubject } from "./talk-subject";
 import { planKey } from "./talk-policy";
 import { attemptView, guidanceFiles, reviewFiles, workspaceCheckpoint, workspaceEdge, workspaceNode, workspaceWorker } from "./workspace-view";
@@ -252,6 +252,19 @@ function jobVersion(project: BuildProjectContext, job: WorkspaceJob) {
   return { projectId_key: { projectId: projectIdOf(project), key: job.key }, id: job.id, revision: job.revision, state: job.state };
 }
 
+// A checkpoint can change without advancing the revision. Bind every action write
+// to the same raw source we checked, including fields omitted from the delivery receipt.
+function actionVersion(project: BuildProjectContext, job: WorkspaceJob) {
+  requireCondition(hasActionSource(job), "This action requires an internal execution conversation");
+  return { ...jobVersion(project, job), checkpoint: { equals: json(job.checkpoint) } };
+}
+
+function actionWriteFailure(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025")
+    throw new BuildConflict("Task changed; reload");
+  throw error;
+}
+
 export async function operator(admin: BuildAdmin, input: z.infer<typeof operatorCommand>) {
   const project = adminProject(admin, "write"), actor = admin.internalUserId;
   const projectId = projectIdOf(project);
@@ -285,29 +298,29 @@ export async function operator(admin: BuildAdmin, input: z.infer<typeof operator
         else edits[input.name] = { text: input.text!, at: new Date().toISOString(), previous: playbookText(meta.playbook, input.name) };
         return updateControl({ worker: json({ ...meta, playbook: edits }) });
       }
-      case "continue-workflow": {
-        const job = await currentJob(tx, project, input);
-        const c = job.checkpoint as { workflow?: ThreadAction };
-        requireCondition(c?.workflow?.state === "blocked" && c.workflow.stopped === true, "Check that the previous conversation turn stopped before continuing");
-        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, state: "queued", stopped: false, reconcile: false, resume: c.workflow.dispatched === true, comment: input.text, reason: undefined } }) } });
-      }
-      case "check-workflow": {
-        const job = await currentJob(tx, project, input);
-        const c = job.checkpoint as { workflow?: ThreadAction };
-        requireCondition(c?.workflow && ["running", "blocked"].includes(c.workflow.state), "No interrupted action to check");
-        // Retire any interrupted claim, including one issued before attempt IDs existed.
-        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, claim: undefined, state: "queued", reconcile: true, stopped: false } }) } });
-      }
+      case "continue-workflow":
+      case "check-workflow":
       case "merge":
       case "deploy": {
         const job = await currentJob(tx, project, input);
-        const c = (job.checkpoint ?? {}) as { t3?: { threadId?: string }; merge?: Merge; workflow?: ThreadAction };
-        requireCondition(c.t3?.threadId, "Open the linked conversation before this action");
+        const where = actionVersion(project, job);
+        const c = job.checkpoint as { merge?: Merge; workflow?: ThreadAction };
+        const save = (workflow: ThreadAction & { claim?: undefined }) => tx.buildJob.update({
+          where, select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow }) },
+        }).catch(actionWriteFailure);
+        if (input.action === "continue-workflow") {
+          requireCondition(c.workflow?.state === "blocked" && c.workflow.stopped === true, "Check that the previous conversation turn stopped before continuing");
+          return save({ ...c.workflow, state: "queued", stopped: false, reconcile: false, resume: c.workflow.dispatched === true, comment: input.text, reason: undefined });
+        }
+        if (input.action === "check-workflow") {
+          requireCondition(c.workflow && ["running", "blocked"].includes(c.workflow.state), "No interrupted action to check");
+          // Retire any interrupted claim, including one issued before attempt IDs existed.
+          return save({ ...c.workflow, claim: undefined, state: "queued", reconcile: true, stopped: false });
+        }
         requireCondition(!c.workflow || c.workflow.state === "done" || (c.workflow.state === "blocked" && c.workflow.stopped === true), "This conversation already has an action in progress");
         if (input.action === "merge") requireCondition(mergeable(job), "Only verified returned code can be merged");
         else requireCondition(c.merge?.state === "merged" && (control.worker as { canonicalHead?: string }).canonicalHead === input.sha, "Approve the exact merged revision before deploying");
-        const workflow: ThreadAction = { id: randomUUID(), kind: input.action, state: "queued", at: new Date().toISOString(), ...(input.action === "deploy" ? { revision: input.sha } : {}) };
-        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...(job.checkpoint as object), workflow }) } });
+        return save({ id: randomUUID(), kind: input.action, state: "queued", at: new Date().toISOString(), ...(input.action === "deploy" ? { revision: input.sha } : {}) });
       }
       case "memory-add": return addMemory(tx, project, [{ kind: "note", text: input.text, pinned: input.pinned ?? true }]);
       // The project's design system: stored on control and given to agents as one pinned memory note.
@@ -802,7 +815,9 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       const job = input.action === "thread-action-claim" ? await nextAction()
         : await tx.buildJob.findUnique({ where: { projectId, id: input.id }, select });
       if (!job && input.action === "thread-action-claim") return { job: null };
-      requireCondition(job && job.leaseToken === null && job.leaseUntil === null && ["review", "done"].includes(job.state), "No returned task for this action");
+      requireCondition(job && job.leaseToken === null && job.leaseUntil === null, "No returned task for this action");
+      // Filtering out mixed rows during selection could let a send bypass an interrupted action.
+      const where = actionVersion(project, job);
       await checkJobLinks(tx, project, job);
       const spec = jobSpec.parse(job.spec);
       const positive = z.number().int().positive();
@@ -840,9 +855,9 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
         && (evidence.branch ?? t3.branch) === t3.branch && (evidence.cwd ?? t3.worktreePath) === t3.worktreePath, "Delivery changed");
       const c = job.checkpoint as Record<string, unknown>;
       const save = (patch: object, state = job.state) => tx.buildJob.update({
-        where: { ...jobVersion(project, job), updatedAt: job.updatedAt, AND: { leaseToken: null, leaseUntil: null }, checkpoint: { equals: json(c) } },
+        where: { ...where, updatedAt: job.updatedAt, AND: { leaseToken: null, leaseUntil: null } },
         data: { state, checkpoint: json({ ...c, ...patch }) }, select: jobReceipt,
-      });
+      }).catch(actionWriteFailure);
       if (input.action === "merge-update") {
         // Only old, already approved merges have a legacy state without a conversation action.
         requireCondition(c.workflow === undefined && job.state === "done" && merge && (!merge.workerId || merge.workerId === input.workerId) &&

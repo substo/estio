@@ -260,7 +260,7 @@ function NeedsYou({ data, busy, send, status, subjectReviews, jobNeedsSubjectRev
   }))
     rows.push(<Row key={`flow-${j.id}`} icon={Rocket} title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><OpenConversation job={j} openTalk={openTalk} /></Row>);
   for (const j of data.jobs.filter(j => cp(j).merge?.state === "failed"))
-    rows.push(<Row key={`m-${j.id}`} icon={GitMerge} title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}><button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button></Row>);
+    rows.push(<Row key={`m-${j.id}`} icon={GitMerge} title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}>{canMerge(j) && <button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button>}</Row>);
   for (const n of data.nodes.filter(n => n.spec.draft))
     rows.push(<Row key={n.id} icon={FilePenLine} title={`Is this right? ${n.spec.section ?? ""} › ${n.spec.name}`} detail={<>{n.spec.draft!.purpose}{n.spec.draft!.features.length ? ` Features: ${n.spec.draft!.features.map(f => f.name).join(", ")}.` : ""}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "draft", id: n.id, revision: n.revision, decision: "confirm" })}>Yes</button><button className={btn} disabled={busy} onClick={() => send({ action: "draft", id: n.id, revision: n.revision, decision: "discard" })}>No</button></Row>);
   for (const n of data.nodes.filter(n => n.spec.watch?.status === "watching" && n.spec.watch.latest && n.spec.watch.latest !== n.spec.watch.seen))

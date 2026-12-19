@@ -97,7 +97,9 @@ const checkpointView = z.object({
   t3: z.object({ threadId: text, branch: text }).partial(),
   workflow: z.object({ kind: text, state: text, reason: text, sha: text, stopped: z.boolean() }).partial(),
   merge: z.object({ state: text, at: text, sha: text, reason: text, branch: text, local: text }).partial(),
-  external: report.extend({ threadId: text, evidence: z.array(text), history: z.array(report).optional() }),
+  // Retain the marker across JSON transport even when a restored report is incomplete.
+  // Omitting it would make a mixed task appear eligible for history and action controls.
+  external: report.extend({ threadId: text, evidence: z.array(text), history: z.array(report).optional() }).nullable().catch(null),
   feedback: z.array(z.object({ at: text, decision: text, note: text, sentAt: text.optional() })),
   auto: z.object({ mode: text, wouldApprove: z.boolean(), reasons: z.array(text), at: text }),
   evidence: z.object({ ok: z.boolean(), files: z.array(text), errors: z.array(text) }).partial(),

@@ -633,6 +633,47 @@ for (const width of [1440, 390]) test(`Product keeps reported work and its plann
   await closeTalk(page);
 });
 
+for (const width of [1440, 390]) test(`Workflow actions stay on internal results in Product and Needs you at ${width}px`, async t => {
+  const { page } = await open(t, { width });
+  const result = { t3: { threadId: outsideThread, branch: "build/test" }, evidence: { ok: true, files: filePaths } };
+  const failed = { ...result, merge: { state: "failed", at, reason: "Saved merge reason" } };
+  const blocked = { ...result, merge: { state: "merged", at, sha: "a".repeat(40) }, releaseCandidate: "b".repeat(40),
+    workflow: { state: "blocked", kind: "deploy", stopped: true, reason: "Saved action reason" } };
+  const item = (id: string, checkpoint: object, key = id, state = "done"): Job => ({
+    ...job, id, key, state, checkpoint, spec: { ...proposed.spec, title: "Work " + (id === outsideId ? "legacy" : id), taskType: "implementation" },
+  });
+  const jobs = [
+    item("mixed", { ...failed, external: outsideReport }, "mixed", "review"),
+    item("partial", { ...blocked, external: null }), item("reserved", blocked, outsideId),
+    item(outsideId, failed, "ordinary"), item("reported", blocked, "reported", "external-working"),
+    item("local", failed, "local", "review"), item("approved", blocked),
+  ];
+  await loadSubjects(page, subjectSnapshot({ jobs }));
+  const needs = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Needs you/ }) });
+  await needs.getByText("Work mixed is ready").waitFor();
+  for (const name of ["Accept and merge", "Try again", "Check conversation status", "Send and retry deploy", "Deploy current release"]) {
+    assert.equal(await needs.getByRole("button", { name, exact: true }).count(), 1, name);
+  }
+  assert.equal(await needs.getByRole("textbox", { name: "Feedback for the blocked action" }).count(), 1);
+  await needs.getByRole("button", { name: "Deploy current release" }).press("Enter");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  const row = productRow(page, estioFeature.id);
+  await rowButton(page, estioFeature.id).press("Enter");
+  await row.locator("summary").filter({ hasText: /^Work/ }).press("Enter");
+  for (const id of ["mixed", "partial", "reserved", "reported", "legacy"]) {
+    const button = row.getByRole("button", { name: new RegExp("^Work " + id) });
+    await button.press("Enter");
+    assert.equal(await button.getAttribute("aria-expanded"), "true");
+    assert.equal(await row.getByRole("button", { name: /Accept and merge|Check conversation status|Send and retry|Deploy current release/ }).count(), 0);
+    await button.press("Enter");
+  }
+  await row.getByRole("button", { name: /^Work approved/ }).press("Enter");
+  await row.getByRole("button", { name: "Check conversation status" }).press("Enter");
+  await call(page, 1, "/api/build", { action: "check-workflow", id: "approved", revision: 1 });
+});
+
 test("Needs you offers execution history only for internal results and workflows", async t => {
   const { page } = await open(t);
   const t3 = { threadId: outsideThread };

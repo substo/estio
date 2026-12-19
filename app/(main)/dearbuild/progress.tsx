@@ -4,13 +4,13 @@ import type { ThreadAction } from "@/lib/build/thread-action";
 import type { z } from "zod";
 import { difficulty, type jobSpec, type Profile } from "@/lib/build/contract";
 import { richParts, type Story } from "@/lib/build/story";
-import { executionThreadOfJob } from "@/lib/build/conversations";
+import { executionThreadOfJob, hasActionSource } from "@/lib/build/conversations";
 import { workStatus, type Status } from "@/lib/build/features";
 import { mergeWords, type Release } from "@/lib/build/release";
 
 export type Merge = { state: "queued" | "merging" | "resolving" | "merged" | "failed"; at: string; sha?: string; reason?: string; local?: string; branch?: string };
 export type External = { threadId: string; status: string; note: string; at: string; evidence: string[]; history?: { at: string; status: string; note: string }[] };
-export type Checkpoint = { workflow?: ThreadAction; releaseCandidate?: string; story?: Story; external?: External; merge?: Merge; evidence?: { ok?: boolean; files?: string[]; errors?: string[] }; reason?: string; nextStep?: string; result?: { text?: string; needsAnswer?: boolean; decisions?: string | null }; review?: { path: string; change: "added" | "modified" | "deleted"; size: number; truncated?: boolean }[]; t3?: { threadId?: string; branch?: string }; feedback?: { at: string; decision: string; note: string; sentAt?: string }[]; auto?: { wouldApprove: boolean; reasons: string[] }; proposalsCreated?: number };
+export type Checkpoint = { workflow?: ThreadAction; releaseCandidate?: string; story?: Story; external?: External | null; merge?: Merge; evidence?: { ok?: boolean; files?: string[]; errors?: string[] }; reason?: string; nextStep?: string; result?: { text?: string; needsAnswer?: boolean; decisions?: string | null }; review?: { path: string; change: "added" | "modified" | "deleted"; size: number; truncated?: boolean }[]; t3?: { threadId?: string; branch?: string }; feedback?: { at: string; decision: string; note: string; sentAt?: string }[]; auto?: { wouldApprove: boolean; reasons: string[] }; proposalsCreated?: number };
 export type Job = { id: string; key: string; revision: number; state: string; spec: z.infer<typeof jobSpec>; checkpoint: unknown; attempt: unknown; createdAt: string; updatedAt: string };
 type Send = (command: unknown) => Promise<boolean>;
 
@@ -19,7 +19,13 @@ import { ConfirmButton } from "./confirm";
 export { btn };
 export const cp = (j: Job) => (j.checkpoint ?? {}) as Checkpoint;
 export const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
-export const canMerge = (j: Job) => !["queued", "running"].includes(cp(j).workflow?.state ?? "") && !(cp(j).workflow?.state === "blocked" && cp(j).workflow?.stopped !== true) && j.spec.taskType === "implementation" && !!cp(j).t3?.branch && cp(j).evidence?.ok === true && !!cp(j).evidence?.files?.length && !["queued", "merging", "resolving", "merged"].includes(cp(j).merge?.state ?? "");
+export function canMerge(job: Job) {
+  const { workflow, t3, evidence, merge } = cp(job);
+  return hasActionSource(job) && !["queued", "running"].includes(workflow?.state ?? "")
+    && !(workflow?.state === "blocked" && workflow.stopped !== true)
+    && job.spec.taskType === "implementation" && !!t3?.branch && evidence?.ok === true && !!evidence.files?.length
+    && !["queued", "merging", "resolving", "merged"].includes(merge?.state ?? "");
+}
 const externalWords: Record<string, string> = { working: "being worked on", blocked: "blocked", review: "finished, waiting for review", done: "finished", failed: "stopped with a problem" };
 export function stateWord(j: Job) {
   const action = cp(j).workflow;
@@ -113,6 +119,10 @@ export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, 
 export function WorkflowControls({ job, busy, send }: { job: Job; busy: boolean; send: Send }) {
   const [note, setNote] = useState("");
   const c = cp(job), action = c.workflow, active = action && ["queued", "running"].includes(action.state);
+  if (!hasActionSource(job)) {
+    if (!action && c.merge?.state !== "merged") return null;
+    return <p role="status" className="text-sm">Conversation actions require an internal task.{action?.reason && ` ${action.reason}`}</p>;
+  }
   const deploy = c.merge?.state === "merged" && c.releaseCandidate && !(action?.kind === "deploy" && action.state === "done" && action.sha === c.releaseCandidate);
   return <div className="space-y-2 text-sm">
     {action && <p role="status">{action.kind === "merge" ? "Merge" : "Deploy"}: {({ queued: "queued for this conversation", running: "running in this conversation", done: "verified complete", blocked: "needs attention" })[action.state]}{action.reason ? ` · ${action.reason}` : ""}</p>}
