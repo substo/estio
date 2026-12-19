@@ -22,7 +22,7 @@ const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("isolated worker admission", { skip: !bin }, async t => {
   const dir = mkdtempSync("/tmp/dearbuild-admission-db-");
   const pg = (cmd: string, ...args: string[]) => execFileSync(`${bin}/${cmd}`, args, {
-    env: { LC_ALL: "C", PATH: process.env.PATH, HOME: dir }, encoding: "utf8", cwd: process.cwd(),
+    env: { NODE_ENV: "test", LC_ALL: "C", PATH: process.env.PATH, HOME: dir }, encoding: "utf8", cwd: process.cwd(),
   });
   const sql = (...args: string[]) => pg("psql", "-XqAt", "-h", dir, "-p", "55435", "-U", "fixture", "-d", "postgres", "-v", "ON_ERROR_STOP=1", ...args).trim();
   const run = (query: string) => sql("-c", query);
