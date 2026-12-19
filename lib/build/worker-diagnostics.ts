@@ -52,6 +52,10 @@ function localGit(cwd: string, ...args: string[]) {
 function repository(root: string) {
   const configured = localGit(root, "config", "--null", "--get-all", "remote.origin.url");
   const effective = localGit(root, "remote", "get-url", "--all", "origin").replace(/\n$/, "");
+  return matchesEstioOrigin(configured, effective);
+}
+
+export function matchesEstioOrigin(configured: string, effective: string) {
   return configured === effective + "\0" && estioRepository.test(effective);
 }
 

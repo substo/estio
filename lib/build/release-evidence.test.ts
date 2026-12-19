@@ -60,7 +60,7 @@ async function fixture(t: TestContext) {
   const runtime = { env, dir: slot, physical: slot };
   const hooks: { beforeStat?: (file: string) => Promise<void>; failOpen?: string } = {};
   const deps: Record<string, unknown> = {
-    "server-only": {}, zod: require("zod"),
+    "server-only": {}, zod: require("zod"), "./release-publication": require("./release-publication"),
     "node:path": { join: (base: string, ...parts: string[]) => join(base === "/home/martin" ? root : base, ...parts) },
     "node:fs/promises": {
       constants: fs.constants, readlink: fs.readlink,

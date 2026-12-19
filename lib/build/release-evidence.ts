@@ -3,25 +3,12 @@ import { constants, lstat, open, readlink } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { publication, type Publication } from "./release-publication";
 
 const root = "/home/martin";
 const state = join(root, ".deploy-state");
 const live = join(root, "estio-app");
 
-// The guard uses UTC with either six fractional digits or none.
-// Check the calendar without rounding the captured string to JS milliseconds.
-const publication = z.object({
-  revision: z.string().regex(/^[0-9a-f]{40}$/),
-  buildId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-  slot: z.enum(["blue", "green"]),
-  at: z.string().regex(/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{6})?\+00:00$/).refine(at => {
-    const date = new Date(at);
-    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === at.slice(0, 19);
-  }),
-}).strict();
-
-type Publication = Readonly<z.infer<typeof publication>>;
 export type LocalReleaseEvidence =
   | { status: "unknown" }
   | { status: "local-match"; environment: "production"; current: Publication; previous: Publication };
