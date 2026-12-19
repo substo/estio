@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { id } from "./contract";
+import { featureId, id, processId } from "./contract";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 
 // One exact scope per history. An edition exception never edits a shared record.
@@ -60,11 +60,8 @@ function approvedScope({ subjects, ...input }: ProductMemoryScope) {
     (s.kind === "feature" ? s.nodeId === subjectId : s.kind === "process" && s.assignedId === subjectId));
   // A shared record needs one shared node, never a pair of edition-specific matches.
   check(rows.length === 1 && (app !== "both" || rows[0].app === "both"), "Ambiguous product subject");
-  if (rows[0].kind === "feature") {
-    check(!/^(file-|op-|(?:process|area|job|page|tech):)/.test(subjectId), "Invalid feature ID");
-  } else {
-    check(/^op-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(subjectId), "Invalid process ID");
-  }
+  const kind = rows[0].kind;
+  check((kind === "feature" ? featureId : processId).safeParse(subjectId).success, `Invalid ${kind} ID`);
   const result = resolveProductIdentity({ projectId, app: app === "both" ? "estio" : app }, rows, { id: subjectId });
   check(result.status === "matched", "Unconfirmed product subject");
   return scope;
