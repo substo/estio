@@ -4,7 +4,7 @@ import test from "node:test";
 import { profilesSpec } from "./contract";
 import { ownerDelimiter, talkPrompt } from "./playbook";
 import { talkTurn, type TalkSync } from "./t3";
-import { fake } from "./t3-fixture";
+import { fake } from "./t3.test.fixture";
 import type { TalkMessage } from "./talk";
 import { historyBytes, promptDigest } from "./talk-history";
 import { planKey, startDigest } from "./talk-policy";
@@ -191,5 +191,27 @@ test("Talk command and server preserve submitted turns on private PostgreSQL", {
     assert.ok((await read()).plan?.historyShortened);
     assert.equal(await db.buildJob.count(), 1);
     assert.deepEqual((await control()).worker, { head });
+  });
+
+  await t.test("workspace, detail and command responses keep the original message but omit dispatch receipts", async () => {
+    const route = await import("../../app/api/build/route");
+    const url = "https://estio.co/api/build";
+    const original = (await read()).messages[0];
+    assert.equal(original.dispatch?.digest, promptDigest(prompt));
+    const { dispatch, ...visible } = original;
+    for (const response of [
+      await route.GET(new Request(url)),
+      await route.GET(new Request(url + "?talk=" + id)),
+      await route.POST(new Request(url, { method: "POST", headers: { host: "estio.co", origin: "https://estio.co" },
+        body: JSON.stringify({ action: "talk-history", id }) })),
+    ]) {
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      const conversation = body.talks ? body.talks.find((row: { id: string }) => row.id === id) : body;
+      assert.deepEqual(conversation.messages[0], visible);
+      assert.ok(conversation.messages.every((m: TalkMessage) => !("dispatch" in m)));
+      assert.ok(!JSON.stringify(body).includes(dispatch!.digest));
+    }
+    assert.deepEqual((await read()).messages[0], original);
   });
 });

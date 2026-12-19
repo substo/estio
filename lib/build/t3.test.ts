@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, rm } from "node:fs/promises";
-import { fake } from "./t3-fixture";
+import { fake } from "./t3.test.fixture";
 import path from "node:path";
 import test from "node:test";
 import { runT3Attempt, t3Branch, talkTurn, type TalkSync } from "./t3";
