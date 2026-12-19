@@ -56,7 +56,7 @@ test("strict browser contracts reject mixed requests, unsafe references and malf
 
 test("owner history through middleware and POST on disposable PostgreSQL", { skip: !bin }, async t => {
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
-  const { db, sql, request, select, ambient, session, admin, blocked } = await reviewFixture(t, bin!);
+  const { db, sql, request, select, ambient, session, admin, blocked, authority } = await reviewFixture(t, bin!);
   const run = (query: string) => sql("-Atc", query).toString().trim();
   assert.equal(run("SHOW listen_addresses"), "");
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("External lookup"));
@@ -76,6 +76,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
   const { POST } = await import("../../app/api/build/product-memory/route");
   const { POST: reviewPost } = await import("../../app/api/build/review/route");
   const { handleReviewPost } = await import("./review-post");
+  const { documentCommitment } = await import("./review-document-evidence");
   const { reviewNoteColumns } = await import("./review-note-storage");
 
   async function send(req: NextRequest, handler = POST) {
@@ -168,9 +169,13 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     process.env[review] = "1";
     const launch = "x-dearbuild-review-launch";
     const location = "active_location_id=" + locationId;
+    const proof = "e".repeat(64);
     let selector: string | null = null;
+    let reference: string | undefined;
     const library = (action: string, previous?: Response, input = body) => new NextRequest(request({
-      headers: { ...metadata, "x-dearbuild-review-action": action, "x-dearbuild-review-proof": "e".repeat(64),
+      headers: { ...metadata, "x-dearbuild-review-action": action,
+        "x-dearbuild-review-proof": action === "issue" && reference ? documentCommitment(reference, proof) : proof,
+        "x-dearbuild-review-document": action === "exchange" && reference ? reference : null,
         referer: origin + (action === "issue" ? "/dearbuild" : "/studio/library"),
         cookie: previous ? location + "; " + previous.headers.getSetCookie()[0].split(";")[0] : location,
         [launch]: selector },
@@ -179,18 +184,33 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     select();
     assert.equal((await send(library("issue"), reviewPost)).status, 403);
     select(locationId);
-    const grant = await send(library("issue"), reviewPost);
+    const target = { origin, routeTemplate: page.routeTemplate, view: "saved-sources" } as const;
+    request({ method: "GET", url: origin + page.routeTemplate, body: null, headers: {
+      ...metadata, "x-studio-tenant": null, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document",
+      "sec-fetch-user": "?1", referer: origin + "/dearbuild", cookie: location,
+    } });
+    const opening = await authority.openLibraryReviewDocument({
+      path: page.routeTemplate, searchParams: {}, view: "sources", locationId,
+      access: { app: "estio", locationId, userId: "clerk", role: "ADMIN" },
+    }, async () => ({ ...target, method: "GET", originalTarget: page.routeTemplate, initialDocument: true,
+      rendered: release, serving: release }));
+    assert.ok(opening);
+    reference = opening.take();
+    const documented = (req: Request) => handleReviewPost(req, {
+      readServing: async () => ({ ...target, serving: release }),
+      readLiveView: async source => source === req && source.bodyUsed ? { ...target, captured: release } : null,
+    });
+    const grant = await send(library("issue"), documented);
     assert.equal(grant.status, 204);
     selector = grant.headers.get(launch);
-    const ticket = await send(library("exchange", grant), reviewPost);
+    const ticket = await send(library("exchange", grant), documented);
+    reference = undefined;
     assert.equal(ticket.status, 204);
     const save = () => library("note", ticket, JSON.stringify(original));
     const unconfigured = save();
     assert.equal((await send(unconfigured, reviewPost)).status, 403);
     assert.ok(!unconfigured.bodyUsed);
-    const saved = await send(save(), req => handleReviewPost(req, async () => ({
-      routeTemplate: page.routeTemplate, view: "saved-sources", serving: release, captured: release,
-    })));
+    const saved = await send(save(), documented);
     assert.equal(saved.status, 200);
     const receipt = await saved.json();
     const tickets = await db.buildReviewTicket.findMany();

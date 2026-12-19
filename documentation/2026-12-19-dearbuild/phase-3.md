@@ -369,3 +369,28 @@ The separate single-feature cases verified a suggestion after a rename using an 
 - **4.1** — Use the confirmed association revision for the [routing preview](phase-4.md#41--route-a-saved-library-note). Keep a correction after a possible delivery on hold until the previous attempt is reconciled.
 
 The clean task checkout is registered and retained for unpublished integration. No build output required cleanup. No live access, activation, push or deployment occurred.
+
+## 3.4b2c and 3.5a — Recover the selected Library note in a new session
+
+Local candidate `4673370f` already contains the [picker](selection-transport.md) and [Product memory reads](review-history-api.md). The [HTTP change](review-document-http.md) entered as `f855b35c` from `180e2b40`. The [browser change](review-browser-document.md) followed as `3968a5a5` from `d4217ae6`. Review stays disabled. Only the offline fixtures supply the document reference and publication evidence.
+
+### Permanent acceptance journey
+
+The [Chrome test](../../tests/dearbuild-picker/review-note-transport.browser.test.ts) connects the original Library response, picker, editor, middleware and private Review handler. The [history API tests](../../lib/build/review-history-api.db.test.ts) also issue and exchange a document grant before saving.
+
+1. The test opens a Library document for each popup. Only Exchange sends the original reference. The fixture checks the Issue commitment independently. An omitted or substituted reference, a later publication and a lost Exchange reply prevent entry. The receiver makes no ordinary fallback attempt.
+2. At 1280 × 844, Enter selects **Add source** in the Library header. The underlying action and navigation counters stay at zero. The exported Review handler refuses the note before reading it. With synthetic evidence, the private handler commits it. The fixture drops that reply.
+3. Both tabs hold matching Location checks for 1.5 seconds. The picker blocks forced submissions during the overlap, after one match and during a separate document check. Neither match sends the note. Enter on **Try again** sends the original UTF-8 bytes and recovers the first event ID and time. A separate editor case exercises deliberate retries directly against the suspended adapter.
+4. A different tab cannot recover the receipt. **Done** sends one End. The test waits for Chrome to finish the 204 response and checks that the original session ticket disappeared. Only then does it replace the simulated request context.
+5. The same author starts a fresh session without a Location, cookie or Review credentials. The fixture disables Review. The [Product memory POST](../../app/api/build/product-memory/route.ts) denies both reads for a reviewer. The fixture grants OWNER to that author. The list returns one reference without prose. Detail preserves the exact comment, goal, placement, position, viewport, time, revision and build ID.
+6. Fresh Library tabs fail to save after a one-microsecond publication change or revocation after Check. Revocation also blocks both history reads. PostgreSQL retains one unchanged observation. No Product memory event, node, edge, queue control, job or conversation appears.
+
+The fixture simulates Clerk, Next request state, missing forwarding and Fetch Metadata, document delivery, focus and publication observations. It uses intercepted Chrome requests and private PostgreSQL sockets. This leaves real ingress, signed-in Next dispatch, private delivery, release changes and physical-device behavior unverified. No application page connects the picker to delivery. The [Review route](../../app/api/build/review/route.ts) still passes null evidence.
+
+### Offline checks
+
+The [combined setup](combined-checks.md) used the staged Git tree, both guarded private Prisma 6.19.2 clients and disposable PostgreSQL 17.10. The migration rehearsal passed on empty, populated, repeated and restored fixtures. Strict targeted TypeScript passed. The two disjoint runs passed 465 and 35 tests with zero failures and zero skips on tree `f675487fc3a60c4145de980189e28520862f7959`.
+
+To repeat, check `python3 scripts/local-heavy-work.py status` first. Use the guarded archive through the legacy client export. Run the migration script with `--prepared-clients`. Keep the offline fetch guard from [selection transport](selection-transport.md). Use the union of the strict includes and focused tests from that check, [browser document](review-browser-document.md), [note HTTP](review-note-http.md) and [history API](review-history-api.md). Include all `lib/build/review-*.test.ts` files once. Run one test file at a time. Add `--disable-gpu` to the Chrome launch arguments in the temporary copies only, including `tests/dearbuild-picker/library-browser.ts`.
+
+The final test changes retain the visible-text privacy check, require exactly one End and compare session tickets in a stable order. All 48 tests in the transport and history API files passed again with zero skips on tree `3c8590b4ebd320d759130458ca25bb451dcf5422`. This repeat overlaps the earlier run. The expanded strict TypeScript check passed again on the same tree. The unpublished task checkout stays available for local integration. No full build, live sign-in, worker, shared database, provider call, push, activation or deployment occurred.

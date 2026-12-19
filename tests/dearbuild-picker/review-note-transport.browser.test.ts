@@ -5,6 +5,7 @@ import { libraryFixtureHtml } from "./library-browser";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { chromium, type Browser, type Page, type Route } from "playwright";
+import { recentReviewNotes, reviewNoteDetail, type ReviewHistoryRequest } from "../../lib/build/review-history-api";
 import type {} from "./review-note-transport.test.fixture";
 
 const origin = "https://estio.co", launcher = origin + "/dearbuild", library = origin + "/studio/library";
@@ -87,7 +88,7 @@ async function fixture(t: TestContext, respond: Respond = allow,
       for (const page of context.pages()) {
         assert.ok(await page.evaluate(() => window.delivery.private && !navigator.onLine && !localStorage.length &&
           !sessionStorage.length && !window.name && !document.cookie && !("initialReference" in window) &&
-          !/[a-f0-9]{64}|private-/.test(document.documentElement.outerHTML)));
+          !document.body.innerText.includes("private-") && !/[a-f0-9]{64}|private-/.test(document.documentElement.outerHTML)));
       }
       assert.deepEqual(failures, []);
     } finally { await context.close(); }
@@ -517,12 +518,12 @@ for (const stage of ["check", "note"]) {
 }
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
-test("document exchange through middleware and PostgreSQL recovers one lost note receipt after overlapping host checks",
+test("Library Add source survives a lost receipt and slow Location checks, then opens in owner history after End",
   { skip: !bin }, async t => {
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("External lookup"));
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
   const { reviewFixture, member, locationId } = await import("../../lib/build/review-authority.test.fixture");
-  const { db, sql, request, session, authority } = await reviewFixture(t, bin!);
+  const { db, sql, request, session, select, authority } = await reviewFixture(t, bin!);
   sql("-c", member);
   Object.assign(session, { sessionStatus: "active" });
   const auth = Object.assign(async () => session, { protect: () => assert.fail("Unexpected page protection") });
@@ -531,15 +532,31 @@ test("document exchange through middleware and PostgreSQL recovers one lost note
     clerkMiddleware: (callback: (authContext: typeof auth, req: NextRequest) => Promise<Response>) =>
       (req: NextRequest) => callback(auth, req),
   });
-  const saved = process.env.DEARBUILD_REVIEW_ENABLED;
-  process.env.DEARBUILD_REVIEW_ENABLED = "1";
-  t.after(() => {
-    if (saved === undefined) delete process.env.DEARBUILD_REVIEW_ENABLED;
-    else process.env.DEARBUILD_REVIEW_ENABLED = saved;
-  });
+  for (const name of ["DEARBUILD_REVIEW_ENABLED", "DEARBUILD_OWNER_MEMORY_ENABLED"]) {
+    const saved = process.env[name];
+    process.env[name] = "1";
+    t.after(() => { if (saved === undefined) delete process.env[name]; else process.env[name] = saved; });
+  }
   const { default: middleware, config } = await import("../../middleware");
   const { POST } = await import("../../app/api/build/review/route");
+  const { POST: memoryPost } = await import("../../app/api/build/product-memory/route");
   const { handleReviewPost } = await import("../../lib/build/review-post");
+  const { reviewNoteColumns } = await import("../../lib/build/review-note-storage");
+  async function history(input: ReviewHistoryRequest, status = 200) {
+    const req = new NextRequest(request({ url: origin + "/api/build/product-memory", body: JSON.stringify(input),
+      headers: { "x-studio-tenant": null, "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
+        "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin", "sec-fetch-dest": "empty" } }));
+    assert.ok(!req.headers.has("cookie") && !req.headers.has("x-studio-tenant"));
+    assert.ok(unstable_doesMiddlewareMatch({ config, url: req.url }));
+    const pass = await middleware(req, undefined);
+    assert.ok(pass?.status === 200 && pass.headers.get("x-middleware-next") === "1" && !req.bodyUsed);
+    const response = await memoryPost(req);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const result: unknown = await response.json();
+    if (status === 403) assert.deepEqual(result, { error: "Forbidden" });
+    return result;
+  }
   const captured = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b".repeat(64),
     at: "2026-12-19T13:00:00.123456+00:00", slot: "blue" } as const;
   const target = { origin, routeTemplate: "/studio/library", view: "saved-sources" } as const;
@@ -646,7 +663,14 @@ test("document exchange through middleware and PostgreSQL recovers one lost note
   assert.equal(await boundSessions(), 1); // The undelivered session can only expire.
 
   mode = "loss";
-  const first = await open(header), other = await open();
+  const sessions = () => db.buildReviewTicket.findMany({
+    where: { kind: "session" }, select: { verifier: true }, orderBy: { verifier: "asc" },
+  });
+  const prior = await sessions();
+  const first = await open(header);
+  const opened = (await sessions()).filter(ticket => !prior.some(old => old.verifier === ticket.verifier));
+  assert.equal(opened.length, 1);
+  const other = await open();
   assert.equal(await boundSessions(), 3);
   await submit(first);
   await retry(first).waitFor();
@@ -655,6 +679,16 @@ test("document exchange through middleware and PostgreSQL recovers one lost note
   assert.equal(row.goal, goal);
   assert.equal(row.placementKey, "studio.library.add-source");
   assert.equal(row.requestFingerprint, createHash("sha256").update(notes[0]).digest("hex"));
+  const selection = { kind: "element", placement: {
+    key: "studio.library.add-source", version: 1, position: { x: 0.5, y: 0.5 },
+    routeTemplate: "/studio/library", viewportClass: "wide",
+  } };
+  assert.deepEqual(JSON.parse(notes[0].toString()), { eventId: row.eventId, comment, goal, selection });
+  const columns = reviewNoteColumns(notes[0], {
+    projectId: "estio-pilot", reviewerId: "private-admin", editionKey: "estio", origin, environment: "production",
+    sessionVerifier: opened[0].verifier, release: captured,
+  });
+  assert.ok(columns && row.captureBinding === columns.captureBinding && row.sourceFingerprint === captured.fingerprint);
   const expected = { eventId: row.eventId, recordedAt: row.recordedAt.toISOString() };
   assert.deepEqual(receipts, [JSON.stringify(expected)]);
 
@@ -704,7 +738,36 @@ test("document exchange through middleware and PostgreSQL recovers one lost note
   await cleaned(first);
   await first.waitForFunction(() => window.delivery.stopped);
   assert.equal(actions.at(-1), "end");
+  assert.equal(actions.filter(action => action === "end").length, 1);
   assert.equal(await boundSessions(), 2);
+  assert.ok(!(await sessions()).some(ticket => ticket.verifier === opened[0].verifier));
+
+  // Only replace the simulated Next request context after Chrome receives End.
+  // The new session has no Location or Review credentials. The author still needs OWNER.
+  const originalSession = session.sessionId;
+  session.sessionId = "fresh-owner-session";
+  select();
+  delete process.env.DEARBUILD_REVIEW_ENABLED;
+  const recent = { action: "recent-review-notes" } as const;
+  const detail = { action: "read-review-note", eventId: row.eventId } as const;
+  await history(recent, 403);
+  await history(detail, 403);
+  sql("-c", `UPDATE "BuildProjectMember" SET role='OWNER' WHERE "userId"='private-admin'`);
+  const tickets = await sessions();
+  const list = recentReviewNotes.parse(await history(recent));
+  assert.deepEqual(list, { items: [{ ...expected, kind: "element", placementKey: selection.placement.key }], partial: false });
+  const result = await history({ action: "read-review-note", eventId: list.items[0].eventId });
+  assert.deepEqual(reviewNoteDetail.parse(result), {
+    ...expected, comment, goal, selection, edition: "estio", origin, environment: "production",
+    release: { revision: captured.revision, buildId: captured.buildId },
+  });
+  const remaining = await sessions();
+  assert.ok(remaining.length === tickets.length && remaining.every((ticket, i) => ticket.verifier === tickets[i].verifier));
+  assert.deepEqual(await db.buildReviewNote.findMany(), [row]);
+
+  session.sessionId = originalSession;
+  select(locationId);
+  process.env.DEARBUILD_REVIEW_ENABLED = "1";
   const stale = await open();
   mode = "changed";
   await submit(stale);
@@ -716,7 +779,15 @@ test("document exchange through middleware and PostgreSQL recovers one lost note
   await submit(revoked);
   await stopped(revoked);
   assert.deepEqual(actions.slice(-2), ["check", "note"]);
+  session.sessionId = "fresh-owner-session";
+  select();
+  await history(recent, 403);
+  await history(detail, 403);
   assert.deepEqual(await db.buildReviewNote.findMany(), [row]);
+  assert.equal(await db.buildMemoryEvent.count(), 0);
+  assert.equal(await db.buildNode.count(), 0);
+  assert.equal(await db.buildEdge.count(), 0);
+  assert.equal(await db.buildControl.count(), 0);
   assert.equal(await db.buildJob.count(), 0);
   assert.equal(await db.buildTalk.count(), 0);
   assert.equal(network.mock.callCount(), 0);
