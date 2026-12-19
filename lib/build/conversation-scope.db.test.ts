@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { compileFunction } from "node:vm";
 import ts from "typescript";
-import { jobSpec, profilesSpec } from "./contract";
+import { jobSpec, nodeSpec, profilesSpec } from "./contract";
 import { projectForDatabaseOperator, projectIdOf, type BuildProjectContext } from "./project-access";
 import { planKey, startDigest, type ThreadMessage } from "./talk-policy";
 import { buildTestDatabase } from "./test-postgres";
@@ -85,7 +85,11 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
   await db.buildControl.delete({ where: { id: "build" } });
   await db.buildControl.create({ data: { projectId, profiles, worker: { head }, paused: true } });
   await db.buildNode.createMany({ data: [projectId, "other"].map((projectId, i) => ({
-    projectId, id: i ? "foreign-node" : "page", spec: { kind: "page", sourceRefs: item.scope },
+    projectId, id: i ? "foreign-node" : "page", spec: nodeSpec.parse({
+      kind: "page", name: i ? marker : "Library", app: "both", product: "studio", purpose: "Browse",
+      intent: "Keep notes", journey: "Add source", observed: "Ready", sourceRefs: item.scope,
+      sourceRevision: head, freshness: "unknown", checks: [], coverage: "confirmed",
+    }),
   })) });
 
   // Exercise both route handlers. Substitute only the Clerk-backed admin identity.
@@ -169,7 +173,9 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     const task = await job(key);
     const workspace = await route.GET(new Request(url));
     assert.equal(workspace.status, 200);
-    safe(await workspace.json());
+    const body = await workspace.json();
+    safe(body);
+    assert.deepEqual(body.nodes.map((node: { id: string }) => node.id), ["page"]);
     assert.deepEqual(jobSpec.parse(task.spec).nodeIds, ["page"]);
     assert.equal(task.projectId, projectId);
     assert.equal(task.state, "proposed");
