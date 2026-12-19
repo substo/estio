@@ -61,3 +61,13 @@ A fresh source scan linked one synthetic job to each of 161 page sources. It ide
 **Follow-up for 1.6.** The current reconcile operation marks removed files stale. The snapshot and app map still include old page records. Rehearse a populated pre-move map with the old Build and Design screens. Preserve historical links and decisions. Show each active screen once, exclude removed screens from new reviews and verify an unchanged second scan. Check site slug and redirect collisions before release. Live authentication and an owned full build remain outstanding.
 
 **Next dependencies.** Task 1.4 uses this candidate for queue and worker status. Task 2.1a can proceed independently on the same candidate. It owns additive schema and disposable migration evidence only. Keep the second project disabled until 2.1b scopes reads, writes, API authorization, claims, cache keys and credentials and passes isolation tests.
+
+## Task 1.6b — Offline comparison
+
+Reviewed `1465ec4d` from `t3/dearbuild-atlas-comparison` and included it in local candidate `5464af2c`. See [comparison contract](atlas-comparison.md). All 168 combined checks passed with zero skips using the 1.2 command. This includes the Settings correction absent from the task base. The two unrelated isolation tests were outside this selection.
+
+A second check projected old page metadata from Git revision `3b7c7ee7` with synthetic identifiers. It compared those paths and routes against a fresh source scan of `5464af2c`. Of 161 historical pages, 159 kept their identities. The old Build workspace and Design screens were missing. The two DearBuild screens appeared as additions. Reversing the historical input order gave the same report. This was an offline check with no access to the private Atlas database.
+
+Both the source path and public route changed for these two screens. The comparator cannot prove a move from either identifier here. Task 1.6c covers explicit links for the two known replacements and excludes removed pages from automatic review. Keep unknown moves for human review. Live import, persistent worker setup and reconciliation remain separate.
+
+The task checkout was clean and had no compiler cache. It remains available for integration. No service, live record or release changed.
