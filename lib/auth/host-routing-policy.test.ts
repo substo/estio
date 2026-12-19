@@ -364,6 +364,8 @@ test("website rules redirect only public GET and HEAD and preserve the configure
     }
     assert.equal((await call("unverified.example", "GET", "/old-page"))?.status, 404);
     assert.equal((await call("substo.customer.example", "POST", "/old-page"))?.status, 405);
-    assert.equal(fetchMock.mock.calls.at(-1)?.arguments[0].searchParams.has("path"), false);
+    const lastLookup = fetchMock.mock.calls.at(-1)?.arguments[0];
+    assert.ok(lastLookup instanceof URL);
+    assert.equal(lastLookup.searchParams.has("path"), false);
   } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
 });
