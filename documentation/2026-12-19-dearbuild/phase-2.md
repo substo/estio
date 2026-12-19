@@ -729,3 +729,34 @@ The [combined recipe](combined-checks.md) passed 634 Node tests with zero skips,
 The full scan returned 2,471 nodes, 9,337 links and 161 pages. Repeating the scan changed zero records. Missing evidence, partial inventory and repeated startup authorization failed as expected. The workspace omitted the private authorization receipt.
 
 The three clean task checkouts remain available for unpublished integration. None had local build output to reclaim. The script removed its scratch sources, clients and databases. No live sign-in, provider request, shared database change, worker activation, full application build, release integration, push or deployment formed part of these checks.
+
+## Task 2.4a1 — Read a feature overview
+
+Included `c419bbba` as `a49ff9ad` on the local candidate. Revision `4426cd6c` keeps the request fixture out of the product inventory. The [overview contract](product-overview-api.md) adds an on-demand read to the existing owner memory endpoint. The memory switch stays off by default.
+
+### Evidence for each section
+
+- **Current.** Show the accepted guidance and the reason for each decision. Keep the approved rule separate from implementation evidence. Link to the exact decision and source feedback revisions. For a shared subject, show the selected edition and shared scope separately. If both contain guidance, flag the overlap. Neither scope automatically overrides the other.
+- **Next.** Show verified open jobs and their stages. An approved job can still be queued. A job that needs review has no verified release. The reader can find a linked task outside the latest 200 workspace jobs.
+- **Ideas.** Show unapproved job proposals. Keep pending edits to a decision in **Decisions and feedback**. A pending edit never replaces an accepted rule on this screen.
+- **Coverage.** A verified link establishes only the listed work. A limit, a broken link or unknown coverage can hide other tasks. Keep release status unknown until independent deployment evidence exists.
+
+### Combined Library check
+
+In a temporary copy, the [Library owner test](library-owner-flow.md) created decisions through the existing controls and renamed **Add source** to **Import video**. After the advisory and explicit briefing reads, the test sent four browser requests through the [offline bridge](../../app/(main)/dearbuild/offline-owner.test.fixture.ts), middleware and real overview handler. The test used simulated Clerk and disposable PostgreSQL. No overview UI was present in this revision.
+
+The original selection at node revision 1 returned HTTP 409 in both editions. The same ID at node revision 2 returned the new name. Estio returned decision revision 4 and Substo returned revision 2. Each cited its own original feedback ID. Private source text and identity history stayed out of the response. The job and release states remained unknown. The queue and the unsent Talk message stayed unchanged. The temporary run passed three checks, including the original lost-response case.
+
+A separate browser bundle check loaded the public request and response schemas without database or server-only imports. The schemas accepted the explicit selection and one valid response. They rejected 12 changes covering citation scope, feedback revision, private fields, omitted decisions, duplicate jobs, stage, list, status and release inconsistencies. The UI must still compare the response against its current selection.
+
+### Next handoffs
+
+1. **2.4a2 · Product controls.** Use the owner session for one explicit selection. Discard stale responses. Keep edits and history available. Test both editions after a rename, review warnings, unavailable memory and late denial. Add a permanent browser check with real handlers.
+2. **2.4b · Follow related work.** Preserve the edition and return path when opening a verified task, related page or discussion. Use [typed links](product-link-navigation.md) and the existing older-job summary. Confirm the current destination again after an identity change. A job title alone cannot identify its thread.
+3. **2.2d3 · Review multiple features on a page.** Keep placements and features separate. The [Library buttons](picker-prototype.md#two-controls-for-one-feature) can share one import feature. A different purpose such as searching the Library can need a second feature. Review the existing feature set before creating another. Recheck that set during the write. Leave ambiguous pins unattached.
+
+### Combined checks at 4426cd6c
+
+The [combined recipe](combined-checks.md) passed 645 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The Node total includes the seven picker cases. The temporary Library and browser schema checks ran separately. The inventory rehearsal found 2,472 nodes, 9,346 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated startup authorization failed as expected.
+
+Git whitespace checks passed. The script removed temporary clients, databases and source copies. The clean, unpublished task checkout stays available for integration. It had no build output to reclaim. No live session, provider request, shared database change, worker activation, full application build, release integration, push or deployment was involved.
