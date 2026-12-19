@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { getWorkerProject } from "@/lib/build/project-access";
 import { body, failure, response } from "@/lib/build/http";
 import { worker, workerCommand, reconcile } from "@/lib/build/store";
@@ -11,9 +12,8 @@ export async function POST(request: Request) {
   try {
     const input = await body(request);
     if (input.action === "reconcile") {
-      const { z } = await import("zod");
       const parsed = z.object({ action: z.literal("reconcile"), scan: scanSpec }).strict().parse(input);
-      return response(await reconcile(project, parsed.scan));
+      return response(await reconcile(project, parsed.scan, "worker"));
     }
     // Conversation polls are read-only. Delivery and sync take the Build lock before the conversation row lock.
     if (typeof input.action === "string" && input.action.startsWith("talk-")) return response(await talkWorker(project, talkWorkerCommand.parse(input)));

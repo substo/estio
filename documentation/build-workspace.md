@@ -31,6 +31,8 @@ The [scheduled scan](2026-12-19-dearbuild/inventory-source.md) and `--once` requ
 
 ## Local preflight and one-shot inventory
 
+Every HTTP inventory replacement requires [independent server evidence](2026-12-19-dearbuild/inventory-provenance.md), including scheduled scans and explicit apply. Missing or mismatched `BUILD_INVENTORY_EVIDENCE` blocks replacement. Keep this setting on the server only. Local diagnostics need no server evidence.
+
 **Do not use `--once` to test connectivity.** It runs a full cycle and can claim and execute work. With no arguments the worker also starts conversation, usage and release action loops. A paused queue does not stop these loops. Keep activation separate. Check pending jobs, conversations, approvals and expired leases before starting any service.
 
 Run these commands from the trusted checkout with the installed dependencies and an explicit `BUILD_CHECKOUT`. Use the real absolute checkout root. Do not copy the worker into a temporary directory. For a credential-free local scan, set only the checkout.

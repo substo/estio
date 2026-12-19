@@ -4,6 +4,7 @@ import db from "@/lib/db";
 import { Prisma, type BuildControl, type BuildJob } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { inventoryEvidence, inventoryRepository } from "./inventory-evidence";
 import { experienceFor } from "./experience";
 import { activePage, removedObservation } from "./pages";
 import { describeUrl, watchId } from "./watch";
@@ -1060,7 +1061,7 @@ async function leaseCheckpoint(tx: Prisma.TransactionClient, project: BuildProje
 }
 
 // Deterministic local snapshot reconciliation. Never turns generated descriptions into approved intent.
-export async function reconcile(project: BuildProjectContext, input: import("./scanner").Scan) {
+export async function reconcile(project: BuildProjectContext, input: import("./scanner").Scan, source: "internal" | "worker" = "internal") {
   const where = controlKey(project);
   const { projectId } = where.projectId_id;
   const { reverseAffected, scanSpec, sourceFileId, isScanSource } = await import("./scanner");
@@ -1071,7 +1072,18 @@ export async function reconcile(project: BuildProjectContext, input: import("./s
     requireCondition(isScanSource(f.path) && f.id === sourceFileId(f.path), "Invalid inventory file identity");
     requireCondition(new Set(f.imports).size === f.imports.length, "Duplicate inventory import");
   }
+  // Direct database fixtures use synthetic maps. HTTP always requires independent server evidence.
+  if (source === "worker") {
+    requireCondition(process.env.BUILD_INVENTORY_EVIDENCE === inventoryEvidence(projectId, scan), "Inventory evidence unverified");
+  }
   return mutate(project, async tx => {
+    if (source === "worker") {
+      // Hold ownership through commit. A failed check also rolls back the control bootstrap.
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "BuildRepository"
+        WHERE "projectId" = ${projectId} AND "id" = ${inventoryRepository.id}
+          AND "identity" = ${inventoryRepository.identity} FOR SHARE`;
+      requireCondition(rows.length === 1, "Inventory repository unverified");
+    }
     const old = await tx.buildNode.findMany({ where: { projectId }, select: { id: true, spec: true } });
     const nodes = new Map(old.map(n => [n.id, nodeSpec.parse(n.spec)]));
     const oldEdges = await tx.buildEdge.findMany({ where: { projectId } });
