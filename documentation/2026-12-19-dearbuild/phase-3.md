@@ -344,3 +344,28 @@ The browser change at `d4217ae6` depends on `180e2b40`. Its prerequisite has the
 - Reject a cross-tab replay, changed publication and revoked authority. Keep the application closed until the real page, ingress and publication checks pass.
 
 Both task checkouts remain clean, registered and retained. Neither checkout had application build output. No push, release integration, deployment or switch change occurred.
+
+## 3.5b1 — Identify a feature without moving the note
+
+Local candidate `c37c3e35` integrates `82376b47`. The [feature matcher](review-note-features.md) uses the original comment and goal, declared control, confirmed names and approved aliases. The server checks the current Library page, revision, edition and direct feature links. The matcher cannot file a note or start work.
+
+The history API and matcher both changed the [owner reader](../../lib/build/review-note-history.ts). The combined reader keeps the original request, administrator and session for HTTP detail reads. Exact detail and related graph reads share a repeatable database snapshot. The recent list retains its original isolation. The new server matcher currently has no API caller.
+
+### Integration check
+
+All 146 focused tests passed with no skips. Strict targeted TypeScript and Git whitespace checks passed. The run used simulated authentication and private PostgreSQL. A temporary extension of the [feature fixture](../../lib/build/review-note-features.db.test.ts) made the following additional checks.
+
+1. With **Import video** and **Search saved sources** on the same Library page, open the original note through the Product memory POST. Compare it with the original capture.
+2. Call the matcher separately on that event. Require both permanent IDs and an explicit choice. Leave both unselected even when one matches the text and placement.
+3. Block the detail query, replace the simulated session and release the lock. Require HTTP 403. Compare the saved observations, graph, queue, discussions, memory and tickets with their initial values.
+
+The separate single-feature cases verified a suggestion after a rename using an approved alias. A common button label alone provided insufficient evidence. The matcher uses English phrases and can miss paraphrases. It withholds suggestions for incomplete links, changed revisions or more than 12 choices.
+
+### Next steps
+
+- **3.5b2** — Return choices through the same private memory API. Preserve the request and original owner checks. Correlate each response with the selected event.
+- **3.5b3** — Show the original note and the eligible feature purposes side by side. Let the owner open the current feature overview or leave the note unfiled. Discard choices on selection change.
+- **3.5c** — Recheck the complete match before saving an association. Append each explicit correction or removal separately. A concurrent change requires a fresh comparison. A retry of the identical confirmed choice must return the original result. Preserve the original note and guidance.
+- **4.1** — Use the confirmed association revision for the [routing preview](phase-4.md#41--route-a-saved-library-note). Keep a correction after a possible delivery on hold until the previous attempt is reconciled.
+
+The clean task checkout is registered and retained for unpublished integration. No build output required cleanup. No live access, activation, push or deployment occurred.
