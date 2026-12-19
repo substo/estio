@@ -14,7 +14,7 @@ const profile: Profile = {
 };
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
   cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-  env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" },
+  env: { NODE_ENV: "test", PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" },
 }).trim();
 const commit = (root: string) => git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
   "commit", "--allow-empty", "-m", "synthetic");
