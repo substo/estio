@@ -89,3 +89,27 @@ Reviewed `ac6fcf1c` from `t3/dearbuild-map-reconciliation` and included it as `e
 The original database test used the pre-project workspace schema. Combined check `fd185384` adds the talk and project migrations to the fixture. The [Phase 2 log](phase-2.md) records the combined database and client results. Both task checkouts remain clean and unpublished. Neither had build output to reclaim.
 
 Task 1.6d will turn the [comparison](atlas-comparison.md) into a preview of selected historical observations. Use explicit identifiers, source dates and a fixed scan revision. Show uncertain dependencies and unresolved identities. Keep the preview offline. Any later import requires separate review and a project-scoped destination.
+
+## Task 1.5 — Worker recovery and the startup gap
+
+Reviewed `99a6608e` on `t3/dearbuild-worker-recovery`. Added it to the local test candidate as `cd5bb76c`. Repeated all seven Python recovery tests and six worker diagnostic tests. The [recovery rehearsal](worker-recovery.md) used a temporary home, simulated contact, simulated launchctl and an isolated PostgreSQL 17 backend. It checked the full ledger beyond the UI limits, prepared a disabled preflight configuration and restored the original bytes and mode.
+
+A clear report can become stale before startup. The normal worker starts conversation, usage and release loops independently of the queue. A queue pause does not stop these loops. The recovery command refuses activation even with a clear report. The live LaunchAgent state remains unknown.
+
+| Follow-up | Acceptance |
+| --- | --- |
+| 1.5b | Recheck the project ledger inside the transaction that consumes a short-lived, single-use owner authorization. Require an exact revision, configuration, worker identity and separate stopped-writer confirmation. A late job, conversation, outstanding action or second start must fail safely. Exercise this step without any production caller. |
+| 1.5c | After the shared project boundary and 1.5b pass review, check authorization at each service operation. Cover poll, conversation relay, actions, usage, watches, claims, inventory and retries. Verify revocation, restart, expiry and post-admission changes. Preserve diagnostic-only modes and handle old writers explicitly. |
+| Live acceptance | Check actual service ownership, stopped processes, server revision, authenticated connectivity and inventory under separate authority. Require explicit permission for any service change. Keep merge and deployment authorization separate. |
+
+## Task 1.6d — Selected Atlas evidence
+
+Reviewed `1c061752` on `t3/dearbuild-atlas-preview`. Included it as `7c0e3071`. Repeated the [documented example](atlas-preview.md). Both observations stayed pending. The duplicate selection counted once. There is no import command.
+
+A separate offline check projected 161 historical page paths and routes from Git revision `3b7c7ee7` with synthetic IDs. The new scan of `7c0e3071` contained 2,432 files and 161 page sources. Two selection batches kept all 161 observations pending. Reversing the inputs gave identical results. The preview matched 159 identities, flagged six observations with uncertain imports and reported the two old Build routes missing. Both DearBuild replacements were additions. The [explicit history links](retired-pages.md) handle those moves separately. No private Atlas data was read. The caller must still verify snapshot provenance.
+
+### Combined local evidence
+
+The combined suite at `7c0e3071` passed 185 Node tests with zero skips, including the six diagnostic tests. The seven Python tests passed separately. The [isolated Prisma setup](phase-2.md) ran the migrated database fixture. Focused TypeScript passed for the Atlas preview, page history tests and Product view. The complete candidate passed Git whitespace checks. No full build or live verification took place. Both task checkouts were clean and unpublished. They had no compiler cache to reclaim. Temporary fixtures were removed.
+
+The remaining Phase 1 release checks include actual host and path collisions, signed-in navigation, trusted source provenance, worker recovery and a reviewed inventory update. Do not treat synthetic matches as authorization to import history.
