@@ -1,4 +1,4 @@
-# DearBuild 4.1b — Discussion and work evidence for a Library note
+# DearBuild 4.1a2 — Discussion and work evidence for a Library note
 
 The [server reader](../../lib/build/routing-work-evidence.ts) has only an [offline test caller](../../lib/build/routing-work-evidence.db.test.ts). It supplies the discussion and work portion of the [routing preview](routing-preview.md). No application route exposes it. It cannot grant disclosure, delivery or permission to edit.
 
