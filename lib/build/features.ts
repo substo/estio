@@ -3,6 +3,7 @@ import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-p
 import { label, pageRoute } from "./experience";
 import { activePage, previousPages, removedSource } from "./pages";
 import { storyFrom, type Story } from "./story";
+import type { WorkspaceNode } from "./workspace-view";
 
 /**
  * The product list: one entry per thing the product is (a feature, a page with work, a background process or a
@@ -10,18 +11,18 @@ import { storyFrom, type Story } from "./story";
  * BuildEdge and BuildJob with no model call and no stored mapping; client-safe.
  *
  * Every work record belongs to exactly one entry, picked in this order:
- *   1. a feature record it names in nodeIds;
- *   2. an entry whose name equals its story area (a feature record, background process or technology);
+ *   1. an explicit feature or process in nodeIds (conflicting references keep their own job entry);
+ *   2. an ordinary inventory entry whose name equals its story area;
  *   3. its story area, which becomes a feature of its own (several records can share one area);
  *   4. the page it names (or the page that imports a file it names);
  *   5. otherwise itself, under its title.
  * Status: Doing when any attached work is approved, running, in review, failed, stuck or merging; Done when there is
  * finished work and nothing open; Ideas when there are only suggestions, or no work on a concept that isn't built yet.
- * Background processes, technologies and owner-confirmed screen features with no work are Done: they exist.
+ * Identity confirmation alone says nothing about completion. Keep the existing defaults for ordinary inventory.
  */
 export type Kind = "feature" | "page" | "process" | "technology";
 export type Status = "idea" | "doing" | "done";
-export type Area = "CRM" | "Studio" | "Website" | "Platform";
+export type Area = Extract<WorkspaceNode["spec"], { kind: "process" }>["primaryArea"];
 export type App = "estio" | "substo" | "both" | "unknown";
 export const kinds: Kind[] = ["feature", "page", "process", "technology"];
 export const statuses: Status[] = ["doing", "idea", "done"];
@@ -29,7 +30,7 @@ export const areas: Area[] = ["CRM", "Studio", "Website", "Platform"];
 export const kindWords: Record<Kind, string> = { feature: "Feature", page: "Page", process: "Background process", technology: "Technology" };
 export const statusWords: Record<Status, string> = { idea: "Ideas", doing: "Doing now", done: "Done" };
 
-type NodeLike = { id: string; spec: { kind: string; name: string; purpose: string; app?: App; naming?: string; product?: string; section?: string; route?: string; sourceRefs?: string[]; coverage?: string; intent?: string; journey?: string; observed?: string } };
+type NodeLike = { id: string; spec: { kind: string; name: string; purpose: string; primaryArea?: Area; app?: App; naming?: string; product?: string; section?: string; route?: string; sourceRefs?: string[]; coverage?: string; intent?: string; journey?: string; observed?: string } };
 type EdgeLike = { fromId: string; toId: string; kind: string };
 type JobLike = { id: string; state: string; updatedAt: string; spec: { title: string; outcome: string; scope: string[]; nodeIds: string[] }; checkpoint: unknown };
 
@@ -98,6 +99,10 @@ function unionApps(apps: App[]): App {
   const estio = apps.includes("both") || apps.includes("estio");
   const substo = apps.includes("both") || apps.includes("substo");
   return estio && substo ? "both" : estio ? "estio" : substo ? "substo" : "unknown";
+}
+
+function overlap(a: App, b: App) {
+  return a !== "unknown" && b !== "unknown" && (a === "both" || b === "both" || a === b);
 }
 
 function explicitApp(n: NodeLike | undefined): App {
@@ -173,7 +178,7 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
   /** A file and what it imports, up to two steps. */
   const reach = (id: string) => { const one = imports.get(id) ?? []; return [id, ...one, ...one.flatMap(x => imports.get(x) ?? [])]; };
   const paths = (ids: Iterable<string>) => [...new Set([...ids].map(id => pathOf.get(id)).filter((p): p is string => !!p))];
-  const pages = nodes.filter(activePage).sort((a, b) => pageName(a).localeCompare(pageName(b)));
+  const pages = nodes.filter(activePage).sort((a, b) => pageName(a).localeCompare(pageName(b)) || a.id.localeCompare(b.id));
   const pageReach = new Map(pages.map(p => [p.id, paths(reach(p.id))]));
   const pageApps = new Map(pages.map(p => {
     const app = appForNode(p);
@@ -195,34 +200,65 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     return item;
   };
 
-  // Feature records: concepts are ideas until work starts; features confirmed from a screen describe what exists.
-  for (const n of nodes.filter(n => n.spec.kind === "feature")) {
-    const exists = n.id.startsWith("feature-") || n.spec.coverage === "confirmed";
+  // Only the restricted workspace view supplies primaryArea. Identity is independent
+  // of scanner defaults, the original product, coverage and the feature ID prefix.
+  const confirmed = new Set<string>();
+  for (const n of nodes) {
+    const { kind, primaryArea, name, purpose } = n.spec;
+    if (kind !== "feature" && !(kind === "process" && primaryArea)) continue;
     const linked = edges.filter(e => e.fromId === n.id && ["reads", "writes", "uses"].includes(e.kind)).map(e => e.toId);
-    const pageIds = edges.filter(e => e.toId === n.id && e.kind === "contains" && pageApps.has(e.fromId)).map(e => e.fromId);
+    const contains = new Set(edges.filter(e => e.toId === n.id && e.kind === "contains").map(e => e.fromId));
+    const pageIds = pages.filter(p => contains.has(p.id)).map(p => p.id);
+    const record = { id: n.id, nodeId: n.id, name, summary: firstLine(purpose) };
+    if (primaryArea) {
+      confirmed.add(n.id);
+      const app = n.spec.app ?? "unknown";
+      const resources = linked.filter(id => {
+        const node = nodeById.get(id);
+        // A scanner default or a route on a resource cannot establish its edition.
+        return node?.spec.kind === "resource" && !removedSource(node) && overlap(app, explicitApp(node));
+      });
+      draft({ ...record, kind, areas: [primaryArea], app, fallback: "idea",
+        pageIds: pageIds.filter(id => overlap(app, pageApps.get(id)!)),
+        files: [...new Set([...(n.spec.sourceRefs ?? []), ...paths(resources)])].sort() });
+      continue;
+    }
+    const exists = n.id.startsWith("feature-") || n.spec.coverage === "confirmed";
     const files = [...new Set([...(n.spec.sourceRefs ?? []), ...paths(linked)])];
     const explicit = explicitApp(n);
     const observed = unionApps([routeApp(n.spec.route), ...[...pageIds, ...linked].map(appForSourceId), ...files.map(appForSource)]);
     const app = explicit === "unknown" ? observed : explicit;
-    draft({ id: n.id, nodeId: n.id, kind: "feature", name: n.spec.name, summary: firstLine(n.spec.purpose), fallback: exists ? "done" : "idea",
+    draft({ ...record, kind: "feature", fallback: exists ? "done" : "idea",
       pageIds, files, app, shared: sharedProduct(n) || files.some(sharedSource), ...(n.spec.product === "studio" ? { areas: ["Studio"] } : {}) });
   }
-  // Background processes: scheduled routes and queue workers, one entry per name.
-  const processFiles = new Map<string, { ids: string[]; cron: boolean; queue: boolean }>();
+  // Inferred entries keep their own display keys. A matching name is insufficient
+  // to pair a scheduled route with a queue or to identify an assigned process.
+  type ProcessFile = { id: string; name: string; cron: boolean; app: App };
+  const processFiles = new Map<string, ProcessFile[]>();
   for (const [id, p] of pathOf) {
     const m = /^app\/api\/cron\/([^/]+)\/route\.ts$/.exec(p) ?? /^lib\/queue\/([^/.]+)\.ts$/.exec(p);
-    if (!m || /^job-id$/.test(m[1])) continue;
+    if (!m || m[1] === "job-id") continue;
     const words = label(m[1]).toLowerCase();
+    if (!words) continue;
     const name = (words[0].toUpperCase() + words.slice(1)).replace(/\b(ai|sms|crm|ghl|whatsapp|gmail|outlook)\b/gi, w => processWords[w.toLowerCase()]);
-    const entry = processFiles.get(name) ?? { ids: [], cron: false, queue: false };
-    entry.ids.push(id); if (p.startsWith("app/")) entry.cron = true; else entry.queue = true;
-    processFiles.set(name, entry);
+    const key = `process:${slug(name)}`;
+    const file = { id, name, cron: p.startsWith("app/"), app: appForSourceId(id) };
+    processFiles.set(key, [...(processFiles.get(key) ?? []), file]);
   }
-  for (const [name, e] of [...processFiles].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const area = paths(e.ids).map(areaOfPath).find(Boolean) ?? "CRM";
-    draft({ id: `process:${slug(name)}`, kind: "process", name, summary: e.cron && e.queue ? "Runs on a schedule and through the background queue." : e.cron ? "Runs on a schedule." : "Runs in the background queue.",
-      fallback: "done", pageIds: [], files: paths(e.ids.flatMap(reach)), roots: paths(e.ids.flatMap(id => [id, ...(imports.get(id) ?? []).filter(x => !hub(x))])),
-      areas: [area], app: unionApps(e.ids.map(id => appForNode(nodeById.get(id)!))), shared: area === "Studio" });
+  for (const [key, files] of processFiles) {
+    const cron = files.find(f => f.cron), queue = files.find(f => !f.cron);
+    const paired = files.length === 2 && cron && queue && cron.name === queue.name &&
+      imports.get(cron.id)?.includes(queue.id) &&
+      (cron.app === "unknown" || queue.app === "unknown" || overlap(cron.app, queue.app));
+    const groups = paired ? [[cron, queue]] : files.map(file => [file]);
+    for (const group of groups) {
+      const first = group[0], ids = group.map(f => f.id);
+      const area = paths(ids).map(areaOfPath).find(Boolean) ?? "CRM";
+      const summary = paired ? "Runs on a schedule and through the background queue." : first.cron ? "Runs on a schedule." : "Runs in the background queue.";
+      draft({ id: groups.length === 1 ? key : `${key}:${first.id}`, kind: "process", name: first.name, summary,
+        fallback: "done", pageIds: [], files: paths(ids.flatMap(reach)), roots: paths(ids.flatMap(id => [id, ...(imports.get(id) ?? []).filter(x => !hub(x))])),
+        areas: [area], app: unionApps(group.map(f => f.app)), shared: area === "Studio" });
+    }
   }
   // Technologies.
   for (const t of technologies) {
@@ -234,24 +270,35 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
   }
 
   // Work: each record attaches to exactly one entry.
-  const byJob = new Map<string, string>(), storyRank = new Map<string, string>(), named = new Map<string, Feature>();
-  for (const f of features) if (!named.has(norm(f.name))) named.set(norm(f.name), f);
+  const byJob = new Map<string, string>(), storyRank = new Map<string, string>();
+  // Renaming a confirmed record must never redirect work grouped by story.
+  const named = new Map<string, Feature | undefined>();
+  for (const f of features) {
+    if (confirmed.has(f.id)) continue;
+    const key = norm(f.name);
+    named.set(key, named.has(key) ? undefined : f);
+  }
+  const subjects = new Map(features.filter(f => f.nodeId).map(f => [f.id, f]));
   const pageOfJob = (j: JobLike) => {
     const ids = new Set(j.spec.nodeIds.flatMap(id => [id, ...(importers.get(id) ?? [])]));
     return pages.find(p => ids.has(p.id));
   };
   const scopeFiles = (j: JobLike) => [...new Set([...j.spec.scope.filter(s => !s.endsWith("/")), ...[...pathOf.values()].filter(p => inScope(p, j.spec.scope)), ...paths(j.spec.nodeIds)])];
-  const sorted = [...jobs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const sorted = [...jobs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
   for (const j of sorted) {
     if (workStatus(j) === null) continue;
     const story = storyFrom(j.checkpoint), area = story?.area?.trim();
-    let target = j.spec.nodeIds.map(id => index.get(id)).find(f => f?.kind === "feature" && f.nodeId)
-      ?? (area ? named.get(norm(area)) : undefined);
-    if (!target && area) {
+    const ids = [...new Set(j.spec.nodeIds)];
+    const explicit = ids.map(id => subjects.get(id)).filter((f): f is Feature => !!f);
+    // Keep multi-subject work reachable by job ID without choosing an owner
+    // by input order, a story, an importer or an edition filter.
+    const ambiguous = explicit.length > 1 || ids.some(id => !nodeById.has(id));
+    let target = ambiguous ? undefined : explicit[0] ?? (area ? named.get(norm(area)) : undefined);
+    if (!ambiguous && !target && area) {
       target = draft({ id: `area:${slug(area)}`, kind: "feature", name: area, summary: "", fallback: "idea", pageIds: [], files: [] });
       named.set(norm(area), target);
     }
-    if (!target) {
+    if (!ambiguous && !target) {
       const page = pageOfJob(j);
       if (page) target = index.get(`page:${page.id}`) ?? draft({ id: `page:${page.id}`, nodeId: page.id, kind: "page", name: pageName(page), summary: "", fallback: "idea", pageIds: [page.id], files: paths(reach(page.id)), app: pageApps.get(page.id)! });
     }
@@ -267,9 +314,15 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     const files = scopeFiles(j);
     target.files = [...new Set([...target.files, ...files])];
     // Work reaches a page when its scope is the page's own folder, or a file in it (or in a private "_" folder under it).
-    const namedPage = pageOfJob(j);
     const own = (s: string) => s.endsWith("/") ? s : s.replace(/[^/]+$/, "").replace(/(?:_[^/]+\/)+$/, "");
     const reached = pages.filter(p => j.spec.scope.some(s => pageDir(p) === own(s))).map(p => p.id);
+    // A job touching a page does not create a contains edge or change confirmed scope.
+    if (confirmed.has(target.id)) {
+      const touched = pages.filter(p => (ids.includes(p.id) || reached.includes(p.id)) && overlap(target.app, pageApps.get(p.id)!));
+      target.workPageIds = [...new Set([...target.workPageIds, ...touched.map(p => p.id)])];
+      continue;
+    }
+    const namedPage = pageOfJob(j);
     target.workPageIds = [...new Set([...target.workPageIds, ...reached, ...(namedPage ? [namedPage.id] : [])])];
     const scopedPages = pages.filter(p => inScope(p.spec.sourceRefs?.[0] ?? "", j.spec.scope)).map(p => p.id);
     if (target.kind !== "page") {
@@ -286,7 +339,7 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
 
   // Derived fields: status, summary, places, technologies, processes and related features.
   const jobById = new Map(jobs.map(j => [j.id, j]));
-  const processes = features.filter(f => f.kind === "process");
+  const processes = features.filter(f => f.kind === "process").sort((a, b) => a.id.localeCompare(b.id));
   for (const f of features) {
     const { fallback, fixed, shared } = seed.get(f.id)!, work = f.jobIds.map(id => jobById.get(id)!);
     if (f.app === "unknown" && shared) f.app = "both";
@@ -307,15 +360,23 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     }
     const tech = technologies.find(t => t.name === f.name && f.kind === "technology");
     f.tech = tech ? [tech.name] : technologies.filter(t => f.files.some(p => t.match.test(p))).map(t => t.name);
-    if (f.kind === "process" && f.tech.length && !f.story) f.summary = `${f.summary} Uses ${f.tech.length > 1 ? `${f.tech.slice(0, -1).join(", ")} and ${f.tech.at(-1)}` : f.tech[0]}.`;
+    if (f.kind === "process" && !f.nodeId && f.tech.length && !f.story) f.summary = `${f.summary} Uses ${f.tech.length > 1 ? `${f.tech.slice(0, -1).join(", ")} and ${f.tech.at(-1)}` : f.tech[0]}.`;
     const fileSet = new Set(f.files);
     if (tech) f.processIds = processes.filter(p => p.files.some(x => tech.match.test(x))).map(p => p.id);
-    else if (f.kind !== "process") f.processIds = processes.filter(p => seed.get(p.id)!.roots.some(x => fileSet.has(x))).map(p => p.id);
+    else if (f.kind !== "process") f.processIds = processes.filter(p => {
+      if (!p.nodeId) return seed.get(p.id)!.roots.some(x => fileSet.has(x));
+      return f.nodeId && overlap(f.app, p.app) && (p.pageIds.includes(f.nodeId) || imports.get(f.nodeId)?.includes(p.id));
+    }).map(p => p.id);
   }
   const featuresOfPage = new Map<string, string[]>();
   for (const f of features) if (f.kind === "feature" && f.nodeId) for (const p of f.pageIds) featuresOfPage.set(p, [...(featuresOfPage.get(p) ?? []), f.id]);
+  for (const ids of featuresOfPage.values()) ids.sort();
   for (const f of features) {
-    if (f.kind === "feature" || f.kind === "page") f.relatedIds = [...new Set(f.pageIds.flatMap(p => featuresOfPage.get(p) ?? []))].filter(id => id !== f.id);
+    if (f.kind !== "technology") {
+      const related = new Set(f.pageIds.flatMap(p => featuresOfPage.get(p) ?? []));
+      f.relatedIds = [...related].filter(id => id !== f.id &&
+        ((!confirmed.has(f.id) && !confirmed.has(id)) || overlap(f.app, index.get(id)!.app)));
+    }
     const story = f.story;
     f.text = norm([f.name, f.summary, kindWords[f.kind], ...f.tech, ...f.areas, ...(story ? [story.concept, ...story.achieved, ...story.howItWorks, ...story.next] : []),
       ...f.jobIds.map(id => jobById.get(id)!.spec.title), ...(f.kind === "technology" ? [] : f.pageIds.map(id => pageName(nodeById.get(id)!)))].join(" "));
@@ -324,7 +385,8 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
   const history = new Map<string, PageHistory>();
   for (const [currentId, old] of previousPages(nodes)) {
     const entries = new Set<string>();
-    for (const e of edges) if (e.fromId === old.id && e.kind === "contains" && index.has(e.toId)) entries.add(e.toId);
+    const previous = edges.filter(e => e.fromId === old.id && e.kind === "contains" && subjects.has(e.toId));
+    for (const id of previous.map(e => e.toId).sort()) entries.add(id);
     for (const j of sorted) {
       const entry = byJob.get(j.id);
       if (entry && (j.spec.nodeIds.includes(old.id) || j.spec.scope.some(s => s === old.spec.sourceRefs?.[0] || s === pageDir(old)))) entries.add(entry);
@@ -335,7 +397,7 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     history.set(currentId, { previousId: old.id, entryIds: [...entries] });
   }
   const order = (f: Feature) => statuses.indexOf(f.status) * 10 + kinds.indexOf(f.kind);
-  features.sort((a, b) => order(a) - order(b) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
+  features.sort((a, b) => order(a) - order(b) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return { history, features, byId: new Map(features.map(f => [f.id, f])), byJob, featuresOfPage, technologies: technologies.map(t => t.name).filter(n => features.some(f => f.tech.includes(n))) };
 }
 

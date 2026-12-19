@@ -147,11 +147,13 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
     const workspace = await snapshot(project);
     const jobs = workspace.jobs.map(j => ({ ...j, spec: jobSpec.parse(j.spec), updatedAt: j.updatedAt.toISOString() }));
     const map = productMap({ nodes: workspace.nodes, edges: workspace.edges, jobs });
-    const stored = await db.buildNode.findMany({ where: { projectId }, orderBy: { id: "asc" } });
-    assert.deepEqual(map, productMap({ nodes: stored.map(n => ({ id: n.id, spec: nodeSpec.parse(n.spec) })),
-      edges: workspace.edges, jobs }));
+    // Product consumes the same restricted node shape as the operator response.
+    assert.deepEqual(map, productMap(JSON.parse(JSON.stringify(workspace))));
     assert.equal(map.byJob.get("task"), id);
     assert.equal(map.byId.get(id)?.name, "Import video");
+    assert.deepEqual(map.byId.get(id)?.areas, ["Studio"]);
+    assert.equal(map.byId.get(id)?.app, "both");
+    assert.equal(map.byId.get(id)?.status, "done");
     assert.deepEqual(map.featuresOfPage.get("file-library"), [id]);
     assert.equal(map.featuresOfPage.has("file-retired"), false);
     assert.equal(map.byId.get("process:refresh")?.kind, "process");
@@ -273,6 +275,16 @@ test("confirmed product identity on disposable PostgreSQL", { skip: !bin }, asyn
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
     assert.deepEqual(body.nodes, JSON.parse(JSON.stringify(workspace.nodes)));
+    const map = productMap(body);
+    assert.equal(map.byJob.get(proposal.id), processId);
+    assert.equal(map.byJob.get("task"), id);
+    const processEntry = map.byId.get(processId)!;
+    assert.equal(processEntry.name, "Reload");
+    assert.equal(processEntry.app, "estio");
+    assert.deepEqual(processEntry.areas, ["Studio"]);
+    assert.deepEqual(processEntry.pageIds, []);
+    assert.deepEqual(processEntry.workPageIds, ["file-library"]);
+    assert.doesNotMatch(JSON.stringify(map.features), privateIdentity);
     assert.equal(body.talks[0].id, talk.id);
     assert.equal(body.pastTalks[0].title, "Video library");
     for (const value of [workspace, body]) {
