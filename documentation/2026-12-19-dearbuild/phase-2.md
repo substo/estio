@@ -760,3 +760,37 @@ A separate browser bundle check loaded the public request and response schemas w
 The [combined recipe](combined-checks.md) passed 645 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The Node total includes the seven picker cases. The temporary Library and browser schema checks ran separately. The inventory rehearsal found 2,472 nodes, 9,346 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated startup authorization failed as expected.
 
 Git whitespace checks passed. The script removed temporary clients, databases and source copies. The clean, unpublished task checkout stays available for integration. It had no build output to reclaim. No live session, provider request, shared database change, worker activation, full application build, release integration, push or deployment was involved.
+
+## Task 2.6b3a — Separate outside reports from private conversations
+
+Local integration included `c40fcedf` as `7f6bc6a2`. [The first E1 correction](external-history.md) keeps outside progress visible. Only an independently eligible internal job can open a copy of execution history. A valid planning discussion keeps its separate link. Saved outside transcripts stay private and unchanged for recovery. Rollback to an older reader can expose them again.
+
+### Library overview with a linked report
+
+A temporary copy of the [briefing work fixture](../../lib/build/briefing-work.db.test.ts) called the external report handler with a synthetic credential and a Library job specification. The report carried its own thread ID and referenced the confirmed import feature. The owner then requested execution history and read the overview again.
+
+- The report succeeded. Opening execution history returned HTTP 409.
+- The accepted guidance and the lists of verified tasks and proposals matched the earlier read. The overview flagged links for review. It contained neither the reported thread ID nor the report text.
+- The release remained unknown. The denied history request and the overview read left the stored records unchanged.
+
+This extra run used disposable PostgreSQL and simulated sign-in. All three checks passed. The permanent suite separately covers existing execution histories, late updates, restored records, valid planning links, keyboard controls and a continuation past 25 older outside reports.
+
+### Open finding for 2.6b3a2 — Conflicting action records
+
+Keep live delivery disabled. A separate disposable check used the first owner-approved merge case in the [action fixture](../../lib/build/worker-action-scope.db.test.ts). It retained the approved scope, stopped result, delivery evidence and queued action. Before each claim it reset the same synthetic job to the reviewed checkpoint and changed one source marker.
+
+| Synthetic job | Execution history permitted | Worker received an action |
+| --- | --- | --- |
+| Original internal job | Yes | Yes |
+| Checkpoint also has an external report with the same thread ID | No | Yes |
+| The key uses the reserved external prefix | No | Yes |
+
+Only the in-process claim ran. No worker received a real assignment. No conversation command, merge or deployment ran. The mixed rows simulate inconsistent restored data. The ordinary reporting endpoint does not supply the internal approval or the reviewed delivery.
+
+Check the same source markers at owner authorization, action claim, dispatch, completion, status recovery and retry. Repeat the checks when a record changes after a claim. Retain the block on concurrent writers when a previous action's outcome is uncertain. Keep evidence for explicit review. Valid internal recovery must continue to work. Independent destination and thread verification still belong to 2.6b3b.
+
+### Combined checks at 7f6bc6a2
+
+The [combined recipe](combined-checks.md) passed 654 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The additional Library scenario and the conflicting action probe ran separately. The full inventory returned 2,472 nodes, 9,347 links and 161 pages. Repeat reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected.
+
+Git whitespace checks passed. The test scripts removed temporary sources, clients and databases. The clean unpublished task checkout stays available for integration. It had no build output to reclaim. No live sign-in, provider request, shared database change, full build, release integration, push or deployment occurred.

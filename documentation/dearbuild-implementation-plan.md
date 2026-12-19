@@ -21,7 +21,7 @@ Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md).
 Follow the [Phase 1 checks](2026-12-19-dearbuild/phase-1.md) and [Phase 2 integration record](2026-12-19-dearbuild/phase-2.md). Local checks use synthetic data. The [isolation audit](2026-12-19-dearbuild/project-isolation-audit.md) separates three decisions.
 
 - **Private memory.** Before shared confirmation writes, test administrator revocation during a transaction, clear private views on denial and prevent a rename from moving work. Verify the current and rollback readers. Use permanent IDs for Product and Talk. Handle ambiguous links explicitly.
-- **Live agents.** Before any relay or execution, verify thread ownership, current model permissions, each loop's destination and repository, and admission and revocation. Test recovery without starting a second writer.
+- **Live agents.** The [history checks](2026-12-19-dearbuild/external-history.md) exclude external reports. Close the [conflicting action finding](2026-12-19-dearbuild/phase-2.md#open-finding-for-26b3a2--conflicting-action-records) before activation. Verify thread ownership, current model permissions, each loop's destination and repository, and admission and revocation. Test recovery without starting a second writer.
 - **Other projects.** Before onboarding, verify membership, database privileges, project-specific keys, links and diagnostic counts. Keep the one-project restriction until both directions of isolation pass.
 
 ## Boundaries and baseline
