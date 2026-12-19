@@ -46,6 +46,11 @@ function reviewCookies(raw: string, tenant: string) {
   return selected ? launches : null;
 }
 
+// Review credentials are scoped to the POST path. A document has no use for one.
+export function validReviewDocumentCookies(raw: string, tenant: string) {
+  return reviewCookies(raw, tenant)?.size === 0;
+}
+
 export function reviewInput(req: Request) {
   const h = req.headers;
   const action = h.get(actionHeader), proof = h.get(proofHeader), launch = h.get(launchHeader);

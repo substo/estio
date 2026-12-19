@@ -11,7 +11,7 @@ import db from "../db";
 import { getStudioAccess } from "../studio/access";
 import { requestParams } from "./http";
 import { ownerRequestActor, readOwnerRequest } from "./owner-request";
-import { adminProject, BuildForbidden, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import { checkOperator } from "./store";
 
 const pilot = Object.freeze({
@@ -96,9 +96,11 @@ async function studioContext(actor: BuildAdmin, locationId: string) {
 
 // xmin is only a short-lived, in-request change detector. Compare all original
 // rows, including a member's actual Studio access path (no fallback on removal).
-async function authorityRows(tx: Prisma.TransactionClient, binding: Binding, lock: boolean) {
+async function authorityRows(tx: Prisma.TransactionClient, binding: Omit<Binding, "request" | "sessionId">,
+  phase: "host" | "before" | "lock") {
   const { actor, target, locationId, access, role } = binding;
-  const projectId = projectIdOf(adminProject(actor, "write"));
+  const projectId = projectIdOf(adminProject(actor, phase === "host" ? "read" : "write"));
+  const lock = phase === "lock";
   const member = access === "member";
   requireReview(member || (access === "platform" && role === "ADMIN"));
   // Protect a platform-only selection against a concurrent team insertion.
@@ -110,9 +112,10 @@ async function authorityRows(tx: Prisma.TransactionClient, binding: Binding, loc
   const rows = await tx.$queryRaw<AuthorityRows[]>`
     SELECT ARRAY[u.xmin::text, m.xmin::text, o.xmin::text, e.xmin::text, l.xmin::text
       ${member ? Prisma.sql`, r.xmin::text, link.xmin::text` : Prisma.empty}] AS versions,
-      ARRAY[m.role::text, m."reviewVersion"::text, extract(epoch FROM l."createdAt")::text,
-        extract(epoch FROM pg_postmaster_start_time())::text, current_database()::text,
-        'public."BuildReviewTicket"'::regclass::oid::text
+      ARRAY[m.role::text, m."reviewVersion"::text, extract(epoch FROM l."createdAt")::text
+        ${phase === "host" ? Prisma.empty : Prisma.sql`
+          , extract(epoch FROM pg_postmaster_start_time())::text, current_database()::text,
+          'public."BuildReviewTicket"'::regclass::oid::text`}
         ${member ? Prisma.sql`, r.id, extract(epoch FROM r."createdAt")::text` : Prisma.empty}] AS identity
     FROM public."User" u
     JOIN public."BuildProjectMember" m ON m."userId" = u.id AND m."projectId" = ${projectId}
@@ -136,11 +139,28 @@ async function authorityRows(tx: Prisma.TransactionClient, binding: Binding, loc
   return rows[0];
 }
 
-async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boolean) {
-  await checkOperator(tx, binding.actor, lock ? "lock" : "before");
-  const { versions, identity } = await authorityRows(tx, binding, lock);
+function sameRows(binding: AuthorityRows, { versions, identity }: AuthorityRows) {
   requireReview(versions.length === binding.versions.length && versions.every((v, i) => v === binding.versions[i]));
   requireReview(identity.length === binding.identity.length && identity.every((v, i) => v === binding.identity[i]));
+}
+
+// A document can only observe eligibility. Never create an issued context,
+// lock grant rows or rely on React's request cache for the final database read.
+export async function checkReviewHostAccess(userId: string, locationId: string, renderedRole?: UserRole) {
+  const actor = await getAdminProject();
+  requireReview(actor && actor.clerkUserId === userId);
+  const studio = await studioContext(actor, locationId);
+  requireReview(renderedRole === undefined || studio.role === renderedRole);
+  const scope = { actor, locationId, target: pilot, ...studio };
+  const initial = await authorityRows(db, scope, "host");
+  await checkOperator(db, actor, "before");
+  sameRows(initial, await authorityRows(db, scope, "host"));
+}
+
+async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boolean) {
+  const phase = lock ? "lock" : "before";
+  await checkOperator(tx, binding.actor, phase);
+  sameRows(binding, await authorityRows(tx, binding, phase));
   // A missing tombstone cannot be row-locked. Share the profile deletion
   // writer's advisory lock and check again after any wait.
   if (lock) await tx.$queryRaw`SELECT studio.platform_require_active_profile(
@@ -155,7 +175,7 @@ export async function getReviewAuthority(request: Request): Promise<ReviewAuthor
     requireReview(actor.clerkUserId === userId);
     const studio = await studioContext(actor, locationId);
     const binding = { request, actor, sessionId, locationId, target: pilot, ...studio };
-    const verified = { ...binding, ...await authorityRows(db, binding, false) };
+    const verified = { ...binding, ...await authorityRows(db, binding, "before") };
     // Keep streamed input outside the transaction. A wait cannot replace the
     // original membership with another row under the same key.
     await readOwnerRequest(request, targetBody);
