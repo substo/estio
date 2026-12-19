@@ -4,6 +4,10 @@ import {
   normalizeLibraryReviewNote, normalizeLibraryReviewSelection,
   type LibraryReviewSelection, type PreparedLibraryReviewNote,
 } from "./review-note";
+import {
+  cancelReservation, collect, documentHeader, endpoint, launchHeader, library, privateResponse, proofFormat,
+  requireValid, reserveBlank, reservedResponse, reservedSelector, send,
+} from "./review-reservation";
 
 type Identity = Readonly<{ account: string; session: string; location: string }>;
 export type ReviewHost = {
@@ -22,17 +26,8 @@ export type BindLibraryReviewSave = (capture: Capture, current: () => Capture | 
 
 const origin = "https://estio.co";
 const launcher = origin + "/dearbuild";
-const library = origin + "/studio/library";
-const endpoint = origin + "/api/build/review";
-const launchHeader = "X-DearBuild-Review-Launch";
-const documentHeader = "X-DearBuild-Review-Document";
 const timeout = 15_000;
-const proofFormat = /^[a-f0-9]{64}$/;
 const selectorFormat = /^[a-f0-9]{32}$/;
-
-function requireValid(value: unknown): asserts value {
-  if (!value) throw new Error("Review unavailable");
-}
 
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
@@ -42,8 +37,8 @@ function randomHex() {
   return hex(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-function commitment(reference: string, proof: string) {
-  const bytes = new TextEncoder().encode("dearbuild.review.document.v1:" + reference + ":" + proof);
+function digest(value: string) {
+  const bytes = new TextEncoder().encode(value);
   try {
     // Web Crypto copies the input before returning the promise.
     return crypto.subtle.digest("SHA-256", bytes).then(hash => hex(new Uint8Array(hash)));
@@ -76,16 +71,29 @@ const pending = Symbol.for("estio.dearbuild.library.pending.v1");
 // null means a known recheck. An unexplained null identity still fails closed.
 type Peer = { tab: Window; live(): boolean | null; signal: AbortSignal; changes?: EventTarget };
 type Waiting = Document & {
-  [pending]?: (hello: string, challenge: string, expected: Identity, owner: Peer) => Peer;
+  [pending]?: (hello: string, challenge: string, expected: Identity, owner: Peer, target?: string) => Peer;
 };
 
 function context(host: ReviewHost, url: string, expected: Identity, owner?: Window): Peer {
-  const doc = document;
+  const doc = document, root = doc.documentElement;
   return {
     tab: window, signal: host.signal, changes: host.revalidation?.changes,
-    live: () => at(window, url, doc) && (!owner || window.opener === owner) && !host.signal.aborted &&
+    live: () => at(window, url, doc) && doc.documentElement === root &&
+      (!owner || window.opener === owner) && !host.signal.aborted &&
       (host.revalidation?.pending() ? null : same(host, expected)),
   };
+}
+
+function watch({ tab, signal: changed, changes }: Peer, signal: AbortSignal,
+  stop: () => void, recheck: () => void) {
+  changed.addEventListener("abort", stop, { signal });
+  changes?.addEventListener("change", recheck, { signal });
+  for (const event of ["pagehide", "popstate", "hashchange"]) tab.addEventListener(event, stop, { signal });
+  tab.document.addEventListener("freeze", stop, { signal });
+  const navigation = (tab as Window & { navigation?: EventTarget }).navigation;
+  if (!navigation) stop();
+  navigation?.addEventListener("navigate", stop, { signal });
+  navigation?.addEventListener("currententrychange", stop, { signal });
 }
 
 function lifetime(local: Peer, suspensionChanged?: (suspended: boolean) => void) {
@@ -140,21 +148,12 @@ function lifetime(local: Peer, suspensionChanged?: (suspended: boolean) => void)
     clearTimeout(suspension?.timer);
     clearInterval(poll);
   });
-  function watch({ tab, signal: changed, changes }: Peer) {
-    changed.addEventListener("abort", stop, { signal });
-    changes?.addEventListener("change", currentGeneration, { signal });
-    for (const event of ["pagehide", "popstate", "hashchange"]) tab.addEventListener(event, stop, { signal });
-    const navigation = (tab as Window & { navigation?: EventTarget }).navigation;
-    if (!navigation) stop();
-    navigation?.addEventListener("navigate", stop, { signal });
-    navigation?.addEventListener("currententrychange", stop, { signal });
-  }
-  watch(local);
+  watch(local, signal, stop, currentGeneration);
   return {
     local, verify, currentGeneration, stop, signal,
     bind(other: Peer) {
       peer = other;
-      watch(other);
+      watch(other, signal, stop, currentGeneration);
       verify();
     },
     expireAt(time: number, elapsed: number) {
@@ -201,22 +200,21 @@ function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant
     requireValid(action === "exchange" && proofFormat.test(reference));
     headers.set(documentHeader, reference);
   }
-  return fetch(endpoint, {
-    method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
-    referrerPolicy: "same-origin", cache: "no-store", headers, signal,
-    body,
-  });
+  return send(headers, body, signal);
 }
 
-function privateResponse(response: Response) {
-  const cache = response.headers.get("cache-control")?.toLowerCase().split(/\s*,\s*/).sort();
-  return cache?.join() === "no-store,private" && !response.headers.has(documentHeader);
-}
+type Mode = "session" | "document" | "reserved";
 
 function post(action: "issue" | "exchange" | "check" | "end", tenant: string, proof: string,
-  signal: AbortSignal, documentBound: boolean, launch?: string, reference?: string) {
+  signal: AbortSignal, mode: Mode, launch?: string, reference?: string) {
+  const documentBound = mode !== "session";
   requireValid((documentBound && action === "exchange") === (reference !== undefined));
+  if (mode === "reserved") requireValid(action === "issue" ? !launch : launch && reservedSelector.test(launch));
   const pending = request(action, tenant, proof, signal, launch, '{"routeTemplate":"/studio/library"}', reference);
+  if (mode === "reserved") {
+    return pending.then(response => reservedResponse(response, action === "issue" ? "issue" : "empty",
+      () => signal.throwIfAborted()));
+  }
   return acceptPost(pending, action === "issue", signal, documentBound);
 }
 
@@ -340,9 +338,72 @@ function freshLibrary(tab: Window, doc: Document, owner: Window) {
 }
 
 /** Call synchronously from the Review button's native click. True means only selector delivery was attempted. */
-export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): Promise<boolean> {
+export function launchLibraryReview(click: MouseEvent, host: ReviewHost): Promise<boolean> {
+  return launch(click, host);
+}
+
+type FormOpening = {
+  open(active: ReturnType<typeof lifetime>, tenant: string): Promise<{ tab: Window; target: string }>;
+  transfer(port: MessagePort): void;
+  signal: AbortSignal;
+};
+
+/** Prepare before enabling the native button. Dispose with cancel on unmount.
+ * No seed, commitment, selector or document reference is returned to the host. */
+export async function prepareReservedLibraryReview(host: ReviewHost) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let seed = "";
+  const cancel = () => controller.abort();
+  try {
+    const expected = identity(host);
+    const local = context(host, launcher, expected);
+    requireValid(local.live() && navigator.locks);
+    watch(local, signal, cancel, cancel);
+    signal.throwIfAborted();
+    signal.addEventListener("abort", () => { seed = ""; });
+    seed = randomHex();
+    const commitment = await digest("library-v1:" + seed);
+    requireValid(local.live() && !signal.aborted);
+    let used = false;
+    return Object.freeze({
+      cancel, signal,
+      async launch(click: MouseEvent) {
+        if (used || signal.aborted) return false;
+        used = true;
+        try {
+          requireValid(local.live() && click instanceof MouseEvent && click.target instanceof Element &&
+            click.target.closest("button:enabled") instanceof HTMLButtonElement);
+          return await launch(click, host, {
+            signal,
+            open(active, tenant) {
+              requireValid(local.live() && !signal.aborted && tenant === expected.location);
+              return reserveBlank(active, tenant, commitment, () => {
+                if (seed || signal.aborted) void cancelReservation(tenant, commitment).catch(() => {});
+              });
+            },
+            transfer(port) {
+              requireValid(seed && !signal.aborted);
+              port.postMessage(seed);
+              seed = "";
+            },
+          });
+        } catch { return false; }
+        finally { cancel(); }
+      },
+    });
+  } catch { cancel(); }
+}
+
+/** Internal transport seam also used by the original form-first offline experiment. */
+export function launchLibraryReviewForm(click: MouseEvent, host: ReviewHost, form: FormOpening) {
+  return launch(click, host, form);
+}
+
+async function launch(click: MouseEvent, host: ReviewHost, form?: FormOpening): Promise<boolean> {
   let life: ReturnType<typeof lifetime> | undefined;
   let port: MessagePort | undefined;
+  let sent = false;
   try {
     requireValid(click instanceof MouseEvent && click.isTrusted && click.type === "click" && click.eventPhase !== 0 &&
       click.target instanceof Element && click.target.ownerDocument === document && navigator.userActivation.isActive &&
@@ -351,7 +412,16 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
     const active = lifetime(context(host, launcher, expected));
     life = active;
     active.verify();
-    const tab = window.open(library, "_blank");
+    let tab: Window | null, target: string | undefined;
+    if (form) {
+      form.signal.throwIfAborted();
+      form.signal.addEventListener("abort", active.stop, { signal: active.signal });
+      ({ tab, target } = await form.open(active, expected.location));
+      active.verify();
+      requireValid(target && tab.name === target);
+      const poll = window.setInterval(() => { if (tab?.closed) active.stop(); }, 100);
+      active.signal.addEventListener("abort", () => clearInterval(poll));
+    } else tab = window.open(library, "_blank");
     requireValid(tab && tab !== window);
     const hello = await message(window, active.signal, tab);
     active.verify();
@@ -359,7 +429,10 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
     requireValid(freshLibrary(tab, doc, window) && hello.ports.length === 0 &&
       typeof hello.data.hello === "string" && proofFormat.test(hello.data.hello));
     const challenge = randomHex();
-    const receiver = doc[pending]?.(hello.data.hello, challenge, expected, active.local);
+    const handoff = new AbortController();
+    if (form) active.signal.addEventListener("abort", () => { if (!sent) handoff.abort(); });
+    const owner = form ? { ...active.local, signal: AbortSignal.any([active.local.signal, handoff.signal]) } : active.local;
+    const receiver = doc[pending]?.(hello.data.hello, challenge, expected, owner, target);
     requireValid(receiver && receiver.tab === tab);
     active.bind({
       tab, signal: receiver.signal,
@@ -369,18 +442,27 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
     port = channel.port1;
     tab.postMessage({ type: "dearbuild.library.v1", challenge }, origin, [channel.port2]);
     port.start();
-    const { data } = await message(port, active.signal);
+    if (form) {
+      const ack = await message(port, active.signal);
+      active.verify();
+      requireValid(!ack.ports.length && ack.data === challenge);
+      form.transfer(port);
+    }
+    const { data, ports } = await message(port, active.signal);
     active.verify();
     const documentBound = data?.commitment !== undefined;
+    requireValid(!ports.length && (!form || documentBound));
     const issueProof = documentBound ? data.commitment : data?.proof;
     requireValid(data?.challenge === challenge && data.tenant === expected.location &&
       (!documentBound || data.proof === undefined) && typeof issueProof === "string" && proofFormat.test(issueProof));
     const selector = await navigator.locks.request("dearbuild.review.issue.v1", { signal: active.signal }, async () => {
       active.verify();
-      return post("issue", expected.location, issueProof, active.signal, documentBound);
+      const mode = form ? "reserved" : documentBound ? "document" : "session";
+      return post("issue", expected.location, issueProof, active.signal, mode);
     });
     active.verify();
     port.postMessage(selector);
+    sent = true;
     return true;
   } catch {
     port?.postMessage(null);
@@ -391,12 +473,21 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
   }
 }
 
+type Ready = (review: LibraryReview, signal: AbortSignal) => void;
+
 /** Only the intended Library host receives the capability. Unmount immediately on abort.
  * During suspension, preserve the draft and disable actions. Resume never authorizes a write. */
 export function receiveLibraryReview(host: ReviewHost,
-  ready: (review: LibraryReview, signal: AbortSignal) => void,
+  ready: Ready,
   suspensionChanged?: (suspended: boolean) => void): Promise<void> {
-  return receive(host, (review, signal) => ready(review, signal), suspensionChanged, false);
+  return receive(host, { mode: "session", ready }, suspensionChanged);
+}
+
+/** Only for the original reserved POST render. Pin the saved-source view in host.current()/signal. */
+export function receiveReservedLibraryReview(host: ReviewHost, renderId: string,
+  ready: Ready,
+  suspensionChanged?: (suspended: boolean) => void): Promise<void> {
+  return receive(host, { mode: "reserved", ready, renderId }, suspensionChanged);
 }
 
 type NotesReady = (review: LibraryReview, signal: AbortSignal, bindSave: BindLibraryReviewSave) => void;
@@ -405,11 +496,16 @@ type NotesReady = (review: LibraryReview, signal: AbortSignal, bindSave: BindLib
  * A missing reference disables reception. Bind once per editor and withdraw stale captures permanently. */
 export function receiveLibraryReviewWithNotes(host: ReviewHost, ready: NotesReady,
   suspensionChanged?: (suspended: boolean) => void, reference?: string): Promise<void> {
-  return receive(host, ready, suspensionChanged, true, reference);
+  return receive(host, { mode: "document", ready }, suspensionChanged, reference);
 }
 
-async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: ((suspended: boolean) => void) | undefined,
-  documentBound: boolean, reference?: string): Promise<void> {
+type Reception = { mode: "session"; ready: Ready } | { mode: "document"; ready: NotesReady } |
+  { mode: "reserved"; ready: Ready; renderId: string };
+
+async function receive(host: ReviewHost, reception: Reception,
+  suspensionChanged?: (suspended: boolean) => void, reference?: string): Promise<void> {
+  const { mode, ready } = reception;
+  const reserved = mode === "reserved";
   const doc: Waiting = document;
   let life: ReturnType<typeof lifetime> | undefined;
   let port: MessagePort | undefined;
@@ -420,15 +516,18 @@ async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: (
     const ownerDoc = owner.document;
     requireValid(at(owner, launcher, ownerDoc) && !doc[pending] && !attempted.has(doc));
     attempted.add(doc);
-    if (documentBound) requireValid(typeof reference === "string" && proofFormat.test(reference));
+    if (reserved) requireValid(typeof reception.renderId === "string" && selectorFormat.test(reception.renderId));
+    if (mode === "document") requireValid(typeof reference === "string" && proofFormat.test(reference));
     const expected = identity(host);
     const active = lifetime(context(host, library, expected, owner), suspensionChanged);
     life = active;
     active.verify();
     const hello = randomHex();
     let challenge = "";
-    doc[pending] = (nonce, value, context, peer) => {
+    doc[pending] = (nonce, value, context, peer, target) => {
+      requireValid(reserved ? target && target === window.name : target === undefined);
       requireValid(peer.tab === owner && nonce === hello && !challenge && same(host, context) && at(owner, launcher, ownerDoc));
+      if (reserved) window.name = "";
       challenge = value;
       active.bind({
         tab: owner, signal: peer.signal, changes: peer.changes,
@@ -450,12 +549,20 @@ async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: (
     active.verify();
     requireValid(challenge && reply.data.challenge === challenge && reply.ports.length === 1);
     port = reply.ports[0];
-    proof = randomHex();
-    if (documentBound) {
-      requireValid(reference);
-      const digest = await commitment(reference, proof);
+    if (reserved) {
+      port.start();
+      port.postMessage(challenge);
+      const delivery = await message(port, active.signal);
       active.verify();
-      port.postMessage({ challenge, commitment: digest, tenant: expected.location });
+      reference = await collect(active, expected.location, reception.renderId, delivery);
+      active.verify();
+    }
+    proof = randomHex();
+    if (mode !== "session") {
+      requireValid(reference);
+      const hash = await digest("dearbuild.review.document.v1:" + reference + ":" + proof);
+      active.verify();
+      port.postMessage({ challenge, commitment: hash, tenant: expected.location });
     } else {
       port.postMessage({ challenge, proof, tenant: expected.location });
     }
@@ -463,14 +570,15 @@ async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: (
     const result = await message(port, active.signal);
     port.close();
     active.verify();
-    requireValid(typeof result.data === "string" && selectorFormat.test(result.data));
+    requireValid(!result.ports.length && typeof result.data === "string" &&
+      (reserved ? reservedSelector : selectorFormat).test(result.data));
     selector = result.data;
     const expires = Date.now() + 600_000, elapsed = performance.now() + 600_000;
-    const exchange = post("exchange", expected.location, proof, active.signal, documentBound, selector, reference);
+    const exchange = post("exchange", expected.location, proof, active.signal, mode, selector, reference);
     reference = undefined;
     await exchange;
     active.verify();
-    await post("check", expected.location, proof, active.signal, documentBound, selector);
+    await post("check", expected.location, proof, active.signal, mode, selector);
     active.verify();
     active.expireAt(expires, elapsed);
     async function check(caller?: AbortSignal) {
@@ -480,7 +588,7 @@ async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: (
         const signals = [active.signal, AbortSignal.timeout(timeout)];
         if (caller) signals.push(caller);
         const signal = AbortSignal.any(signals);
-        await post("check", expected.location, proof, signal, documentBound, selector);
+        await post("check", expected.location, proof, signal, mode, selector);
         // A denial is terminal even across a pause. Discard an old success
         // even if both hosts have already matched again.
         return active.currentGeneration() === generation;
@@ -489,19 +597,24 @@ async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: (
         return false;
       }
     }
-    ready(Object.freeze({
+    const review = Object.freeze({
       check: () => check(),
       async end() {
         try {
           active.verify();
-          const result = post("end", expected.location, proof, AbortSignal.timeout(timeout), documentBound, selector);
+          const result = post("end", expected.location, proof, AbortSignal.timeout(timeout), mode, selector);
           active.stop();
           await result;
           return true;
         } catch { active.stop(); return false; }
       },
-    }), active.signal, bindEditor(active, check,
-      (body, signal) => request("note", expected.location, proof, signal, selector, body)));
+    });
+    if (mode === "document") {
+      ready(review, active.signal, bindEditor(active, check,
+        (body, signal) => request("note", expected.location, proof, signal, selector, body)));
+    } else {
+      ready(review, active.signal);
+    }
   } catch {
     life?.stop();
   } finally {

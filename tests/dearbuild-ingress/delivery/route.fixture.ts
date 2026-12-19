@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     response.set("Set-Cookie", cookiePrefix + id + "=" + value + "; Path=/api/build/review; HttpOnly; Secure; SameSite=Strict");
   }
   if (input.action === "issue") {
-    const id = hex(16), grant = hex();
+    const id = "8" + hex(16).slice(1), grant = hex(); // Synthetic selector in the reserved range.
     grants.set(hash(id + grant), owner + input.proof);
     cookie(id, "g." + grant);
     response.set(launchHeader, id);

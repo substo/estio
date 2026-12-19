@@ -4,48 +4,15 @@ import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request, type IncomingHttpHeaders } from "node:http";
 import type { TestContext } from "node:test";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { build } from "esbuild";
 
 const root = "tests/dearbuild-ingress/delivery";
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 
-// Adapt only the two transport seams in memory. Keep the existing browser checks,
-// independent receiver proof, Issue, Exchange, cookie handling and Check.
 async function bundle() {
   const result = await build({
     entryPoints: [join(root, "client.fixture.ts")], bundle: true, write: false, format: "iife", platform: "browser",
-    plugins: [{ name: "form-delivery", setup(plugin) {
-      plugin.onLoad({ filter: /review-handshake\.ts$/ }, args => {
-        let source = readFileSync(args.path, "utf8");
-        function edit(before: string, after: string) {
-          assert.equal(source.split(before).length, 2);
-          source = source.replace(before, after);
-        }
-        edit('const tab = window.open(library, "_blank");', "let { tab, seed } = await submitForm(library, active); active.verify();");
-        edit("const { data } = await message(port, active.signal);", `
-          const ack = await message(port, active.signal);
-          active.verify();
-          requireValid(ack.data === challenge);
-          port.postMessage(seed);
-          seed = "";
-          const { data } = await message(port, active.signal);`);
-        edit("if (documentBound) requireValid(typeof reference === \"string\" && proofFormat.test(reference));",
-          "requireValid(documentBound && reference === undefined);");
-        edit("const documentBound = data?.commitment !== undefined;",
-          "const documentBound = data?.commitment !== undefined; requireValid(documentBound);");
-        edit("proof = randomHex();", `
-          port.start();
-          port.postMessage(challenge);
-          const delivery = await message(port, active.signal);
-          active.verify();
-          reference = await collect(delivery.data, active.signal);
-          active.verify();
-          proof = randomHex();`);
-        return { loader: "ts", contents: 'import { submitForm, collect } from "' +
-          resolve(root, "client.fixture.ts") + '";\n' + source };
-      });
-    } }],
   });
   return result.outputFiles[0].text;
 }
@@ -97,7 +64,7 @@ export async function fixture(t: TestContext, logs: string[]) {
   `);
   const env = {
     HOME: cwd, TMPDIR: cwd, PATH: dirname(process.execPath) + ":/usr/bin:/bin",
-    NODE_ENV: "production", NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
+    NODE_ENV: "production" as const, NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
     NODE_OPTIONS: "--dns-result-order=ipv4first --require " + join(cwd, "offline.cjs"),
   };
   const cli = require.resolve("next/dist/bin/next");

@@ -131,7 +131,7 @@ export async function accessible(t: TestContext, context: BrowserContext, probe:
     assert.equal(calls.length, 0);
   });
 
-  for (const reason of ["cancel", "opener", "popup", "changed blank", "close", "timeout"] as const) {
+  for (const reason of ["cancel", "opener", "popup", "changed blank", "rename", "escape", "close", "timeout"] as const) {
     await t.test("pending Begin stops on " + reason, { timeout: 12000 }, async () => {
       calls.length = 0;
       const held = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -156,6 +156,11 @@ export async function accessible(t: TestContext, context: BrowserContext, probe:
           await tab.evaluate(() => { document.body.textContent = "Different content"; });
           release.resolve();
         }
+        if (reason === "rename") {
+          await tab.evaluate(() => { window.name = "different"; });
+          release.resolve();
+        }
+        if (reason === "escape") await page.keyboard.press("Escape");
         if (reason === "close") await tab.close();
         await canceled.promise;
         release.resolve();
@@ -165,6 +170,10 @@ export async function accessible(t: TestContext, context: BrowserContext, probe:
         assert.equal((await send("/api/build/review", "POST", calls[0].headers, calls[0].body)).status, 403);
         if (reason === "changed blank") {
           assert.equal(await tab.locator("body").innerText(), "Different content");
+          await tab.close();
+        }
+        if (reason === "rename") {
+          assert.equal(await tab.evaluate(() => window.name), "different");
           await tab.close();
         }
         if (reason === "popup") {
@@ -182,10 +191,12 @@ export async function accessible(t: TestContext, context: BrowserContext, probe:
   }
 
   for (const change of ["login", "location", "generation", "publication"] as const) {
-    await t.test("render denies a change to " + change + " after Begin", async () => {
+    await t.test("render denies a change to " + change + " after Begin", { timeout: 9000 }, async () => {
       calls.length = 0;
       const page = await opener(context);
+      const canceled = Promise.withResolvers<void>();
       probe.after = async call => {
+        if (call.action === "cancel") canceled.resolve();
         if (call.action !== "begin" || (change !== "login" && change !== "location")) return;
         const [name, value] = change === "login" ? ["login", "two"] : ["active_location_id", "beta"];
         await context.addCookies([{ name, value, url: workspace, secure: true, httpOnly: true }]);
@@ -203,6 +214,9 @@ export async function accessible(t: TestContext, context: BrowserContext, probe:
         assert.deepEqual(calls.map(c => c.action), ["begin", "form"]);
         await inspect(tab);
         await tab.close();
+        // Wait for this opener to observe the closure before changing the cookie jar.
+        await canceled.promise;
+        assert.deepEqual(calls.map(c => c.action), ["begin", "form", "cancel"]);
       } finally {
         probe.before = probe.after = undefined;
         await context.addCookies(Object.entries({ login: "one", active_location_id: "alpha" })
