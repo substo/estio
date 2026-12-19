@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useStudioCommand } from "@/app/(main)/studio/_components/use-studio-command";
 import { Button } from "@/components/ui/button";
@@ -302,6 +302,22 @@ function RecentWork({ device }: { device: StudioDeviceSummary }) {
 
 function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canManage: boolean }) {
   const id = `computer-${device.id}`;
+  const setupId = `setup-${device.id}`;
+  const setup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function revealSetup() {
+      if (window.location.hash !== `#${setupId}`) return;
+      const target = setup.current;
+      const disclosure = target?.closest("details");
+      if (!target || !disclosure) return;
+      disclosure.open = true;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    }
+    revealSetup();
+    window.addEventListener("hashchange", revealSetup);
+    return () => window.removeEventListener("hashchange", revealSetup);
+  }, [setupId]);
   const identity = `${device.name} · paired ${when(device.created_at)} · ${device.id.slice(-8)}`;
   return <article id={id} aria-labelledby={`${id}-name`} className="scroll-mt-4 space-y-4 rounded-2xl bg-form-soft p-4 target:ring-2 target:ring-form-accent">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -355,7 +371,10 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
         {(["codex", "claude"] as const).map(provider => <ProviderConnection key={provider} device={device} provider={provider} canManage={canManage} />)}
       </div>
       <div id={`models-${device.id}`} className="scroll-mt-4"><LocalModels device={device} canManage={canManage} /></div>
-      <div id={`setup-${device.id}`} className="scroll-mt-4"><DeviceSetupForm device={device} canManage={canManage} /></div>
+      <div ref={setup} id={setupId} tabIndex={-1} role="group" aria-label={`Setup for ${device.name}`}
+        className="scroll-mt-4 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-form-accent">
+        <DeviceSetupForm device={device} canManage={canManage} />
+      </div>
       <div id={`diagnostics-${device.id}`} className="scroll-mt-4 space-y-3">
         <Capabilities device={device} /><Hardware device={device} />
         {canManage ? <div className="space-y-4"><DeviceCheck device={device} /><DeviceCheck device={device} cli /></div> : null}

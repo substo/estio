@@ -1,81 +1,163 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useRef, useState, type FormEvent } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { FormButton } from "@/components/form/button";
-import { automationBounds, recommendedAutomationPacing, type AutomationConfig, type PlatformPacing } from "@/lib/studio/automation-policy";
-import { SettingsRow } from "../_components/settings-ui";
+import type { AutomationConfig, PlatformPacing } from "@/lib/studio/automation-policy";
 import { saveAutomationAction } from "./actions";
+import {
+  matchingPreset, pacingDraft, pacingErrors, pacingFields, pacingPresets, samePacingDraft,
+  type PacingDraft, type PacingField, type PacingPreset,
+} from "./pacing-draft";
 
-const fields = [
-  { key: "commentsPerHour", label: "Manual Fetch comments cap", unit: "jobs per hour", bounds: automationBounds.jobsPerHour },
-  { key: "backgroundPerHour", label: "Background and import", unit: "jobs per hour", bounds: automationBounds.jobsPerHour },
-  { key: "mediaPerHour", label: "Transcription and Fetch details", unit: "jobs per hour", bounds: automationBounds.jobsPerHour },
-  { key: "minIntervalSeconds", label: "Minimum interval", unit: "seconds", bounds: automationBounds.intervalSeconds },
-  { key: "maxIntervalSeconds", label: "Maximum interval", unit: "seconds", bounds: automationBounds.intervalSeconds },
-] as const satisfies readonly { key: keyof PlatformPacing; label: string; unit: string; bounds: { min: number; max: number } }[];
+const presets = [
+  { key: "recommended", label: "Recommended" },
+  { key: "conservative", label: "Conservative" },
+  { key: "custom", label: "Custom" },
+] as const;
 
-function PacingFields({ scope, pacing, canEdit }: { scope: "defaults" | "youtube"; pacing: PlatformPacing; canEdit: boolean }) {
-  return fields.map(({ key, label, unit, bounds }) => {
-    const name = `${scope}.${key}`;
-    return <PacingField key={key} name={name} label={label} unit={unit} bounds={bounds}
-      initial={pacing[key]} recommended={recommendedAutomationPacing[key]} canEdit={canEdit} />;
-  });
-}
-
-function PacingField({ name, label, unit, bounds, initial, recommended, canEdit }: {
-  name: string; label: string; unit: string; bounds: { min: number; max: number };
-  initial: number | null; recommended: number | null; canEdit: boolean;
-}) {
-  const optional = recommended === null;
-  const [value, setValue] = useState(initial?.toString() ?? "");
-  return <SettingsRow label={label} htmlFor={canEdit ? name : undefined}
-    help={<span id={`${name}-help`}>{optional ? "Recommended Off. Leave blank for Off." : `Recommended ${recommended} ${unit}.`}{canEdit ? ` Range ${bounds.min}–${bounds.max}.` : ""}</span>}>
-    {canEdit ? <div className="w-28 max-w-full"><input id={name} name={name} className="fm-field" type="number" step={1} required={!optional}
-      min={bounds.min} max={bounds.max} placeholder={optional ? "Off" : undefined} value={value} onChange={event => setValue(event.target.value)} aria-describedby={`${name}-help`} /></div>
-      : <span className="fm-body">{initial === null ? "Off" : `${initial} ${unit}`}</span>}
-  </SettingsRow>;
-}
-
-function YoutubeOverride({ defaults, youtube, canEdit, pending }: {
-  defaults: PlatformPacing; youtube: PlatformPacing | null; canEdit: boolean; pending: boolean;
-}) {
-  const [enabled, setEnabled] = useState(Boolean(youtube));
-  if (!canEdit && !youtube) return <p className="fm-meta">YouTube uses the default limits.</p>;
-  return <fieldset disabled={pending} className="grid min-w-0 gap-2">
-    <legend>YouTube override</legend>
-    {canEdit ? <label className="fm-body"><input type="checkbox" name="youtubeOverride" aria-controls="youtube-limits" checked={enabled}
-      onChange={event => setEnabled(event.target.checked)} /> Use a YouTube override</label> : null}
-    <fieldset id="youtube-limits" hidden={!enabled} disabled={!enabled} className="min-w-0">
-      <legend className="sr-only">YouTube limits</legend>
-      {youtube?.legacySharedMediaPerHour ? <p className="fm-meta">
-        The previous combined cap of {youtube.legacySharedMediaPerHour} jobs per hour also applies.
-        Change the background or transcription cap to use separate allowances.
-      </p> : null}
-      <PacingFields scope="youtube" pacing={youtube ?? defaults} canEdit={canEdit} />
-    </fieldset>
+function PresetPicker({ selected, onSelect }: { selected: PacingPreset; onSelect: (preset: PacingPreset) => void }) {
+  return <fieldset className="min-w-0">
+    <legend className="fm-h4 mb-2">Activity preset</legend>
+    <div className="grid gap-2 sm:grid-cols-3">
+      {presets.map(({ key, label }) => {
+        const profile = key === "custom" ? null : pacingPresets[key];
+        return <label key={key} className="flex min-w-0 cursor-pointer items-start gap-2 rounded-xl border border-transparent bg-form-surface p-3 has-[:checked]:border-form-accent">
+          <input type="radio" name="activityPreset" className="mt-1 shrink-0 accent-form-accent" checked={selected === key} onChange={() => onSelect(key)} />
+          <span className="min-w-0">
+            <span className="fm-h4 block">{label}</span>
+            <span className="fm-meta mt-1 block">{profile ? <>
+              Manual cap off · Background {profile.backgroundPerHour}/h · Media {profile.mediaPerHour}/h
+              <br />{profile.minIntervalSeconds}–{profile.maxIntervalSeconds} s between jobs
+            </> : "Set your own caps and interval."}</span>
+          </span>
+        </label>;
+      })}
+    </div>
   </fieldset>;
 }
 
-export function PacingForm({ locationId, config, canEdit }: { locationId: string; config: AutomationConfig; canEdit: boolean }) {
-  const [state, action, pending] = useActionState(saveAutomationAction, {});
+type Scope = "defaults" | "youtube";
+type FieldName = `${Scope}.${PacingField}`;
+
+const groups = [
+  { label: "Manual comments", help: "The Fetch comments action in Library.", fields: ["commentsPerHour"] },
+  { label: "Background and media", help: "Imports and watches use the background cap. Explicit transcriptions and Fetch details use the media cap.", fields: ["backgroundPerHour", "mediaPerHour"] },
+  { label: "Time between jobs", help: "The Mac sets the wait from the last job’s workload. Time you spend reading after a fetch counts toward that wait.", fields: ["minIntervalSeconds", "maxIntervalSeconds"] },
+] as const satisfies readonly { label: string; help: string; fields: readonly PacingField[] }[];
+
+function PacingFields({ scope, draft, editable, showErrors, onChange }: {
+  scope: Scope; draft: PacingDraft; editable: boolean;
+  showErrors?: boolean;
+  onChange?: (key: PacingField, value: string) => void;
+}) {
+  const errors = pacingErrors(draft);
+  return <div className="grid gap-4 md:grid-cols-[minmax(0,0.82fr)_minmax(0,1.3fr)_minmax(0,1fr)]">
+    {groups.map(group => <fieldset key={group.label} className="min-w-0 border-t border-form-line pt-2">
+      <legend className="fm-h4 pr-2">{group.label}</legend>
+      <p className="fm-meta mb-2">{group.help}</p>
+      <div className="grid gap-2">
+        {group.fields.map(key => {
+          const name: FieldName = `${scope}.${key}`;
+          const { label, bounds } = pacingFields[key];
+          const unit = key.endsWith("Seconds") ? "seconds" : "jobs/hour";
+          const error = showErrors ? errors[key] : undefined;
+          return <div key={key} className="grid min-w-0 gap-1">
+            {editable ? <>
+              <label className="fm-meta font-medium" htmlFor={name}>{label}</label>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <input id={name} name={name} className="fm-field max-w-24" inputMode="numeric" type="number" step={1}
+                  min={bounds.min} max={bounds.max} required={key !== "commentsPerHour"} placeholder={key === "commentsPerHour" ? "Off" : undefined}
+                  value={draft[key]} onChange={event => onChange?.(key, event.target.value)}
+                  aria-invalid={Boolean(error)} aria-describedby={`${name}-range${error ? ` ${name}-error` : ""}`} />
+                <span id={`${name}-range`} className="fm-meta">{bounds.min}–{bounds.max} {unit}{key === "commentsPerHour" ? " or blank for no cap" : ""}</span>
+              </div>
+              {error ? <p id={`${name}-error`} className="fm-set-status fm-set-status--error">{error}</p> : null}
+            </> : <p className="fm-body flex flex-wrap items-baseline justify-between gap-x-2">
+              <span>{label}</span>
+              <strong>{draft[key] ? `${draft[key]} ${draft[key] === "1" && unit === "seconds" ? "second" : unit}` : "Off"}</strong>
+            </p>}
+          </div>;
+        })}
+      </div>
+    </fieldset>)}
+  </div>;
+}
+
+function PacingEditor({ locationId, config, action, pending }: {
+  locationId: string; config: AutomationConfig; action: (data: FormData) => void; pending: boolean;
+}) {
   const { defaults, youtube } = config.value;
+  const [selected, setSelected] = useState<PacingPreset>(() => matchingPreset(pacingDraft(defaults)));
+  const [values, setValues] = useState(() => pacingDraft(defaults));
+  const [custom, setCustom] = useState(() => pacingDraft(defaults));
+  const [override, setOverride] = useState<PacingDraft | null>(() => youtube ? pacingDraft(youtube) : null);
+  const [overrideEnabled, setOverrideEnabled] = useState(Boolean(youtube));
+  const [submitted, setSubmitted] = useState(false);
   const restore = useRef<HTMLButtonElement>(null);
-  return <form action={action} className="grid gap-3">
+  const youtubeDisclosure = useRef<HTMLDetailsElement>(null);
+  const dirty = !samePacingDraft(values, pacingDraft(defaults)) || overrideEnabled !== Boolean(youtube)
+    || Boolean(youtube && overrideEnabled && override && !samePacingDraft(override, pacingDraft(youtube)));
+
+  function selectPreset(preset: PacingPreset) {
+    setSelected(preset);
+    setValues(preset === "custom" ? custom : pacingDraft(pacingPresets[preset]));
+  }
+
+  function editDefault(key: PacingField, value: string) {
+    const edited = { ...values, [key]: value };
+    setSelected("custom");
+    setValues(edited);
+    setCustom(edited);
+  }
+
+  function validateSubmit(event: FormEvent<HTMLFormElement>) {
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    if (submitter?.value === "reset") return;
+    setSubmitted(true);
+    const invalidDefault = Object.keys(pacingErrors(values))[0];
+    const invalidOverride = overrideEnabled && override ? Object.keys(pacingErrors(override))[0] : undefined;
+    if (!invalidDefault && !invalidOverride) return;
+    event.preventDefault();
+    if (!invalidDefault && youtubeDisclosure.current) youtubeDisclosure.current.open = true;
+    const target = document.getElementById(invalidDefault ? `defaults.${invalidDefault}` : `youtube.${invalidOverride}`);
+    requestAnimationFrame(() => target?.focus());
+  }
+
+  const sharedCap = youtube?.legacySharedMediaPerHour;
+  const sharedCapRetained = sharedCap !== undefined && Number(override?.backgroundPerHour) === youtube?.backgroundPerHour
+    && Number(override?.mediaPerHour) === youtube?.mediaPerHour;
+
+  return <form action={action} onSubmit={validateSubmit} noValidate className="grid gap-4">
     <input type="hidden" name="locationId" value={locationId} />
     <input type="hidden" name="version" value={config.version} />
     <input type="hidden" name="schemaVersion" value="2" />
-    <fieldset key={config.version} disabled={pending} className="grid min-w-0 gap-2">
-      <legend>Global defaults</legend>
-      <PacingFields scope="defaults" pacing={defaults} canEdit={canEdit} />
+    <fieldset disabled={pending} className="grid min-w-0 gap-4">
+      <legend className="sr-only">Default limits</legend>
+      <PresetPicker selected={selected} onSelect={selectPreset} />
+      <PacingFields scope="defaults" draft={values} editable onChange={editDefault} showErrors={submitted} />
+      <OverrideDisclosure disclosureRef={youtubeDisclosure} enabled={overrideEnabled}>
+        <label className="fm-body flex items-center gap-2">
+          <input type="checkbox" name="youtubeOverride" className="accent-form-accent" checked={overrideEnabled} onChange={event => {
+            if (event.target.checked && !override) setOverride({ ...values });
+            setOverrideEnabled(event.target.checked);
+          }} /> Use separate limits for YouTube
+        </label>
+        {overrideEnabled && override ? <>
+          {sharedCap !== undefined ? <p className="fm-meta">{sharedCapRetained
+            ? `The legacy combined cap of ${sharedCap} jobs/hour still applies to background and media work.`
+            : `Saving these cap changes removes the legacy combined cap of ${sharedCap} jobs/hour.`}</p> : null}
+          <PacingFields scope="youtube" draft={override} editable showErrors={submitted} onChange={(key, value) => setOverride({ ...override, [key]: value })} />
+        </> : null}
+      </OverrideDisclosure>
     </fieldset>
-    <YoutubeOverride key={config.version} defaults={defaults} youtube={youtube} canEdit={canEdit} pending={pending} />
-    {canEdit ? <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <FormButton type="submit" name="intent" value="save" variant="primary" loading={pending}>Save limits</FormButton>
-      <button ref={restore} type="submit" name="intent" value="reset" formNoValidate hidden />
+      <button ref={restore} type="submit" name="intent" value="reset" hidden />
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <FormButton type="button" disabled={pending}>Restore recommended settings</FormButton>
@@ -83,7 +165,7 @@ export function PacingForm({ locationId, config, canEdit }: { locationId: string
         <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>Restore recommended settings?</AlertDialogTitle>
-            <AlertDialogDescription>This replaces the saved global limits and removes the YouTube override.</AlertDialogDescription>
+            <AlertDialogDescription>This replaces the saved default limits and removes the YouTube override.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -91,9 +173,44 @@ export function PacingForm({ locationId, config, canEdit }: { locationId: string
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div> : null}
-    {pending ? <p role="status" className="fm-meta">Saving…</p> : null}
-    {state.error && !pending ? <p role="alert" className="fm-body">{state.error}</p> : null}
-    {state.message && !pending ? <p role="status" className="fm-meta">{state.message}</p> : null}
+      {dirty && !pending ? <span className="fm-meta">Unsaved changes</span> : null}
+    </div>
   </form>;
+}
+
+function OverrideDisclosure({ disclosureRef, enabled, children }: {
+  disclosureRef?: React.Ref<HTMLDetailsElement>; enabled: boolean; children: React.ReactNode;
+}) {
+  return <details ref={disclosureRef} className="group min-w-0 rounded-xl bg-form-surface">
+    <summary className="fm-body flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-xl p-3 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-form-accent [&::-webkit-details-marker]:hidden">
+      <ChevronRight className="size-4 shrink-0 group-open:rotate-90" aria-hidden="true" />
+      YouTube override <span className="fm-tag ml-auto">{enabled ? "Separate limits" : "Uses defaults"}</span>
+    </summary>
+    <div className="grid gap-3 px-3 pb-3">{children}</div>
+  </details>;
+}
+
+function ReadOnlyPacing({ defaults, youtube }: { defaults: PlatformPacing; youtube: PlatformPacing | null }) {
+  return <>
+    <p className="fm-body">Default limits <span className="fm-tag ml-1">{presets.find(preset => preset.key === matchingPreset(pacingDraft(defaults)))?.label}</span></p>
+    <PacingFields scope="defaults" draft={pacingDraft(defaults)} editable={false} />
+    {youtube ? <OverrideDisclosure enabled>
+      {youtube.legacySharedMediaPerHour !== undefined ? <p className="fm-meta">A combined cap of {youtube.legacySharedMediaPerHour} jobs/hour also applies to background and media work.</p> : null}
+      <PacingFields scope="youtube" draft={pacingDraft(youtube)} editable={false} />
+    </OverrideDisclosure> : <p className="fm-meta">YouTube uses the default limits.</p>}
+  </>;
+}
+
+function EditablePacing({ locationId, config }: { locationId: string; config: AutomationConfig }) {
+  const [state, action, pending] = useActionState(saveAutomationAction, {});
+  return <>
+    <PacingEditor key={config.version} locationId={locationId} config={config} action={action} pending={pending} />
+    {pending ? <p role="status" className="fm-set-status">Saving limits…</p> : null}
+    {state.error && !pending ? <p role="alert" className="fm-set-status fm-set-status--error">{state.error}</p> : null}
+    {state.message && !pending ? <p role="status" className="fm-set-status">{state.message}</p> : null}
+  </>;
+}
+
+export function PacingForm({ locationId, config, canEdit }: { locationId: string; config: AutomationConfig; canEdit: boolean }) {
+  return canEdit ? <EditablePacing locationId={locationId} config={config} /> : <ReadOnlyPacing {...config.value} />;
 }
