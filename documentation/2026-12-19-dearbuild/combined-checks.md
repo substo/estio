@@ -1,6 +1,6 @@
 # DearBuild local integration checks
 
-Use a clean test candidate on the Mac. Run the first block as a fresh zsh script from the checkout root. The exit trap clears the temporary copy. The source copy comes from the current commit. The pre-project schema comes from release revision `3b7c7ee7`. Both revisions must exist locally. Use the existing dependency link. Verify the PostgreSQL 17 tools are present. No database URL, session, worker environment or API credentials are needed.
+Use a clean test candidate on the Mac. Run the first block as a fresh zsh script from the checkout root. The exit trap clears the temporary copy. The source copy comes from the current commit. The pre-project schema and the earlier strict node reader come from release revision `3b7c7ee7`. Both revisions must exist locally. Use the existing dependency link. Verify the PostgreSQL 17 tools are present. No database URL, session, worker environment or API credentials are needed.
 
 The commands generate both clients in a temporary directory. They copy Prisma packages privately and link the existing dependencies and public assets for reading. The URL on port 1 only satisfies client initialization. Database tests create their own private PostgreSQL clusters. Keep the tests offline and review any new tests before adding them to the suite.
 
@@ -24,6 +24,7 @@ PY
 git show 3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:prisma/schema.prisma | sed '/provider = "prisma-client-js"/a\
   output = "./legacy-client"
 ' > "$fixture/legacy.prisma"
+git show 3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:lib/build/contract.ts > "$fixture/lib/build/prior-reader.ts"
 export SCAN_ROOT="$PWD"
 cd "$fixture"
 node node_modules/prisma/build/index.js generate --schema legacy.prisma
@@ -32,7 +33,7 @@ node node_modules/prisma/build/index.js generate --schema prisma/schema.prisma
 node -e 'if(!require("@prisma/client").Prisma.ModelName.BuildProject)process.exit(1)'
 node --import tsx --test --test-concurrency=2 --test-reporter=tap lib/build/*.test.ts lib/auth/{host-brand,host-routing-policy,estio-public-site-policy}.test.ts lib/website-redirects/{editor-path,policy}.test.ts lib/website/{action-authority.test.ts,knowledge-publication.test.tsx} components/app-shell/app-shell.test.ts 'app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts' 'app/(main)/dearbuild/status.test.ts' | tee result.log | awk '/^not ok|^# (tests|pass|fail|skipped|duration_ms)|error: / {print substr($0,1,240)}' || { grep -A20 "^not ok" result.log | head -85;exit 1; }
 grep -q '^# skipped 0$' result.log
-echo '{"extends":"./tsconfig.json","include":["lib/build/worker-diagnostics.test.ts","lib/build/worker-action-transport.test.ts","scripts/build-worker.ts","scripts/build-inventory-evidence.ts","lib/build/product-identity.test.ts","lib/build/pages.test.ts","app/(main)/dearbuild/product.tsx","lib/build/atlas-inventory.test.ts","lib/build/atlas-preview.test.ts","scripts/atlas-preview.ts","app/api/build/**/*.ts","app/(main)/dearbuild/design/page.tsx","scripts/build-external.ts","scripts/build-recheck.ts","scripts/build/seed-stories.ts","lib/build/access.test.ts","lib/build/external.test.ts","lib/build/story.test.ts","lib/build/*.db.test.ts"],"compilerOptions":{"incremental":false,"noEmit":true}}' > focused.json
+echo '{"extends":"./tsconfig.json","include":["lib/build/worker-diagnostics.test.ts","lib/build/worker-action-transport.test.ts","scripts/build-worker.ts","scripts/build-inventory-evidence.ts","lib/build/product-identity*.ts","lib/build/pages.test.ts","app/(main)/dearbuild/workspace.tsx","lib/build/atlas-inventory.test.ts","lib/build/atlas-preview.test.ts","scripts/atlas-preview.ts","app/api/build/**/*.ts","app/(main)/dearbuild/design/page.tsx","scripts/build-external.ts","scripts/build-recheck.ts","scripts/build/seed-stories.ts","lib/build/access.test.ts","lib/build/external.test.ts","lib/build/story.test.ts","lib/build/*.db.test.ts"],"compilerOptions":{"incremental":false,"noEmit":true}}' > focused.json
 node node_modules/typescript/bin/tsc -p focused.json
 python3 -B scripts/build_worker_recovery.test.py
 ```
@@ -41,7 +42,7 @@ Check the exit status and the test totals. Require zero skips, including the leg
 
 ## Additional full-map rehearsal
 
-For the additional check, run the following block inside the temporary source copy after both client generations and before the Node suite. The temporary file is outside the Git candidate. The fixture enumerates the Git tree and reads the clean candidate. It generates independent evidence from local Git objects and submits the scan to the actual worker POST handler in process. The test uses its own synthetic bearer and a test revision. This does not constitute release approval. The worker tests separately exercise the reviewed revision and Git blob checks. This fixture adds a synthetic administrator and membership only in the temporary cluster. It never calls the worker service. The test checks startup authorization, replay denial and the public workspace projection together.
+For the additional check, run the following block inside the temporary source copy after both client generations and before the Node suite. The temporary file is outside the Git candidate. The fixture first checks that the original reader rejects both new identity shapes. This documents the rollout boundary. Never enable writes while that reader is in use. The fixture enumerates the Git tree and reads the clean candidate. It generates independent evidence from local Git objects and submits the scan to the actual worker POST handler in process. The test uses its own synthetic bearer and a test revision. This does not constitute release approval. The worker tests separately exercise the reviewed revision and Git blob checks. This fixture adds a synthetic administrator and membership only in the temporary cluster. It never calls the worker service. The test checks startup authorization, replay denial and the public workspace projection together.
 
 ```zsh
 cat > lib/build/full-map.fixture.ts <<'TS'
@@ -50,12 +51,24 @@ import assert from "node:assert/strict";
 import {buildTestDatabase} from "./test-postgres";
 import {projectForDatabaseOperator} from "./project-access";
 import {scanSources,isScanSource} from "./scanner";
+import {nodeSpec as priorReader} from "./prior-reader";
+import {nodeSpec} from "./contract";
 import {readFileSync} from "node:fs";
 import {randomBytes} from "node:crypto";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
 import {authorizeWorkerStart,admitWorkerStart} from "./worker-admission";
 test("reconcile full map twice and admit one synthetic start with the guard installed",async t=>{
+  const feature={name:"Library",kind:"feature",naming:"owner",purpose:"Add source",app:"both",product:"studio",
+    intent:"Keep notes",observed:"Fixture",journey:"Paste URL",sourceRevision:"r1",sourceRefs:[],checks:[],coverage:"confirmed",freshness:"unknown"};
+  assert.ok(priorReader.safeParse(feature).success);
+  const productIdentity={version:1,primaryArea:"Studio",confirmations:[{actorId:"owner",revision:2,
+    at:"2026-12-19T13:00:00.000Z",aliases:[],priorKeys:[]}]};
+  for(const kind of ["feature","process"]){
+    const stored={...feature,kind,productIdentity};
+    assert.ok(nodeSpec.safeParse(stored).success);
+    assert.equal(priorReader.safeParse(stored).success,false);
+  }
   const root=process.env.SCAN_ROOT!;
   const git=(...args:string[])=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
   assert.equal(git('status','--porcelain'),'');
