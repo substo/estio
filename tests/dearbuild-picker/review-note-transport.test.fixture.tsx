@@ -8,6 +8,14 @@ import { prepareLibraryReviewNote, type LibraryReviewSelection } from "../../lib
 
 import { mountSelection } from "./selection-transport.test.fixture";
 
+// Only the intercepted Library response supplies this lexical binding.
+declare let initialReference: string | undefined;
+function takeReference() {
+  const value = initialReference;
+  initialReference = undefined;
+  return value;
+}
+
 const hint = { account: "clerk", session: "private-session", location: "private-location" };
 const user = { id: hint.account };
 const clerk = {
@@ -17,7 +25,7 @@ const clerk = {
 };
 const auth = { userId: user.id, sessionId: hint.session, isLoaded: true, isSignedIn: true, actor: null };
 const state = {
-  auth, clerk, stopped: false, private: true, suspensions: [] as boolean[],
+  auth, clerk, finished: false, stopped: false, private: true, suspensions: [] as boolean[],
   ready: false, saved: [] as unknown[], aborted: 0, attempts: 0, documentChecks: 0,
   end: async () => false, unmount: () => {}, withdraw: () => {},
   probe: async () => false,
@@ -28,13 +36,17 @@ window.delivery = state;
 const send = window.fetch;
 window.fetch = (input, init) => {
   const headers = new Headers(init?.headers);
-  if (headers.get("x-dearbuild-review-action") === "note") {
+  const action = headers.get("x-dearbuild-review-action");
+  if (action) {
+    const expected = ["content-type", "x-dearbuild-review-action", "x-dearbuild-review-proof", "x-studio-tenant"];
+    if (action !== "issue") expected.push("x-dearbuild-review-launch");
+    if (action === "exchange") expected.push("x-dearbuild-review-document");
     state.private &&= input === "https://estio.co/api/build/review" && init?.method === "POST" &&
       init.mode === "same-origin" && init.credentials === "same-origin" && init.cache === "no-store" &&
       init.referrerPolicy === "same-origin" && init.redirect === "error" && typeof init.body === "string" &&
-      [...headers.keys()].sort().join() === "content-type,x-dearbuild-review-action,x-dearbuild-review-launch,x-dearbuild-review-proof,x-studio-tenant" &&
-      init.signal instanceof AbortSignal;
-    init?.signal?.addEventListener("abort", () => { state.aborted++; });
+      [...headers.keys()].sort().join() === expected.sort().join() &&
+      init.signal instanceof AbortSignal && initialReference === undefined;
+    if (action === "note") init?.signal?.addEventListener("abort", () => { state.aborted++; });
   }
   return send(input, init);
 };
@@ -93,7 +105,7 @@ function Library() {
     }, suspended => {
       pause?.(suspended);
       state.suspensions.push(suspended);
-    });
+    }, takeReference()).finally(() => { state.finished = true; });
   }, [host]);
   return <button ref={focus}>Library</button>;
 }

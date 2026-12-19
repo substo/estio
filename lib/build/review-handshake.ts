@@ -25,6 +25,7 @@ const launcher = origin + "/dearbuild";
 const library = origin + "/studio/library";
 const endpoint = origin + "/api/build/review";
 const launchHeader = "X-DearBuild-Review-Launch";
+const documentHeader = "X-DearBuild-Review-Document";
 const timeout = 15_000;
 const proofFormat = /^[a-f0-9]{64}$/;
 const selectorFormat = /^[a-f0-9]{32}$/;
@@ -33,8 +34,20 @@ function requireValid(value: unknown): asserts value {
   if (!value) throw new Error("Review unavailable");
 }
 
+function hex(bytes: Uint8Array) {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function randomHex() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+  return hex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+function commitment(reference: string, proof: string) {
+  const bytes = new TextEncoder().encode("dearbuild.review.document.v1:" + reference + ":" + proof);
+  try {
+    // Web Crypto copies the input before returning the promise.
+    return crypto.subtle.digest("SHA-256", bytes).then(hash => hex(new Uint8Array(hash)));
+  } finally { bytes.fill(0); }
 }
 
 function at(tab: Window, url: string, doc: Document) {
@@ -178,12 +191,16 @@ function message(target: Window | MessagePort, signal: AbortSignal, from?: Windo
 }
 
 function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant: string, proof: string,
-  signal: AbortSignal, launch: string | undefined, body: string) {
+  signal: AbortSignal, launch: string | undefined, body: string, reference?: string) {
   const headers = new Headers({
     "Content-Type": "application/json", "X-Studio-Tenant": tenant,
     "X-DearBuild-Review-Action": action, "X-DearBuild-Review-Proof": proof,
   });
   if (launch) headers.set(launchHeader, launch);
+  if (reference !== undefined) {
+    requireValid(action === "exchange" && proofFormat.test(reference));
+    headers.set(documentHeader, reference);
+  }
   return fetch(endpoint, {
     method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
     referrerPolicy: "same-origin", cache: "no-store", headers, signal,
@@ -191,14 +208,26 @@ function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant
   });
 }
 
-async function post(action: "issue" | "exchange" | "check" | "end", tenant: string, proof: string,
-  signal: AbortSignal, launch?: string) {
-  const response = await request(action, tenant, proof, signal, launch, '{"routeTemplate":"/studio/library"}');
+function privateResponse(response: Response) {
+  const cache = response.headers.get("cache-control")?.toLowerCase().split(/\s*,\s*/).sort();
+  return cache?.join() === "no-store,private" && !response.headers.has(documentHeader);
+}
+
+function post(action: "issue" | "exchange" | "check" | "end", tenant: string, proof: string,
+  signal: AbortSignal, documentBound: boolean, launch?: string, reference?: string) {
+  requireValid((documentBound && action === "exchange") === (reference !== undefined));
+  const pending = request(action, tenant, proof, signal, launch, '{"routeTemplate":"/studio/library"}', reference);
+  return acceptPost(pending, action === "issue", signal, documentBound);
+}
+
+async function acceptPost(pending: Promise<Response>, issue: boolean, signal: AbortSignal, documentBound: boolean) {
+  const response = await pending;
+  if (documentBound) requireValid(privateResponse(response));
   const selector = response.headers.get(launchHeader);
   requireValid(response.url === endpoint && !response.redirected && response.status === 204 &&
     (await response.arrayBuffer()).byteLength === 0);
   signal.throwIfAborted();
-  if (action === "issue") {
+  if (issue) {
     requireValid(selector && selectorFormat.test(selector));
     return selector;
   }
@@ -211,10 +240,9 @@ async function receipt(response: Response, eventId: string, verify: () => void):
   const reader = response.body?.getReader();
   requireValid(reader);
   try {
-    const cache = response.headers.get("cache-control")?.toLowerCase().split(/\s*,\s*/).sort();
     const media = response.headers.get("content-type");
     requireValid(response.status === 200 && response.url === endpoint && !response.redirected &&
-      !response.headers.has(launchHeader) && !response.headers.has("set-cookie") && cache?.join() === "no-store,private" &&
+      !response.headers.has(launchHeader) && !response.headers.has("set-cookie") && privateResponse(response) &&
       media && /^application\/json(?:;\s*charset=utf-8)?$/i.test(media));
     const bytes = new Uint8Array(256);
     let offset = 0;
@@ -343,11 +371,13 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
     port.start();
     const { data } = await message(port, active.signal);
     active.verify();
+    const documentBound = data?.commitment !== undefined;
+    const issueProof = documentBound ? data.commitment : data?.proof;
     requireValid(data?.challenge === challenge && data.tenant === expected.location &&
-      typeof data.proof === "string" && proofFormat.test(data.proof));
+      (!documentBound || data.proof === undefined) && typeof issueProof === "string" && proofFormat.test(issueProof));
     const selector = await navigator.locks.request("dearbuild.review.issue.v1", { signal: active.signal }, async () => {
       active.verify();
-      return post("issue", expected.location, data.proof, active.signal);
+      return post("issue", expected.location, issueProof, active.signal, documentBound);
     });
     active.verify();
     port.postMessage(selector);
@@ -366,14 +396,20 @@ export async function launchLibraryReview(click: MouseEvent, host: ReviewHost): 
 export function receiveLibraryReview(host: ReviewHost,
   ready: (review: LibraryReview, signal: AbortSignal) => void,
   suspensionChanged?: (suspended: boolean) => void): Promise<void> {
-  return receiveLibraryReviewWithNotes(host, (review, signal) => ready(review, signal), suspensionChanged);
+  return receive(host, (review, signal) => ready(review, signal), suspensionChanged, false);
 }
 
-/** Opt in only in the verified Library document. Bind once per editor to the same live capture.
- * The current reader must withdraw a stale capture permanently. No save occurs on bind or resume. */
-export async function receiveLibraryReviewWithNotes(host: ReviewHost,
-  ready: (review: LibraryReview, signal: AbortSignal, bindSave: BindLibraryReviewSave) => void,
-  suspensionChanged?: (suspended: boolean) => void): Promise<void> {
+type NotesReady = (review: LibraryReview, signal: AbortSignal, bindSave: BindLibraryReviewSave) => void;
+
+/** Transfer the original document reference once and discard the caller's copy immediately.
+ * A missing reference disables reception. Bind once per editor and withdraw stale captures permanently. */
+export function receiveLibraryReviewWithNotes(host: ReviewHost, ready: NotesReady,
+  suspensionChanged?: (suspended: boolean) => void, reference?: string): Promise<void> {
+  return receive(host, ready, suspensionChanged, true, reference);
+}
+
+async function receive(host: ReviewHost, ready: NotesReady, suspensionChanged: ((suspended: boolean) => void) | undefined,
+  documentBound: boolean, reference?: string): Promise<void> {
   const doc: Waiting = document;
   let life: ReturnType<typeof lifetime> | undefined;
   let port: MessagePort | undefined;
@@ -384,6 +420,7 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
     const ownerDoc = owner.document;
     requireValid(at(owner, launcher, ownerDoc) && !doc[pending] && !attempted.has(doc));
     attempted.add(doc);
+    if (documentBound) requireValid(typeof reference === "string" && proofFormat.test(reference));
     const expected = identity(host);
     const active = lifetime(context(host, library, expected, owner), suspensionChanged);
     life = active;
@@ -405,6 +442,7 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
     active.signal.addEventListener("abort", () => {
       delete doc[pending];
       proof = selector = "";
+      reference = undefined;
     });
     owner.postMessage({ type: "dearbuild.library.v1", hello }, origin);
     const reply = await message(window, active.signal, owner);
@@ -413,7 +451,14 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
     requireValid(challenge && reply.data.challenge === challenge && reply.ports.length === 1);
     port = reply.ports[0];
     proof = randomHex();
-    port.postMessage({ challenge, proof, tenant: expected.location });
+    if (documentBound) {
+      requireValid(reference);
+      const digest = await commitment(reference, proof);
+      active.verify();
+      port.postMessage({ challenge, commitment: digest, tenant: expected.location });
+    } else {
+      port.postMessage({ challenge, proof, tenant: expected.location });
+    }
     port.start();
     const result = await message(port, active.signal);
     port.close();
@@ -421,9 +466,11 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
     requireValid(typeof result.data === "string" && selectorFormat.test(result.data));
     selector = result.data;
     const expires = Date.now() + 600_000, elapsed = performance.now() + 600_000;
-    await post("exchange", expected.location, proof, active.signal, selector);
+    const exchange = post("exchange", expected.location, proof, active.signal, documentBound, selector, reference);
+    reference = undefined;
+    await exchange;
     active.verify();
-    await post("check", expected.location, proof, active.signal, selector);
+    await post("check", expected.location, proof, active.signal, documentBound, selector);
     active.verify();
     active.expireAt(expires, elapsed);
     async function check(caller?: AbortSignal) {
@@ -433,7 +480,7 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
         const signals = [active.signal, AbortSignal.timeout(timeout)];
         if (caller) signals.push(caller);
         const signal = AbortSignal.any(signals);
-        await post("check", expected.location, proof, signal, selector);
+        await post("check", expected.location, proof, signal, documentBound, selector);
         // A denial is terminal even across a pause. Discard an old success
         // even if both hosts have already matched again.
         return active.currentGeneration() === generation;
@@ -447,7 +494,7 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
       async end() {
         try {
           active.verify();
-          const result = post("end", expected.location, proof, AbortSignal.timeout(timeout), selector);
+          const result = post("end", expected.location, proof, AbortSignal.timeout(timeout), documentBound, selector);
           active.stop();
           await result;
           return true;
@@ -458,6 +505,7 @@ export async function receiveLibraryReviewWithNotes(host: ReviewHost,
   } catch {
     life?.stop();
   } finally {
+    reference = undefined;
     port?.close();
   }
 }

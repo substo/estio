@@ -10,6 +10,7 @@ import type {} from "./review-note-transport.test.fixture";
 const origin = "https://estio.co", launcher = origin + "/dearbuild", library = origin + "/studio/library";
 const tenant = origin + "/api/studio/tenant-context", endpoint = origin + "/api/build/review";
 const launch = "x-dearbuild-review-launch", actionHeader = "x-dearbuild-review-action";
+const referenceHeader = "x-dearbuild-review-document", proofHeader = "x-dearbuild-review-proof";
 const headers = { "cache-control": "private, no-store", "content-type": "application/json" };
 const recordedAt = "2026-12-19T13:00:00.001Z";
 const comment = " Keep Café 📝\nSecond line ", goal = " Keep the goal ";
@@ -33,9 +34,11 @@ function receipt(route: Route) {
 type Respond = (route: Route, action: string, h: Record<string, string>) => Promise<void>;
 const allow: Respond = async (route, action) => action === "note"
   ? route.fulfill({ headers, body: receipt(route) })
-  : route.fulfill({ status: 204, headers: action === "issue" ? { [launch]: randomBytes(16).toString("hex") } : {} });
+  : route.fulfill({ status: 204, headers: action === "issue" ? { ...headers, [launch]: randomBytes(16).toString("hex") } : headers });
 
-async function fixture(t: TestContext, respond: Respond = allow, width = 1280) {
+type Deliver = (route: Route) => Promise<string | undefined>;
+async function fixture(t: TestContext, respond: Respond = allow,
+  { width = 1280, deliver = async () => randomBytes(32).toString("hex") }: { width?: number; deliver?: Deliver } = {}) {
   let picking = false;
   const context = await browser.newContext({ offline: true, serviceWorkers: "block",
     viewport: { width, height: 844 }, reducedMotion: "reduce" });
@@ -51,7 +54,15 @@ async function fixture(t: TestContext, respond: Respond = allow, width = 1280) {
   await context.route("**/*", async route => {
     const req = route.request();
     if (req.isNavigationRequest() && [launcher, library].includes(req.url())) {
-      return route.fulfill({ contentType: "text/html", body: picking ? html.replace("<body>", "<body data-select>") : html });
+      // Simulate one private bootstrap per original response. Drop the test script
+      // before running the bundle. No reference on window, React props or the URL.
+      const reference = req.url() === library ? await deliver(route) : undefined;
+      const template = picking ? html.replace("<body>", "<body data-select>") : html;
+      const body = template.replace("<script>", `<script>(() => {
+        document.currentScript.remove();
+        let initialReference = ${JSON.stringify(reference)};
+      `).replace("</script>", "\n})();</script>");
+      return route.fulfill({ contentType: "text/html", headers: { "cache-control": "private, no-store" }, body });
     }
     if (req.url() === tenant && req.method() === "GET") return match(route);
     if (req.url() !== endpoint || req.method() !== "POST") {
@@ -60,28 +71,36 @@ async function fixture(t: TestContext, respond: Respond = allow, width = 1280) {
     }
     const h = await req.allHeaders(), action = h[actionHeader];
     actions.push(action);
+    const source = action === "issue" ? launcher : library;
+    assert.ok(req.frame().url() === source && h.referer === source && h.origin === origin &&
+      h["content-type"] === "application/json" && h["x-studio-tenant"] === "private-location" &&
+      /^[a-f0-9]{64}$/.test(h[proofHeader]) &&
+      (action === "issue" ? !(launch in h) : /^[a-f0-9]{32}$/.test(h[launch])) &&
+      (action === "exchange" ? /^[a-f0-9]{64}$/.test(h[referenceHeader]) : !(referenceHeader in h)));
     if (action === "note") {
       notes.push(req.postDataBuffer()!);
-      assert.ok(req.frame().url() === library && h.referer === library && h.origin === origin &&
-        h["content-type"] === "application/json" && h["x-studio-tenant"] === "private-location" &&
-        /^[a-f0-9]{64}$/.test(h["x-dearbuild-review-proof"]) && /^[a-f0-9]{32}$/.test(h[launch]));
-    }
+    } else assert.ok(req.postData() === '{"routeTemplate":"/studio/library"}');
     await respond(route, action, h);
   });
   t.after(async () => {
     try {
       for (const page of context.pages()) {
         assert.ok(await page.evaluate(() => window.delivery.private && !navigator.onLine && !localStorage.length &&
-          !sessionStorage.length && !window.name && !document.cookie && !document.body.innerText.includes("private-")));
+          !sessionStorage.length && !window.name && !document.cookie && !("initialReference" in window) &&
+          !/[a-f0-9]{64}|private-/.test(document.documentElement.outerHTML)));
       }
       assert.deepEqual(failures, []);
     } finally { await context.close(); }
   });
   const page = await context.newPage();
   await page.goto(launcher);
-  async function open(target?: string) {
+  async function popup(target?: string) {
     picking = !!target;
     const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button").click()]);
+    return tab;
+  }
+  async function open(target?: string) {
+    const tab = await popup(target);
     await tab.waitForFunction(() => window.delivery.ready);
     if (target) {
       await tab.getByRole("button", { name: target }).waitFor();
@@ -95,7 +114,7 @@ async function fixture(t: TestContext, respond: Respond = allow, width = 1280) {
     assert.ok(await page.evaluate(() => !window.delivery.ready && !window.delivery.attempts && !window.delivery.saved.length));
     return tab;
   }
-  return { page, open, actions, notes };
+  return { page, popup, open, actions, notes };
 }
 
 const header = "Add source in the Library header";
@@ -132,6 +151,69 @@ async function stopped(tab: Page) {
   await tab.getByRole("dialog").waitFor({ state: "detached" });
   assert.equal(await tab.evaluate(() => window.delivery.saved.length), 0);
 }
+
+async function unavailable(tab: Page) {
+  await tab.waitForFunction(() => window.delivery.finished);
+  assert.ok(await tab.evaluate(() => !window.delivery.ready && !window.delivery.attempts && !document.querySelector("textarea")));
+}
+
+for (const reference of [undefined, "A".repeat(64), "a".repeat(63), "b".repeat(64) + " "]) {
+  test("no Issue or fallback with " + (reference === undefined ? "missing" : "invalid " + reference.length + "-character") +
+    " document reference", async t => {
+    const { popup, actions } = await fixture(t, allow, { deliver: async () => reference });
+    await unavailable(await popup());
+    assert.deepEqual(actions, []);
+  });
+}
+
+for (const stage of startup) {
+  test("no fallback after a non-private " + stage + " response", async t => {
+    const { popup, actions } = await fixture(t, async (route, action, h) => {
+      if (stage !== action) return allow(route, action, h);
+      await route.fulfill({ status: 204, headers: action === "issue" ? { [launch]: "a".repeat(32) } : {} });
+    });
+    await unavailable(await popup());
+    assert.deepEqual(actions, startup.slice(0, startup.indexOf(stage) + 1));
+  });
+}
+
+test("a failed commitment cannot fall back to the tab proof", async t => {
+  const { page, popup, actions } = await fixture(t);
+  await page.context().addInitScript(() => {
+    crypto.subtle.digest = async () => { throw new Error("Unavailable"); };
+  });
+  await unavailable(await popup());
+  assert.deepEqual(actions, []);
+});
+
+test("losing the opener during the commitment prevents Issue", async t => {
+  const { page, popup, actions } = await fixture(t);
+  await page.context().addInitScript(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest = async (...args) => {
+      const result = await digest(...args);
+      window.opener.delivery.clerk.isSignedIn = false;
+      window.opener.dispatchEvent(new window.opener.Event("focus"));
+      return result;
+    };
+  });
+  await unavailable(await popup());
+  assert.deepEqual(actions, []);
+});
+
+test("cancel a pending Exchange before a late private response", async t => {
+  const held = Promise.withResolvers<Route>();
+  const { popup, actions } = await fixture(t, async (route, action, h) => {
+    if (action === "exchange") return held.resolve(route);
+    await allow(route, action, h);
+  });
+  const tab = await popup();
+  const exchange = await held.promise;
+  await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await unavailable(tab);
+  await allow(exchange, "exchange", {});
+  assert.deepEqual(actions, ["issue", "exchange"]);
+});
 
 test("only explicit valid saves send, and an ambiguous response needs the same prepared bytes", async t => {
   const invalid = [
@@ -174,6 +256,38 @@ test("only explicit valid saves send, and an ambiguous response needs the same p
   assert.deepEqual(actions, [...startup, ...notes.flatMap(() => ["check", "note"])]);
 });
 
+test("the private adapter blocks explicit retries while either host is still checking", async t => {
+  let lose = true;
+  const { page, open, actions, notes } = await fixture(t, async (route, action, h) => {
+    if (action === "note" && lose) {
+      lose = false;
+      return route.abort("connectionreset");
+    }
+    return allow(route, action, h);
+  });
+  // Use the standalone editor to exercise the save adapter even when the picker
+  // would hide Try again and prevent the attempt before it reaches the adapter.
+  const tab = await open();
+  await submit(tab);
+  await retry(tab).waitFor();
+  const ownerRead = await focus(page), libraryRead = await focus(tab);
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  await retry(tab).press("Enter");
+  await tab.waitForFunction(() => window.delivery.attempts === 2);
+  await match(ownerRead);
+  assert.deepEqual(await tab.evaluate(() => window.delivery.suspensions), [true]);
+  await retry(tab).press("Enter");
+  await tab.waitForFunction(() => window.delivery.attempts === 3);
+  await match(libraryRead);
+  await resumed(tab);
+  assert.deepEqual(actions, [...startup, "check", "note"]);
+  await retry(tab).press("Enter");
+  await tab.getByText("Comment saved.").waitFor();
+  assert.deepEqual(actions, [...startup, "check", "note", "check", "note"]);
+  assert.ok(notes.length === 2 && notes[0].equals(notes[1]));
+  assert.ok(await tab.evaluate(() => window.delivery.end()));
+});
+
 for (const stage of ["check", "note"]) {
   test("a late " + stage + " success cannot cross a matching pause", async t => {
     const held = Promise.withResolvers<Route>();
@@ -214,7 +328,7 @@ for (const loss of ["capture", "caller", "denial"]) {
     const request = await held.promise;
     if (loss === "caller") await tab.evaluate(() => window.delivery.unmount());
     if (loss === "capture") await tab.evaluate(() => window.delivery.withdraw());
-    await request.fulfill({ status: loss === "denial" ? 403 : 204 });
+    await request.fulfill({ status: loss === "denial" ? 403 : 204, headers });
     if (loss === "denial") await stopped(tab);
     else {
       if (loss === "capture") await retry(tab).waitFor();
@@ -257,7 +371,7 @@ for (const loss of ["unmount", "exit", "logout", "withdraw", "denied while pause
 }
 
 test("a narrow Library reattaches a draft explicitly and never revives the previous reader", async t => {
-  const { open, notes, actions } = await fixture(t, allow, 390);
+  const { open, notes, actions } = await fixture(t, allow, { width: 390 });
   const tab = await open("Add first source in the empty Library");
   await tab.evaluate(() => window.picker.render({ populated: true }));
   await tab.getByRole("button", { name: "Choose a target" }).press("Enter");
@@ -279,7 +393,7 @@ test("a narrow Library reattaches a draft explicitly and never revives the previ
 });
 
 test("a same-turn pause blocks submission until both new checks pass, and drops an older match", async t => {
-  const { open, page, actions } = await fixture(t, allow, 390);
+  const { open, page, actions } = await fixture(t, allow, { width: 390 });
   const tab = await open(header);
   const held = Promise.withResolvers<Route>();
   await tab.route(tenant, route => held.resolve(route), { times: 1 });
@@ -403,13 +517,14 @@ for (const stage of ["check", "note"]) {
 }
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
-test("real middleware and note transaction recover one lost receipt after overlapping host checks",
+test("document exchange through middleware and PostgreSQL recovers one lost note receipt after overlapping host checks",
   { skip: !bin }, async t => {
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("External lookup"));
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
   const { reviewFixture, member, locationId } = await import("../../lib/build/review-authority.test.fixture");
-  const { db, sql, request, session } = await reviewFixture(t, bin!);
+  const { db, sql, request, session, authority } = await reviewFixture(t, bin!);
   sql("-c", member);
+  Object.assign(session, { sessionStatus: "active" });
   const auth = Object.assign(async () => session, { protect: () => assert.fail("Unexpected page protection") });
   Object.assign(require("@clerk/nextjs/server"), {
     createRouteMatcher,
@@ -427,11 +542,51 @@ test("real middleware and note transaction recover one lost receipt after overla
   const { handleReviewPost } = await import("../../lib/build/review-post");
   const captured = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b".repeat(64),
     at: "2026-12-19T13:00:00.123456+00:00", slot: "blue" } as const;
+  const target = { origin, routeTemplate: "/studio/library", view: "saved-sources" } as const;
+  const republished = { ...captured, at: "2026-12-19T13:00:00.123457+00:00" };
+  let original = "", swapped = "";
+  const deliver: Deliver = async route => {
+    const navigation = route.request();
+    const h = await navigation.allHeaders();
+    assert.ok(navigation.method() === "GET" && h.referer === launcher && h.cookie === "active_location_id=" + locationId);
+    request({ method: "GET", url: navigation.url(), body: null, headers: {
+      "x-studio-tenant": null, "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
+      "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin", "sec-fetch-dest": "document",
+      "sec-fetch-user": "?1", ...h,
+    } });
+    const delivery = await authority.openLibraryReviewDocument({
+      path: target.routeTemplate, searchParams: {}, view: "sources", locationId,
+      access: { app: "estio", locationId, userId: "clerk", role: "ADMIN" },
+    }, async () => ({ ...target, method: "GET", originalTarget: target.routeTemplate, initialDocument: true,
+      rendered: captured, serving: captured }));
+    assert.ok(delivery);
+    original = delivery.take();
+    return original;
+  };
+  const commitments = new Map<string, string>(), proofs = new Map<string, string>();
   const bindings = new Set<string>();
   const receipts: string[] = [];
-  let mode: "loss" | "retry" | "other" | "revoked" = "loss";
-  const { page, open, notes, actions } = await fixture(t, async (route, action, h) => {
+  let mode: "missing" | "swapped" | "stale" | "lost exchange" | "loss" | "retry" | "other" | "revoked" | "changed" = "missing";
+  const { page, popup, open, notes, actions } = await fixture(t, async (route, action, h) => {
     const note = action === "note";
+    const exchange = action === "exchange";
+    const denied = exchange && (mode === "missing" || mode === "swapped" || mode === "stale");
+    if (exchange) {
+      const proof = h[proofHeader];
+      const commitment = createHash("sha256").update("dearbuild.review.document.v1:" + original + ":" + proof).digest("hex");
+      assert.ok(h[referenceHeader] === original && proof !== original && commitments.get(h[launch]) === commitment &&
+        ![...proofs.values()].includes(proof));
+      proofs.set(h[launch], proof);
+      if (mode === "missing") {
+        swapped = original; // Still unspent when the next document tries to exchange.
+        delete h[referenceHeader];
+      }
+      if (mode === "swapped") {
+        assert.ok(swapped && swapped !== original);
+        h[referenceHeader] = swapped;
+      }
+      original = "";
+    } else if (action !== "issue") assert.ok(proofs.get(h[launch]) === h[proofHeader]);
     // Replay the original bytes with a different tab's real proof, launch and shared cookie jar.
     const bytes = note && mode === "other" ? notes[0] : route.request().postDataBuffer()!;
     // Chrome interception can precede Host and Fetch Metadata. Preserve every supplied header.
@@ -448,25 +603,51 @@ test("real middleware and note transaction recover one lost receipt after overla
       assert.equal(await db.buildReviewNote.count(), 0);
     }
     if (note && mode === "revoked") sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=now()');
-    const response = note ? await handleReviewPost(req, async (source, key, scope) => {
-      if (source !== req || !source.bodyUsed || scope.locationId !== locationId || scope.reviewerId !== "private-admin") return null;
-      bindings.add(key);
-      return { routeTemplate: "/studio/library", view: "saved-sources", serving: captured, captured };
-    }) : await POST(req);
+    const response = await handleReviewPost(req, {
+      readServing: async scope => scope.locationId === locationId && scope.reviewerId === "private-admin"
+        ? { ...target, serving: mode === "stale" || (note && mode === "changed") ? republished : captured } : null,
+      readLiveView: async (source, key, scope) => {
+        if (source !== req || !source.bodyUsed || scope.locationId !== locationId || scope.reviewerId !== "private-admin") return null;
+        bindings.add(key);
+        return { ...target, captured: mode === "changed" ? republished : captured };
+      },
+    });
+    assert.ok(!response.headers.has(referenceHeader));
+    if (action === "issue") commitments.set(response.headers.get(launch)!, h[proofHeader]);
     const body = await response.text();
-    if (note) {
+    if (denied) {
+      assert.ok(response.status === 403 && !body && !response.headers.has("set-cookie") && !response.headers.has(launch));
+    } else if (note) {
       assert.ok(!response.headers.has("set-cookie") && !response.headers.has(launch));
-      if (mode === "other" || mode === "revoked") assert.ok(response.status === 403 && !body);
+      if (mode === "other" || mode === "revoked" || mode === "changed") assert.ok(response.status === 403 && !body);
       else {
         assert.equal(response.status, 200);
         receipts.push(body);
         if (mode === "loss") return route.abort("connectionreset");
       }
-    } else assert.equal(response.status, 204);
+    } else {
+      assert.equal(response.status, 204);
+      if (exchange && mode === "lost exchange") return route.abort("connectionreset");
+    }
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body });
-  });
+  }, { deliver });
 
+  for (mode of ["missing", "swapped", "stale"] as const) {
+    await unavailable(await popup());
+    assert.deepEqual(actions.splice(0), ["issue", "exchange"]);
+    assert.equal(await db.buildReviewTicket.count({ where: { kind: "session" } }), 0);
+    assert.equal(await db.buildReviewNote.count(), 0);
+  }
+  swapped = "";
+  mode = "lost exchange";
+  await unavailable(await popup());
+  assert.deepEqual(actions.splice(0), ["issue", "exchange"]);
+  const boundSessions = () => db.buildReviewTicket.count({ where: { openingDigest: { not: null } } });
+  assert.equal(await boundSessions(), 1); // The undelivered session can only expire.
+
+  mode = "loss";
   const first = await open(header), other = await open();
+  assert.equal(await boundSessions(), 3);
   await submit(first);
   await retry(first).waitFor();
   const row = await db.buildReviewNote.findFirstOrThrow();
@@ -514,14 +695,26 @@ test("real middleware and note transaction recover one lost receipt after overla
   await submit(other);
   await stopped(other);
   assert.equal(bindings.size, 2);
-  await first.getByRole("button", { name: "Done" }).press("Enter");
+  const [ended] = await Promise.all([
+    first.waitForResponse(response => response.url() === endpoint && response.request().headers()[actionHeader] === "end"),
+    first.getByRole("button", { name: "Done" }).press("Enter"),
+  ]);
+  assert.equal(ended.status(), 204);
+  assert.equal(await ended.finished(), null);
   await cleaned(first);
   await first.waitForFunction(() => window.delivery.stopped);
   assert.equal(actions.at(-1), "end");
-  const third = await open();
+  assert.equal(await boundSessions(), 2);
+  const stale = await open();
+  mode = "changed";
+  await submit(stale);
+  await stopped(stale);
+  assert.deepEqual(actions.slice(-2), ["check", "note"]);
+  assert.deepEqual(await db.buildReviewNote.findMany(), [row]);
+  const revoked = await open();
   mode = "revoked";
-  await submit(third);
-  await stopped(third);
+  await submit(revoked);
+  await stopped(revoked);
   assert.deepEqual(actions.slice(-2), ["check", "note"]);
   assert.deepEqual(await db.buildReviewNote.findMany(), [row]);
   assert.equal(await db.buildJob.count(), 0);
