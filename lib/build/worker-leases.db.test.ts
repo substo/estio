@@ -101,9 +101,11 @@ test("worker lease operations use only the trusted project and current attempt",
     assert.equal(storyFrom(returned.checkpoint)?.concept, "Reviewed notes");
     assert.deepEqual((returned.checkpoint as { t3: unknown }).t3, thread);
     assert.equal((returned.checkpoint as { talkId: string }).talkId, talkId);
+    await rejectsUnchanged(() => beat(lease, { reason: "Late progress after completion" }));
     await operator(project, { action: "redo", id: lease.id, revision: 1, note: "Keep all notes" }, "owner");
     const again = await claim();
     assert.notEqual(again.token, lease.token);
+    await rejectsUnchanged(() => beat(lease, { reason: "Late progress from the previous attempt" }));
     await rejectsUnchanged(() => complete(lease, "failed"));
     const { feedback } = (await job(again.id)).checkpoint as { feedback: object[] };
     const sent = [{ ...feedback[0], sentAt: new Date().toISOString() }];
@@ -196,6 +198,7 @@ test("worker lease operations use only the trusted project and current attempt",
       assert.equal((await job(lease.id)).leaseToken, null);
       assert.equal(nodeSpec.parse((await node()).spec).draft, undefined);
       assert.equal(await db.buildJob.count(), 1);
+      await rejectsUnchanged(() => beat(lease, { reason: "Late progress after stop" }));
       await rejectsUnchanged(() => complete(lease, "stopped"));
     }
   });
