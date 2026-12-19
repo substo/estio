@@ -17,6 +17,10 @@ type EditorProps = {
   capture: Capture | null;
   /** Abort on access loss. Mount a new editor for a new authorization. */
   access: AbortSignal;
+  /** A host check pauses editing and interrupts a pending save without discarding its bytes. */
+  suspended?: boolean;
+  /** Check the live target at submission and receipt time, including before the next render. */
+  isCurrent?: () => boolean;
   initialDraft?: Draft;
   returnFocus: RefObject<HTMLElement | null>;
   save: (note: PreparedLibraryReviewNote, signal: AbortSignal) => Promise<unknown>;
@@ -155,7 +159,7 @@ type Submission =
   | { kind: "draft" | "saved" }
   | { kind: "saving" | "uncertain"; note: PreparedLibraryReviewNote };
 
-function OpenEditor({ capture, originalCapture, access, initialDraft, returnFocus, save, onSaved, onExit, onReattach }:
+function OpenEditor({ capture, originalCapture, access, suspended, isCurrent, initialDraft, returnFocus, save, onSaved, onExit, onReattach }:
   EditorProps & { originalCapture: Capture }) {
   // The host can replace or withdraw the capture. Keep the initial selection for this editor.
   const [selection] = useState(() => normalizeLibraryReviewSelection(originalCapture.selection));
@@ -193,14 +197,15 @@ function OpenEditor({ capture, originalCapture, access, initialDraft, returnFocu
   }, [access]);
 
   useLayoutEffect(() => {
-    if (detached && active.current) {
+    if ((detached || suspended) && active.current) {
       active.current.abort();
       active.current = null;
       const current = latest.current;
       if (current.kind === "saving") show({ kind: "uncertain", note: current.note });
     }
-    if (detached || kind !== "draft") status.current?.focus();
-  }, [detached, kind]);
+    if (detached || suspended || kind !== "draft") status.current?.focus();
+    else if (document.activeElement === status.current) comment.current?.focus();
+  }, [detached, suspended, kind]);
 
   const commentError = proseError(draft.comment, "comment");
   const goalError = proseError(draft.goal, "goal");
@@ -209,7 +214,11 @@ function OpenEditor({ capture, originalCapture, access, initialDraft, returnFocu
     event.preventDefault();
     event.stopPropagation();
     const current = latest.current;
-    if (access.aborted || detached || !selection || leaving.current || current.kind === "saving" || current.kind === "saved") return;
+    if (access.aborted || suspended || detached || !selection || leaving.current || current.kind === "saving" || current.kind === "saved") return;
+    if (isCurrent && !isCurrent()) {
+      setDetached(true);
+      return;
+    }
     let note: PreparedLibraryReviewNote | undefined;
     if (current.kind === "uncertain") {
       note = current.note;
@@ -245,6 +254,11 @@ function OpenEditor({ capture, originalCapture, access, initialDraft, returnFocu
     }
     if (active.current !== attempt || access.aborted) return;
     active.current = null;
+    if (isCurrent && !isCurrent()) {
+      setDetached(true);
+      show({ kind: "uncertain", note });
+      return;
+    }
     if (!receipt) {
       show({ kind: "uncertain", note });
       return;
@@ -266,9 +280,10 @@ function OpenEditor({ capture, originalCapture, access, initialDraft, returnFocu
   }
 
   if (exited) return null;
-  const readOnly = kind !== "draft";
+  const readOnly = !!suspended || kind !== "draft";
   let message = "";
   if (kind === "saved") message = "Comment saved.";
+  else if (suspended) message = "Checking review access…";
   else if (detached) message = readOnly
     ? "The selection changed. The save could not be confirmed here."
     : "The selection changed. Choose where to attach your comment.";
@@ -296,7 +311,7 @@ function OpenEditor({ capture, originalCapture, access, initialDraft, returnFocu
         <FormButton onClick={() => exit()} disabled={kind === "saving" && !detached}>
           {kind === "saved" ? "Done" : "Cancel"}
         </FormButton>
-        {kind !== "saved" && (detached
+        {!suspended && kind !== "saved" && (detached
           ? kind === "draft" && <FormButton variant="primary" onClick={() => exit(true)}>Choose a target</FormButton>
           : <FormButton type="submit" variant="primary" loading={kind === "saving"}>
               {kind === "uncertain" ? "Try again" : "Save comment"}
