@@ -38,3 +38,18 @@ The [reporting route](../../app/api/build/external/route.ts) keeps the existing 
 4. Update each client privately. Keep the worker disabled. Require separate approval for authenticated contact, inventory replacement and reporting. Follow recovery for the read-only contact check. Never probe with `poll` or `--once`. HTTP access cannot establish [startup admission](worker-admission.md), stopped writers or owner authorization.
 5. For rotation, drain callers and replace the affected value on the server and that client. For revocation, remove the affected server secret. Reload all instances through the approved process. Verify the old credential fails before resuming. Revocation cannot stop already dispatched work. Review pending requests, processes and evidence independently.
 6. On uncertainty, keep the affected clients stopped. Correct the registration or restore a reviewed, compatible configuration with fresh separate credentials. Never restore shared access, clear locks or replay actions to test recovery. Keep service activation separate.
+
+## Local evidence
+
+Tested code revision `c06f03095b91a470315f8f3c26c1cadde2c6ad35`. Used the [isolated setup and full-map rehearsal](combined-checks.md) with private Prisma 6.19.2 packages, both generated clients and disposable PostgreSQL 17.10 clusters. Ran the focused tests serially in the scratch copy.
+
+```zsh
+node --import tsx --test --test-concurrency=1 --test-reporter=tap lib/build/{access,external,project-access.db,worker-identity.db,inventory-provenance.db,conversation-scope.db,conversation-claim.db,conversations,talk-policy,story,design-system,worker-leases.db,worker-action-scope.db,worker-action-reports.db}.test.ts
+```
+
+- All 89 tests passed with zero skips. Focused strict TypeScript passed for the Build routes, external CLI, access, external, project, identity, inventory and conversation database fixtures and their imports.
+- [Access tests](../../lib/build/access.test.ts) covered host, bearer, disabled settings, collisions, rotation and selectors. [Route tests](../../lib/build/worker-identity.db.test.ts) used copied tables with identical worker, task, control and thread IDs across two projects. Rejected requests left both ledgers unchanged. Responses omitted credentials, lease tokens, evidence and foreign markers. A valid poll changed only pilot presence and lease expiry. Pause blocked the claim.
+- The [report tests](../../lib/build/project-access.db.test.ts) exercised the HTTP route and direct operator CLI. The HTTP CLI used a fake transport. Conversation relay, approval, action and lease regressions passed.
+- A separate in-process map test passed with 2,437 source records, 9,164 links and 161 pages. A reporting token failed even with matching evidence. Missing evidence and a partial map failed. The repeat changed zero records. The independent synthetic admission check denied replay and kept the receipt private.
+
+These tests used synthetic requests only. They did not verify live credentials, service activation, real T3 ownership, release configuration or deployment. No full build or full application typecheck ran for this task.
