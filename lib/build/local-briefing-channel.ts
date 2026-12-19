@@ -28,6 +28,16 @@ export function checkBlock(block: string) {
   check(result.status === "found" && result.openWork.status === "unknown");
 }
 
+export function decodeBlock(request: string, frame: string) {
+  check(frame.startsWith(request + " "));
+  const encoded = frame.slice(request.length + 1);
+  const bytes = Buffer.from(encoded, "base64");
+  check(bytes.toString("base64") === encoded);
+  const block = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  checkBlock(block);
+  return block;
+}
+
 // Private, lockstep ASCII frames. A partial, unsolicited or pipelined frame
 // cannot become the next request. Never pass parser errors to the other end.
 export function frames(pipe: Duplex, limit: number, onClose?: () => void) {
@@ -108,12 +118,7 @@ export function localBriefingHook(pipe: Duplex, current: () => BriefingRun | und
       const deadline = Date.now() + readWindowMs;
       channel.send(request);
       const frame = await channel.read();
-      check(frame.startsWith(request + " "));
-      const encoded = frame.slice(request.length + 1);
-      const bytes = Buffer.from(encoded, "base64");
-      check(bytes.toString("base64") === encoded);
-      const block = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-      checkBlock(block);
+      const block = decodeBlock(request, frame);
       const digest = receipt(frame);
       check(current() === run && Date.now() < deadline);
       channel.send("ready " + digest);

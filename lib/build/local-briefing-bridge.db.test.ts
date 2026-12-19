@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { getEventListeners, once } from "node:events";
-import { createInterface } from "node:readline";
-import { Duplex } from "node:stream";
+import { getEventListeners } from "node:events";
 import test, { type TestContext } from "node:test";
 import { jobSpec, profileSpec } from "./contract";
 import { inventoryRepository } from "./inventory-evidence";
 import type { LocalEnrollment } from "./local-briefing-bridge";
+import { launch } from "./local-briefing-process.test.fixture";
 import { ownerDelimiter, playbookText } from "./playbook";
 import type { OwnerMemoryRequest } from "./product-memory-api";
 import { planKey } from "./talk-policy";
@@ -80,39 +78,6 @@ async function assigned(t: TestContext) {
   const proof = { caller, jobId, revision: job.revision, policyRevision: 1, talkId, planRunId, subject,
     leaseDigest: createHash("sha256").update(leaseToken).digest("hex"), expiresAtMs: leaseUntil.getTime() };
   return { db, proof, accept, leaseToken };
-}
-
-async function launch(t: TestContext) {
-  const child = spawn(process.execPath, ["--disable-warning=DEP0205", "--import", "tsx", "lib/build/local-briefing-harness.test.fixture.ts"], {
-    env: { NODE_ENV: "test", TSX_DISABLE_CACHE: "1" }, stdio: ["ignore", "pipe", "pipe", "pipe", "pipe"],
-  });
-  const exit = once(child, "close");
-  const pipe = child.stdio[3], control = child.stdio[4];
-  assert.ok(pipe instanceof Duplex && control instanceof Duplex);
-  let logged = false;
-  for (const stream of [child.stdout, child.stderr]) stream!.on("data", () => { logged = true; });
-  const lines = createInterface({ input: control })[Symbol.asyncIterator]();
-  const next = async () => {
-    const line = await lines.next();
-    assert.ok(!line.done);
-    return JSON.parse(line.value);
-  };
-  t.after(async () => {
-    if (child.exitCode === null && !child.signalCode) child.kill();
-    await exit;
-    assert.ok(pipe.destroyed && control.destroyed && !logged);
-  });
-  const { environment, args } = await next();
-  assert.deepEqual(args, []);
-  // macOS may add the Core Foundation encoding key at process startup.
-  assert.deepEqual(environment.filter((key: string) => key !== "__CF_USER_TEXT_ENCODING").sort(),
-    ["NODE_ENV", "TSX_DISABLE_CACHE"]);
-  const command = (name: string) => { control.write(name + "\n"); return next(); };
-  const stop = async () => {
-    control.write("stop\n");
-    assert.deepEqual(await exit, [0, null]);
-  };
-  return { child, pipe, command, stop };
 }
 
 test("one inherited pipe for one enrolled synthetic run", { skip: !bin, timeout: 60_000 }, async t => {

@@ -41,7 +41,8 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw new Error("Unverified first question");
 }
 
-function verify(source: NewConversationVerifier) {
+// Server only. This validates private observations, not access to the database.
+export function verifyQuestionProof(source: NewConversationVerifier) {
   const raw = source.authority();
   const proof = authority.parse(raw);
   check(same(raw, proof) && same(source.enrollment(), proof.enrollment) && same(source.intent(), proof.intent));
@@ -97,8 +98,8 @@ export async function readVerifiedQuestion(source: NewConversationVerifier, sear
   try {
     if (typeof source?.enrollment !== "function" || typeof source.intent !== "function" ||
         typeof source.authority !== "function") return { status: "unsupported" } as const;
-    const proof = verify(source);
-    const recheck = () => check(same(verify(source), proof));
+    const proof = verifyQuestionProof(source);
+    const recheck = () => check(same(verifyQuestionProof(source), proof));
     const result = await db.$transaction(async tx => {
       await authorize(tx, proof, false);
       recheck();
