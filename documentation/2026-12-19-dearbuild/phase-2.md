@@ -355,3 +355,28 @@ The task checkout was clean and had no build output to reclaim. Keep it for inte
 4. **2.6 — Check what the agent receives.** The current Talk poll still sends the existing project playbook and general memory. A saved selection does not give the agent the approved decision. Capture the first outbound prompt with a fake adapter and verify the edition, decision and evidence. Repeat after a rename, revocation and an unavailable reader. Keep live relay disabled pending its separate checks.
 
 Before shared writes, check all readers and rehearse rollback with the new plan fields. Older readers can omit a bound discussion or miss the approval restriction. A review flag cannot stop an already running process. Review legacy links independently.
+
+## Task 2.3b2 — Original feedback and owner review
+
+Included `c0728b6a` as `535c5170`. The [memory service](memory-store.md) stores direct submissions from an authenticated pilot administrator. It checks the confirmed subject, exact node revision and edition inside the transaction. An exact retry returns the original receipt. A changed retry cannot replace the original message. Acceptance and supersession refer to a specific draft and the active revision the owner reviewed.
+
+In the Library rehearsal, two simultaneous submissions stored one copy of the original text, including spaces and line endings. Estio decision 4 kept human notes and reused the source. Draft 5 proposed clearing notes. Decision 4 remained active. Substo decision 2 kept a separate source. The name changed to **Import video** without changing the feedback citation. The database restore reproduced the owner view.
+
+Only the direct owner path has verified sources. The synthetic reviewer and agent in [the offline example](library-history.md) exercise the revision rules. The database service uses direct owner messages for that scenario. It rejects unverified outside histories. A proposal from a coding agent, a copied transcript or a release observation still needs its own proof. No public caller exists.
+
+### First useful briefing
+
+| Step | What a new discussion needs | Acceptance check |
+| --- | --- | --- |
+| 2.5a | The active rule, reason and source for the selected feature or confirmed alias. | Resolve the reviewed ID in one authorized snapshot. Cite Estio decision 4 and feedback 1 together. Keep shared scope visible. Return uncertain or conflicting evidence for review. A failed read cannot mean there are no constraints. |
+| 2.5b | A match for “Improve how we add videos” without a selected feature. | Search authorized names, approved aliases, current guidance and applicable links. Rank in PostgreSQL. Test singular and plural terms, close alternatives, ambiguous and unrelated results. Never assign a subject from free text. |
+| 2.5c | A short account of work already in progress, plus evidence of current behavior. | Verify explicit links to the same subject and applicable edition. Separate pending work, approved intent and release evidence. Show unknown delivery status until independent evidence is available. |
+| 2.6 | The same briefing at the start of a new conversation and before a change. | Capture the actual prompt with a fake adapter. Require fresh evidence after a scope change. Show a missing connection explicitly. Keep approval and execution separate from retrieval. |
+
+Build the owner review surface in parallel with retrieval once its service contract is stable. Present the original note, current guidance and proposed change together. Keep private details out of the briefing. Do not have a briefing concatenate owner history pages. The 20-item page limit controls display only. Separate reads can observe different commits.
+
+### Combined checks at 535c5170
+
+The [isolated suite](combined-checks.md) passed 449 Node tests with zero skips, seven Python tests and focused strict TypeScript. This run includes the Talk selection and owner review regressions. The inventory fixture stored 2,447 records, 9,214 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated authorization failed as expected.
+
+The task checkout was clean, with no build output to reclaim. It remains available for integration because the work is unpublished. No shared database, live request, full build, push or deployment was involved.
