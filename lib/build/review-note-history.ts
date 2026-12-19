@@ -166,6 +166,22 @@ async function savedNote(tx: Tx, scope: Scope, eventId: string): Promise<SavedNo
   };
 }
 
+function rejectAssociationSelectors(request: Request) {
+  const selector = /^x(?:dearbuild|build|estio)?(?:review)?(?:realm|target|feature|association|change|scope|evidence|inventory|page|edge)(?:id|key|revision|digest)?$/;
+  for (const name of request.headers.keys()) {
+    if (selector.test(name.replace(/[-_.]/g, ""))) throw new BuildForbidden();
+  }
+}
+
+/** Internal index projection. Require the original memory POST, even for an empty list. */
+export function withLibraryReviewIndex<T>(entry: ReviewHistoryEntry, read: (
+  tx: Pick<Tx, "$queryRaw">, scope: Readonly<Scope>,
+) => Promise<T>) {
+  if (!entry?.actor) throw new BuildForbidden();
+  rejectAssociationSelectors(entry.request);
+  return readAsAuthor({ ...entry }, read, "ReadCommitted");
+}
+
 // Private association operations need the same history gate *before* the body,
 // including a baseline for a delete/reinsert under the same membership key.
 export async function pinLibraryAssociationOwner(request: Request) {
@@ -178,10 +194,7 @@ export async function pinLibraryAssociationOwner(request: Request) {
   if (initial.userId !== actor.clerkUserId || request.bodyUsed || requestParams(request).size ||
       !associationRequestBound(request)) throw new BuildForbidden();
 
-  const selector = /^x(?:dearbuild|build|estio)?(?:review)?(?:realm|target|feature|association|change|scope|evidence|inventory|page|edge)(?:id|key|revision|digest)?$/;
-  for (const name of request.headers.keys()) {
-    if (selector.test(name.replace(/[-_.]/g, ""))) throw new BuildForbidden();
-  }
+  rejectAssociationSelectors(request);
 
   async function session() {
     await ownerSession(entry);

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { featureId, id, processId } from "./contract";
 import type { OwnerBriefingPreviewRequest } from "./briefing-preview-api";
+import type { FeatureCommentsRequest } from "./feature-comments-api";
 import type { PendingDecisionsRequest } from "./pending-decisions-api";
 import type { OwnerDiscussionsRequest } from "./subject-discussions-api";
 import type { OwnerOverviewRequest } from "./product-overview-api";
@@ -19,6 +20,7 @@ export const ownerMemoryTarget = z.discriminatedUnion("kind", [
 export type OwnerMemoryTarget = z.infer<typeof ownerMemoryTarget>;
 export type OwnerMemoryRequest =
   | OwnerBriefingPreviewRequest
+  | FeatureCommentsRequest
   | OwnerOverviewRequest
   | OwnerDiscussionsRequest
   | PendingDecisionsRequest

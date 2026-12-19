@@ -2,6 +2,8 @@ import { z } from "zod";
 import { readBriefingPreview } from "@/lib/build/briefing-preview";
 import { ownerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
 import { readProductOverview } from "@/lib/build/briefing-work";
+import { readFeatureComments } from "@/lib/build/feature-comments";
+import { featureCommentsFor, featureCommentsRequest } from "@/lib/build/feature-comments-api";
 import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overview-api";
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
 import { readPendingDecisions } from "@/lib/build/pending-decisions";
@@ -25,7 +27,7 @@ const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
-  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest,
+  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest, featureCommentsRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -52,6 +54,11 @@ export async function POST(request: Request) {
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
     const entry = { request, actor, sessionId: initial.sessionId };
+    if (input.action === "feature-comments") {
+      const result = await readFeatureComments(input.target, entry);
+      if (result === "conflict") return failure(409, "Product memory conflict");
+      return Response.json(featureCommentsFor(input.target).parse(result), { headers });
+    }
     if (input.action === "read-review-note-routing") {
       const result = await readRoutingStatus(input.eventId, entry);
       if (result === "busy") return failure(409, "Product memory conflict");
