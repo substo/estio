@@ -1,6 +1,6 @@
 # DearBuild local integration checks
 
-Use a clean test candidate on the Mac. Run the first block as a fresh zsh script from the checkout root. The exit trap clears the temporary copy. The source copy comes from the current commit. The pre-project schema and the earlier strict node reader come from release revision `3b7c7ee7`. Both revisions must exist locally. Use the existing dependency link. Verify the PostgreSQL 17 tools and local Chrome are present. The access denial tests use the real React views with intercepted responses. The Library owner test passes captured requests through middleware and handlers with simulated Clerk and disposable PostgreSQL. No database URL, session, worker environment or API credentials are needed.
+Use a clean test candidate on the Mac. Run the first block as a fresh zsh script from the checkout root. Keep both client generations inside the checked Python block. A missing shell variable or a linked client path must stop the run. The exit trap clears the temporary copy. The source copy comes from the current commit. The pre-project schema and the earlier strict node reader come from release revision `3b7c7ee7`. Both revisions must exist locally. Use the existing dependency link. Verify the PostgreSQL 17 tools and local Chrome are present. The access denial tests use the real React views with intercepted responses. The Library owner test passes captured requests through middleware and handlers with simulated Clerk and disposable PostgreSQL. No database URL, session, worker environment or API credentials are needed.
 
 The commands generate both clients in a temporary directory. They copy Prisma packages privately and link the existing dependencies and public assets for reading. The URL on port 1 only satisfies client initialization. Database tests create their own private PostgreSQL clusters. Keep the tests offline and review any new tests before adding them to the suite.
 
@@ -27,9 +27,19 @@ git show 3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:prisma/schema.prisma | sed '/p
 git show 3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:lib/build/contract.ts > "$fixture/lib/build/prior-reader.ts"
 export SCAN_ROOT="$PWD"
 cd "$fixture"
-node node_modules/prisma/build/index.js generate --schema legacy.prisma
+python3 - "${fixture:?Missing isolated checkout}" <<'PY'
+from pathlib import Path
+import subprocess,sys
+root=Path(sys.argv[1]).resolve(strict=True)
+if root.parent!=Path('/tmp').resolve() or not root.name.startswith("dearbuild-suite.") or root!=Path.cwd():
+    sys.exit("Refusing Prisma generation outside the isolated checkout")
+for schema in ("legacy.prisma","prisma/schema.prisma"):
+    for file in (schema,"node_modules/prisma/build/index.js","node_modules/@prisma/client","node_modules/.prisma/client","legacy-client"):
+        if (root/file).resolve()!=root/file:
+            sys.exit("Refusing a linked Prisma input or output")
+    subprocess.run(["node","node_modules/prisma/build/index.js","generate","--schema",schema],cwd=root,check=True)
+PY
 export DEARBUILD_TEST_LEGACY_CLIENT="$PWD/legacy-client"
-node node_modules/prisma/build/index.js generate --schema prisma/schema.prisma
 node -e 'if(!require("@prisma/client").Prisma.ModelName.BuildProject)process.exit(1)'
 node --import tsx --test --test-concurrency=2 --test-reporter=tap lib/build/*.test.ts lib/auth/{dearbuild-product-routing,host-brand,host-routing-policy,estio-public-site-policy}.test.ts lib/website-redirects/{editor-path,policy}.test.ts lib/website/{action-authority.test.ts,knowledge-publication.test.tsx} components/app-shell/app-shell.test.ts 'app/(main)/settings/integrations/whatsapp/whatsapp-routes.contract.test.ts' 'app/(main)/dearbuild/status.test.ts' 'app/(main)/dearbuild/'*.browser.test.ts tests/dearbuild-picker/picker.browser.test.ts | tee result.log | awk '/^not ok|^# (tests|pass|fail|skipped|duration_ms)|error: / {print substr($0,1,240)}' || { grep -A20 "^[[:space:]]*not ok" result.log | head -85;exit 1; }
 grep -q '^# skipped 0$' result.log
