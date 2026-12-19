@@ -7,7 +7,8 @@ export const reviewHeaders = { "Cache-Control": "private, no-store", "Referrer-P
 
 const actionHeader = "x-dearbuild-review-action";
 const proofHeader = "x-dearbuild-review-proof";
-const allowed = [actionHeader, proofHeader, launchHeader];
+const referenceHeader = "x-dearbuild-review-document";
+const allowed = [actionHeader, proofHeader, launchHeader, referenceHeader];
 const selector = /^[a-f0-9]{32}$/;
 const credential = /^[gs]\.[a-f0-9]{64}$/;
 const maxLaunches = 8;
@@ -51,9 +52,23 @@ export function validReviewDocumentCookies(raw: string, tenant: string) {
   return reviewCookies(raw, tenant)?.size === 0;
 }
 
+function validReviewNames(h: Headers) {
+  for (const name of h.keys()) {
+    const normalized = name.replace(/[^a-z0-9]/g, "");
+    if (/^x?(dearbuild|build|review)/.test(normalized) && !allowed.includes(name)) return false;
+    if (/^x?(action|tabproof|grant|granttoken|sessiontoken|launch|launchid|document|documentreference)$/.test(normalized)) return false;
+    if (normalized === "xstudiotenant" && name !== "x-studio-tenant") return false;
+    if (normalized.startsWith("xmiddlewarerequestxdearbuildreview")) return false;
+  }
+  return true;
+}
+
 export function reviewInput(req: Request) {
   const h = req.headers;
   const action = h.get(actionHeader), proof = h.get(proofHeader), launch = h.get(launchHeader);
+  const reference = h.get(referenceHeader);
+  // Headers joins repeated fields with a comma. Never split or select one.
+  if (reference !== null && (action !== "exchange" || !/^[0-9a-f]{64}$/.test(reference))) return null;
   const tenant = h.get("x-studio-tenant");
   const raw = h.get("cookie") ?? "";
   if (req.method !== "POST" || req.url !== new URL(req.url).origin + reviewPath ||
@@ -67,12 +82,7 @@ export function reviewInput(req: Request) {
       h.has("proxy-authorization") || h.has("x-middleware-set-cookie") || h.has("x-middleware-override-headers") ||
       h.get("referer") !== (action === "issue" ? "https://estio.co/dearbuild" : "https://estio.co/studio/library") ||
       !tenant || !/^[A-Za-z0-9_-]{1,255}$/.test(tenant) || !proof || !/^[0-9a-f]{64}$/.test(proof)) return null;
-  for (const name of h.keys()) {
-    const normalized = name.replace(/[^a-z0-9]/g, "");
-    if (/^x?(dearbuild|build|review)/.test(normalized) && !allowed.includes(name)) return null;
-    if (/^x?(action|tabproof|grant|granttoken|sessiontoken|launch|launchid)$/.test(normalized)) return null;
-    if (normalized === "xstudiotenant" && name !== "x-studio-tenant") return null;
-  }
+  if (!validReviewNames(h)) return null;
   const cookies = reviewCookies(raw, tenant);
   if (!cookies) return null;
   if (action === "issue") {
@@ -83,10 +93,10 @@ export function reviewInput(req: Request) {
   if (!launch || !selector.test(launch)) return null;
   const value = cookies.get(launch);
   if (!value || value[0] !== (action === "exchange" ? "g" : "s")) return null;
-  return { action, proof, launch, secret: value.slice(2) } as const;
+  return { action, proof, launch, secret: value.slice(2), reference } as const;
 }
 
 export function sameReviewHeaders(req: Headers, ambient: Headers) {
-  return [...allowed, "cookie", "referer", "sec-fetch-mode", "sec-fetch-dest"].every(
+  return validReviewNames(ambient) && [...allowed, "cookie", "referer", "sec-fetch-mode", "sec-fetch-dest"].every(
     name => req.get(name) === ambient.get(name));
 }

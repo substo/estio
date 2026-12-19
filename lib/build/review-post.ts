@@ -1,29 +1,32 @@
 import "server-only";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
 import { reviewPath } from "@/lib/auth/host-routing-policy";
 import {
   cookiePrefix, launchHeader, reviewEnabled, reviewHeaders, reviewInput, sameReviewHeaders,
 } from "@/lib/auth/dearbuild-review-http";
 import {
-  checkReviewSession, endReviewSession, exchangeReviewGrant, issueReviewGrant, submitLibraryReviewNote,
+  checkReviewSession, endReviewSession, exchangeLibraryReviewDocument, exchangeReviewGrant, issueReviewGrant,
+  readLibraryReviewOpening, submitLibraryReviewNote,
 } from "./review-authority";
+import {
+  captureCorrelation, currentView, documentGrantProof, launchProof, samePublication, type ReviewPostEvidence,
+} from "./review-document-evidence";
 import type { VerifyLibraryCapture } from "./review-note-capture";
 
-// Only the server supplies this dependency. Each sample must independently
-// verify the document for this request, launch-bound session and actor.
-type VerifyReviewCapture = (
-  request: Request, sessionBinding: string, scope: Parameters<VerifyLibraryCapture>[0],
-) => ReturnType<VerifyLibraryCapture>;
+function verifyDocument(request: Request, sessionBinding: string, evidence: ReviewPostEvidence): VerifyLibraryCapture {
+  return async scope => {
+    // Snapshot the live view before waiting for the ticket and fresh route
+    // observations. The private correlation alone grants no authority.
+    const live = await currentView(evidence.readLiveView, request, sessionBinding, scope);
+    const opening = await readLibraryReviewOpening(request, sessionBinding, scope, evidence.readServing);
+    if (!opening || !samePublication(opening, live.captured)) return null;
+    return { routeTemplate: live.routeTemplate, view: live.view, serving: opening, captured: live.captured };
+  };
+}
 
 function deny(status = 403) {
   return new Response(null, { status, headers: reviewHeaders });
-}
-
-// Bind the public random cookie selector as well as the independent tab proof.
-// Renaming a cookie must not make its ticket usable under another launch.
-function binding(proof: string, launch: string) {
-  return createHash("sha256").update("dearbuild.review.http.v1:" + launch + ":" + proof).digest("hex");
 }
 
 function success(launch: string, kind: "grant" | "session" | "clear", secret = "") {
@@ -35,21 +38,36 @@ function success(launch: string, kind: "grant" | "session" | "clear", secret = "
   return new Response(null, { status: 204, headers });
 }
 
-export async function handleReviewPost(request: Request, verifyCapture: VerifyReviewCapture | null) {
+export async function handleReviewPost(request: Request, evidence: ReviewPostEvidence | null) {
   if (!reviewEnabled()) return deny(404);
   try {
+    const ambient = await headers();
     const input = reviewInput(request);
-    if (!input || !sameReviewHeaders(request.headers, await headers())) return deny();
+    if (!input || !sameReviewHeaders(request.headers, ambient) || request.signal.aborted) return deny();
+    // Select the protocol on the server. Missing evidence cannot turn a
+    // document request into a session-only exchange.
+    if (evidence !== null && (typeof evidence.readServing !== "function" || typeof evidence.readLiveView !== "function")) {
+      return deny();
+    }
     if (input.action === "issue") {
       const launch = randomBytes(16).toString("hex");
       if (input.cookies.has(launch)) return deny();
-      const grant = await issueReviewGrant(request, binding(input.proof, launch));
+      const proof = evidence ? documentGrantProof(launch, input.proof) : launchProof(launch, input.proof);
+      const grant = await issueReviewGrant(request, proof);
       return success(launch, "grant", grant.take());
     }
     const { action, proof, launch, secret } = input;
-    const tab = binding(proof, launch);
+    const tab = launchProof(launch, proof);
     if (action === "exchange") {
-      const session = await exchangeReviewGrant(request, tab, secret);
+      let session;
+      if (evidence) {
+        if (!input.reference) return deny();
+        session = await exchangeLibraryReviewDocument(request, input.reference, evidence.readServing);
+      } else {
+        if (input.reference !== null) return deny();
+        session = await exchangeReviewGrant(request, tab, secret);
+      }
+      if (!reviewEnabled() || request.signal.aborted) return deny();
       return success(launch, "session", session.take());
     }
     if (action === "end") {
@@ -57,12 +75,9 @@ export async function handleReviewPost(request: Request, verifyCapture: VerifyRe
       return success(launch, "clear");
     }
     if (action === "note") {
-      if (!verifyCapture) return deny();
-      // Private correlation only. The transaction verifies the ticket itself.
-      const sessionBinding = createHmac("sha256", Buffer.from(secret, "hex"))
-        .update("dearbuild.review.capture.v1:" + tab).digest("hex");
+      if (!evidence) return deny();
       const { eventId, recordedAt } = await submitLibraryReviewNote(request, tab, secret,
-        scope => verifyCapture(request, sessionBinding, scope));
+        verifyDocument(request, captureCorrelation(secret, tab), evidence));
       if (!reviewEnabled() || request.signal.aborted) return deny();
       return Response.json({ eventId, recordedAt }, { headers: reviewHeaders });
     }

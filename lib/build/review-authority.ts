@@ -15,7 +15,7 @@ import { requestParams } from "./http";
 import { ownerRequestActor, readOwnerRequest, readOwnerRequestBytes } from "./owner-request";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import {
-  captureCorrelation, currentPublication, documentCommitment, launchProof, openingDigest, openingPublication,
+  captureCorrelation, currentPublication, documentCommitment, documentGrantProof, launchProof, openingDigest, openingPublication,
   samePublication, type ReadInitialDocument, type ReadServingPublication,
 } from "./review-document-evidence";
 import { getReviewHostHint, type LibraryReviewPage } from "./review-host-gate";
@@ -451,14 +451,15 @@ async function checkOpening(binding: Verified, tab: string, session: string, pub
   requireReview(window.start <= now && now < window.end && reviewEnabled() && !binding.request.signal.aborted);
 }
 
-/** The future private transport supplies exactly one reference separately.
- * The launch, proof and grant must come from the original authenticated POST. */
+/** Match the adapter's reference to the original authenticated POST on every sample. */
 export async function exchangeLibraryReviewDocument(request: Request, reference: string, read: ReadServingPublication) {
   try {
     requireReview(typeof reference === "string" && secret.test(reference) && typeof read === "function");
-    const { launch, proof, secret: grant } = await documentInput(request, "exchange");
+    const input = await documentInput(request, "exchange");
+    requireReview(input.reference === reference);
+    const { launch, proof, secret: grant } = input;
     const tab = launchProof(launch, proof);
-    const issue = launchProof(launch, documentCommitment(reference, proof));
+    const issue = documentGrantProof(launch, documentCommitment(reference, proof));
     const binding = await requestBinding(request);
     await readOwnerRequest(request, targetBody);
     await verify(db, binding, false);
@@ -468,7 +469,7 @@ export async function exchangeLibraryReviewDocument(request: Request, reference:
     const recheck = async (phase: "tickets" | "locked" | "delivery") => {
       requireReview(samePublication(opening, await currentPublication(read, scope)));
       const latest = await documentInput(request, "exchange");
-      requireReview(latest.launch === launch && latest.proof === proof && latest.secret === grant);
+      requireReview(latest.reference === reference && latest.launch === launch && latest.proof === proof && latest.secret === grant);
       if (phase === "delivery") {
         await verify(db, binding, false);
         await checkOpening(binding, tab, session, opening);

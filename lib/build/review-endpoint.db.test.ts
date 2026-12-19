@@ -4,12 +4,15 @@ import test from "node:test";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { chromium, type Page } from "playwright";
+import type { Publication } from "./release-publication";
+import type { ReviewPostEvidence } from "./review-document-evidence";
 import { prepareLibraryReviewNote } from "./review-note";
 import { body, endpoint, locationId, member, origin, reviewFixture } from "./review-authority.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const actionHeader = "x-dearbuild-review-action", proofHeader = "x-dearbuild-review-proof";
 const launchHeader = "x-dearbuild-review-launch", prefix = "__Secure-DearBuild-Review-";
+const referenceHeader = "x-dearbuild-review-document";
 const location = "active_location_id=" + locationId;
 const random = () => randomBytes(32).toString("hex");
 const metadata = { "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin", "sec-fetch-dest": "empty" };
@@ -18,7 +21,7 @@ type Overrides = Record<string, string | null>;
 
 test("Review POST through the Estio middleware on disposable PostgreSQL", { skip: !bin }, async t => {
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
-  const { sql, db, session, request, select, ambient, blocked } = await reviewFixture(t, bin!);
+  const { sql, db, session, request, select, ambient, blocked, authority } = await reviewFixture(t, bin!);
   const run = (statement: string) => sql("-c", statement);
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("External lookup"));
   const clerk = t.mock.fn();
@@ -163,8 +166,8 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
     assert.equal(await db.buildReviewTicket.count(), 0);
   });
 
-  async function issueGrant() {
-    const response = await send(make());
+  async function issueGrant(proof = a, post = POST) {
+    const response = await send(make({ [proofHeader]: proof }), post);
     assert.equal(response.status, 204);
     const launch = response.headers.get(launchHeader)!;
     assert.ok(/^[0-9a-f]{32}$/.test(launch));
@@ -172,17 +175,19 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
     assert.equal(set.length, 1);
     const [pair, attributes] = set[0].split("; Path=");
     assert.equal(attributes, "/api/build/review; Max-Age=30; Secure; HttpOnly; SameSite=Strict");
-    assert.ok(pair.startsWith(prefix + launch + "=g.") && !pair.includes(a));
+    assert.ok(pair.startsWith(prefix + launch + "=g.") && !pair.includes(proof));
     return { [actionHeader]: "exchange", [launchHeader]: launch, cookie: location + "; " + pair, referer: origin + "/studio/library" };
   }
-  async function exchange(grant: Awaited<ReturnType<typeof issueGrant>>) {
-    const response = await send(make(grant));
+  async function exchange(grant: Awaited<ReturnType<typeof issueGrant>>, post = POST, reference?: string, proof = a) {
+    const response = await send(make({ ...grant, [proofHeader]: proof, [referenceHeader]: reference ?? null }), post);
     assert.equal(response.status, 204);
-    assert.ok(!response.headers.has(launchHeader));
+    assert.deepEqual([...response.headers.keys()].sort(), ["cache-control", "referrer-policy", "set-cookie"]);
+    assert.equal(response.headers.getSetCookie().length, 1);
     const [pair, attributes] = response.headers.getSetCookie()[0].split("; Path=");
     assert.equal(attributes, "/api/build/review; Max-Age=600; Secure; HttpOnly; SameSite=Strict");
-    assert.ok(pair.startsWith(prefix + grant[launchHeader] + "=s.") && !pair.includes(a));
-    return { ...grant, [actionHeader]: "check", cookie: location + "; " + pair };
+    assert.ok(pair.startsWith(prefix + grant[launchHeader] + "=s.") && !pair.includes(proof));
+    if (reference) assert.ok(!pair.includes(reference));
+    return { ...grant, [proofHeader]: proof, [actionHeader]: "check", cookie: location + "; " + pair };
   }
 
   await t.test("renaming, wrong proof, uncertain exchange, replay and one-time end", async () => {
@@ -266,27 +271,164 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
 
   await t.test("note requires the original session, exact bytes and a trusted live capture", async t => {
     const { handleReviewPost } = await import("./review-post");
-    const current = await exchange(await issueGrant());
-    assert.equal((await send(make(current))).status, 204);
-    const other = await exchange(await issueGrant());
-    const note = { ...current, [actionHeader]: "note" };
+    Object.assign(session, { sessionStatus: "active" });
     const prepare = () => prepareLibraryReviewNote({
       comment: " Keep Café 📝\r\n ", goal: "Keep both lines",
       selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "wide" },
     })!;
     const prepared = prepare();
     const input = prepared.body;
-    const requestNote = (overrides: Overrides = {}, bytes = input) => make({ ...note, ...overrides }, endpoint, bytes);
     const captured = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b".repeat(64),
       at: "2026-12-19T13:00:00.123456+00:00", slot: "blue" } as const;
     const republished = { ...captured, at: "2026-12-19T13:00:00.123457+00:00" };
-    let serving: typeof republished = captured;
+    let serving: Publication = captured;
     let live = true;
     const bindings = new Set<string>();
-    const save = (req: NextRequest) => send(req, original => handleReviewPost(original, async (source, key, scope) => {
-      if (source !== req || !source.bodyUsed || scope.locationId !== locationId || scope.reviewerId !== "private-admin") return null;
-      bindings.add(key);
-      return live ? { routeTemplate: "/studio/library", view: "saved-sources", serving, captured } : null;
+    const target = { origin, routeTemplate: "/studio/library", view: "saved-sources" } as const;
+    const evidence: ReviewPostEvidence = {
+      readServing: async scope => {
+        assert.ok(Object.isFrozen(scope) && scope.locationId === locationId && scope.reviewerId === "private-admin");
+        return { ...target, serving };
+      },
+      readLiveView: async (source, key, scope) => {
+        assert.ok(source.bodyUsed && Object.isFrozen(scope));
+        assert.equal(scope.locationId, locationId);
+        assert.equal(scope.reviewerId, "private-admin");
+        bindings.add(key);
+        return live ? { ...target, captured } : null;
+      },
+    };
+    const documented = (req: Request) => handleReviewPost(req, evidence);
+    async function documentGrant(proof = a) {
+      // Simulate only the original authorized Library render and its two observations.
+      request({ method: "GET", url: origin + target.routeTemplate, body: null,
+        headers: { "x-studio-tenant": null, "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
+        "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin", "sec-fetch-dest": "document",
+        "sec-fetch-user": "?1", referer: origin + "/dearbuild", cookie: location } });
+      const delivery = await authority.openLibraryReviewDocument({
+        path: target.routeTemplate, searchParams: {}, view: "sources", locationId,
+        access: { app: "estio", locationId, userId: "clerk", role: "ADMIN" },
+      }, async () => ({ ...target, method: "GET", originalTarget: target.routeTemplate, initialDocument: true,
+        rendered: captured, serving }));
+      assert.ok(delivery);
+      const reference = delivery.take();
+      const commitment = createHash("sha256").update("dearbuild.review.document.v1:" + reference + ":" + proof).digest("hex");
+      const grant = await issueGrant(commitment, documented);
+      return { reference, commitment, grant, headers: { ...grant, [proofHeader]: proof, [referenceHeader]: reference } };
+    }
+
+    await t.test("document header is private, exact and Exchange-only in both gates", async () => {
+      const { headers, reference } = await documentGrant();
+      const ordinaryGrant = await issueGrant();
+      await denial(send(make(ordinaryGrant), documented));
+      await denial(send(make({ ...ordinaryGrant, [referenceHeader]: reference }), documented));
+      await denial(send(make({ ...ordinaryGrant, [referenceHeader]: reference })));
+      const ordinary = await exchange(ordinaryGrant);
+      const invalid = [
+        make({ [referenceHeader]: reference }),
+        ...["check", "end", "note"].map(action => make({ ...ordinary, [actionHeader]: action, [referenceHeader]: reference })),
+        ...["", "A".repeat(64), "z".repeat(64), reference.slice(1), reference + "0", reference + "," + reference]
+          .map(value => make({ ...headers, [referenceHeader]: value })),
+        make({ ...headers, "x_dearbuild_review_document": reference }),
+        make({ ...headers, "x-document-reference": reference }),
+        make({ ...headers, "x-middleware-request-x-dearbuild-review-document": reference }),
+      ];
+      const duplicate = make(headers);
+      duplicate.headers.append(referenceHeader, reference);
+      const before = clerk.mock.callCount();
+      for (const req of [...invalid, duplicate]) {
+        await rejected(req);
+        await denial(documented(req));
+        assert.ok(!req.bodyUsed);
+      }
+      assert.equal(clerk.mock.callCount(), before);
+      for (const key of [referenceHeader, "x_dearbuild_review_document"]) {
+        const req = make(headers);
+        ambient().set(key, random());
+        await denial(send(req, documented));
+        assert.ok(!req.bodyUsed);
+      }
+      const stripped = make(headers);
+      ambient().delete(referenceHeader);
+      await denial(send(stripped, documented));
+      for (const bytes of [body.padEnd(65537), '{"routeTemplate":"/other",' + body.slice(1),
+        '{"reference":"' + reference + '",' + body.slice(1)]) {
+        await denial(send(make(headers, endpoint, bytes), documented));
+      }
+      await denial(send(make({ ...headers, "x-publication": captured.at }), documented));
+      await denial(send(make({ ...ordinary, [actionHeader]: "note" }, endpoint, input), documented));
+      assert.equal(await db.buildReviewNote.count(), 0);
+      assert.equal((await send(make(ordinary))).status, 204);
+      bindings.clear();
+    });
+
+    await t.test("committed exchange with a stale response stays spent and delivers no cookie", async () => {
+      const { headers } = await documentGrant();
+      const count = () => db.buildReviewTicket.count({ where: { openingDigest: { not: null } } });
+      const before = await count();
+      run(`CREATE FUNCTION hold_exchange() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_advisory_xact_lock(9018); RETURN NEW; END $$;
+        CREATE CONSTRAINT TRIGGER hold_exchange AFTER INSERT ON "BuildReviewTicket" DEFERRABLE INITIALLY DEFERRED
+          FOR EACH ROW EXECUTE FUNCTION hold_exchange()`);
+      await denial(blocked("SELECT pg_advisory_xact_lock(9018)", () => send(make(headers), documented),
+        async () => { serving = republished; }));
+      run('DROP TRIGGER hold_exchange ON "BuildReviewTicket"; DROP FUNCTION hold_exchange()');
+      serving = captured;
+      assert.equal(await count(), before + 1);
+      await denial(send(make(headers), documented));
+    });
+
+    const first = await documentGrant(), second = await documentGrant(b);
+    await t.test("neither missing evidence nor the commitment can downgrade a document grant", async t => {
+      const { headers, grant, commitment, reference } = first;
+      const before = await db.buildReviewTicket.count();
+      const logs = (["log", "warn", "error", "info", "debug"] as const).map(method => t.mock.method(console, method, () => {}));
+      const unconfigured = make(headers);
+      await denial(send(unconfigured));
+      assert.ok(!unconfigured.bodyUsed);
+      const incomplete = { readServing: evidence.readServing } as ReviewPostEvidence;
+      await denial(send(make(headers), req => handleReviewPost(req, incomplete)));
+      await denial(send(make(grant), documented));
+      await denial(send(make({ ...grant, [proofHeader]: commitment }), documented));
+      await denial(send(make({ ...grant, [proofHeader]: commitment })));
+      await denial(send(make(headers), req => handleReviewPost(req, { ...evidence, readServing: async () => null })));
+      await denial(send(make(headers), req => handleReviewPost(req, { ...evidence, readServing: async () => {
+        throw new Error([reference, grant.cookie, a, commitment].join(" "));
+      } })));
+      assert.ok(logs.every(log => log.mock.callCount() === 0));
+      assert.equal(await db.buildReviewTicket.count(), before);
+    });
+
+    await t.test("only the original reference, proof, cookie, selector and publication work together", async () => {
+      const { headers, grant } = first;
+      const key = grant[launchHeader], other = second.grant[launchHeader];
+      for (const patch of [
+        { [proofHeader]: b }, { [referenceHeader]: second.reference },
+        { [launchHeader]: other, cookie: grant.cookie.replace(key, other) },
+        { cookie: second.grant.cookie.replace(other, key) },
+      ]) await denial(send(make({ ...headers, ...patch }), documented));
+      const req = make(headers);
+      await denial(send(req, original => handleReviewPost(original, { ...evidence, readServing: async scope => {
+        original.headers.set(referenceHeader, second.reference);
+        ambient().set(referenceHeader, second.reference);
+        return evidence.readServing(scope);
+      } })));
+      for (serving of [republished, { ...captured, buildId: "other" }]) {
+        await denial(send(make(headers), documented));
+      }
+      serving = captured;
+    });
+    const current = await exchange(first.grant, documented, first.reference);
+    await denial(send(make(first.headers), documented));
+    assert.equal((await send(make(current))).status, 204);
+    const other = await exchange(second.grant, documented, second.reference, b);
+    const note = { ...current, [actionHeader]: "note" };
+    const requestNote = (overrides: Overrides = {}, bytes = input) => make({ ...note, ...overrides }, endpoint, bytes);
+    const save = (req: NextRequest) => send(req, original => handleReviewPost(original, {
+      ...evidence, readLiveView: async (source, key, scope) => {
+        assert.equal(source, req);
+        return evidence.readLiveView(source, key, scope);
+      },
     }));
     run(`INSERT INTO "BuildJob" (id,key,spec,approval,"updatedAt") VALUES ('job','work','{}','{"existing":true}',now())`);
     const work = () => Promise.all([db.buildJob.findMany(), db.buildMemoryEvent.findMany(), db.buildTalk.findMany(),
@@ -295,12 +437,28 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
     const tickets = () => db.buildReviewTicket.findMany({ orderBy: { verifier: "asc" } });
     const originalTickets = await tickets();
 
+    await t.test("matching live and serving observations cannot replace the original opening", async () => {
+      for (const changed of [republished, { ...captured, buildId: "other" }]) {
+        const readLiveView: ReviewPostEvidence["readLiveView"] = async () => ({ ...target, captured: changed });
+        const attempt = () => send(requestNote(), req => handleReviewPost(req, { ...evidence, readLiveView }));
+        await denial(attempt());
+        serving = changed;
+        await denial(attempt());
+        serving = captured;
+      }
+      await denial(send(requestNote(), req => handleReviewPost(req, { ...evidence, readServing: async () => null })));
+      await denial(send(requestNote(), req => handleReviewPost(req, { ...evidence, readLiveView: async () => null })));
+      await denial(send(requestNote(), req => handleReviewPost(req, { ...evidence,
+        readLiveView: async () => ({ ...target, captured, extra: true }) })));
+      assert.equal(await db.buildReviewNote.count(), 0);
+    });
+
     await t.test("disabled gates and the unconfigured Next route never read the note", async () => {
       delete process.env[enabled];
       const closed = requestNote();
       await rejected(closed);
       await denial(POST(closed), 404);
-      await denial(handleReviewPost(closed, async () => null), 404);
+      await denial(documented(closed), 404);
       assert.ok(!closed.bodyUsed);
       process.env[enabled] = "1";
       const unconfigured = requestNote();
@@ -321,7 +479,7 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
       for (const overrides of invalid) {
         const req = requestNote(overrides);
         await rejected(req);
-        await denial(handleReviewPost(req, async () => null));
+        await denial(documented(req));
         assert.ok(!req.bodyUsed);
       }
       const mismatch = requestNote();
@@ -334,7 +492,9 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
       }
       await denial(save(requestNote({ "x-publication": captured.at })));
       await denial(save(requestNote({ "content-type": "text/plain" })));
-      await denial(send(requestNote(), req => handleReviewPost(req, async () => { throw new Error("private-capture"); })));
+      await denial(send(requestNote(), req => handleReviewPost(req, {
+        ...evidence, readLiveView: async () => { throw new Error("private-capture"); },
+      })));
       assert.equal(await db.buildReviewNote.count(), 0);
     });
 

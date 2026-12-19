@@ -8,7 +8,7 @@ import type { VerifyLibraryCapture } from "./review-note-capture";
 
 type Scope = Parameters<VerifyLibraryCapture>[0];
 
-// Both readers are trusted, request-local dependencies. No defaults. The render
+// All readers are trusted, request-local dependencies. No defaults. The render
 // reader must identify the original ingress and the artifact rendering this
 // response independently of the current routing observation.
 const serving = z.object({
@@ -23,8 +23,18 @@ const initial = serving.extend({
   initialDocument: z.literal(true),
   rendered: publication,
 });
+const liveView = serving.omit({ serving: true }).extend({ captured: publication });
 export type ReadInitialDocument = (scope: Scope) => Promise<z.infer<typeof initial> | null>;
 export type ReadServingPublication = (scope: Scope) => Promise<z.infer<typeof serving> | null>;
+export type ReviewPostEvidence = Readonly<{
+  readServing: ReadServingPublication;
+  readLiveView: (request: Request, sessionBinding: string, scope: Scope) => Promise<z.infer<typeof liveView> | null>;
+}>;
+
+export async function currentView(read: ReviewPostEvidence["readLiveView"], request: Request,
+  sessionBinding: string, scope: Scope) {
+  return liveView.parse(await read(request, sessionBinding, scope));
+}
 
 function identity(p: Publication) {
   return [p.revision, p.buildId, p.fingerprint, p.slot, p.at];
@@ -51,6 +61,12 @@ export function samePublication(a: Publication, b: Publication) {
 // recomputes it from the receiver's two independent inputs.
 export function documentCommitment(reference: string, proof: string) {
   return createHash("sha256").update("dearbuild.review.document.v1:" + reference + ":" + proof).digest("hex");
+}
+
+// A document grant must never redeem as an ordinary grant, even if the
+// launcher sends the commitment itself as a proof to a session-only server.
+export function documentGrantProof(launch: string, commitment: string) {
+  return createHash("sha256").update("dearbuild.review.document.grant.v1:" + launch + ":" + commitment).digest("hex");
 }
 
 // Match the existing private POST adapter. Never accept a supplied correlation

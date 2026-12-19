@@ -20,6 +20,7 @@ const first: Publication = { revision: "a".repeat(40), buildId: "fixture", finge
 const repeated = { ...first, at: "2026-12-19T13:00:00.123457+00:00" };
 const selection = "active_location_id=" + locationId;
 const actionHeader = "x-dearbuild-review-action", proofHeader = "x-dearbuild-review-proof";
+const referenceHeader = "x-dearbuild-review-document";
 const deny = (attempt: Promise<unknown>) => assert.rejects(attempt, (e: unknown) =>
   e instanceof BuildForbidden && e.message === "Operator required" && !e.cause);
 type Launch = { reference: string; proof: string; launch: string; cookie: string };
@@ -70,13 +71,15 @@ test("original Library document and one launch on private PostgreSQL", { skip: !
     const req = request({ headers: { "sec-fetch-mode": "same-origin", "sec-fetch-site": "same-origin",
       "sec-fetch-dest": "empty", referer: origin + (action === "issue" ? "/dearbuild" : page.path),
       [actionHeader]: action, [proofHeader]: value.proof!, [launchHeader]: value.launch ?? null,
+      [referenceHeader]: action === "exchange" ? value.reference ?? null : null,
       cookie: value.cookie ?? selection, ...overrides }, body: bytes });
     return local.run(new Headers(req.headers), () => operation(req));
   }
   async function issue(reference: string, proof = random()) {
     // Independent wire calculation. Only this commitment goes to the opener.
     const commitment = createHash("sha256").update("dearbuild.review.document.v1:" + reference + ":" + proof).digest("hex");
-    const result = await post("issue", { proof: commitment }, req => handleReviewPost(req, null));
+    const result = await post("issue", { proof: commitment }, req =>
+      handleReviewPost(req, { readServing: read, readLiveView: async () => null }));
     assert.equal(result.status, 204);
     return { reference, proof, launch: result.headers.get(launchHeader)!,
       cookie: selection + "; " + result.headers.get("set-cookie")!.split(";")[0] };
@@ -140,6 +143,7 @@ test("original Library document and one launch on private PostgreSQL", { skip: !
     await deny(exchange({ ...a, proof: b.proof }));
     await deny(exchange({ ...a, launch: b.launch, cookie: a.cookie.replace(a.launch, b.launch) }));
     await deny(exchange({ ...a, cookie: b.cookie.replace(b.launch, a.launch) }));
+    await deny(post("exchange", a, req => redeem(req, a.reference, read), { [referenceHeader]: b.reference }));
     await deny(post("exchange", a, req => redeem(req, a.reference, read), { "x-publication": first.at }));
     await deny(exchange(a, async () => null));
     await deny(exchange(a, async () => ({ ...serving(), ambiguous: true })));
@@ -320,11 +324,15 @@ test("original Library document and one launch on private PostgreSQL", { skip: !
     const value = await exchange(await issue(await document()));
     const bytes = JSON.stringify({ eventId: randomUUID(), comment: "Keep",
       selection: { kind: "page", routeTemplate: page.path, viewportClass: "wide" } });
-    const save = () => post("note", value, req => handleReviewPost(req, async (source, key, target) => {
-      assert.equal(source, req);
-      assert.ok(source.bodyUsed);
-      const captured = await opening(source, key, target, read);
-      return captured ? { routeTemplate: page.path, view: "saved-sources", serving: publication, captured } : null;
+    const save = () => post("note", value, req => handleReviewPost(req, {
+      readServing: read,
+      readLiveView: async (source, key, target) => {
+        assert.equal(source, req);
+        assert.ok(source.bodyUsed);
+        assert.equal(key, sessionKey(value));
+        assert.deepEqual(target, scope);
+        return { origin, routeTemplate: page.path, view: "saved-sources", captured: first };
+      },
     }), {}, bytes);
     const saved = await save();
     assert.equal(saved.status, 200);
