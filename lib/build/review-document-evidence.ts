@@ -79,7 +79,9 @@ export function captureCorrelation(session: string, tab: string) {
   return createHmac("sha256", Buffer.from(session, "hex")).update("dearbuild.review.capture.v1:" + tab).digest("hex");
 }
 
-export function openingDigest(session: string, verifier: string, publication: Publication) {
-  return createHmac("sha256", Buffer.from(session, "hex"))
-    .update(JSON.stringify(["dearbuild.review.opening.v1", verifier, ...identity(publication)])).digest("hex");
+export function openingDigest(session: string, verifier: string, publication: Publication, generation?: string) {
+  const fields = ["dearbuild.review.opening.v1", verifier, ...identity(publication)];
+  // The original publication-only reader cannot authorize a reserved session.
+  if (generation !== undefined) fields.push("library-v1", generation);
+  return createHmac("sha256", Buffer.from(session, "hex")).update(JSON.stringify(fields)).digest("hex");
 }

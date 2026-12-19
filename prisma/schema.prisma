@@ -4383,6 +4383,7 @@ model BuildProject {
   createdAt    DateTime             @default(now())
   members      BuildProjectMember[]
   reviewTickets BuildReviewTicket[]
+  reviewLaunches BuildReviewLaunch[]
   repositories BuildRepository[]
   editions     BuildEdition[]
   controls     BuildControl[]
@@ -4410,6 +4411,22 @@ model BuildProjectMember {
 
   @@id([projectId, userId])
   @@index([userId])
+}
+
+// Short-lived library-v1 reservations, deliveries and replay tombstones.
+model BuildReviewLaunch {
+  projectId  String
+  commitment String
+  binding    String
+  state      String
+  createdAt  DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  renderId   String?
+  renderedAt DateTime?    @db.Timestamptz(3)
+  project    BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, commitment])
+  @@unique([projectId, renderId])
+  @@index([projectId, createdAt])
 }
 
 // Single-use grants and limited sessions. Binding is inside the verifier.

@@ -47,6 +47,11 @@ function reviewCookies(raw: string, tenant: string) {
   return selected ? launches : null;
 }
 
+// Reservation actions select no credential. Other tabs can still have cookies.
+export function validReviewRequestCookies(raw: string, tenant: string) {
+  return reviewCookies(raw, tenant) !== null;
+}
+
 // Review credentials are scoped to the POST path. A document has no use for one.
 export function validReviewDocumentCookies(raw: string, tenant: string) {
   return reviewCookies(raw, tenant)?.size === 0;

@@ -19,6 +19,10 @@ import {
   samePublication, type ReadInitialDocument, type ReadServingPublication,
 } from "./review-document-evidence";
 import { getReviewHostHint, type LibraryReviewPage } from "./review-host-gate";
+import {
+  launchAdmission, launchBody, launchMac, launchRequest, reservedHost, type LaunchDependencies, type ReadLaunchAdmission,
+} from "./review-launch-evidence";
+import { collectLaunch, consumeLaunch, reserveLaunch } from "./review-launch-storage";
 import type { Publication } from "./release-publication";
 import { bindLibraryCapture, type VerifyLibraryCapture } from "./review-note-capture";
 import { reviewNoteColumns } from "./review-note-storage";
@@ -239,7 +243,7 @@ async function transact(request: Request, context: ReviewAuthority,
 // Both public entry paths sanitize errors before they leave this module.
 async function guarded(binding: Verified,
   operation: (tx: Prisma.TransactionClient, binding: Verified) => Promise<Window | void>,
-  recheck?: (phase: "locked" | "delivery") => Promise<void>) {
+  recheck?: (phase: "locked" | "delivery", tx?: Prisma.TransactionClient) => Promise<void>) {
   await sameSession(binding);
   const studio = await studioContext(binding.actor, binding.locationId);
   requireReview(studio.access === binding.access && studio.role === binding.role && studio.scope === binding.scope);
@@ -248,7 +252,7 @@ async function guarded(binding: Verified,
     const validity = await operation(tx, binding);
     await verify(tx, binding, true);
     if (recheck) {
-      await recheck("locked");
+      await recheck("locked", tx);
       await sameSession(binding);
     }
     if (validity) await requireLive(tx, validity);
@@ -382,9 +386,11 @@ function documentScope(binding: TicketBinding) {
     reviewerId: binding.actor.internalUserId, locationId: binding.locationId, ...binding.target });
 }
 
-function documentKey(binding: TicketBinding, reference: string, publication: Publication) {
+function documentKey(binding: TicketBinding, reference: string, publication: Publication, generation?: string) {
   const { revision, buildId, fingerprint, slot, at } = publication;
-  return ticket(binding, "document", JSON.stringify(["saved-sources", revision, buildId, fingerprint, slot, at]), reference);
+  const fields = ["saved-sources", revision, buildId, fingerprint, slot, at];
+  if (generation !== undefined) fields.push("library-v1", generation);
+  return ticket(binding, "document", JSON.stringify(fields), reference);
 }
 
 /** Only the trusted initial server render may request this one-time reference.
@@ -422,6 +428,97 @@ export async function openLibraryReviewDocument(page: LibraryReviewPage, read: R
   }
 }
 
+// A reservation uses the same durable identity as a document ticket. Include
+// the public commitment and exact admission in a separate keyed domain.
+function launchKey(binding: TicketBinding, commitment: string, key: LaunchDependencies["key"],
+  admission: Awaited<ReturnType<typeof launchAdmission>>) {
+  const credential = launchMac(key, "scope", commitment);
+  const { projectId, verifier } = documentKey(binding, credential, admission.opening, admission.generation);
+  return { projectId, commitment, binding: verifier };
+}
+
+function intersect(a: Window, b: Window) {
+  return { start: Math.max(a.start, b.start), end: Math.min(a.end, b.end) };
+}
+
+async function launchAction(request: Request, action: "begin" | "cancel" | "collect", deps: LaunchDependencies) {
+  try {
+    rejectCaptureClaims(request);
+    await launchRequest(request, action);
+    const binding = await requestBinding(request);
+    const admission = await launchAdmission(documentScope(binding), action, deps.read);
+    const { commitment, renderId } = await launchBody(request, action);
+    await verify(db, binding, false);
+    const key = launchKey(binding, commitment, deps.key, admission);
+    let reference: string | undefined;
+    await guarded(binding, async tx => {
+      if (action !== "collect") return reserveLaunch(tx, key, action === "cancel");
+      requireReview(renderId);
+      const window = await collectLaunch(tx, key, renderId);
+      reference = launchMac(deps.key, "reference", key.binding, renderId);
+      const document = documentKey(binding, reference, admission.opening, admission.generation);
+      return intersect(window, (await readTicket(tx, document, false)).window);
+    }, async (phase, tx) => {
+      await admission.recheck(tx);
+      await launchRequest(request, action);
+      if (phase === "delivery") await verify(db, binding, false);
+    });
+    requireReview(reviewEnabled() && !request.signal.aborted);
+    if (reference) return delivery(reference);
+  } catch {
+    throw new BuildForbidden();
+  }
+}
+
+export async function beginLibraryReviewLaunch(request: Request, deps: LaunchDependencies) {
+  await launchAction(request, "begin", deps);
+}
+
+export async function cancelLibraryReviewLaunch(request: Request, deps: LaunchDependencies) {
+  await launchAction(request, "cancel", deps);
+}
+
+export async function collectLibraryReviewLaunch(request: Request, deps: LaunchDependencies) {
+  const result = await launchAction(request, "collect", deps);
+  requireReview(result);
+  return result;
+}
+
+/** Reserved POST only. The initial renderer can disclose just the public ID. */
+export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: LaunchDependencies) {
+  try {
+    const host = await reservedHost(page);
+    const actor = await getAdminProject();
+    requireReview(actor && actor.clerkUserId === host.account);
+    const studio = await studioContext(actor, host.location);
+    requireReview(studio.role === host.role);
+    const base = { actor, target: pilot, locationId: host.location, sessionId: host.session, ...studio };
+    const binding = { ...base, ...await authorityRows(db, base, "before", "read") };
+    const admission = await launchAdmission(documentScope(binding), "render", deps.read);
+    requireReview(admission.commitment);
+    const key = launchKey(binding, admission.commitment, deps.key, admission);
+    const { renderId, window } = await db.$transaction(async tx => {
+      const consumed = await consumeLaunch(tx, key);
+      const reference = launchMac(deps.key, "reference", key.binding, consumed.renderId);
+      const document = documentKey(binding, reference, admission.opening, admission.generation);
+      const window = intersect(consumed.window, await insertTicket(tx, document));
+      await verifyRows(tx, binding, true, "read");
+      await admission.recheck(tx);
+      requireReview(isDeepStrictEqual(host, await reservedHost(page)));
+      await requireLive(tx, window);
+      return { renderId: consumed.renderId, window };
+    }, { isolationLevel: "ReadCommitted" });
+    await admission.recheck();
+    requireReview(isDeepStrictEqual(host, await reservedHost(page)));
+    await verifyRows(db, binding, false, "read");
+    await requireLive(db, window);
+    requireReview(reviewEnabled());
+    return renderId;
+  } catch {
+    return null;
+  }
+}
+
 function rejectCaptureClaims(request: Request) {
   for (const name of request.headers.keys()) {
     requireReview(!noteOverride.test(name.replace(/[^a-z0-9]/g, "")));
@@ -438,9 +535,9 @@ async function documentInput(request: Request, action: "exchange" | "note") {
 
 // Plain reads only. A note transaction already holds its own session lock.
 // Never acquire an independent lock behind a queued End from this callback.
-async function checkOpening(binding: Verified, tab: string, session: string, publication: Publication) {
+async function checkOpening(binding: Verified, tab: string, session: string, publication: Publication, generation?: string) {
   const key = ticket(binding, "session", tab, session);
-  const digest = openingDigest(session, key.verifier, publication);
+  const digest = openingDigest(session, key.verifier, publication, generation);
   const rows = await db.$queryRaw<{ issuedAt: Date; now: Date }[]>`
     SELECT "issuedAt", clock_timestamp() AS now FROM public."BuildReviewTicket"
     WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier}
@@ -453,8 +550,26 @@ async function checkOpening(binding: Verified, tab: string, session: string, pub
 
 /** Match the adapter's reference to the original authenticated POST on every sample. */
 export async function exchangeLibraryReviewDocument(request: Request, reference: string, read: ReadServingPublication) {
+  return exchangeDocument(request, reference, { mode: "initial", read });
+}
+
+// The existing Exchange transaction, with a mandatory generation-bound key.
+// A missing reader can never select ordinary document or session Exchange.
+export async function exchangeReservedLibraryReviewDocument(request: Request, reference: string, read: ReadLaunchAdmission) {
+  return exchangeDocument(request, reference, { mode: "reserved", read });
+}
+
+async function initialAdmission(scope: ReturnType<typeof documentScope>, read: ReadServingPublication) {
+  const opening = await currentPublication(read, scope);
+  return { opening, generation: undefined, async recheck() {
+    requireReview(samePublication(opening, await currentPublication(read, scope)));
+  } };
+}
+
+async function exchangeDocument(request: Request, reference: string,
+  evidence: { mode: "initial"; read: ReadServingPublication } | { mode: "reserved"; read: ReadLaunchAdmission }) {
   try {
-    requireReview(typeof reference === "string" && secret.test(reference) && typeof read === "function");
+    requireReview(typeof reference === "string" && secret.test(reference) && typeof evidence.read === "function");
     const input = await documentInput(request, "exchange");
     requireReview(input.reference === reference);
     const { launch, proof, secret: grant } = input;
@@ -464,23 +579,25 @@ export async function exchangeLibraryReviewDocument(request: Request, reference:
     await readOwnerRequest(request, targetBody);
     await verify(db, binding, false);
     const scope = documentScope(binding);
-    const opening = await currentPublication(read, scope);
+    const admission = evidence.mode === "reserved" ? await launchAdmission(scope, "exchange", evidence.read)
+      : await initialAdmission(scope, evidence.read);
+    const { opening, generation } = admission;
     const session = randomBytes(32).toString("hex");
-    const recheck = async (phase: "tickets" | "locked" | "delivery") => {
-      requireReview(samePublication(opening, await currentPublication(read, scope)));
+    const recheck = async (phase: "tickets" | "locked" | "delivery", tx?: Prisma.TransactionClient) => {
+      await admission.recheck(tx);
       const latest = await documentInput(request, "exchange");
       requireReview(latest.reference === reference && latest.launch === launch && latest.proof === proof && latest.secret === grant);
       if (phase === "delivery") {
         await verify(db, binding, false);
-        await checkOpening(binding, tab, session, opening);
+        await checkOpening(binding, tab, session, opening, generation);
       }
     };
     await guarded(binding, async tx => {
       const owner = await presentedTicket(tx, binding, "grant", issue, grant, true);
-      const document = await readTicket(tx, documentKey(binding, reference, opening), true);
+      const document = await readTicket(tx, documentKey(binding, reference, opening, generation), true);
       await recheck("tickets");
       const key = ticket(binding, "session", tab, session);
-      const current = await insertTicket(tx, key, openingDigest(session, key.verifier, opening));
+      const current = await insertTicket(tx, key, openingDigest(session, key.verifier, opening, generation));
       return { start: Math.max(owner.window.start, document.window.start, current.start),
         end: Math.min(owner.window.end, document.window.end, current.end) };
     }, recheck);

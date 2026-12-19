@@ -21,6 +21,7 @@ const memory = migration("20261219313000_dearbuild_product_memory");
 const notes = migration("20261219315000_dearbuild_review_note");
 const associations = migration("20261219317000_dearbuild_review_note_association");
 const inbox = migration("20261219318000_dearbuild_routing_inbox");
+const launches = migration("20261220010000_dearbuild_review_launch");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -140,6 +141,8 @@ async function clients(db, Old, Current, populated) {
   const current = new Current({ datasourceUrl: url(db) });
   try {
     assert.equal(await current.buildProject.count(), 1);
+    assert.equal(await current.buildReviewLaunch.count(), 0);
+    await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewLaunch"'), /permission denied/);
     assert.equal(await current.buildReviewTicket.count(), 0);
     assert.equal(await current.buildReviewNote.count(), 0);
     assert.equal(await current.buildReviewNoteAssociation.count(), 0);
@@ -324,6 +327,19 @@ async function routingMigration(db, all, Prior) {
   } finally { await prior.$disconnect(); }
 }
 
+async function preLaunchClient(db, Prior) {
+  if (!Prior) return;
+  const prior = new Prior({ datasourceUrl: url(db, "pre_launch") });
+  try {
+    assert.equal("buildReviewLaunch" in prior, false);
+    await assert.rejects(prior.$queryRawUnsafe('SELECT * FROM "BuildReviewLaunch"'), /permission denied/);
+    const data = { projectId: pilot, verifier: "c".repeat(64), kind: "session" };
+    await prior.buildReviewTicket.create({ data });
+    assert.equal((await prior.buildReviewTicket.deleteMany({ where: data })).count, 1);
+    console.log("Pre-launch client retained ticket operations without reservation access", db);
+  } finally { await prior.$disconnect(); }
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -333,7 +349,7 @@ async function main() {
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  let Old, Current, Previous, PreDocument, PreAssociation, PreInbox, cli = "node_modules/prisma/build/index.js";
+  let Old, Current, Previous, PreDocument, PreAssociation, PreInbox, PreLaunch, cli = "node_modules/prisma/build/index.js";
   if (process.argv.includes("--prepared-clients")) {
     // combined-checks.md already generated both clients in a private archive.
     const legacy = path.join(repo, "legacy-client");
@@ -364,6 +380,12 @@ async function main() {
       assert.equal(process.env.DEARBUILD_TEST_PRE_INBOX_CLIENT, prior);
       assert.equal(fs.realpathSync(prior), prior);
       PreInbox = require(prior).PrismaClient;
+    }
+    if (process.env.DEARBUILD_TEST_PRE_LAUNCH_CLIENT) {
+      const prior = path.join(repo, "pre-launch-client");
+      assert.equal(process.env.DEARBUILD_TEST_PRE_LAUNCH_CLIENT, prior);
+      assert.equal(fs.realpathSync(prior), prior);
+      PreLaunch = require(prior).PrismaClient;
     }
     Current = require("@prisma/client").PrismaClient;
     cli = path.join(repo, cli);
@@ -450,7 +472,20 @@ async function main() {
     apply(db, inbox);
     assert.deepEqual(snapshot(db, all, false), beforeRouting);
     all.push(...routing);
+    const beforeLaunch = snapshot(db, all, false);
     if (db === "populated") {
+      sql(db, 'CREATE ROLE pre_launch LOGIN; GRANT SELECT, INSERT, DELETE ON "BuildReviewTicket" TO pre_launch');
+      rejected(db, fs.readFileSync(launches, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+      assert.equal(sql(db, `SELECT to_regclass('"BuildReviewLaunch"') IS NULL`), "t");
+      assert.deepEqual(snapshot(db, all, false), beforeLaunch);
+    }
+    apply(db, launches);
+    assert.deepEqual(snapshot(db, all, false), beforeLaunch);
+    all.push("BuildReviewLaunch");
+    if (db === "populated") {
+      await preLaunchClient(db, PreLaunch);
+      rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
+        "violates check constraint");
       // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
       const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);
       fs.writeFileSync(path.join(root, "fixture.prisma"), `${schema.slice(0, schema.indexOf("model Location {"))}
@@ -469,6 +504,7 @@ async function main() {
       assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
       checkOwnership("after_restore");
       checkConstraints("after_restore");
+      await preLaunchClient("after_restore", PreLaunch);
       await clients("after_restore", Old, Current, true);
     }
     await clients(db, Old, Current, populated);
