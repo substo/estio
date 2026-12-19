@@ -484,3 +484,33 @@ In a temporary copy of [the search fixture](../../lib/build/briefing-search.db.t
 The [isolated suite](combined-checks.md) passed 504 Node tests with no skips, seven Python recovery tests and focused strict TypeScript. The separate API rehearsal above repeated 13 cases and does not increase the count of distinct tests. The full-map check stored 2,453 records, 9,251 links and 161 pages. A repeat made zero changes. Missing evidence, partial inventory and repeated authorization failed as expected. The workspace response omitted the private receipt.
 
 Git whitespace checks passed. The test script removed its temporary sources, clients and databases. The clean task checkout remains available for integration because the work is unpublished. It had no build output to reclaim. No signed-in browser, live agent delivery, shared database, full application build, release integration, push or deployment was involved.
+
+## Tasks 2.2c2b2 and 2.2d1 — Open the right record after a rename
+
+Included `bae70265` as `b2553910` and `71b882a8` as `9e19b630`. [Product navigation](product-link-navigation.md) now checks destinations through the private API and the complete current map. A former approved name can reach the current feature. A raw job ID keeps its original meaning. Typed links distinguish a feature from a task even when their IDs match. Older tasks have a read-only summary. A stale result cannot override a newer selection.
+
+The [identity API](identity-api.md) confirms an existing feature, assigns a process or edits its name. It requires the reviewed revision and the original administrator account. Confirmed area and edition stay fixed. Only explicit alias approval makes a former name searchable. The identity and memory switches are independent. Both remain disabled by default.
+
+### Combined checks at 9e19b630
+
+The [isolated suite](combined-checks.md) passed 529 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. It included 34 intercepted browser cases covering navigation, Talk and access denial. The inventory fixture stored 2,458 records, 9,275 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and authorization replay failed as expected.
+
+A separate scratch rehearsal extended the [identity API fixture](../../lib/build/product-identity-api.db.test.ts). It passed each actual link response through the [browser destination check](../../app/(main)/dearbuild/product-destination.ts) using the real workspace response after the Library rename. All ten fixture checks passed. These repeat cases from the combined suite and do not increase its count.
+
+| Input after the rename | Verified result |
+| --- | --- |
+| Former name **Add source**, Estio | The approved **Import video** feature |
+| Earlier key `#area:old-library`, Estio | The same feature |
+| Typed subject with the permanent ID | The feature without opening a task |
+| Original fragment and typed job with that ID | The original job under the feature |
+| “Improve how we add videos.” | The same decision, reason and feedback citations as the direct reader |
+
+This fixture accepted the initial rule at revision 2 and cited note 1. The [longer history](briefing-search.md) supersedes an earlier rule and expects revision 4. In both cases the later name approval leaves the memory journal intact. A stale discussion requires review. A competing alias cannot redirect it.
+
+### Next owner interactions
+
+- **2.2d1b** covers a missing feature on an active page. Require a reviewed page and edition. Save the new feature and its page link together. Keep the existing confirmation path for an existing feature.
+- **2.3c2a** puts approved decisions, history and original feedback in Product. Load them on request. Keep feedback distinct from an accepted decision. Do not retry an uncertain submission automatically.
+- **2.3c2b** adds proposal and review controls after the read and capture path is stable. **2.2d2** adds name and page confirmation using the same access boundary. Integrate changes to the common Product controls in sequence.
+
+The real handlers used disposable PostgreSQL and simulated sign-in. Browser tests used synthetic responses. The combined rehearsal called the destination function directly. Signed-in navigation, physical phones, screen readers, effective production privileges and the combined pre-write audit remain open. No live worker, shared database, full application build, release integration, push or deployment was involved. The scripts removed temporary sources, clients and databases. Both clean, unpublished task checkouts remain available for integration. Neither had build output to reclaim.
