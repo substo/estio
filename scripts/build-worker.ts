@@ -7,6 +7,7 @@ import { readNativeUsage } from "../lib/studio/companion/native-usage";
 import { describeChanges } from "../lib/build/review";
 import { execFileSync } from "node:child_process";
 import { checkGithub } from "../lib/build/watch";
+import { watchObservation, watchProtocol, watchRequests } from "../lib/build/watch-receipts";
 import { extractProposals, extractScreen, proposalInstruction } from "../lib/build/contract";
 import { guidanceFiles, playbookDefaults, skillsDir } from "../lib/build/playbook";
 import { diagnoseWorker, workerInventory, workerMode } from "../lib/build/worker-diagnostics";
@@ -63,11 +64,24 @@ async function runWorker(once: boolean) {
   let lastDocs = "";
   const cycle = async () => {
     const refreshInventory = beginInventory();
-    const status = await call({ action: "poll", workerId, catalog: catalog() });
-    if (status.watch?.length) {
-      const results = [];
-      for (const ref of status.watch as { id: string; url: string }[]) results.push({ id: ref.id, ...(await checkGithub(ref.url)) });
-      await call({ action: "watch-report", workerId, results });
+    const status = await call({ action: "poll", workerId, catalog: catalog(), watchProtocol })
+      .catch(() => { throw new Error("Build poll failed"); });
+    const watch = watchRequests.safeParse(status.watch);
+    if (!watch.success) throw new Error("Invalid watch poll");
+    if (watch.data.length) {
+      try {
+        const results = [];
+        for (const ref of watch.data) {
+          const observation = watchObservation.safeParse(await checkGithub(ref.url));
+          // Invalid remote text counts as a failed check. It cannot block every later cycle.
+          results.push({ ...ref, ...(observation.success ? observation.data : { summary: "Invalid watch observation" }) });
+        }
+        const ack = await call({ action: "watch-report", workerId, results });
+        if (ack?.ok !== true) throw new Error("Unconfirmed watch report");
+      } catch {
+        // Never log a private receipt or retry a report under another poll.
+        throw new Error("Watch check or report failed");
+      }
     }
     const files = docs(), docsDigest = createHash("sha256").update(JSON.stringify(files)).digest("hex");
     if (docsDigest !== lastDocs) { await call({ action: "docs", workerId, files }); lastDocs = docsDigest; }

@@ -11,6 +11,7 @@ import * as contract from "./contract";
 import * as experience from "./experience";
 import * as scanner from "./scanner";
 import { workerMode } from "./worker-diagnostics";
+import * as receipts from "./watch-receipts";
 
 const root = "/Users/fixture/Projects/Estio";
 const head = "a".repeat(40);
@@ -29,6 +30,7 @@ type Fixture = {
   scriptPath?: string; altered?: boolean; revision?: string; index?: string; fail?: "network" | "response" | "head";
   repo?: string; tree?: string; branch?: string; paused?: boolean; cycles?: number; afterSend?: boolean;
   results?: unknown[]; missingOnCycle?: number; movedOnPoll?: boolean;
+  watch?: unknown[]; watchFailure?: string; watchSummary?: string;
 };
 
 // Exercise the real CLI entry and diagnostics with no ambient process, credentials, timers or network.
@@ -36,6 +38,7 @@ type Fixture = {
 async function run(args: string[], fixture: Fixture = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   const output: string[] = [], forbidden: string[] = [];
+  const checked: string[] = [];
   const deny = (name: string) => { forbidden.push(name); throw new Error(secret); };
   const execution = args[0] === "--once" || !args.length;
   const env = { HOME: "/Users/fixture", BUILD_CHECKOUT: root, REVIEWED_HEAD: head, BUILD_ORIGIN: "http://localhost:3000", BUILD_WORKER_SECRET: secret,
@@ -95,6 +98,11 @@ async function run(args: string[], fixture: Fixture = {}) {
     "node:fs": fakeFs, "node:os": { tmpdir: () => "/tmp" }, "node:path": path, "node:crypto": { createHash },
     "node:child_process": { execFileSync: git }, "./contract": contract, "./experience": experience, "./scanner": scanner,
     "../lib/build/playbook": { guidanceFiles: [], skillsDir: ".agents/skills" },
+    "../lib/build/watch-receipts": receipts,
+    "../lib/build/watch": { checkGithub: async (...args: string[]) => {
+      checked.push(...args);
+      return checked.length === 1 ? { latest: "new", summary: fixture.watchSummary ?? "Checked" } : { summary: "Unavailable" };
+    } },
     "../lib/studio/companion/native-usage": { readNativeUsage: () => fixture.cycles ? new Promise(() => {}) : deny("usage") },
   };
   let finish!: () => void;
@@ -112,7 +120,11 @@ async function run(args: string[], fixture: Fixture = {}) {
       const { action } = JSON.parse(String(init.body));
       if (fixture.cycles && ["talk-poll", "release-candidate"].includes(action)) return new Promise(() => {});
       calls.push({ url: String(url), init });
-      if (execution && action === "poll") return Response.json({ paused: !!fixture.paused });
+      if (execution && action === "poll") return Response.json({ paused: !!fixture.paused, watch: fixture.watch ?? [] });
+      if (execution && action === "watch-report") {
+        if (fixture.watchFailure) throw new Error(fixture.watchFailure);
+        return Response.json({ ok: true });
+      }
       if (execution && ["docs", "claim"].includes(action)) return Response.json({});
       if (action !== "reconcile") return deny(action);
       const result = fixture.results?.[submitted];
@@ -133,7 +145,7 @@ async function run(args: string[], fixture: Fixture = {}) {
   if (!execution) assert.equal(output.length, 1);
   assert.ok(output.every(line => !line.includes(secret) && !line.includes(root)));
   const bodies = calls.map(call => JSON.parse(String(call.init.body)));
-  return { calls, bodies, actions: bodies.map(body => body.action), scanned, reads, code: process.exitCode,
+  return { calls, bodies, actions: bodies.map(body => body.action), scanned, reads, code: process.exitCode, checked, output,
     report: execution || process.exitCode === 2 ? null : JSON.parse(output[0]) };
 }
 
@@ -230,6 +242,30 @@ test("--once submits the diagnostic snapshot once, honors pause and preserves th
   assert.deepEqual([once.scanned, once.reads], [1, 2]);
   const paused = await run(["--once"], { paused: true });
   assert.deepEqual(paused.actions, ["poll", "docs", "reconcile"]);
+});
+
+test("paused worker returns each receipt only to the server and rejects unbound checks before looking up a URL", async () => {
+  const watch = ["a", "b"].map(id => ({ id, revision: 3, url: "https://github.com/fixture/" + id,
+    receipt: "watch-v1-12345678-0000-4000-8000-" + id.repeat(12) }));
+  const result = await run(["--once"], { paused: true, watch });
+  assert.deepEqual(result.actions, ["poll", "watch-report", "docs", "reconcile"]);
+  assert.equal(result.bodies[0].watchProtocol, receipts.watchProtocol);
+  assert.deepEqual(result.checked, watch.map(item => item.url));
+  assert.deepEqual(result.bodies[1], { action: "watch-report", workerId: "mac-build", results: [
+    { ...watch[0], latest: "new", summary: "Checked" }, { ...watch[1], summary: "Unavailable" },
+  ] });
+  for (const bad of [[{ id: "old", url: watch[0].url }], [watch[0], watch[0]], [watch[0], { ...watch[1], receipt: "old" }]]) {
+    const invalid = await run(["--once"], { watch: bad });
+    assert.deepEqual(invalid.actions, ["poll"]);
+    assert.deepEqual(invalid.checked, []);
+    assert.equal(invalid.code, 1);
+  }
+  const invalidText = await run(["--once"], { paused: true, watch, watchSummary: watch[1].receipt });
+  assert.deepEqual(invalidText.bodies[1].results[0], { ...watch[0], summary: "Invalid watch observation" });
+  assert.deepEqual(invalidText.actions, result.actions);
+  const lost = await run([], { cycles: 1, watch, watchFailure: watch[0].receipt });
+  assert.deepEqual(lost.actions, ["poll", "watch-report"]);
+  assert.doesNotMatch(JSON.stringify([lost.output, result.output, result.bodies.slice(2)]), /watch-v1-/);
 });
 
 test("no task claims or replacement writes from unreviewed, changed or partial sources", async () => {

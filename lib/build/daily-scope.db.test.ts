@@ -6,6 +6,7 @@ import { controlKey, projectForDatabaseOperator, projectIdOf } from "./project-a
 import { scanSources } from "./scanner";
 import { planKey } from "./talk-policy";
 import { buildTestDatabase } from "./test-postgres";
+import { watchProtocol } from "./watch-receipts";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const project = projectForDatabaseOperator(), projectId = projectIdOf(project), foreign = "other";
@@ -106,24 +107,32 @@ test("worker selection stays inside the pilot ledger", { skip: !bin }, async t =
     ] });
     const before = await snapshot(foreign);
     const catalog = [{ provider: "test", model: "fake", name: "Test" }];
-    assert.deepEqual(await worker(project, { action: "poll", workerId: "fixture", catalog }), {
-      paused: true, policyRevision: 1, execution: "inspect-only", watch: [{ id: "watch", url: watch.url }],
-    });
+    const poll = async (revision: number) => {
+      const state = await worker(project, { action: "poll", workerId: "fixture", catalog, watchProtocol });
+      assert.ok("watch" in state);
+      const [ref] = state.watch;
+      assert.deepEqual(state, { paused: true, policyRevision: 1, execution: "inspect-only",
+        watch: [{ id: "watch", url: watch.url, revision, receipt: ref.receipt }] });
+      return ref;
+    };
+    const first = await poll(1);
     const meta = (await control()).worker as { id: string; catalog: unknown; lastSeenAt: string };
     assert.deepEqual(meta.catalog, catalog);
     assert.equal(meta.id, "fixture");
     assert.equal(meta.lastSeenAt, new Date().toISOString());
     assert.equal((await job("old")).state, "blocked-lease-expired");
     assert.equal((await job("old")).leaseToken, "keep");
-    const report = (latest: string) => worker(project, { action: "watch-report", workerId: "fixture",
-      results: ["a0", "watch", "closed", "wrong-kind"].map(id => ({ id, latest, summary: "Checked" })) });
-    assert.deepEqual(await report("first"), { ok: true });
+    const report = (ref: typeof first, latest: string) => worker(project, { action: "watch-report", workerId: "fixture",
+      results: [{ ...ref, latest, summary: "Checked" }] });
+    for (const id of ["a0", "closed", "wrong-kind"]) await assert.rejects(report({ ...first, id }, "forged"), /watch report/);
+    assert.deepEqual(await report(first, "first"), { ok: true });
     const baseline = await node("watch");
     assert.equal(nodeSpec.parse(baseline.spec).watch?.seen, "first");
-    await report("replay");
+    await assert.rejects(report(first, "replay"), /watch report/);
     assert.deepEqual(await node("watch"), baseline);
     t.mock.timers.tick(86_400_001);
-    await report("change");
+    await assert.rejects(report(first, "late"), /watch report/);
+    await report(await poll(2), "change");
     const current = nodeSpec.parse((await node("watch")).spec).watch;
     assert.equal(current?.latest, "change");
     assert.equal(current?.seen, "first");
@@ -158,7 +167,13 @@ test("worker selection stays inside the pilot ledger", { skip: !bin }, async t =
     assert.equal(nodeSpec.parse((await node("watch")).spec).watch?.queued, undefined);
     assert.deepEqual(((await control()).worker as { daily: unknown }).daily, { ...grant, lastNodeId: removed });
     await db.buildEdge.create({ data: edge("watch", "page") });
+    const pending = await worker(project, { action: "poll", workerId: "one", watchProtocol });
+    assert.ok("watch" in pending && pending.watch.length === 1);
+    const { digests } = ((await control()).worker as { watchPoll: { digests: string[] } }).watchPoll;
     const race = await Promise.all([claim("one"), claim("two")]);
+    for (const privateValue of ["watchPoll", pending.watch[0].receipt, ...digests]) {
+      assert.ok(!JSON.stringify(race).includes(privateValue));
+    }
     assert.equal(race.filter(r => "job" in r && r.job).length, 1);
     const result = await win(race.find(r => "job" in r && r.job)!);
     assert.equal(result.key, key);
@@ -167,6 +182,8 @@ test("worker selection stays inside the pilot ledger", { skip: !bin }, async t =
     assert.deepEqual(result.context.affected.map(n => n.id), ["page"]);
     assert.deepEqual(result.context.linked.map(n => n.id), ["watch"]);
     assert.equal(nodeSpec.parse((await node("watch")).spec).watch?.queued, "new");
+    await assert.rejects(worker(project, { action: "watch-report", workerId: "one",
+      results: [{ ...pending.watch[0], latest: "late", summary: "Delayed" }] }), /watch report/);
     const meta = (await control()).worker as { daily: { lastNodeId: string }; lastSeenAt?: string };
     assert.ok(meta.lastSeenAt);
     assert.equal(meta.daily.lastNodeId, removed);

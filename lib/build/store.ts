@@ -8,6 +8,7 @@ import { inventoryEvidence, inventoryRepository } from "./inventory-evidence";
 import { experienceFor } from "./experience";
 import { activePage, removedObservation } from "./pages";
 import { describeUrl, watchId } from "./watch";
+import { watchLimit, watchProtocol, watchResults } from "./watch-receipts";
 import { validateScopeEntry } from "./delivery";
 import { screenDraft, screenInstruction, undescribed } from "./contract";
 import { keepStory, makeStory, storyFrom, storyInput, storyOf } from "./story";
@@ -623,8 +624,12 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
 const actionProtocol = "action-attempt-v1";
 const actionAttemptId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 const actionReport = { workerId: id, id, actionId: z.string().uuid(), attemptId: actionAttemptId };
+const watchPoll = z.object({
+  issuedAt: z.number().int().safe(), digests: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(watchLimit),
+}).strict();
+const watchLifetimeMs = 5 * 60_000;
 export const workerCommand = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("poll"), workerId: id, catalog: catalogSpec.optional() }).strict(),
+  z.object({ action: z.literal("poll"), workerId: id, catalog: catalogSpec.optional(), watchProtocol: z.literal(watchProtocol).optional() }).strict(),
   z.object({ action: z.literal("usage"), workerId: id, usage: usageSpec }).strict(),
   z.object({ action: z.literal("merge-poll"), workerId: id }).strict(),
   z.object({ action: z.literal("release-candidate"), workerId: id, sha: z.string().regex(/^[a-f0-9]{40}$/) }).strict(),
@@ -633,7 +638,7 @@ export const workerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("thread-action-complete"), ...actionReport, ok: z.boolean(), stopped: z.boolean(), sha: z.string().regex(/^[a-f0-9]{40}$/).optional(), text: z.string().max(6000) }).strict(),
   z.object({ action: z.literal("merge-update"), workerId: id, id, merge: z.object({ state: z.enum(["merging", "resolving", "merged", "failed"]), sha: z.string().regex(/^[a-f0-9]{40}$/).optional(), reason: z.string().max(500).optional(), threadId: z.string().max(120).optional(), branch: z.string().max(200).optional(), local: z.string().max(300).optional(), targetSha: z.string().regex(/^[a-f0-9]{40}$/).optional(), taskSha: z.string().regex(/^[a-f0-9]{40}$/).optional() }).strict() }).strict(),
   z.object({ action: z.literal("docs"), workerId: id, files: z.array(z.object({ path: z.string().regex(/^[a-zA-Z0-9._/-]{1,200}$/), text: z.string().max(60000) }).strict()).max(20) }).strict(),
-  z.object({ action: z.literal("watch-report"), workerId: id, results: z.array(z.object({ id, latest: z.string().max(200).optional(), summary: z.string().max(600) }).strict()).max(20) }).strict(),
+  z.object({ action: z.literal("watch-report"), workerId: id, results: watchResults }).strict(),
   z.object({ action: z.literal("claim"), workerId: id, review: z.boolean().optional(), implementation: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("heartbeat"), workerId: id, id, token: z.string().uuid(), checkpoint: checkpointSpec }).strict(),
   z.object({ action: z.literal("complete"), workerId: id, id, token: z.string().uuid(), checkpoint: checkpointSpec, outcome: z.enum(["review", "waiting-for-capacity", "failed", "stopped"]), stopped: z.literal(true) }).strict(),
@@ -805,29 +810,58 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
         merged ? "done" : job.state);
     }
     if (input.action === "watch-report" || input.action === "poll") {
-      const dayAgo = now.getTime() - 24 * 3600_000;
-      const refs = await tx.buildNode.findMany({
-        where: { projectId, ...(input.action === "watch-report" ? { id: { in: input.results.map(r => r.id) } } : {}),
-          AND: [{ spec: { path: ["kind"], equals: "reference" } }, { spec: { path: ["watch", "status"], equals: "watching" } },
-            { spec: { path: ["watch", "checkable"], equals: true } }] },
-        orderBy: { id: "asc" },
-      });
+      const status = { paused: control.paused, execution: "inspect-only", policyRevision: control.revision };
+      // Old workers still send presence and catalog updates. Never give them unbound checks.
+      if (input.action === "poll" && input.watchProtocol !== watchProtocol) return { ...status, watch: [] };
+      const results = input.action === "watch-report" ? watchResults.parse(input.results) : undefined;
+      // xmin distinguishes a deleted and recreated row even when its ID, URL and revision match.
+      // Lock only the submitted rows through validation, observation and receipt consumption.
+      const refs = await tx.$queryRaw<{ id: string; revision: number; spec: unknown; version: string }[]>`
+        SELECT id, revision, spec, xmin::text AS version FROM "BuildNode"
+        WHERE "projectId" = ${projectId}
+          AND spec @> '{"kind":"reference","watch":{"status":"watching","checkable":true}}'::jsonb
+          ${results ? Prisma.sql`AND id IN (${Prisma.join(results.map(r => r.id))})` : Prisma.empty}
+        ORDER BY id ${results ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+      const checkedAt = new Date(), dayAgo = checkedAt.getTime() - 24 * 3600_000;
       const due = refs.flatMap(n => {
         const spec = nodeSpec.parse(n.spec), w = spec.watch;
         return w && (!w.checkedAt || Date.parse(w.checkedAt) < dayAgo) ? [{ ...n, spec, w }] : [];
       });
-      if (input.action === "poll") {
-        const watch = due.slice(0, 10).map(({ id, w }) => ({ id, url: w.url }));
-        return { paused: control.paused, execution: "inspect-only", policyRevision: control.revision, watch };
+      const { watchPoll: previousPoll, ...meta } = control.worker as { watchPoll?: unknown };
+      const savePoll = async (issuedAt: number, digests: string[]) => {
+        if (!digests.length && previousPoll === undefined) return;
+        await tx.buildControl.update({ where: { ...controlKey(project), revision: control.revision }, select: { revision: true },
+          data: { worker: json(digests.length ? { ...meta, watchPoll: { issuedAt, digests } } : meta) } });
+      };
+      const digest = (ref: typeof due[number], issuedAt: number, receipt: string) => createHash("sha256")
+        .update(JSON.stringify([projectId, input.workerId, ref.id, ref.w.url, ref.revision, ref.version, issuedAt, receipt])).digest("hex");
+      if (!results) {
+        const issuedAt = checkedAt.getTime(), selected = due.slice(0, watchLimit);
+        const watch = selected.map(({ id, revision, w }) => ({ id, revision, url: w.url, receipt: `watch-v1-${randomUUID()}` }));
+        // A new poll replaces the previous batch. Only digests survive the response.
+        await savePoll(issuedAt, selected.map((ref, i) => digest(ref, issuedAt, watch[i].receipt)));
+        return { ...status, watch };
       }
-      for (const { id, revision, spec, w } of due) {
-        const r = input.results.find(r => r.id === id)!;
+      const stale = "Invalid or expired watch report";
+      const pending = watchPoll.safeParse(previousPoll);
+      requireCondition(pending.success && due.length === results.length, stale);
+      const { issuedAt, digests } = pending.data;
+      const current = (time: number) => time >= issuedAt && time - issuedAt < watchLifetimeMs;
+      requireCondition(current(checkedAt.getTime()), stale);
+      const remaining = new Set(digests);
+      for (const r of results) {
+        const ref = due.find(n => n.id === r.id);
+        requireCondition(ref && r.url === ref.w.url && r.revision === ref.revision
+          && remaining.delete(digest(ref, issuedAt, r.receipt)), stale);
+        const { id, revision, spec, w } = ref;
+        // A failed check advances the interval without establishing a baseline.
         const latest = r.latest ?? w.latest;
-        // The first successful check is the baseline. Ignore duplicates and late reports for closed watches.
-        const watch = { ...w, latest, seen: w.seen ?? latest, checkedAt: now.toISOString() };
+        const watch = { ...w, latest, seen: w.seen ?? latest, checkedAt: checkedAt.toISOString() };
         await tx.buildNode.update({ where: { projectId_id: { projectId, id }, revision },
           data: { spec: json({ ...spec, observed: r.summary, watch }), revision: { increment: 1 } } });
       }
+      await savePoll(issuedAt, [...remaining]);
+      requireCondition(current(Date.now()), stale);
       return { ok: true };
     }
     if (input.action === "claim") {
