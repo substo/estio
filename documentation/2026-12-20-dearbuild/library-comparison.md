@@ -9,7 +9,7 @@
 3. Open **Saved comments** in DearBuild. Choose **Compare features** to see how each feature relates to the original target and goal. The [comparison](../2026-12-19-dearbuild/review-note-features-view.md) leaves every option unselected.
 4. Choose **View Product overview** for one feature. The view checks its permanent ID, Estio scope and current revision. A stale choice requires a new comparison. Returning restores focus and preserves unsent drafts.
 
-These are separate browser fixtures. The comparison currently uses simulated responses. The private handlers have separate database tests. The next acceptance test must exercise that screen with the actual handlers and two features on the same page.
+The original comparison fixture used simulated responses. The [subsequent browser test](compare-owner-journey.md) opens a persisted comment through actual middleware and handlers. It verifies both purposes, the exact Estio overview, stale revision refusal and access loss. The [owner service check](association-checks.md#owner-service-and-routing) covers filing separately.
 
 ## What the system can infer
 
