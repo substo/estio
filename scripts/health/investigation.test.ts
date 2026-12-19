@@ -223,7 +223,8 @@ test("a settled thread receives a missed short incident once and stays quiet unt
   const repeat = advance(recovery, { ...sample(now + 30 * minute), substo: false }, ["substo"]);
   await run(repeat);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /delegate_task/);
+  assert.doesNotMatch(prompts[1], /delegate_task/);
+  assert.match(prompts[1], /prior submission without a confirmed report/);
   await run(advance(repeat, sample(now + 40 * minute), []));
   assert.equal(prompts.length, 3);
   assert.match(prompts[2], /Do not launch another child/);

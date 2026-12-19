@@ -120,7 +120,7 @@ test("dual ownership and missing owner survive recovery as different evidence", 
   }
 });
 
-test("orchestrator delegates, escalates confirmed exhaustion once, then prolonged incidents at 30 and 120 minutes", async () => {
+test("orchestrator delegates, escalates confirmed exhaustion once, then only reminds at 30 and 120 minutes", async () => {
   let state: Parameters<typeof forward>[2] = null;
   const prompts: string[] = [];
   let r: Report | null = null;
@@ -143,7 +143,11 @@ test("orchestrator delegates, escalates confirmed exhaustion once, then prolonge
   }
   assert.equal(prompts.length, 4);
   assert.match(prompts[1], /Heap exhaustion confirmed/);
-  for (const p of prompts) {
+  for (const p of prompts.slice(2)) {
+    assert.match(p, /Do not launch another child/);
+    assert.doesNotMatch(p, /delegate_task/);
+  }
+  for (const p of prompts.slice(0, 2)) {
     assert.match(p, /Do not investigate/);
     assert.match(p, /MUST use a separate T3 research sub-agent thread/);
     assert.match(p, /delegate_task with role research/);
@@ -209,7 +213,13 @@ test("T3 confirms only a matching completed run and report marker without export
             {
               role: "assistant",
               runId,
-              text: "private content [child](t3-thread://v2/env/child)\n" + marker + "-" + now,
+              text:
+                (marker === "HEALTH-DEFERRED"
+                  ? ""
+                  : "private content [child](t3-thread://v2/env/thread:delegated-task:fixture)\n") +
+                marker +
+                "-" +
+                now,
             },
           ]
         : [],

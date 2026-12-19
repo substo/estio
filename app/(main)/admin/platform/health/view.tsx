@@ -460,6 +460,9 @@ function AgentStatus({ agent, now }: { agent: AgentReceipt | null; now: number }
         The main thread coordinates. A separate read-only research agent investigates. The Mac can miss short runs
         between checks.
       </p>
+      {agent.stage === "reused" && (
+        <p>Open the incident thread in T3 for the previous findings and any outstanding recommendation.</p>
+      )}
       {agent.stage === "uncertain" && (
         <p>Inspect the incident thread before retrying. The watcher will not repeat an uncertain submission.</p>
       )}
