@@ -99,6 +99,8 @@ notice ──► propose ──► approve ──► implement ──► review 
 
 ## Capabilities
 
+The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scopes external reports, readable stories and Design. Existing callers send no project selector.
+
 | Capability | Status | What the system decides | What you decide | On the page |
 |---|---|---|---|---|
 | Private workspace and Design | Local candidate | Checks host, account and role before access | Open a record or inspect Form | DearBuild navigation |
@@ -154,7 +156,7 @@ The product as users see it, not as files: **section › area › screen › fea
 
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 
-The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 separates queue, heartbeat and inventory status in the workspace. Earlier ideas follow.
+The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 separates queue, heartbeat and inventory status in the workspace. Task 2.1b1 covers the first project-scoped operations. The remaining reads, claims and worker paths still need isolation. Earlier ideas follow.
 
 1. **Learning from feedback** ("prompts over settings", from DeepSeek): recurring redo and accept notes become standing guidance added to future prompts, which the owner can review.
 2. **Widen auto-approval** once Record only has shown good calls, for example to small reviews or a larger daily budget.
@@ -178,6 +180,8 @@ External references and what we take from them. **Live in Build → The app › 
 | Grok research notes (2026-11-03, see `project-coordinator-prompts.md`) | Coordinator, specialists, durable ledger, routines, evidence, approval gates | Taken: ledger, evidence before done, owner gates, start small |
 
 ## Decision log
+
+- 2026-12-19. Keep the pilot pinned to `estio-pilot` after existing authority checks. Do not infer membership or select a project from a request.
 
 - 2026-12-19. Give DearBuild a separate entry and navigation. Keep the existing ledger and the Estio administrator gate. Preserve old bookmarks with authenticated HTTP redirects. See [local checks](2026-12-19/dearbuild-1-2.md).
 

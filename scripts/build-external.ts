@@ -3,6 +3,7 @@
  * readable story of any Build record, or {"action":"design-system","id":"form"} to record the project's design system.
  * --database uses the configured DATABASE_URL authority for an operator registration before route deployment.
  */
+import { projectForDatabaseOperator } from "../lib/build/project-access";
 import { readFileSync } from "node:fs";
 import { externalCommand, storyCommand } from "../lib/build/external";
 import { designSystemCommand } from "../lib/build/design-system";
@@ -14,12 +15,13 @@ async function main() {
     const { PrismaClient } = await import("@prisma/client");
     const { setStory, trackExternal } = await import("../lib/build/external");
     const { recordDesignSystem } = await import("../lib/build/design-system-store");
+    const project = projectForDatabaseOperator();
     const db = new PrismaClient();
     try {
       const result = await db.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
-        if ("action" in input && input.action === "design-system") return recordDesignSystem(tx, input, "worker");
-        return "action" in input ? setStory(tx, input.id, input.story, "worker") : trackExternal(tx, input);
+        if ("action" in input && input.action === "design-system") return recordDesignSystem(tx, project, input, "worker");
+        return "action" in input ? setStory(tx, project, input.id, input.story, "worker") : trackExternal(tx, project, input);
       });
       console.log(JSON.stringify(result));
     } finally { await db.$disconnect(); }

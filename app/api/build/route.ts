@@ -1,14 +1,13 @@
-import { getDearBuildAdminContext } from "@/lib/build/access";
-import { sameOrigin } from "@/lib/build/contract";
-import { body, failure, response } from "@/lib/build/http";
+import { getAdminProject } from "@/lib/build/project-access";
+import { body, failure, requestParams, response } from "@/lib/build/http";
 import { guidanceDoc, jobFile, operator, operatorCommand, snapshot } from "@/lib/build/store";
 import { pastTalks, talk, talkOwner, talkOwnerCommand, talks } from "@/lib/build/talk";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
-  if (!await getDearBuildAdminContext()) return response({ error: "Forbidden" }, 403);
+  if (!await getAdminProject()) return response({ error: "Forbidden" }, 403);
   try {
-    const params = new URL(request.url).searchParams, doc = params.get("doc"), job = params.get("job"), file = params.get("file");
+    const params = requestParams(request), doc = params.get("doc"), job = params.get("job"), file = params.get("file");
     if (doc) return response(await guidanceDoc(doc));
     if (job && file) return response(await jobFile(job, file));
     const one = params.get("talk");
@@ -18,11 +17,11 @@ export async function GET(request: Request) {
   } catch (error) { return failure(error); }
 }
 export async function POST(request: Request) {
-  const actor = await getDearBuildAdminContext();
-  if (!actor || !sameOrigin(request)) return response({ error: "Forbidden" }, 403);
+  const actor = await getAdminProject(request);
+  if (!actor) return response({ error: "Forbidden" }, 403);
   try {
     const input = await body(request);
-    if (typeof input?.action === "string" && input.action.startsWith("talk")) return response(await talkOwner(talkOwnerCommand.parse(input), actor.internalUserId));
-    return response(await operator(operatorCommand.parse(input), actor.internalUserId));
+    if (typeof input?.action === "string" && input.action.startsWith("talk")) return response(await talkOwner(actor.project, talkOwnerCommand.parse(input), actor.internalUserId));
+    return response(await operator(actor.project, operatorCommand.parse(input), actor.internalUserId));
   } catch (error) { return failure(error); }
 }

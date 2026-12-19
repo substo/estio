@@ -7,12 +7,14 @@ import ts from "typescript";
 import * as realms from "../auth/auth-realm";
 import * as hosts from "../auth/host-brand";
 import { sameOrigin } from "./contract";
-import { designSystemOf, designSystems } from "./design-system";
+import * as design from "./design-system";
+import { ZodError } from "zod";
 
 // Run the actual page, alias, API and access modules without a Next server, Clerk session or database.
 function fixture() {
   const identity = { host: "estio.co", userId: "user", actor: null as object | null, role: "PLATFORM_ADMIN", realm: "estio" };
   const calls: string[] = [];
+  const secret = "synthetic-bearer".repeat(3);
   const deps: Record<string, unknown> = {
     "server-only": {}, react: { cache: (fn: unknown) => fn },
     "react/jsx-runtime": { jsx: (type: unknown) => type },
@@ -23,35 +25,44 @@ function fixture() {
     "@/lib/auth/auth-realm": realms, "@/lib/auth/request-realm": { getRequestAuthRealm: async () => identity.realm },
     "@/lib/db": { default: {
       user: { findUnique: async () => ({ id: "operator", clerkId: "user", authRealm: "estio", platformRole: identity.role }) },
-      buildControl: { findUnique: async () => { calls.push("design"); return null; } },
+      buildControl: { findUnique: async ({ where }: any) => {
+        assert.deepEqual(where, { projectId_id: { projectId: "estio-pilot", id: "build" } });
+        calls.push("design"); return null;
+      } },
     } },
     "./workspace": { default: "workspace" }, "./design-page": { default: "design" }, "./design-page.css": {},
-    "@/lib/build/design-system": { designSystemOf },
-    "@/lib/build/contract": { sameOrigin },
+    "./design-system": design, "./contract": { sameOrigin }, "./store": { BuildConflict: class extends Error {} },
+    "@/lib/build/scanner": {}, "@/lib/build/external": {},
     "@/lib/build/store": {
       snapshot: async () => { calls.push("read"); return {}; },
       operatorCommand: { parse: (value: unknown) => value },
-      operator: async (_: unknown, id: string) => { calls.push(id); return {}; },
+      operator: async (project: unknown, _: unknown, id: string) => {
+        assert.equal(boundary.projectIdOf(project), "estio-pilot");
+        calls.push(id); return {};
+      },
     },
     "@/lib/build/talk": { talks: async () => [], pastTalks: async () => [] },
-    "next/server": { NextResponse: Response }, "./store": {}, zod: {}, "node:crypto": { timingSafeEqual },
+    "next/server": { NextResponse: Response }, zod: { ZodError }, "node:crypto": { timingSafeEqual },
   };
   function load(file: string) {
     const code = ts.transpileModule(readFileSync(file, "utf8"), {
       fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
     const exports: Record<string, (...args: any[]) => any> = {};
-    compileFunction(code, ["require", "exports"])((name: string) => {
+    compileFunction(code, ["require", "exports", "process"])((name: string) => {
       assert.ok(name in deps, name);
       return deps[name];
-    }, exports);
+    }, exports, { env: { BUILD_WORKER_SECRET: secret } });
     return exports;
   }
   deps["@/lib/auth/platform-access"] = load("lib/auth/platform-access.ts");
-  deps["@/lib/build/access"] = load("lib/build/access.ts");
+  deps["@/lib/build/access"] = deps["./access"] = load("lib/build/access.ts");
+  const boundary = load("lib/build/project-access.ts");
+  deps["@/lib/build/project-access"] = deps["./project-access"] = boundary;
+  deps["@/lib/build/design-system-store"] = load("lib/build/design-system-store.ts");
   const http = load("lib/build/http.ts");
   deps["@/lib/build/http"] = http;
-  return { identity, calls, http, api: load("app/api/build/route.ts"),
+  return { identity, calls, http, secret, external: load("app/api/build/external/route.ts"), worker: load("app/api/build/worker/route.ts"), api: load("app/api/build/route.ts"),
     pages: ["", "/design"].map(suffix => ({
       suffix, page: load(`app/(main)/dearbuild${suffix}/page.tsx`).default,
       legacy: load(`app/(main)/admin/platform/build${suffix}/route.ts`).GET,
@@ -80,7 +91,7 @@ test("direct requests fail before workspace data, design, redirects, reads or wr
 
 test("Estio administrator can open both pages and legacy URLs preserve repeated queries and inherit fragments", async () => {
   const { calls, pages, api } = fixture();
-  assert.equal(designSystems.form.page, "/dearbuild/design");
+  assert.equal(design.designSystems.form.page, "/dearbuild/design");
   for (const { suffix, page, legacy } of pages) {
     assert.equal(await page(), suffix ? "design" : "workspace");
     const query = "?q=hello%20world&q=two%2Bthree&next=https%3A%2F%2Fother.example";
@@ -106,4 +117,29 @@ test("the existing worker bearer only authenticates on an Estio host", () => {
     assert.equal(http.workerAuthorized(request, secret), host === "estio.co");
     assert.equal(http.workerAuthorized(request, "other".repeat(8)), false);
   }
+});
+
+test("every API rejects project selectors after authentication, before dispatch, without echoing input", async () => {
+  const { calls, api, external, worker, secret } = fixture();
+  const url = "https://estio.co/api/build";
+  const headers = { host: "estio.co", origin: "https://estio.co", authorization: `Bearer ${secret}` };
+  const query = "?projectId=private&projectId=estio-pilot";
+  assert.equal((await api.GET(new Request(url + query, { headers }))).status, 400);
+  for (const route of [api, external, worker]) {
+    const post = (body: string, search = "", extra = {}) => route.POST(new Request(url + search,
+      { method: "POST", headers: { ...headers, ...extra }, body }));
+    for (const result of [
+      await post("{}", query), await post("{}", "?project=private"), await post("{}", "?project_id="), await post("{}", "?projectId[]=private"),
+      await post('{"projectId":"private","projectId":null}'), await post('{"project":"estio-pilot"}'),
+      await post('{"projectId":"estio-pilot"}', "?projectId=private"), await post("{}", "", { "x-build-project-id": "private" }),
+    ]) {
+      assert.equal(result.status, 400);
+      assert.equal(result.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await result.json(), { error: "Project selection is unavailable" });
+    }
+    const invalid = route === api ? { origin: "https://substo.com" } : { authorization: "Bearer wrong" };
+    assert.equal((await post("invalid", query, invalid)).status, 403);
+    if (route !== api) assert.equal((await post("invalid", query, { host: "substo.com" })).status, 403);
+  }
+  assert.deepEqual(calls, []);
 });

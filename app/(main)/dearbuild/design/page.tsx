@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import db from "@/lib/db";
-import { getDearBuildAdminContext } from "@/lib/build/access";
-import { designSystemOf } from "@/lib/build/design-system";
+import { getAdminProject } from "@/lib/build/project-access";
+import { readDesignSystem } from "@/lib/build/design-system-store";
 import DesignPage from "./design-page";
 import "./design-page.css";
 
@@ -11,8 +11,8 @@ export const metadata: Metadata = { title: { absolute: "Design · DearBuild" }, 
 
 /** DearBuild › Design: the project's design system, with live tokens, components and screens. Platform admin only. */
 export default async function BuildDesignPage() {
-  if (!await getDearBuildAdminContext()) notFound();
-  const control = await db.buildControl.findUnique({ where: { id: "build" }, select: { worker: true } });
-  const recorded = designSystemOf(control?.worker);
+  const actor = await getAdminProject();
+  if (!actor) notFound();
+  const recorded = await readDesignSystem(db, actor.project);
   return <DesignPage recorded={recorded ? { id: recorded.id, name: recorded.name, at: recorded.at, by: recorded.by, canvas: recorded.canvas, guide: recorded.guide } : null} />;
 }

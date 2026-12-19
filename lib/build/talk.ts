@@ -1,3 +1,4 @@
+import { projectIdOf, type BuildProjectContext } from "./project-access";
 import { backgroundTalkWhere, freshStarts, startDigest, planKey } from "./talk-policy";
 import db from "@/lib/db";
 import { Prisma } from "@prisma/client";
@@ -38,8 +39,9 @@ export const talkOwnerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("talk-archive"), id }).strict(),
   z.object({ action: z.literal("talk-reopen"), id }).strict(),
 ]);
-export async function talkOwner(input: z.infer<typeof talkOwnerCommand>, actor: string) {
-  if (input.action === "talk-job") return mutate(async tx => {
+export async function talkOwner(project: BuildProjectContext, input: z.infer<typeof talkOwnerCommand>, actor: string) {
+  projectIdOf(project);
+  if (input.action === "talk-job") return mutate(project, async tx => {
     const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
     const checkpoint = job.checkpoint as { t3?: { threadId?: string }; external?: { threadId?: string } } | null;
     const threadId = checkpoint?.t3?.threadId ?? checkpoint?.external?.threadId;
@@ -87,7 +89,7 @@ export async function talkOwner(input: z.infer<typeof talkOwnerCommand>, actor: 
     return tx.buildTalk.update({ where: { id: talk.id }, data: { state: "idle", plan: reopened ? json(reopened) : Prisma.DbNull } });
   });
   // Start = owner approval of the plan's tasks: each becomes an approved Build task with server-decided difficulty and model.
-  return mutate(async tx => {
+  return mutate(project, async tx => {
     const talk = await lockTalk(tx, input.id);
     const plan = talk.plan as TalkPlan | null;
     requireCondition(talk.state !== "archived" && talk.state !== "execution" && plan?.items.length && plan.runId === input.runId, "The plan changed or is closed; reload");
@@ -160,7 +162,8 @@ export const talkWorkerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("talk-sent"), workerId: id, id, threadId: z.string().regex(/^[a-zA-Z0-9:._-]{1,120}$/), messageIds: z.array(z.string().max(40)).max(50) }).strict(),
   z.object({ action: z.literal("talk-sync"), workerId: id, id, messages: z.array(threadMessage).max(maxMessages), running: z.boolean(), needsAnswer: z.boolean(), error: z.string().max(500).optional(), base: z.string().regex(/^[a-f0-9]{40}$/).optional(), historyLimit: z.number().int().min(1).max(1000).optional(), historyMore: z.boolean().optional(), historyShortened: z.boolean().optional() }).strict(),
 ]);
-export async function talkWorker(input: z.infer<typeof talkWorkerCommand>) {
+export async function talkWorker(project: BuildProjectContext, input: z.infer<typeof talkWorkerCommand>) {
+  projectIdOf(project);
   if (input.action === "talk-poll") {
     const [active, background] = await Promise.all([
       db.buildTalk.findMany({ where: { state: { in: ["queued", "thinking"] } }, orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: 5 }),
@@ -172,7 +175,7 @@ export async function talkWorker(input: z.infer<typeof talkWorkerCommand>) {
     return { talks: open.map(t => ({ id: t.id, title: t.title, threadId: t.threadId, base: t.base, profile: t.profile, playbook: talkPrompt(meta?.playbook, memory ? `${memoryHeading}\n${memory}` : ""), delimiter: ownerDelimiter, messageLimit: (t.plan as TalkPlan | null)?.historyLimit ?? 60,
       unsent: (t.state === "execution" ? [] : messagesOf(t.messages)).filter(m => m.role === "owner" && m.sent === false).map(m => ({ id: m.id, text: m.text })) })) };
   }
-  return mutate(async tx => {
+  return mutate(project, async tx => {
     const talk = await lockTalk(tx, input.id);
     if (talk.state === "archived") return talk;
     if (talk.state === "execution") {

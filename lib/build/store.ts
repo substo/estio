@@ -20,6 +20,7 @@ import { recordDesignSystem } from "./design-system-store";
 import { remainingByBucket, unattendedAllowanceReason, usageFloor, usageSpec } from "./contract";
 import { difficulty } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
+import { controlKey, type BuildProjectContext } from "./project-access";
 
 export class BuildConflict extends Error {}
 export function requireCondition(ok: unknown, message: string): asserts ok { if (!ok) throw new BuildConflict(message); }
@@ -27,10 +28,11 @@ function canonical(v: unknown): string { return JSON.stringify(v && typeof v ===
 const checkpointSpec = z.record(z.unknown()).refine(v => Buffer.byteLength(JSON.stringify(v)) <= 256000, "Checkpoint exceeds 256KB; keep full artifacts on worker");
 export const json = (value: unknown) => value as Prisma.InputJsonValue;
 // All Build mutations share one DB lock, including pause and approval. No Atlas table is accessed.
-export async function mutate<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+export async function mutate<T>(project: BuildProjectContext, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+  const where = controlKey(project);
   return db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
-    await tx.buildControl.upsert({ where: { id: "build" }, create: { id: "build" }, update: {} });
+    await tx.buildControl.upsert({ where, create: where.projectId_id, update: {} });
     return fn(tx);
   }, { timeout: 30000 });
 }
@@ -115,9 +117,9 @@ export const operatorCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("watch"), url: z.string().url().max(400), note: z.string().trim().max(1000).optional(), screenIds: z.array(id).max(20) }).strict(),
   z.object({ action: z.literal("watch-update"), id, status: z.enum(["watching", "adopted", "rejected"]).optional(), seen: z.literal(true).optional() }).strict(),
 ]);
-export async function operator(input: z.infer<typeof operatorCommand>, actor: string) {
-  return mutate(async tx => {
-    const control = (await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } }));
+export async function operator(project: BuildProjectContext, input: z.infer<typeof operatorCommand>, actor: string) {
+  return mutate(project, async tx => {
+    const control = await tx.buildControl.findUniqueOrThrow({ where: controlKey(project) });
     switch (input.action) {
       case "daily": {
         const profile = profilesSpec.parse(control.profiles).find(p => p.id === input.profileId);
@@ -165,13 +167,13 @@ export async function operator(input: z.infer<typeof operatorCommand>, actor: st
       }
       case "memory-add": return addMemory(tx, [{ kind: "note", text: input.text, pinned: input.pinned ?? true }]);
       // The project's design system: stored on control and given to agents as one pinned memory note.
-      case "design-system": return recordDesignSystem(tx, input, actor);
+      case "design-system": return recordDesignSystem(tx, project, input, actor);
       case "memory-update": {
         const meta = control.worker as { memory?: MemoryEntry[] };
         const memory = (meta.memory ?? []).flatMap(m => m.id !== input.memoryId ? [m] : input.remove ? [] : [{ ...m, pinned: input.pinned ?? m.pinned }]);
         return tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, memory }) } });
       }
-      case "story": return setStory(tx, input.id, input.story, "owner");
+      case "story": return setStory(tx, project, input.id, input.story, "owner");
       case "pause": return tx.buildControl.update({ where: { id: "build" }, data: { paused: input.paused } });
       case "profiles": {
         requireCondition(control.revision === input.revision, "Profile policy changed; reload");
@@ -412,8 +414,8 @@ export const workerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("heartbeat"), workerId: id, id, token: z.string().uuid(), checkpoint: checkpointSpec }).strict(),
   z.object({ action: z.literal("complete"), workerId: id, id, token: z.string().uuid(), checkpoint: checkpointSpec, outcome: z.enum(["review", "waiting-for-capacity", "failed", "stopped"]), stopped: z.literal(true) }).strict(),
 ]);
-export async function worker(input: z.infer<typeof workerCommand>) {
-  return mutate(async tx => {
+export async function worker(project: BuildProjectContext, input: z.infer<typeof workerCommand>) {
+  return mutate(project, async tx => {
     const now = new Date();
     const control = await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } });
     await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...(control.worker as object), id: input.workerId, lastSeenAt: now.toISOString(), execution: "inspection / opt-in T3 threads", quota: "unknown" }) } });
@@ -601,9 +603,9 @@ export async function worker(input: z.infer<typeof workerCommand>) {
 }
 
 // Deterministic local snapshot reconciliation. Never turns generated descriptions into approved intent.
-export async function reconcile(scan: import("./scanner").Scan) {
+export async function reconcile(project: BuildProjectContext, scan: import("./scanner").Scan) {
   const { reverseAffected } = await import("./scanner");
-  return mutate(async tx => {
+  return mutate(project, async tx => {
     const old = await tx.buildNode.findMany();
     const oldEdges = await tx.buildEdge.findMany();
     const changed: string[] = [];

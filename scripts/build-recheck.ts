@@ -1,4 +1,5 @@
 /** Operator recovery of a returned result, without another model turn. Preview by default. */
+import { projectForDatabaseOperator, projectIdOf } from "../lib/build/project-access";
 import db from "../lib/db";
 import { verifyDelivery } from "../lib/build/delivery";
 import { showThread } from "../lib/build/t3";
@@ -9,7 +10,9 @@ import path from "node:path";
 async function main() {
   const args = process.argv.slice(2), jobId = args.find(a => !a.startsWith("--"));
   requireCondition(jobId && args.every(a => a === jobId || a === "--apply"), "Usage: build-recheck.ts JOB_ID [--apply]");
-  const job = await db.buildJob.findUniqueOrThrow({ where: { id: jobId } });
+  const project = projectForDatabaseOperator();
+  const projectId = projectIdOf(project);
+  const job = await db.buildJob.findUniqueOrThrow({ where: { projectId, id: jobId } });
   requireCondition(job.state === "failed", "Only a failed preserved result can be rechecked");
   const checkpoint = job.checkpoint as Record<string, any>, thread = checkpoint?.t3;
   requireCondition(thread?.threadId && thread?.worktreePath && thread?.branch, "No preserved T3 worktree");
@@ -22,12 +25,12 @@ async function main() {
   requireCondition(evidence.ok, evidence.errors.join("; "));
   const review = await describeChanges(input.cwd, evidence.files);
   if (!args.includes("--apply")) { console.log(JSON.stringify({ apply: false, id: jobId, from: job.state, to: "review", files: evidence.files, diffDigest: evidence.diffDigest, expectedRows: 1 })); return; }
-  await mutate(async tx => {
-    const current = await tx.buildJob.findUniqueOrThrow({ where: { id: jobId } });
+  await mutate(project, async tx => {
+    const current = await tx.buildJob.findUniqueOrThrow({ where: { projectId, id: jobId } });
     requireCondition(current.state === job.state && current.updatedAt.getTime() === job.updatedAt.getTime(), "Task changed since verification");
     const fresh = await verifyDelivery(input);
     requireCondition(fresh.ok && fresh.diffDigest === evidence.diffDigest, "Worktree changed during verification");
-    await tx.buildJob.update({ where: { id: jobId }, data: { state: "review", checkpoint: json({ ...checkpoint, evidence, review, reason: null, nextStep: "Review the preserved implementation; merge only after acceptance", rechecked: { at: new Date().toISOString(), previousState: job.state, previousEvidence: checkpoint.evidence, previousReason: checkpoint.reason } }) } });
+    await tx.buildJob.update({ where: { projectId, id: jobId }, data: { state: "review", checkpoint: json({ ...checkpoint, evidence, review, reason: null, nextStep: "Review the preserved implementation; merge only after acceptance", rechecked: { at: new Date().toISOString(), previousState: job.state, previousEvidence: checkpoint.evidence, previousReason: checkpoint.reason } }) } });
   });
   console.log(JSON.stringify({ applied: true, id: jobId, state: "review" }));
 }

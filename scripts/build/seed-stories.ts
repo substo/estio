@@ -7,6 +7,7 @@
  * status and history are left as they are. Re-running is safe: it only replaces stories.
  */
 import { execFileSync } from "node:child_process";
+import { controlKey, projectForDatabaseOperator, projectIdOf } from "../../lib/build/project-access";
 import { PrismaClient } from "@prisma/client";
 import { externalCommand, externalId, setStory, trackExternal } from "../../lib/build/external";
 import { storyInput, type StoryInput } from "../../lib/build/story";
@@ -135,14 +136,15 @@ async function main() {
   for (const s of seeds) storyInput.parse(s.story); // fail before touching anything
   const base = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   if (!/^[a-f0-9]{40}$/.test(base)) throw new Error("Run from a git checkout");
+  const project = projectForDatabaseOperator();
   const db = new PrismaClient();
   try {
-    const control = await db.buildControl.findUnique({ where: { id: "build" } });
+    const control = await db.buildControl.findUnique({ where: controlKey(project), select: { worker: true } });
     const edited = (control?.worker as { playbook?: { task?: { at?: string } } } | null)?.playbook?.task;
     console.log(`Mode: ${apply ? "APPLY" : "dry run (read-only)"}`);
     console.log(edited ? `Note: the owner edited the "Doing a task" playbook (${edited.at}); its text won't include the new Story request until reset or edited.` : "Doing a task playbook: default text (includes the Story request once deployed).");
     for (const s of seeds) {
-      const job = await db.buildJob.findUnique({ where: { id: s.id } });
+      const job = await db.buildJob.findUnique({ where: { projectId: projectIdOf(project), id: s.id }, select: { checkpoint: true, state: true, revision: true } });
       const had = (job?.checkpoint as { story?: unknown } | null)?.story ? "replace story" : "add story";
       const action = job ? `${had} on existing ${job.state} record (revision ${job.revision})` : s.register ? `register external-${s.register.status} record, then add story` : "MISSING record; skipped";
       console.log(`\n${s.id}\n  ${s.story.area}: ${action}\n  Concept: ${s.story.concept}\n  ${s.story.achieved.length} achieved · ${s.story.howItWorks.length} how it works · ${s.story.next.length} next`);
@@ -151,13 +153,13 @@ async function main() {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
         if (!job && s.register) {
           const r = s.register;
-          await trackExternal(tx, externalCommand.parse({ threadId: orchestrator, key: r.key, status: r.status, note: r.note, evidence: r.evidence,
+          await trackExternal(tx, project, externalCommand.parse({ threadId: orchestrator, key: r.key, status: r.status, note: r.note, evidence: r.evidence,
             spec: { ...r.spec, nodeIds: [], baseRevision: base, endpoint: "review", taskType: "implementation", profileId: "external-t3", quality: 3, tools: ["git-read", "code-write", "test"], owner: "estio-build" } }));
         }
-        await setStory(tx, s.id, s.story, "owner");
+        await setStory(tx, project, s.id, s.story, "owner");
       });
       console.log("  written");
     }
   } finally { await db.$disconnect(); }
 }
-main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
+main().catch(() => { console.error("Story seed failed. Check the command and database state."); process.exitCode = 1; });
