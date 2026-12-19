@@ -11,7 +11,7 @@ export default async function WebsiteGeneralPage() {
 
   const substo = location.authRealm === "substo";
   const hostname = await getWebsiteHostname(location);
-  const published = substo ? location.websitePublished : Boolean(hostname);
+  const published = location.websitePublished;
   const live = hostname && published;
 
   return <>
@@ -32,8 +32,8 @@ export default async function WebsiteGeneralPage() {
       </div>}
       {!hostname && <div><Link className="fm-link" href="/settings/website/domains">Manage domains</Link></div>}
     </section>
-    {substo && role === "ADMIN" && <WebsiteForm key={location.id} locationId={location.id} published={location.websitePublished} />}
-    {substo && role !== "ADMIN" && <p className="fm-meta">Only brand admins can change publication.</p>}
+    {role === "ADMIN" && <WebsiteForm key={location.id} locationId={location.id} published={published} canPublish={Boolean(hostname)} />}
+    {role !== "ADMIN" && <p className="fm-meta">Only Location admins can change publication.</p>}
     {(!substo || role === "ADMIN") && <div className="flex flex-wrap gap-3">
       <Link className="fm-link" href="/admin/content/website/appearance">Edit appearance</Link>
       <Link className="fm-link" href="/admin/content/website/navigation">Edit menus</Link>

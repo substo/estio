@@ -1,5 +1,5 @@
 import { isEstioAppPath } from "./estio-public-site-policy";
-import { SUBSTO_PLATFORM_SITE_INTERNAL_PATH, isPlatformSiteDirectPath, isSubstoSitePath } from "@/lib/substo-sites/policy";
+import { SUBSTO_PLATFORM_SITE_INTERNAL_PATH, isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
 import { isSubstoSettingsPage } from "./settings-route-policy";
 import type { HostBrand } from "./host-brand";
@@ -8,16 +8,26 @@ function isPathOrNested(pathname: string, root: string): boolean {
   return pathname === root || pathname.startsWith(`${root}/`);
 }
 
+export function isLegacyWebsitePath(pathname: string): boolean {
+  try {
+    return /^\/+sites(?:\/|$)/i.test(decodeURIComponent(pathname));
+  } catch {
+    return /^\/+sites(?:\/|$)/i.test(pathname);
+  }
+}
+
+export function isPrivateWebsitePreviewPath(pathname: string): boolean {
+  return /^\/admin\/content\/(?:pages|posts)\/[^/]+\/preview\/?$/.test(pathname);
+}
+
 export const YOUTUBE_TRENDS_WEBHOOK_PATH = "/api/webhooks/youtube-trends";
 export const CLERK_PROFILE_WEBHOOK_PATH = "/api/webhooks/clerk-profile";
 
-export type SubstoRouteKind = "root" | "auth" | "studio" | "settings" | "studio-api" | "crm" | "crm-api" | "profile" | "webhook" | "site" | "blocked";
+export type SubstoRouteKind = "root" | "auth" | "studio" | "settings" | "studio-api" | "crm" | "crm-api" | "profile" | "webhook" | "blocked";
 
 /** Substo reaches reviewed application routes and never the tenant-site resolver. */
 export function classifySubstoRoute(pathname: string): SubstoRouteKind {
-  // The platform site has one URL: its root-level path. Its internal route is refused.
-  if (isPlatformSiteDirectPath(pathname)) return "blocked";
-  if (isSubstoSitePath(pathname)) return "site";
+  if (isLegacyWebsitePath(pathname)) return "blocked";
   if (pathname === CLERK_PROFILE_WEBHOOK_PATH || pathname === YOUTUBE_TRENDS_WEBHOOK_PATH) return "webhook";
   if (pathname === "/") return "root";
   if (isPathOrNested(pathname, "/sign-in") || isPathOrNested(pathname, "/sign-up")) return "auth";

@@ -2,7 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { ExternalLink, Pencil, Plus } from "lucide-react";
 import { getWebsiteHostname } from "@/lib/public-site-domains/website-address";
-import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
 import { EmptyState, FormPage } from "@/components/form/content";
@@ -14,7 +13,6 @@ import { ContentHead } from "../_components/content-head";
 import { DeleteContentButton } from "../_components/content-client";
 
 export default async function PostsListPage() {
-    const realm = await getRequestAuthRealm();
     const location = await getLocationContext();
     const orgId = location?.id;
 
@@ -26,11 +24,9 @@ export default async function PostsListPage() {
     ]);
     const timeZone = location?.timeZone ?? null;
 
-    const base = hostname ? `https://${hostname}` : null;
-    const substoBase = location.websitePublished ? base : null;
-    const liveHref = (post: { slug: string; published: boolean }) => !post.published ? undefined
-        : realm === "estio" && base ? `${base}/blog/${post.slug}`
-        : substoBase !== null ? `${substoBase}/blog/${encodeURIComponent(post.slug)}` : undefined;
+    const base = hostname && location.websitePublished ? `https://${hostname}` : null;
+    const liveHref = (post: { slug: string; published: boolean }) =>
+        post.published && base ? `${base}/blog/${encodeURIComponent(post.slug)}` : undefined;
 
     const cover = (post: { coverImage: string | null; title: string }) => post.coverImage
         ? <div className="fm-thumb" style={{ position: "relative", width: "3rem", height: "3rem", flex: "none", overflow: "hidden" }}>
@@ -56,7 +52,7 @@ export default async function PostsListPage() {
                 actions={<FormButtonLink href="/admin/content/posts/new" variant="primary" icon={<Plus aria-hidden="true" />}>Create post</FormButtonLink>}
             />
 
-            {realm === "substo" ? <p className="fm-meta"><Link className="fm-link" href="/settings/website">Manage brand website</Link>{substoBase ? ". Your published posts are public." : ". Publish the brand website to make published posts public."}</p> : null}
+            {!base && <p className="fm-meta">Your website is private. <Link className="fm-link" href={hostname ? "/settings/website" : "/settings/website/domains"}>{hostname ? "Manage publication" : "Set up a primary domain"}</Link></p>}
 
             {posts.length === 0 ? (
                 <EmptyState title="No posts yet" action={<FormButtonLink href="/admin/content/posts/new" variant="primary">Write the first post</FormButtonLink>}>

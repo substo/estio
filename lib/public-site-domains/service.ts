@@ -28,7 +28,7 @@ function logDomainEvent(event: string, data: Record<string, unknown>) {
     console.log("[public-site-domain]", JSON.stringify({ event, ...data }));
 }
 
-async function findCanonicalDomain(locationId: string, client: DomainDb = db) {
+export async function findCanonicalDomain(locationId: string, client: DomainDb = db) {
     return client.publicSiteDomain.findFirst({
         where: { locationId, role: "CANONICAL", status: "ACTIVE" },
         orderBy: { activatedAt: "desc" },
@@ -43,40 +43,35 @@ export async function resolvePublicSiteDomain(rawHostname: string): Promise<Publ
         return null;
     }
 
-    let binding = await db.publicSiteDomain.findFirst({
+    const binding = await db.publicSiteDomain.findFirst({
         where: { hostname, status: { in: [...ACTIVE_RESOLUTION_STATUSES] } },
     });
-
-    let virtualWwwAlias = false;
-    if (!binding && hostname.startsWith("www.")) {
-        binding = await db.publicSiteDomain.findFirst({
-            where: {
-                hostname: hostname.slice(4),
-                role: "CANONICAL",
-                status: { in: [...ACTIVE_RESOLUTION_STATUSES] },
-            },
-        });
-        virtualWwwAlias = !!binding;
-    }
     if (!binding) return null;
 
-    const canonical = binding.role === "CANONICAL"
-        ? binding
-        : await findCanonicalDomain(binding.locationId);
+    const canonical = binding.role === "CANONICAL" ? binding : await findCanonicalDomain(binding.locationId);
     if (!canonical) return null;
 
     return {
         hostname,
         canonicalHostname: canonical.hostname,
         locationId: binding.locationId,
-        role: virtualWwwAlias ? "REDIRECT" : binding.role,
+        role: binding.role,
         status: binding.status as "VERIFIED" | "ACTIVE",
-        redirect: virtualWwwAlias || binding.role === "REDIRECT" || hostname !== canonical.hostname,
+        redirect: binding.role === "REDIRECT" || hostname !== canonical.hostname,
     };
 }
 
 export async function isPublicSiteDomainAuthorized(rawHostname: string): Promise<boolean> {
-    return !!(await resolvePublicSiteDomain(rawHostname));
+    let hostname: string;
+    try {
+        hostname = normalizePublicSiteHostname(rawHostname);
+    } catch {
+        return false;
+    }
+    return !!await db.publicSiteDomain.findFirst({
+        where: { hostname, status: { in: [...ACTIVE_RESOLUTION_STATUSES] } },
+        select: { id: true },
+    });
 }
 
 export async function claimPublicSiteDomain(args: {
@@ -196,7 +191,7 @@ export async function verifyPublicSiteDomain(args: {
     if (!binding) throw new PublicSiteDomainValidationError("Pending domain not found.");
     const result = await (args.dnsCheck || checkPublicSiteDomainDns)(binding);
     const updated = await db.publicSiteDomain.update({
-        where: { id: binding.id },
+        where: { id: binding.id, locationId: args.locationId, status: binding.status, verificationToken: binding.verificationToken },
         data: {
             lastDnsCheckAt: new Date(),
             ...(result.verified ? { status: "VERIFIED", verifiedAt: new Date(), provisioningError: null } : {}),
@@ -218,16 +213,27 @@ async function syncLegacyCanonicalDomain(tx: Prisma.TransactionClient, locationI
 }
 
 async function clearLegacyCanonicalDomain(tx: Prisma.TransactionClient, locationId: string) {
-    await tx.location.update({ where: { id: locationId }, data: { domain: null } });
+    await tx.location.update({ where: { id: locationId }, data: { domain: null, websitePublished: false } });
 }
 
-export async function promotePublicSiteDomain(args: { locationId: string; domainId: string }) {
+export async function lockWebsiteLocation(tx: Prisma.TransactionClient, locationId: string) {
+    await tx.$queryRaw`SELECT id FROM "Location" WHERE id = ${locationId} FOR UPDATE`;
+}
+
+export async function promotePublicSiteDomain(args: { locationId: string; domainId: string; provision?: boolean }) {
     return db.$transaction(async (tx) => {
+        await lockWebsiteLocation(tx, args.locationId);
         const target = await tx.publicSiteDomain.findFirst({
-            where: { id: args.domainId, locationId: args.locationId, status: "VERIFIED" },
+            where: { id: args.domainId, locationId: args.locationId, status: args.provision ? "VERIFIED" : "ACTIVE" },
         });
-        if (!target) throw new PublicSiteDomainValidationError("Only a verified domain can be promoted.");
+        if (!target) throw new PublicSiteDomainValidationError("Only a domain with completed setup can be made primary.");
         const current = await findCanonicalDomain(args.locationId, tx);
+        if (args.provision && current) {
+            return tx.publicSiteDomain.update({
+                where: { id: target.id },
+                data: { role: "REDIRECT", status: "ACTIVE", activatedAt: new Date(), provisioningError: null },
+            });
+        }
         if (current && current.id !== target.id) {
             await tx.publicSiteDomain.update({
                 where: { id: current.id },
@@ -257,6 +263,7 @@ export async function releasePublicSiteDomain(args: {
     locationId: string;
     domainId: string;
     actorUserId?: string | null;
+    confirmPrimaryRemoval?: boolean;
 }) {
     const result = await db.$transaction((tx) => releasePublicSiteDomainInTransaction(tx, args));
     logDomainEvent("released", {
@@ -269,8 +276,9 @@ export async function releasePublicSiteDomain(args: {
 
 export async function releasePublicSiteDomainInTransaction(
     tx: Prisma.TransactionClient,
-    args: { locationId: string; domainId: string; actorUserId?: string | null }
+    args: { locationId: string; domainId: string; actorUserId?: string | null; confirmPrimaryRemoval?: boolean }
 ) {
+    await lockWebsiteLocation(tx, args.locationId);
     const binding = await tx.publicSiteDomain.findFirst({
         where: { id: args.domainId, locationId: args.locationId },
     });
@@ -280,6 +288,7 @@ export async function releasePublicSiteDomainInTransaction(
 
     const clearedCanonical = binding.role === "CANONICAL" && binding.status === "ACTIVE";
     if (clearedCanonical) {
+        if (!args.confirmPrimaryRemoval) throw new PublicSiteDomainValidationError("Confirm removal of the primary domain and unpublish the website.");
         await clearLegacyCanonicalDomain(tx, binding.locationId);
     }
 

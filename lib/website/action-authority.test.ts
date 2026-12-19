@@ -78,39 +78,61 @@ test("shared homepage action rejects foreign brands/property sections and saves 
     assert.deepEqual(Array.from(writes[0].patch.homeSections, (section: any) => section.type), ["hero", "features"]);
 });
 
-test("website publication requires the current Substo brand admin before reading or writing", async () => {
-    let actor: { role: string; locationId: string } | null = null;
-    const reads: string[] = [];
-    const writes: string[] = [];
+test("website publication checks the active admin and primary before writing in either realm", async () => {
+    let actor: unknown = {};
+    let primary = false;
+    const writes: Array<{ id: string; published: boolean }> = [];
     const invalidated: string[] = [];
     const actions = load("app/(main)/settings/website/actions.ts", {
         "@/lib/auth/crm-action-guard": { assertCrmActionAllowed: async (module: string, action: string) => {
             assert.equal(isSubstoCrmAction(module, action), true);
         } },
-        "@/lib/locations/substo-locations": { getSubstoLocationActor: async () => actor },
-        "@/lib/db": { location: { findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
-            reads.push(where.id);
-            return { isPlatformMaster: true, websiteSlug: "substo", websitePublished: true };
-        } } },
-        "@/lib/substo-sites/service": { saveWebsiteSettings: async (_db: unknown, owner: { locationId: string }) => {
-            writes.push(owner.locationId);
+        "@/lib/auth/active-location": { resolveActiveLocation: async () => actor },
+        "@/lib/public-site-domains/service": {
+            lockWebsiteLocation: async () => {},
+            findCanonicalDomain: async () => primary ? { id: "primary" } : null,
+        },
+        "@/lib/db": { $transaction: async (run: Function) => run({
+            location: { updateMany: async ({ where, data }: any) => {
+                assert.equal(where.authRealm, "estio");
+                assert.equal(where.userRoles.some.role, "ADMIN");
+                writes.push({ id: where.id, published: data.websitePublished });
+                return { count: 1 };
+            } },
+        }) },
+        "@/lib/substo-sites/service": { saveWebsiteSettings: async (_db: unknown, owner: { locationId: string }, input: { published: boolean }) => {
+            writes.push({ id: owner.locationId, published: input.published });
             return { message: "Saved" };
         } },
         "next/cache": { revalidatePath: (path: string) => invalidated.push(path) },
     });
     const form = new FormData();
-    form.set("locationId", "active-brand");
-    assert.match((await actions.saveSubstoWebsiteAction({}, form)).error, /admin access/);
-    actor = { role: "MEMBER", locationId: "active-brand" };
-    assert.match((await actions.saveSubstoWebsiteAction({}, form)).error, /admin access/);
-    actor = { role: "ADMIN", locationId: "other-brand" };
-    assert.match((await actions.saveSubstoWebsiteAction({}, form)).error, /active brand changed/);
-    assert.deepEqual(reads, []);
-    assert.deepEqual(writes, []);
-    actor = { role: "ADMIN", locationId: "active-brand" };
-    assert.equal((await actions.saveSubstoWebsiteAction({}, form)).message, "Saved");
-    assert.deepEqual(reads, ["active-brand"]);
-    assert.deepEqual(writes, ["active-brand"]);
+    form.set("locationId", "active-location");
+    form.set("published", "true");
+    const save = () => actions.saveWebsitePublicationAction({}, form);
+    assert.match((await save()).error, /admin access/);
+    for (const authRealm of ["substo", "estio"]) {
+        const location = { id: "active-location", authRealm, isPlatformMaster: false };
+        const user = { id: "local-user" };
+        actor = { role: "MEMBER", location, user };
+        assert.match((await save()).error, /admin access/);
+        actor = { role: "ADMIN", location: { ...location, id: "other-location" }, user };
+        assert.match((await save()).error, /active Location changed/);
+        actor = { role: "ADMIN", location, user };
+        primary = false;
+        form.set("published", "true");
+        assert.match((await save()).error, /verified primary/);
+        assert.equal(writes.length, 0);
+        primary = true;
+        assert.ok((await save()).message);
+        primary = false;
+        form.set("published", "false");
+        assert.ok((await save()).message);
+        assert.deepEqual(writes.splice(0), [
+            { id: "active-location", published: true },
+            { id: "active-location", published: false },
+        ]);
+    }
     assert.ok(invalidated.includes("/settings/website"));
     assert.ok(invalidated.includes("/settings/website/domains"));
 });
@@ -132,5 +154,35 @@ test("domain writes require the authenticated active Location admin in either ap
         assert.equal((await requirePublicSiteDomainAdmin(location.id)).userId, "user");
         actor = { location: { ...location, isPlatformMaster: true }, ...identity, role: "ADMIN" };
         assert.equal(await requirePublicSiteDomainAdmin(location.id), null);
+    }
+});
+
+test("preview access requires the signed-in active Location on the matching app host", async () => {
+    let host = "customer.example";
+    let active: unknown;
+    let calls = 0;
+    const preview = load("lib/website/preview-access.ts", {
+        "server-only": {},
+        "next/headers": { headers: async () => new Headers({ host }) },
+        "@/lib/auth/host-brand": {
+            getHostBrandConfig: () => ({}),
+            resolveHostBrand: (host: string) => host === "estio.co" ? "estio" : host === "substo.com" ? "substo" : "tenant",
+        },
+        "@/lib/auth/active-location": { resolveActiveLocation: async () => { calls++; return active; } },
+    });
+    const check = () => preview.getWebsitePreviewLocation();
+    assert.equal(await check(), null);
+    assert.equal(calls, 0);
+    for (const authRealm of ["estio", "substo"]) {
+        host = `${authRealm}.${authRealm === "estio" ? "co" : "com"}`;
+        const location = { id: "own-location", authRealm, websitePublished: false };
+        active = { status: "unauthenticated", location: null };
+        assert.equal(await check(), null);
+        active = { status: "selection_required", location: null };
+        assert.equal(await check(), null);
+        active = { status: "authorized", location: { ...location, authRealm: "other" } };
+        assert.equal(await check(), null);
+        active = { status: "authorized", location };
+        assert.equal(await check(), location);
     }
 });

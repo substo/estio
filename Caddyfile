@@ -10,6 +10,8 @@
 # Canonical application host. The deploy script replaces the blue/green app
 # port in this file before atomically installing it on the server.
 estio.co {
+	@legacy_website path_regexp (?i)^/sites(/|$)
+	respond @legacy_website 404
 	# IDX_DEVICE_TUNNEL_BEGIN
 	handle_path /device-tunnel/* {
 		reverse_proxy 127.0.0.1:3220
@@ -29,14 +31,22 @@ estio.co {
 # and Clerk. Listing this host explicitly also gives Caddy ownership of its TLS
 # certificate instead of sending it through the tenant on-demand TLS gate.
 www.estio.co {
-	redir https://estio.co{uri} 308
+	@legacy_website path_regexp (?i)^/sites(/|$)
+	route {
+		respond @legacy_website 404
+		redir https://estio.co{uri} 308
+	}
 }
 
 # Avoid an extra http://www -> https://www -> https://estio.co hop when a
 # request reaches the origin directly. Cloudflare should mirror this redirect
 # at the edge for the normal proxied path.
 http://www.estio.co {
-	redir https://estio.co{uri} 308
+	@legacy_website path_regexp (?i)^/sites(/|$)
+	route {
+		respond @legacy_website 404
+		redir https://estio.co{uri} 308
+	}
 }
 
 # Studio's first-party apex. Listing it explicitly lets Caddy obtain and renew
@@ -44,16 +54,24 @@ http://www.estio.co {
 # SUBSTO_APP_HOSTS activates the Substo brand in the application. Do not add
 # www.substo.com here: that hostname belongs to an external funnel provider.
 substo.com {
+	@legacy_website path_regexp (?i)^/sites(/|$)
+	respond @legacy_website 404
 	reverse_proxy localhost:3002
 }
 
 # Approved tenant/custom domains are upgraded to HTTPS, then handled by the
 # on-demand TLS site below.
 :80 {
-	redir https://{host}{uri} permanent
+	@legacy_website path_regexp (?i)^/sites(/|$)
+	route {
+		respond @legacy_website 404
+		redir https://{host}{uri} permanent
+	}
 }
 
 :443 {
+	@legacy_website path_regexp (?i)^/sites(/|$)
+	respond @legacy_website 404
 	@ip_request header Host 138.199.214.117
 	abort @ip_request
 

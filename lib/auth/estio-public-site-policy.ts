@@ -32,3 +32,9 @@ export function isEstioAppPath(pathname: string): boolean {
 export function isEstioPublicSiteRequest(method: string, pathname: string): boolean {
   return (method === "GET" || method === "HEAD") && !isEstioAppPath(pathname);
 }
+
+
+/** These token-bound links belong to Live Assist, outside website publication. */
+export function isEstioWebsiteSessionPath(pathname: string): boolean {
+  return /^\/(?:live-assist\/join|viewings\/session)\/[^/]+$/.test(pathname);
+}

@@ -6,10 +6,10 @@ import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
-import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
+import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, isLegacyWebsitePath, isPrivateWebsitePreviewPath, safeAuthRedirect, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
-import { isEstioAppPath, isEstioPublicSiteRequest } from "@/lib/auth/estio-public-site-policy";
+import { isEstioAppPath, isEstioPublicSiteRequest, isEstioWebsiteSessionPath } from "@/lib/auth/estio-public-site-policy";
 
 const isProtectedRoute = createRouteMatcher(["/dashboard(.*)", "/forum(.*)", "/studio(.*)", "/settings", "/settings/(.*)", "/account/connections(.*)"]);
 const getRequestBrand = (req: NextRequest) =>
@@ -172,18 +172,28 @@ async function tenantDomainResponse(req: NextRequest) {
     if (!resolverResponse.ok) {
       throw new Error(`Domain resolver returned ${resolverResponse.status}`);
     }
-    const resolution = await resolverResponse.json() as { redirect?: boolean; canonicalHostname?: string; realm?: string; siteSlug?: string };
+    const resolution = await resolverResponse.json() as { redirect?: boolean; canonicalHostname?: string; realm?: string; siteSlug?: string; published?: boolean };
     if (resolution.realm !== "estio" && resolution.realm !== "substo") return new NextResponse("Not Found", { status: 404 });
+    const estioAppPath = resolution.realm === "estio" && (
+      (isEstioAppPath(url.pathname) && url.pathname !== "/robots.txt") || isEstioWebsiteSessionPath(url.pathname)
+    );
+    if (!resolution.published && resolution.realm === "estio" && url.pathname === "/sign-in") {
+      const signIn = new URL("/sign-in", APP_URL);
+      const returnPath = safeAuthRedirect(url.searchParams.get("redirect_url"), "estio", APP_URL);
+      if (isEstioAppPath(new URL(returnPath, APP_URL).pathname)) signIn.searchParams.set("redirect_url", returnPath);
+      return NextResponse.redirect(signIn);
+    }
+    if (!resolution.published && !estioAppPath) return new NextResponse("Not Found", { status: 404, headers: { "Cache-Control": "no-store" } });
     if (resolution.redirect && resolution.canonicalHostname && resolution.canonicalHostname !== hostname) {
       const destination = new URL(req.url);
       destination.protocol = "https:";
       destination.hostname = resolution.canonicalHostname;
       destination.port = "";
-      return NextResponse.redirect(destination, 308);
+      return NextResponse.redirect(destination, { status: 308, headers: { "Cache-Control": "no-store" } });
     }
     if (resolution.realm === "substo") {
       const target = `/sites/${resolution.siteSlug}${url.pathname === "/" ? "" : url.pathname}`;
-      if (!resolution.siteSlug || url.pathname === "/sites" || isEstioAppPath(url.pathname) || !isSubstoSitePath(target)) return new NextResponse("Not Found", { status: 404 });
+      if (!resolution.siteSlug || isEstioAppPath(url.pathname) || !isSubstoSitePath(target)) return new NextResponse("Not Found", { status: 404 });
       if (!["GET", "HEAD"].includes(req.method)) return new NextResponse("Method Not Allowed", { status: 405 });
       return withPublicSiteHeaders(NextResponse.rewrite(new URL(target + url.search, req.url)));
     }
@@ -209,11 +219,14 @@ function withPublicSiteHeaders(response: NextResponse) {
 // Standard Middleware for Production (Live Keys)
 // With Live Keys, Clerk handles domain logic natively.
 export default async function middleware(req: NextRequest, evt: any) {
+  if (isLegacyWebsitePath(req.nextUrl.pathname)) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
   const rejected = forwardingRejection(req.method, req.headers);
   if (rejected) {
     return new NextResponse(null, { status: rejected, headers: { "Cache-Control": "no-store" } });
   }
-  if (isSubstoSitePath(req.nextUrl.pathname) && getRequestBrand(req) !== "substo") {
+  if (isPrivateWebsitePreviewPath(req.nextUrl.pathname) && getRequestBrand(req) === "tenant") {
     return new NextResponse("Not Found", { status: 404 });
   }
   // Only these native device endpoints (bearer token, pairing device code, or the public app brand) bypass Clerk.
@@ -235,17 +248,6 @@ export default async function middleware(req: NextRequest, evt: any) {
   }
   if (getRequestBrand(req) === "substo") {
     // Public websites are read-only and independent of Clerk/Studio readiness.
-    if (classifySubstoRoute(req.nextUrl.pathname) === "site") {
-      if (!["GET", "HEAD"].includes(req.method)) return new NextResponse("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-      const [, , slug, ...rest] = req.nextUrl.pathname.split("/");
-      const resolver = new URL("/api/public-site-domains/resolve", APP_URL);
-      resolver.searchParams.set("siteSlug", slug);
-      const response = await fetch(resolver, { cache: "no-store" });
-      if (!response.ok) return new NextResponse("Domain resolution temporarily unavailable", { status: 503 });
-      const { canonicalHostname } = await response.json();
-      if (canonicalHostname) return NextResponse.redirect(new URL("/" + rest.join("/") + req.nextUrl.search, `https://${canonicalHostname}`), 308);
-      return new NextResponse("Not Found", { status: 404 });
-    }
     // substo.com's own pages are the platform Location's website, served from the root of the host.
     const platformSite = substoPlatformSiteRewrite(req.method, req.nextUrl.pathname);
     if (platformSite) {
@@ -269,6 +271,10 @@ export default async function middleware(req: NextRequest, evt: any) {
     return NextResponse.next();
   }
   const res = await clerkHandler(req, evt);
+  if (res && isPrivateWebsitePreviewPath(req.nextUrl.pathname)) {
+    res.headers.set("Cache-Control", "private, no-store");
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
   return res;
 }
 

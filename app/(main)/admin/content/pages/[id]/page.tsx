@@ -1,3 +1,4 @@
+import { FormButtonLink } from "@/components/form/button";
 import { notFound } from "next/navigation";
 import { FormPage } from "@/components/form/content";
 import { getEditorWebsiteConfig } from "@/lib/website/editor-config";
@@ -24,7 +25,8 @@ export default async function PageEditor(props: { params: Promise<{ id: string }
 
     return (
         <FormPage width="page" frame={false}>
-            <ContentHead crumbs={[{ label: "Pages", href: "/admin/content/pages" }, { label: page ? page.title : "New page" }]} title={page ? "Edit page" : "New page"} />
+            <ContentHead crumbs={[{ label: "Pages", href: "/admin/content/pages" }, { label: page ? page.title : "New page" }]} title={page ? "Edit page" : "New page"}
+                actions={page && <FormButtonLink href={`/admin/content/pages/${page.id}/preview`} target="_blank" rel="noopener noreferrer" variant="surface">Preview saved page</FormButtonLink>} />
             <PageForm initialData={page} siteConfig={siteConfig} locationId={orgId} />
         </FormPage>
     );

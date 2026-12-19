@@ -66,6 +66,17 @@ const nextConfig = {
     middlewareClientMaxBodySize: 30_001_024,
   },
 
+  // Keep the normal trailing-slash redirect, except for /sites (including
+  // percent-encoded spellings). That path must reach the middleware 404.
+  skipTrailingSlashRedirect: true,
+  async redirects() {
+    return [{
+      source: '/:path((?!(?:[sS]|%73|%53)(?:[iI]|%69|%49)(?:[tT]|%74|%54)(?:[eE]|%65|%45)(?:[sS]|%73|%53)(?:/|%2[fF]|$)).+)/',
+      destination: '/:path',
+      permanent: true,
+    }];
+  },
+
   async headers() {
     return [
       {

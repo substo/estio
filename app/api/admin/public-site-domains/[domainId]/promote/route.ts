@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePublicSiteDomainAdmin } from "@/lib/public-site-domains/api-auth";
-import { enqueuePublicSiteDomainJob, listPublicSiteDomains } from "@/lib/public-site-domains/service";
-import { processPublicSiteDomainJob } from "@/lib/public-site-domains/provisioning";
+import { promotePublicSiteDomain, listPublicSiteDomains } from "@/lib/public-site-domains/service";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ domainId: string }> }) {
     const { domainId } = await params;
@@ -9,8 +8,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ dom
     const locationId = String(body?.locationId || "");
     if (!(await requirePublicSiteDomainAdmin(locationId))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     try {
-        const job = await enqueuePublicSiteDomainJob({ locationId, domainId, operation: "PROVISION" });
-        await processPublicSiteDomainJob(job.id);
+        await promotePublicSiteDomain({ locationId, domainId });
         return NextResponse.json({ domains: await listPublicSiteDomains(locationId) });
     } catch (error) {
         return NextResponse.json({

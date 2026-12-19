@@ -3,18 +3,18 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import middleware from "@/middleware";
 import { classifySubstoRoute } from "@/lib/auth/host-routing-policy";
-import { SUBSTO_PLATFORM_SITE_SLUG, isPlatformSiteDirectPath, isSubstoSitePath, siteSlug, siteLink, websiteSettings } from "./policy";
+import { SUBSTO_PLATFORM_SITE_SLUG, isSubstoSitePath, siteSlug, siteLink, websiteSettings } from "./policy";
 import { saveWebsiteSettings, type SiteDatabase } from "./service";
 
 test("public website paths are an exact read-only surface with no auth, properties or operational nesting", () => {
   for (const path of ["/sites/my-brand", "/sites/my-brand/about", "/sites/my-brand/blog", "/sites/my-brand/blog/post-one", "/sites/my-brand/sitemap.xml"]) {
     assert.equal(isSubstoSitePath(path), true);
-    assert.equal(classifySubstoRoute(path), "site");
+    assert.equal(classifySubstoRoute(path), "blocked");
   }
   for (const path of ["/sites", "/sites-x/foo", "/sites/foo/api/private", "/sites/foo/sign-in/x", "/sites/foo/blog/post/extra", "/sites/foo/properties/search", "/sites/foo/a.json", "/sites/foo/../admin", "/sites/%2fadmin"]) assert.equal(isSubstoSitePath(path), false, path);
 });
 
-test("website reads bypass Clerk readiness while writes are rejected before auth or actions", async () => {
+test("direct legacy requests are refused for every method", async () => {
   const before = process.env.SUBSTO_APP_HOSTS;
   process.env.SUBSTO_APP_HOSTS = "substo.example.com";
   const beforeFetch = globalThis.fetch;
@@ -26,7 +26,7 @@ test("website reads bypass Clerk readiness while writes are rejected before auth
     }
     for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE"]) {
       const result = await middleware(new NextRequest("https://substo.example.com/sites/my-brand/about", { method, headers: { host: "substo.example.com", "next-action": "forged-action" } }), undefined);
-      assert.equal(result?.status, ["GET", "HEAD"].includes(method) ? 404 : 405);
+      assert.equal(result?.status, 404);
     }
   } finally { globalThis.fetch = beforeFetch; if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
 });
@@ -55,9 +55,6 @@ test("the reserved platform slug is the root of substo.com: its base path is emp
   assert.equal(siteLink("/studio", "substo"), "/studio");
   assert.equal(siteLink("/blog/news", "substo"), "/blog/news");
   assert.equal(siteLink("/", "my-brand"), "/");
-  assert.equal(isPlatformSiteDirectPath("/sites/substo"), true);
-  assert.equal(isPlatformSiteDirectPath("/sites/substo/about"), true);
-  assert.equal(isPlatformSiteDirectPath("/sites/substo-two"), false);
 });
 
 test("only the substo platform Location may take the reserved website address", async () => {

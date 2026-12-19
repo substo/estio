@@ -1,36 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolvePublicSiteDomain } from "@/lib/public-site-domains/service";
-
-import { getWebsiteHostname } from "@/lib/public-site-domains/website-address";
 import db from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "no-store" };
 
 export async function GET(req: NextRequest) {
-    const legacySlug = req.nextUrl.searchParams.get("siteSlug");
-    if (legacySlug) {
-        const location = await db.location.findFirst({
-            where: { authRealm: "substo", websiteSlug: legacySlug, websitePublished: true },
-            select: { id: true, isPlatformMaster: true, authRealm: true },
-        });
-        return NextResponse.json({ canonicalHostname: location ? await getWebsiteHostname(location) : null });
-    }
     const hostname = req.nextUrl.searchParams.get("hostname") || "";
     const resolution = await resolvePublicSiteDomain(hostname);
-    if (!resolution) {
-        return NextResponse.json({ found: false }, {
-            status: 404,
-            headers: { "Cache-Control": "public, max-age=10, stale-while-revalidate=30" },
-        });
+    if (resolution?.status !== "ACTIVE") {
+        return NextResponse.json({ found: false }, { status: 404, headers });
     }
-    const location = await db.location.findUnique({ where: { id: resolution.locationId }, select: { authRealm: true, isPlatformMaster: true, websiteSlug: true, websitePublished: true } });
+    const location = await db.location.findFirst({
+        where: { id: resolution.locationId, isPlatformMaster: false },
+        select: { authRealm: true, websiteSlug: true, websitePublished: true },
+    });
+    if (!location) return NextResponse.json({ found: false }, { status: 404, headers });
     return NextResponse.json({
-        realm: location?.authRealm,
-        siteSlug: !location?.isPlatformMaster && location?.websitePublished && resolution.status === "ACTIVE" ? location.websiteSlug : null,
-        found: true,
+        realm: location.authRealm,
+        published: location.websitePublished,
+        siteSlug: location.authRealm === "substo" && location.websitePublished ? location.websiteSlug : null,
         canonicalHostname: resolution.canonicalHostname,
         redirect: resolution.redirect,
-    }, {
-        headers: { "Cache-Control": "no-store" },
-    });
+    }, { headers });
 }

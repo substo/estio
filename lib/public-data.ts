@@ -16,23 +16,32 @@ type WebsiteConfig = Pick<LocationConfig,
     "footerDisclaimer" | "footerBio" | "heroContent" | "contactInfo" | "homeSections" |
     "favoritesConfig" | "searchConfig" | "submissionsConfig" | "primaryColor" | "publicListingEnabled">;
 
-// Use React 'cache' to deduplicate requests in the same render cycle
-export const getSiteConfig = cache(async (domain: string) => {
+async function findEstioWebsiteLocation(domain: string, requirePublication: boolean) {
     // The canonical domain is on Location; managed domains resolve through PublicSiteDomain.
     // The app's own domain has neither: its public site belongs to the platform Location, whose domain stays unset.
     const isAppDomain = domain === APP_DOMAIN;
     const binding = isAppDomain ? null : await resolvePublicSiteDomain(domain);
     if (!isAppDomain && (!binding || binding.redirect || binding.status !== "ACTIVE")) return null;
-    const location = await db.location.findFirst({
+    return db.location.findFirst({
         where: binding
-            ? { id: binding.locationId, authRealm: "estio", isPlatformMaster: false }
-            : { isPlatformMaster: true, authRealm: "estio" },
+            ? { id: binding.locationId, authRealm: "estio", isPlatformMaster: false, ...(requirePublication && { websitePublished: true }) }
+            : { isPlatformMaster: true, authRealm: "estio", ...(requirePublication && { websitePublished: true }) },
         select: publicLocationSelect,
     });
+}
+
+/** Token-bound app links can still resolve their tenant after the website is unpublished. */
+export async function getEstioWebsiteSessionLocation(domain: string) {
+    return (await findEstioWebsiteLocation(domain, false))?.id ?? null;
+}
+
+// Deduplicate reads only within the current render.
+export const getSiteConfig = cache(async (domain: string) => {
+    const location = await findEstioWebsiteLocation(domain, true);
     if (!location) return null;
 
     const config: WebsiteConfig = {
-        locationId: location.id, domain: binding?.canonicalHostname ?? APP_DOMAIN, theme: null, navLinks: null, footerLinks: null,
+        locationId: location.id, domain, theme: null, navLinks: null, footerLinks: null,
         socialLinks: null, legalLinks: null, footerDisclaimer: null, footerBio: null, heroContent: null,
         contactInfo: null, homeSections: null, favoritesConfig: null, searchConfig: null, submissionsConfig: null,
         primaryColor: null, publicListingEnabled: true,

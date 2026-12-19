@@ -13,6 +13,7 @@ test("releasing the active canonical domain clears legacy fields and creates a c
         status: "ACTIVE",
     };
     const tx = {
+        $queryRaw: async () => [],
         publicSiteDomain: {
             findFirst: async () => binding,
             update: async (args: any) => {
@@ -35,14 +36,19 @@ test("releasing the active canonical domain clears legacy fields and creates a c
         },
     } as unknown as Prisma.TransactionClient;
 
+    await assert.rejects(releasePublicSiteDomainInTransaction(tx, { locationId: binding.locationId, domainId: binding.id }), /Confirm removal/);
+    assert.deepEqual(calls, {});
+
     const result = await releasePublicSiteDomainInTransaction(tx, {
         locationId: binding.locationId,
         domainId: binding.id,
         actorUserId: "user_1",
+        confirmPrimaryRemoval: true,
     });
 
     // The canonical domain lives on Location only; the website document no longer copies it.
     assert.equal(calls.location.data.domain, null);
+    assert.equal(calls.location.data.websitePublished, false);
     assert.equal(calls.settings, undefined);
     assert.equal(calls.domainUpdate.data.status, "RELEASED");
     assert.equal(calls.job.create.operation, "RELEASE");

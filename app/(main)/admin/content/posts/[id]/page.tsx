@@ -1,3 +1,4 @@
+import { FormButtonLink } from "@/components/form/button";
 import { notFound } from "next/navigation";
 import { FormPage } from "@/components/form/content";
 import { getLocationContext } from "@/lib/auth/location-context";
@@ -18,7 +19,8 @@ export default async function PostEditor(props: { params: Promise<{ id: string }
 
     return (
         <FormPage width="form" frame={false}>
-            <ContentHead crumbs={[{ label: "Blog posts", href: "/admin/content/posts" }, { label: post ? post.title : "New post" }]} title={post ? "Edit post" : "New post"} />
+            <ContentHead crumbs={[{ label: "Blog posts", href: "/admin/content/posts" }, { label: post ? post.title : "New post" }]} title={post ? "Edit post" : "New post"}
+                actions={post && <FormButtonLink href={`/admin/content/posts/${post.id}/preview`} target="_blank" rel="noopener noreferrer" variant="surface">Preview saved post</FormButtonLink>} />
             <PostForm initialData={post} locationId={orgId} />
         </FormPage>
     );
