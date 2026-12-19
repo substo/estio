@@ -36,3 +36,16 @@ The unchanged [original suite](../../tests/dearbuild-ingress/delivery/delivery.t
 3. Show the owner which filing revision a receipt concerns. Check the latest revision again before any action. Rehearse simultaneous consumers, worker loss, late confirmation and restart with a simulated harness. Require independent proof before any live delivery.
 
 Both clean task checkouts remain registered and retained for integration. Neither had application build output. The launch test used disposable Next.js pages, loopback TLS and Chrome. No live credentials, shared database, full Estio build, worker activation, release merge, push or deployment occurred.
+
+
+## Local pilot update
+
+The [one-use launch experiment](review-accessible-launch.md) entered the test candidate at `1897d7f3` from `4fcacd9c`. Use the same reservation for pointer and keyboard input. Chrome omitted the activation header for every tested keyboard form and some pointer forms. The prototype required a separate authorized request before opening the Library document. The existing application gate stayed unchanged.
+
+Keep Review disabled until the server can preserve a single launch across restarts, reject replay and verify the opening publication. The first-party client reports the selected control and gesture. The server cannot independently confirm continuous tab visibility. The [pilot decisions](review-delivery-path.md#decision-for-the-pilot) remain open for live use.
+
+The [filing proxy](filing-proxy.md) entered at `26c33475` from `a231d16b`. Both focused Caddy contracts and all 18 deployment guard checks passed on the candidate. The broader contract still expects a redirect without the existing legacy site exclusion on www. The original Caddyfile at `3b7c7ee7` already contains that exclusion. Preserve both the legacy 404 and the normal 308.
+
+The [combined listener check](association-next-route.md#saved-comments-through-the-same-listener) also found that the owner needs correct forwarding to read the saved note. Verify all four reads through both local slots before the signed-in test. Keep delivery disabled. The [owner status reader](routing-owner-status.md) keeps the current filing separate from the revision that received a delivery receipt.
+
+The combined candidate passed all 33 [launch and ingress tests](review-accessible-launch.md#reproduce) with zero skips. This included six consecutive launches for each of Enter, Space, a click and a held pointer. Swapped targets, canceled launches and changed authority or publication failed as expected. The checks used disposable Next applications and simulated authority. Both clean, unpublished task checkouts remain registered for integration. Neither checkout had application build output.

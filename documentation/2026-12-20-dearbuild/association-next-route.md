@@ -16,7 +16,7 @@ The [web observer](../../lib/ops/process-diagnostics.ts) invokes the [filing che
 
 ## Integration limits
 
-The repository [Caddyfile](../../Caddyfile) does not explicitly set `X-Forwarded-Port`. When the fixture omitted it, Next supplied its listener port. Filing stays closed in that case. Verify that a trusted hop replaces client forwarding with the verified public host, scheme and port 443. Check both web ports, loopback isolation, raw header names, Clerk continuation, cookies and private responses before enabling filing. Unknown or repeated fields can close the route.
+At `4420695e`, the repository [Caddyfile](../../Caddyfile) supplied no explicit `X-Forwarded-Port`. The [subsequent filing rule](filing-proxy.md) covers the exact filing POST. When the fixture omitted it, Next supplied its listener port. Filing stays closed in that case. Verify that a trusted hop replaces client forwarding with the verified public host, scheme and port 443. Check both web ports, loopback isolation, raw header names, Clerk continuation, cookies and private responses before enabling filing. Unknown or repeated fields can close the route.
 
 The observer establishes the exact request received by Node. It cannot establish the original TLS request before Cloudflare or Caddy, recover stripped fields or distinguish a fresh POST after a redirect. Keep `redirect: "error"` on the client. If the original target must be proven across hops, keep filing disabled until a trusted first hop validates it and supplies authenticated request-bound evidence. See [ingress limits](../2026-12-19-dearbuild/review-ingress.md). No live proxy, browser, Clerk, provider, shared database, full application build or deployment was tested.
 
