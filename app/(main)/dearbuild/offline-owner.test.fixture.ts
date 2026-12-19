@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { TestContext } from "node:test";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
@@ -22,6 +23,10 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
   const fixture = await buildTestDatabase(t, bin);
   const { session, admin } = await buildTestAdmin(t, fixture);
+  const requestHeaders = new AsyncLocalStorage<Headers>();
+  const nextHeaders = require("next/headers");
+  const ambient = nextHeaders.headers;
+  nextHeaders.headers = async () => requestHeaders.getStore() ?? ambient();
   // Extend only buildTestAdmin's temporary module. It restores the real module on teardown.
   const auth = Object.assign(async () => session, {
     protect: async () => assert.fail("Build APIs authorize in the handler"),
@@ -41,12 +46,49 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     "POST /api/build/product-memory": (await import("../../api/build/product-memory/route")).POST,
     "POST /api/build/product-identity": (await import("../../api/build/product-identity/route")).POST,
   };
+  type Route = keyof typeof handlers;
+  type PostRoute = Extract<Route, `POST ${string}`>;
+
+  async function dispatch(route: Route, call: { method: string; url: string; body?: string; headers: Record<string, string> },
+    status: number) {
+    const origin = "https://estio.co";
+    const req = new NextRequest(origin + call.url, {
+      method: call.method, body: call.body,
+      headers: { ...call.headers, host: "estio.co", origin, "sec-fetch-site": "same-origin",
+        "x-forwarded-host": "estio.co", "x-forwarded-proto": "https" },
+    });
+    const result = await requestHeaders.run(req.headers, async () => {
+      assert.equal(unstable_doesMiddlewareMatch({ config, url: req.url }), true);
+      const before = clerk.mock.callCount();
+      const pass = await middleware(req, undefined);
+      assert.equal(pass?.status, 200, route);
+      assert.equal(pass.headers.get("x-middleware-next"), "1");
+      assert.equal(pass.headers.get("location"), null);
+      assert.equal(pass.headers.get("x-middleware-rewrite"), null);
+      assert.equal(clerk.mock.callCount(), before + 1);
+      return handlers[route](req);
+    });
+    assert.equal(result.status, status, route);
+    assert.equal(result.headers.get("cache-control"), route.includes("/product-") ? "private, no-store" : "no-store");
+    const text = await result.text();
+    const output: unknown = JSON.parse(text);
+    return { status: result.status, text, output };
+  }
+
+  // Install synthetic records through the same handlers before the browser journey.
+  async function post(route: PostRoute, input: unknown) {
+    const { output } = await dispatch(route, {
+      method: "POST", url: route.slice("POST ".length), body: JSON.stringify(input),
+      headers: { "content-type": "application/json" },
+    }, 200);
+    return output;
+  }
 
   const { page, documents } = await open(t, { width });
   // Keep interval polls out of the deliberate request sequence.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let documentNumber = 0, index = 0;
-  async function next(route: keyof typeof handlers, { status = 200, loseReceipt = false, talkId = "" } = {}) {
+  async function next(route: Route, { status = 200, loseReceipt = false, talkId = "" } = {}) {
     if (documents() !== documentNumber) {
       documentNumber = documents();
       index = 0;
@@ -60,27 +102,10 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     if (talkId) assert.equal(route, "GET /api/build");
     assert.equal(call.method + " " + call.url, route + (talkId ? "?talk=" + encodeURIComponent(talkId) : ""));
     if (route === "POST /api/build") assert.partialDeepStrictEqual(call.input, { action: "talk" });
-    const origin = "https://estio.co";
-    const req = new NextRequest(origin + call.url, {
-      method: call.method, body: call.body,
-      headers: { ...call.headers, host: "estio.co", origin, "sec-fetch-site": "same-origin" },
-    });
-    assert.equal(unstable_doesMiddlewareMatch({ config, url: req.url }), true);
-    const before = clerk.mock.callCount();
-    const pass = await middleware(req, undefined);
-    assert.equal(pass?.status, 200, route);
-    assert.equal(pass.headers.get("x-middleware-next"), "1");
-    assert.equal(pass.headers.get("location"), null);
-    assert.equal(pass.headers.get("x-middleware-rewrite"), null);
-    assert.equal(clerk.mock.callCount(), before + 1);
-    const result = await handlers[route](req);
-    assert.equal(result.status, status, route);
-    assert.equal(result.headers.get("cache-control"), route.includes("/product-") ? "private, no-store" : "no-store");
-    const text = await result.text();
-    const output: unknown = JSON.parse(text);
+    const result = await dispatch(route, call, status);
     if (loseReceipt) await page.evaluate(i => window.dearBuildFixture.disconnect(i), i);
-    else await reply(page, i, result.status, text, true);
-    return { ...call, output };
+    else await reply(page, i, result.status, result.text, true);
+    return { ...call, output: result.output };
   }
-  return { page, next, db: fixture.db, session, project: admin.project };
+  return { page, next, post, db: fixture.db, session, admin, project: admin.project };
 }
