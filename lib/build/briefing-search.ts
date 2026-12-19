@@ -190,3 +190,13 @@ export function withBriefingSearch<T>(input: BriefingSearchQuery, compose: (
 export function searchBriefing(input: BriefingSearchQuery) {
   return withBriefingSnapshot(search(input));
 }
+
+/** Keep ranking private. Only run it under the separate first-question gate. */
+export async function searchNewConversation(
+  verifier: import("./new-conversation-briefing").NewConversationVerifier,
+  direct: (tx: Tx, projectId: string, input: Parameters<DirectBriefing>[0]) => ReturnType<DirectBriefing>,
+) {
+  const { readVerifiedQuestion } = await import("./new-conversation-briefing");
+  return readVerifiedQuestion(verifier, (tx, projectId, input) =>
+    search(input)(tx, projectId, target => direct(tx, projectId, target)));
+}

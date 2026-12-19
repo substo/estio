@@ -105,6 +105,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 |---|---|---|---|---|
 | Private workspace and Design | Local candidate | Checks host, account and role before access | Open a record or inspect Form | DearBuild navigation |
 | [Assigned task guidance](2026-12-19-dearbuild/briefing-pull.md) | Offline test only | Checks the current assignment and approved guidance at startup and before an edit | Keep edit approval separate | No live caller |
+| [First question](2026-12-19-dearbuild/new-conversation-briefing.md) | Offline test only | Checks the enrolled run and the owner's permission before any task exists | Confirm the subject, edition and destination | No live caller |
 | Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to DearBuild (side sheet) |
 | External progress | Local candidate | Keeps reports and existing planning links visible. Blocks reported threads as history sources. | Review the report | Product → Work |
 | Needs you | Live | Collects results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates and queue or worker blockers for pending work | The decision shown inline | Needs you |
@@ -158,6 +159,8 @@ The product as users see it, not as files: **section › area › screen › fea
 
 Task 2.6c1 tested a read for one assigned task. A local adapter still needs independent authentication of the calling harness and its current run.
 
+Task 2.6c3a separates the first question from task approval. Live use still requires verified enrollment and revocable owner permission for each disclosure.
+
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 
 The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 separates queue, heartbeat and inventory status in the workspace. Task 2.1b1 covers the first project-scoped operations. Task 2.6b3 still needs independent verification of thread ownership, worker destination and delivery receipts. The remaining reads, claims and worker paths still need isolation. Earlier ideas follow.
@@ -184,6 +187,8 @@ External references and what we take from them. **Live in Build → The app › 
 | Grok research notes (2026-11-03, see `project-coordinator-prompts.md`) | Coordinator, specialists, durable ledger, routines, evidence, approval gates | Taken: ledger, evidence before done, owner gates, start small |
 
 ## Decision log
+
+- 2026-12-19. Keep a new conversation unassigned after search. Require separate owner confirmation before returning guidance for the enrolled destination.
 
 - 2026-12-19. Keep the assigned task read disabled without independent caller and assignment checks. Keep browser authority and worker credentials separate.
 

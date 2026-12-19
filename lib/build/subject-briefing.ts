@@ -189,3 +189,12 @@ export async function pullAgentBriefing(phase: "startup" | "before-edit",
   const { pullFromSnapshot } = await import("./briefing-pull");
   return pullFromSnapshot(phase, verifier, briefing);
 }
+
+/** First question only. No caller-supplied query, task, session or assignment. */
+export async function readNewConversationBriefing(
+  verifier?: import("./new-conversation-briefing").NewConversationVerifier,
+) {
+  if (!verifier) return { status: "unsupported" } as const;
+  const { searchNewConversation } = await import("./briefing-search");
+  return searchNewConversation(verifier, briefing);
+}
