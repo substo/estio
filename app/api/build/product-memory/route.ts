@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { readBriefingPreview } from "@/lib/build/briefing-preview";
+import { ownerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
 import { readProductOverview } from "@/lib/build/briefing-work";
 import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overview-api";
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
-  ownerOverviewRequest, ownerDiscussionsRequest,
+  ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -34,6 +36,15 @@ export async function POST(request: Request) {
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
+    if (input.action === "preview") {
+      const { app, question, selection } = input;
+      if (selection && selection.app !== app) return failure(400, "Invalid product memory request");
+      const result = await readBriefingPreview({ app, question, selection }, actor);
+      if (result.status === "denied") throw new BuildForbidden();
+      if (result.status === "unavailable" && result.reason === "read-failed") return failure(503, "Product memory unavailable");
+      if (selection && result.reason === "identity") return failure(409, "Product memory conflict");
+      return Response.json(result, { headers });
+    }
     if (input.action === "discussions") {
       const result = await readSubjectDiscussions(input.target, actor);
       if (result.status === "denied") throw new BuildForbidden();

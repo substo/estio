@@ -7,6 +7,7 @@ import { ownerOverview } from "./product-overview-api";
 import { planKey } from "./talk-policy";
 import type { TalkSubject } from "./talk-subject";
 import { libraryBriefingCases, libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
+import { checkPreview, preview, previewResponse } from "./test-fixtures/briefing-preview.test.fixture";
 import { overviewFixture } from "./test-fixtures/owner-overview.test.fixture";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
@@ -335,6 +336,24 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     sql("-c", `DELETE FROM "User" WHERE id='new-admin'; UPDATE "User" SET "clerkId"='clerk'`);
     assert.deepEqual(await overview(), before);
   });
+  await t.test("preview holds search and work together and denies replacement during the final lookup", async () => {
+    const before = await preview(question);
+    assert.deepEqual(await duringWait("subject", tx =>
+      tx.buildJob.update({ where: { id: first.id }, data: { state: "working" } }), () => preview(question)), before);
+    const fresh = await preview(question);
+    assert.ok(fresh.match === "advisory");
+    assert.equal(fresh.openWork.items.find(i => i.jobId === first.id)?.stage, "in-progress");
+    await db.buildJob.update({ where: { id: first.id }, data: { state: "approved" } });
+    await duringWait("work", tx => tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD'`,
+      () => previewResponse(explicit, 403));
+    await db.$executeRaw`UPDATE "User" SET "platformRole" = 'PLATFORM_ADMIN'`;
+    await duringWait("work", async tx => {
+      await tx.$executeRaw`UPDATE "User" SET "clerkId" = 'retired'`;
+      await tx.$executeRaw`INSERT INTO "User" VALUES ('new-admin','estio','PLATFORM_ADMIN','clerk')`;
+    }, () => previewResponse(question, 403));
+    sql("-c", `DELETE FROM "User" WHERE id='new-admin'; UPDATE "User" SET "clerkId"='clerk'`);
+    assert.deepEqual(await preview(question), before);
+  });
   const cleanOverview = await overview();
 
   // Copies permit hostile cross-project data without weakening the pilot schema.
@@ -355,6 +374,17 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     assert.doesNotMatch(JSON.stringify(result), privateData);
   };
 
+  await t.test("preview withholds sensitive task citations and flags a stale plan without losing verified work", async () => {
+    reset(`UPDATE "BuildJob" SET id='thread:private-reference' WHERE id='${proposal.id}'`);
+    const withheld = await checkPreview(question);
+    assert.ok("subject" in withheld && withheld.openWork.reason === "withheld" && withheld.incomplete);
+    assert.deepEqual(withheld.openWork.items.map(i => i.jobId), [first.id, second.id].sort());
+    reset(talk(`plan=jsonb_set(plan,'{subject,revision}','2')`));
+    const stale = await checkPreview(explicit);
+    assert.ok("subject" in stale && stale.openWork.reason === "links" && stale.incomplete);
+    assert.deepEqual(stale.openWork.items.map(i => i.jobId), [proposal.id]);
+  });
+
   await t.test("project constraints precede limits, and every plan card needs scoped, consistent links", async () => {
     reset(`UPDATE "BuildJob" SET "projectId"='foreign', spec=jsonb_set(spec,'{title}','"private-foreign"');
       UPDATE "BuildTalk" SET "projectId"='foreign'; UPDATE "BuildNode" SET "projectId"='foreign';
@@ -362,6 +392,7 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
       INSERT INTO "BuildNode" TABLE fixture_nodes`);
     assert.deepEqual(await read(question), original);
     assert.deepEqual(await overview(), cleanOverview);
+    await checkPreview(question);
     reset();
     await duringWait("subject", tx =>
       tx.$executeRaw`UPDATE "BuildNode" SET revision = revision + 1 WHERE id = ${id}`,
@@ -373,6 +404,7 @@ test("one authorized memory and pending work snapshot on disposable PostgreSQL",
     reset(`UPDATE "BuildTalk" SET "threadId" = (SELECT "threadId" FROM "BuildTalk" WHERE id = '${queued.talkId}')
       WHERE id = '${pending.talkId}'`);
     assert.deepEqual((await overview()).openWork, { status: "review", reason: "links", proposals: [], tasks: [] });
+    await checkPreview(question);
     reset(job(`checkpoint=checkpoint || '{"talkId":"other"}'`));
     assert.deepEqual((await overview()).openWork, {
       status: "review", reason: "links", proposals: cleanOverview.openWork.proposals, tasks: [],

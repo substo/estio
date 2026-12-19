@@ -40,28 +40,33 @@ const openWork = z.discriminatedUnion("status", [
     (work.status === "review" || (work.status === "verified") === (jobs.length > 0));
 });
 
-const context = z.object({
+export const overviewContext = z.object({
   subject: overviewTarget.extend({ kind: z.enum(["feature", "process"]), name: productName, scope: app }),
   scopes: z.array(scope).min(1).max(2), openWork, release: z.object({ status: z.literal("unknown") }).strict(),
 }).strict();
 
 // The UI must also match subject.id, revision and app against its still-current selection.
-export const ownerOverview = z.discriminatedUnion("status", [
-  context.extend({ status: z.literal("found") }),
-  context.extend({ status: z.literal("unknown"), reason: z.literal("no-accepted-memory") }),
-  context.extend({ status: z.literal("review"), reason: z.enum(["shared-overlap", "omissions"]) }),
-]).refine(result => {
+const overview = z.discriminatedUnion("status", [
+  overviewContext.extend({ status: z.literal("found") }),
+  overviewContext.extend({ status: z.literal("unknown"), reason: z.literal("no-accepted-memory") }),
+  overviewContext.extend({ status: z.literal("review"), reason: z.enum(["shared-overlap", "omissions"]) }),
+]);
+export type OwnerOverview = z.infer<typeof overview>;
+
+export function validGuidance(result: Pick<OwnerOverview, "subject" | "scopes"> & {
+  status: OwnerOverview["status"] | "advisory"; reason?: string | null;
+}) {
   const { subject, scopes } = result;
   const active = scopes.filter(s => s.accepted.length || s.omitted);
   if (!active.length && result.status !== "unknown") return false;
   if (active.length > 1 && (result.status !== "review" || result.reason !== "shared-overlap")) return false;
   if (active.length === 1 && (active[0].omitted
     ? result.status !== "review" || result.reason !== "omissions"
-    : result.status !== "found")) return false;
+    : result.status !== "found" && result.status !== "advisory")) return false;
   const apps = subject.scope === "both" ? [subject.app, "both"] : [subject.app];
   return (subject.scope === "both" || subject.scope === subject.app) &&
     (subject.kind === "process" ? processId : featureId).safeParse(subject.id).success &&
     scopes.length === apps.length && scopes.every((s, i) => s.app === apps[i] && s.accepted.every(unit =>
       [unit.citation, unit.feedbackCitation].every(c => c.subjectId === subject.id && c.app === s.app)));
-});
-export type OwnerOverview = z.infer<typeof ownerOverview>;
+}
+export const ownerOverview = overview.refine(validGuidance);

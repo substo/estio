@@ -1,11 +1,13 @@
 import "server-only";
 import type { BriefingSearchQuery } from "./briefing-search";
+import { briefingLimits } from "./briefing-query";
+import type { BuildAdmin } from "./project-access";
 import { readBriefingWithWork } from "./briefing-work";
 
 type Read = Awaited<ReturnType<typeof readBriefingWithWork>>;
 type Resolved = Extract<Read, { openWork: unknown }>;
 type Unit = Resolved["scopes"][number]["accepted"][number];
-const maxBytes = 8 * 1024;
+
 const release = Object.freeze({ status: "unknown" } as const);
 
 const instructions = [
@@ -88,7 +90,7 @@ function project(read: Resolved, match: "explicit" | "advisory") {
       if (!entry) continue;
       target.accepted.push(entry);
       target.omitted--;
-      if (Buffer.byteLength(render(data())) > maxBytes) {
+      if (Buffer.byteLength(render(data())) > briefingLimits.evidenceBytes) {
         target.accepted.pop();
         target.omitted++;
       }
@@ -98,8 +100,8 @@ function project(read: Resolved, match: "explicit" | "advisory") {
 }
 
 /** Interactive server read only. Never cache or reuse an earlier private block. */
-export async function readAgentBriefing(input: BriefingSearchQuery) {
-  const read = await readBriefingWithWork(input);
+export async function readAgentBriefing(input: BriefingSearchQuery, issued?: BuildAdmin) {
+  const read = await readBriefingWithWork(input, issued);
   if (read.status === "denied") return read;
   const unresolved = { match: "none", incomplete: true, openWork: { status: "unknown" }, release } as const;
   if (!("openWork" in read))

@@ -1,17 +1,14 @@
 import "server-only";
 import type { BuildMemoryEvent, Prisma } from "@prisma/client";
-import { z } from "zod";
+import type { z } from "zod";
+import { briefingQuery as query } from "./briefing-query";
+import type { BuildAdmin } from "./project-access";
 import { edgeSpec, nodeSpec } from "./contract";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { confirmedProductSubject } from "./product-identity-store";
 import { verifyOwnerJournal } from "./product-memory-store";
 import { type DirectBriefing, maxCandidates, maxEvents, withBriefingSnapshot } from "./subject-briefing";
-import { talkSubject } from "./talk-subject";
 
-const query = talkSubject.pick({ app: true }).extend({
-  question: z.string().max(512).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s)),
-  selection: talkSubject.optional(),
-}).strict();
 export type BriefingSearchQuery = z.input<typeof query>;
 type Tx = Prisma.TransactionClient;
 type Edition = BriefingSearchQuery["app"];
@@ -184,9 +181,9 @@ function search(input: BriefingSearchQuery) {
 /** Internal composition only. Finish all reads before the original account recheck. */
 export function withBriefingSearch<T>(input: BriefingSearchQuery, compose: (
   tx: Tx, projectId: string, result: Awaited<ReturnType<ReturnType<typeof search>>>,
-) => Promise<T>) {
+) => Promise<T>, issued?: BuildAdmin) {
   return withBriefingSnapshot(async (tx, projectId, direct) =>
-    compose(tx, projectId, await search(input)(tx, projectId, direct)));
+    compose(tx, projectId, await search(input)(tx, projectId, direct)), issued);
 }
 
 /** Advisory evidence only. A question never selects a Talk subject or authorizes work. */

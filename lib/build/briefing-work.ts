@@ -195,14 +195,14 @@ async function openWork(tx: Tx, projectId: string, subject: TalkSubject) {
 }
 
 /** A ledger observation cannot establish delivery or the absence of constraints. */
-export function readBriefingWithWork(input: BriefingSearchQuery) {
+export function readBriefingWithWork(input: BriefingSearchQuery, issued?: BuildAdmin) {
   return withBriefingSearch(input, async (tx, projectId, memory) => {
     if (!("subject" in memory) || !memory.subject) return memory;
     return { ...memory, openWork: await openWork(tx, projectId, memory.subject), release: { status: "unknown" } } as const;
-  });
+  }, issued);
 }
 
-function citation({ subjectId, app, recordId, revision }: OverviewCitation) {
+export function ownerCitation({ subjectId, app, recordId, revision }: OverviewCitation) {
   return { subjectId, app, recordId, revision };
 }
 
@@ -222,7 +222,7 @@ export function readProductOverview(target: TalkSubject, issued: BuildAdmin) {
       scopes: memory.scopes.map(({ app, accepted, omitted }) => ({
         app, omitted, accepted: accepted.map(unit => ({
           kind: unit.kind, text: unit.text, reason: unit.reason,
-          citation: citation(unit.citation), feedbackCitation: citation(unit.feedback.citation),
+          citation: ownerCitation(unit.citation), feedbackCitation: ownerCitation(unit.feedback.citation),
         })),
       })),
       openWork: {

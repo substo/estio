@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prisma } from "@prisma/client";
+import { checkPreview } from "./test-fixtures/briefing-preview.test.fixture";
 import type { BriefingSearchQuery } from "./briefing-search";
 import { libraryBriefingCases, libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
@@ -27,6 +28,12 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
   const { db, sql } = fixture;
   const { admin, session } = await buildTestAdmin(t, fixture, "private-admin");
   const projectId = admin.project.projectId;
+  const previous = process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
+  process.env.DEARBUILD_OWNER_MEMORY_ENABLED = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
+    else process.env.DEARBUILD_OWNER_MEMORY_ENABLED = previous;
+  });
   const { searchBriefing: search } = await import("./briefing-search");
   const { readSubjectBriefing: direct } = await import("./subject-briefing");
   const { confirmProductIdentity: confirm, newProcessId } = await import("./product-identity-store");
@@ -95,10 +102,10 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
   await decision(adjacent, "discard", "Rebuild stellar index", "Declined", "dismiss");
   await confirm(post(), { action: "confirm-feature", id: adjacent.subjectId, revision: 2, name: "Saved folders",
     primaryArea: "Studio", app: "estio", aliases: [], priorKeys: [] });
-  const process = newProcessId();
-  await confirm(post(), { action: "assign-process", id: process, revision: 0, name: "Refresh captions",
+  const processId = newProcessId();
+  await confirm(post(), { action: "assign-process", id: processId, revision: 0, name: "Refresh captions",
     purpose: "Extract subtitle timings", primaryArea: "Studio", app: "estio", aliases: [], priorKeys: [] });
-  await decision({ kind: "process", subjectId: process, app: "estio", nodeRevision: 1 }, "refresh", "Keep subtitle timing.");
+  await decision({ kind: "process", subjectId: processId, app: "estio", nodeRevision: 1 }, "refresh", "Keep subtitle timing.");
   const blank = await add("blank", "Blank slate");
   await db.buildNode.create({ data: { projectId, id: "unconfirmed", spec: { ...feature, name: "Add video" } } });
   await db.buildTalk.create({ data: { projectId, title: "Archived private transcript", state: "archived" } });
@@ -135,7 +142,7 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     for (const text of ["VIDEO, add!", "Adding videos", "Import-video", "Add sources", "preserve HUMAN notes", "duplicate URLs"])
       assert.deepEqual(await ask(text), original, text);
     for (const [text, match] of [["Ebbing tides", "editor"], ["Trim videos", "editor"], ["timelines markers", "editor"],
-      ["refresh caption", process], ["Saved folder", adjacent.subjectId]]) {
+      ["refresh caption", processId], ["Saved folder", adjacent.subjectId]]) {
       const result = await ask(text);
       assert.equal(result.status, "advisory");
       assert.equal(result.subject.id, match);
@@ -189,6 +196,8 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     for (const word of ["Library", "Attribution"]) assert.deepEqual(await ask(word + " video"), original);
     for (const word of ["Opposite", "Stale", "Inferred", "Outdated", "Reverse", "Wrong", "Unscoped", "Retired", "Generated"])
       assert.deepEqual(await ask(word + " video"), ambiguous, word);
+    assert.equal((await checkPreview({ ...request, question: "Stale video" })).reason, "ambiguous");
+    assert.equal((await checkPreview({ ...request, question: "Library video" })).match, "advisory");
     assert.deepEqual(await ask("Attribution"), unknown);
     assert.deepEqual(await ask("Attribution video", "substo"), weak);
     assert.deepEqual(await state(), saved);
@@ -318,15 +327,18 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,256)
       WHERE e."eventId" = 'estio-capture'`);
     assert.deepEqual(await search(request), { status: "unavailable", reason: "history-limit" });
+    await checkPreview(request);
     // Five applicable journals below the individual limit exceed the batch limit.
     reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,205)
       WHERE e."eventId" IN ('estio-capture', 'shared-capture', 'trim-capture', 'collections-capture', 'refresh-capture')`);
     assert.deepEqual(await search(request), { status: "unavailable", reason: "history-limit" });
     reset(`INSERT INTO "BuildNode" SELECT n.* FROM fixture_nodes n, generate_series(1,128) WHERE id = 'editor'`);
     assert.deepEqual(await search(request), { status: "unavailable", reason: "identity-limit" });
+    await checkPreview(request);
     assert.deepEqual(await search({ ...request, selection: selected }), overlap);
     reset(`INSERT INTO "BuildEdge" SELECT e.* FROM fixture_edges e, generate_series(1,256) WHERE e."fromId" = 'library-page'`);
     assert.deepEqual(await search(request), { status: "unavailable", reason: "link-limit" });
+    await checkPreview(request);
     reset();
     const confirmations = Array.from({ length: 32 }, (_, i) => ({
       revision: i + 2, actorId: "owner", at: "2026-12-19T13:00:00.000Z", priorKeys: [],
@@ -336,6 +348,7 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
       SELECT "projectId", 'alias-heavy-' || n, jsonb_set(spec, '{productIdentity,confirmations}',
         ${JSON.stringify(confirmations)}::jsonb), 33 FROM fixture_nodes, generate_series(1,32) n WHERE id = 'editor'`;
     assert.deepEqual(await search(request), { status: "unavailable", reason: "search-limit" });
+    await checkPreview(request);
     reset();
     for (const table of ["BuildMemoryEvent", "BuildEdge", "BuildNode"]) {
       sql("-c", `ALTER TABLE "${table}" RENAME TO missing_table`);
