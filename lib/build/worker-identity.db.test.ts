@@ -84,7 +84,9 @@ test("HTTP worker identity stays with one registered pilot and one role", { skip
   await t.test("wrong role, worker and selectors leave both ledgers unchanged", async () => {
     const before = await state();
     const commands = [
-      poll, { action: "claim", implementation: true }, { action: "thread-action-claim" },
+      poll, { action: "claim", implementation: true }, { action: "thread-action-claim", protocol: "action-attempt-v1" },
+      { action: "thread-action-dispatched", id, actionId: randomUUID(), attemptId: randomUUID() },
+      { action: "thread-action-complete", id, actionId: randomUUID(), attemptId: randomUUID(), ok: false, stopped: true, text: "Fixture" },
       { action: "heartbeat", id, token, checkpoint: {} },
       { action: "complete", id, token, checkpoint: {}, stopped: true, outcome: "stopped" },
       { action: "talk-poll" }, { action: "talk-sent", id, threadId, messageIds: [id] },
@@ -97,6 +99,8 @@ test("HTTP worker identity stays with one registered pilot and one role", { skip
     for (const command of [{ action: "design-system", id: "form" }, { action: "story", id, story: { concept: "test" } },
       { threadId, revision: 1, status: "working", note: "test" }]) await post("external", secret, command);
     await post("worker", secret, { action: "poll" });
+    await post("worker", secret, { action: "thread-action-claim", workerId }, 400);
+    await post("worker", secret, { action: "thread-action-dispatched", workerId, id, actionId: randomUUID() }, 400);
     await post("worker", secret, { ...poll, projectId: other }, 400);
     await post("worker", secret, { ...poll, repository: inventoryRepository }, 400);
     await post("worker", secret, { ...poll, [token]: true }, 400);
@@ -111,6 +115,7 @@ test("HTTP worker identity stays with one registered pilot and one role", { skip
     assert.deepEqual(talks.map((talk: { title: string }) => talk.title), ["pilot"]);
     assert.equal((await post("worker", secret, poll, 200)).paused, true);
     assert.deepEqual(await post("worker", secret, { action: "claim", workerId, implementation: true }, 200), { job: null });
+    assert.deepEqual(await post("worker", secret, { action: "thread-action-claim", protocol: "action-attempt-v1", workerId }, 200), { job: null });
     const control = await db.buildControl.findUniqueOrThrow({ where: { projectId_id: { projectId, id: "build" } } });
     assert.equal((control.worker as { id: string }).id, workerId);
     assert.equal((await db.buildJob.findFirstOrThrow({ where: { projectId } })).state, "blocked-lease-expired");
