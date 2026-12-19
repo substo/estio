@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { chromium, type Page } from "playwright";
+import { prepareLibraryReviewNote } from "./review-note";
 import { body, endpoint, locationId, member, origin, reviewFixture } from "./review-authority.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -56,14 +57,15 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
     assert.ok(!result.headers.has("location"));
     return result;
   }
-  async function send(req: NextRequest) {
+  async function send(req: NextRequest, post = POST) {
     const before = clerk.mock.callCount();
     assert.equal((await route(req)).status, 200);
     assert.equal(clerk.mock.callCount(), before + 1);
-    const response = await POST(req);
+    assert.ok(!req.bodyUsed);
+    const response = await post(req);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
-    assert.equal(response.body, null);
+    if (post === POST || response.status !== 200) assert.equal(response.body, null);
     return response;
   }
   async function denial(pending: Promise<Response>, status = 403) {
@@ -260,6 +262,151 @@ test("Review POST through the Estio middleware on disposable PostgreSQL", { skip
     run(`UPDATE "BuildReviewTicket" SET "issuedAt"=clock_timestamp()-interval '10 minutes'`);
     await denial(send(make(fresh)));
     await denial(send(make(pending)));
+  });
+
+  await t.test("note requires the original session, exact bytes and a trusted live capture", async t => {
+    const { handleReviewPost } = await import("./review-post");
+    const current = await exchange(await issueGrant());
+    assert.equal((await send(make(current))).status, 204);
+    const other = await exchange(await issueGrant());
+    const note = { ...current, [actionHeader]: "note" };
+    const prepare = () => prepareLibraryReviewNote({
+      comment: " Keep Café 📝\r\n ", goal: "Keep both lines",
+      selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "wide" },
+    })!;
+    const prepared = prepare();
+    const input = prepared.body;
+    const requestNote = (overrides: Overrides = {}, bytes = input) => make({ ...note, ...overrides }, endpoint, bytes);
+    const captured = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b".repeat(64),
+      at: "2026-12-19T13:00:00.123456+00:00", slot: "blue" } as const;
+    const republished = { ...captured, at: "2026-12-19T13:00:00.123457+00:00" };
+    let serving: typeof republished = captured;
+    let live = true;
+    const bindings = new Set<string>();
+    const save = (req: NextRequest) => send(req, original => handleReviewPost(original, async (source, key, scope) => {
+      if (source !== req || !source.bodyUsed || scope.locationId !== locationId || scope.reviewerId !== "private-admin") return null;
+      bindings.add(key);
+      return live ? { routeTemplate: "/studio/library", view: "saved-sources", serving, captured } : null;
+    }));
+    run(`INSERT INTO "BuildJob" (id,key,spec,approval,"updatedAt") VALUES ('job','work','{}','{"existing":true}',now())`);
+    const work = () => Promise.all([db.buildJob.findMany(), db.buildMemoryEvent.findMany(), db.buildTalk.findMany(),
+      db.buildNode.findMany(), db.buildControl.findMany(), db.buildEdge.findMany()]);
+    const before = await work();
+    const tickets = () => db.buildReviewTicket.findMany({ orderBy: { verifier: "asc" } });
+    const originalTickets = await tickets();
+
+    await t.test("disabled gates and the unconfigured Next route never read the note", async () => {
+      delete process.env[enabled];
+      const closed = requestNote();
+      await rejected(closed);
+      await denial(POST(closed), 404);
+      await denial(handleReviewPost(closed, async () => null), 404);
+      assert.ok(!closed.bodyUsed);
+      process.env[enabled] = "1";
+      const unconfigured = requestNote();
+      await denial(send(unconfigured));
+      assert.ok(!unconfigured.bodyUsed);
+      assert.equal(await db.buildReviewNote.count(), 0);
+    });
+
+    await t.test("strict route, browser, cookie, tenant and note inputs", async () => {
+      const invalid: Overrides[] = [
+        { [actionHeader]: "Note" }, { [actionHeader]: "note, note" }, { [launchHeader]: null },
+        { [launchHeader]: other[launchHeader] }, { [proofHeader]: null }, { cookie: location },
+        { cookie: current.cookie.replace("=s.", "=g.") }, { cookie: current.cookie + "; " + current.cookie.split("; ")[1] },
+        { cookie: current.cookie + "; __session=one; __session=two" }, { "x-studio-tenant": "other-location" },
+        { host: "substo.com" }, { origin: "https://substo.com" }, { referer: origin + "/dearbuild" },
+        { "sec-fetch-mode": "cors" }, { "x-dearbuild-review-publication": captured.at },
+      ];
+      for (const overrides of invalid) {
+        const req = requestNote(overrides);
+        await rejected(req);
+        await denial(handleReviewPost(req, async () => null));
+        assert.ok(!req.bodyUsed);
+      }
+      const mismatch = requestNote();
+      ambient().set("cookie", other.cookie);
+      await denial(save(mismatch));
+      assert.ok(!mismatch.bodyUsed);
+      for (const bytes of [body, input.padEnd(65537), '{"comment":"duplicate",' + input.slice(1),
+        '{"publication":' + JSON.stringify(captured) + ',' + input.slice(1)]) {
+        await denial(save(requestNote({}, bytes)));
+      }
+      await denial(save(requestNote({ "x-publication": captured.at })));
+      await denial(save(requestNote({ "content-type": "text/plain" })));
+      await denial(send(requestNote(), req => handleReviewPost(req, async () => { throw new Error("private-capture"); })));
+      assert.equal(await db.buildReviewNote.count(), 0);
+    });
+
+    await t.test("capture loss during deferred commit hides the receipt until an exact explicit retry", async () => {
+      run(`CREATE FUNCTION hold_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_advisory_xact_lock(9017); RETURN NEW; END $$;
+        CREATE CONSTRAINT TRIGGER hold_receipt AFTER INSERT ON "BuildReviewNote" DEFERRABLE INITIALLY DEFERRED
+          FOR EACH ROW EXECUTE FUNCTION hold_receipt()`);
+      const req = requestNote();
+      await denial(blocked("SELECT pg_advisory_xact_lock(9017)", () => save(req), async () => { live = false; }));
+      run('DROP TRIGGER hold_receipt ON "BuildReviewNote"; DROP FUNCTION hold_receipt()');
+      assert.ok(req.bodyUsed);
+      assert.equal(await db.buildReviewNote.count(), 1);
+      const row = await db.buildReviewNote.findFirstOrThrow();
+      assert.equal(row.requestFingerprint, createHash("sha256").update(input).digest("hex"));
+      await denial(save(requestNote()));
+      live = true;
+      for (const bytes of [input + " ", input.replace("é", "\\u00e9"), input.replace("Keep", "Edit")]) {
+        await denial(save(requestNote({}, bytes)));
+      }
+      const receipt = await save(requestNote());
+      assert.equal(receipt.status, 200);
+      assert.deepEqual([...receipt.headers.keys()].sort(), ["cache-control", "content-type", "referrer-policy"]);
+      assert.equal(receipt.headers.get("content-type"), "application/json");
+      assert.equal(await receipt.text(), JSON.stringify({ eventId: prepared.eventId, recordedAt: row.recordedAt.toISOString() }));
+      assert.equal(bindings.size, 1);
+      assert.deepEqual(await tickets(), originalTickets);
+      assert.deepEqual(await db.buildReviewNote.findMany(), [row]);
+    });
+
+    await t.test("changed launch, cookie, proof, sign-in or publication cannot write or recover", async () => {
+      const renamed = current.cookie.replace(current[launchHeader], other[launchHeader]);
+      for (const bytes of [input, prepare().body]) {
+        await denial(save(requestNote({ [launchHeader]: other[launchHeader], cookie: renamed }, bytes)));
+        await denial(save(requestNote({ cookie: other.cookie.replace(other[launchHeader], current[launchHeader]) }, bytes)));
+        await denial(save(requestNote({ [proofHeader]: b }, bytes)));
+        const saved = session.sessionId;
+        session.sessionId = "different";
+        await denial(save(requestNote({}, bytes)));
+        session.sessionId = saved;
+        await denial(blocked('SELECT 1 FROM "BuildProjectMember" FOR UPDATE', () => save(requestNote({}, bytes)),
+          async () => { session.actor = {}; }));
+        session.actor = null;
+        await denial(blocked('SELECT 1 FROM "BuildReviewTicket" FOR UPDATE', () => save(requestNote({}, bytes)),
+          async () => { serving = republished; }));
+        await denial(save(requestNote({}, bytes)));
+        serving = captured;
+      }
+      // Changing only the selector, cookie secret or tab proof must each
+      // produce a different capture binding, even before ticket validation.
+      assert.equal(bindings.size, 4);
+      await denial(save(requestNote({ ...other, [actionHeader]: "note" })));
+      assert.equal(bindings.size, 5);
+      assert.equal(await db.buildReviewNote.count(), 1);
+    });
+
+    await t.test("End and database expiry deny saves without starting or changing work", async () => {
+      const next = prepare();
+      const second = { ...other, [actionHeader]: "note" };
+      const receipt = await save(requestNote(second, next.body));
+      assert.equal(receipt.status, 200);
+      const row = await db.buildReviewNote.findFirstOrThrow({ where: { eventId: next.eventId } });
+      assert.deepEqual(await receipt.json(), { eventId: next.eventId, recordedAt: row.recordedAt.toISOString() });
+      assert.equal((await send(make({ ...current, [actionHeader]: "end" }))).status, 204);
+      await denial(save(requestNote()));
+      await denial(save(requestNote({}, prepare().body)));
+      run(`UPDATE "BuildReviewTicket" SET "issuedAt"=clock_timestamp()-interval '10 minutes'`);
+      await denial(save(requestNote(second, next.body)));
+      await denial(save(requestNote(second, prepare().body)));
+      assert.equal(await db.buildReviewNote.count(), 2);
+      assert.deepEqual(await work(), before);
+    });
   });
 
   await t.test("offline Chrome keeps two launches isolated in a shared HTTPS cookie jar", async t => {

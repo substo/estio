@@ -351,7 +351,7 @@ export async function endReviewSession(request: Request, tabProof: string, sessi
   await reviewRequest(request, "end", tabProof, session);
 }
 
-// No HTTP caller. Use the same launch-bound tab proof as Check and End.
+// Use the same launch-bound tab proof as Check and End.
 // A failed or uncertain commit never causes a second insert.
 export async function submitLibraryReviewNote(request: Request, tabProof: string, session: string,
   verifyCapture: VerifyLibraryCapture) {

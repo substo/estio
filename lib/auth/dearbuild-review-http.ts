@@ -79,7 +79,7 @@ export function reviewInput(req: Request) {
     if (launch !== null || cookies.size >= maxLaunches || raw.length + newCookieBytes > maxCookieBytes) return null;
     return { action, proof, cookies } as const;
   }
-  if (action !== "exchange" && action !== "check" && action !== "end") return null;
+  if (action !== "exchange" && action !== "check" && action !== "end" && action !== "note") return null;
   if (!launch || !selector.test(launch)) return null;
   const value = cookies.get(launch);
   if (!value || value[0] !== (action === "exchange" ? "g" : "s")) return null;
