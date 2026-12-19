@@ -119,6 +119,13 @@ export const automationReportSchema = z.discriminatedUnion("protocol", [
 ]);
 export type AutomationReport = z.infer<typeof automationReportSchema>;
 
+export const automationPolicyPendingMessage = "Waiting for your Mac to receive its automation settings.";
+
+export function automationPolicyPending(value: unknown) {
+  const report = automationReportSchema.safeParse(value);
+  return report.success && report.data.protocol === automationProtocol && report.data.configVersion === null;
+}
+
 export function reportedAutomationHold(value: unknown, bucket: AutomationBucket, now = Date.now()) {
   const report = automationReportSchema.safeParse(value);
   if (!report.success) return null;

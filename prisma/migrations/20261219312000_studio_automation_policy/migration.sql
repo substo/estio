@@ -4,9 +4,11 @@ BEGIN;
 CREATE FUNCTION studio.studio_video_pacing_ready(p_payload jsonb,p_body jsonb,p_report jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $$
  SELECT CASE
-  WHEN p_report#>>'{automation,protocol}' IS DISTINCT FROM '2' OR p_payload->>'correctionOnly'='true' THEN true
-  WHEN jsonb_typeof(p_payload->'gate')='object' OR p_payload->>'origin'='paste' THEN p_body->>'backgroundAutomationReady' IS NOT DISTINCT FROM 'true'
-  ELSE p_body->>'videoMediaReady' IS NOT DISTINCT FROM 'true'
+  WHEN p_payload->>'correctionOnly'='true' THEN true
+  ELSE coalesce((CASE
+   WHEN jsonb_typeof(p_payload->'gate')='object' OR p_payload->>'origin'='paste' THEN p_body->>'backgroundAutomationReady'
+   ELSE p_body->>'videoMediaReady'
+  END)='true', p_report#>>'{automation,protocol}' IS DISTINCT FROM '2')
  END
 $$;
 REVOKE ALL ON FUNCTION studio.studio_video_pacing_ready(jsonb,jsonb,jsonb) FROM PUBLIC;
@@ -37,8 +39,8 @@ begin
 
   def:=pg_get_functiondef('studio.studio_source_details_device_command(text,text,text,jsonb,text,jsonb)'::regprocedure);
   patched:=replace(def,$old$and coalesce(case when x.payload->>'mode'='comments' then p_body->>'sourceCommentsReady' else p_body->>'sourceMetadataReady' end,'true')='true'$old$,
-    $new$and coalesce(case when x.payload->>'automationBucket'='background' and d.report#>>'{automation,protocol}'='2'
-          then p_body->>'backgroundAutomationReady'
+    $new$and coalesce(case when x.payload->>'automationBucket'='background' then coalesce(p_body->>'backgroundAutomationReady',
+          case when d.report#>>'{automation,protocol}' is distinct from '2' then p_body->>'sourceMetadataReady' end)
           when x.payload->>'mode'='comments' and (x.payload->>'automationBucket'='comments'
           or starts_with(x.idempotency_key,'source-details:'||(x.payload->>'recordId')||':'))
           then p_body->>'sourceCommentsReady' else p_body->>'sourceMetadataReady' end,
@@ -58,6 +60,7 @@ begin
   -- Older owner-video clients could overlap a source fetch. A repository read is outside this guard.
   def:=replace(patched,$old$or kind not in ('studio.source_details','studio.knowledge_repository')$old$,
     $new$or kind<>'studio.knowledge_repository'$new$);
+  IF def=patched THEN RAISE EXCEPTION 'Missing owner-video overlap predicate'; END IF;
   patched:=replace(def,$old$  if p_operation='fail' then
    -- Waits that happen before any media work$old$,
     $new$  if p_operation='fail' then

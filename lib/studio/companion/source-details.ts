@@ -269,6 +269,8 @@ async function collectInChrome(
   } finally {
     combined.removeEventListener("abort", close);
     await browser.close().catch(() => undefined);
+    // A response can arrive while a successful collection is still closing.
+    if (limitError) throw limitError;
   }
 }
 

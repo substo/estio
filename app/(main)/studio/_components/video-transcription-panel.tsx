@@ -34,7 +34,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   const { tone, text } = describeVideoState(latest, status.waiting, status.busyWith);
   const failure = status.lastAttempt ?? (tone === "bad" ? latest : null);
   const recovery = message || (failure ? failure.error_message ?? text : !latest && issue ? videoNotQueuedMessages[issue] : "");
-  const automationHold = status.automationHold || [latest?.error_code, failure?.error_code].some(code => code?.startsWith("automation_"));
+  const automationHold = status.waiting === "automation" || [latest?.error_code, failure?.error_code].some(code => code?.startsWith("automation_"));
   const computerSetup = Boolean((!latest || message) && issue && !["no_authority", "service_error"].includes(issue))
     || status.waiting === "mac_paused" || status.waiting === "processing_off" || status.waiting === "tools_missing"
     || latest?.error_code === "video_tools_missing";

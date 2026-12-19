@@ -14,7 +14,7 @@ import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } 
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
 import { buildImportSteps, type ImportStep } from "./import-steps";
 import { getImportKnowledge } from "./import-knowledge";
-import { reportedAutomationHold, videoAutomationBucket, type AutomationHold } from "./automation-policy";
+import { automationPolicyPending, automationPolicyPendingMessage, reportedAutomationHold, videoAutomationBucket, type AutomationHold } from "./automation-policy";
 
 export type VideoOrigin = "paste" | "search" | "suggestion";
 const codeReason: Record<string, VideoNotQueuedReason> = { VT001: "no_mac", VT002: "transcription_off", VT003: "tools_missing", VT004: "companion_outdated", VT005: "nothing_to_redo", "42501": "no_authority" };
@@ -136,6 +136,10 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
       if (latest.status === "queued" && online && !d.paused && d.processing_enabled) {
         processingBlock = deviceProcessingBlock(d.report);
         if (!waiting && processingBlock) waiting = "mac_resources";
+        if (!waiting && automationPolicyPending(d.report.automation)) {
+          processingBlock = automationPolicyPendingMessage;
+          waiting = "automation";
+        }
         if (!waiting) {
           automationHold = reportedAutomationHold(d.report.automation, videoAutomationBucket(latest.origin, latest.gated));
           if (automationHold) waiting = "automation";

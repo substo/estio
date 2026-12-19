@@ -74,13 +74,14 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
   sampleMemory();
   const memoryTimer = setInterval(sampleMemory, 1000); memoryTimer.unref();
   let failure: CompanionProcessError | undefined; let satisfied = false;
-  let stdout = "", stderr = "", size = 0;
+  let stdout = "", stderr = "", size = 0, stopOffset = 0;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const killGroup = (signal: NodeJS.Signals) => {
     try { if (child.pid) process.kill(-child.pid, signal); } catch { /* already exited */ }
   };
   const stop = (code: CompanionProcessError["code"]) => {
     if (failure) return;
+    stopOffset = stderr.length;
     failure = new CompanionProcessError(code, request.stopOnStderr ? stderr.slice(-4000) : ""); killGroup("SIGTERM");
     killTimer = setTimeout(() => killGroup("SIGKILL"), 250);
   };
@@ -112,7 +113,10 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
   child.once("error", () => { cleanup(); reject(new CompanionProcessError("cli_unavailable")); });
   child.once("close", code => { cleanup();
     if (failure || code !== 0 && !satisfied) request.onFailureStdout?.(stdout);
-    if (failure) reject(failure);
+    // A provider can print Retry-After in a separate chunk after the refusal.
+    if (failure) reject(request.stopOnStderr && stderr.length > stopOffset
+      ? new CompanionProcessError(failure.code, failure.stderr + stderr.slice(Math.max(stopOffset, stderr.length - 4000)))
+      : failure);
     else if (request.until) { if (satisfied) resolve({ stdout, stderr }); else reject(new CompanionProcessError("cli_failed")); }
     else if (code !== 0) reject(request.subscriptionGeneration && completedRateLimit(stdout, code, request.subscriptionGeneration) ? new StudioProviderRejectedError("rate_limited", "Subscription rejected the request before generation.", true, undefined, "before_generation") : new CompanionProcessError("cli_failed", stderr.slice(-4000))); else resolve({ stdout, stderr }); });
 });

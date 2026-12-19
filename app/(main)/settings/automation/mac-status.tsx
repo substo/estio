@@ -35,7 +35,7 @@ function ActivityDetails({ item }: { item: Activity }) {
     case "failed":
       return <>{item.event === "completed" ? "Job completed" : "Job failed"} · {item.workload.rows} rows, {item.workload.requests} observed requests, {item.workload.operations} operations, {Math.ceil(item.workload.durationMs / 1000)} s measured</>;
     case "rate_limit":
-      return <>YouTube rate limit. Platform retry time <Timestamp at={item.retryAt} />.</>;
+      return <>YouTube rate limit. Mac cooldown ends <Timestamp at={item.retryAt} />.</>;
     case "verification":
       return <>YouTube requested verification.</>;
     case "verification_resumed":

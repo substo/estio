@@ -61,7 +61,7 @@ export function queuedWaitDetail(waiting: VideoWaiting, mac: ImportStepsInput["m
     case "mac_resources": return { detail: context?.processingBlock ?? `${mac.name} is waiting for resources. The import starts automatically when capacity returns.` };
     case "automation": {
       const hold = context?.automationHold;
-      return { detail: hold ? automationHoldMessage(hold) + ("retryAt" in hold ? ` Earliest retry ${automationRetryLabel(hold.retryAt)}.` : "") : "Waiting for YouTube automation." };
+      return { detail: hold ? automationHoldMessage(hold) + ("retryAt" in hold ? ` Earliest retry ${automationRetryLabel(hold.retryAt)}.` : "") : context?.processingBlock ?? "Waiting for YouTube automation." };
     }
     case "mac_busy": return { detail: `${mac.name} is busy${busyWith ? ` ${busyWith}` : " with another job"}; this starts next.` };
     default: return { detail: `${mac.name} is online and waiting for the import.` };

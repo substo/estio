@@ -1,4 +1,4 @@
-import { reportedAutomationHold } from "./automation-policy";
+import { automationPolicyPending, automationPolicyPendingMessage, reportedAutomationHold } from "./automation-policy";
 import { deviceBackgroundWait, deviceOnline, deviceProcessingBlock } from "./devices-policy";
 import type { SourceDetailsMode } from "./source-details-policy";
 
@@ -21,6 +21,7 @@ export function sourceDetailsMacWait(mac: SourceDetailsMac | null, mode: SourceD
   if (report.sourceDetailsReady !== true) return "The Mac needs Chrome and yt-dlp to continue.";
   const processingBlock = deviceProcessingBlock(report);
   if (processingBlock) return processingBlock;
+  if (automationPolicyPending(report.automation)) return automationPolicyPendingMessage;
   if (!deviceBackgroundWait(report)) return null;
   if (report.knowledgeBackgroundWait === "memory_pressure") return "Waiting for memory to become available on your Mac.";
   return "Waiting for your Mac’s resources to become available.";

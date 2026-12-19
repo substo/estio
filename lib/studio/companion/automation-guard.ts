@@ -246,26 +246,41 @@ export function createAutomationGuard(options: {
       let completed = false;
       let operations: Promise<unknown> = Promise.resolve();
       const request: AutomationRequest = (operationSignal, perform, checkLocalPolicy) => {
-        const next = operations.then(async () => {
+        const checkSignals = () => {
           signal.throwIfAborted();
           operationSignal.throwIfAborted();
+        };
+        const next = operations.then(async () => {
+          checkSignals();
           if (stopped) throw stopped;
           const waiting = hold(bucket, session);
           if (waiting) throw paused(waiting);
           checkLocalPolicy?.();
           const at = now();
+          const previousLast = state.last;
+          const previousStarts = state.starts[bucket];
           if (!session.counted) {
             for (const key of [...automationBuckets, "legacyMedia"] as const) state.starts[key] = state.starts[key].filter(start => start > at - hour);
             state.starts[bucket] = [...state.starts[bucket], at].slice(-64);
           }
           state.last = { session: session.id, at, active: true, workload: null };
           await persist();
+          // Admission is durable before launching the tool. A gate or lease can change
+          // while disk I/O is pending. Undo this start if the tool has not run.
+          try {
+            checkSignals();
+            checkLocalPolicy?.();
+          } catch (error) {
+            state.last = previousLast;
+            state.starts[bucket] = previousStarts;
+            await persist();
+            throw error;
+          }
           if (!session.counted) {
             session.counted = true;
             running = session;
             options.onChange?.();
           }
-          operationSignal.throwIfAborted();
           const startedAt = now();
           try {
             return await perform(added => addWorkload(workload, added));

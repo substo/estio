@@ -1,4 +1,5 @@
 import "server-only";
+import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
@@ -61,11 +62,12 @@ export async function readSourceDetails(access: StudioAccess, recordId: string, 
   const fetchedComments = typeof latest?.comments === "number" ? latest.comments : 0;
   const fetchedReplies = typeof latest?.replies === "number" ? latest.replies : 0;
   const mode = data?.mode === "comments" ? "comments" : "details";
+  const waitingForMac = data?.status === "queued" ? sourceDetailsMacWait(data.mac, mode) : null;
   return {
     mode,
     status: data?.status ?? "idle", error: data?.error ?? null, meta: readSourceDetailsMeta(data?.meta), rows,
-    waitingForMac: data?.status === "queued" ? sourceDetailsMacWait(data.mac, mode) : null,
-    automationHold: data?.status === "queued" ? sourceDetailsAutomationHold(data.mac, mode, undefined, data.automation_bucket === "background") : null,
+    waitingForMac,
+    automationHold: data?.status === "queued" && !waitingForMac ? sourceDetailsAutomationHold(data.mac, mode, undefined, data.automation_bucket === "background") : null,
     reportedCommentCount: readSourceDetailsCount(data?.reported_count),
     fetchedComments, fetchedReplies, outcome: readSourceDetailsOutcome(latest?.outcome),
     reason: typeof latest?.reason === "string" ? latest.reason : null,
@@ -78,7 +80,8 @@ export async function getSourceDetails(locationId: string, recordId: string) {
 }
 
 export async function requestSourceDetails(locationId: string, recordId: string, requestId: string, mode: SourceDetailsMode) {
-  const { access, sourceUrl, video } = await source(locationId, recordId);
+  const [{ access, sourceUrl, video }, { actor }] = await Promise.all([source(locationId, recordId), auth()]);
+  if (actor || access.role !== "ADMIN") throw new StudioCommandError("A Studio admin can start this fetch on their paired Mac.", 403);
   try {
     await studioDb.call("studio_request_source_details", {
       p_location_id: access.locationId, p_app: access.app, p_user: access.userId, p_record_id: recordId,

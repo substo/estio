@@ -175,11 +175,13 @@ test("an idle job starts immediately and its bounded elapsed interval starts at 
     workload: { rows: automationWorkloadBounds.rows, requests: automationWorkloadBounds.requests, operations: 2, durationMs: 15_000 },
   });
   assert.equal(snapshot.starts.comments.length, 1);
-  now += 59_999;
+  // Reading for 45 seconds consumes that much of the same stable retry interval.
+  now += 45_000;
   guard = build();
   await guard.refresh();
   for (const bucket of ["comments", "media", "background"] as const) assert.deepEqual(guard.hold(bucket), expected);
-  now += 1;
+  assert.equal(expected.retryAt - now, 15_000);
+  now += 15_000;
   assert.equal(guard.hold("comments"), null);
   await run(guard, "comments", work);
   assert.deepEqual(guard.hold("comments"), { reason: "minimum_spacing", retryAt: now + 1000 });
@@ -212,6 +214,28 @@ test("saved work and a local setup hold spend no network slot", async () => {
     () => { throw new Error("outside working hours"); })), /outside working hours/);
   assert.equal(guard.recent().length, 0);
   assert.equal(guard.hold("media"), null);
+});
+
+test("a local gate change while saving admission spends no slot and starts no network work", async () => {
+  let processing = true;
+  let snapshot: Awaited<ReturnType<AutomationStore["read"]>> = {
+    version: 2, starts: { comments: [], background: [], media: [], legacyMedia: [] }, last: null, rateLimit: null, verification: false, recent: [],
+  };
+  const store: AutomationStore = {
+    read: async () => structuredClone(snapshot),
+    write: async state => {
+      snapshot = structuredClone(state);
+      if (state.last?.active) processing = false;
+    },
+    acquire: async () => async () => {},
+  };
+  const guard = createAutomationGuard({ platform: "YouTube", policy: () => fixed, store });
+  await assert.rejects(guard.job("media", signal(), request => request(signal(), async () => assert.fail("requests prohibited"),
+    () => { if (!processing) throw new Error("outside working hours"); })), /outside working hours/);
+  assert.deepEqual(snapshot.starts.media, []);
+  assert.equal(snapshot.last, null);
+  assert.equal(guard.hold("media"), null);
+  assert.deepEqual(guard.recent(), []);
 });
 
 test("v1 on-disk interrupted work and protection survive upgrade", async () => {

@@ -30,7 +30,7 @@ export function AutomationSettingsView({ locationId, locationName, tenantTitle, 
         <div className="mt-2 grid gap-2 fm-meta">
           <p>Manual Fetch comments counts as one job across yt-dlp and Chrome. Comments read during an import or Fetch details count with that job.</p>
           <p>Background work and imports have their own allowance. Explicit transcriptions and Fetch details use the transcription and details allowance.</p>
-          <p>The Mac starts the interval when the previous job finishes. It uses the workload to choose a wait between the minimum and maximum. Time spent reading from YouTube counts toward the workload.</p>
+          <p>The Mac starts the interval when the previous job finishes. It uses the workload to choose a wait between the minimum and maximum. Time spent fetching counts toward the workload. Time you spend reading after a fetch counts toward the wait.</p>
           <p>Discovery and Trends use separate controls.</p>
         </div>
       </details>

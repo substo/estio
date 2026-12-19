@@ -298,7 +298,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const erasureCache = createKnowledgeErasureCache(defaultConfigDir(), config.origin, config.deviceId);
     const inner = createDeviceStudioQueue(credentials, {
       knowledgeCompletionDirectory: join(defaultConfigDir(), `knowledge-completions-${config.deviceId}`),
-      capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
+      capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady: () => settings.automationConfirmed && videoReady(), youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
       (localKnowledgeReady() || (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version))), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing && settings.automationConfirmed,
       automationReady: () => ({
         sourceCommentsReady: settings.automationConfirmed && !youtubePacing.hold("comments"),
@@ -396,7 +396,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const research = createOnboardingResearchHandler({ adapter: p => adapters[p], enabled: () => gate().processing, usage: usageNow, deviceId: config.deviceId, reportRoute });
     const withShutdown = (handler: StudioJobHandler): StudioJobHandler => (job, context) => handler(job, { ...context, signal: AbortSignal.any([context.signal, controller.signal]) });
     const textRun = createSubscriptionTextRunHandler({ log, adapter: p => adapters[p], usage: usageNow, enabled: () => gate().processing, config: () => settings.config, configVersion: () => settings.appliedVersion });
-    const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => gate().processing,
+    const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => settings.automationConfirmed && gate().processing,
       tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials), log });
     /** The tools were discovered when the Mac last refreshed (and a job is only claimed when they are ready), so a job starts at once; only a missing tool is looked for again. */
     const freshVideoTools = async () => {
@@ -404,7 +404,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       if (known.report.ready && known.paths.ytDlp && known.paths.python && known.paths.ffmpeg) return known;
       videoTools = await discoverVideoTools(); return videoTools;
     };
-    const video = createVideoTranscribeHandler({ youtubePacing, ownedCacheDirectory: erasureCache.directory, log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
+    const video = createVideoTranscribeHandler({ youtubePacing, ownedCacheDirectory: erasureCache.directory, log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => settings.automationConfirmed && gate().processing, config: () => settings.config,
       adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, reportRoute, chip: () => discovery.hardware.chip, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) });
     const youtubeSearchInner = createYoutubeSearchHandler({ deviceId: config.deviceId, enabled: () => gate().processing, models: { adapter: p => adapters[p], usage: usageNow, config: () => settings.config }, browser: async () => {
       chromePath = await findChrome();

@@ -26,6 +26,15 @@ test("a queued fetch distinguishes a ready Mac from a local processing hold", ()
   assert.match(sourceDetailsMacWait({ ...ready, report: { ...ready.report, sourceCommentsVersion: undefined } }, "comments", now) ?? "", /update/);
 });
 
+test("a newly upgraded Mac explains why it cannot claim before policy arrives", () => {
+  const automation = {
+    protocol: 2, configVersion: null,
+    youtube: { comments: null, background: null, media: null, running: null, recent: [] },
+  };
+  assert.match(sourceDetailsMacWait({ ...ready, report: { ...ready.report, automation } }, "comments", now) ?? "", /receive its automation settings/);
+  assert.equal(sourceDetailsMacWait({ ...ready, report: { ...ready.report, automation: { ...automation, configVersion: 0 } } }, "comments", now), null);
+});
+
 test("queued fetches show current automation holds for the matching bucket", async () => {
   const { sourceDetailsAutomationHold } = await import("./source-details-readiness");
   const mac = { ...ready, report: { ...ready.report, automation: {

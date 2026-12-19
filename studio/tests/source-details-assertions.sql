@@ -29,11 +29,19 @@ BEGIN
  IF has_table_privilege('authenticated','studio.studio_source_details_comments','SELECT')
    OR has_function_privilege('authenticated','studio.studio_source_details_device_command(text,text,text,jsonb,text,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'Source details permissions leaked'; END IF;
+ BEGIN
+  PERFORM studio.studio_request_source_details(loc,'substo','cs-other',source_id,url,url,gen_random_uuid(),'comments');
+  RAISE EXCEPTION 'A foreign Location account could enqueue a fetch';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
  j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,req)->>'jobId')::uuid;
  IF j IS NULL OR j IS DISTINCT FROM (studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid())->>'jobId')::uuid
  THEN RAISE EXCEPTION 'Active fetch was not reused'; END IF;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceMetadataReady":true,"backgroundAutomationReady":false}');
+ IF claim#>>'{0,id}'=j::text OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=j AND status='queued' AND attempts=0)
+ THEN RAISE EXCEPTION 'An explicit hold was ignored before the Mac report was updated'; END IF;
  claim:=studio.studio_source_details_device_command(h,'substo','claim',base);
- IF claim#>>'{0,id}' IS DISTINCT FROM j::text THEN RAISE EXCEPTION 'Unexpected claim: %',claim; END IF;
+ IF claim#>>'{0,id}' IS DISTINCT FROM j::text THEN RAISE EXCEPTION 'Companion 111-compatible claim failed: %',claim; END IF;
  lease:=jsonb_build_object('workerId','mac','jobId',j,'leaseToken',claim#>>'{0,lease_token}');
  IF studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"meta":{"title":"Fixture details"}}')<>'true'::jsonb
  THEN RAISE EXCEPTION 'Metadata not saved'; END IF;
@@ -105,6 +113,8 @@ BEGIN
  -- Updated Macs leave locally held work queued before issuing a lease.
  UPDATE studio.studio_devices SET report=report||'{"automation":{"protocol":1}}' WHERE token_hash=h;
  j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,held_request,'comments')->>'jobId')::uuid;
+ -- This is the pending payload written by the previous web release.
+ UPDATE studio.studio_jobs SET payload=payload-'automationBucket' WHERE id=j;
  claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceCommentsReady":false,"sourceMetadataReady":true}');
  IF claim#>>'{0,id}'=j::text OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=j AND status='queued' AND attempts=0)
    OR j IS DISTINCT FROM (studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid(),'comments')->>'jobId')::uuid
@@ -182,6 +192,7 @@ DECLARE
  import_run uuid;
  import_job uuid;
  explicit_job uuid;
+ source_job uuid;
  result jsonb;
  lease jsonb;
  body jsonb:='{"workerId":"mac","leaseSeconds":120,"limit":1,"videoReady":true,"backgroundAutomationReady":false,"videoMediaReady":true}';
@@ -204,7 +215,16 @@ BEGIN
  explicit_job:=(result->>'jobId')::uuid;
  IF import_job IS NULL OR explicit_job IS NULL THEN RAISE EXCEPTION 'Missing jobs'; END IF;
 
- result:=studio.studio_video_device_command(h,'substo','claim',body);
+ source_job:=(studio.studio_enqueue_job(loc,'studio.source_details','{}',gen_random_uuid()::text,owner_id,1)).id;
+ UPDATE studio.studio_jobs SET execution_target='device',device_id=mac_id,status='running',attempts=1,lease_owner='mac',
+   lease_expires_at=clock_timestamp()+interval '2 minutes' WHERE id=source_job;
+ IF studio.studio_priority_device_command(h,'substo','claim',body||'{"ownerVideoOnly":true}')<>'[]'
+ THEN RAISE EXCEPTION 'A video claim overlapped a running source fetch'; END IF;
+ UPDATE studio.studio_jobs SET status='cancelled',lease_owner=null,lease_expires_at=null,finished_at=clock_timestamp() WHERE id=source_job;
+ IF NOT studio.studio_video_pacing_ready('{"correctionOnly":true}',body||'{"videoMediaReady":false}','{"automation":{"protocol":2}}')
+ THEN RAISE EXCEPTION 'A saved-transcript correction used the network allowance'; END IF;
+
+ result:=studio.studio_priority_device_command(h,'substo','claim',body);
  IF result#>>'{0,id}' IS DISTINCT FROM explicit_job::text
    OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=import_job AND status='queued' AND attempts=0)
  THEN RAISE EXCEPTION 'Held import used an attempt or blocked explicit work: %',result; END IF;
@@ -228,6 +248,8 @@ BEGIN
  IF studio.studio_video_device_command(h,'substo','claim',body)<>'[]'
  THEN RAISE EXCEPTION 'A reported hold did not survive queue deferral'; END IF;
  UPDATE studio.studio_devices SET report=report||'{"automation":{"protocol":1}}' WHERE id=mac_id;
+ result:=studio.studio_video_device_command(h,'substo','claim',body);
+ IF result<>'[]' THEN RAISE EXCEPTION 'An explicit video hold was ignored with a stale protocol 1 report'; END IF;
  result:=studio.studio_video_device_command(h,'substo','claim',body-'backgroundAutomationReady'-'videoMediaReady');
  IF result#>>'{0,id}' IS DISTINCT FROM import_job::text OR result#>>'{0,attempts}' IS DISTINCT FROM '1'
    OR result#>>'{0,lease_token}' IS NOT DISTINCT FROM lease->>'leaseToken'

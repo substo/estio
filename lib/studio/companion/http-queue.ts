@@ -11,7 +11,7 @@ import { appOrigin, deviceTokenPattern, type DeviceCredentials } from "./config"
 
 const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max(255), kind: z.enum(["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card", "studio.knowledge_agent"]),
   payload: z.record(z.unknown()), lease_token: z.string().uuid(), lease_expires_at: z.string().datetime({ offset: true }),
-  idempotency_key: z.string().max(512).nullish(), device_id: z.string().uuid().nullish(), created_by_clerk_user_id: z.string().nullish(),
+  idempotency_key: z.string().nullish(), device_id: z.string().uuid().nullish(), created_by_clerk_user_id: z.string().nullish(),
   attempts: z.number().int().nonnegative(), max_attempts: z.number().int().positive(),
   /** The server-supplied Location AI order (validated where it is used, lib/studio/companion/route.ts). */
   route: z.unknown().optional() });

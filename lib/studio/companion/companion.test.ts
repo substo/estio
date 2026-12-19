@@ -135,6 +135,26 @@ test("native subprocess fixtures bound runtime/output and honor cancellation", a
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 
+test("native process returns a retry hint printed while it is stopping on a refusal", async () => {
+  const request = runNativeProcess({
+    command: process.execPath,
+    args: ["-e", String.raw`
+      process.on("SIGTERM", () => process.stderr.write("Retry-After: 2400\n", () => process.exit(0)));
+      process.stderr.write("ERROR: HTTP Error 429\n");
+      setInterval(() => {}, 1000);
+    `],
+    cwd: tmpdir(),
+    stopOnStderr: text => text.includes("HTTP Error 429"),
+    timeoutMs: 2000,
+  });
+  await assert.rejects(request, (error: unknown) => {
+    assert.ok(error instanceof CompanionProcessError);
+    assert.equal(error.code, "cli_failed");
+    assert.match(error.stderr, /HTTP Error 429\nRetry-After: 2400/);
+    return true;
+  });
+});
+
 test("API auth and unsupported CLI flags cannot start inference or fallback", async () => {
   for (const provider of ["codex", "claude"] as const) {
     let generated = false;

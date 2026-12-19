@@ -237,7 +237,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <HighlightsSection />
     {citationPanel}
     <SourceDetailsPanel key={`${locationId}:${recordId}:${view.url}`} locationId={locationId} recordId={recordId} initial={sourceDetails}
-      canFetch={active && Boolean(youtube)} youtube={Boolean(youtube)} legacy={videoStatus?.meta ?? null} description={value('description')}
+      canFetch={active && Boolean(youtube) && access.role === "ADMIN" && !session.actor} youtube={Boolean(youtube)} legacy={videoStatus?.meta ?? null} description={value('description')}
       channelUrl={creator?.channelUrl ?? null} channel={view.creator ?? null} />
     <Section id="transcript" title={savedTranscript && savedTranscript.line === null ? "Current transcript" : "Transcript"} defaultOpen={hasTranscript || Boolean(videoStatus?.transcriptPreview) || citationRequested || searchAt !== null} count={hasTranscript ? "Saved" : undefined}>
       <p className="text-xs text-muted-foreground">A transcript is what the video actually says. Check it against the original before relying on its claims.</p>
