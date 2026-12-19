@@ -22,15 +22,18 @@ async function bundle() {
           assert.equal(source.split(before).length, 2);
           source = source.replace(before, after);
         }
-        edit('const tab = window.open(library, "_blank");', "const { tab, seed } = submitForm(library);");
+        edit('const tab = window.open(library, "_blank");', "let { tab, seed } = await submitForm(library, active); active.verify();");
         edit("const { data } = await message(port, active.signal);", `
           const ack = await message(port, active.signal);
           active.verify();
           requireValid(ack.data === challenge);
           port.postMessage(seed);
+          seed = "";
           const { data } = await message(port, active.signal);`);
         edit("if (documentBound) requireValid(typeof reference === \"string\" && proofFormat.test(reference));",
           "requireValid(documentBound && reference === undefined);");
+        edit("const documentBound = data?.commitment !== undefined;",
+          "const documentBound = data?.commitment !== undefined; requireValid(documentBound);");
         edit("proof = randomHex();", `
           port.start();
           port.postMessage(challenge);
@@ -67,10 +70,11 @@ export async function fixture(t: TestContext, logs: string[]) {
   }));
   write("next.config.js", "module.exports={experimental:{cpus:1},webpack(c){c.cache=false;return c}}");
   write("app/layout.jsx", "export default function Layout({children}) {return <html><body>{children}</body></html>}");
-  write("app/dearbuild/page.jsx", `import Script from "next/script"; import { headers } from "next/headers";
+  write("app/dearbuild/page.jsx", `import Script from "next/script"; import { headers } from "next/headers"; import { openerAuthority } from "@/store.fixture";
     export default async function Page() {
-      const owner = (await headers()).get("cookie")?.split("; ").includes("owner=yes");
-      return owner ? <><button disabled>Launch</button><Script src="/launcher.js" /></> : <main>Denied</main>;
+      const owner = openerAuthority(await headers());
+      return owner ? <><button id="original" disabled>Launch</button>
+        <button id="reserved" disabled>Open review</button><button id="cancel" hidden>Cancel</button><Script src="/launcher.js" /></> : <main>Denied</main>;
     }`);
   write("instrumentation.ts", read("instrumentation.fixture.ts"));
   write("middleware.ts", read("middleware.fixture.ts") + '\nexport const config={matcher:["/studio/library"]};');

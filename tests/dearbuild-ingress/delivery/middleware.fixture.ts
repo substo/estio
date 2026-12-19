@@ -9,11 +9,17 @@ export default async function middleware(req: NextRequest) {
   const supplied = h.has(marker);
   h.delete(marker);
   if (!supplied && req.method === "POST" && req.nextUrl.pathname === "/studio/library" &&
-      !req.nextUrl.search && h.get("origin") === "https://estio.co" &&
-      h.get("content-type") === "text/plain" && h.get("content-length") === "73" &&
-      reviewNavigation("/studio/library", h)) {
-    const match = /^review=([a-f0-9]{64})\r\n$/.exec(await req.clone().text());
-    if (match) h.set(marker, match[1]);
+      !req.nextUrl.search && h.get("origin") === "https://estio.co" && h.get("content-type") === "text/plain") {
+    const length = h.get("content-length");
+    // Use the common document exclusions, then require the exact Library
+    // initiator. Only the reserved form may omit the optional activation field.
+    const reserved = length === "75" && reviewNavigation("/dearbuild", h) &&
+      h.get("sec-fetch-site") === "same-origin" && h.get("referer") === "https://estio.co/dearbuild" &&
+      (!h.has("sec-fetch-user") || h.get("sec-fetch-user") === "?1");
+    if (reserved || (length === "73" && reviewNavigation("/studio/library", h))) {
+      const match = /^(review|reserved)=[a-f0-9]{64}\r\n$/.exec(await req.clone().text());
+      if (match && match[1] === (reserved ? "reserved" : "review")) h.set(marker, match[0].slice(0, -2));
+    }
   }
   return NextResponse.next({ request: { headers: h } });
 }

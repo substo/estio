@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
+import { accessible, type Probe } from "./accessible.fixture";
 import { loopback } from "./loopback.fixture";
-import { denial } from "./negative.fixture";
+import { denial, reservations } from "./negative.fixture";
 import { fixture } from "./runtime.fixture";
 
 const origin = "https://estio.co", workspace = origin + "/dearbuild", library = origin + "/studio/library";
 const api = "/api/build/review";
 test("form-bound delivery in a disposable Next application", async t => {
   const logs: string[] = [], surfaces: string[] = [], requests: string[] = [];
-  const secrets = new Set<string>();
+  const secrets = new Set(["login=one", "login=two"]);
   const references = new Set<string>();
   const send = await fixture(t, logs);
   const actions: string[] = [];
@@ -19,10 +20,16 @@ test("form-bound delivery in a disposable Next application", async t => {
   const crossed: number[] = [];
   const first = Promise.withResolvers<void>(), both = Promise.withResolvers<void>();
   let scenario = "pair";
+  const probe: Probe = { calls: [] };
   const server = await loopback(t, async (path, method, h, body) => {
     requests.push(path);
     surfaces.push(path, h.referer ?? "");
     const action = h["x-dearbuild-review-action"];
+    const call = { action: action ?? "form", headers: h, body, status: 0 };
+    if (method === "POST") {
+      probe.calls.push(call);
+      await probe.before?.(call);
+    }
     if (path === api) {
       actions.push(action);
       if (action === "collect") secrets.add(body.toString().slice(33));
@@ -46,6 +53,8 @@ test("form-bound delivery in a disposable Next application", async t => {
       if (scenario === "changed" && action === "collect") h["fixture-republished"] = "yes";
     }
     const result = await send(path, method, h, body);
+    call.status = result.status;
+    if (method === "POST") await probe.after?.(call, result);
     if (path !== api) {
       surfaces.push(result.body.toString(), JSON.stringify(result.headers));
       if (method === "POST") surfaces.push(body.toString());
@@ -83,7 +92,9 @@ test("form-bound delivery in a disposable Next application", async t => {
     await page.waitForFunction(() => document.readyState === "complete" && document.querySelector("button")?.disabled === false);
     const [tab] = await Promise.all([page.waitForEvent("popup"), button.click()]);
     await tab.waitForURL(library);
-    assert.ok(await tab.locator("main").getAttribute("data-render"), "No form admission");
+    const form = probe.calls.findLast(c => c.action === "form");
+    assert.ok(await tab.locator("main").getAttribute("data-render"),
+      "No form admission, activation present = " + Boolean(form?.headers["sec-fetch-user"]));
     await tab.waitForFunction(() => !window.name);
     return tab;
   }
@@ -94,6 +105,9 @@ test("form-bound delivery in a disposable Next application", async t => {
     await ordinary.getByText("Add source").click();
     assert.ok(!requests.some(path => /launcher|receiver|review/.test(path)));
     assert.ok(!surfaces.some(s => s.includes("dearbuild.library.v1")));
+  });
+  await t.test("authenticated Begin, purpose, atomic reservation and exact render proof", async () => {
+    await reservations(send, surfaces, secrets);
   });
   await t.test("concurrent launches use different render IDs and session cookies", { timeout: 15000 }, async () => {
     // Overlap delivery, with separate real gestures. Simultaneous popup creation
@@ -133,16 +147,23 @@ test("form-bound delivery in a disposable Next application", async t => {
       assert.deepEqual(actions, ["collect"]);
     } finally { resume.resolve(); }
   });
+  scenario = "reserved";
+  async function inspect(page: Page) {
+    const state = await page.evaluate(async () => ({
+      name: window.name, cookie: document.cookie, local: localStorage.length, session: sessionStorage.length,
+      databases: (await indexedDB.databases()).length, caches: (await caches.keys()).length, history: history.state,
+    }));
+    surfaces.push(page.url(), await page.content(), JSON.stringify(state));
+    assert.ok(!state.cookie && !state.local && !state.session && !state.databases && !state.caches);
+  }
+  await accessible(t, context, probe, send, inspect);
   await t.test("no credentials in page, assets, Flight, URL, browser storage or observed logs", async () => {
     for (const page of context.pages()) {
-      surfaces.push(page.url(), await page.content(), await page.evaluate(async () => JSON.stringify([
-        window.name, document.cookie, localStorage, sessionStorage, history.state, await indexedDB.databases(), await caches.keys(),
-      ])));
-      assert.ok(await page.evaluate(async () => !window.name && !document.cookie && !localStorage.length &&
-        !sessionStorage.length && !(await indexedDB.databases()).length && !(await caches.keys()).length));
+      await inspect(page);
+      assert.ok(await page.evaluate(() => !window.name));
     }
     assert.ok(secrets.size > 12);
-    const visible = surfaces.concat(logs).join("\n");
+    const visible = [...new Set(surfaces), ...logs].join("\n");
     for (const secret of secrets) assert.ok(!visible.includes(secret), "Private value surfaced");
   });
 });

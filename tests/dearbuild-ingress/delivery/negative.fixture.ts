@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { fixture } from "./runtime.fixture";
-import { hash, hex } from "./store.fixture";
+import { setTimeout as delay } from "node:timers/promises";
+import { beginLifetime, hash, hex } from "./store.fixture";
 
 type Send = Awaited<ReturnType<typeof fixture>>;
 const path = "/studio/library";
@@ -63,4 +64,85 @@ export async function denial(send: Send, surfaces: string[], secrets: Set<string
   const race = await Promise.all([attempt(id + ":" + seed), attempt(id + ":" + seed)]);
   assert.deepEqual(race.sort(), [200, 403]);
   assert.equal(await attempt(id + ":" + seed), 403);
+}
+
+export async function reservations(send: Send, surfaces: string[], secrets: Set<string>) {
+  const api = "/api/build/review";
+  const seed = hex(), other = hex();
+  secrets.add(seed);
+  secrets.add(other);
+  const commitment = hash("library-v1:" + seed);
+  const fields = { ...collect, "x-dearbuild-review-action": "begin", referer: navigation.referer,
+    "content-type": "text/plain;charset=UTF-8" };
+  const payload = "library-v1:" + commitment;
+  async function begin(extra: Record<string, string> = {}, value = payload, target = api) {
+    const reply = await send(target, "POST", { ...fields, ...extra }, Buffer.from(value));
+    assert.equal(reply.headers["cache-control"], "private, no-store");
+    assert.equal(reply.body.length, 0);
+    assert.ok(!reply.headers["set-cookie"] && !reply.headers["x-dearbuild-review-launch"]);
+    surfaces.push(JSON.stringify(reply.headers));
+    return reply.status;
+  }
+  const { "sec-fetch-user": _, ...document } = navigation;
+  const form = "reserved=" + commitment + "\r\n";
+  async function open(extra: Record<string, string> = {}, value = form, target = path) {
+    const reply = await send(target, "POST", { ...document, ...extra }, Buffer.from(value));
+    const text = reply.body.toString();
+    surfaces.push(text, value, JSON.stringify(reply.headers));
+    const id = text.match(/data-render="([a-f0-9]{32})"/)?.[1];
+    if (!id) assert.ok(!text.includes("receiver.js"));
+    return id;
+  }
+  const invalid: Record<string, string>[] = [
+    { cookie: "owner=yes; active_location_id=alpha" }, { cookie: signed.cookie.replace("one", "") },
+    { cookie: signed.cookie.replace("one", "unknown") }, { cookie: signed.cookie + "; login=one" },
+    { cookie: signed.cookie + "; active_location_id=alpha" }, { cookie: signed.cookie.replace("alpha", "beta") },
+    { cookie: signed.cookie.replace("yes", "no") }, { origin: "https://other.invalid" },
+    { referer: navigation.referer + "?" }, { "sec-fetch-site": "same-site" }, { purpose: "prefetch" },
+    { authorization: "Bearer invalid" }, { "x-dearbuild-review-proof": commitment },
+  ];
+  for (const extra of [...invalid, { cookie: signed.cookie.replace("one", "two") }, { "x-studio-tenant": "beta" }, { "sec-fetch-mode": "cors" },
+    { "sec-fetch-dest": "document" }, { "x-dearbuild-review-action": "collect" }]) {
+    assert.equal(await begin(extra), 403);
+  }
+  assert.equal(await begin({}, payload, api + "?"), 403);
+  assert.equal(await begin({}, payload.replace("library", "another")), 403);
+  assert.equal(await begin({}, payload + payload), 403);
+  assert.equal(await open(), undefined);
+  assert.deepEqual((await Promise.all([begin(), begin()])).sort(), [204, 403]);
+  const changed: Record<string, string>[] = [{ cookie: signed.cookie.replace("one", "two") },
+    { "fixture-republished": "yes" }, { "fixture-generation": "yes" }];
+  for (const extra of [...invalid, ...changed, { "sec-fetch-dest": "iframe" }, { "sec-fetch-user": "?0" },
+    { "sec-fetch-mode": "cors" }, { rsc: "1" }, { "x-fixture-form": form.trim() }]) {
+    assert.equal(await open(extra), undefined);
+  }
+  assert.equal(await open({}, form, path + "?"), undefined);
+  assert.equal(await open({}, form.replace("reserved=", "review=")), undefined);
+  const winners = (await Promise.all([open(), open()])).filter(Boolean);
+  assert.equal(winners.length, 1);
+  assert.equal(await begin(), 403);
+  assert.equal(await open(), undefined);
+  const id = winners[0]!;
+  async function take(value: string, extra: Record<string, string> = {}) {
+    const reply = await send(api, "POST", { ...collect, ...extra }, Buffer.from(id + ":" + value));
+    if (reply.status === 200) secrets.add(reply.body.toString());
+    else assert.equal(reply.body.length, 0);
+    return reply.status;
+  }
+  for (const extra of changed) assert.equal(await take(seed, extra), 403);
+  assert.equal(await take(commitment), 403);
+  assert.equal(await take(other), 403);
+  assert.deepEqual((await Promise.all([take(seed), take(seed)])).sort(), [200, 403]);
+  assert.equal(await take(seed), 403);
+
+  const expiring = hex();
+  const expiringBody = "library-v1:" + expiring;
+  assert.equal(await begin({}, expiringBody), 204);
+  await delay(beginLifetime + 10);
+  assert.equal(await open({}, "reserved=" + expiring + "\r\n"), undefined);
+  assert.equal(await begin({}, expiringBody), 403);
+
+  const canceled = "library-v1:" + hash("library-v1:" + other);
+  assert.equal(await begin({ "x-dearbuild-review-action": "cancel" }, canceled), 204);
+  assert.equal(await begin({}, canceled), 403);
 }
