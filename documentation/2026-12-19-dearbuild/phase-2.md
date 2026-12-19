@@ -398,3 +398,36 @@ The job lookup checks the full ledger and returns only ID, title and state. It p
 The [isolated suite](combined-checks.md) passed 459 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The Product link handler, Talk selection and owner memory tests ran together. The inventory fixture stored 2,448 records, 9,221 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated authorization failed as expected. The workspace response omitted the private receipt.
 
 Git whitespace checks passed. Temporary sources, clients and databases were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, signed-in browser, full build, release integration, push or deployment was involved.
+
+## Task 2.5a — Read a decision by subject
+
+Included `a0cf2387` as `f78dac05`. The [briefing reader](subject-briefing.md) resolves a reviewed subject, an approved alias or an approved prior key. It uses one authorized database snapshot. The integration retained the original account argument and serialization checks in the separate Product link reader. The two readers share a pure conversion from confirmed nodes to product subjects.
+
+In the Library test, **Add source** found **Import video** after the rename. Estio returned the accepted decision at revision 4 with the exact original feedback at revision 1. The pending alternative at revision 5 did not enter the briefing. Substo returned its own revision 2. A concurrent loss of administrator access returned no content. The test read beyond the first page of the owner view and verified that all stored rows stayed unchanged.
+
+The reader checks up to 128 applicable subjects for a name or key. An exact selection uses its own ID and revision. Each scope permits 256 events and returns at most eight complete decisions or goals within 24 KiB of content. An oversized history returns unavailable. An incomplete result or overlap between active shared and edition guidance requires review. These are initial safeguards. Measure real pilot sizes before setting permanent limits.
+
+At `f78dac05` the [combined suite](combined-checks.md) passed 469 Node tests with no skips, seven Python recovery tests and focused strict TypeScript. The fixture stored 2,449 nodes, 9,230 links and 161 pages. A second reconciliation changed zero records. The service has no application caller. Plain-language search, open work, release evidence and prompt delivery remain separate.
+
+## Task 2.2c3b — Carry Product into Talk
+
+Included `f7375736` as `a18e3708`. [The composer](talk-identity-ui.md) keeps the attachment separate from editable text. A confirmed shared subject needs a concrete edition. A compatible Product filter supplies it. With both apps visible, the person chooses one. Removing the attachment keeps the draft. An ordinary question or an inferred process supplies no selection.
+
+A changed revision preserves the typed message and model choice for review on the current page. Returning to Product and selecting the current record is explicit. Reloading the page or losing access clears the draft. A flagged conversation keeps its transcript and hides the plan and card approvals. Starting this conversation does not yet deliver the briefing to a model.
+
+### From an unconfirmed map to a first discussion
+
+A new pilot cannot use the confirmed-subject flow from an inventory scan alone. [The confirmation service](product-identity-store.md) still has no application caller. The private memory API cannot create an identity. Add the following steps to 2.2 before pilot acceptance.
+
+1. **2.2d1 — Confirm a feature or process.** Provide a private handler, disabled by default. Keep the original account through request parsing and commit. Require the exact reviewed record, edition and area. Reject renamed, stale or conflicting records without changing links. Verify a repeated request cannot duplicate an assigned process. Return a minimal receipt. Preserve existing job IDs, approvals, notes and history.
+2. **2.2d2 — Review the name in Product.** Show the proposed name, area, edition, linked work and effects of a change. Make retaining an old name as a searchable alias an explicit choice. Keep technical keys in details. Label uncertain associations and retain original links. Do not equate name confirmation with delivery.
+3. **2.3c2 — Review memory in context.** From that same record, capture feedback once, review a proposed decision beside the original, then accept or dismiss it. Test a retry, an older decision beyond the first page and revocation. Keep execution approval separate.
+4. **2.7b — Rehearse the full owner path.** Start with an unconfirmed Library feature in a disposable database. Use the actual handlers to confirm it, add a decision and rename it. Open the approved alias, start a discussion and retrieve the original decision. Repeat for the other edition. Check the browser request against the server contract and the future fake adapter against its captured prompt.
+
+Keep the pilot audit, compatible rollback readers and worker checks separate. None of these tests authorizes production changes.
+
+### Combined checks at a18e3708
+
+The [isolated suite](combined-checks.md) passed 480 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The 21 intercepted browser tests covered the existing denial cases and the new Product selection, stale draft and approval checks. They used the real React views with simulated responses. The separate database tests used simulated sessions. The full-map fixture stored 2,450 nodes, 9,238 links and 161 pages. A repeat made no changes. Missing evidence, partial inventory and authorization replay failed as expected.
+
+Both task checkouts were clean and had no build output to reclaim. They remain available for integration because the work is unpublished. Git whitespace checks passed. The test scripts removed private clients, sources and databases. No signed-in browser, physical phone, screen reader, live worker, shared database, full application build, release integration, push or deployment was involved.
