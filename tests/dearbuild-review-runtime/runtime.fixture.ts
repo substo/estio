@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { dirname, join } from "node:path";
+import type { TestContext } from "node:test";
+
+const cli = require.resolve("next/dist/bin/next");
+const root = "tests/dearbuild-review-runtime";
+const host = "127.0.0.1";
+export type Slot = 3001 | 3002;
+
+export function build(t: TestContext) {
+  const cwd = mkdtempSync("/tmp/dearbuild-review-");
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const write = (file: string, value: string | Buffer) => {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), value, { mode: 0o600 });
+  };
+  symlinkSync(realpathSync("node_modules"), join(cwd, "node_modules"));
+  cpSync("lib", join(cwd, "lib"), { recursive: true });
+  copyFileSync("middleware.ts", join(cwd, "middleware.ts"));
+  for (const file of ["ingress.fixture.ts", "evidence.fixture.ts", "library.fixture.ts", "offline.cjs"]) {
+    copyFileSync(join(root, file), join(cwd, file));
+  }
+  write("clerk.ts", readFileSync("tests/dearbuild-association/clerk.fixture.ts", "utf8") +
+    '\nexport async function clerkClient(): Promise<never> { throw new Error("Offline Clerk"); }');
+  copyFileSync("app/api/build/review/route.ts", join(cwd, "production.ts"));
+  write("review.fixture.ts", readFileSync(join(root, "review.fixture.ts"), "utf8")
+    .replace("@/app/api/build/review/route", "./production"));
+  write("app/api/build/review/route.ts", 'export { POST } from "@/review.fixture";');
+  write("app/studio/library/route.ts", 'export { POST } from "@/library.fixture";');
+  write("instrumentation.ts", `export async function register() {
+    if (process.env.NEXT_RUNTIME === "nodejs") {
+      (await import("./lib/ops/process-diagnostics")).installProcessDiagnostics();
+      (await import("./ingress.fixture")).observe();
+    }
+  }`);
+  write("package.json", '{"name":"offline-review","private":true}');
+  write("next.config.js", `module.exports = {
+    experimental: {cpus: 1},
+    webpack(config) {
+      config.cache = false;
+      config.resolve.alias["@clerk/nextjs/server$"] = require.resolve("./clerk.ts");
+      return config;
+    }
+  }`);
+  write("base.json", readFileSync("tsconfig.json"));
+  write("tsconfig.json", JSON.stringify({ extends: "./base.json", include: ["middleware.ts", "instrumentation.ts", "app/**/*.ts"] }));
+  const env = {
+    HOME: cwd, TMPDIR: cwd, PATH: dirname(process.execPath) + ":/usr/bin:/bin",
+    DATABASE_URL: "postgresql://127.0.0.1:1/dearbuild_fixture", NODE_ENV: "production" as const,
+    NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
+    NODE_OPTIONS: "--dns-result-order=ipv4first --require " + join(cwd, "offline.cjs"),
+  };
+  execFileSync(process.execPath, [cli, "build", "--no-lint"], { cwd, env, timeout: 90000, stdio: "inherit" });
+  write("launch.key", randomBytes(32));
+  return { cwd, env, write };
+}
+type Fixture = ReturnType<typeof build>;
+
+async function start(t: TestContext, command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, ready: string) {
+  const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  t.after(async () => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    const done = once(child, "exit");
+    child.kill("SIGTERM");
+    await done;
+  });
+  await new Promise<void>((resolve, reject) => {
+    const fail = () => reject(new Error("Fixture startup failed. Check dependencies and free loopback ports."));
+    const timer = setTimeout(fail, 15000);
+    child.once("error", fail);
+    child.once("exit", () => { clearTimeout(timer); fail(); });
+    let startup = "";
+    for (const pipe of [child.stdout, child.stderr]) pipe.on("data", chunk => {
+      if (startup.includes(ready)) return;
+      startup = (startup + chunk).slice(-4096);
+      if (startup.includes(ready)) { clearTimeout(timer); resolve(); }
+    });
+  });
+}
+
+export async function next(t: TestContext, fixture: Fixture, port: Slot, url: string, mode: "disabled" | "null" | "reserved") {
+  const env = { ...fixture.env, DATABASE_URL: url, DIRECT_URL: url, PROCESS_ROLE: "web", REVIEW_FIXTURE: mode,
+    STUDIO_MERGE_STATE_FILE: join(fixture.cwd, "studio.json"),
+    ...(mode !== "disabled" && { DEARBUILD_REVIEW_ENABLED: "1", DEARBUILD_REVIEW_ENVIRONMENT: "production" }) };
+  // Explicit port, no auto-retry. Wait for this child's readiness before sending any traffic.
+  await start(t, process.execPath, [cli, "start", "-H", host, "-p", String(port)], fixture.cwd, env, "Ready in");
+}
+
+async function freePort() {
+  const socket = createServer();
+  socket.listen(0, host);
+  await once(socket, "listening");
+  const address = socket.address();
+  assert.ok(address && typeof address !== "string");
+  const closed = once(socket, "close");
+  socket.close();
+  await closed;
+  return address.port;
+}
+
+export function proxyConfig(port: number, slot: Slot, name: string, correction: "none" | "review" | "both") {
+  const file = readFileSync("Caddyfile", "utf8");
+  // Only the canonical Estio handler. Exclude tenant lookup, redirects and both relay upstreams.
+  const block = file.match(/^estio\.co \{[\s\S]*?^\}/m)?.[0];
+  const rule = block?.match(/\t@owner_posts \{[\s\S]*?\n\t\}/)?.[0];
+  const routes = block?.slice(block.indexOf("\t@owner_posts {"), block.indexOf("\n\treverse_proxy localhost:3002"));
+  assert.ok(rule && routes && routes.startsWith(rule) && block?.endsWith("\treverse_proxy localhost:3002\n}"));
+  assert.ok(!/reverse_proxy|import|redir|tls\s/.test(routes));
+  const targets = '"/api/build/review-note-association", "/api/build/product-memory"';
+  assert.ok(rule.includes(targets));
+  const extra = correction === "none" ? "" : ', "/api/build/review"' + (correction === "both" ? ', "/studio/library"' : "");
+  return `{
+  admin off
+  auto_https off
+  persist_config off
+  servers {
+    protocols h1
+  }
+}
+https://estio.co:${port} {
+  bind 127.0.0.1
+  tls ${name}.pem ${name}.key
+${routes.replace(targets, targets + extra)}
+  reverse_proxy 127.0.0.1:${slot}
+}
+`;
+}
+
+export async function proxy(t: TestContext, fixture: Fixture, slot: Slot, correction: "none" | "review" | "both") {
+  const { cwd, env, write } = fixture;
+  const caddy = process.env.CADDY_BIN!;
+  const port = await freePort();
+  const name = "Caddyfile-" + port;
+  execFileSync("/opt/homebrew/opt/openssl/bin/openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", "/CN=estio.co", "-addext", "subjectAltName=DNS:estio.co", "-keyout", name + ".key", "-out", name + ".pem"],
+  { cwd, env, stdio: "ignore" });
+  write(name, proxyConfig(port, slot, name, correction));
+  await start(t, caddy, ["run", "--adapter", "caddyfile", "--config", name], cwd, env, "serving initial configuration");
+  return { port, ca: readFileSync(join(cwd, name + ".pem")) };
+}

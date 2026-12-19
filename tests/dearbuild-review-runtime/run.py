@@ -1,0 +1,63 @@
+"""Run via scripts/local-heavy-work.py from the task checkout. Use only staged or committed sources."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+suite = "tests/dearbuild-review-runtime"
+node = shutil.which("node")
+deps = (Path.home() / "Projects/Estio-release/node_modules").resolve(strict=True)
+caddy = os.environ.get("CADDY_BIN", "")
+listener = sys.argv[1:] == ["--listener-only"]
+if not node or (not listener and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
+    sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
+
+with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as directory:
+    root = Path(directory).resolve(strict=True)
+    tree = subprocess.check_output(["git", "write-tree"], text=True).strip()
+    print("Source tree", tree, flush=True)
+    archive = subprocess.check_output(["git", "archive", tree, "--", suite, "tests/dearbuild-association/clerk.fixture.ts",
+                                       "lib", "prisma", "middleware.ts", "app/api/build/review/route.ts",
+                                       "tsconfig.json", "package.json", "Caddyfile"])
+    subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
+    os.chdir(root)
+    mods = root / "node_modules"
+    mods.mkdir()
+    for src in deps.iterdir():
+        if src.name in (".prisma", ".cache"):
+            continue
+        if src.name in ("prisma", "@prisma"):
+            shutil.copytree(src, mods / src.name)
+        else:
+            (mods / src.name).symlink_to(src)
+    (root / "home").mkdir()
+    url = "postgresql://127.0.0.1:1/dearbuild_fixture"
+    env = dict(PATH=str(Path(node).parent) + ":/usr/bin:/bin", HOME=str(root / "home"), TMPDIR=str(root),
+               NODE_ENV="test", DATABASE_URL=url, DIRECT_URL=url, DEARBUILD_TEST_PG_BIN="/opt/homebrew/opt/postgresql@17/bin",
+               PRISMA_GENERATE_SKIP_AUTOINSTALL="1", CHECKPOINT_DISABLE="1", NPM_CONFIG_OFFLINE="true",
+               NEXT_TELEMETRY_DISABLED="1", CADDY_BIN=caddy, REVIEW_TRANSPORT="listener" if listener else "caddy")
+
+    def run(*args):
+        subprocess.run([node, "--v8-pool-size=2", *args], env=env, check=True)
+
+    schema = root / "prisma/schema.prisma"
+    cli = mods / "prisma/build/index.js"
+    for command in ("validate", "generate"):
+        if root.parent != Path("/tmp").resolve() or root != Path.cwd() or not root.name.startswith("dearbuild-suite."):
+            sys.exit("Unsafe directory")
+        for path in (schema, cli, mods / "@prisma/client", mods / ".prisma/client"):
+            if path.resolve() != path or path.is_symlink():
+                sys.exit("Linked Prisma input or output")
+        if re.findall(r'\bgenerator\s+\w+\s*\{[^}]*\}', schema.read_text()) != [
+                'generator client {\n  provider = "prisma-client-js"\n}'] or schema.read_text().count("generator ") != 1:
+            sys.exit("Require the sole default client generator")
+        run(str(cli), command, "--schema", str(schema))
+
+    Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,
+      "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
+      "middleware.ts","app/api/build/review/route.ts","lib/ops/process-diagnostics.ts"]}''')
+    run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
+    run("--require", "./" + suite + "/offline.cjs", "--import", "tsx", "--test", "--test-reporter=tap", suite + "/runtime.test.ts")
