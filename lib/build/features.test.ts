@@ -200,13 +200,40 @@ test("feature and job scope combine across areas without using guessed links as 
   assert.deepEqual(applyFilters(result.features, { ...defaultFilters, q: "ambiguous tool" }).shown.map(f => f.id), ["area:ambiguous-tool"]);
 });
 
-test("merged work says deployed only when the live release is known", () => {
+test("an exact commit match identifies the recorded release regardless of timestamp order", () => {
   const merge = { state: "merged", at: at(6), sha: "a".repeat(40) };
-  assert.equal(mergeWords(merge, null), "Merged");
-  assert.equal(mergeWords(merge, { revision: "a".repeat(40), at: at(1) }), "Merged and deployed");
-  assert.equal(mergeWords(merge, { revision: "b".repeat(40), at: at(7) }), "Merged and deployed");
-  assert.equal(mergeWords(merge, { revision: "b".repeat(40), at: at(5) }), "Merged, not deployed yet");
-  assert.equal(deployed(merge, undefined), null);
+  for (const published of [at(5), at(6), at(7)]) {
+    const release = { revision: merge.sha, at: published };
+    assert.equal(deployed(merge, release), true);
+    assert.equal(mergeWords(merge, release), "Merged. Commit matches the recorded release");
+    assert.equal(mergeWords({ ...merge, state: "failed", reason: "Conflict" }, release), "Merge failed: Conflict");
+  }
+});
+
+test("an independent hotfix and a republished base after rollback cannot establish membership", () => {
+  // Synthetic graph: base -> feature and base -> hotfix. Only the two compared IDs reach the UI.
+  const base = "b".repeat(40), feature = "f".repeat(40), hotfix = "c".repeat(40);
+  const merge = { state: "merged", at: at(6), sha: feature };
+  for (const revision of [hotfix, base]) {
+    for (const published of [at(5), at(6), at(7)]) {
+      const release = { revision, at: published };
+      assert.equal(deployed(merge, release), null);
+      assert.equal(mergeWords(merge, release), "Merged. Release inclusion unknown");
+    }
+  }
+});
+
+test("missing and malformed evidence stays unknown, including equal short revisions", () => {
+  const merge = { state: "merged", at: at(6), sha: "a".repeat(40) };
+  const release = { revision: merge.sha, at: at(7) };
+  for (const missing of [null, undefined, { ...release, at: "invalid" }]) {
+    assert.equal(deployed(merge, missing), null);
+    assert.equal(mergeWords(merge, missing), "Merged. Release inclusion unknown");
+  }
+  for (const sha of [undefined, "", merge.sha.slice(0, 7)]) {
+    assert.equal(deployed({ ...merge, sha }, release), null);
+  }
+  assert.equal(deployed({ ...merge, sha: "short" }, { ...release, revision: "short" }), null);
   assert.equal(releaseFrom({ revision: "short", at: at(1) }), null);
   assert.deepEqual(releaseFrom({ revision: "c".repeat(40), at: at(1), slot: "blue" }), { revision: "c".repeat(40), at: at(1) });
 });

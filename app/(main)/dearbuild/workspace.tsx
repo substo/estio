@@ -18,7 +18,7 @@ import { AppMap, ProductList } from "./product";
 import { useProductMemory } from "./product-memory";
 import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
-import { deployed, type Release } from "@/lib/build/release";
+import type { Release } from "@/lib/build/release";
 import type { PlaybookEdits } from "@/lib/build/playbook";
 import type { MemoryEntry } from "@/lib/build/memory";
 import type { Usage } from "@/lib/build/contract";
@@ -263,13 +263,8 @@ function NeedsYou({ data, busy, send, status, subjectReviews, jobNeedsSubjectRev
       {!subjectReview && <button className={solid} disabled={busy} onClick={() => send({ action: "approve", id: j.id, revision: j.revision })}>Start</button>}
       <button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Not now</button></Row>);
   }
-  for (const j of data.jobs.filter(j => {
-    const c = cp(j);
-    return j.state === "done" && (c.workflow?.state === "blocked"
-      || (c.merge?.state === "merged" && c.releaseCandidate && !["queued", "running"].includes(c.workflow?.state ?? "")
-        && !(c.workflow?.kind === "deploy" && c.workflow.state === "done" && c.workflow.sha === c.releaseCandidate)
-        && deployed(c.merge, data.release) !== true));
-  }))
+  // A candidate alone cannot establish a need to deploy. Manual approvals remain in Product.
+  for (const j of data.jobs.filter(j => j.state === "done" && cp(j).workflow?.state === "blocked"))
     rows.push(<Row key={`flow-${j.id}`} icon={Rocket} title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><OpenConversation job={j} openTalk={openTalk} /></Row>);
   for (const j of data.jobs.filter(j => cp(j).merge?.state === "failed"))
     rows.push(<Row key={`m-${j.id}`} icon={GitMerge} title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}>{canMerge(j) && <button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button>}</Row>);

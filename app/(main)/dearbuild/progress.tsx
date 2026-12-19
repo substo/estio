@@ -31,7 +31,7 @@ export function stateWord(j: Job) {
   const action = cp(j).workflow;
   if (action?.state === "queued" || action?.state === "running") return `${action.kind} ${action.state}`;
   if (action?.state === "blocked") return `${action.kind} needs attention`;
-  if (action?.kind === "deploy" && action.state === "done") return "deployed";
+  if (action?.kind === "deploy" && action.state === "done") return "deploy action completed";
   if (j.state.startsWith("external-")) return externalWords[j.state.slice(9)] ?? j.state.slice(9);
   return ({ proposed: "ready to start", approved: "queued", working: "running", stopping: "stopping", review: "ready for you", done: "done", failed: "failed", revoked: "dropped" } as Record<string, string>)[j.state] ?? "stuck";
 }
@@ -39,7 +39,7 @@ export function stateWord(j: Job) {
 function statusLine(j: Job, release: Release | null) {
   const c = cp(j);
   if (c.external) return `Worked on outside DearBuild, in T3: ${externalWords[c.external.status] ?? c.external.status} (reported ${ago(c.external.at)}).`;
-  if (c.merge?.state === "merged") return `Done. ${mergeWords(c.merge, release)}.`;
+  if (c.merge?.state === "merged") return `${mergeWords(c.merge, release)}.`;
   return ({ proposed: "Ready to start; waiting for your approval.", approved: "Queued; it starts when the Mac picks it up.", working: "Running now in its own T3 thread.", stopping: "Stopping.", review: "Finished; waiting for you to review it.", done: "Done.", failed: "It didn't finish." } as Record<string, string>)[j.state] ?? "Stuck; see Needs you.";
 }
 
@@ -70,12 +70,14 @@ export function StoryView({ story }: { story: Story }) {
 /** Branches, threads, reports and evidence: kept, but collapsed. */
 function Technical({ job, model }: { job: Job; model?: string }) {
   const c = cp(job), level = job.spec.quality === difficulty.hard ? "Hard" : "Routine";
+  // The saved completion message describes verification at the time of the action.
+  const nextStep = c.nextStep === "Deployed and verified" ? "The deployment passed verification when the action ran." : c.nextStep;
   const rows: string[] = [
     `${job.spec.routing ?? `Difficulty: ${job.spec.taskType === "implementation" ? level : "review"}`}${model ? ` · model ${model}` : ""}`,
     ...(c.t3?.branch ? [`Branch ${c.t3.branch}${job.state === "done" && c.merge?.state !== "merged" ? ", not merged" : ""} · T3 thread "Build: ${job.spec.title}"`] : []),
     ...(c.external ? [`External T3 thread ${c.external.threadId} · reported ${ago(c.external.at)}. Tracking only; merge and deploy need separate approval.`, c.external.note, ...c.external.evidence] : []),
     ...(c.merge?.sha ? [`Merged as ${c.merge.sha.slice(0, 7)}`] : []), ...(c.merge?.local ? [c.merge.local] : []),
-    ...(c.nextStep && c.nextStep !== c.external?.note ? [c.nextStep] : []),
+    ...(nextStep && c.nextStep !== c.external?.note ? [nextStep] : []),
     `Scope: ${job.spec.scope.join(", ")}`, `Record ${job.id}`,
   ];
   return <details className="rounded-md bg-form-soft p-2 text-xs">
@@ -115,6 +117,14 @@ export function WorkItem({ job, sameStory, profiles, release, busy, send, talk, 
     </div>}
   </li>;
 }
+function workflowStatus(action: ThreadAction) {
+  if (action.kind === "deploy" && action.state === "done") {
+    return `Deploy action completed${action.sha ? " for " + action.sha.slice(0, 8) : ""}`;
+  }
+  const words = { queued: "queued for this conversation", running: "running in this conversation", done: "verified complete", blocked: "needs attention" };
+  return `${action.kind === "merge" ? "Merge" : "Deploy"}: ${words[action.state]}`;
+}
+
 /** Buttons send approvals into the conversation; status comes back after evidence checks. */
 export function WorkflowControls({ job, busy, send }: { job: Job; busy: boolean; send: Send }) {
   const [note, setNote] = useState("");
@@ -125,7 +135,7 @@ export function WorkflowControls({ job, busy, send }: { job: Job; busy: boolean;
   }
   const deploy = c.merge?.state === "merged" && c.releaseCandidate && !(action?.kind === "deploy" && action.state === "done" && action.sha === c.releaseCandidate);
   return <div className="space-y-2 text-sm">
-    {action && <p role="status">{action.kind === "merge" ? "Merge" : "Deploy"}: {({ queued: "queued for this conversation", running: "running in this conversation", done: "verified complete", blocked: "needs attention" })[action.state]}{action.reason ? ` · ${action.reason}` : ""}</p>}
+    {action && <p role="status">{workflowStatus(action)}{action.reason ? ` · ${action.reason}` : ""}</p>}
     {action && ["running", "blocked"].includes(action.state) && <button className={btn} disabled={busy} onClick={() => void send({ action: "check-workflow", id: job.id, revision: job.revision })}>Check conversation status</button>}
     {action?.state === "blocked" && action.stopped === true && <div className="space-y-1"><textarea aria-label="Feedback for the blocked action" rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} placeholder="Explain what to resolve or ask the conversation to continue…" className="fm-field" /><button className={btn} disabled={busy || note.trim().length < 3} onClick={async () => { if (await send({ action: "continue-workflow", id: job.id, revision: job.revision, text: note.trim() })) setNote(""); }}>Send and retry {action.kind}</button><p className="text-xs text-muted-foreground">Authorizes another attempt of this same {action.kind} in the linked conversation.</p></div>}
     {!active && deploy && !(action?.state === "blocked" && action.stopped !== true) && <ConfirmButton label="Deploy current release" ask title="Deploy the current release?" description={`Release ${c.releaseCandidate!.slice(0, 8)}, including all work merged into it, goes live.`} confirmLabel="Deploy" disabled={busy} onConfirm={() => void send({ action: "deploy", id: job.id, revision: job.revision, sha: c.releaseCandidate })} />}
