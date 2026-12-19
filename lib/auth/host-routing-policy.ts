@@ -1,3 +1,4 @@
+import { isEstioAppPath } from "./estio-public-site-policy";
 import { SUBSTO_PLATFORM_SITE_INTERNAL_PATH, isPlatformSiteDirectPath, isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
 import { isSubstoSettingsPage } from "./settings-route-policy";
@@ -37,7 +38,7 @@ export function classifySubstoRoute(pathname: string): SubstoRouteKind {
 export function substoPlatformSiteRewrite(method: string, pathname: string): string | null {
   if (method !== "GET" && method !== "HEAD") return null;
   if (pathname === "/") return SUBSTO_PLATFORM_SITE_INTERNAL_PATH;
-  if (classifySubstoRoute(pathname) !== "blocked" || pathname.split("/")[1] === "sites") return null;
+  if (isEstioAppPath(pathname) || classifySubstoRoute(pathname) !== "blocked" || pathname.split("/")[1] === "sites") return null;
   const internal = `${SUBSTO_PLATFORM_SITE_INTERNAL_PATH}${pathname}`;
   return isSubstoSitePath(internal) ? internal : null;
 }

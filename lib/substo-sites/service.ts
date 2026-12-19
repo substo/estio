@@ -2,7 +2,7 @@ import { homeSectionBlocks } from "@/lib/website/home-sections";
 import { hostedBlocks } from "@/lib/website/hosted-content";
 import { hostedWebsiteConfig } from "@/lib/website/config";
 import type { PrismaClient } from "@prisma/client";
-import { SUBSTO_PLATFORM_SITE_SLUG, safeImageUrl, siteSlug, websiteSettings, type WebsiteSettings } from "./policy";
+import { SUBSTO_PLATFORM_SITE_SLUG, safeImageUrl, siteSlug, type WebsiteSettings } from "./policy";
 import { businessProfileSchema } from "@/lib/business-profile/schema";
 import { businessView, type BusinessDetailsPatch } from "@/lib/business-profile/view";
 import { overlayBusinessDetails } from "@/lib/business-profile/overlay";
@@ -28,13 +28,13 @@ export type PublicWebsite = { slug: string; locationId: string; settings: Websit
 export type WebsiteActor = { userId: string; locationId: string; role: string };
 
 // The site address and publish switch live on Location (phase 6); layout and the site title in the website document.
-const publicSiteWhere = (slug: string) => ({ authRealm: "substo" as const, websiteSlug: slug, websitePublished: true });
+const publicSiteWhere = (slug: string) => ({ authRealm: "substo" as const, ...(slug === SUBSTO_PLATFORM_SITE_SLUG ? { isPlatformMaster: true } : { websiteSlug: slug, isPlatformMaster: false }), websitePublished: true });
 const emptyDesign = { homeSections: null, heroContent: null, theme: {}, contactInfo: null, navLinks: null, footerLinks: null, socialLinks: null, legalLinks: null, footerBio: null, footerDisclaimer: null };
 
 /** Explicit allowlist projection: never serialize SiteConfig secrets or Location credentials. */
-export async function getPublishedWebsite(db: SiteDatabase, slug: string): Promise<PublicWebsite | null> {
+export async function getPublishedWebsite(db: SiteDatabase, slug: string, locationId?: string): Promise<PublicWebsite | null> {
   if (siteSlug(slug) !== slug) return null;
-  const location = await db.location.findFirst({ where: publicSiteWhere(slug), select: { id: true, name: true } });
+  const location = await db.location.findFirst({ where: { ...publicSiteWhere(slug), ...(locationId ? { id: locationId } : {}) }, select: { id: true, name: true } });
   if (!location) return null;
   const payload = await websitePayload(db, location.id);
   const title = typeof payload?.siteTitle === "string" && payload.siteTitle ? payload.siteTitle : null;
@@ -62,24 +62,19 @@ export async function listWebsitePosts(db: SiteDatabase, site: PublicWebsite) {
 export async function getWebsitePost(db: SiteDatabase, site: PublicWebsite, slug: string) {
   return db.blogPost.findFirst({ where: { ...publishedPostWhere(site), slug }, select: { title: true, excerpt: true, content: true, coverImage: true, authorName: true, publishedAt: true, updatedAt: true } });
 }
-export async function saveWebsiteSettings(db: SiteDatabase, actor: WebsiteActor, input: { slug: unknown; published: boolean; settings: unknown; confirmAddressChange?: boolean }, saveBusiness?: BusinessSaver, saveLayout?: LayoutSaver) {
+export async function saveWebsiteSettings(db: SiteDatabase, actor: WebsiteActor, input: { slug: unknown; published: boolean }) {
   if (actor.role !== "ADMIN") return { error: "Only brand admins can manage the website." };
-  const slug = siteSlug(input.slug);
-  if (!slug) return { error: "Use 3–63 lowercase letters, numbers or single hyphens for the address." };
+
   const location = await db.location.findFirst({ where: {
     id: actor.locationId, authRealm: "substo", users: { some: { id: actor.userId, authRealm: "substo" } },
     userRoles: { some: { userId: actor.userId, role: "ADMIN" } },
   }, select: { name: true, websiteSlug: true, isPlatformMaster: true } });
   if (!location) return { error: "Brand admin access is required." };
-  // The reserved slug is the root of substo.com: only the substo-realm platform Location may use it.
-  if (slug === SUBSTO_PLATFORM_SITE_SLUG && !location.isPlatformMaster) return { error: `The address "${SUBSTO_PLATFORM_SITE_SLUG}" is reserved. Choose another address.` };
-  if (location.websiteSlug && location.websiteSlug !== slug && !input.confirmAddressChange) return { error: "Confirm the address change. Existing links will stop working." };
-  const settings = websiteSettings(input.settings, location.name || "Our brand");
+  const slug = location.isPlatformMaster ? SUBSTO_PLATFORM_SITE_SLUG : location.websiteSlug || siteSlug(input.slug) || siteSlug(`brand-${actor.locationId}`);
+  if (!slug) return { error: "Invalid website identifier." };
+  if (!location.isPlatformMaster && slug === SUBSTO_PLATFORM_SITE_SLUG) return { error: "This website identifier is reserved." };
   try {
-    // Only the website title is layout; the description, email, accent colour and logo are business details.
     await db.location.update({ where: { id: actor.locationId }, data: { websiteSlug: slug, websitePublished: input.published } });
-    await saveLayout?.(actor.locationId, { siteTitle: settings.title }, actor.userId);
-    await saveBusiness?.(actor.locationId, { summary: settings.description || null, email: settings.email || null, colours: { primary: settings.accent || null }, logos: { primary: settings.logoUrl || null } }, actor.userId);
     return { message: input.published ? "Website published." : "Website saved. Public access is off." };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") return { error: "That website address is already in use." };

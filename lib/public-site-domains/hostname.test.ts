@@ -13,7 +13,7 @@ test("normalizePublicSiteHostname canonicalizes case, trailing dots, and IDNs", 
 });
 
 test("normalizePublicSiteHostname rejects unsafe and reserved inputs", () => {
-    for (const input of ["https://example.com", "example.com/path", "*.example.com", "127.0.0.1", "localhost", "estio.co"]) {
+    for (const input of ["https://example.com", "example.com/path", "*.example.com", "127.0.0.1", "localhost", "estio.co", "www.estio.co", "substo.com", "WWW.Substo.com."]) {
         assert.throws(() => normalizePublicSiteHostname(input), PublicSiteDomainValidationError);
     }
 });

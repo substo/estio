@@ -1,4 +1,5 @@
 import { domainToASCII } from "node:url";
+import { getHostBrandConfig } from "@/lib/auth/host-brand";
 import net from "node:net";
 import { SYSTEM_DOMAINS } from "@/lib/app-config";
 
@@ -29,7 +30,7 @@ export function normalizePublicSiteHostname(input: string): string {
         throw new PublicSiteDomainValidationError("Enter a valid public hostname.");
     }
 
-    const reserved = SYSTEM_DOMAINS
+    const reserved = [...SYSTEM_DOMAINS, "estio.co", "substo.com", ...getHostBrandConfig().estioHosts, ...getHostBrandConfig().substoHosts]
         .map((item) => String(item || "").toLowerCase().replace(/:\d+$/, "").replace(/^www\./, ""));
     const comparable = hostname.replace(/^www\./, "");
     if (reserved.includes(comparable) || comparable === "localhost" || comparable.endsWith(".localhost")) {

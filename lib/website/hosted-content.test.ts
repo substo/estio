@@ -14,7 +14,7 @@ test("shared renderer input preserves layout, animation, colours and generic for
     ], "my-brand", config);
     assert.equal(blocks[0].layout, "split-left"); assert.equal(blocks[0].animation, "zoom-in");
     assert.equal(blocks[0].styles.backgroundColor, "#112233");
-    assert.equal(blocks[0].ctaLink, "/sites/my-brand/about");
+    assert.equal(blocks[0].ctaLink, "/about");
     assert.equal(blocks[1].type, "form");
     assert.equal(blocks.length, 3);
     assert.doesNotMatch(JSON.stringify(blocks), /<script|onclick|featured-properties/);
@@ -22,7 +22,7 @@ test("shared renderer input preserves layout, animation, colours and generic for
 });
 test("untrusted content cannot add executable HTML, styles, unsafe URLs or nested forms", () => {
     const html = hostedHtml('<p style="position:fixed;color:#ff0000" onclick="steal()">Hello <strong>brand</strong></p><script>steal()</script><iframe src="https://evil.example"></iframe><form><input name="secret"></form><svg><a href="javascript:steal()">svg</a></svg><img src="https://example.com/photo.jpg" onerror="steal()"><a href="jav&#97;script:steal()">unsafe</a><a href="/about">About</a>', "my-brand");
-    assert.match(html, /<strong>brand<\/strong>/); assert.match(html, /href="\/sites\/my-brand\/about"/);
+    assert.match(html, /<strong>brand<\/strong>/); assert.match(html, /href="\/about"/);
     assert.match(html, /color:#ff0000/);
     assert.doesNotMatch(html, /steal|onclick|onerror|position:|<script|<iframe|<form|<input|<svg|javascript:/i);
     const blocks = hostedBlocks([{ type: "hero", image: "javascript:alert(1)", ctaLink: "data:text/html,bad", styles: { backgroundColor: "red;display:none" } }], "my-brand", {});
@@ -31,7 +31,7 @@ test("untrusted content cannot add executable HTML, styles, unsafe URLs or neste
 test("public design adapter shares existing fields, rebases links and never serializes private config", () => {
     const config = hostedWebsiteConfig({ locationId: "one", googleAiApiKey: "SECRET", location: { apiKey: "SECRET" }, theme: { primaryColor: "#123456", logo: { textTop: "Brand", url: "javascript:bad()" } }, navLinks: [{ label: "About", href: "/about" }], contactInfo: { email: "hello@example.com", apiKey: "SECRET" } }, "my-brand");
     assert.equal(config.theme.primaryColor, "#123456"); assert.equal(config.name, "Brand");
-    assert.equal(config.navLinks[0].href, "/sites/my-brand/about");
+    assert.equal(config.navLinks[0].href, "/about");
     assert.doesNotMatch(JSON.stringify(config), /SECRET|javascript/);
     assert.equal(websiteDesignPrompt("estio"), DESIGN_SYSTEM_PROMPT);
     assert.match(websiteDesignPrompt("substo"), /Premium Business/);

@@ -9,7 +9,7 @@ import { isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { CLERK_PROFILE_WEBHOOK_PATH, YOUTUBE_TRENDS_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
-import { isEstioPublicSiteRequest } from "@/lib/auth/estio-public-site-policy";
+import { isEstioAppPath, isEstioPublicSiteRequest } from "@/lib/auth/estio-public-site-policy";
 
 const isProtectedRoute = createRouteMatcher(["/dashboard(.*)", "/forum(.*)", "/studio(.*)", "/settings", "/settings/(.*)", "/account/connections(.*)"]);
 const getRequestBrand = (req: NextRequest) =>
@@ -23,7 +23,6 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   const url = req.nextUrl;
 
   // Substo is a separate Clerk realm with an explicit CRM allowlist.
-  // Enforce this before the Estio tenant rewrite loop-protection bypass.
   if (getRequestBrand(req) === "substo") {
     const routeKind = classifySubstoRoute(url.pathname);
     if (routeKind === "root") {
@@ -47,16 +46,6 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
     return NextResponse.redirect(destination, 308);
   }
 
-  // LOOP PROTECTION
-  if (url.searchParams.has("_internal_rewrite")) {
-    const response = NextResponse.next();
-    response.headers.set(
-      'Content-Security-Policy',
-      "frame-ancestors 'self' https://*.gohighlevel.com https://*.leadconnectorhq.com https://app.gohighlevel.com https://estio.co;"
-    );
-    return response;
-  }
-
   const searchParams = req.nextUrl.searchParams.toString();
   const path = `${url.pathname}${searchParams.length > 0 ? `?${searchParams}` : ""}`;
 
@@ -65,7 +54,6 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
     const normalizedPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
     const destUrl = new URL(normalizedPath, req.url);
 
-    destUrl.searchParams.set('_internal_rewrite', 'true');
     console.log("[Middleware] Applying tenant rewrite");
 
     return NextResponse.rewrite(destUrl, {
@@ -148,7 +136,6 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
       requestHeaders.set("x-enable-satellite", "true");
 
       const destUrl = new URL(path, req.url);
-      destUrl.searchParams.set('_internal_rewrite', 'true');
 
       return NextResponse.rewrite(destUrl, {
         request: { headers: requestHeaders }
@@ -157,32 +144,6 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
       return createInternalRewrite(path);
     }
   } else {
-    // Tenant Public Content
-    try {
-      const resolverUrl = new URL("/api/public-site-domains/resolve", APP_URL);
-      resolverUrl.searchParams.set("hostname", hostname);
-      const resolverResponse = await fetch(resolverUrl, { next: { revalidate: 30 } });
-      if (resolverResponse.status === 404) {
-        return new NextResponse("Not Found", { status: 404 });
-      }
-      if (!resolverResponse.ok) {
-        throw new Error(`Domain resolver returned ${resolverResponse.status}`);
-      }
-      const resolution = await resolverResponse.json() as { redirect?: boolean; canonicalHostname?: string };
-      if (resolution.redirect && resolution.canonicalHostname && resolution.canonicalHostname !== hostname) {
-        const destination = new URL(req.url);
-        destination.protocol = "https:";
-        destination.hostname = resolution.canonicalHostname;
-        destination.port = "";
-        return NextResponse.redirect(destination, 308);
-      }
-    } catch {
-      console.error("[public-site-domain] resolver unavailable");
-      return new NextResponse("Domain resolution temporarily unavailable", {
-        status: 503,
-        headers: { "Retry-After": "30" },
-      });
-    }
     const mappedPath = `/${hostname}${url.pathname}${searchParams.length > 0 ? `?${searchParams}` : ""}`;
     return createInternalRewrite(mappedPath);
   }
@@ -196,6 +157,45 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
     signUpUrl: "/sign-up",
   } : {};
 });
+
+/** Resolve the host before choosing either app's renderer or authentication realm. */
+async function tenantDomainResponse(req: NextRequest) {
+  const hostname = (req.headers.get("host") || "").replace(/:\d+$/, "");
+  const url = req.nextUrl;
+  try {
+    const resolverUrl = new URL("/api/public-site-domains/resolve", APP_URL);
+    resolverUrl.searchParams.set("hostname", hostname);
+    const resolverResponse = await fetch(resolverUrl, { cache: "no-store" });
+    if (resolverResponse.status === 404) {
+      return new NextResponse("Not Found", { status: 404 });
+    }
+    if (!resolverResponse.ok) {
+      throw new Error(`Domain resolver returned ${resolverResponse.status}`);
+    }
+    const resolution = await resolverResponse.json() as { redirect?: boolean; canonicalHostname?: string; realm?: string; siteSlug?: string };
+    if (resolution.realm !== "estio" && resolution.realm !== "substo") return new NextResponse("Not Found", { status: 404 });
+    if (resolution.redirect && resolution.canonicalHostname && resolution.canonicalHostname !== hostname) {
+      const destination = new URL(req.url);
+      destination.protocol = "https:";
+      destination.hostname = resolution.canonicalHostname;
+      destination.port = "";
+      return NextResponse.redirect(destination, 308);
+    }
+    if (resolution.realm === "substo") {
+      const target = `/sites/${resolution.siteSlug}${url.pathname === "/" ? "" : url.pathname}`;
+      if (!resolution.siteSlug || url.pathname === "/sites" || isEstioAppPath(url.pathname) || !isSubstoSitePath(target)) return new NextResponse("Not Found", { status: 404 });
+      if (!["GET", "HEAD"].includes(req.method)) return new NextResponse("Method Not Allowed", { status: 405 });
+      return withPublicSiteHeaders(NextResponse.rewrite(new URL(target + url.search, req.url)));
+    }
+  } catch {
+    console.error("[public-site-domain] resolver unavailable");
+    return new NextResponse("Domain resolution temporarily unavailable", {
+      status: 503,
+      headers: { "Retry-After": "30" },
+    });
+  }
+  return null;
+}
 
 /** Headers of every public Substo website response: read-only, uncached, strict CSP. */
 function withPublicSiteHeaders(response: NextResponse) {
@@ -228,11 +228,23 @@ export default async function middleware(req: NextRequest, evt: any) {
   if (req.nextUrl.pathname === CLERK_PROFILE_WEBHOOK_PATH || req.nextUrl.pathname === YOUTUBE_TRENDS_WEBHOOK_PATH) {
     return getRequestBrand(req) === "tenant" ? new NextResponse("Not Found", { status: 404 }) : NextResponse.next();
   }
+  if (getRequestBrand(req) === "tenant") {
+    if (req.nextUrl.pathname === "/api/public-site-domain-health") return NextResponse.next();
+    const response = await tenantDomainResponse(req);
+    if (response) return response;
+  }
   if (getRequestBrand(req) === "substo") {
     // Public websites are read-only and independent of Clerk/Studio readiness.
     if (classifySubstoRoute(req.nextUrl.pathname) === "site") {
       if (!["GET", "HEAD"].includes(req.method)) return new NextResponse("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-      return withPublicSiteHeaders(NextResponse.next());
+      const [, , slug, ...rest] = req.nextUrl.pathname.split("/");
+      const resolver = new URL("/api/public-site-domains/resolve", APP_URL);
+      resolver.searchParams.set("siteSlug", slug);
+      const response = await fetch(resolver, { cache: "no-store" });
+      if (!response.ok) return new NextResponse("Domain resolution temporarily unavailable", { status: 503 });
+      const { canonicalHostname } = await response.json();
+      if (canonicalHostname) return NextResponse.redirect(new URL("/" + rest.join("/") + req.nextUrl.search, `https://${canonicalHostname}`), 308);
+      return new NextResponse("Not Found", { status: 404 });
     }
     // substo.com's own pages are the platform Location's website, served from the root of the host.
     const platformSite = substoPlatformSiteRewrite(req.method, req.nextUrl.pathname);

@@ -57,8 +57,8 @@ function fixture() {
     },
   };
   const locations = [
-    { id: "estate", name: "Estate", authRealm: "estio", domain, timeZone: "PRIVATE_TIME_ZONE", credentials: "PRIVATE_LOCATION_DATA" },
-    { id: "brand", name: "Brand", authRealm: "substo", websiteSlug: siteSlug, websitePublished: true, credentials: "PRIVATE_LOCATION_DATA" },
+    { id: "estate", name: "Estate", isPlatformMaster: false, authRealm: "estio", domain, timeZone: "PRIVATE_TIME_ZONE", credentials: "PRIVATE_LOCATION_DATA" },
+    { id: "brand", name: "Brand", isPlatformMaster: false, authRealm: "substo", websiteSlug: siteSlug, websitePublished: true, credentials: "PRIVATE_LOCATION_DATA" },
   ];
   const selectFields = (row: Record<string, unknown>, select: Record<string, boolean>) =>
     Object.fromEntries(Object.keys(select).map(key => [key, row[key]]));
@@ -86,6 +86,7 @@ function fixture() {
     location: { findFirst: readLocation, findUnique: readLocation },
     publicSiteDomain: { async findFirst({ where }: any) {
       const current = { hostname: activeDomain, locationId: "estate", role: "CANONICAL", status: "ACTIVE" };
+      if (where.hostname === substoHost) return { ...current, hostname: substoHost, locationId: "brand" };
       if (where.hostname === "alias.example.test") return { ...current, hostname: where.hostname, role: "REDIRECT" };
       if (where.locationId === current.locationId || where.hostname === current.hostname) return current;
       return null;
@@ -135,7 +136,7 @@ function fixture() {
     "../platform/profile-lifecycle": { isPlatformProfileDeleted: async () => false },
     "@/lib/auth/host-brand": {
       ...require("@/lib/auth/host-brand"),
-      getHostBrandConfig: () => require("@/lib/auth/host-brand").getHostBrandConfig({ SUBSTO_APP_HOSTS: substoHost }),
+      getHostBrandConfig: () => require("@/lib/auth/host-brand").getHostBrandConfig({ SUBSTO_APP_HOSTS: "platform.example.test" }),
     },
     "@/app/globals.css": {},
     "@/lib/website/fonts": { websiteBodyClassName: "website" },
@@ -265,8 +266,7 @@ if (flight) {
         "https://images.example.test/orchard.png", "#23774b"]) {
         assert.ok(markup.includes(text), text);
       }
-      const prefix = host === substoHost ? `/sites/${siteSlug}` : "";
-      for (const href of [`${prefix}/about`, `${prefix}/terms`]) assert.ok(markup.includes(`href="${href}"`), href);
+      for (const href of ["/about", "/terms"]) assert.ok(markup.includes(`href="${href}"`), href);
       assert.doesNotMatch(markup + JSON.stringify({ metadata, layoutMetadata }), /PRIVATE_|<script|ld\+json/);
       app.reviseDraft();
       assert.equal(await render(), markup);
@@ -303,7 +303,7 @@ if (flight) {
       assert.equal(route.layout.dynamic, "force-dynamic");
       assert.equal(route.sitemap.dynamic, "force-dynamic");
       const params = await route.props.params;
-      const path = "siteSlug" in params ? `/sites/${params.siteSlug}/sitemap.xml` : "/sitemap.xml";
+      const path = "/sitemap.xml";
       const response = await route.sitemap.GET(
         new Request(`https://${host}${path}`, { headers: { host } }),
         { params: Promise.resolve(params) },
@@ -364,7 +364,7 @@ if (flight) {
 
   test("Substo approval uses the active Location and realm, with each user ID at its own boundary", async () => {
     const app = fixture();
-    app.setHost(substoHost);
+    app.setHost("platform.example.test");
     const subject = "18cc8437-a29c-4caa-aa8d-92db33bdbf82";
     const { knowledgeWebsiteContext } = app.approval();
     const context = await knowledgeWebsiteContext("brand", subject);

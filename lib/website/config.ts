@@ -1,4 +1,4 @@
-import { sitePath, websiteSettings, safeImageUrl, siteLink } from "@/lib/substo-sites/policy";
+import { websiteSettings, safeImageUrl, siteLink } from "@/lib/substo-sites/policy";
 
 /** Public design fields only. Provider keys and Location credentials never cross this boundary. */
 export const websiteDesignSelect = {
@@ -29,7 +29,7 @@ export function hostedWebsiteConfig(row: any, slug: string, fallbackName = "Our 
     }) : [];
     const navLinks = links(row?.navLinks);
     return {
-        locationId: row?.locationId, name: text(logo.textTop, legacy.title), location: { name: text(logo.textTop, legacy.title) }, domain: sitePath(slug),
+        locationId: row?.locationId, name: text(logo.textTop, legacy.title), location: { name: text(logo.textTop, legacy.title) }, domain: row?.domain || "",
         theme: {
             primaryColor: color(theme.primaryColor, legacy.accent), secondaryColor: color(theme.secondaryColor, "#ffffff"),
             accentColor: color(theme.accentColor, "#f5f5f5"), backgroundColor: color(theme.backgroundColor, "#ffffff"), textColor: color(theme.textColor, "#000000"),
@@ -37,7 +37,7 @@ export function hostedWebsiteConfig(row: any, slug: string, fallbackName = "Our 
             logo: { url: safeImageUrl(logo.url) || legacy.logoUrl, lightUrl: safeImageUrl(logo.lightUrl) || "", iconUrl: safeImageUrl(logo.iconUrl) || "", faviconUrl: safeImageUrl(logo.faviconUrl) || "", textTop: text(logo.textTop, legacy.title), textBottom: text(logo.textBottom) },
         },
         contactInfo: { address: text(row?.contactInfo?.address), mapsLink: siteLink(row?.contactInfo?.mapsLink, slug) || "", mapsLinkTitle: text(row?.contactInfo?.mapsLinkTitle), mobile: text(row?.contactInfo?.mobile), landline: text(row?.contactInfo?.landline), email: text(row?.contactInfo?.email, legacy.email) },
-        navLinks: navLinks.length ? navLinks : [{ label: "Home", href: sitePath(slug) || "/" }, { label: "Blog", href: `${sitePath(slug)}/blog` }],
+        navLinks: navLinks.length ? navLinks : [{ label: "Home", href: "/" }, { label: "Blog", href: "/blog" }],
         footerLinks: links(row?.footerLinks), legalLinks: links(row?.legalLinks),
         socialLinks: Array.isArray(row?.socialLinks) ? row.socialLinks.slice(0, 30).flatMap((link: any) => {
             const url = safeImageUrl(link?.url); return url ? [{ platform: text(link.platform), url }] : [];

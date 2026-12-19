@@ -1,4 +1,6 @@
 import { WebsiteShell } from "@/components/website/shell";
+import { headers } from "next/headers";
+import { getHostOrigin } from "@/lib/auth/host-brand";
 import { getSiteConfig } from "@/lib/public-data";
 import { ensureContactExists } from "@/lib/auth/ensure-contact";
 import { notFound } from "next/navigation";
@@ -21,9 +23,15 @@ type Props = {
     params: Promise<{ domain: string }>;
 };
 
+async function loadRequestSite(domain: string) {
+    const origin = getHostOrigin((await headers()).get("host"));
+    if (!origin || new URL(origin).hostname !== domain) return null;
+    return getSiteConfig(domain);
+}
+
 export async function generateMetadata(props: Props): Promise<Metadata> {
     const params = await props.params;
-    const config = await getSiteConfig(params.domain);
+    const config = await loadRequestSite(params.domain);
     if (!config) return { title: "Site Not Found" };
 
     const hero = config.heroContent as any;
@@ -53,7 +61,7 @@ export default async function PublicSiteLayout(props: Props) {
     console.log(`[PublicLayout] Rendering for domain: ${params.domain}`);
 
     // 1. Resolve Tenant
-    const config = await getSiteConfig(params.domain);
+    const config = await loadRequestSite(params.domain);
 
     // 2. Security: If no config exists for this domain, 404 immediately.
     if (!config) {

@@ -8,9 +8,9 @@ const MANAGED_DOMAIN_SUFFIXES = (process.env.PUBLIC_SITE_MANAGED_DOMAIN_SUFFIXES
     .map((value) => value.trim().toLowerCase().replace(/^\./, ""))
     .filter(Boolean);
 
-export function requiresClerkSatelliteDomain(hostname: string) {
+export function requiresClerkSatelliteDomain(hostname: string, realm: string = "estio") {
     const normalized = hostname.toLowerCase();
-    return !MANAGED_DOMAIN_SUFFIXES.some((suffix) => normalized.endsWith(`.${suffix}`));
+    return realm === "estio" && !MANAGED_DOMAIN_SUFFIXES.some((suffix) => normalized.endsWith(`.${suffix}`));
 }
 
 async function checkDomainHttpsHealth(hostname: string, domainId: string) {
@@ -44,14 +44,15 @@ export async function processPublicSiteDomainJob(jobId: string) {
 
     const job = await db.publicSiteDomainProvisioningJob.findUnique({
         where: { id: jobId },
-        include: { domain: true },
+        include: { domain: { include: { location: { select: { authRealm: true } } } } },
     });
     if (!job) return null;
 
     try {
+        if (job.domain.locationId !== job.locationId) throw new Error("Domain ownership changed.");
         if (job.operation === "PROVISION") {
             if (job.domain.status !== "VERIFIED") throw new Error("Domain must be verified before provisioning.");
-            if (requiresClerkSatelliteDomain(job.domain.hostname)) {
+            if (requiresClerkSatelliteDomain(job.domain.hostname, job.domain.location.authRealm)) {
                 const clerkReady = await registerClerkDomain(job.domain.hostname);
                 if (!clerkReady) throw new Error("Clerk domain registration failed.");
             } else {
@@ -69,7 +70,8 @@ export async function processPublicSiteDomainJob(jobId: string) {
             if (!tlsReady) throw new Error("HTTPS health check failed after TLS provisioning.");
             await promotePublicSiteDomain({ locationId: job.locationId, domainId: job.domainId });
         } else if (job.operation === "RELEASE") {
-            if (requiresClerkSatelliteDomain(job.domain.hostname)) {
+            if (job.domain.status !== "RELEASED") throw new Error("Domain is no longer released.");
+            if (requiresClerkSatelliteDomain(job.domain.hostname, job.domain.location.authRealm)) {
                 const cleaned = await unregisterClerkDomain(job.domain.hostname);
                 if (!cleaned) throw new Error("Clerk domain cleanup failed.");
             }
@@ -93,8 +95,8 @@ export async function processPublicSiteDomainJob(jobId: string) {
                     scheduledAt: retryDelay(job.attemptCount + 1),
                 },
             }),
-            db.publicSiteDomain.update({
-                where: { id: job.domainId },
+            db.publicSiteDomain.updateMany({
+                where: { id: job.domainId, locationId: job.locationId },
                 data: { provisioningError: message },
             }),
         ]);

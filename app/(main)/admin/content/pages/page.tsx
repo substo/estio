@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { ExternalLink, Pencil, Plus } from "lucide-react";
-import { getLocationConfig } from "@/lib/location-config/service";
+import { getWebsiteHostname } from "@/lib/public-site-domains/website-address";
 import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
-import { sitePath } from "@/lib/substo-sites/policy";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
@@ -11,7 +10,6 @@ import { FormButtonLink } from "@/components/form/button";
 import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { deletePage } from "@/app/(main)/admin/content/actions";
 import { ContentHead } from "../_components/content-head";
-import { liveBase } from "../_components/content-text";
 import { DeleteContentButton } from "../_components/content-client";
 
 /** Pages every Estio website has. They are edited here but cannot be removed. */
@@ -36,25 +34,25 @@ type Row = {
 
 export default async function PagesListPage() {
     const realm = await getRequestAuthRealm();
-    const orgId = (await getLocationContext())?.id;
+    const location = await getLocationContext();
+    const orgId = location?.id;
 
-    if (!orgId) return <FormPage width="narrow"><EmptyState title="This page could not be opened">The Location was not found. Reload the page, or choose a Location again.</EmptyState></FormPage>;
+    if (!location || !orgId) return <FormPage width="narrow"><EmptyState title="This page could not be opened">The Location was not found. Reload the page, or choose a Location again.</EmptyState></FormPage>;
 
-    const [pages, siteConfig, location] = await Promise.all([
+    const [pages, hostname] = await Promise.all([
         db.contentPage.findMany({ where: { locationId: orgId }, orderBy: { updatedAt: "desc" } }),
-        getLocationConfig(orgId),
-        db.location.findUnique({ where: { id: orgId }, select: { timeZone: true } }),
+        getWebsiteHostname(location),
     ]);
     const timeZone = location?.timeZone ?? null;
 
-    const substoBase = siteConfig?.substoSitePublished && siteConfig.substoSiteSlug ? sitePath(siteConfig.substoSiteSlug) : null; // "" is the platform site (root of substo.com)
-    const base = liveBase(siteConfig?.domain || "your-domain.com");
+    const base = hostname ? `https://${hostname}` : null;
+    const substoBase = location.websitePublished ? base : null;
 
     const rows: Row[] = [
-        ...(realm === "estio" ? SYSTEM_PAGES.map((p): Row => ({ key: `system-${p.name}`, name: p.name, path: p.path, kind: "system", published: true, editHref: p.edit, liveHref: `${base}${p.path}` })) : []),
+        ...(realm === "estio" ? SYSTEM_PAGES.map((p): Row => ({ key: `system-${p.name}`, name: p.name, path: p.path, kind: "system", published: true, editHref: p.edit, liveHref: base ? `${base}${p.path}` : undefined })) : []),
         ...pages.map((page): Row => {
             if (isKnowledgeWebsiteReservation(page.id)) return { key: page.id, name: "Knowledge publication", path: `/${page.slug}`, kind: "knowledge", published: true };
-            const liveHref = realm === "estio" && page.published ? `${base}/${page.slug}`
+            const liveHref = realm === "estio" && base && page.published ? `${base}/${page.slug}`
                 : realm === "substo" && substoBase !== null && page.published ? (substoBase + (page.slug === "home" ? "" : `/${encodeURIComponent(page.slug)}`)) || "/"
                 : undefined;
             return { key: page.id, name: page.title, path: `/${page.slug}`, kind: "page", published: page.published, updatedAt: page.updatedAt, editHref: `/admin/content/pages/${page.id}`, liveHref, pageId: page.id };

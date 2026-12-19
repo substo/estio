@@ -102,11 +102,20 @@ test("signed-out Estio Studio pages redirect to login while tenant /studio remai
     assert.ok(!postRewrite || !new URL(postRewrite).pathname.startsWith("/estio.co"));
     globalThis.fetch = async (value) => {
       assert.equal(new URL(value).pathname, "/api/public-site-domains/resolve");
-      return Response.json({ redirect: false });
+      return Response.json({ realm: "estio", redirect: false });
     };
     const tenant = await middleware(new NextRequest("https://customer.example/studio", { headers: { host: "customer.example", accept: "text/html" } }), undefined);
     assert.equal(tenant.status, 200);
     assert.equal(new URL(tenant.headers.get("x-middleware-rewrite")).pathname, "/customer.example/studio");
+    globalThis.fetch = async () => Response.json({ realm: "substo", siteSlug: "brand-one" });
+    for (const path of ["/admin", "/studio", "/sites", "/api/admin/public-site-domains"]) {
+      const result = await middleware(new NextRequest("https://brand.example" + path, { headers: { host: "brand.example" } }), undefined);
+      assert.equal(result.status, 404);
+    }
+    for (const path of ["/", "/blog/post", "/sitemap.xml"]) {
+      const result = await middleware(new NextRequest("https://brand.example" + path, { headers: { host: "brand.example" } }), undefined);
+      assert.equal(new URL(result.headers.get("x-middleware-rewrite")).pathname, "/sites/brand-one" + (path === "/" ? "" : path));
+    }
   `;
   const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
     cwd: process.cwd(), encoding: "utf8",
@@ -256,9 +265,12 @@ test("middleware rewrites substo.com root pages to the platform site with the pu
     }
     for (const path of ["/sites/substo", "/sites/substo/about", "/sites/substo/blog"]) assert.equal((await call("GET", path))?.status, 404, path);
     assert.equal((await call("POST", "/about"))?.status, 404);
-    // Other brands are still served at /sites/<slug>, not rewritten.
-    const other = await call("GET", "/sites/my-brand/about");
-    assert.equal(other?.status, 200);
-    assert.equal(other?.headers.get("x-middleware-rewrite"), null);
+    const previousFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => Response.json({ canonicalHostname: "brand.example" });
+      const redirect = await call("GET", "/sites/my-brand/about?ref=old");
+      assert.equal(redirect?.status, 308);
+      assert.equal(redirect?.headers.get("location"), "https://brand.example/about?ref=old");
+    } finally { globalThis.fetch = previousFetch; }
   } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
 });

@@ -1,4 +1,4 @@
-/** First-party public routes only; no custom domain or public authentication surfaces. */
+/** Internal routes for the read-only Substo website renderer. */
 const SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const PUBLIC_PATH = new RegExp(`^/sites/(${SEGMENT})(?:/(?:blog(?:/${SEGMENT})?|${SEGMENT}|sitemap\\.xml))?$`);
 export function isSubstoSitePath(path: string): boolean { return PUBLIC_PATH.test(path); }
@@ -11,8 +11,6 @@ export function siteSlug(value: unknown): string | null {
 export const SUBSTO_PLATFORM_SITE_SLUG = "substo";
 /** Internal route of the platform site. Requests to it directly are refused so each page has one URL. */
 export const SUBSTO_PLATFORM_SITE_INTERNAL_PATH = `/sites/${SUBSTO_PLATFORM_SITE_SLUG}`;
-/** Base URL path of a site. It is "" for the platform site: join with `sitePath(slug) || "/"` for a home link. */
-export const sitePath = (slug: string) => slug === SUBSTO_PLATFORM_SITE_SLUG ? "" : `/sites/${encodeURIComponent(slug)}`;
 export function isPlatformSiteDirectPath(path: string): boolean {
   return path === SUBSTO_PLATFORM_SITE_INTERNAL_PATH || path.startsWith(`${SUBSTO_PLATFORM_SITE_INTERNAL_PATH}/`);
 }
@@ -39,8 +37,10 @@ export function siteLink(value: unknown, slug: string): string | null {
   if (value.startsWith("#")) return value;
   if (value.startsWith("/") && !value.startsWith("//")) {
     const url = new URL(value, "https://site.invalid");
-    // Rebase editor-authored root links into this website, including dot segments.
-    return `${sitePath(slug)}${url.pathname === "/" ? "" : url.pathname}${url.search}${url.hash}` || "/";
+    const legacy = `/sites/${encodeURIComponent(slug)}`;
+    const path = url.pathname === legacy ? "/" : url.pathname.startsWith(legacy + "/") ? url.pathname.slice(legacy.length) : url.pathname;
+    if (path.startsWith("//")) return null;
+    return path + url.search + url.hash;
   }
   try {
     const url = new URL(value);

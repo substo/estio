@@ -302,6 +302,7 @@ export async function releasePublicSiteDomainInTransaction(
             idempotencyKey,
         },
         update: {
+            locationId: args.locationId,
             status: "PENDING",
             scheduledAt: new Date(),
             lockedAt: null,
@@ -315,13 +316,19 @@ export async function releasePublicSiteDomainInTransaction(
 export async function enqueuePublicSiteDomainJob(args: {
     locationId: string;
     domainId: string;
-    operation: "PROVISION" | "RELEASE";
+    operation: "PROVISION";
 }) {
+    const owned = await db.publicSiteDomain.findFirst({
+        where: { id: args.domainId, locationId: args.locationId, status: "VERIFIED" },
+        select: { id: true },
+    });
+    if (!owned) throw new PublicSiteDomainValidationError("Verified domain not found.");
     const idempotencyKey = `${args.operation}:${args.domainId}`;
     return db.publicSiteDomainProvisioningJob.upsert({
         where: { idempotencyKey },
         create: { ...args, idempotencyKey },
         update: {
+            locationId: args.locationId,
             status: "PENDING",
             scheduledAt: new Date(),
             lockedAt: null,

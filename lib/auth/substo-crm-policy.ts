@@ -15,6 +15,7 @@ export const SUBSTO_CRM_PAGE_PATTERNS = [
 ] as const;
 
 export const SUBSTO_CRM_API_PATTERNS = [
+  /^\/api\/admin\/public-site-domains(?:\/[^/]+(?:\/(?:promote|retry|verify))?)?$/,
   /^\/api\/app-update$/,
   /^\/api\/active-location$/,
   /^\/api\/admin\/location-session-activity$/,

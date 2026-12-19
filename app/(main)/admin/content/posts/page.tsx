@@ -1,8 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ExternalLink, Pencil, Plus } from "lucide-react";
-import { getLocationConfig } from "@/lib/location-config/service";
-import { sitePath } from "@/lib/substo-sites/policy";
+import { getWebsiteHostname } from "@/lib/public-site-domains/website-address";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
@@ -12,26 +11,25 @@ import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { deletePost } from "@/app/(main)/admin/content/actions";
 import { getImageDeliveryUrl } from "@/lib/cloudflareImages";
 import { ContentHead } from "../_components/content-head";
-import { liveBase } from "../_components/content-text";
 import { DeleteContentButton } from "../_components/content-client";
 
 export default async function PostsListPage() {
     const realm = await getRequestAuthRealm();
-    const orgId = (await getLocationContext())?.id;
+    const location = await getLocationContext();
+    const orgId = location?.id;
 
-    if (!orgId) return <FormPage width="narrow"><EmptyState title="This page could not be opened">The Location was not found. Reload the page, or choose a Location again.</EmptyState></FormPage>;
+    if (!location || !orgId) return <FormPage width="narrow"><EmptyState title="This page could not be opened">The Location was not found. Reload the page, or choose a Location again.</EmptyState></FormPage>;
 
-    const [posts, siteConfig, location] = await Promise.all([
+    const [posts, hostname] = await Promise.all([
         db.blogPost.findMany({ where: { locationId: orgId }, orderBy: { updatedAt: "desc" } }),
-        getLocationConfig(orgId),
-        db.location.findUnique({ where: { id: orgId }, select: { timeZone: true } }),
+        getWebsiteHostname(location),
     ]);
     const timeZone = location?.timeZone ?? null;
 
-    const substoBase = siteConfig?.substoSitePublished && siteConfig.substoSiteSlug ? sitePath(siteConfig.substoSiteSlug) : null; // "" is the platform site (root of substo.com)
-    const base = liveBase(siteConfig?.domain || "your-domain.com");
+    const base = hostname ? `https://${hostname}` : null;
+    const substoBase = location.websitePublished ? base : null;
     const liveHref = (post: { slug: string; published: boolean }) => !post.published ? undefined
-        : realm === "estio" ? `${base}/blog/${post.slug}`
+        : realm === "estio" && base ? `${base}/blog/${post.slug}`
         : substoBase !== null ? `${substoBase}/blog/${encodeURIComponent(post.slug)}` : undefined;
 
     const cover = (post: { coverImage: string | null; title: string }) => post.coverImage
