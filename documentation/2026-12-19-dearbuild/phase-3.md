@@ -182,3 +182,29 @@ The [document check](review-host-gate.md) from `8ec5faf2` entered as `57897fed`.
 2. Verify the original request and private response before loading either page component. Test ordinary Library visits, client navigation, redirects, copies and restored tabs. Verify that ordinary visitors receive no Review client.
 3. Exercise the note transaction with a synthetic [publication](phase-4.md) and the original session. Check authority again after waits. Reauthorize an exact retry before returning a receipt. Test lost responses, release changes and revocation.
 4. Keep capture disabled until the server can also verify the publication that the reviewer saw. A check of the current server alone cannot identify a stale browser tab.
+
+## 3.4b2a — Save a note under a current session
+
+The [note transaction](review-note-transaction.md) from `558918b0` entered the test candidate as `28314f7a`. It shares the authorization module with the [document eligibility check](review-host-gate.md). The integration retained separate access modes. A page may check eligibility with read access. Grant and note operations verify write access before reading the body and check the relevant authority rows again under lock.
+
+### Save and retry across a publication change
+
+A temporary extension to the [release fixture](../../lib/build/release-evidence.test.ts) called the real session and note services. The test read the simulated slot on each verification. It used the first local match as synthetic evidence of the original Library document. Production still requires independent document and routing evidence.
+
+1. Interrupt the request during deferred commit. The caller received no receipt. PostgreSQL retained one original note.
+2. Repeat the exact bytes with the original session. The service returned the stored event ID and original insert time. An extra space in the body prevented recovery. A rollback drain marker also blocked recovery.
+3. Block a second note on the session ticket. Publish the same build one microsecond later. The pending insert failed. The earlier capture could no longer retrieve the first receipt. Using a fresh capture with the first event ID also failed. The original row stayed unchanged.
+4. Save the second note under the new capture. An exact retry returned its receipt. Revoke membership while another retry waits on the membership row. Both that request and a later retry failed. Two original notes remained. No job, discussion or decision event appeared.
+
+### Remaining connection work
+
+- **3.3c.** Let the reviewer enter a multiline comment and optional goal. Keep the selection visible. Preserve the exact prepared note after an uncertain response. Require deliberate retry.
+- **3.4b2b.** Add a note action to the [existing Review transport](review-endpoint.md). Use the same path, launch selector, protected cookie and tab proof. Keep those values inside the handshake. Pass the untouched body to the transaction. Deny saves when a verified capture is unavailable. Leave the other four action contracts intact.
+- **3.4b2c.** Bind the [publication checks](phase-4.md#remaining-checks-for-review) to the original document, session and tab. A current server observation cannot identify what an old tab displayed. Hold on uncertainty. Repeat the interrupted response through the actual editor, middleware and handler before activation.
+- **3.5.** Let the owner inspect where a note belongs. Preserve corrections separately. A receipt proves storage only. It cannot grant an agent permission to implement the comment.
+
+### Local evidence at 28314f7a
+
+The combined run passed 153 focused Node tests with zero skips, strict targeted TypeScript, 11 deployment guard tests and Git whitespace checks. The [migration and inventory checks](combined-checks.md) passed. The map contained 2,497 nodes, 9,463 links and 161 pages. A second scan changed zero records. The test used disposable PostgreSQL, private Prisma clients, simulated Clerk and offline browser fixtures. It removed its temporary copy.
+
+The private HTTP endpoint still handles only session operations. No production verifier, live authentication, shared database, full build, worker activation, push or deployment was involved. The clean unpublished task checkout stays available for integration. It had no application build output.
