@@ -967,3 +967,19 @@ The [combined run](combined-checks.md) at `353a0a12` passed 881 Node tests with 
 The follow-up extended the [Library test](../../app/(main)/dearbuild/library-owner.browser.test.ts) in a temporary archive. The first Estio draft contained 8,000 UTF-16 units and ended with an emoji. The owner entered a separate short question and previewed the accepted rule. The request contained only that question and the selected scope. The draft stayed intact. The journal stayed unchanged and the database held zero discussions. After **Send**, the database held one queued discussion with the full draft. Reopening it showed the same text. No job or remote thread appeared.
 
 The latest full map contained 2,495 nodes, 9,458 links and 161 pages. Repeat reconciliation changed zero records. The migration and map checks used disposable PostgreSQL. Browser tests used simulated sign-in and intercepted requests. No full build, live session, shared database, agent activation, push or deployment occurred. Both runs removed their temporary copies. The five clean task checkouts remain unpublished and available for integration. None had application build output.
+
+## 2.4c3b — Review guidance in the workspace
+
+The local candidate includes [Needs you](pending-integration.md) from `d6a39a52` as `f941a618`. Open **Review decisions** to see proposals. The task count covers tasks and conversations separately. The normal workspace refresh does not request pending decisions. Product and Needs you share the review form, saved reasons and recovery controls.
+
+### Check the replacement in Talk
+
+The [Library owner journey](../../app/(main)/dearbuild/library-owner.browser.test.ts) used the workspace, middleware and real handlers with simulated sign-in and disposable PostgreSQL. The owner selected revision 5. A competing edit created revision 6. The older review returned HTTP 409 without writing a decision. The owner then reviewed revision 6 and supplied a new reason. The server accepted revision 7 once. The fixture dropped the success response. **Check history** recovered the exact replacement and a refresh found no pending proposals.
+
+A temporary extension opened a new Talk draft immediately afterward. It asked the same question in each edition. The on-screen preview and a separate [agent briefing read](../../lib/build/agent-briefing.ts) agreed on both the text and revision. Estio returned revision 7. Substo retained revision 2. Both previews cited feedback revision 1 in their own history. The draft, journal, paused queue and original queued discussion stayed unchanged during these reads. No job appeared. No agent received a message.
+
+### Combined checks at 64b33b5e
+
+The [combined fixture](combined-checks.md) passed 279 focused tests with zero skips, strict targeted TypeScript and seven recovery checks. The browser checks covered the mounted workspace, focus restoration, pending decisions, Talk preview and two-tab Review. Migration checks used private Prisma clients. The repeat scan changed no records across 2,498 nodes, 9,466 links and 161 pages. The [separate slow-response experiment](phase-3.md#slow-location-check-after-switching-tabs) identified an unresolved case outside this suite.
+
+Next, check the same guidance from an already assigned coding task. Test the first question and the refresh before an edit. Deny a changed or revoked assignment. Keep task authority separate from the owner's browser and from worker credentials.

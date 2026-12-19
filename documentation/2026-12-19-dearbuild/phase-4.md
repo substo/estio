@@ -72,3 +72,23 @@ The checks used private Prisma clients and removed their temporary copies. The c
 - Use an accepted feedback receipt and the verified project, edition, subject and intended outcome. A shared page alone cannot identify a discussion. Keep comments and ideas separate from permission to implement.
 - Preview a destination with a short reason. Show competing matches for owner selection. Reuse an eligible discussion or queue a reply while it is busy. Check [destination support](talk-destination.md) before any history access or delivery.
 - Bind a dispatch attempt to the event, destination, policy and current worker. Reconcile uncertain sends before any retry. Test duplicate reports, late receipts and loss of the Mac. Pilot only after the owner can inspect, correct and stop routing.
+
+## 4.4a1 — Restore keyboard focus
+
+The [confirmation fix](confirmation-focus.md) from `2d4845f7` entered the candidate as `bbd401af`. The combined workspace tests verified Escape and Cancel at desktop and phone widths. Focus returned to the original button without a command. Removed or disabled controls did not regain focus. A newer dialog kept its focus.
+
+## 4.4d — Distinguish commit ancestry from equivalent changes
+
+The local candidate includes the [ancestry reader](release-ancestry.md) from `0338869f` as `ff9815eb`. The helper has no application caller. Its 15-second deadline and evidence checks can return unknown. No result authorizes a deployment or proves a feature works.
+
+An extra local check used the registered integration checkout and synthetic publication records. It checked the integrated Needs you commit `f941a618`. Git independently confirmed all three answers.
+
+| Synthetic publication revision | Result | Reason |
+| --- | --- | --- |
+| `ff9815eb` | Contained | The integration commit is an ancestor. |
+| `ce2edf50` | Excluded | This revision predates the integration. |
+| `d6a39a52` | Excluded | The original change has a different commit ID. |
+
+The original and integrated changes had identical stable Git patch IDs. This example demonstrates why the caller must identify the actual integration commit. Exclusion alone cannot prove that the behavior is absent.
+
+The initial temporary archive omitted application and component files required by two runtime tests. The corrected archive passed 52 tests with zero skips and strict targeted TypeScript. Git whitespace checks passed. All four clean task checkouts remain unpublished and available for integration. None had application build output. Temporary copies were removed. The checks involved no live access, activation, full application build, push or deployment.

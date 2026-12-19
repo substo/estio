@@ -208,3 +208,13 @@ A temporary extension to the [release fixture](../../lib/build/release-evidence.
 The combined run passed 153 focused Node tests with zero skips, strict targeted TypeScript, 11 deployment guard tests and Git whitespace checks. The [migration and inventory checks](combined-checks.md) passed. The map contained 2,497 nodes, 9,463 links and 161 pages. A second scan changed zero records. The test used disposable PostgreSQL, private Prisma clients, simulated Clerk and offline browser fixtures. It removed its temporary copy.
 
 The private HTTP endpoint still handles only session operations. No production verifier, live authentication, shared database, full build, worker activation, push or deployment was involved. The clean unpublished task checkout stays available for integration. It had no application build output.
+
+## 3.2c2b2 — Compare the two open tabs
+
+The local candidate includes the [Review host hook](review-host-signals.md) from `2e7dbd70` as `64b33b5e`. Offline Chrome opened the Library tab and completed Issue, Exchange, Check and End. The test simulated Clerk and intercepted HTTP responses. The hook cannot inspect the HttpOnly Location cookie. The server must check the actual selection and current access on every operation. Page integration and verification of the serving publication remain open.
+
+### Slow Location check after switching tabs
+
+Two additional tests failed on `64b33b5e`. The fixture launched a valid session and delayed a matching tenant response after a focus event. The test ran once on the opener and once on Library. In both cases the session ended before the matching response arrived. The hook temporarily returned no identity. The handshake checks every 250 milliseconds and treated that state as permanent loss of access.
+
+For 3.2c2b2a, pause actions while either host checks the same identity. Preserve the existing deadlines. Allow continued use only after both tabs revalidate successfully. End the session on denial, changed identity, timeout, lost tab or expiry. Test late responses and prevent silent resubmission. Repeat both slow cases with the page components before enabling Review.
