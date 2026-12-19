@@ -309,11 +309,17 @@ test("original Library document and one launch on private PostgreSQL", { skip: !
   await t.test("normal sessions remain unbound and cannot claim a document with a post-load sample", async () => {
     const value = await issue(random());
     await deny(exchange(value));
-    const proof = random(), launch = random().slice(0, 32);
-    const tab = launchProof(launch, proof);
-    const grant = (await authority.issueReviewGrant(request(), tab)).take();
-    const token = (await authority.exchangeReviewGrant(request(), tab, grant)).take();
-    const ordinary = { reference: random(), launch, proof, cookie: selection + "; " + cookiePrefix + launch + "=s." + token };
+    // Use the ordinary HTTP issuer so the selector carries the correct protocol bit.
+    const proof = random();
+    const grant = await post("issue", { proof }, req => handleReviewPost(req, null));
+    assert.equal(grant.status, 204);
+    const launch = grant.headers.get(launchHeader)!;
+    assert.match(launch, /^[0-7][a-f0-9]{31}$/);
+    const cookie = selection + "; " + grant.headers.get("set-cookie")!.split(";")[0];
+    const session = await post("exchange", { proof, launch, cookie }, req => handleReviewPost(req, null));
+    assert.equal(session.status, 204);
+    const ordinary = { reference: random(), launch, proof,
+      cookie: selection + "; " + session.headers.get("set-cookie")!.split(";")[0] };
     assert.equal(await check(ordinary), 204);
     assert.equal(await inspectOpening(ordinary), null);
     assert.equal(await check(ordinary, "end"), 204);
