@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { featureCommentLimit, featureCommentsFor, type FeatureCommentsRequest } from "./feature-comments-api";
+import { featureCommentLimit, featureCommentPageFor, featureCommentsFor, type FeatureCommentsRequest } from "./feature-comments-api";
 import type { OwnerMemoryRequest } from "./product-memory-api";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { recentReviewNotes, reviewNoteDetail } from "./review-history-api";
@@ -252,6 +252,110 @@ test("find the original Library observations filed under a Product feature", { s
     await change(ids[0], null, "undecided");
     await empty(search);
     assert.deepEqual(await read(renamed), full);
+  });
+
+  await t.test("page through ties, recheck the selected window and keep the original authority", async () => {
+    const ids = Array.from({ length: 45 }, () => randomUUID()).sort().reverse();
+    const recordedAt = "2026-12-20T01:02:03.456Z";
+    await db.buildReviewNote.createMany({ data: ids.map(id => ({ ...note(id), recordedAt: new Date(recordedAt) })) });
+    for (const id of ids) await change(id, search, "idea");
+    delete process.env[key];
+    const command = (after: string | null, target = search) => ({ ...input(target), after });
+    const load = async (after: string | null) =>
+      featureCommentPageFor(search, after).parse(await post(command(after)));
+    const expect = (body: object, status: keyof typeof errors) => send(make(JSON.stringify(body)), status);
+    const before = await snapshot();
+    const first = await load(null);
+    const second = await load(first.next);
+    const last = await load(second.next);
+    assert.ok(first.next && second.next);
+    assert.equal(last.next, null);
+    assert.deepEqual([first, second, last].map(p => [p.items.length, p.incomplete]), [[20, false], [20, false], [5, false]]);
+    assert.deepEqual([first, second, last].flatMap(p => p.items.map(i => i.eventId)), ids);
+    assert.deepEqual((await read(search)).items, first.items);
+    const selected = second.items[8];
+    const check = featureCommentPageFor(search, first.next, selected);
+    check.parse(await post(command(first.next)));
+    const detail = reviewNoteDetail.parse(await post({ action: "read-review-note", eventId: selected.eventId }));
+    assert.equal(detail?.recordedAt, recordedAt);
+    assert.equal(detail?.comment, comment);
+    assert.deepEqual(await snapshot(), before);
+
+    const after = first.next;
+    for (const patch of [{ offset: 20 }, { limit: 500 }, { projectId }, { reviewerId: admin.internalUserId },
+      { after: selected }, { after: after + "A" }, { after: 12 }, { target: { ...search, app: "substo" } }])
+      await expect({ ...command(after), ...patch }, 400);
+    await expect(command((after[0] === "A" ? "B" : "A") + after.slice(1)), 409);
+    await expect(command(after, renamed), 409);
+    const where = { id: search.id };
+    const shared = await db.buildNode.findUniqueOrThrow({ where });
+    await db.buildNode.update({ where, data: { revision: search.revision + 1 } });
+    await expect(command(after), 409);
+    await expect(command(after, { ...search, revision: search.revision + 1 }), 409);
+    for (const patch of [{ app: "substo" }, { productIdentity: null }]) {
+      await db.buildNode.update({ where, data: { revision: search.revision, spec: { ...spec, ...patch } } });
+      await expect(command(after), 409);
+    }
+    await db.buildNode.update({ where, data: { spec: shared.spec! } });
+    session.userId = "second";
+    await expect(command(after), 409);
+    session.userId = "clerk";
+    const saved = session.sessionId;
+    session.sessionId = "replacement";
+    await expect(command(after), 409);
+    session.sessionId = saved;
+    await blocked('LOCK TABLE "BuildReviewNoteAssociation" IN ACCESS EXCLUSIVE MODE',
+      () => expect(command(after), 403), async tx => {
+        await tx.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`;
+      });
+    await expect(command(after), 403);
+    run(`UPDATE "BuildProjectMember" SET "revokedAt"=NULL WHERE "userId"='private-admin'`);
+
+    // Withhold a whole middle window including its boundary. Its opaque
+    // continuation still reaches the final five. Damage there has no overflow.
+    run(`ALTER TABLE "BuildReviewNoteAssociation" RENAME TO originals;
+      CREATE TABLE "BuildReviewNoteAssociation" AS TABLE originals`);
+    try {
+      await db.$executeRaw`UPDATE "BuildReviewNoteAssociation" SET "pageId"='wrong'
+        WHERE "eventId" = ANY(${ids.slice(20, 40)}::text[])`;
+      const damaged = await load(after);
+      assert.ok(damaged.next && damaged.incomplete);
+      assert.equal(damaged.status, "unknown");
+      assert.deepEqual(damaged.items, []);
+      assert.ok(!check.safeParse(damaged).success);
+      assert.deepEqual((await load(damaged.next)).items, last.items);
+      await db.$executeRaw`UPDATE "BuildReviewNoteAssociation" SET disposition='broken' WHERE "eventId"=${ids[40]}`;
+      await db.$executeRaw`UPDATE "BuildReviewNoteAssociation" SET "featureId"=${renamed.id} WHERE "eventId"=${ids[41]}`;
+      await db.$executeRaw`INSERT INTO "BuildReviewNoteAssociation" SELECT * FROM originals WHERE "eventId"=${ids[41]}`;
+      const tail = await load(damaged.next);
+      assert.ok(tail.incomplete);
+      assert.equal(tail.next, null);
+      assert.deepEqual(tail.items, last.items.slice(2));
+    } finally {
+      run('DROP TABLE "BuildReviewNoteAssociation"; ALTER TABLE originals RENAME TO "BuildReviewNoteAssociation"');
+    }
+
+    process.env[key] = secret;
+    const newer = randomUUID();
+    await db.buildReviewNote.create({ data: { ...note(newer), recordedAt: new Date("2026-12-20T01:02:03.457Z") } });
+    await change(newer, search, "request");
+    assert.equal((await load(null)).items[0].eventId, newer);
+    await change(ids[19], null, "undecided");
+    assert.deepEqual(check.parse(await post(command(after))).items, second.items);
+    await change(ids[23], renamed, "request");
+    const shifted = check.parse(await post(command(after)));
+    assert.deepEqual(shifted.items.map(i => i.eventId), ids.slice(20, 41).filter(id => id !== ids[23]));
+    await change(selected.eventId, renamed, "request");
+    const moved = await load(after);
+    assert.ok(!moved.items.some(i => i.eventId === selected.eventId));
+    assert.ok(!check.safeParse(moved).success);
+    await change(selected.eventId, search, "idea");
+    const refiled = await load(after);
+    assert.ok(!check.safeParse(refiled).success);
+    const current = refiled.items.find(i => i.eventId === selected.eventId);
+    assert.deepEqual(current, { ...selected, classificationRevision: 3 });
+    await change(selected.eventId, null, "undecided");
+    assert.ok(!featureCommentPageFor(search, after, current).safeParse(await load(after)).success);
   });
 
   await t.test("a busy writer conflicts and authorization loss during a blocked lookup suppresses all rows", async () => {

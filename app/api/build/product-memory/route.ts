@@ -3,7 +3,7 @@ import { readBriefingPreview } from "@/lib/build/briefing-preview";
 import { ownerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
 import { readProductOverview } from "@/lib/build/briefing-work";
 import { readFeatureComments } from "@/lib/build/feature-comments";
-import { featureCommentsFor, featureCommentsRequest } from "@/lib/build/feature-comments-api";
+import { featureCommentPageFor, featureCommentsFor, featureCommentsRequest } from "@/lib/build/feature-comments-api";
 import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overview-api";
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
 import { readPendingDecisions } from "@/lib/build/pending-decisions";
@@ -55,9 +55,10 @@ export async function POST(request: Request) {
     catch { return failure(400, "Invalid product memory request"); }
     const entry = { request, actor, sessionId: initial.sessionId };
     if (input.action === "feature-comments") {
-      const result = await readFeatureComments(input.target, entry);
+      const result = await readFeatureComments(input.target, entry, input.after);
       if (result === "conflict") return failure(409, "Product memory conflict");
-      return Response.json(featureCommentsFor(input.target).parse(result), { headers });
+      const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after);
+      return Response.json(schema.parse(result), { headers });
     }
     if (input.action === "read-review-note-routing") {
       const result = await readRoutingStatus(input.eventId, entry);
