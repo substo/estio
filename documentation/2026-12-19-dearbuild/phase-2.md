@@ -252,3 +252,22 @@ In the Library test, revision 4 supersedes revision 2. It directs the agent to r
 The [combined checks](combined-checks.md) passed 374 Node tests with zero skips, seven recovery tests and focused strict TypeScript. The additional map rehearsal stored 2,442 records, 9,188 links and 161 pages. A repeat made no changes. Missing evidence and incomplete inventory failed. The workspace hid the admission receipt and rejected reuse of the authorization. These results include the corrected storage fixture. They do not cover the separate audit reproductions or establish pilot readiness.
 
 Git whitespace checks passed. Temporary sources, clients and databases were removed. Both task checkouts remain clean and retained for integration because their commits are unpublished. They had no compiler cache to reclaim. No shared database, live worker, full application build, release merge, push or deployment occurred.
+
+## Task 2.2c1 — Confirmed features and processes in Product
+
+Included `53962e08` as `14de594a`. The [Product map](product-map-identity.md) now uses the permanent ID, current name, approved area and edition from the restricted workspace view. A single explicit subject keeps its jobs through a rename. A story alone cannot assign a job to a confirmed subject. Missing or competing subject references keep the job separate. A confirmed subject without applicable work in the latest 200 jobs appears in Ideas. This status cannot determine whether the feature shipped.
+
+The first integration check found that an explicitly linked task could still replace the approved description in both the list and the detail view. A new [regression test](../../lib/build/product-map-identity.test.ts) returned “Keep notes” instead of “Preserve human notes.” At `223e9d74` the task story stays under Work. The approved purpose remains on the feature or process. All 29 focused tests then passed.
+
+### Audit coverage and remaining links
+
+- **P1.2.** The Product tests cover a rename with two competing story labels, explicit jobs and no delivery evidence. Talk still matches a name from editable text. Keep shared writes disabled pending that fix and the other pilot checks.
+- **P2.1.** A shared feature remains visible in both filters. The current map represents both editions together. Its link list can include a page available in just one edition. Apply the concrete edition independently on each link before using it as agent context.
+- **2.2c2a.** Resolve one destination on the authorized server. Check actual job IDs in the project, including records beyond the latest 200. Preserve old job links. If a key has competing generated and confirmed destinations, return a review result. Keep private name history and credentials off the wire. Test the raw job ID collision from the audit.
+- **2.2c2b.** Connect the result to Product. Use distinct links for new job and subject destinations. Keep old links working after reload. Ignore responses after a link change or loss of access. Keep an older job visible on direct navigation without expanding the whole workspace response. Test keyboard and narrow layouts.
+
+### Combined checks at 223e9d74
+
+The [combined checks](combined-checks.md) passed 382 Node tests with no skips, seven recovery tests, focused strict TypeScript and Git whitespace checks. The extra inventory rehearsal accepted 2,442 records, 9,189 links and 161 pages. The repeat changed no records. Missing evidence and incomplete scans failed. The workspace omitted the admission receipt and the server rejected authorization replay.
+
+The clean unpublished task checkout remains available for integration. It had no build output to reclaim. Temporary sources, clients and databases were removed. No signed-in browser, shared database, live worker, full build, release merge, push or deployment was involved.
