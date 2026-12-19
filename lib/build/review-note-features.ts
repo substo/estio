@@ -1,0 +1,163 @@
+import "server-only";
+import { edgeSpec, nodeSpec } from "./contract";
+import { activePage } from "./pages";
+import { resolveProductIdentity } from "./product-identity";
+import { pageFeatureLimit } from "./product-identity-api";
+import { scannedPageApp } from "./product-identity-page";
+import { confirmedProductSubject } from "./product-identity-store";
+import { BuildForbidden } from "./project-access";
+import type { LibraryReviewNote } from "./review-note";
+import { withLibraryReviewNote } from "./review-note-history";
+import { sourceFileId } from "./scanner";
+
+const file = "app/(main)/studio/(tenant)/library/page.tsx";
+const pageId = sourceFileId(file);
+type Row = { id: string; spec: unknown; revision: number };
+type Page = Row & { head: string };
+type Link = Row & { edgeId: string; fromId: string; toId: string; evidence: unknown };
+type Candidate = {
+  id: string; revision: number; app: "estio" | "both"; name: string; purpose: string;
+  link: "owner-described" | "verified";
+  match: "name" | "alias" | "weak-name" | "weak-alias" | "none";
+  placement: "consistent" | "conflict" | "unknown";
+};
+type Result = {
+  status: "suggestion" | "choose" | "review";
+  reason: "linked-name" | "linked-alias" | "multiple-features" | "page-or-region" | "placement-uncertain" |
+    "weak-text" | "competing-actions" | "changed-revision" | "library-unavailable" | "incomplete-links" | "limit" | "no-feature";
+  partial: boolean;
+  candidates: Candidate[];
+};
+
+const normalize = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+const boundary = /[\p{L}\p{M}\p{N}\p{Cs}_-]/u;
+const common = new Set("add your first a the source sources search library studio button click submit open new for in to box field".split(" "));
+const searchWords = /\b(search|find)\b/;
+const importWords = /\b(import|add)\b/;
+function mentions(text: string, label: string) {
+  // Literal phrases only. Never combine fields, expand keys or parse note instructions.
+  for (let i = text.indexOf(label); i !== -1; i = text.indexOf(label, i + 1)) {
+    if (!boundary.test(text[i - 1] ?? "") && !boundary.test(text[i + label.length] ?? "")) return true;
+  }
+  return false;
+}
+
+function signals(note: LibraryReviewNote, name: string, aliases: readonly string[]) {
+  const fields = [note.comment, note.goal ?? ""].map(normalize);
+  const labels = [name, ...aliases].map(normalize);
+  const { selection } = note;
+  // Placement can veto a suggestion. It never supplies a name, alias or feature ID.
+  const search = labels.some(s => searchWords.test(s));
+  const add = labels.some(s => importWords.test(s));
+  const placement: Candidate["placement"] = selection.kind !== "element" || search === add ? "unknown" :
+    (selection.placement.key === "studio.library.search") === search ? "consistent" : "conflict";
+
+  let match: Candidate["match"] = "none";
+  for (const [i, label] of labels.entries()) {
+    if (!fields.some(text => mentions(text, label))) continue;
+    const words = new Set(label.match(/[\p{L}\p{N}]+/gu));
+    if (!label.includes(" ") || words.size < 2 || ![...words].some(w => !common.has(w))) {
+      if (match === "none") match = i === 0 ? "weak-name" : "weak-alias";
+      continue;
+    }
+    match = i === 0 ? "name" : "alias";
+    break;
+  }
+  return { match, placement };
+}
+
+function candidate(projectId: string, page: Page, spec: ReturnType<typeof nodeSpec.parse>, row: Link,
+  note: LibraryReviewNote): Candidate | undefined {
+  const parsed = edgeSpec.safeParse({ fromId: row.fromId, toId: row.toId, kind: "contains", evidence: row.evidence });
+  if (!parsed.success || row.fromId !== page.id || row.toId !== row.id) return;
+  const { evidence, kind: relation } = parsed.data;
+  if (evidence.coverage !== "confirmed") return;
+  const subject = confirmedProductSubject(projectId, row, [
+    { projectId, app: spec.app, id: page.id, spec: { ...spec, kind: "page" }, relation, evidence },
+  ]);
+  if (subject.kind !== "feature" || subject.primaryArea !== "Studio" ||
+      (subject.app !== "estio" && subject.app !== "both")) return;
+  const resolution = resolveProductIdentity({ projectId, app: "estio" }, [subject], { id: row.id });
+  if (resolution.status !== "matched" || resolution.links.length !== 1) return;
+
+  // reviewFeaturePage binds owner descriptions to a page revision, even on a
+  // fresh scan whose implementation has never been verified. Keep the two distinct.
+  const revision = `${page.id}:${page.revision}:${spec.sourceRevision}`;
+  const distinct = revision + ":distinct-v1:";
+  const described = evidence.source === "Owner described feature" && (evidence.revision === revision ||
+    (row.edgeId === "contains-" + row.id && evidence.revision.startsWith(distinct) &&
+      /^[a-f0-9]{64}$/.test(evidence.revision.slice(distinct.length))));
+  if (!described && (evidence.source === "Owner described feature" || resolution.links[0].state !== "verified")) return;
+  return {
+    id: row.id, revision: row.revision, app: subject.app, name: subject.name,
+    purpose: nodeSpec.parse(row.spec).purpose, link: described ? "owner-described" : "verified",
+    ...signals(note, subject.name, subject.confirmedAliases ?? []),
+  };
+}
+
+function decide(note: LibraryReviewNote, changed: boolean, candidates: Candidate[], partial: boolean): Result {
+  const review = (reason: Result["reason"]): Result => ({ status: "review", reason, partial, candidates });
+  if (partial) return review("incomplete-links");
+  if (!candidates.length) return review("no-feature");
+  if (changed) return review("changed-revision");
+  if (note.selection.kind !== "element") return review("page-or-region");
+  if (candidates.length > 1) return { status: "choose", reason: "multiple-features", partial, candidates };
+  const [{ placement, match }] = candidates;
+  if (placement !== "consistent") return review("placement-uncertain");
+  if (match !== "name" && match !== "alias") return review("weak-text");
+  const opposing = note.selection.placement.key === "studio.library.search" ? importWords : searchWords;
+  if ([note.comment, note.goal ?? ""].some(text => opposing.test(normalize(text)))) return review("competing-actions");
+  return { status: "suggestion", reason: match === "alias" ? "linked-alias" : "linked-name", partial, candidates };
+}
+
+function incomplete(reason: "library-unavailable" | "incomplete-links" | "limit"): Result {
+  return { status: "review", reason, partial: true, candidates: [] };
+}
+
+/** Private owner advice only. No association, pin resolution, approval or work. */
+export async function suggestLibraryNoteFeatures(eventId: string) {
+  if (arguments.length !== 1) throw new BuildForbidden();
+  return withLibraryReviewNote<Result>(eventId, async (tx, projectId, note) => {
+    const pages = await tx.$queryRaw<Page[]>`
+      SELECT n.id, n.revision, n.spec, c.worker->>'head' AS head
+      FROM "BuildNode" n JOIN "BuildControl" c ON c."projectId" = n."projectId" AND c.id = 'build'
+      WHERE n."projectId" = ${projectId} AND n.spec->>'kind' = 'page'
+        AND n.spec->>'route' = '/studio/library' AND n.spec->>'app' IN ('estio', 'both')
+        AND c.worker->>'head' ~ '^[a-f0-9]{40}$' AND c.worker->>'scannedAt' IS NOT NULL
+      LIMIT 2`;
+    const [page] = pages;
+    if (pages.length !== 1 || page.id !== pageId) return incomplete("library-unavailable");
+    const parsed = nodeSpec.safeParse(page.spec);
+    if (!parsed.success) return incomplete("library-unavailable");
+    const spec = parsed.data;
+    const app = scannedPageApp(spec);
+    if (!activePage({ id: page.id, spec }) || spec.watch || spec.product !== "studio" ||
+        spec.sourceRefs[0] !== file || (app !== "estio" && app !== "both") ||
+        !spec.observed.startsWith("Tracked source; ") || !/^[a-f0-9]{40}:[a-f0-9]{64}$/.test(spec.sourceRevision))
+      return incomplete("library-unavailable");
+
+    const links = await tx.$queryRaw<Link[]>`
+      SELECT e.id AS "edgeId", e."fromId", e."toId", e.evidence, n.id, n.revision, n.spec
+      FROM "BuildEdge" e
+      LEFT JOIN "BuildNode" n ON n."projectId" = e."projectId"
+        AND n.id = CASE WHEN e."fromId" = ${page.id} THEN e."toId" ELSE e."fromId" END
+      WHERE e."projectId" = ${projectId} AND e.kind = 'contains'
+        AND (e."fromId" = ${page.id} OR e."toId" = ${page.id})
+        AND (n.spec->>'app' IS DISTINCT FROM 'substo') AND (n.spec->>'kind' IS DISTINCT FROM 'process')
+      ORDER BY n.id COLLATE "C" LIMIT ${pageFeatureLimit + 1}`;
+    if (links.length > pageFeatureLimit) return incomplete("limit");
+    if (new Set(links.map(row => row.id)).size !== links.length ||
+        new Set(links.map(row => row.edgeId)).size !== links.length) return incomplete("incomplete-links");
+    const candidates: Candidate[] = [];
+    let partial = false;
+    for (const row of links) {
+      let item;
+      try { item = candidate(projectId, page, spec, row, note); }
+      catch { /* Missing or malformed identity. Never expose the source or promote a surviving match. */ }
+      if (!item) partial = true;
+      else candidates.push(item);
+    }
+    const result = decide(note, page.head !== note.release.revision, candidates, partial);
+    return Buffer.byteLength(JSON.stringify(result)) <= 32 * 1024 ? result : incomplete("limit");
+  });
+}

@@ -6,7 +6,7 @@ import db from "../db";
 import { ownerRequestActor } from "./owner-request";
 import { recentReviewNoteLimit } from "./review-history-api";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
-import { isLibraryReviewEventId, normalizeLibraryReviewNote } from "./review-note";
+import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
 import { checkOperator } from "./store";
 
 const library = {
@@ -70,7 +70,8 @@ async function ownerVersions(tx: Tx, scope: Scope, lock: boolean) {
   return rows[0].versions;
 }
 
-async function readAsAuthor<T>(entry: Entry | undefined, read: (tx: Tx, scope: Scope) => Promise<T>) {
+async function readAsAuthor<T>(entry: Entry | undefined, read: (tx: Tx, scope: Scope) => Promise<T>,
+  isolationLevel: "ReadCommitted" | "RepeatableRead" = "ReadCommitted") {
   try {
     const initial = await ownerSession(entry);
     // A new gate can veto the original POST actor, never supply a replacement.
@@ -93,7 +94,7 @@ async function readAsAuthor<T>(entry: Entry | undefined, read: (tx: Tx, scope: S
       if (versions.some((v, i) => v !== locked[i])) throw new BuildForbidden();
       await recheck();
       return value;
-    }, { isolationLevel: "ReadCommitted" });
+    }, { isolationLevel });
     await recheck();
     return result;
   } catch {
@@ -116,6 +117,18 @@ export function recentLibraryReviewNotes(entry?: Entry) {
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */
 export function readLibraryReviewNote(eventId: string, entry?: Entry) {
+  return withLibraryReviewNote(eventId, async (_tx, _projectId, note) => note, entry);
+}
+
+type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"> & {
+  recordedAt: string; edition: Scope["editionKey"];
+  release: { revision: string; buildId: string };
+};
+
+/** Internal server composition. Finish related reads before the final locked owner checks. */
+export function withLibraryReviewNote<T>(eventId: string, project: (
+  tx: Pick<Tx, "$queryRaw">, projectId: string, note: SavedNote,
+) => Promise<T>, entry?: Entry) {
   return readAsAuthor(entry, async (tx, scope) => {
     if (!isLibraryReviewEventId(eventId)) throw new BuildForbidden();
     const row = await tx.buildReviewNote.findUnique({
@@ -138,10 +151,10 @@ export function readLibraryReviewNote(eventId: string, entry?: Entry) {
     } : { kind, ...page };
     const note = normalizeLibraryReviewNote({ eventId: row.eventId, comment, ...(goal !== null && { goal }), selection });
     if (!note) throw new BuildForbidden();
-    return {
+    return project(tx, scope.projectId, {
       ...note, recordedAt: row.recordedAt.toISOString(), edition: scope.editionKey,
       origin: scope.origin, environment: scope.environment,
       release: { revision: row.releaseRevision, buildId: row.buildId },
-    };
-  });
+    });
+  }, "RepeatableRead");
 }
