@@ -567,3 +567,57 @@ All three scratch checks passed. Estio returned decision 4, feedback 1, one prop
 ### Verification and limits
 
 All 548 Node tests passed with zero skips. Seven Python recovery tests and focused strict TypeScript passed. The separate full-map check recorded zero changes on repeat. The three scratch checks above do not increase the suite count. Git whitespace checks passed. The test script removed temporary sources, clients and databases. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, signed-in browser, full build, release integration, push or deployment was involved.
+
+## Tasks 2.3c2a and 2.2d1c — Record feedback from Product
+
+Included `fa1bf71e` as `6feb74eb` and `fce08c14` as `ffe61708`. The [feedback view](memory-view.md) opens a confirmed feature or assigned process. It waits for the owner to choose a history. A shared record can have separate shared, Estio and Substo guidance. A submitted note can inform a decision. It cannot change guidance, approve a job or start a conversation.
+
+The [routing change](product-api-routing.md) admits only the three named Product endpoints under the existing Estio policy. The [combined checks](combined-checks.md) now include the route inventory, middleware and handler tests. A disabled owner API still refuses service. Both switches remain off by default.
+
+### Browser and storage rehearsal
+
+In a temporary source copy, the [memory API test](../../lib/build/product-memory-api.db.test.ts) passed 20 successful server pages to [the browser validator](../../app/(main)/dearbuild/memory-page.ts). All 11 checks passed. They covered two pages, different original sources for the current and proposed rules, concurrent changes, new revisions after a rename and unavailable storage.
+
+A second scratch test extended the [browser fixture](../../app/(main)/dearbuild/access-denial.browser.test.ts) with a 390 px Chrome viewport. The fixture intercepted browser calls. It passed their JSON to Next requests with synthetic Estio headers and a simulated Clerk session. Actual middleware ran before the in-process handlers. PostgreSQL used a disposable cluster and private socket. Only that process enabled the owner APIs.
+
+1. Reconcile a Library page. Create **Import video** with the identity API. Return the actual workspace response to the browser.
+2. Open **Decisions and feedback**. Check the empty history through the memory handler.
+3. Enter feedback with spaces, line breaks and an emoji. Save it. Disconnect the browser response after the database commits.
+4. Choose **Retry same feedback** with the keyboard. Compare the entire request, including the three IDs. Check the original receipt time, record, event and revision with the duplicate flag.
+5. Read the history again. Expand the saved note. Compare its text and reason. Check that the view fits the phone width.
+
+The test found one memory event, zero jobs and zero conversations. The displayed words matched the submission. This was an intercepted browser test. Real sign-in, physical phones, screen readers, full Next.js dispatch and production proxies remain unverified.
+
+### Owner controls in progress
+
+The [memory contract](memory-api.md) and [identity contract](identity-api.md) allow parallel work in separate components. Task 2.3c2b owns proposals, edits and review inside the memory view. Task 2.2d2 owns feature creation, naming and confirmation in Product. Both use the same denial boundary. Repeat the lost receipt test and the Library path after combining them. Check that a rename cannot transfer a pending review or silently retarget a draft.
+
+## Task 2.6a — First agent briefing
+
+Included `d150d599` as `0215fb76`. The [briefing](agent-briefing.md) uses at most 8 KiB for the evidence block. The test captured the actual first input through a local substitute for the coding agent. The Estio answer cited accepted decision 4 and source note 1. Substo received its own decision 2. No original feedback, work titles or earlier drafts entered the fixture prompt. Filtering cannot guarantee that accepted prose contains no sensitive information. The application does not send this block yet.
+
+### Transcript risk before live delivery
+
+A separate scratch check used [the existing fake command](../../lib/build/t3.test.ts) and [Talk adapter](../../lib/build/t3.ts). It submitted an 8,000-character playbook, 3,746 characters of legacy memory and an 8,000-character question. The test replayed the full prompt as a user message. The last two rows use synthetic ASCII padding to probe the transport limit. They do not measure a particular stored decision.
+
+| Added context | Characters sent | Characters returned by sync | Owner characters after the delimiter |
+| --- | ---: | ---: | ---: |
+| None | 21,101 | 20,000 | 6,899 |
+| 2,000 | 23,101 | 20,000 | 4,899 |
+| 8,000 | 29,101 | 20,000 | 0 |
+
+The command received every character. The adapter marked the history as shortened. It truncated the returned prompt before [Talk](../../lib/build/talk.ts) could remove the playbook. In the last case even the owner delimiter was missing. The current parser can display context as the owner's message. A successful send cannot prove transcript fidelity.
+
+### Remaining agent delivery sequence
+
+1. **2.6b1 — Recheck model access.** Test the [revoked profile finding](project-isolation-audit.md#before-live-execution) at creation, follow-up and poll. Retain unsent messages and refuse silent substitution. A successful poll cannot cover later revocation.
+2. **2.6b2 — Preserve the original turn.** Keep the submitted owner messages and their IDs separate from the playbook and briefing. Correlate returns with the actual dispatched turn before applying display limits. Handle repeated text, multiple queued messages, literal delimiters, a shortened echo and missing run evidence. Keep control parsing separate. Retrieved text must never trigger Start, a plan or a memory write.
+3. **2.6b3 — Verify the destination.** Check the environment, project, repository, worker and actual thread model before sending or reading. Keep unverified external references out of polling. Bind a delivery attempt and subsequent reports to the reviewed destination and message IDs. Reject late, swapped or repeated receipts. Distinguish transport acceptance from agent acknowledgement.
+4. **2.6b4 — Refresh context.** Use independent worker authorization tied to the exact conversation or approved assignment. Keep the interactive administrator session private. Refresh after a scope change and before implementation. Preserve approved scope and prior constraints. On denial, discard the private result. On uncertainty, surface the missing evidence. Test the first question, later messages and a changed decision against a fake adapter.
+5. **2.6c — Other harnesses.** Provide the scoped startup read and work registration interface. Test a new external conversation, an existing linked discussion and missing support. Keep the [live execution checks](project-isolation-audit.md#before-live-execution) and worker admission separate from simulated acceptance.
+
+### Combined checks at 96bcb6fb
+
+The [isolated recipe](combined-checks.md) passed 575 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The additional scratch rehearsals above do not increase that count. The full map contained 2,463 nodes, 9,302 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and authorization replay failed as expected. The separate Library rehearsal preserved both the page link and edition-specific work after a rename.
+
+Git whitespace checks passed. Temporary sources, clients and databases were removed. All three unpublished task checkouts remain available for integration. None had build output to reclaim. No shared database, live agent, full build, release integration, push or deployment was involved.
