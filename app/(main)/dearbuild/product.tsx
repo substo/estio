@@ -12,6 +12,7 @@ import { useIdentity } from "./identity-session";
 import { IdentityAction } from "./product-identity";
 import { ProductMemory, type ProductMemorySession } from "./product-memory";
 import { ProductOverview } from "./product-overview";
+import { FiledComments } from "./filed-comments";
 import { btn, solid, field, label } from "./ui";
 import { selectTalkSubject, type TalkSelection } from "./talk-selection";
 
@@ -53,6 +54,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
   }, [noticeText]);
   const { setActive } = memory;
   useLayoutEffect(() => { setActive(null); }, [filters, target, setActive]);
+  const commentsNavigation = useMemo(() => Symbol(), [filters, target]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const selected = target?.kind === "entry" ? target : null;
   const expanded = (id: string) => open.has(id) || selected?.entry.id === id;
@@ -102,7 +104,11 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
   }, [confirmed]);
   const doneHidden = !filters.statuses.includes("done");
 
-  return <section aria-labelledby="product-heading" className="space-y-3" onClickCapture={identity.leaveEditor}>
+  return <section aria-labelledby="product-heading" className="space-y-3" onClickCapture={event => {
+    // Product's read-only dialog preserves any open identity draft.
+    if (event.target instanceof Element && event.currentTarget.contains(event.target) &&
+        !event.target.closest("[data-filed-comments]")) identity.leaveEditor(event);
+  }}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 id="product-heading" className={label}>Product</h2>
       <IdentityAction />
@@ -182,7 +188,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
             <p id="identity-confirmed" role="status" tabIndex={-1} className="px-4 pb-2 text-sm text-form-accent [overflow-wrap:anywhere] sm:pl-[2.6rem]">
               Confirmed {f.name}. You can record feedback or open Talk.
             </p>}
-          <Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
+          <Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} commentsNavigation={commentsNavigation} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
           reveal={followEntry} openVerifiedJob={id => navigation.follow({ kind: "job", id })}
           byTech={t => { changeFilters({ ...defaultFilters, app: filters.app, tech: t }); document.getElementById("product-heading")?.scrollIntoView({ behavior: "smooth" }); }} /></div>}
       </li>)}</ul>}
@@ -204,7 +210,7 @@ function Links({ items, reveal }: { items: Feature[]; reveal: (entry: Feature) =
 }
 
 /** An opened entry: its story, then its work, pages, processes, related features and technologies; files last. */
-function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob, openVerifiedJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; reveal: (entry: Feature) => void; byTech: (t: string) => void; openVerifiedJob: (id: string) => void } & TalkLink & { openJob?: string }) {
+function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, commentsNavigation, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob, openVerifiedJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; commentsNavigation: symbol; reveal: (entry: Feature) => void; byTech: (t: string) => void; openVerifiedJob: (id: string) => void } & TalkLink & { openJob?: string }) {
   const node = f.nodeId ? nodeById.get(f.nodeId) : undefined;
   const work = f.jobIds.map(id => jobById.get(id)).filter((j): j is Job => !!j && j.state !== "revoked");
   const pages = f.pageIds.map(id => nodeById.get(id)).filter((n): n is MapNode => !!n);
@@ -215,7 +221,11 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
   return <div className="space-y-4 pb-5 pl-4 pr-5 [overflow-wrap:anywhere] sm:pl-[2.6rem]">
     {f.story ? <StoryView story={f.story} /> : <p className="text-sm leading-relaxed">{described ?? (f.kind === "page" ? "This page isn't described yet. The daily review describes pages one at a time." : f.summary)}</p>}
     {node?.id === f.id && node.spec.kind === f.kind &&
-      <ProductOverview node={node} app={edition} session={memory} openJob={openVerifiedJob} />}
+      <div className="space-y-2">
+        <ProductOverview node={node} app={edition} session={memory} openJob={openVerifiedJob} />
+        {node.spec.kind === "feature" && node.spec.primaryArea === "Studio" &&
+          <FiledComments node={node} app={edition} session={memory} navigation={commentsNavigation} />}
+      </div>}
     {f.tech.length > 0 && f.kind !== "technology" && <div className="flex flex-wrap items-center gap-1.5 text-sm"><span className="text-xs text-muted-foreground">Uses</span>
       {f.tech.map(t => <button key={t} onClick={() => byTech(t)} className="rounded-full bg-muted px-2.5 py-0.5 text-xs hover:bg-muted/70" title={`Show everything that uses ${t}`}>{t}</button>)}</div>}
     <div className="space-y-2.5">

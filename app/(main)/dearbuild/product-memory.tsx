@@ -29,7 +29,7 @@ export function memoryError(error: unknown, status: number, message: string) {
 }
 
 export function useProductMemory(refreshProduct: RefreshProduct, currentProductNode: (id: string) => WorkspaceNode | undefined, discussions: DiscussionActions) {
-  const { productMemory, isDenied } = useBuildRequests();
+  const { productMemory, isDenied, filedComments } = useBuildRequests();
   const [active, setActiveState] = useState<symbol | null>(null);
   const activeNow = useRef<symbol | null>(null);
   const setActive = useCallback((key: symbol | null) => {
@@ -52,23 +52,26 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
     rejectedOverviews.clear();
     rejectedDiscussions.clear();
     replies.clear();
-  }, [drafts, changes, conflicts, rejectedOverviews, rejectedDiscussions, replies]);
+    filedComments.clear();
+  }, [drafts, changes, conflicts, rejectedOverviews, rejectedDiscussions, replies, filedComments]);
   useLayoutEffect(() => clear, [clear]);
 
   const canRequest = () => !disabledNow.current && !isDenied();
-  const targetIsCurrent = (target: OwnerMemoryTarget, expected?: Pick<TalkSelection, "name" | "availableIn">) => {
+  const targetIsCurrent = (target: OwnerMemoryTarget, expected?: Pick<TalkSelection, "name" | "availableIn"> & { primaryArea?: "Studio" }) => {
     const node = currentProductNode(target.subjectId);
     const current = memoryTarget(node, target.app);
     return !!current && memoryKey(current) === memoryKey(target) &&
-      (!expected || (node?.spec.name === expected.name && node.spec.app === expected.availableIn));
+      (!expected || (node?.spec.name === expected.name && node.spec.app === expected.availableIn &&
+        (!expected.primaryArea || ("primaryArea" in node.spec && node.spec.primaryArea === expected.primaryArea))));
   };
-  async function request(input: OwnerMemoryRequest) {
+  async function request(input: OwnerMemoryRequest, { disableOn404 = false } = {}) {
     if (!canRequest()) throw new Error("Product memory unavailable");
     try {
       return await productMemory(input);
     } catch (error) {
       // A late disabled response applies to the whole memory surface for this page.
-      if (memoryError(error, 404, "Product memory disabled")) {
+      if (error instanceof BuildRequestError && error.status === 404 &&
+          (disableOn404 || error.message === "Product memory disabled")) {
         disabledNow.current = true;
         clear();
         setDisabled(true);
@@ -77,7 +80,7 @@ export function useProductMemory(refreshProduct: RefreshProduct, currentProductN
     }
   }
 
-  return { active, setActive, isActive, disabled, drafts, changes, conflicts, rejectedOverviews, rejectedDiscussions, replies, discussions, request, canRequest, refreshProduct, targetIsCurrent };
+  return { active, setActive, isActive, disabled, drafts, changes, conflicts, rejectedOverviews, rejectedDiscussions, replies, discussions, filedComments, request, canRequest, refreshProduct, targetIsCurrent };
 }
 export type ProductMemorySession = ReturnType<typeof useProductMemory>;
 

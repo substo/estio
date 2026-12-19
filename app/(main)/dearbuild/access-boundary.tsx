@@ -4,8 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { FormButton, FormPage, FormScope } from "@/components/form";
 import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build/product-identity-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
-import { associationDisabled, associationRequest, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
+import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
+import { filedCommentObservations } from "./filed-comment-observations";
 import { DearBuildNavigation } from "./navigation";
 
 type BuildRequests = {
@@ -15,6 +16,7 @@ type BuildRequests = {
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
   association: (input: LibraryAssociationRequest) => Promise<unknown>;
+  filedComments: ReturnType<typeof filedCommentObservations>;
   command: <T>(input: unknown, exactStatus?: boolean) => Promise<T>;
   isDenied: () => boolean;
 };
@@ -36,6 +38,7 @@ export function useBuildRequests() {
 export function DearBuildAccess({ current, children }: { current: "Workspace" | "Design"; children: ReactNode }) {
   const [denied, setDenied] = useState(false);
   const [controller] = useState(() => new AbortController());
+  const [filedComments] = useState(filedCommentObservations);
   const isDenied = useCallback(() => controller.signal.aborted, [controller]);
   const request = useCallback(async <T,>(query: string, options: RequestInit, exactStatus = false): Promise<T> => {
     const access = controller.signal;
@@ -86,15 +89,31 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
   const productMemory = useCallback((input: OwnerMemoryRequest) =>
     request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
-  const association = useCallback((input: LibraryAssociationRequest) =>
-    request<unknown>("/review-note-association", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-      headers: { "content-type": "application/json" }, body: JSON.stringify(associationRequest.parse(input)) }, true), [request]);
+  const association = useCallback(async (input: LibraryAssociationRequest) => {
+    const command = associationRequest.parse(input);
+    const change = command.action === "file" || command.action === "unfile";
+    if (change) filedComments.beginChange();
+    try {
+      const value = await request<unknown>("/review-note-association", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(command) }, true);
+      if (change) {
+        const receipt = associationReceiptFor(command).safeParse(value);
+        if (receipt.success && receipt.data) filedComments.remember(command.eventId, receipt.data.revision);
+      } else if (command.action === "review") {
+        const review = associationReviewFor(command.eventId).safeParse(value);
+        if (review.success && review.data?.current) filedComments.remember(command.eventId, review.data.current.revision, true);
+      }
+      return value;
+    } finally {
+      if (change) filedComments.endChange();
+    }
+  }, [request, filedComments]);
   const command = useCallback(<T,>(input: unknown, exactStatus = false) =>
     request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, exactStatus), [request]);
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (denied) return <AccessDenied current={current} />;
-  return <Requests.Provider value={{ read, readDiscussion, readProductLink, productIdentity, productMemory, association, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readDiscussion, readProductLink, productIdentity, productMemory, association, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessDenied({ current }: { current: "Workspace" | "Design" }) {
