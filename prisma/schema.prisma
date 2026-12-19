@@ -4457,9 +4457,42 @@ model BuildReviewNote {
   regionTop          Int?
   regionRight        Int?
   regionBottom       Int?
+  associations       BuildReviewNoteAssociation[]
 
   @@id([projectId, eventId])
   @@index([reviewerId])
+}
+
+// Append-only owner selections. SQL checks the original author and edition,
+// predecessor, current target and directed link. Null target means unfiled.
+model BuildReviewNoteAssociation {
+  projectId          String
+  eventId            String
+  note               BuildReviewNote @relation(fields: [projectId, eventId], references: [projectId, eventId], onDelete: Restrict, onUpdate: Restrict)
+  revision           Int
+  expectedRevision   Int
+  changeId           String
+  authorId           String
+  editionKey         String
+  recordedAt         DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  disposition        String
+  reason             String?
+  outcome            String?
+  evidenceDigest     String
+  inventoryHead      String
+  pageId             String
+  pageRevision       Int
+  pageSourceRevision String
+  featureId          String?
+  feature            BuildNode? @relation(fields: [projectId, featureId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
+  featureRevision    Int?
+  edgeId             String?
+  edgeSource         String?
+  edgeRevision       String?
+
+  @@id([projectId, eventId, revision])
+  @@unique([projectId, changeId])
+  @@index([projectId, featureId])
 }
 
 model BuildRepository {
@@ -4517,6 +4550,7 @@ model BuildNode {
   scopedOutgoing BuildEdge[] @relation("BuildScopedFrom")
   scopedIncoming BuildEdge[] @relation("BuildScopedTo")
   memoryEvents BuildMemoryEvent[]
+  reviewAssociations BuildReviewNoteAssociation[]
   @@unique([projectId, id])
 }
 

@@ -19,6 +19,7 @@ const migration = name => path.join(repo, "prisma/migrations", name, "migration.
 const change = migration("20261219311000_dearbuild_project_foundation");
 const memory = migration("20261219313000_dearbuild_product_memory");
 const notes = migration("20261219315000_dearbuild_review_note");
+const associations = migration("20261219317000_dearbuild_review_note_association");
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
 const url = (db, role = "fixture") => `postgresql://${role}@localhost:${env.PGPORT}/${db}?host=${root}`;
@@ -139,6 +140,8 @@ async function clients(db, Old, Current, populated) {
     assert.equal(await current.buildProject.count(), 1);
     assert.equal(await current.buildReviewTicket.count(), 0);
     assert.equal(await current.buildReviewNote.count(), 0);
+    assert.equal(await current.buildReviewNoteAssociation.count(), 0);
+    await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNoteAssociation"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNote"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewTicket"'), /permission denied/);
     assert.equal(await current.buildProjectMember.count(), 0);
@@ -248,6 +251,40 @@ async function documentMigration(db, all, Current, Prior) {
   sql(db, 'TRUNCATE "BuildReviewTicket"');
 }
 
+// Start from an actual saved observation. Preserve every column across a
+// failed migration and a successful retry, then use the rollback application.
+async function associationMigration(db, all, Prior) {
+  sql(db, `CREATE ROLE pre_association LOGIN;
+    GRANT SELECT, INSERT ON "BuildReviewNote" TO pre_association;
+    INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','account','OWNER');
+    INSERT INTO "BuildReviewNote" ("projectId","eventId","reviewerId","editionKey",origin,environment,
+      "releaseRevision","buildId","sourceFingerprint","captureBinding","requestFingerprint",
+      comment,goal,"routeTemplate","viewportClass",kind)
+    VALUES ('estio-pilot','abcdef01-2345-4678-9abc-000000000001','account','estio','https://estio.co','production',
+      repeat('a',40),'fixture',repeat('b',64),repeat('c',64),repeat('d',64),
+      '  original  ','Keep this','/studio/library','wide','page')`);
+  const before = snapshot(db, all, false);
+  rejected(db, fs.readFileSync(associations, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, `SELECT to_regclass('"BuildReviewNoteAssociation"') IS NULL
+    AND to_regprocedure('public.build_check_review_association()') IS NULL`), "t");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, associations);
+  assert.deepEqual(snapshot(db, all, false), before);
+  assert.equal(sql(db, 'SELECT count(*) FROM "BuildReviewNoteAssociation"'), "0");
+  if (!Prior) return;
+  const prior = new Prior({ datasourceUrl: url(db, "pre_association") });
+  try {
+    assert.equal("buildReviewNoteAssociation" in prior, false);
+    const { recordedAt, ...original } = await prior.buildReviewNote.findFirstOrThrow();
+    assert.equal(original.comment, "  original  ");
+    const eventId = "abcdef01-2345-4678-9abc-000000000002";
+    await prior.buildReviewNote.create({ data: { ...original, eventId } });
+    assert.equal(await prior.buildReviewNote.count(), 2);
+    await assert.rejects(prior.$queryRawUnsafe('SELECT * FROM "BuildReviewNoteAssociation"'), /permission denied/);
+    console.log("Pre-association client read and saved observations without association access");
+  } finally { await prior.$disconnect(); }
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -257,7 +294,7 @@ async function main() {
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  let Old, Current, Previous, PreDocument, cli = "node_modules/prisma/build/index.js";
+  let Old, Current, Previous, PreDocument, PreAssociation, cli = "node_modules/prisma/build/index.js";
   if (process.argv.includes("--prepared-clients")) {
     // combined-checks.md already generated both clients in a private archive.
     const legacy = path.join(repo, "legacy-client");
@@ -276,6 +313,12 @@ async function main() {
       assert.equal(process.env.DEARBUILD_TEST_PRE_DOCUMENT_CLIENT, prior);
       assert.equal(fs.realpathSync(prior), prior);
       PreDocument = require(prior).PrismaClient;
+    }
+    if (process.env.DEARBUILD_TEST_PRE_ASSOCIATION_CLIENT) {
+      const prior = path.join(repo, "pre-association-client");
+      assert.equal(process.env.DEARBUILD_TEST_PRE_ASSOCIATION_CLIENT, prior);
+      assert.equal(fs.realpathSync(prior), prior);
+      PreAssociation = require(prior).PrismaClient;
     }
     Current = require("@prisma/client").PrismaClient;
     cli = path.join(repo, cli);
@@ -349,6 +392,14 @@ async function main() {
     all.push("BuildReviewNote");
     if (db === "populated") await documentMigration(db, all, Current, PreDocument);
     else apply(db, migration("20261219316000_dearbuild_review_document"));
+    if (db === "populated") {
+      run("createdb", "-T", db, "pre_association");
+      await associationMigration("pre_association", all, PreAssociation);
+    }
+    const beforeAssociations = snapshot(db, all, false);
+    apply(db, associations);
+    assert.deepEqual(snapshot(db, all, false), beforeAssociations);
+    all.push("BuildReviewNoteAssociation");
     if (db === "populated") {
       // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
       const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);

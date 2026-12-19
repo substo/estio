@@ -34,7 +34,8 @@ test("original Library observations on disposable PostgreSQL", { skip: !bin }, a
       "pointX","pointY",frame,"regionLeft","regionTop","regionRight","regionBottom")
       ON "BuildReviewNote" TO note_writer;
     CREATE ROLE mutation_test LOGIN;
-    GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "BuildReviewNote" TO mutation_test`);
+    GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "BuildReviewNote" TO mutation_test;
+    GRANT TRUNCATE ON "BuildReviewNoteAssociation" TO mutation_test`);
   const client = (role: string, database = "postgres") => {
     const connection = new PrismaClient({ datasourceUrl: url.replace("fixture@", role + "@").replace("/postgres?", "/" + database + "?") });
     t.after(() => connection.$disconnect());
@@ -254,7 +255,10 @@ test("original Library observations on disposable PostgreSQL", { skip: !bin }, a
       await assert.rejects(limited.buildMemoryEvent.count(), /permission denied/);
       await assert.rejects(privileged.buildReviewNote.updateMany({ data: { comment: "edit" } }), /append only/);
       await assert.rejects(privileged.buildReviewNote.deleteMany(), /append only/);
-      await assert.rejects(privileged.$executeRawUnsafe('TRUNCATE "BuildReviewNote"'), /append only/);
+      // The new referencing table blocks a single-table truncate before the
+      // statement trigger. Include both tables to exercise the trigger too.
+      await assert.rejects(privileged.$executeRawUnsafe('TRUNCATE "BuildReviewNote"'), /foreign key constraint/);
+      await assert.rejects(privileged.$executeRawUnsafe('TRUNCATE "BuildReviewNote", "BuildReviewNoteAssociation"'), /append only/);
       await assert.rejects(limited.buildReviewNote.create({ data: first }), unique);
       await assert.rejects(limited.buildReviewNote.create({ data: { ...first, eventId: randomUUID(), reviewerId: "outsider" } }),
         /Invalid review scope/);
