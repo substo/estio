@@ -17,6 +17,7 @@ import { IdentityProvider, type IdentityRefresh } from "./identity-session";
 import { AppMap, ProductList } from "./product";
 import { PendingDecisions } from "./pending-decisions";
 import { PendingReview, useProductMemory, type ProductMemorySession } from "./product-memory";
+import { SavedComments } from "./saved-comments";
 import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
 import type { Release } from "@/lib/build/release";
@@ -188,6 +189,7 @@ function Workspace({ children }: { children?: ReactNode }) {
           </FormButton>}
         </div>
         {children}
+        <SavedComments session={memory} />
         <FormButton ref={settingsButton} size="sm" className="ml-auto" onClick={() => setSettings(!settings)} aria-expanded={settings}
           aria-controls={settings ? "dearbuild-settings" : undefined} icon={<Settings2 aria-hidden className="h-4 w-4" />}>Settings</FormButton>
       </header>

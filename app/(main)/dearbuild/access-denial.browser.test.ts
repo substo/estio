@@ -1145,6 +1145,27 @@ test("memory makes no idle requests and a late disabled result closes and clears
   assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.filter(c => c.url === "/api/build/product-memory").length), 2);
 });
 
+test("Saved comments keeps the unsent Product feedback and returns focus to its opener", async t => {
+  const { page } = await open(t);
+  await loadSubjects(page);
+  await openMemory(page);
+  await showEmptyHistory(page, 1);
+  const text = "Keep this feedback.\nReview the current feature first. ";
+  const reason = "The owner is still writing.";
+  await wordsField(page).fill(text);
+  await reasonField(page).fill(reason);
+  const saved = page.getByRole("button", { name: "Saved comments", exact: true });
+  await saved.press("Enter");
+  await call(page, 2, memoryApi, { action: "recent-review-notes" });
+  await reply(page, 2, 503, memoryUnavailable);
+  await page.getByRole("dialog", { name: "Saved comments" }).getByRole("alert").waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Saved comments");
+  assert.equal(await wordsField(page).inputValue(), text);
+  assert.equal(await reasonField(page).inputValue(), reason);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), 3);
+});
+
 test("memory preserves each edition on a phone and returns focus to the disclosure", async t => {
   const { page } = await open(t, { width: 390 });
   await loadSubjects(page);
