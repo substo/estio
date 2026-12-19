@@ -11,7 +11,8 @@ import { watchObservation, watchProtocol, watchRequests } from "../lib/build/wat
 import { extractProposals, extractScreen, proposalInstruction } from "../lib/build/contract";
 import { guidanceFiles, playbookDefaults, skillsDir } from "../lib/build/playbook";
 import { diagnoseWorker, workerInventory, workerMode } from "../lib/build/worker-diagnostics";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { jobStorage, privateDirectory, workerStorage, writePrivateJson } from "../lib/build/worker-storage";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
@@ -41,9 +42,8 @@ async function runWorker(once: boolean) {
   if (!secret || Buffer.byteLength(secret) < 32) throw new Error("Configure BUILD_WORKER_SECRET (at least 32 bytes)");
   const checkout = path.resolve(process.env.BUILD_CHECKOUT ?? process.cwd());
   const workerId = process.env.BUILD_WORKER_ID ?? "mac-build";
-  const checkpointDir = path.resolve(process.env.BUILD_CHECKPOINT_DIR ?? path.join(process.env.HOME ?? checkout, ".estio-build"));
-  const deliveryRoot = process.env.BUILD_DELIVERY_ROOT ?? path.join(checkpointDir, "delivery");
-  mkdirSync(checkpointDir, { recursive: true, mode: 0o700 });
+  const storage = workerStorage(process.env);
+  const { deliveryRoot, approvalRoot } = storage;
   // T3 threads are the default executor; BUILD_EXECUTOR=cli keeps the headless subscription CLI path.
   const executor = process.env.BUILD_EXECUTOR === "cli" ? "cli" : "t3";
   const t3Command = path.resolve(process.env.BUILD_T3_CLI ?? path.join(process.env.HOME ?? checkout, ".t3", "bin", "t3"));
@@ -92,10 +92,12 @@ async function runWorker(once: boolean) {
     const { job, playbook } = await call({ action: "claim", workerId, review: process.env.BUILD_CLI_REVIEW === "1", implementation: process.env.BUILD_CLI_IMPLEMENTATION === "1" });
     if (!job) return;
     const lease = { workerId, id: job.id, token: job.leaseToken };
-    const file = path.join(checkpointDir, `${createHash("sha256").update(job.id).digest("hex")}.json`);
+    const priorDelivery = job.checkpoint?.delivery || job.checkpoint?.evidence?.deliveryId || job.checkpoint?.t3?.worktreePath;
+    const { checkpoint: file, result: resultFile } = jobStorage(storage, job.id, !!priorDelivery);
+    privateDirectory(storage.checkpointDir);
     let checkpoint: Record<string, any> = { ...job.checkpoint, checkout, baseRevision: job.spec.baseRevision, observedHead: scan.head, fileCount: scan.files.length,
       nextStep: "Owner reviews local result; no integration or deployment performed" };
-    const save = () => writeFileSync(file, JSON.stringify({ jobId: job.id, ...checkpoint }, null, 2), { mode: 0o600 });
+    const save = () => writePrivateJson(file, { ...checkpoint, jobId: job.id }, "replace");
     const controller = new AbortController();
     let heartbeatBusy = false, stopped = true, missed = 0;
     // A brief outage (a deploy, the network) must not stop running work: stop only when the 60-second lease is at risk.
@@ -170,7 +172,7 @@ async function runWorker(once: boolean) {
           result = await runCliAttempt({ profile: job.attempt.profile, cwd: delivery.cwd, sandbox: writing ? "workspace-write" : "read-only", signal: controller.signal, prompt: `${prompt}${feedbackText ? `\n${feedbackText}` : ""}`,
             onEvent: event => { checkpoint.lastEvent = event; save(); } });
         }
-        writeFileSync(`${file}.result.json`, JSON.stringify(result, null, 2), { mode: 0o600 });
+        writePrivateJson(resultFile, result, "replace");
         // Parsed from the full text before compaction; the server validates again and creates unapproved cards.
         if (!writing && result.status === "completed") { const drafts = extractProposals(result.text); checkpoint.proposals = drafts.proposals; checkpoint.proposalsDropped = drafts.dropped; const screen = extractScreen(result.text); if (screen) checkpoint.screenDraft = screen; }
         stopped = result.stopped; checkpoint.result = compact(result); save();
@@ -251,11 +253,11 @@ async function runWorker(once: boolean) {
           try {
             if (process.env.BUILD_CLI_IMPLEMENTATION !== "1") throw new Error("Conversation execution is not enabled on this Mac");
             if (action.kind === "merge" && !action.reconcile && !action.resume) {
-              const evidence = await verifyDelivery({ checkout, root: deliveryRoot, jobId: job.id, spec: job.spec, worktree: { cwd: c.t3.worktreePath, branch: c.t3.branch }, cwd: c.t3.worktreePath });
+              const evidence = await verifyDelivery({ checkout, root: jobStorage(storage, job.id, true).deliveryRoot, jobId: job.id, spec: job.spec, worktree: { cwd: c.t3.worktreePath, branch: c.t3.branch }, cwd: c.t3.worktreePath });
               if (!evidence.ok || evidence.diffDigest !== c.evidence.diffDigest) throw new Error("Reviewed files changed; review them again before merging");
             }
             if (action.kind === "deploy") execFileSync("git", ["merge-base", "--is-ancestor", c.merge.sha, action.revision], { cwd: checkout });
-            result = await runThreadAction({ action, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
+            result = await runThreadAction({ action, approvalRoot, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
               worktree: c.t3.worktreePath, threadId: c.t3.threadId, branch: c.t3.branch, title: job.spec.title, base: job.spec.baseRevision, files: c.evidence.files, profile: job.profile, dispatched });
           } catch (error) {
             const state = await showThread(t3Command, checkout, c.t3.threadId).catch(() => null);

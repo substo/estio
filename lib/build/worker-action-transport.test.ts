@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { workerStorage } from "./worker-storage";
 import { actionPrompt, type runThreadAction } from "./thread-action";
 
 const entry = ts.transpileModule(readFileSync("scripts/build-worker.ts", "utf8"), {
@@ -27,21 +28,25 @@ async function relay(options: { claim?: unknown; ack?: unknown; disabled?: boole
   const deny = (name: string) => { forbidden.push(name); throw new Error(name); };
   const wait = () => new Promise<never>(() => {});
   const log = (...args: unknown[]) => logs.push(JSON.stringify(args));
+  const storage = workerStorage({ HOME: "/fixture", BUILD_CHECKPOINT_DIR: "/custom" });
   const dependencies: Record<string, unknown> = {
     "node:path": path, "node:fs": { mkdirSync() {}, readFileSync() { throw new Error("No catalog"); } },
     "node:child_process": { execFileSync: (cmd: string, args: string[]) =>
       cmd === "git" && ["ls-remote", "merge-base"].includes(args[0]) ? sha : deny(cmd) },
     "../lib/build/worker-diagnostics": { workerMode: () => ({ mode: "loop" }), workerInventory: () => () => wait },
     "../lib/studio/companion/native-usage": { readNativeUsage: wait },
-    "../lib/build/delivery": { verifyDelivery: () => ({ ok: true, diffDigest: "digest" }) },
+    "../lib/build/worker-storage": { workerStorage, jobStorage: () => storage },
+    "../lib/build/delivery": { verifyDelivery: ({ root }: { root: string }) =>
+      root === storage.deliveryRoot ? { ok: true, diffDigest: "digest" } : deny("delivery root") },
     "../lib/build/t3": { showThread: () => Promise.resolve({ thread: { status: options.active ? "running" : "idle" } }) },
     "../lib/build/thread-action": { runThreadAction: async (input: Parameters<typeof runThreadAction>[0]) => {
+      if (input.approvalRoot !== storage.approvalRoot) deny("approval root");
       events.push("verify");
       prompts.push(JSON.stringify(input));
       if (!input.action.reconcile) {
         await input.dispatched();
         events.push("send");
-        prompts.push(actionPrompt(input.action, input));
+        prompts.push(actionPrompt(input.action, { ...input, receipt: path.join(input.approvalRoot, input.action.id + ".json"), checkpointBase: storage.checkpointBase }));
       }
       if (options.fail === "turn") throw new Error("Turn interrupted");
       return { sha, text: "verified" };
@@ -51,7 +56,7 @@ async function relay(options: { claim?: unknown; ack?: unknown; disabled?: boole
   vm.runInNewContext(entry, {
     exports: {}, URL, Buffer, AbortSignal, console: { log, error: log },
     process: { argv: ["node", "/worker"], cwd: () => "/fixture", exit: () => deny("exit"),
-      env: { BUILD_WORKER_ID: identity.workerId, BUILD_WORKER_SECRET: "x".repeat(40), BUILD_CLI_IMPLEMENTATION: options.disabled ? "0" : "1" } },
+      env: { HOME: "/fixture", BUILD_CHECKPOINT_DIR: "/custom", BUILD_WORKER_ID: identity.workerId, BUILD_WORKER_SECRET: "x".repeat(40), BUILD_CLI_IMPLEMENTATION: options.disabled ? "0" : "1" } },
     require: (name: string) => dependencies[name] ?? new Proxy({}, { get: (_, method) => () => deny(name + "." + String(method)) }),
     setTimeout: (_: unknown, ms: number) => ms === 10000 ? finished.resolve() : deny("timer"),
     fetch: async (_: URL, init: RequestInit) => {

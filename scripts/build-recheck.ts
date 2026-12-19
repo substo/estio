@@ -2,6 +2,7 @@
 import { projectForDatabaseOperator, projectIdOf } from "../lib/build/project-access";
 import db from "../lib/db";
 import { verifyDelivery } from "../lib/build/delivery";
+import { jobStorage, workerStorage } from "../lib/build/worker-storage";
 import { showThread } from "../lib/build/t3";
 import { describeChanges } from "../lib/build/review";
 import { json, mutate, requireCondition } from "../lib/build/store";
@@ -18,9 +19,10 @@ async function main() {
   requireCondition(thread?.threadId && thread?.worktreePath && thread?.branch, "No preserved T3 worktree");
   requireCondition(checkpoint.result?.status === "completed" && checkpoint.result?.stopped === true, "Implementation did not return a completed stopped result");
   const checkout = path.resolve(process.env.BUILD_CHECKOUT ?? process.cwd());
+  const { deliveryRoot } = jobStorage(workerStorage(process.env), jobId, true);
   const show = await showThread(process.env.BUILD_T3_CLI ?? path.join(process.env.HOME!, ".t3/bin/t3"), checkout, thread.threadId);
   requireCondition(show.thread?.status === "completed" && !show.thread.activeRunId && !show.thread.pendingRequestCount, "T3 is not completed or still needs input");
-  const input = { checkout, root: process.env.BUILD_DELIVERY_ROOT ?? path.join(process.env.BUILD_CHECKPOINT_DIR ?? path.join(process.env.HOME!, ".estio-build"), "delivery"), jobId, spec: jobSpec.parse(job.spec), worktree: { cwd: thread.worktreePath, branch: thread.branch }, cwd: thread.worktreePath };
+  const input = { checkout, root: deliveryRoot, jobId, spec: jobSpec.parse(job.spec), worktree: { cwd: thread.worktreePath, branch: thread.branch }, cwd: thread.worktreePath };
   const evidence = await verifyDelivery(input);
   requireCondition(evidence.ok, evidence.errors.join("; "));
   const review = await describeChanges(input.cwd, evidence.files);

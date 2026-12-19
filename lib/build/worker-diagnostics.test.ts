@@ -10,6 +10,7 @@ import ts from "typescript";
 import * as contract from "./contract";
 import * as experience from "./experience";
 import * as scanner from "./scanner";
+import { workerStorage } from "./worker-storage";
 import { workerMode } from "./worker-diagnostics";
 import * as receipts from "./watch-receipts";
 
@@ -97,6 +98,7 @@ async function run(args: string[], fixture: Fixture = {}) {
   const dependencies: Record<string, unknown> = {
     "node:fs": fakeFs, "node:os": { tmpdir: () => "/tmp" }, "node:path": path, "node:crypto": { createHash },
     "node:child_process": { execFileSync: git }, "./contract": contract, "./experience": experience, "./scanner": scanner,
+    "../lib/build/worker-storage": { workerStorage: (settings: NodeJS.ProcessEnv) => execution ? workerStorage(settings) : deny("worker storage") },
     "../lib/build/playbook": { guidanceFiles: [], skillsDir: ".agents/skills" },
     "../lib/build/watch-receipts": receipts,
     "../lib/build/watch": { checkGithub: async (...args: string[]) => {
