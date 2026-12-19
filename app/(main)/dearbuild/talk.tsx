@@ -34,7 +34,7 @@ export function TalkEntry({ talks, past, open }: { talks: Talk[]; past: number; 
       {talks.map(t => <button key={t.id} onClick={() => open({ mode: "talk", id: t.id })} title={talkWords(t)}
         className="inline-flex max-w-[22rem] items-center gap-1.5 rounded-full bg-form-soft px-3 py-1 hover:bg-form-soft-hover focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
         <Dot status={live(t) || needsYou(t) ? "doing" : "idea"} /><span className="truncate">{t.title}</span>
-        {(live(t) || needsYou(t)) && <span className="shrink-0 text-xs text-muted-foreground">{live(t) ? "replying" : "needs you"}</span>}</button>)}
+        {(live(t) || needsYou(t)) && <span className="shrink-0 text-xs text-muted-foreground">{t.state === "queued" ? "queued" : t.state === "thinking" ? "replying" : "needs you"}</span>}</button>)}
     </div>}
   </section>;
 }

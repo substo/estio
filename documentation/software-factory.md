@@ -23,6 +23,14 @@ The old `/admin/platform/build` and `/admin/platform/build/design` URLs redirect
 - **T3 Code is the executor.** An assignment continues its linked planning conversation and `build/…` worktree, so research, execution and feedback stay together. An assignment without a prior conversation starts one. Starting a thread is a local `t3` command, not a model turn. This plays the role Archon plays in Cole Medin's factory.
 - **The fence** (`lib/build/delivery.ts`) checks every result: only the approved files changed, no commits, no symlinks or secrets.
 
+## Execution queue and worker status
+
+The Workspace header shows **Execution queue enabled** or **Execution queue paused**. Pausing stops new queue claims. Conversations, approved merge or deploy actions and work already in progress can continue. Resume allows the worker to claim eligible approved work.
+
+**Settings** shows the Mac worker heartbeat and repository inventory as separate readings. The heartbeat uses `lastSeenAt`. Contact in the last two minutes only confirms a recent request to DearBuild. T3 readiness and task progress require separate evidence. Inventory uses `scannedAt` and `head` from the last successful reconciliation. DearBuild flags an inventory report at 24 hours. An unchanged scan can leave the report timestamp old. Inventory reads source and updates the app map. Work needs its own approval.
+
+An unsuccessful refresh leaves the previous workspace data visible and marks the queue and worker readings unconfirmed. DearBuild reads the queue state again after a pause or resume request. **Needs you** calls out a paused queue or missing worker contact when it affects pending work. Before restarting the Mac worker, review pending work, approvals and expired leases using the worker recovery procedure.
+
 ## Principles
 
 1. **The system decides; the owner gives feedback.** Before adding any control for the owner, check whether the system can decide it with a rule. Decided by the system today: task difficulty, model choice, fallback when a subscription limit is hit, and which screens a code change affects.
@@ -95,7 +103,7 @@ notice ──► propose ──► approve ──► implement ──► review 
 |---|---|---|---|---|
 | Private workspace and Design | Local candidate | Checks host, account and role before access | Open a record or inspect Form | DearBuild navigation |
 | Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to DearBuild (side sheet) |
-| Needs you | Live | Collects what waits on you: results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates, setup gaps and Build worker recovery | The decision shown inline | Needs you |
+| Needs you | Live | Collects results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates and queue or worker blockers for pending work | The decision shown inline | Needs you |
 | Experience map | Live | Screens from routes; stale marking on code changes | Nothing; ask in Talk to change a screen | The app |
 | Daily review | Live (opt-in) | Which screen; its model; up to three suggestions | Turn it on | Settings |
 | Findings become suggestions | Live | Validation, difficulty, model; closes the daily review | Start or Not now | Needs you |
@@ -146,7 +154,7 @@ The product as users see it, not as files: **section › area › screen › fea
 
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 
-The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 covers worker status. Earlier ideas follow.
+The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 separates queue, heartbeat and inventory status in the workspace. Earlier ideas follow.
 
 1. **Learning from feedback** ("prompts over settings", from DeepSeek): recurring redo and accept notes become standing guidance added to future prompts, which the owner can review.
 2. **Widen auto-approval** once Record only has shown good calls, for example to small reviews or a larger daily budget.

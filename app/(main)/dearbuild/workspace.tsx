@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DearBuildNavigation } from "./navigation";
-import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Moon, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { z } from "zod";
 import { difficulty, type nodeSpec, type Profile } from "@/lib/build/contract";
 import { modelGuidance, unknownGuidance } from "@/lib/build/model-guidance";
@@ -11,7 +11,7 @@ import { talkIdOfJob } from "@/lib/build/conversations";
 import { Playbook } from "./playbook";
 import { btn, solid, field, label } from "./ui";
 import { ConfirmButton } from "./confirm";
-import { FormPage, FormScope } from "@/components/form";
+import { FormButton, FormPage, FormScope } from "@/components/form";
 import { ago, canMerge, cp, WorkflowControls, type Checkpoint, type Job } from "./progress";
 import { AppMap, ProductList, type Focus } from "./product";
 import { productMap } from "@/lib/build/features";
@@ -19,9 +19,10 @@ import { deployed, type Release } from "@/lib/build/release";
 import type { PlaybookEdits } from "@/lib/build/playbook";
 import type { MemoryEntry } from "@/lib/build/memory";
 import type { Usage } from "@/lib/build/contract";
+import { deriveWorkspaceStatus, heartbeatMaxAge, inventoryMaxAge, pendingBlockers, type WorkspaceStatus } from "./status";
 
 type Node = { id: string; revision: number; spec: z.infer<typeof nodeSpec>; updatedAt: string };
-type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
+type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
 type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: Node[]; edges: { fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
 type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
@@ -31,21 +32,68 @@ type Tier = "off" | "routine" | "hard";
 const makeProfile = (m: CatalogModel, tier: "routine" | "hard", write: boolean): Profile => ({ id: `${m.provider}.${m.model}`, enabled: true, provider: m.provider, account: "default", billing: "subscription", model: m.model, options: {}, quotaBucket: m.provider, taskTypes: write ? ["inspect", "implementation", "review"] : ["inspect", "review"], tools: write ? ["git-read", "code-write"] : ["git-read"], dataScope: "estio-repository", quality: difficulty[tier], concurrency: 1, maxAttempts: 2, fallbacks: [] });
 const blockedStates = ["blocked-lease-expired", "waiting-for-capacity", "blocked-configuration", "blocked-stale-approval"];
 
+const queueLabels = {
+  loading: "Checking execution queue…",
+  enabled: "Execution queue enabled",
+  paused: "Execution queue paused",
+  unavailable: "Execution queue unavailable",
+  unconfirmed: "Execution queue status unconfirmed",
+};
+
 /** DearBuild: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
 export default function BuildWorkspace() {
-  const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [snapshot, setSnapshot] = useState<{ data: Data | null; receivedAt: number | null; failed: boolean }>({ data: null, receivedAt: null, failed: false });
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false), [talkView, setTalkView] = useState<TalkView>(null);
-  // Background refreshes retry quietly (a phone dropping signal or a deploy restarting the server); only a repeated
-  // failure is shown, in plain words, and it clears itself when the connection returns.
-  const [offline, setOffline] = useState(0);
+  const [queueChanging, setQueueChanging] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const requests = useRef({ started: 0, applied: 0 });
   const load = useCallback(async () => {
-    try { const res = await fetch("/api/build", { cache: "no-store" }); const value = await res.json(); if (!res.ok) throw new Error(value.error); setData(value); setOffline(0); }
-    catch { setOffline(n => n + 1); }
+    // The regular poll, Talk and a command refresh can overlap. An older response cannot replace a newer result.
+    const request = ++requests.current.started;
+    try {
+      const res = await fetch("/api/build", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error("DearBuild refresh failed");
+      const data: Data = await res.json();
+      if (!data || !Array.isArray(data.jobs) || !Array.isArray(data.nodes) || !Array.isArray(data.edges))
+        throw new Error("Invalid DearBuild snapshot");
+      if (request <= requests.current.applied) return;
+      requests.current.applied = request;
+      setSnapshot({ data, receivedAt: Date.now(), failed: false });
+    } catch {
+      if (request <= requests.current.applied) return;
+      requests.current.applied = request;
+      setSnapshot(previous => ({ ...previous, failed: true }));
+    }
   }, []);
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
   const send: Send = async command => { setBusy(true); setError(""); try { const res = await fetch("/api/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command) }); const value = await res.json(); if (!res.ok) throw new Error(value.error); await load(); return true; } catch (e) { setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); } };
-  const w = data?.control?.worker, paused = data?.control?.paused ?? true;
-  const online = !!w?.lastSeenAt && Date.now() - Date.parse(w.lastSeenAt) < 120_000;
+  const { data, receivedAt, failed } = snapshot;
+  const w = data?.control?.worker;
+  const [clock, setClock] = useState(0);
+  const status = deriveWorkspaceStatus(data?.control ?? null, failed ? { state: "failed" }
+    : receivedAt === null ? { state: "loading" } : { state: "loaded", receivedAt, now: clock });
+  const heartbeatExpiry = status.heartbeat.state === "recent" ? status.heartbeat.at + heartbeatMaxAge : Infinity;
+  const inventoryExpiry = status.inventory.state === "recent" ? status.inventory.at + inventoryMaxAge : Infinity;
+  const nextExpiry = Math.min(heartbeatExpiry, inventoryExpiry);
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => setClock(Math.max(nextExpiry, Date.now())), Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
+  const paused = status.queue === "paused";
+  const queueKnown = paused || status.queue === "enabled";
+  const changeQueue = async () => {
+    if (!queueKnown || queueChanging || busy) return;
+    setQueueChanging(true);
+    // Even a failed write may have reached the server. Read back the state before showing it again.
+    if (!await send({ action: "pause", paused: !paused })) await load();
+    setQueueChanging(false);
+  };
+  const planBlocker = status.queue === "unavailable" ? "The execution queue is unavailable. Check Settings."
+    : !queueKnown || queueChanging ? "Wait for DearBuild to confirm the queue status."
+    : status.heartbeat.state !== "recent" ? "DearBuild has no recent contact from the Mac worker. Review Settings before starting this plan."
+    : null;
   const models = data?.control?.profiles.filter(p => p.enabled) ?? [];
   // "Ask about this" opens a new conversation in the side sheet, with the subject filled in.
   const ask = (text: string) => setTalkView({ mode: "new", seed: text, n: Date.now() });
@@ -59,19 +107,26 @@ export default function BuildWorkspace() {
     <FormPage width="page" frame={false} className="grid-cols-1">
       <DearBuildNavigation current="Workspace" />
       <header className="flex flex-wrap items-center gap-2">
-        <button className="contents" disabled={busy || !data} onClick={() => send({ action: "pause", paused: !paused })} title={paused ? "Resume: approved tasks start" : "Pause: nothing new starts"}><Pill ok={!paused}>{paused ? "Paused · resume" : "Running · pause"}</Pill></button>
-        {Object.entries(w?.usage ?? {}).map(([bucket, u]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={u} />)}
-        <button className={`${btn} ml-auto`} onClick={() => setSettings(!settings)} aria-expanded={settings}><Settings2 aria-hidden className="h-4 w-4" />Settings</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <span id="dearbuild-queue-status" role="status" className="text-sm text-muted-foreground">{queueChanging ? "Updating execution queue…" : queueLabels[status.queue]}</span>
+          {queueKnown && <FormButton size="sm" aria-describedby="dearbuild-queue-status" aria-disabled={queueChanging || busy} onClick={() => void changeQueue()}>
+            {paused ? "Resume queue" : "Pause queue"}
+          </FormButton>}
+        </div>
+        <FormButton ref={settingsButton} size="sm" className="ml-auto" onClick={() => setSettings(!settings)} aria-expanded={settings}
+          aria-controls={settings ? "dearbuild-settings" : undefined} icon={<Settings2 aria-hidden className="h-4 w-4" />}>Settings</FormButton>
       </header>
-      {offline >= 2 && <p role="status" className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">Connection lost, retrying… Nothing you started is affected.</p>}
+      {failed && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-form-soft p-3">
+        <p role="status" className="text-sm text-muted-foreground">{data ? "Couldn’t refresh DearBuild. The workspace shows the last loaded data." : "Couldn’t load DearBuild."}</p>
+        <FormButton size="sm" onClick={() => void load()}>Retry refresh</FormButton>
+      </div>}
       {error && <p role="alert" className="rounded-lg bg-form-soft p-3 text-sm text-form-danger">{error}</p>}
-      {!data && <p className="text-sm text-muted-foreground">Loading DearBuild…</p>}
-      {data && settings && <Settings data={data} busy={busy} send={send} close={() => setSettings(false)} />}
+      {settings && <Settings data={data} status={status} busy={busy || failed} send={send} close={() => { setSettings(false); settingsButton.current?.focus(); }} />}
       {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} />}
       {data && <TalkSheet view={talkView} setView={setTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
         reveal={id => { setTalkView(null); setFocus({ id, n: Date.now() }); }}
-        blocker={!online ? "Start T3 Code on the DearBuild worker to continue this conversation." : models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings)."} />}
-      {data && <NeedsYou data={data} busy={busy} send={send} online={online} openSettings={() => setSettings(true)} openTalk={id => setTalkView({ mode: "talk", id })} />}
+        blocker={planBlocker ?? (models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings).")} />}
+      {data && <NeedsYou data={data} busy={busy} send={send} status={status} openSettings={() => { setSettings(true); settingsButton.current?.focus(); }} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} focus={focus}
         talkOf={talkOf} openTalk={id => setTalkView({ mode: "talk", id })} />}
       {data && <AppMap map={map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={id => setFocus({ id, n: Date.now() })} />}
@@ -87,10 +142,7 @@ function UsageGauge({ name, usage }: { name: string; usage: Usage[string] }) {
   const detail = usage.windows.map(w => `${w.label}: ${Math.round(w.remaining)}% left${w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}`).join("\n");
   return <details className="relative"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs">
     <span className="relative h-2 w-6 overflow-hidden rounded-full bg-background"><span className={`absolute inset-y-0 left-0 ${color}`} style={{ width: `${r}%` }} /></span>{name} {r}%{stale ? " (old)" : ""}</summary>
-    <div className="absolute z-10 mt-1 w-64 space-y-1 rounded-md bg-form-surface p-2 text-xs shadow-lg">{usage.plan && <p className="font-medium">{name} {usage.plan}</p>}<p className="whitespace-pre-line">{detail}</p><p className="text-muted-foreground">Read {ago(usage.at)} on the Mac. DearBuild sends new work to the subscription with more left.</p></div></details>;
-}
-function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs"><span aria-hidden className={`h-2 w-2 rounded-full ${ok ? "bg-form-accent" : "bg-form-notice"}`} />{children}</span>;
+    <div className="mt-1 space-y-1 rounded-md bg-form-surface p-2 text-xs">{usage.plan && <p className="font-medium">{name} {usage.plan}</p>}<p className="whitespace-pre-line">{detail}</p><p className="text-muted-foreground">Read {ago(usage.at)} on the Mac.</p></div></details>;
 }
 function Row({ icon: Icon, title, detail, children }: { icon: LucideIcon; title: ReactNode; detail?: ReactNode; children?: ReactNode }) {
   return <div className="flex flex-wrap items-start gap-3 rounded-lg bg-form-soft p-3"><Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-form-muted" />
@@ -99,20 +151,23 @@ function Row({ icon: Icon, title, detail, children }: { icon: LucideIcon; title:
 }
 
 /** Only what needs the owner, in plain words, with the one decision inline. Empty means nothing is waiting. */
-function NeedsYou({ data, busy, send, online, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; online: boolean; openSettings: () => void; openTalk: (id: string) => void }) {
+function NeedsYou({ data, busy, send, status, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; status: WorkspaceStatus; openSettings: () => void; openTalk: (id: string) => void }) {
   const rows: ReactNode[] = [];
   const retry = async (j: Job) => {
     if (await send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed on the DearBuild page that the previous attempt is not running" }))
       await send({ action: "approve", id: j.id, revision: j.revision + 1 });
   };
-  if (!data.control?.profiles.some(p => p.enabled)) rows.push(<Row key="models" icon={Settings2} title="Allow at least one model" detail="Nothing can run until you choose which models DearBuild may use."><button className={solid} onClick={openSettings}>Choose models</button></Row>);
+  const blockers = pendingBlockers(status, data.jobs.map(job => ({ state: job.state, workflow: cp(job).workflow?.state })), data.talks ?? []);
+  if (blockers.pausedQueue) rows.push(<Row key="queue" icon={Pause} title="Approved tasks are waiting in the paused queue"
+    detail="Review the approved tasks in Product before you resume the queue." />);
+  if (blockers.workerContact) rows.push(<Row key="mac" icon={TriangleAlert} title="Pending work has no recent Mac worker contact"
+    detail="Review the pending work and approvals before you restart the worker."><FormButton size="sm" onClick={openSettings}>Review worker status</FormButton></Row>);
   // Conversations waiting on the owner: a plan to start, or a question asked in T3.
   for (const t of data.talks ?? []) {
     const plan = t.plan?.items.length ? t.plan : null;
     if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
     else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
   }
-  if (!online) rows.push(<Row key="mac" icon={Moon} title="Start the DearBuild worker" detail="Wake the worker Mac and keep T3 Code open. DearBuild resumes conversations and tasks automatically." />);
   for (const j of data.jobs.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
     rows.push(<Row key={j.id} icon={CircleHelp} title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
   for (const j of data.jobs.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);
@@ -121,7 +176,13 @@ function NeedsYou({ data, busy, send, online, openSettings, openTalk }: { data: 
     rows.push(<Row key={j.id} icon={Pause} title={`${j.spec.title} is stuck`} detail={plainBlock(j)}><ConfirmButton label="Try again" ask={j.state === "blocked-lease-expired"} title="Is the earlier attempt stopped?" description={`Check that the T3 thread "Build: ${j.spec.title}" has stopped. Two attempts at once would change the same files.`} confirmLabel="It has stopped, try again" disabled={busy} onConfirm={() => void retry(j)} /><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Drop it</button></Row>);
   for (const j of data.jobs.filter(j => j.state === "proposed"))
     rows.push(<Row key={j.id} icon={Lightbulb} title={`Suggested: ${j.spec.title}`} detail={<>{j.spec.outcome}<br />{j.spec.reason}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "approve", id: j.id, revision: j.revision })}>Start</button><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Not now</button></Row>);
-  for (const j of data.jobs.filter(j => j.state === "done" && (cp(j).workflow?.state === "blocked" || cp(j).workflow?.state === "running" || (cp(j).merge?.state === "merged" && deployed(cp(j).merge!, data.release) !== true))))
+  for (const j of data.jobs.filter(j => {
+    const c = cp(j);
+    return j.state === "done" && (c.workflow?.state === "blocked"
+      || (c.merge?.state === "merged" && c.releaseCandidate && !["queued", "running"].includes(c.workflow?.state ?? "")
+        && !(c.workflow?.kind === "deploy" && c.workflow.state === "done" && c.workflow.sha === c.releaseCandidate)
+        && deployed(c.merge, data.release) !== true));
+  }))
     rows.push(<Row key={`flow-${j.id}`} icon={Rocket} title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><button className={btn} onClick={() => openTalk(`job:${j.id}`)}>Open conversation</button></Row>);
   for (const j of data.jobs.filter(j => cp(j).merge?.state === "failed"))
     rows.push(<Row key={`m-${j.id}`} icon={GitMerge} title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}><button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button></Row>);
@@ -131,7 +192,9 @@ function NeedsYou({ data, busy, send, online, openSettings, openTalk }: { data: 
     rows.push(<Row key={n.id} icon={Eye} title={`${n.spec.name} changed`} detail={n.spec.observed}><a className={btn} href={n.spec.watch!.url} target="_blank" rel="noreferrer">Open</a><button className={btn} disabled={busy} onClick={() => send({ action: "watch-update", id: n.id, seen: true })}>Seen</button></Row>);
   return <section className="space-y-2">
     <h2 className={label}>Needs you{rows.length ? ` · ${rows.length}` : ""}</h2>
-    {rows.length ? <div className="space-y-2">{rows}</div> : <p className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">Nothing is waiting for you.</p>}
+    {rows.length ? <div className="space-y-2">{rows}</div> : <p className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">
+      {status.queue === "unconfirmed" ? "Nothing was waiting at the last refresh." : "Nothing is waiting for you."}
+    </p>}
   </section>;
 }
 function plainBlock(j: Job) {
@@ -187,36 +250,91 @@ function ChangedFiles({ job, files }: { job: Job; files: NonNullable<Checkpoint[
   </div>;
 }
 
-/** One-time choices: models, autopilot, daily review, the queue switch, and a short how-it-works. */
-function Settings({ data, busy, send, close }: { data: Data; busy: boolean; send: Send; close: () => void }) {
+function ReportTime({ at }: { at: number }) {
+  const time = new Date(at);
+  return <time dateTime={time.toISOString()}>{time.toLocaleString()}</time>;
+}
+
+function WorkerStatusDetails({ status }: { status: WorkspaceStatus }) {
+  const { queue, heartbeat, inventory } = status;
+  const unconfirmed = queue === "loading" ? "Waiting for workspace data."
+    : queue === "unavailable" ? "No execution queue settings found." : "Couldn’t confirm from the server.";
+  const heartbeatLabel = {
+    recent: "Recent contact",
+    old: "No recent contact",
+    missing: "No contact recorded",
+    invalid: "Invalid heartbeat timestamp",
+    future: "Heartbeat timestamp is ahead of this browser’s clock",
+    unconfirmed,
+  }[heartbeat.state];
+  const inventoryLabel = {
+    recent: "Last successful inventory",
+    old: "Last successful inventory is at least 24 hours old",
+    missing: "No successful inventory recorded",
+    invalid: "Inventory timestamp or revision is invalid",
+    future: "Inventory timestamp is ahead of this browser’s clock",
+    unconfirmed,
+  }[inventory.state];
+  return <>
+    <p className="text-sm text-muted-foreground">Pausing stops new queue claims. Active tasks, conversations and approved merge or deploy actions can continue.</p>
+    <dl className="grid gap-3 text-sm sm:grid-cols-2">
+      <div className="min-w-0">
+        <dt className="font-medium">Mac worker heartbeat</dt>
+        <dd className="text-muted-foreground">{heartbeatLabel}{("at" in heartbeat) && <> · <ReportTime at={heartbeat.at} /></>}</dd>
+        <dd className="text-xs text-muted-foreground">Recent contact shows that the worker reached DearBuild in the last two minutes.</dd>
+      </div>
+      <div className="min-w-0">
+        <dt className="font-medium">Repository inventory</dt>
+        <dd className="text-muted-foreground">{inventoryLabel}{("head" in inventory) && <> · <ReportTime at={inventory.at} />
+          <br /><code className="break-all text-xs">{inventory.head}</code></>}</dd>
+        <dd className="text-xs text-muted-foreground">Inventory updates the app map. Work needs its own approval.</dd>
+      </div>
+    </dl>
+  </>;
+}
+
+function Settings({ data, status, busy, send, close }: { data: Data | null; status: WorkspaceStatus; busy: boolean; send: Send; close: () => void }) {
+  return <section id="dearbuild-settings" aria-labelledby="dearbuild-settings-heading" className="space-y-4 rounded-lg bg-form-soft p-4">
+    <div className="flex items-center justify-between"><h2 id="dearbuild-settings-heading" className="text-lg font-semibold">Settings</h2><FormButton size="sm" onClick={close}>Close settings</FormButton></div>
+    <WorkerStatusDetails status={status} />
+    {data?.control && <ModelSettings control={data.control} busy={busy} send={send} />}
+    <details><summary className="cursor-pointer text-sm font-medium">How DearBuild works</summary>
+      <ol className="mt-2 grid gap-2 sm:grid-cols-3">{loop.map((l, i) => <li key={l.step} className="rounded-md bg-form-surface p-2 text-xs"><span className="text-muted-foreground">{i + 1} · {l.who}</span><span className="block text-sm font-medium">{l.step}</span>{l.text}</li>)}</ol>
+      <p className="mt-2 text-xs text-muted-foreground">DearBuild can merge a reviewed result. Deployment needs separate approval. The full explainer is documentation/software-factory.md.</p></details>
+  </section>;
+}
+
+/** Models, autopilot, and daily review. */
+function ModelSettings({ control, busy, send }: { control: NonNullable<Data["control"]>; busy: boolean; send: Send }) {
   const [choices, setChoices] = useState<Record<string, { tier: Tier; write: boolean }> | null>(null);
-  const w = data.control?.worker, catalog = w?.catalog ?? [], approved = data.control?.profiles ?? [];
+  const w = control.worker, catalog = w?.catalog ?? [], approved = control.profiles;
   const current = (m: CatalogModel) => { const p = approved.find(x => x.provider === m.provider && x.model === m.model && x.enabled); return { tier: (p ? (p.quality === difficulty.hard ? "hard" : "routine") : "off") as Tier, write: p ? p.tools.includes("code-write") : true }; };
   const pick = choices ?? Object.fromEntries(catalog.map(m => [`${m.provider}.${m.model}`, current(m)]));
   const set = (key: string, v: Partial<{ tier: Tier; write: boolean }>) => setChoices({ ...pick, [key]: { ...pick[key], ...v } });
   // The daily review uses an allowed read-only-capable model the system picks; the owner only switches it on.
   const reviewer = approved.find(p => p.enabled && p.taskTypes.includes("review") && p.quality === difficulty.routine) ?? approved.find(p => p.enabled && p.taskTypes.includes("review"));
   const mode = w?.autoApprove?.mode ?? "off";
-  return <section className="space-y-4 rounded-lg bg-form-soft p-4">
-    <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Settings</h2><button className={btn} onClick={close}>Done</button></div>
+  return <>
     <div className="space-y-2"><p className="text-sm font-medium">Models DearBuild may use</p>
       <p className="text-xs text-muted-foreground">DearBuild decides each task&apos;s difficulty and picks an allowed model at that level, falling back to another allowed one at a limit. The list comes from T3 on the Mac; new models appear as Not allowed.</p>
-      {!catalog.length && <p className="text-sm text-muted-foreground">No list yet. Start the Mac; it reports T3&apos;s models within a minute.</p>}
+      {!approved.some(p => p.enabled) && <p className="text-sm text-muted-foreground">No models are allowed.</p>}
+      {!catalog.length && <p className="text-sm text-muted-foreground">The Mac worker has not reported a model list.</p>}
       <div className="divide-y divide-form-line overflow-hidden rounded-lg bg-form-surface">{catalog.map(m => { const key = `${m.provider}.${m.model}`, g = modelGuidance[m.model], c = pick[key] ?? current(m);
         return <div key={key} className="flex flex-wrap items-center gap-2 p-2.5"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted-foreground">{g?.use ?? unknownGuidance}</p></div>
           <select aria-label={`${m.name} level`} className={field} value={c.tier} onChange={e => set(key, { tier: e.target.value as Tier })}><option value="off">Not allowed</option><option value="routine">Everyday tasks</option><option value="hard">Hard tasks</option></select>
           {c.tier !== "off" && <label className="text-xs"><input type="checkbox" checked={c.write} onChange={e => set(key, { write: e.target.checked })} /> May change code</label>}</div>; })}</div>
       {choices && <div className="flex gap-2"><button className={solid} disabled={busy} onClick={async () => {
         const profiles = catalog.flatMap(m => { const c = pick[`${m.provider}.${m.model}`]; return c && c.tier !== "off" ? [makeProfile(m, c.tier, c.write)] : []; });
-        if (await send({ action: "profiles", revision: data.control?.revision ?? 1, profiles })) setChoices(null); }}>Save models</button><button className={btn} onClick={() => setChoices(null)}>Cancel</button></div>}
+        if (await send({ action: "profiles", revision: control.revision, profiles })) setChoices(null); }}>Save models</button><button className={btn} onClick={() => setChoices(null)}>Cancel</button></div>}
       {Object.entries(w?.quotaBuckets ?? {}).map(([bucket, o]) => <div key={bucket} className="flex flex-wrap items-center gap-2 text-sm"><span>{bucket} hit its usage limit {ago(o.observedAt)}.</span><button className={btn} disabled={busy} onClick={() => send({ action: "recheck", bucket, evidence: "Owner confirmed on the DearBuild page that the limit has reset" })}>It has reset</button></div>)}
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-1 text-sm"><span className="font-medium">Autopilot</span><select className={`${field} block w-full`} value={mode} disabled={busy} onChange={e => send({ action: "auto-approve", mode: e.target.value })}><option value="off">Off: suggestions wait for you</option><option value="record">Watching: shows what it would start</option><option value="on">On: starts small, safe suggestions (3 a day)</option></select><span className="block text-xs text-muted-foreground">Small means 3 files or fewer, nothing sensitive (database, login, API, deploy).</span></label>
       <label className="space-y-1 text-sm"><span className="font-medium">Daily review</span><select className={`${field} block w-full`} value={w?.daily?.enabled ? "on" : "off"} disabled={busy || !reviewer} onChange={e => send({ action: "daily", enabled: e.target.value === "on", profileId: reviewer?.id ?? "none" })}><option value="off">Off</option><option value="on">On: looks at one screen a day</option></select><span className="block text-xs text-muted-foreground">Describes the screen and suggests up to three improvements. Read-only.{w?.daily?.lastRunDate ? ` Last ran ${w.daily.lastRunDate}.` : ""}</span></label>
     </div>
-    <details><summary className="cursor-pointer text-sm font-medium">How DearBuild works</summary>
-      <ol className="mt-2 grid gap-2 sm:grid-cols-3">{loop.map((l, i) => <li key={l.step} className="rounded-md bg-form-surface p-2 text-xs"><span className="text-muted-foreground">{i + 1} · {l.who}</span><span className="block text-sm font-medium">{l.step}</span>{l.text}</li>)}</ol>
-      <p className="mt-2 text-xs text-muted-foreground">DearBuild can merge a reviewed result. Deployment needs separate approval. The full explainer is documentation/software-factory.md.</p></details>
-  </section>;
+    {w?.usage && Object.keys(w.usage).length > 0 && <div className="space-y-1">
+      <p className="text-sm font-medium">Reported subscription usage</p>
+      {Object.entries(w.usage).map(([bucket, usage]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={usage} />)}
+    </div>}
+  </>;
 }
