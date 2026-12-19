@@ -830,3 +830,25 @@ The next checks must establish the actual destination before reading messages or
 - That rehearsal used the 42 migrations listed by the release character sheet test, the Studio schema, two CRM fixtures, two earlier Build migrations and three DearBuild migrations. It did not exercise the entire production migration history or the deploy script's default Prisma 6.19.0.
 
 All four clean unpublished task checkouts remain available for integration. None had application build output to reclaim. Temporary copies and disposable databases were removed. Live authentication, full Next.js dispatch, physical devices, screen readers and production privileges remain unverified. No full build, worker activation, release merge, push or deployment occurred.
+
+## 2.4b1 — Find a discussion outside the recent list
+
+Included `c11fb3b6` from `t3/owner-planning-discussions` as `51e70c91`. The [private lookup](subject-discussions.md) uses the confirmed feature or assigned process, its current revision and the selected edition. It can find an open planning conversation before any task exists. It checks up to 32 candidates and returns up to eight links. A warning identifies incomplete results. Each summary omits the title because Talk derives it from the first owner message.
+
+### Additional Library rehearsal
+
+A temporary copy of the [Library owner test](../../app/(main)/dearbuild/library-owner.browser.test.ts) used the conversation created from the owner screen. The additional steps called the actual handlers in process with simulated authentication. They did not use a discussion list in the browser.
+
+1. Created 25 newer Substo conversations on the same feature. The recent workspace list contained 20 entries and omitted the original Estio conversation.
+2. Requested discussions for Estio. The result contained exactly the original local conversation with revision 2. Substo returned eight separate links and a limit warning. Neither summary exposed the question.
+3. Opened the original conversation through the detail handler. Its messages matched the saved question. A reply kept the same ID and added one message.
+4. Renamed **Import video** to **Import by URL**. The revision 2 lookup returned HTTP 409. Revision 3 found the original conversation with its revision 2 selection and a review flag. The detail handler also required review. A further reply returned HTTP 409 and left the stored conversation unchanged.
+5. Compared all 10 memory events and the paused queue with their earlier values. They matched. The test ended with 26 conversations and zero jobs.
+
+All three results in the extra run passed after correcting the scratch comparison to order memory events by `eventId`. The [combined checks](combined-checks.md) passed 706 Node tests with no skips, focused strict TypeScript and seven Python recovery tests. The inventory returned 2,476 nodes, 9,376 links and 161 pages. Repeat reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+### 2.4b2 — Open the verified discussion from Product
+
+Keep the feature, edition and return position when opening Talk. Verify the destination with a fresh detail read even when the workspace has a cached copy. Require the exact saved subject, edition and revision. Offer inspection only for earlier revisions. A mismatch must never open a substitute conversation or create a new one. Check later responses and denial after navigation. Test keyboard and phone use.
+
+The memory switch remains disabled. No live sign-in, provider request, worker activation, shared database change, full build, publication or deployment occurred. Production lookup speed remains unverified. Temporary test data was removed. The clean unpublished task checkout stays available for integration. It had no application build output to reclaim.
