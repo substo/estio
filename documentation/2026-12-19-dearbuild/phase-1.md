@@ -113,3 +113,15 @@ A separate offline check projected 161 historical page paths and routes from Git
 The combined suite at `7c0e3071` passed 185 Node tests with zero skips, including the six diagnostic tests. The seven Python tests passed separately. The [isolated Prisma setup](phase-2.md) ran the migrated database fixture. Focused TypeScript passed for the Atlas preview, page history tests and Product view. The complete candidate passed Git whitespace checks. No full build or live verification took place. Both task checkouts were clean and unpublished. They had no compiler cache to reclaim. Temporary fixtures were removed.
 
 The remaining Phase 1 release checks include actual host and path collisions, signed-in navigation, trusted source provenance, worker recovery and a reviewed inventory update. Do not treat synthetic matches as authorization to import history.
+
+## Task 1.5b — Single-use worker startup authorization
+
+Reviewed `99d2b6d3` on `t3/build-worker-admission` and included it as `6d61350a` for local tests. The [internal transaction](worker-admission.md) checks an independent stopped-writer confirmation, the exact worker, revision and configuration, and a current owner. It checks the ledger again when consuming the authorization. A receipt records one startup attempt. It grants no permission to run work. There is no production caller. The project migration creates no owner memberships.
+
+A separate disposable test used a clear ledger with 32, 33 and 2,432 synthetic nodes. The first size admitted one attempt. The other two failed even with zero outstanding watches. The initial solution locks individual rows to exclude direct writers. Its 32-row limit per table blocks normal use at the size of the offline inventory. Keep recovery disabled. Do not remove historical records or increase the limit to permit startup.
+
+Task 1.5b2 must replace the row limit with project-level synchronization for ordinary and direct writers. It must use the shared project context. Test large clear inventories, late blockers, competing starts, old writers, revoked authority, disabled database protection, rollback and restoration. Review the migration separately if required. Defer 1.5c wiring until this passes. Before any service change, verify how the owner receives explicit membership and how each worker operation checks current authority.
+
+### Combined local evidence
+
+The first combined TypeScript check found a missing `NODE_ENV` in the fixture's isolated child environment. Revision `88ea0f32` sets it to `test`. The combined suite passed 218 Node tests with zero skips, including 26 worker admission results. All seven Python recovery tests and focused strict TypeScript passed. Git whitespace checks passed. Temporary sources and databases were removed. The clean unpublished task checkout remains available for integration. It had no compiler cache to reclaim. No worker, account, live database or release changed.
