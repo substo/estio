@@ -541,3 +541,29 @@ Task 2.6a will test the first question with a local substitute for the coding ag
 Task 2.6b covers changes of subject, later messages, checks before edits and delivery acknowledgements. The worker needs its own authorization before live delivery. Keep interactive access separate.
 
 The test script removed temporary clients, sources and databases. The clean task checkout remains available for integration because the work is unpublished. It had no build output to reclaim. No live agent, shared database, full application build, release integration, push or deployment was involved.
+
+## Task 2.2d1b — Start with a page that has no feature
+
+Included `f6374dde` as `00ea9dd1`. The [identity handler](feature-from-page.md) saves a new feature and its link to an active page together. Two submissions of the same reviewed command return one receipt. A changed page, a missing link or a possible duplicate requires review. The feature starts as an idea. Creating it cannot start work or establish how the app behaves.
+
+### Combined Library rehearsal at 00ea9dd1
+
+The [isolated recipe](combined-checks.md) used the committed source tree, both private Prisma clients and disposable PostgreSQL. An additional scratch check combined [creation from a page](../../lib/build/product-identity-page.db.test.ts) with the [open work fixture](../../lib/build/briefing-work.db.test.ts).
+
+1. Reconcile all 2,460 scanned nodes and 9,289 links. Find the Library page among the 161 pages using its actual source path.
+2. Submit the same shared **Add source** command twice in parallel through the identity handler. Check the returned feature ID, revision 1 and single page link.
+3. Save separate feedback and decisions through the memory handler. Rename the feature to **Import video** at revision 2. Approve the old name as an alias. Create selected discussions, supply synthetic plans and add 205 unrelated jobs.
+4. Repeat the inventory. Check the actual workspace response through Product. Confirm the new name and original Library link. Ask “Improve how we add videos.” Compare the suggested Estio answer with an explicit selection. Check that Substo returns only its own decision and task.
+
+All three scratch checks passed. Estio returned decision 4, feedback 1, one proposal and two queued tasks. The repeat inventory preserved the reviewed link. These checks used simulated sign-in and direct handlers. They did not exercise middleware or send a message to a live agent.
+
+### Remaining first-use work
+
+- **2.2d1c — Routing.** The [host policy](../../lib/auth/host-routing-policy.ts) at this revision blocks the new Product link, memory and identity endpoints even on Estio. Test all three paths through middleware. Keep every other host and unknown child path blocked. Verify access checks and disabled switches after routing.
+- **2.2d2 — Product controls.** Offer existing features on the page first. Show the selected page, purpose, area and edition for a new feature. After a successful refresh, return to that record. For renames, show the effect on open discussions and make the old alias optional. Require a fresh selection when the page revision changes.
+- **More than one feature on a page.** The first handler stops when an existing feature covers the same edition. A page can contain several distinct features. Add a separate review that lists possible matches and lets the owner select an existing record or explicitly confirm a distinct purpose. Recheck the reviewed set at commit. A changed set requires another review. Test two distinct features and two simultaneous attempts to describe one feature.
+- **2.7b — End-to-end acceptance.** Repeat the steps through the owner controls, middleware and private handlers. Capture the agent input separately. This will cover browser serialization, correct routing, receipts and the saved record after reload.
+
+### Verification and limits
+
+All 548 Node tests passed with zero skips. Seven Python recovery tests and focused strict TypeScript passed. The separate full-map check recorded zero changes on repeat. The three scratch checks above do not increase the suite count. Git whitespace checks passed. The test script removed temporary sources, clients and databases. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, signed-in browser, full build, release integration, push or deployment was involved.
