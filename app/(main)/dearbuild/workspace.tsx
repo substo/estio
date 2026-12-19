@@ -48,11 +48,11 @@ const queueLabels = {
 };
 
 /** DearBuild: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
-export default function BuildWorkspace() {
-  return <DearBuildAccess current="Workspace"><Workspace /></DearBuildAccess>;
+export default function BuildWorkspace({ children }: { children?: ReactNode }) {
+  return <DearBuildAccess current="Workspace"><Workspace>{children}</Workspace></DearBuildAccess>;
 }
 
-function Workspace() {
+function Workspace({ children }: { children?: ReactNode }) {
   const { read, command, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<{ version: number; data: Data | null; receivedAt: number | null; failed: boolean }>({ version: 0, data: null, receivedAt: null, failed: false });
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -187,6 +187,7 @@ function Workspace() {
             {paused ? "Resume queue" : "Pause queue"}
           </FormButton>}
         </div>
+        {children}
         <FormButton ref={settingsButton} size="sm" className="ml-auto" onClick={() => setSettings(!settings)} aria-expanded={settings}
           aria-controls={settings ? "dearbuild-settings" : undefined} icon={<Settings2 aria-hidden className="h-4 w-4" />}>Settings</FormButton>
       </header>

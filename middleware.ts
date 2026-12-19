@@ -1,5 +1,7 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
+import { initialReviewDocument, finishReviewDocument } from "@/lib/auth/review-document";
+import { documentHeader } from "@/lib/auth/review-navigation";
 import { forwardingRejection } from "@/lib/ops/action-forwarding";
 import { APP_DOMAIN, APP_URL, SYSTEM_DOMAINS } from "@/lib/app-config";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
@@ -268,6 +270,17 @@ function withPublicSiteHeaders(response: NextResponse) {
 // Standard Middleware for Production (Live Keys)
 // With Live Keys, Clerk handles domain logic natively.
 export default async function middleware(req: NextRequest, evt: any) {
+  const path = req.nextUrl.pathname;
+  if (path === reviewPath || (path !== "/dearbuild" && path !== "/studio/library" && !req.headers.has(documentHeader))) {
+    return routeRequest(req, evt);
+  }
+  const candidate = initialReviewDocument(req);
+  const response = await routeRequest(req, evt);
+  if (response) finishReviewDocument(req, response, candidate);
+  return response;
+}
+
+async function routeRequest(req: NextRequest, evt: any) {
   // Reserve the entire namespace before any tenant resolution, public rewrite or static-file bypass.
   const buildRoute = dearBuildRoute(req.nextUrl.pathname);
   if (buildRoute && (buildRoute === "blocked" || getRequestBrand(req) !== "estio")) {

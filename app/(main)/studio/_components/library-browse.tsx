@@ -11,19 +11,21 @@ import { LibrarySearchResults } from "./library-search";
 import { LibraryToolbar } from "./library-toolbar";
 import { isSearching, readSearchRequest, type SearchRequest, type SearchResult } from "@/lib/studio/library-search-policy";
 
-export function LibraryBrowse({ locationId, records, view, platform, page, hasNext, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
+export function LibraryBrowse({ children, locationId, records, view, platform, page, hasNext, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
   locationId: string; records: LibraryCardRecord[]; view: "sources" | "channels"; platform: string; page: number; hasNext: boolean;
   showArchived?: boolean; search?: SearchRequest; results?: SearchResult[];
   /** The server kill switch allows Trends for this Location: show the Trends tab. */
   trendsAvailable?: boolean;
   monitoring?: Record<string, ReactNode>;
   monitoringError?: string;
+  children?: ReactNode;
 }) {
   const searching = Boolean(search && isSearching(search));
   const filteredEmpty = Boolean(platform || page > 0);
   return <div className="fm-frame">
   <main className="fm-page" style={{ width: "min(94%, 72rem)" }}>
     <header className="fm-page-head"><h1 className="fm-title fm-title--compact">Research library</h1><LibraryAddDialog key={locationId} locationId={locationId} libraryPlacement="studio.library.add-source" /></header>
+    {children}
     <LibraryToolbar key={JSON.stringify([view, platform, search, showArchived])} request={search ?? readSearchRequest({ archived: showArchived ? "1" : undefined })} view={view} platform={platform} />
     {searching && search ? <LibrarySearchResults request={search} results={results ?? []} locationId={locationId} view={view} platform={platform} /> : <>
     <LibraryViewTabs active={view} trendsAvailable={trendsAvailable} platform={platform} showArchived={showArchived} />

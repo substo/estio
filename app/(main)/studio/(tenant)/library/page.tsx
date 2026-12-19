@@ -1,3 +1,4 @@
+import { reviewDocument } from "@/app/(main)/_review/document";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { notFound } from "next/navigation";
 import { listStudioLibrary } from "@/lib/studio/library";
@@ -43,7 +44,12 @@ export default async function StudioLibraryPage({ params, searchParams }: {
   const channelControls = workspace ? Object.fromEntries(result.records.map(record => [record.id,
     <WatchedChannelMonitoring workspace={workspace} channelRecordId={record.id} channelTitle={record.title} archived={record.archived} />,
   ])) : undefined;
+  const entry = view === "sources" && !Object.keys(query).length && result.access.app === "estio"
+    ? await reviewDocument({ path: "/studio/library", searchParams: query, view, locationId, access: result.access })
+    : null;
   return <LibraryBrowse locationId={locationId} records={result.records} view={view} platform={platform} page={result.page} hasNext={result.hasNext} showArchived={showArchived} search={search} results={results ?? undefined}
     monitoring={channelControls} monitoringError={monitoring && !monitoring.ok && monitoring.error.status === 503 ? monitoring.error.message : undefined}
-    trendsAvailable={trendsAvailable} />;
+    trendsAvailable={trendsAvailable}>
+    {entry}
+  </LibraryBrowse>;
 }

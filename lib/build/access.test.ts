@@ -34,6 +34,7 @@ function fixture() {
         calls.push("design"); return null;
       } },
     } },
+    "@/app/(main)/_review/document": { reviewDocument: async () => { calls.push("hint"); return null; } },
     "./workspace": { default: "workspace" }, "./design-page": { default: "design" }, "./design-page.css": {},
     "./design-system": design, "./contract": { id, sameOrigin }, "./inventory-evidence": { inventoryRepository }, "./store": { BuildConflict: class extends Error {} },
     "@/lib/build/scanner": {}, "@/lib/build/external": {},
@@ -92,7 +93,7 @@ test("direct requests fail before workspace data, design, redirects, reads or wr
     { realm: "substo" }, { host: "substo.com" }, { host: "customer.example" }, { host: "" }]) {
     Object.assign(identity, valid, change);
     for (const { page, legacy, suffix } of pages) {
-      await assert.rejects(page(), /not found/);
+      await assert.rejects(page({ searchParams: Promise.resolve({}) }), /not found/);
       const response = await legacy(new Request(`https://estio.co/admin/platform/build${suffix}`));
       assert.equal(response.status, 404);
       assert.equal(response.headers.get("location"), null);
@@ -108,7 +109,7 @@ test("Estio administrator can open both pages and legacy URLs preserve repeated 
   const { calls, pages, api } = fixture();
   assert.equal(design.designSystems.form.page, "/dearbuild/design");
   for (const { suffix, page, legacy } of pages) {
-    assert.equal(await page(), suffix ? "design" : "workspace");
+    assert.equal(await page({ searchParams: Promise.resolve({}) }), suffix ? "design" : "workspace");
     const query = "?q=hello%20world&q=two%2Bthree&next=https%3A%2F%2Fother.example";
     const response = await legacy(new Request(`https://estio.co/admin/platform/build${suffix}${query}`));
     assert.equal(response.status, 307);
@@ -124,7 +125,7 @@ test("Estio administrator can open both pages and legacy URLs preserve repeated 
     const response = await api.POST(new Request(url, { method: "POST", headers: { origin }, body: "{}" }));
     assert.equal(response.status, origin === "https://estio.co" ? 200 : 403);
   }
-  assert.deepEqual(calls, ["design", "read", "open", "past", "conversation", "guide", "task", "path", "operator"]);
+  assert.deepEqual(calls, ["hint", "design", "read", "open", "past", "conversation", "guide", "task", "path", "operator"]);
 });
 
 test("bearer roles fail closed before parsing or data access and rotate independently", async () => {
