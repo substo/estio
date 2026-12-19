@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import test from "node:test";
+import {
+  associationCommandFor, associationHistoryFor, associationReceiptFor, associationReviewFor,
+} from "@/lib/build/review-note-association-api";
+import { importVideo, memory, note, openCompareOwner, renamed, search } from "./compare-owner-journey.test.fixture";
+import { denied } from "./offline-browser";
+
+const bin = process.env.DEARBUILD_TEST_PG_BIN;
+const route = "POST /api/build/review-note-association";
+const { eventId } = note;
+const reason = "  Keep <b>my words</b> 📝.\n  ";
+const outcome = "  Keep one copy.\nKeep all my notes.  ";
+
+test("the original owner files, recovers a lost reply after removal, corrects and removes through the real handlers", {
+  skip: !bin, timeout: 60_000,
+}, async t => {
+  const key = "DEARBUILD_ASSOCIATION_REVIEW_KEY";
+  const previous = process.env[key];
+  process.env[key] = randomBytes(32).toString("hex");
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  const { page, state, next, post, revokeOwner, renameImport } = await openCompareOwner(t, bin!);
+  const dialog = page.getByRole("dialog", { name: "Saved comments" });
+  const filing = dialog.getByRole("region", { name: "Comment filing" });
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).press("Enter");
+  const select = (name: string) => filing.getByRole("radio", { name: new RegExp("^" + name) }).press("Space");
+  const why = filing.getByRole("textbox", { name: "Why (optional)" });
+  const result = filing.getByRole("textbox", { name: "Intended result (optional)" });
+  const read = { action: "review", eventId };
+  async function review(revision: number) {
+    const call = await next(route);
+    assert.deepEqual(call.input, read);
+    const snapshot = associationReviewFor(eventId, revision).parse(call.output);
+    assert.ok(snapshot);
+    assert.equal(snapshot.current?.revision ?? 0, revision);
+    await filing.getByText("Current filing", { exact: true }).waitFor();
+    assert.equal(await filing.getByRole("radio", { checked: true }).count(), 0);
+    assert.equal(await filing.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    return snapshot;
+  }
+  await next("GET /api/build");
+  await press("Saved comments");
+  assert.deepEqual((await next(memory)).input, { action: "recent-review-notes" });
+  await dialog.getByRole("button", { name: /Add source in the Library header/ }).press("Enter");
+  assert.deepEqual((await next(memory)).input, { action: "read-review-note", eventId });
+  await press("Review filing");
+  await review(0);
+  await select(importVideo.name);
+  await select("Idea");
+  await why.fill(reason);
+  await result.fill(outcome);
+  await renameImport();
+  const [original, before, ...other] = await state();
+  assert.equal(before.length, 0);
+  await press("Confirm filing");
+  await next(route, { status: 409 });
+  await filing.getByRole("alert").filter({ hasText: "changed" }).waitFor();
+  assert.equal(await filing.getByRole("radio").count(), 0);
+  await press("Refresh filing");
+  const first = await review(0);
+  assert.equal(await why.inputValue(), reason);
+  assert.equal(await result.inputValue(), outcome);
+  await select(renamed);
+  await select("Idea");
+  await press("Confirm filing");
+  const lost = await next(route, { loseReceipt: true });
+  const command = associationCommandFor(first).parse(lost.input);
+  assert.deepEqual(command.target, { id: importVideo.id, revision: 2 });
+  assert.equal(command.disposition, "idea");
+  assert.equal(command.reason, reason);
+  assert.equal(command.outcome, outcome);
+  const receipt = associationReceiptFor(command).parse(lost.output);
+  assert.equal(receipt?.revision, 1);
+  await filing.getByText("Retry same change").waitFor();
+  assert.equal(await filing.getByRole("textbox").count(), 0);
+  assert.equal(await filing.locator("b").count(), 0);
+
+  // The same owner corrects and removes elsewhere while this browser lacks receipt 1.
+  for (const [index, target] of [search.id, null].entries()) {
+    const snapshot = associationReviewFor(eventId, index + 1).parse(await post(route, read));
+    assert.ok(snapshot);
+    const option = snapshot.options.find(o => (o.target?.id ?? null) === target);
+    const change = associationCommandFor(snapshot).parse({ ...option, eventId, disposition: target ? "request" : "undecided" });
+    assert.equal(associationReceiptFor(change).parse(await post(route, change))?.revision, index + 2);
+  }
+  await press("Retry same change");
+  const retry = await next(route);
+  assert.ok(retry.body === lost.body);
+  assert.deepEqual(associationReceiptFor(command).parse(retry.output), receipt);
+  await filing.getByText("Change 1 was saved.").waitFor();
+  assert.equal(await filing.getByText("Current filing", { exact: true }).count(), 0);
+  assert.equal((await review(3)).current?.target, null);
+  await filing.getByText("Unfiled · Assignment removed").waitFor();
+  assert.equal(await why.inputValue(), "");
+  assert.equal(await result.inputValue(), "");
+
+  for (const [index, target] of [importVideo.id, search.id, null].entries()) {
+    await select(index === 0 ? renamed : target ? search.name : "Remove assignment");
+    await select(index === 0 ? "Idea" : target ? "Request" : "Undecided");
+    await why.fill("Reason " + index);
+    await result.fill(index === 1 ? outcome : "   ");
+    await press(target ? "Confirm filing" : "Confirm removal");
+    await next(route);
+    const { current } = await review(4 + index);
+    assert.equal(current?.target?.id ?? null, target);
+    assert.equal(current?.disposition, ["idea", "request", "undecided"][index]);
+    assert.equal(current?.reason, "Reason " + index);
+    assert.equal(current?.outcome, index === 1 ? outcome : null);
+  }
+  await press("Refresh filing");
+  const last = await review(6);
+  await press("View correction history");
+  const history = await next(route);
+  assert.deepEqual(history.input, { action: "history", eventId });
+  assert.deepEqual(associationHistoryFor(last).parse(history.output)?.items.map(i => i.revision), [6, 5, 4, 3, 2, 1]);
+  await filing.getByRole("listitem").last().getByText(reason.trim()).waitFor();
+  assert.equal(await filing.getByRole("listitem").count(), 6);
+  for (const text of [note.comment, note.goal]) assert.equal(await dialog.getByText(text.trim()).textContent(), text);
+  const [saved, changes, ...rest] = await state();
+  assert.deepEqual(saved, original);
+  assert.equal(changes.length, 6);
+  assert.deepEqual(rest, other);
+  await revokeOwner();
+  await press("Refresh filing");
+  await next(route, { status: 403 });
+  await denied(page);
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+});

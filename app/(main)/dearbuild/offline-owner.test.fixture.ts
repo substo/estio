@@ -43,6 +43,7 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     "GET /api/build": workspace.GET,
     "POST /api/build": workspace.POST,
     "POST /api/build/product-link": (await import("../../api/build/product-link/route")).POST,
+    "POST /api/build/review-note-association": (await import("../../api/build/review-note-association/route")).POST,
     "POST /api/build/product-memory": (await import("../../api/build/product-memory/route")).POST,
     "POST /api/build/product-identity": (await import("../../api/build/product-identity/route")).POST,
   };
@@ -69,7 +70,7 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
       return handlers[route](req);
     });
     assert.equal(result.status, status, route);
-    assert.equal(result.headers.get("cache-control"), route.includes("/product-") ? "private, no-store" : "no-store");
+    assert.equal(result.headers.get("cache-control"), route.includes("/api/build/") ? "private, no-store" : "no-store");
     const text = await result.text();
     const output: unknown = JSON.parse(text);
     return { status: result.status, text, output };

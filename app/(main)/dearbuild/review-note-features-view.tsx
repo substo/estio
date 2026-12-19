@@ -5,6 +5,8 @@ import { FormButton } from "@/components/form";
 import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest, type ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
 import { BuildRequestError } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
+import type { FilingSession } from "./use-comment-filing";
+import { CommentFiling } from "./review-note-filing";
 import { readReviewOverview, reviewFeatureIsCurrent, ReviewNoteOverview, type ReviewFeature, type ReviewOverview } from "./review-note-overview";
 
 type Comparison = { status: "loading" | "unavailable" | "invalid" | "missing" | "changed" }
@@ -39,10 +41,12 @@ const placements = {
   unknown: "The saved target gives no clear match.",
 } satisfies Record<ReviewFeature["placement"], string>;
 
-export function ReviewNoteFeaturesView({ eventId, session, disable, children }: {
+export function ReviewNoteFeaturesView({ eventId, session, disable, filing, missing, children }: {
   eventId: string;
   session: ProductMemorySession;
   disable: () => void;
+  filing: FilingSession;
+  missing: () => void;
   children: ReactNode;
 }) {
   const [comparison, setComparison] = useState<Comparison>();
@@ -113,26 +117,28 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, children }: 
     <div hidden={inspecting}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="min-w-0 space-y-3">{children}</div>
-        <section aria-labelledby={heading} className="min-w-0 space-y-3 border-t border-form-line pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
-          <h3 id={heading} className="font-medium">Library features</h3>
-          <FormButton ref={compareButton} size="sm" onClick={() => void compare()}
-            aria-disabled={comparison?.status === "loading" || comparison?.status === "invalid"}>Compare features</FormButton>
-          {comparison?.status === "loading" && <p role="status">Checking Library features…</p>}
-          {comparison?.status === "invalid" && <p role="alert">DearBuild couldn’t request the feature comparison.</p>}
-          {comparison?.status === "unavailable" && <p role="alert">Couldn’t load the feature comparison. Use Compare features to try again.</p>}
-          {comparison?.status === "missing" && <p role="status">Feature comparison is unavailable for this saved comment.</p>}
-          {comparison?.status === "changed" && <p role="status">Product changed. Use Compare features to check the latest choices.</p>}
-          {comparison?.status === "ready" && <>
-            <p role="status">{reasons[comparison.result.reason]}</p>
-            {comparison.result.candidates.length > 0 && <>
-              <p className="fm-meta">You can inspect a feature and leave this comment unfiled.</p>
-              <ul className="space-y-2">
-                {comparison.result.candidates.map(feature => <FeatureChoice key={feature.id} feature={feature}
-                  inspect={button => void inspect(feature, button)} />)}
-              </ul>
+        <CommentFiling eventId={eventId} filing={filing} canRequest={session.canRequest} missing={missing}>
+          <section aria-labelledby={heading} className="space-y-3">
+            <h3 id={heading} className="font-medium">Library features</h3>
+            <FormButton ref={compareButton} size="sm" onClick={() => void compare()}
+              aria-disabled={comparison?.status === "loading" || comparison?.status === "invalid"}>Compare features</FormButton>
+            {comparison?.status === "loading" && <p role="status">Checking Library features…</p>}
+            {comparison?.status === "invalid" && <p role="alert">DearBuild couldn’t request the feature comparison.</p>}
+            {comparison?.status === "unavailable" && <p role="alert">Couldn’t load the feature comparison. Use Compare features to try again.</p>}
+            {comparison?.status === "missing" && <p role="status">Feature comparison is unavailable for this saved comment.</p>}
+            {comparison?.status === "changed" && <p role="status">Product changed. Use Compare features to check the latest choices.</p>}
+            {comparison?.status === "ready" && <>
+              <p role="status">{reasons[comparison.result.reason]}</p>
+              {comparison.result.candidates.length > 0 && <>
+                <p className="fm-meta">Viewing a feature leaves the filing unchanged.</p>
+                <ul className="space-y-2">
+                  {comparison.result.candidates.map(feature => <FeatureChoice key={feature.id} feature={feature}
+                    inspect={button => void inspect(feature, button)} />)}
+                </ul>
+              </>}
             </>}
-          </>}
-        </section>
+          </section>
+        </CommentFiling>
       </div>
     </div>
     {overview && <ReviewNoteOverview read={changed ? { feature: overview.feature, status: "changed" } : overview}

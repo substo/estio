@@ -7,6 +7,7 @@ import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { recentReviewNotes, reviewNoteDetail, type RecentReviewNotes, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { BuildRequestError } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
+import { useFilingSession } from "./use-comment-filing";
 import { ReviewNoteFeaturesView } from "./review-note-features-view";
 
 type Read<T> = { state: "loading" | "failed" | "invalid" } | { state: "ready"; data: T };
@@ -39,6 +40,7 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
   const previousRow = useRef<HTMLButtonElement | null>(null);
   const selected = detail?.eventId;
   const unavailable = session.disabled || closedByServer;
+  const filing = useFilingSession(unavailable);
   const open = list !== null && !unavailable;
   useLayoutEffect(() => () => { requestVersion.current++; }, []);
   useLayoutEffect(() => {
@@ -135,7 +137,11 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
             <FormButton size="sm" onClick={() => { back.current?.focus(); loadDetail(detail.eventId); }}>Retry comment</FormButton>
           </>}
           {detail.result.state === "ready" && (detail.result.data
-            ? <ReviewNoteFeaturesView key={detail.eventId} eventId={detail.eventId} session={session} disable={disable}>
+            ? <ReviewNoteFeaturesView key={detail.eventId} eventId={detail.eventId} session={session} disable={disable}
+              filing={filing} missing={() => {
+                back.current?.focus();
+                setDetail({ eventId: detail.eventId, result: { state: "ready", data: null } });
+              }}>
               <OriginalComment note={detail.result.data} />
             </ReviewNoteFeaturesView>
             : <p role="status">This saved comment is unavailable.</p>)}
