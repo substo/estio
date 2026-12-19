@@ -87,10 +87,10 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 
 ### Remaining worker work
 
-- **2.1b4c** verifies incoming inventory on the server against independent evidence for the registered repository and reviewed revision. A valid worker request alone cannot establish that the submitted map is complete.
+- **2.1b5d** binds the pilot worker to its authenticated identity and repository. Separate the external reporting credential from the credential used for worker operations.
 - **2.1b5b2** binds each dispatch and completion to a specific claim attempt. Keep the stable action ID for private receipts and recovery. Reject delayed messages from earlier attempts even when the worker and job are unchanged.
 - Distinguish out-of-order progress under the same live lease from messages that arrive after a lease ends. Confirm a stopped writer independently before any takeover. Expiry alone cannot authorize a retry.
-- Bind authenticated worker identity to project, repository and permitted operations. Verify the approved source on the server before replacing the map. Tie a watch report to the poll, worker, project and reference revision that requested it.
+- Tie a watch report to the poll, worker, project and reference revision that requested it.
 - Isolate checkpoints, cached evidence and delivery artifacts by trusted identity. Preserve earlier files during recovery. Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
 
 ### Combined evidence at 3d72dc31
@@ -136,3 +136,24 @@ The [current Product view](../../lib/build/features.ts) uses stored IDs for conf
 1. **2.2a — Resolve identity offline.** Use authorized records and synthetic tests while the remaining 2.1 controls are under development. Prefer explicit IDs and confirmed aliases. Keep edition and project restrictions. Show ambiguous matches for review. A route move or similar name alone cannot transfer a decision.
 2. **2.2b — Persist confirmed identity.** After the project access checks, reuse existing nodes and edges. Keep the stable ID across renames. Retain previous names and approved keys with their source. Require an expected revision on edits. Test conflicting names, overlapping projects, retries, old links and a restored database.
 3. **2.2c — Connect the Product view and conversations.** Resolve approved prior links to the same subject. Preserve the old view of moved pages. Keep proposals separate when ownership is uncertain. Check a fresh conversation, the original task and both edition filters before adding decision history in 2.3.
+
+## Task 2.1b4c — Independent inventory evidence
+
+Included `dfa80a75` from `t3/dearbuild-inventory-provenance` as `b26a6fb3`. The [HTTP inventory handler](../../app/api/build/worker/route.ts) requires independent evidence for the complete map. It checks the reviewed revision, canonical repository, project, source files, content hashes, imports and uncertainty flags. Reconciliation locks the matching registered repository through commit. Synthetic database fixtures can still supply maps directly. No HTTP caller can request that mode.
+
+**Rollout prerequisite.** Follow the [operator guide](inventory-provenance.md). Supply the exact `BUILD_INVENTORY_EVIDENCE` on the server for each reviewed revision. Keep the worker's `REVIEWED_HEAD` separate. Missing or mismatched evidence returns HTTP 409. This check grants no permission to start a worker or dispatch work.
+
+### Planned automation with Phase 4.4
+
+The [release script](../../deploy-local-build.sh) already gets a fixed `RELEASE_REVISION` from [the candidate check](../../scripts/deploy-candidate.cjs). It rechecks immutable inputs and the deployment lease before staging. Use these controls to avoid copying evidence by hand. This is a proposed integration. No release script or server setting changed here.
+
+1. For a revision authorized for inventory, run the [offline generator](../../scripts/build-inventory-evidence.ts) once against the canonical Git objects. Compare the output's project, repository and exact revision with the reviewed inputs. Record the tooling revision. Never infer approval from a moving branch or from the worker.
+2. Stage the verified value privately with that web slot, alongside `ESTIO_WEB_REVISION`. Preserve the previous slot's value for rollback. Keep the evidence out of uploaded source, shared environment files, browser responses and logs.
+3. Allow automated replacement only after the [authoritative release manifest](../release-workflow.md) confirms the serving revision, build and slot after soak. Reject staged or draining slots. Drain old inventory writes before switching authority. A local marker alone cannot settle competing writes across slots.
+4. Rehearse a failed switch, rollback, stale worker, mismatched digest and repeated successful scan. Preserve the previous map on failure. Report the mismatch for review. Keep worker startup and user approval separate from release publication.
+
+### Combined verification at 461012aa
+
+Extended the [rehearsal](combined-checks.md) to call the real POST handler locally with a synthetic credential and a disposable database. The approved Git objects and an independent scan of the clean candidate agreed on 2,437 files, 9,163 links and 161 pages. Missing configuration and a structurally valid but partial scan both returned HTTP 409. A second full scan made no changes. The test hid the synthetic receipt and rejected reuse of the authorization.
+
+All 310 Node tests passed with zero skips, together with seven recovery tests, focused strict TypeScript and whitespace checks. The Node tests ran one file at a time. Temporary clients and database clusters were removed. The clean unpublished task checkout had no compiler cache to reclaim. No production configuration, activation, release merge, full application build, push or deployment was part of this verification.
