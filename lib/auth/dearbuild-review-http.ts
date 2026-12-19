@@ -68,10 +68,31 @@ function validReviewNames(h: Headers) {
   return true;
 }
 
-export function reviewInput(req: Request) {
+// Do not accept navigation, Flight, forwarded actions, identity hints or
+// evidence supplied by the fetch caller. Check normalized aliases too.
+const canonical = ["host", "origin", "referer", "cookie", "content-type", "content-length", "sec-fetch-mode",
+  "sec-fetch-site", "sec-fetch-dest", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-for"];
+const controls = /^(?:x?middleware|nextrouter|nextaction|nexturl|rsc|xnextjs|purpose|secpurpose|xpurpose|xmoz|secfetchuser|xestioinitialdocument|xestioactionhop)/;
+const overrides = /^(?:x?original|x?rewrite|xhost|xrealhost|xurlscheme|xhttpmethod|xmethodoverride|xactionforwarded|proxyauthorization|authorization|forwarded|contentencoding|transferencoding)/;
+const claims = /^x?(?:estio)?(?:seed|commitment|generation|publication|render|reserved|reservation|proof|credential|reference|user|reviewer|release|revision|slot|sourcefingerprint|fingerprint|build|project|environment|edition|realm|origin|location|actor|session|target|route)(?:id|key|slug|context|template)?$/;
+const credentials = /^x?(?:estio)?(?:review|mode|protocol|action|tabproof|grant|sessiontoken|launch|document|bearer)/;
+
+export function reservedReviewHeaders(h: Headers) {
+  for (const name of h.keys()) {
+    const key = name.replace(/[^a-z0-9]/g, "");
+    if (controls.test(key) || overrides.test(key) || credentials.test(key) || key.includes("prefetch") ||
+        (name !== "origin" && claims.test(key)) ||
+        (key.startsWith("xforwarded") && !canonical.includes(name)) ||
+        canonical.some(field => key === field.replaceAll("-", "") && name !== field)) return false;
+  }
+  return !h.get("accept")?.toLowerCase().includes("text/x-component");
+}
+
+export function reviewPostInput(req: Request) {
   const h = req.headers;
   const action = h.get(actionHeader), proof = h.get(proofHeader), launch = h.get(launchHeader);
   const reference = h.get(referenceHeader);
+  const opener = action === "issue" || action === "begin" || action === "cancel";
   // Headers joins repeated fields with a comma. Never split or select one.
   if (reference !== null && (action !== "exchange" || !/^[0-9a-f]{64}$/.test(reference))) return null;
   const tenant = h.get("x-studio-tenant");
@@ -85,11 +106,18 @@ export function reviewInput(req: Request) {
       (h.has("x-forwarded-port") && h.get("x-forwarded-port") !== "443") ||
       h.has("next-action") || h.has("x-action-forwarded") || h.has("x-http-method-override") ||
       h.has("proxy-authorization") || h.has("x-middleware-set-cookie") || h.has("x-middleware-override-headers") ||
-      h.get("referer") !== (action === "issue" ? "https://estio.co/dearbuild" : "https://estio.co/studio/library") ||
-      !tenant || !/^[A-Za-z0-9_-]{1,255}$/.test(tenant) || !proof || !/^[0-9a-f]{64}$/.test(proof)) return null;
+      h.get("referer") !== (opener ? "https://estio.co/dearbuild" : "https://estio.co/studio/library") ||
+      !tenant || !/^[A-Za-z0-9_-]{1,255}$/.test(tenant)) return null;
   if (!validReviewNames(h)) return null;
   const cookies = reviewCookies(raw, tenant);
   if (!cookies) return null;
+  if (action === "begin" || action === "cancel" || action === "collect") {
+    if (proof !== null || launch !== null || !reservedReviewHeaders(h) ||
+        h.get("content-type") !== "text/plain;charset=UTF-8" ||
+        h.get("content-length") !== (action === "collect" ? "97" : "75")) return null;
+    return { action, reservation: true } as const;
+  }
+  if (!proof || !/^[0-9a-f]{64}$/.test(proof)) return null;
   if (action === "issue") {
     if (launch !== null || cookies.size >= maxLaunches || raw.length + newCookieBytes > maxCookieBytes) return null;
     return { action, proof, cookies } as const;
@@ -99,6 +127,12 @@ export function reviewInput(req: Request) {
   const value = cookies.get(launch);
   if (!value || value[0] !== (action === "exchange" ? "g" : "s")) return null;
   return { action, proof, launch, secret: value.slice(2), reference } as const;
+}
+
+// The document service and existing ticket callers accept credentials only.
+export function reviewInput(req: Request) {
+  const input = reviewPostInput(req);
+  return input && !("reservation" in input) ? input : null;
 }
 
 export function sameReviewHeaders(req: Headers, ambient: Headers) {

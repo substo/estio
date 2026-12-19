@@ -6,7 +6,7 @@ import { forwardingRejection } from "@/lib/ops/action-forwarding";
 import { APP_DOMAIN, APP_URL, SYSTEM_DOMAINS } from "@/lib/app-config";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { associationCandidate } from "@/lib/auth/association-request";
-import { reviewEnabled, reviewHeaders, reviewInput } from "@/lib/auth/dearbuild-review-http";
+import { reviewEnabled, reviewHeaders, reviewPostInput } from "@/lib/auth/dearbuild-review-http";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
@@ -291,18 +291,20 @@ async function routeRequest(req: NextRequest, evt: any) {
     return new NextResponse("Not Found", { status: 404 });
   }
   const association = req.nextUrl.pathname === associationPath;
+  const privatePost = association || req.nextUrl.pathname === reviewPath;
   const rejected = forwardingRejection(req.method, req.headers);
   if (rejected) {
-    return new NextResponse(null, { status: rejected, headers: association ? reviewHeaders : { "Cache-Control": "no-store" } });
+    return new NextResponse(null, { status: rejected, headers: privatePost ? reviewHeaders : { "Cache-Control": "no-store" } });
   }
-  if (association || req.nextUrl.pathname === reviewPath) {
+  if (privatePost) {
     const deny = () => new NextResponse(null, { status: association ? 403 : 404, headers: reviewHeaders });
     try {
-      if (association) {
-        if (!associationCandidate(req)) return deny();
-      } else if (!reviewEnabled() || !reviewInput(req)) return deny();
+      const review = !association && reviewEnabled() && reviewPostInput(req);
+      if (association ? !associationCandidate(req) : !review) return deny();
       const result = await clerkHandler(req, evt);
       if (!result || result.status !== 200 || result.headers.has("location")) return deny();
+      if (review && "reservation" in review &&
+          (result.headers.has("set-cookie") || result.headers.has("x-middleware-set-cookie"))) return deny();
       // Clerk can decorate NextResponse.next() as a rewrite to the same URL.
       const rewrite = result.headers.get("x-middleware-rewrite");
       if (rewrite !== null ? rewrite !== req.url : result.headers.get("x-middleware-next") !== "1") return deny();
