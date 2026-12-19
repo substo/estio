@@ -218,3 +218,28 @@ The local candidate includes the [Review host hook](review-host-signals.md) from
 Two additional tests failed on `64b33b5e`. The fixture launched a valid session and delayed a matching tenant response after a focus event. The test ran once on the opener and once on Library. In both cases the session ended before the matching response arrived. The hook temporarily returned no identity. The handshake checks every 250 milliseconds and treated that state as permanent loss of access.
 
 For 3.2c2b2a, pause actions while either host checks the same identity. Preserve the existing deadlines. Allow continued use only after both tabs revalidate successfully. End the session on denial, changed identity, timeout, lost tab or expiry. Test late responses and prevent silent resubmission. Repeat both slow cases with the page components before enabling Review.
+
+## 3.4b2b and 3.3c — Save a comment and recover its receipt
+
+The local candidate includes the [private note action](review-note-http.md) from `65e7d96a` as `cbfd3cfc` and the [editor](review-editor.md) from `8f2b50b8` as `1a8c3e9a`. The [Next handler](../../app/api/build/review/route.ts) still has no production capture verifier. Review remains disabled. No application page mounts this editor.
+
+### Lost response after save
+
+A temporary extension to the [endpoint test](../../lib/build/review-endpoint.db.test.ts) used the [editor fixture](../../tests/dearbuild-picker/review-editor.test.fixture.tsx) in Chrome. It intercepted HTTPS in two Library tabs. The test supplied Host and Fetch Metadata, simulated Clerk and used real browser cookies. A test adapter took the editor's exact prepared body and submitted it from the original tab. The requests passed through Estio middleware. Only the internal handler received synthetic document and publication evidence.
+
+1. With the fixture settings on, the exported handler returned an empty 403 before reading a valid note. No row appeared.
+2. With matching synthetic evidence, the internal handler saved a page note. An exact retry returned the same event ID and time. Extra whitespace, a different session, a mismatched launch and a publication one microsecond later all failed. The two session cookies remained intact.
+3. In the first tab, the reviewer entered two lines, an emoji and a goal for the Library header action. The test withheld the successful receipt and reported an interrupted request to the editor. The editor made no second attempt on its own.
+4. The reviewer pressed Enter on **Try again**. The second body matched the first byte for byte. The handler returned the original receipt. The editor displayed **Comment saved**. PostgreSQL contained one header note alongside the earlier page note. The comment, goal, surrounding spaces, placement key and request digest matched. Each tab could still end its own session.
+
+### Verification and limits
+
+The endpoint run passed 176 focused tests at `cbfd3cfc`. The editor run passed 79 focused tests at `1a8c3e9a`. The runs overlap. Both had zero skips. Strict targeted TypeScript, seven Python recovery tests and [migration rehearsals](combined-checks.md) passed on each run. The latter inventory found 2,502 nodes, 9,476 links and 161 pages. A repeat scan changed zero records. The checks used disposable PostgreSQL and private Prisma clients. Both clean, unpublished task checkouts remain available for integration. Neither had application build output.
+
+### Next acceptance checks
+
+- **3.3d** — Connect the first-party picker to the editor in the real Library fixture. Block underlying controls during selection. Keep the draft if a target disappears. Require explicit reattachment.
+- **3.4b2b2** — Connect Save inside the [tab handshake](review-handshake.md) after the [Location fix](#slow-location-check-after-switching-tabs). Repeat the lost response with the actual adapter. Suppress late results on exit. Never send a paused draft automatically.
+- **3.4b2c** — Verify the original document, active session and serving publication. Test a release change during the transaction. Repeat with signed-in Next dispatch and production-equivalent forwarding before activation.
+- **3.5a** — Retrieve a stored observation under current reviewer or owner authority. Test leaving Review and returning after a rename. Retain the original comment, goal and placement. Do not rely on an expired ticket or event ID for access.
+- **3.5b** — Show the confirmed feature, approved guidance and pending work. Test two distinct purposes on one page. Require a deliberate choice on ambiguity. Preserve a correction separately and verify that the original note remains intact. A saved comment starts no work.
