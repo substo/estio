@@ -55,8 +55,9 @@ PRISMA_CLI_VERSION="${PRISMA_CLI_VERSION:-6.19.0}"
 PRISMA_SCHEMA_SYNC_MODE="${PRISMA_SCHEMA_SYNC_MODE:-migrate-only}"
 
 # Keep previous color process alive briefly after traffic switch to reduce abrupt cutovers.
-# Override with DRAIN_SECONDS=0 for immediate cleanup.
+# Only idle slots retire early. Zero skips the grace, never the ownership or socket checks.
 DRAIN_SECONDS="${DRAIN_SECONDS:-900}"
+[[ "$DRAIN_SECONDS" =~ ^[0-9]{1,5}$ ]] || exit 2
 # Verify proxy health for this many seconds after switch. Roll back on failure.
 SWITCH_SOAK_SECONDS="${SWITCH_SOAK_SECONDS:-20}"
 # Token identifies this deploy so stale delayed cleanups cannot delete the live slot.
@@ -131,6 +132,13 @@ assert_release_input() {
     guard_ssh "$SERVER" "$GUARD_REMOTE check $DEPLOY_TOKEN $LIVE_REVISION"
 }
 assert_release_input
+# Only pass a specific incident after its targeted regression check succeeds.
+VERIFIED_INCIDENT="${ESTIO_TESTED_INCIDENT:--}"
+[[ "$VERIFIED_INCIDENT" == "-" || "$VERIFIED_INCIDENT" =~ ^[a-z]+-[0-9]{13}$ ]] || exit 2
+check_previous_handoff() {
+    ssh $SSH_OPTS $SERVER python3 - admit < scripts/web-slot.py
+}
+check_previous_handoff
 # Read-only production diagnostics, captured while this release holds the lease (opt out with DEPLOY_DIAGNOSTICS=0). Never fails the deploy.
 if [ "${DEPLOY_DIAGNOSTICS:-1}" != "0" ]; then
     echo "🩺 Capturing production diagnostics (PM2, app error log, cron, kernel, Caddy)..."
@@ -399,12 +407,35 @@ assert_release_input
 echo "📁 Preparing target directory ($TARGET_DIR)..."
 # A skipped worker may still have its kernel cwd in the inactive slot.
 # Refuse to erase its files unless this release also restarts that worker.
+check_previous_handoff
 ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$DEPLOY_RUNTIME_SCOPE" "$SCRAPE_WORKER_APP_NAME" "$STUDIO_WORKER_APP_NAME" <<'WORKER_PREFLIGHT'
     set -euo pipefail
     target_dir="$1"
     runtime_scope="$2"
     worker_name="$3"
     studio_worker_name="$4"
+    # No release may erase an active CRM worker or a web slot still draining.
+    target_color=${target_dir##*-}
+    if [[ -f /home/martin/estio-app/.next/legacy-crm ]]; then
+        echo 'Previous legacy queue handoff is still in progress.' >&2
+        exit 1
+    fi
+    if [[ -f "$target_dir/scripts/crm-deploy.sh" ]]; then
+        bash "$target_dir/scripts/crm-deploy.sh" remove "$target_dir"
+    fi
+    if pm2 describe "estio-app-$target_color" >/dev/null 2>&1; then
+        guard=/home/martin/estio-app/scripts/web-slot.py
+        # A failed first cutover can leave a new, queue-free candidate.
+        if [[ ! -f "$guard" && -f "$target_dir/scripts/web-slot.py" ]]; then
+            guard="$target_dir/scripts/web-slot.py"
+        fi
+        if [[ ! -f "$guard" ]]; then
+            echo 'Wait for the previous legacy slot drain before replacing its files.' >&2
+            exit 1
+        fi
+        python3 "$guard" idle "$target_color"
+        pm2 delete "estio-app-$target_color"
+    fi
     # The Studio worker drains on SIGTERM and its job leases recover, so it is
     # stopped here before replacing its files; configured Studio must pass the
     # pre-cutover worker readiness gate in every scope.
@@ -436,6 +467,8 @@ ssh $SSH_OPTS $SERVER "rm -rf $TARGET_DIR || (echo '⚠️ First rm failed, retr
 echo "📦 Uploading Pre-Built Artifacts to $TARGET_COLOR slot..."
 # Simple rsync: upload everything EXCEPT what we explicitly exclude
 rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
+           --exclude='.next/estio-draining' \
+           --exclude='.next/estio-published' \
            --exclude='.next/cache' \
            --exclude='node_modules' \
            --exclude='node_modules_trash' \
@@ -667,6 +700,11 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     fi
 
     python3 /usr/local/lib/estio/deploy-guard.py check "$DEPLOY_TOKEN" "$LIVE_REVISION"
+    CRM_STAGED=0
+    mark_rollout() {
+        python3 "\$TARGET_DIR/scripts/web-slot.py" mark "$TARGET_COLOR" "$DEPLOY_TOKEN" "$RELEASE_REVISION" "\$1" "$VERIFIED_INCIDENT"
+    }
+    WEB_STAGED=0
     TRAFFIC_CHANGED=0
     RELEASE_COMMITTED=0
     ROLLBACK_CADDY="/etc/caddy/Caddyfile.rollback.$DEPLOY_TOKEN"
@@ -679,8 +717,21 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
             caddy validate --config /etc/caddy/Caddyfile
             systemctl reload caddy
             ln -sfn "\$ACTIVE_DIR" "\$SYMLINK_PATH"
+            # Clients can open event streams during the soak. Only signal the
+            # rejected candidate once Caddy routes new connections back.
+            printf '%s\n' rollback > "\$TARGET_DIR/.next/estio-draining" || true
             bash "\$TARGET_DIR/scripts/studio-worker-restore.sh" "\$ACTIVE_DIR" "\$TARGET_DIR" "\$STUDIO_WORKER_APP_NAME" || true
             echo 'Interrupted release: previous traffic restored; manifest unchanged.'
+        fi
+        if [ "\$rc" -ne 0 ] && [ "\$RELEASE_COMMITTED" -eq 0 ]; then
+            mark_rollout aborted || true
+            if [ "\$CRM_STAGED" -eq 1 ]; then
+                pm2 delete "estio-crm-\${TARGET_DIR##*-}" || true
+            fi
+            if [ "\$WEB_STAGED" -eq 1 ] && { [ "\$TRAFFIC_CHANGED" -eq 0 ] ||
+                python3 "\$TARGET_DIR/scripts/web-slot.py" idle "\${TARGET_DIR##*-}"; }; then
+                pm2 delete "\$TARGET_APP_NAME" || true
+            fi
         fi
         exit "\$rc"
     }
@@ -689,7 +740,8 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
 
     echo "▶️  Starting target process \$TARGET_APP_NAME on :\$TARGET_PORT"
     if pm2 describe "\$TARGET_APP_NAME" > /dev/null 2>&1; then
-        pm2 delete "\$TARGET_APP_NAME" || true
+        echo "Unexpected target process appeared after the guarded slot preparation." >&2
+        exit 1
     fi
 
     cd "\$TARGET_DIR"
@@ -706,7 +758,11 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     else
         npm run settings:kms-preflight
     fi
-    PORT="\$TARGET_PORT" NODE_ENV=production PROCESS_ROLE=web pm2 start npm --name "\$TARGET_APP_NAME" -- start
+    python3 scripts/web-slot.py memory 768
+    mark_rollout start
+    WEB_STAGED=1
+    ESTIO_WEB_REVISION="$RELEASE_REVISION" PORT="\$TARGET_PORT" NODE_ENV=production PROCESS_ROLE=web pm2 start npm --name "\$TARGET_APP_NAME" -- start
+    mark_rollout web
 
     echo "🩺 Waiting for target health check..."
     for i in \$(seq 1 45); do
@@ -717,18 +773,25 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
 
         if [ "\$i" -eq 45 ]; then
             echo "❌ Target health check failed on :\$TARGET_PORT"
-            pm2 logs "\$TARGET_APP_NAME" --lines 80 || true
+            pm2 logs "\$TARGET_APP_NAME" --lines 80 --nostream || true
             exit 1
         fi
         sleep 1
     done
 
+    python3 scripts/web-slot.py memory 384
+    CRM_STAGED=1
+    ESTIO_WEB_REVISION="$RELEASE_REVISION" bash "\$TARGET_DIR/scripts/crm-deploy.sh" stage "\$TARGET_DIR" "\$ACTIVE_DIR"
+    mark_rollout paused
+
     # Studio readiness must pass before the public symlink/Caddy traffic switch.
     # The helper checks dependencies before replacing a worker and requires this exact release/instance.
     bash "\$TARGET_DIR/scripts/studio-deploy-readiness.sh" "\$TARGET_DIR" "\$ACTIVE_DIR" "\$STUDIO_WORKER_APP_NAME"
+    mark_rollout studio
 
     python3 /usr/local/lib/estio/deploy-guard.py check "$DEPLOY_TOKEN" "$LIVE_REVISION"
     TRAFFIC_CHANGED=1
+    mark_rollout switch
     # Keep symlink aligned with active release directory for operational visibility.
     ln -sfn "\$TARGET_DIR" "\$SYMLINK_PATH"
 
@@ -801,14 +864,39 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
         bash "\$TARGET_DIR/scripts/studio-worker-restore.sh" "\$ACTIVE_DIR" "\$TARGET_DIR" "\$STUDIO_WORKER_APP_NAME" || true
 
         echo "↩️  Rollback complete (previous upstream port: \${PREVIOUS_CADDY_PORT:-unknown}, restored to: \${ACTIVE_PORT:-none})"
-        pm2 logs "\$TARGET_APP_NAME" --lines 120 || true
+        pm2 logs "\$TARGET_APP_NAME" --lines 120 --nostream || true
         exit 1
     fi
     echo "✅ Post-switch soak checks passed"
+    if [ -f "\$ACTIVE_DIR/scripts/start-crm-worker.cjs" ]; then
+        bash "\$TARGET_DIR/scripts/crm-deploy.sh" paused "\$ACTIVE_DIR"
+    fi
+    bash "\$TARGET_DIR/scripts/crm-deploy.sh" paused "\$TARGET_DIR"
+    mark_rollout bothPaused
     python3 /usr/local/lib/estio/deploy-guard.py publish "$DEPLOY_TOKEN" "$RELEASE_REVISION" "$(cat .next/BUILD_ID)" "$BUILD_SOURCE_HASH" "$TARGET_COLOR"
     RELEASE_COMMITTED=1
+    mark_rollout published
+    # App update checks must never advertise an unpublished candidate.
+    printf '%s\n' "$RELEASE_REVISION" > "\$TARGET_DIR/.next/estio-published" || record_post_cutover_failure "App update marker unavailable"
     if [ -f /home/martin/.deploy-state/postgres-claims-held ]; then
         mv /home/martin/.deploy-state/postgres-claims-held /home/martin/.deploy-state/postgres-claims-released-"$DEPLOY_TOKEN"
+    fi
+
+    # Mark this deployment as current so stale delayed cleanup jobs become no-ops.
+    printf "%s\n" "\$DEPLOY_TOKEN" > "\$CURRENT_DEPLOY_TOKEN_FILE"
+
+    if [ -n "\$ACTIVE_APP_NAME" ] && [ "\$ACTIVE_APP_NAME" != "\$TARGET_APP_NAME" ]; then
+        printf '%s\n' "$RELEASE_REVISION" > "\$ACTIVE_DIR/.next/estio-draining"
+        nohup python3 "\$TARGET_DIR/scripts/web-slot.py" drain "\$ACTIVE_COLOR" "\$DEPLOY_TOKEN" "\$DRAIN_SECONDS" \
+            </dev/null >/dev/null 2>&1 &
+        if [ -f "\$ACTIVE_DIR/scripts/start-crm-worker.cjs" ]; then
+            bash "\$TARGET_DIR/scripts/crm-deploy.sh" remove "\$ACTIVE_DIR" && mark_rollout removed || record_post_cutover_failure "Old CRM worker cleanup failed"
+        fi
+    fi
+    if [ ! -f "\$TARGET_DIR/.next/legacy-crm" ]; then
+        bash "\$TARGET_DIR/scripts/crm-deploy.sh" active "\$TARGET_DIR" && mark_rollout active || record_post_cutover_failure "CRM queues did not activate"
+    else
+        echo "CRM readiness passed. Embedded workers retain claims until the legacy web slot retires."
     fi
 
     if [ "\$DEPLOY_RUNTIME_SCOPE" != "web-viewing" ]; then
@@ -818,6 +906,7 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     fi
     NODE_ENV=production PROCESS_ROLE=scrape-worker \
         pm2 start npm --name "\$SCRAPE_WORKER_APP_NAME" --cwd "\$SYMLINK_PATH" -- run start:scrape-worker
+    mark_rollout scraper
 
     echo "🩺 Waiting for scrape worker readiness..."
     WORKER_READY=0
@@ -951,6 +1040,7 @@ NODE
     fi
     NODE_ENV=production PROCESS_ROLE=viewing-live-relay \
         pm2 start npm --name "\$VIEWING_RELAY_APP_NAME" --cwd "\$SYMLINK_PATH" -- run start:viewing-live-relay
+    mark_rollout relay
 
     echo "🩺 Waiting for viewing live relay readiness..."
     RELAY_READY=0
@@ -1340,54 +1430,9 @@ NODE
 
     fi
 
-    # Mark this deployment as current so stale delayed cleanup jobs become no-ops.
-    printf "%s\n" "\$DEPLOY_TOKEN" > "\$CURRENT_DEPLOY_TOKEN_FILE"
-
     # Remove legacy single-process deployment if present.
     if pm2 describe estio-app > /dev/null 2>&1; then
         pm2 delete estio-app || true
-    fi
-
-    # Drain old color process after a grace window.
-    if [ -n "\$ACTIVE_APP_NAME" ] && [ "\$ACTIVE_APP_NAME" != "\$TARGET_APP_NAME" ]; then
-        if [ "\$DRAIN_SECONDS" -gt 0 ] 2>/dev/null; then
-            DRAIN_SCRIPT="/tmp/\${ACTIVE_APP_NAME}-drain-\${DEPLOY_TOKEN}.sh"
-            {
-                echo '#!/usr/bin/env bash'
-                echo "sleep \"\$DRAIN_SECONDS\""
-                echo
-                echo "CURRENT_DEPLOY_TOKEN_FILE=\"\$CURRENT_DEPLOY_TOKEN_FILE\""
-                echo "DEPLOY_TOKEN=\"\$DEPLOY_TOKEN\""
-                echo "ACTIVE_PORT=\"\$ACTIVE_PORT\""
-                echo "ACTIVE_APP_NAME=\"\$ACTIVE_APP_NAME\""
-                cat << 'DRAIN_EOF'
-CURRENT_TOKEN=\$(cat "\$CURRENT_DEPLOY_TOKEN_FILE" 2>/dev/null || true)
-if [ "\$CURRENT_TOKEN" != "\$DEPLOY_TOKEN" ]; then
-    exit 0
-fi
-
-LIVE_PORT=\$(grep -Eo 'reverse_proxy[[:space:]]+localhost:(3001|3002)' /etc/caddy/Caddyfile 2>/dev/null | head -n1 | sed -E 's/.*:([0-9]+)/\1/' || true)
-if [ "\$LIVE_PORT" = "\$ACTIVE_PORT" ]; then
-    exit 0
-fi
-
-pm2 delete "\$ACTIVE_APP_NAME" >/dev/null 2>&1 || true
-pm2 save >/dev/null 2>&1 || true
-rm -f "\$0"
-DRAIN_EOF
-            } > "\$DRAIN_SCRIPT"
-            chmod +x "\$DRAIN_SCRIPT"
-            nohup "\$DRAIN_SCRIPT" >/dev/null 2>&1 &
-            echo "⏳ Scheduled old process drain: \$ACTIVE_APP_NAME in \$DRAIN_SECONDS seconds"
-        else
-            LIVE_PORT=\$(grep -Eo 'reverse_proxy[[:space:]]+localhost:(3001|3002)' /etc/caddy/Caddyfile 2>/dev/null | head -n1 | sed -E 's/.*:([0-9]+)/\\1/' || true)
-            if [ "\$LIVE_PORT" = "\$ACTIVE_PORT" ]; then
-                echo "⚠️  Skipping immediate drain for \$ACTIVE_APP_NAME because it appears to be live on :\$LIVE_PORT"
-            else
-                pm2 delete "\$ACTIVE_APP_NAME" || true
-                echo "🧹 Removed old process immediately: \$ACTIVE_APP_NAME"
-            fi
-        fi
     fi
 
     # Studio schedules are part of the release: the guarded deploy installs/refreshes only the Studio bin purge and Studio schedules crontab entries (idempotent, other
@@ -1406,6 +1451,7 @@ DRAIN_EOF
     fi
 
     pm2 save
+    mark_rollout saved
     pm2 list
 
     if [ -n "\$POST_CUTOVER_FAILURES" ]; then
@@ -1414,4 +1460,4 @@ DRAIN_EOF
     fi
 ENDSSH
 
-echo "✅ Local Build Deployment Complete!"
+echo "✅ Published. Release acceptance requires retirement and two healthy five-minute samples."

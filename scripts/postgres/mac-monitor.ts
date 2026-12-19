@@ -6,6 +6,10 @@ import { homedir } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { fresh, heartbeat, hour, macKey, snapshotKey, type Receipt } from "../../lib/platform-backups/policy";
 import { readJson, save } from "../../lib/platform-backups/state";
+import { enabledThread, postToThread } from "../health/t3";
+import { sampleAllowance } from "../health/allowance";
+import { reportedAllowance } from "../../lib/platform-health/subscriptions";
+import { checkSites } from "../health/probe";
 import { storage } from "./monitor-storage";
 
 const dir=homedir()+"/Backups/estio/automatic";
@@ -28,25 +32,23 @@ async function copy(store:Store,r:Receipt) {
     await link(temp,file);
   } finally { await rm(temp,{force:true}); }
 }
-async function online(host:string) {
-  try {
-    const response=await fetch("https://"+host,{signal:AbortSignal.timeout(12000),redirect:"error",cache:"no-store"});
-    if (host.startsWith("estio")) return response.ok && (await response.json()).status==="ok";
-    await response.body?.cancel(); return response.ok;
-  } catch { return false; }
-}
 async function run() {
   if(process.platform!=="darwin") throw Error("Mac only");
   await mkdir(dir,{recursive:true,mode:0o700});
   const previous=await readJson("monitor.json",dir).catch(()=>null) as {digest?:string;issues?:string;notified?:string;since?:string}|null;
-  const [estio,substo]=await Promise.all([online("estio.co/api/health"),online("substo.com/")]);
+  const {estio,substo}=await checkSites(12000);
   const problems:string[]=[];
   if(!estio) problems.push("Estio");
   if(!substo) problems.push("Substo");
+  const thread=await enabledThread();
+  const sampling=thread ? sampleAllowance() : Promise.resolve(null);
+  let health:unknown;
   let store, digest:string|null=null;
   try {
     store=storage();
-    const latest=heartbeat.parse(JSON.parse(await (await store.get(snapshotKey,4096)).transformToString()));
+    const packet=JSON.parse(await (await store.get(snapshotKey,4096)).transformToString());
+    const latest=heartbeat.parse(packet);
+    if(fresh(latest.at,Date.now(),hour/2)) health=packet.health;
     if(!fresh(latest.at,Date.now(),hour/2)) problems.push("server monitor");
     if(latest.problems.some(k=>!["mirror","mac","review","drill"].includes(k))) problems.push("server checks");
     if(!latest.latest || !fresh(latest.latest.verifiedAt,Date.now(),14*hour)) problems.push("backup overdue");
@@ -54,7 +56,15 @@ async function run() {
       try { await copy(store,latest.latest); digest=latest.latest.sha256; }
       catch { problems.push("encrypted copy"); }
     }
-    await store.put(macKey,{at:new Date().toISOString(),digest});
+    const sample=await sampling;
+    const agent=thread ? await postToThread(thread,health,sample).catch(()=>({at:Date.now(),stage:"unavailable"}))
+      : {at:Date.now(),stage:"disabled"};
+
+    const at=Date.now();
+    const allowance=reportedAllowance(sample,at,at);
+    const checkin={at:new Date(at).toISOString(),digest,...(thread?{briefs:true}:{}),...(allowance?{allowance}:{})};
+    const monitored={...checkin,agent};
+    await store.put(macKey,Buffer.byteLength(JSON.stringify(monitored))<=1024 ? monitored : checkin);
     if (latest.latest && digest) await save(digest+".json",latest.latest,dir);
   } catch { problems.push("backup storage or monitor"); } finally {store?.close();}
   const issues=problems.join(", ");

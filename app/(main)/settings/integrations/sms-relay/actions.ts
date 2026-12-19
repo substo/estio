@@ -14,6 +14,7 @@ import db from "@/lib/db";
 import { requireSmsRelayPhoneNumber } from "@/lib/sms-relay/phone-number";
 import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 import { unlinkSmsRelayDevice } from "@/lib/sms-relay/unlink-device";
+import { disconnectAndroidTrendsAccessBestEffort } from "@/lib/studio/trends/devices/android-disconnect";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -186,6 +187,7 @@ export async function unlinkDevice(deviceId: string): Promise<{ success: boolean
             deviceId,
             locationId: location.id,
         }));
+        if (result.found) await disconnectAndroidTrendsAccessBestEffort({ locationId: location.id, deviceId });
         return result.found
             ? { success: true }
             : { success: false, error: "Device not found" };

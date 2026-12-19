@@ -89,6 +89,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
           <p className="fm-meta">Totals across all locations. Manage shared services for Estio and Substo.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <FormButtonLink href="/admin/platform/health">System Health</FormButtonLink>
           <FormButtonLink href="/admin/platform/backups">Backups &amp; recovery</FormButtonLink>
           <FormButtonLink variant="primary" href="/admin/platform/build">Open Build</FormButtonLink>
         </div>

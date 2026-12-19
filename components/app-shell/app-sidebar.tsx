@@ -30,7 +30,7 @@ export function AppSidebar({
   return (
     <aside
       data-app-sidebar
-      className={cn("fm-sidebar relative hidden lg:sticky lg:top-0 lg:block", appSurface ? "h-dvh" : "h-screen")}
+      className={cn("fm-sidebar relative hidden lg:sticky lg:top-0 lg:z-20 lg:block", appSurface ? "h-dvh" : "h-screen")}
     >
       <div className="flex h-full max-h-screen flex-col gap-2 overflow-hidden">
         <div className="flex h-14 w-full shrink-0 items-center justify-center px-2">
@@ -42,22 +42,24 @@ export function AppSidebar({
         </div>
         <div className="shrink-0 pb-3 pt-1">{footer}</div>
       </div>
-      <TooltipProvider delayDuration={150}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={toggleLabel}
-              aria-expanded={!collapsed}
-              className={formButtonClass({ variant: "surface", size: "icon-sm", className: "absolute right-0 top-1/2 z-30 -translate-y-1/2 translate-x-1/2 shadow-[var(--form-shadow-raised)]" })}
-              onClick={() => onCollapsedChange(!collapsed)}
-            >
-              <ToggleIcon aria-hidden="true" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">{toggleLabel}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2">
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={toggleLabel}
+                aria-expanded={!collapsed}
+                className={formButtonClass({ variant: "surface", size: "icon-sm", className: "shadow-[var(--form-shadow-raised)]" })}
+                onClick={() => onCollapsedChange(!collapsed)}
+              >
+                <ToggleIcon aria-hidden="true" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">{toggleLabel}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </div>
     </aside>
   )
 }

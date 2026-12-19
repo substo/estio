@@ -150,8 +150,14 @@ export function AdminNotificationBell() {
       void refreshSnapshot(false);
     });
 
-    eventSource.addEventListener("error", () => {
-      eventSource.close();
+    // Keep the native EventSource alive across EOF. It retries with Last-Event-ID.
+    let connected = false;
+    eventSource.addEventListener("connected", () => {
+      if (connected) void refreshSnapshot(false);
+      connected = true;
+    });
+    eventSource.addEventListener("app-handoff", () => {
+      window.dispatchEvent(new Event("app-handoff"));
     });
 
     return () => {

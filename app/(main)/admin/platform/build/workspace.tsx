@@ -59,7 +59,6 @@ export default function BuildWorkspace() {
     <Crumbs items={[{ label: "Platform", href: "/admin/platform" }, { label: "Build" }]} />
     <header className="flex flex-wrap items-center gap-2">
       <h1 className="fm-title fm-title--compact mr-2">Build</h1>
-      <Pill ok={online}>{online ? "Mac connected" : "Mac offline"}</Pill>
       <button className="contents" disabled={busy || !data} onClick={() => send({ action: "pause", paused: !paused })} title={paused ? "Resume: approved tasks start" : "Pause: nothing new starts"}><Pill ok={!paused}>{paused ? "Paused · resume" : "Running · pause"}</Pill></button>
       {Object.entries(w?.usage ?? {}).map(([bucket, u]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={u} />)}
       <Link href="/admin/platform/build/design" className={`${btn} ml-auto`}>Design</Link>
@@ -72,7 +71,7 @@ export default function BuildWorkspace() {
     {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} />}
     {data && <TalkSheet view={talkView} setView={setTalkView} talks={data.talks ?? []} past={data.pastTalks ?? []} jobs={data.jobs} paused={paused} reload={load} models={talkModels}
       reveal={id => { setTalkView(null); setFocus({ id, n: Date.now() }); }}
-      blocker={!online ? "The Mac is offline; it relays the conversation." : models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings)."} />}
+      blocker={!online ? "Start T3 Code on the Build worker to continue this conversation." : models.some(p => p.tools.includes("code-write")) ? null : "Allow a model that may write code first (Settings)."} />}
     {data && <NeedsYou data={data} busy={busy} send={send} online={online} openSettings={() => setSettings(true)} openTalk={id => setTalkView({ mode: "talk", id })} />}
     {data && <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} focus={focus}
       talkOf={talkOf} openTalk={id => setTalkView({ mode: "talk", id })} />}
@@ -113,7 +112,7 @@ function NeedsYou({ data, busy, send, online, openSettings, openTalk }: { data: 
     if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
     else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
   }
-  if (!online) rows.push(<Row key="mac" icon={Moon} title="The Mac is offline" detail="Wake it and keep T3 Code open. Conversations and tasks continue automatically." />);
+  if (!online) rows.push(<Row key="mac" icon={Moon} title="Start the Build worker" detail="Wake the worker Mac and keep T3 Code open. Build resumes conversations and tasks automatically." />);
   for (const j of data.jobs.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
     rows.push(<Row key={j.id} icon={CircleHelp} title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
   for (const j of data.jobs.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);

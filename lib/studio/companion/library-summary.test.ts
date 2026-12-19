@@ -22,6 +22,28 @@ test('only confirmed rejection falls back; model stays native default', async ()
  const handler=createLibrarySummaryHandler({adapter,enabled:()=>true,usage:async()=>({codex:reading(90),claudeAgent:reading(90)})});
  assert.equal((await handler(job,context)).provider,'claude'); assert.deepEqual(calls,['codex','claude']);
 });
+test("a pinned Trends summary uses only its selected subscription and transcript", async () => {
+  const calls: LocalProvider[] = [];
+  const handler = createLibrarySummaryHandler({
+    enabled: () => true, deviceId: "test-mac", usage: async () => ({ codex: reading(90), claudeAgent: reading(90) }),
+    adapter: provider => ({
+      provider, readiness: async () => ({ installed: true, authenticated: true, ready: true, models: [], loginMethod: "chatgpt" }),
+      generate: async request => {
+        calls.push(provider);
+        assert.equal(request.workflowContext, "library_summary");
+        assert.equal(request.model, "a-pinned-model");
+        assert.match(request.prompt, /Evidence JSON: \{"description":"","transcript":"Authorized speech"\}$/);
+        throw new StudioProviderRejectedError("rate_limited", "rejected", true, undefined, "before_generation");
+      },
+    }),
+  });
+  await assert.rejects(handler({
+    ...job,
+    payload: { description: "", transcript: "Authorized speech" },
+    route: { candidates: [{ kind: "device_codex", deviceId: "test-mac", model: "a-pinned-model" }] },
+  }, context), { code: "subscription_capacity" });
+  assert.deepEqual(calls, ["codex"]);
+});
 test('uncertain execution never replays and API logins never execute', async()=>{
  let calls=0;
  const handler=createLibrarySummaryHandler({enabled:()=>true,usage:async()=>({codex:reading(90),claudeAgent:reading(90)}),adapter:p=>({provider:p,readiness:async()=>({installed:true,authenticated:true,ready:true,models:[],loginMethod:p==='codex'?'chatgpt':'api_key'}),generate:async()=>{calls++;throw Error('cli_timeout');}})});

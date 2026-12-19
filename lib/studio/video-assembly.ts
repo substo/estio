@@ -7,7 +7,6 @@ import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { studioDb } from "./studio-db";
-import { deviceOnline } from "./devices-policy";
 import { getGenerationSources, getSoundProviderChoices } from "./voices/sources-store";
 import type { GenerationSources } from "./voices/sources";
 import { estimateVideoSeconds, listVoices, renderNarration, renderVideoSounds, type VideoSounds } from "./voices/service";
@@ -116,19 +115,14 @@ async function narrateThenAssemble(actor: Actor, recordId: string, voice: Parame
   }
 }
 
-export async function getVideoAssemblyStatus(locationId: string, recordId: string): Promise<{ view: VideoAssemblyView | null; macOnline: boolean | null; narration: NarrationView | null }> {
+export async function getVideoAssemblyStatus(locationId: string, recordId: string): Promise<{ view: VideoAssemblyView | null; narration: NarrationView | null }> {
   const access = await getStudioAccess(locationId);
-  if (!access || !/^[0-9a-f-]{36}$/i.test(recordId)) return { view: null, macOnline: null, narration: null };
+  if (!access || !/^[0-9a-f-]{36}$/i.test(recordId)) return { view: null, narration: null };
   await studioDb.call("studio_timeout_stuck_video_jobs", { p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_record_id: recordId }).catch(() => 0);
   const narration = await studioDb.call<NarrationView | null>("studio_narration_state", { p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_record_id: recordId }).catch(() => null);
-  const job = (await studioDb.rows<{ id: string; status: VideoAssemblyJobStatus; last_error_message: string | null; result: { assembly?: { summary?: string }; webSources?: WebResearchSource[] } | null; created_at: string; device_id: string | null }>(Prisma.sql`
-    select id, status, last_error_message, result, created_at, device_id from studio.studio_jobs
+  const job = (await studioDb.rows<{ id: string; status: VideoAssemblyJobStatus; last_error_message: string | null; result: { assembly?: { summary?: string }; webSources?: WebResearchSource[] } | null; created_at: string }>(Prisma.sql`
+    select id, status, last_error_message, result, created_at from studio.studio_jobs
     where location_id = ${access.locationId} and kind = 'studio.video_assemble' and payload->>'recordId' = ${recordId} order by created_at desc limit 1`))[0];
-  if (!job) return { view: null, macOnline: null, narration };
-  let macOnline: boolean | null = null;
-  if (job.device_id && job.status === "queued") {
-    const d = await studioDb.one<{ seen_at: string | null; report: Record<string, unknown> }>(Prisma.sql`select seen_at, report from studio.studio_devices where location_id = ${access.locationId} and id = ${job.device_id}::uuid`);
-    macOnline = d ? deviceOnline(d.seen_at, d.report) : null;
-  }
-  return { view: { jobId: job.id, status: job.status, message: job.last_error_message, summary: job.result?.assembly?.summary ?? null, webSources: job.result?.webSources, createdAt: job.created_at }, macOnline, narration };
+  if (!job) return { view: null, narration };
+  return { view: { jobId: job.id, status: job.status, message: job.last_error_message, summary: job.result?.assembly?.summary ?? null, webSources: job.result?.webSources, createdAt: job.created_at }, narration };
 }

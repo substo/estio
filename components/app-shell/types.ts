@@ -2,6 +2,7 @@ import type { ImpersonationBannerData } from "@/app/(main)/admin/_components/imp
 import type { PlatformAccessBannerData } from "@/app/(main)/admin/_components/platform-access-banner"
 import type { PlatformLocationLoginOption } from "@/lib/auth/platform-location-options"
 import type { TenantOption } from "@/components/tenant-selector"
+import type { InitialMacStatus } from "@/lib/studio/workspace/mac-status"
 
 export type ShellApp = "estio" | "substo"
 
@@ -19,7 +20,8 @@ export type AppShellData = {
   lightUrl?: string
   /** Location-wide AI spend is admin-only; known up front so its header slot never pops in or out. */
   canViewAiUsage: boolean
-  canCheckMac: boolean
+  aiUsageSessionId: string | null
+  macStatus: { sessionId: string; snapshot: Promise<InitialMacStatus> } | null
   locationAdmin: boolean
   tenantHost: boolean
   /** Private Studio storage key for the active tenant (never a selection input). */

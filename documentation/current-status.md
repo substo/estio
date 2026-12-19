@@ -2,6 +2,18 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
+## Studio Trends Phase 4 (18 December 2026, task branch)
+
+Estio and Substo share the recommendations, pattern review, channel results and preference controls. Latest and the review inbox remain available without ranking evidence. The two Phase 4 switches default off. Latest led the synthetic replay, and live provider permissions and ranking quality require a permitted pilot. See the [Phase 4 verification and release notes](studio-trends-phase4.md).
+
+## Studio Trends phase 3: channel monitoring (2026-12-18, release candidate)
+
+Estio and Substo can prepare monitors in Watched channels and manage them in Schedules. Trends shows coverage and the last successful check. Trends stays off by default. Scheduled reads require verified permissions and explicit consent. Production provider permissions remain unverified. The Phase 3 release waits for confirmed deployment of Phase 2, including its runtime grant migration. See [the Phase 3 handoff](studio-trends-phase3.md#phase-3-integration-handoff) and [release verification](2026-12-18-trends-phase3/release-integration.md).
+
+## System Health (18 December 2026, release candidate)
+
+Estio platform administrators can monitor both sites from [System Health](system-health.md). The collector uses private local reports. Independent recovery, external watcher activation and real message delivery require separate evidence. See [test results](2026-12-18/system-health.md).
+
 ## Platform backups (18 December 2026)
 
 Estio platform administrators can open **Platform → Backups & recovery**. The [operator guide](platform-recovery.md) describes the scheduled checks, Mac copies and outstanding full-host recovery gates. A fresh export restored into a separate private PostgreSQL cluster at 12:31 UTC with 301 tables, 295 completed migrations and 1,475 media references.
@@ -10,7 +22,11 @@ Estio platform administrators can open **Platform → Backups & recovery**. The 
 
 The release uses a private loopback database, server-only migration credentials and verified encrypted off-host backups. See [handover](postgres-handover.md), [backup operations](postgres-backups.md) and [local development](postgres-development.md). The release manifest and live checks establish deployment status. The historical October snapshots remain recovery evidence.
 
-## Studio Trends phase 1: access audit and capability checks (2026-12-18, release candidate)
+## Studio Trends phase 2: review inbox and safe import (2026-12-18, release candidate)
+
+Library gains a Trends view between Imported and Watched channels. It adds a team inbox for public links, per-member seen state and team decisions. **Import link** creates or reuses one source and starts no work. The inbox shows Latest and stays off by default. Apply `20261219295000_studio_trends_review_inbox` and then `20261219295500_studio_trends_inbox_runtime_reads`. The latter grants the private runtime six table reads. Phase 2 can ship after the verified PostgreSQL handover at `0969fe10`, which includes Phase 1. See [Phase 2 tests, activation and smoke checks](studio-trends-phase2.md).
+
+## Studio Trends phase 1: access audit and capability checks (2026-12-18, live in PostgreSQL handover)
 
 Server-only code under `lib/studio/trends` adds the evidence register, a default-deny capability policy, read-only official-API connectors, redacted probes (`scripts/studio-trends-probe.ts`) and authority wiring for app, Location, membership, connection, permissions, fields, provenance, route and retention. Trends is opt-in and off (`STUDIO_TRENDS_ENABLED` and `STUDIO_TRENDS_LOCATION_IDS` unset). No route, UI, schedule or migration was added. No API capability is verified: neither app has Meta or TikTok app credentials for these products, and no YouTube probe key is configured. Only manual public links are granted. Blocked cases, probe procedure, pending live checks and the phase 2–5 handoff: [studio-trends-phase1.md](studio-trends-phase1.md). Plan: [studio-trends-plan.md](studio-trends-plan.md).
 

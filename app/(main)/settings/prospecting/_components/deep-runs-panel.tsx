@@ -355,7 +355,13 @@ export function DeepRunsPanel({
                 }
             });
 
+            let plannedHandoff = false;
+            source.addEventListener("app-handoff", () => { plannedHandoff = true; });
             source.onerror = () => {
+                if (plannedHandoff && source?.readyState === EventSource.CONNECTING) {
+                    plannedHandoff = false;
+                    return; // Let the browser use the server's staggered retry.
+                }
                 setSseConnected(false);
                 setSseFallbackMessage('Realtime feed disconnected, using polling fallback.');
                 source?.close();

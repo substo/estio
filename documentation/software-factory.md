@@ -88,7 +88,7 @@ notice ──► propose ──► approve ──► implement ──► review 
 | Capability | Status | What the system decides | What you decide | On the page |
 |---|---|---|---|---|
 | Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to Build (side sheet) |
-| Needs you | Live | Collects only what waits on you: results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates, setup gaps | The decision shown inline | Needs you |
+| Needs you | Live | Collects what waits on you: results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates, setup gaps and Build worker recovery | The decision shown inline | Needs you |
 | Experience map | Live | Screens from routes; stale marking on code changes | Nothing; ask in Talk to change a screen | The app |
 | Daily review | Live (opt-in) | Which screen; its model; up to three suggestions | Turn it on | Settings |
 | Findings become suggestions | Live | Validation, difficulty, model; closes the daily review | Start or Not now | Needs you |

@@ -1,3 +1,4 @@
+import { crmConsumer, crmConcurrency } from "./crm-runtime";
 import { randomUUID } from "crypto";
 import {
     listActiveContactClassificationRunIds,
@@ -112,6 +113,7 @@ export async function enqueueActiveContactClassificationRuns(args?: {
 }
 
 export async function initContactClassificationWorker() {
+    if (!crmConsumer()) return;
     if (_workerPromise) return _workerPromise;
 
     _workerPromise = (async () => {
@@ -140,7 +142,8 @@ export async function initContactClassificationWorker() {
             },
             {
                 connection: REDIS_CONNECTION,
-                concurrency: Math.max(Number(process.env.CONTACT_CLASSIFICATION_WORKER_CONCURRENCY || 1), 1),
+                autorun: process.env.PROCESS_ROLE !== "crm-worker",
+                concurrency: crmConcurrency(process.env.CONTACT_CLASSIFICATION_WORKER_CONCURRENCY, 1),
             }
         );
 
@@ -152,9 +155,12 @@ export async function initContactClassificationWorker() {
             console.error(`[Queue] Contact classification job failed (${job?.id || "unknown"}): ${err.message}`);
         });
 
-        await enqueueActiveContactClassificationRuns().catch((error) => {
-            console.error("[Queue] Failed to enqueue active contact classification runs on startup:", error);
+        // Staging must not recover locks or enqueue jobs before ownership passes.
+        const recover = () => enqueueActiveContactClassificationRuns().catch(() => {
+            console.error("Error: Contact classification recovery failed");
         });
+        if (process.env.PROCESS_ROLE === "crm-worker") worker.once("resumed", recover);
+        else await recover();
 
         return worker;
     })();

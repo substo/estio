@@ -31,7 +31,7 @@ export type LocationAiRoutingView = {
   saved: boolean;
   /** Settings document version for optimistic saves. */
   version: number;
-  budget: AiRoutingBudget;
+  budget: AiRoutingBudget | null;
   canManage: boolean;
   subscriptionOptIn?: { enabled: boolean; canChange: boolean };
   maintenanceSubscription?: { enabled: boolean; canChange: boolean; canEnable: boolean; locationName: string };
@@ -48,16 +48,18 @@ async function requireAccess(locationId: string) {
 /** GET model for /api/studio/ai-routing and both settings pages. Only the viewer's own Mac subscriptions are listed. */
 export async function getLocationAiRouting(locationId: string): Promise<LocationAiRoutingView> {
   const access = await requireAccess(locationId);
-  const [{ settings, saved, version }, ai, budget, actor, owners, maintenance] = await Promise.all([
-    readRouting(access.locationId), getAiConnections(access.locationId), getLocationAiBudget(access.locationId), auth().then(a => a.actor ?? null),
+  const { actor } = await auth();
+  const canManage = canManageStudioAi(access) && !actor;
+  const [{ settings, saved, version }, ai, budget, owners, maintenance] = await Promise.all([
+    readRouting(access.locationId), getAiConnections(access.locationId), canManage ? getLocationAiBudget(access.locationId) : null,
     studioDb.call<string[]>("studio_knowledge_subscription_optin_owners", { p_location: access.locationId }),
     studioDb.call<{ grantId: string | null; canEnable: boolean }>("studio_knowledge_maintenance_subscription", {
       p_location: access.locationId, p_app: access.app, p_user: access.userId,
     }),
   ]);
-  const visible = (ai.connections ?? []).filter(c => c.scope !== "device" || c.ownerUserId === access.userId);
+  const visible = (ai.connections ?? []).filter(c => c.scope !== "device" || (!actor && c.ownerUserId === access.userId));
   return { connections: visible.map(c => toClientConnection(c, access.userId)), chain: orderAiRouteSteps(settings.chain), taskDefaults: settings.taskDefaults, knowledgeEmbeddingOrder: settings.knowledgeEmbeddingOrder, saved, version, budget,
-    canManage: canManageStudioAi(access) && !actor,
+    canManage,
     subscriptionOptIn: { enabled: owners.includes(access.userId), canChange: !actor },
     maintenanceSubscription: { enabled: maintenance.grantId !== null, canChange: !actor,
       canEnable: maintenance.canEnable, locationName: access.locationName } };

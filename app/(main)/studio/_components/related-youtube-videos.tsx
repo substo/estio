@@ -16,7 +16,9 @@ type Polled = { status: "pending" } | { status: "failed"; message: string } | ({
 const POLL_MS = 2000, GIVE_UP_MS = 3 * 60_000, SLOW_MS = 20_000;
 type Saved = { recordId: string; transcription: VideoQueueResult };
 
-export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: string;
+export function RelatedYoutubeVideos({ anchorId, draftResearch, autoStart = true }: { anchorId: string;
+  /** False for a Trends link-only source: nothing is searched until a person asks. */
+  autoStart?: boolean;
   draftResearch?: { phrase: string; onChooseEvidence: (sourceId: string, title: string) => void };
 }) {
   const router = useRouter();
@@ -89,7 +91,7 @@ export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: st
   }, [draftPhrase]);
 
   useEffect(() => {
-    if (inDraft || started.current || !section.current) return;
+    if (inDraft || !autoStart || started.current || !section.current) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting || started.current) return;
       started.current = true;
@@ -98,7 +100,7 @@ export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: st
     }, { rootMargin: "240px" });
     observer.observe(section.current);
     return () => observer.disconnect();
-  }, [inDraft, search]);
+  }, [inDraft, autoStart, search]);
 
   useEffect(() => {
     if (inDraft) return;
@@ -182,7 +184,7 @@ export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: st
     <section ref={section} aria-label="Related YouTube videos" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-medium">Related YouTube videos</h2>
-        {!expanded && <button type="button" className="text-sm text-primary underline disabled:opacity-50" onClick={explore} disabled={loading}>Explore more</button>}
+        {!expanded && <button type="button" className="text-sm text-primary underline disabled:opacity-50" onClick={explore} disabled={loading}>{autoStart || result ? "Explore more" : "Find related videos"}</button>}
       </div>
       {expanded && <form className="space-y-2" onSubmit={event => { event.preventDefault(); void search(true, query); }}>
         <label htmlFor={queryId} className="text-sm font-medium">Search YouTube</label>

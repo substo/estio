@@ -34,6 +34,8 @@ class DeviceTunnelClient(
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
     private val sockets = ConcurrentHashMap<String, Socket>()
+    /** Byte budgets of the open Trends streams only. A WhatsApp stream never has one. */
+    private val budgets = ConcurrentHashMap<String, TrendsStreamBudget>()
     private val client = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -139,7 +141,10 @@ class DeviceTunnelClient(
                     lastGatewayFrameAtMs = SystemClock.elapsedRealtime()
                 }
                 webSocket = ws
-                ws.send(JSONObject().put("type", "hello").put("networkType", networkType()).toString())
+                ws.send(
+                    JSONObject().put("type", "hello").put("networkType", networkType())
+                        .put("trendsRelay", JSONObject().put("protocolVersion", TrendsRelayPolicy.PROTOCOL_VERSION)).toString(),
+                )
                 onConnectionStateChanged(true, null)
                 startLivenessWatchdog(ws)
             }
@@ -168,10 +173,14 @@ class DeviceTunnelClient(
         val type = frame.optString("type")
         val streamId = frame.optString("streamId")
         when (type) {
-            "open" -> openStream(ws, streamId, frame.optString("host"), frame.optInt("port"))
+            "open" -> openStream(
+                ws, streamId, frame.optString("host"), frame.optInt("port"),
+                listener = frame.optString("listener"), platform = frame.optString("platform"), maxBytes = frame.optLong("maxBytes", 0L),
+            )
             "data" -> {
                 val data = try { Base64.decode(frame.optString("data"), Base64.DEFAULT) } catch (_: Exception) { null }
-                if (data == null || data.size > 512 * 1024) closeStream(ws, streamId)
+                val budget = budgets[streamId]
+                if (data == null || data.size > 512 * 1024 || (budget != null && !budget.add(data.size))) closeStream(ws, streamId)
                 else try { sockets[streamId]?.getOutputStream()?.write(data) } catch (_: Exception) { closeStream(ws, streamId) }
             }
             "close" -> closeStream(ws, streamId, notify = false)
@@ -179,21 +188,39 @@ class DeviceTunnelClient(
         }
     }
 
-    private fun openStream(ws: WebSocket, streamId: String, host: String, port: Int) {
-        if (streamId.isBlank() || !isAllowedHost(host) || port != 443 || sockets.size >= 64) {
+    private fun openStream(
+        ws: WebSocket, streamId: String, host: String, port: Int,
+        listener: String = "", platform: String = "", maxBytes: Long = 0L,
+    ) {
+        // A Trends stream is accepted only with the Trends tag and a host inside THIS app's own list for the platform. An untagged open is
+        // a WhatsApp stream and keeps the WhatsApp list. Any other tag is refused.
+        val trends = listener == TrendsRelayPolicy.LISTENER_TAG
+        val allowed = when {
+            streamId.isBlank() || sockets.containsKey(streamId) -> false
+            listener.isNotEmpty() && !trends -> false
+            trends -> TrendsRelayPolicy.hostIssue(platform, host, port) == null && budgets.size < TrendsRelayPolicy.MAX_STREAMS && sockets.size < 64
+            else -> isAllowedHost(host) && port == 443 && sockets.size < 64
+        }
+        if (!allowed) {
             sendOpenResult(ws, streamId, false, "Target is not allowed")
             return
         }
+        val budget = if (trends) TrendsStreamBudget(TrendsRelayPolicy.streamCap(maxBytes)) else null
+        if (budget != null) budgets[streamId] = budget
         scope.launch(Dispatchers.IO) {
             var openConfirmed = false
             try {
                 val network = connectivity.activeNetwork ?: throw IllegalStateException("No active Android network")
-                val address = network.getAllByName(host).firstOrNull { address ->
+                val answers = network.getAllByName(host).toList()
+                // Trends: ONE non-public answer refuses the stream (no choosing the good one: that is DNS rebinding).
+                if (trends && !TrendsRelayPolicy.allPublic(answers)) throw IllegalStateException("DNS returned a non-public address")
+                val address = answers.firstOrNull { address ->
                     !address.isAnyLocalAddress
                         && !address.isLoopbackAddress
                         && !address.isLinkLocalAddress
                         && !address.isSiteLocalAddress
                         && !address.isMulticastAddress
+                        && TrendsRelayPolicy.addressIssue(address) == null
                 } ?: throw IllegalStateException("DNS returned no public address")
                 val socket = network.socketFactory.createSocket()
                 sockets[streamId] = socket
@@ -205,6 +232,7 @@ class DeviceTunnelClient(
                 while (scope.isActive && sockets[streamId] === socket) {
                     val count = input.read(buffer)
                     if (count < 0) break
+                    if (budget != null && !budget.add(count)) break
                     val encoded = Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP)
                     if (!ws.send(JSONObject().put("type", "data").put("streamId", streamId).put("data", encoded).toString())) break
                 }
@@ -223,6 +251,7 @@ class DeviceTunnelClient(
     }
 
     private fun closeStream(ws: WebSocket, streamId: String, notify: Boolean = true) {
+        budgets.remove(streamId)
         sockets.remove(streamId)?.runCatching { close() }
         if (notify && streamId.isNotBlank()) {
             ws.send(JSONObject().put("type", "close").put("streamId", streamId).toString())
@@ -232,6 +261,7 @@ class DeviceTunnelClient(
     private fun closeStreams() {
         sockets.values.forEach { it.runCatching { close() } }
         sockets.clear()
+        budgets.clear()
     }
 
     private fun isAllowedHost(host: String): Boolean {

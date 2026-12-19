@@ -55,7 +55,7 @@ export function StoryboardDrawingStatus({ run, sending, error }: { run: Storyboa
     </div>
     {size && active ? <progress aria-label="Previews reported ready" value={ready} max={size} className="block h-2 w-full accent-primary" /> : null}
     <p className="text-muted-foreground">
-      {run.macName || "Your paired Mac"}{active && heartbeatAge !== null ? macAway ? " (last heartbeat over 90s ago)" : " (online)" : ""}
+      {run.macName || "Your paired Mac"}
       {" · Codex image generation (ChatGPT subscription)"}
     </p>
     {active ? <p className="text-muted-foreground">

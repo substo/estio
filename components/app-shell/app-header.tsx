@@ -1,10 +1,11 @@
 "use client"
 
 import Link from "next/link"
+import { AppUpdateSlot } from "@/components/deploy/live-deploy-guard"
 import { Menu } from "lucide-react"
 import config from "@/config"
 import ModeToggle from "@/components/mode-toggle"
-import { MacChip } from "@/app/(main)/studio/_components/workspace/mac-chip"
+import { MacStatusSlot } from "./mac-chip"
 import { AICostBadge } from "@/components/ai-cost-badge"
 import { AdminNotificationBell } from "@/components/notifications/admin-notification-bell"
 import { ProductSwitcher, type ProductKey } from "@/components/product-switcher"
@@ -34,12 +35,12 @@ export function AppHeader({
   locations,
   platformLoginLocations,
   canViewAiUsage,
-  canCheckMac,
+  macStatus,
   productConfig,
   groups,
   footerGroups,
   locationAdmin,
-}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage" | "canCheckMac"> & {
+}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage" | "macStatus"> & {
   product: ProductKey
   productConfig: ProductShellConfig
   groups?: AdminNavGroup[]
@@ -59,7 +60,15 @@ export function AppHeader({
         <SheetTrigger className={formButtonClass({ variant: "ghost", size: "icon", className: "lg:!hidden" })} aria-label="Open menu">
           <Menu aria-hidden="true" />
         </SheetTrigger>
-        <SheetContent side="left" className="flex w-[85vw] max-w-[320px] flex-col gap-0 border-0 p-0">
+        <SheetContent
+          side="left"
+          className="flex w-[85vw] max-w-[320px] flex-col gap-0 border-0 p-0"
+          onEscapeKeyDown={event => {
+            if (event.target instanceof Element && event.target.closest('[data-nav-disclosure="open"]')) {
+              event.preventDefault()
+            }
+          }}
+        >
           <SheetHeader className="p-4 pb-2 text-left">
             <SheetTitle className="fm-h3">
               <Link href={productConfig.homeHref}>{appIdentity(app).name}</Link>
@@ -97,11 +106,14 @@ export function AppHeader({
             />
           </div>
         ) : null}
+        <AppUpdateSlot />
         {tenantWidgets ? <AdminNotificationBell /> : null}
-        {activeLocationId && canCheckMac && macScopeMatches ? <MacChip key={activeLocationId} locationId={activeLocationId} product={product} /> : null}
-        {tenantWidgets && canViewAiUsage ? (
-          <div className={AI_USAGE_SLOT_CLASS}>
-            <AICostBadge />
+        {activeLocationId && macStatus && macScopeMatches ? (
+          <MacStatusSlot key={JSON.stringify([app, activeLocationId, macStatus.sessionId])} locationId={activeLocationId} product={product} {...macStatus} />
+        ) : null}
+        {tenantWidgets ? (
+          <div className={canViewAiUsage ? AI_USAGE_SLOT_CLASS : "empty:hidden"}>
+            <AICostBadge showSpend={canViewAiUsage} />
           </div>
         ) : null}
         {config?.auth?.enabled ? <UserProfile /> : null}

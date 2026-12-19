@@ -90,6 +90,15 @@ export function selectViewingSessionRealtimeReplayEvents(
         HISTORY_MAX_EVENTS
     );
 
+    // With no event ID yet, a planned handoff supplies a short-lived time
+    // cursor. Only the already-authorized session's bounded history is read.
+    if (/^handoff-\d{13}$/.test(normalizedLastEventId)) {
+        const since = Number(normalizedLastEventId.slice(8));
+        const age = Date.now() - since;
+        if (age < 0 || age > 60_000) return [];
+        return envelopes.filter((item) => Date.parse(item.ts) >= since).slice(0, normalizedLimit);
+    }
+
     const lastEventIndex = envelopes.findIndex((item) => item.id === normalizedLastEventId);
     if (lastEventIndex < 0) return [];
 

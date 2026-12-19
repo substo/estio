@@ -122,14 +122,14 @@ function canCancelAttempt(attempt: Attempt): boolean {
 }
 
 function safeLimitWindow(value: any) {
-    const usedPercent = Number(value?.usedPercent);
-    if (!Number.isFinite(usedPercent)) return null;
-    const windowDurationMins = Number(value?.windowDurationMins);
-    const resetsAt = Number(value?.resetsAt);
+    const usedPercent = value?.usedPercent;
+    if (typeof usedPercent !== "number" || !Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100) return null;
+    const windowDurationMins = value?.windowDurationMins;
+    const resetsAt = value?.resetsAt;
     return {
-        usedPercent: Math.max(0, Math.min(100, usedPercent)),
-        windowDurationMins: Number.isFinite(windowDurationMins) ? Math.max(0, windowDurationMins) : null,
-        resetsAt: Number.isFinite(resetsAt) ? resetsAt : null,
+        usedPercent,
+        windowDurationMins: typeof windowDurationMins === "number" && Number.isSafeInteger(windowDurationMins) && windowDurationMins > 0 ? windowDurationMins : null,
+        resetsAt: typeof resetsAt === "number" && Number.isFinite(resetsAt) && resetsAt > 0 ? resetsAt : null,
     };
 }
 

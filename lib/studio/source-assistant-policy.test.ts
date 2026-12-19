@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendSourceNote, draftIdeaFromReactions, relatedSearchPhrase, resolveSourceChatEvidence, SOURCE_NOTES_LIMIT } from "./source-assistant-policy";
-import { summarizeComputerReadiness } from "./computer-readiness-policy";
 
 test("appends a dated note and keeps existing notes verbatim", () => {
   const result = appendSourceNote("Earlier thought", "  Great hook in minute 2  ", new Date("2026-11-19T10:00:00Z"));
@@ -22,14 +21,6 @@ test("related search phrase prefers the latest substantial reaction, else the ti
   assert.equal(relatedSearchPhrase(["short", "formats for lawyers on youtube"], "T"), "formats for lawyers on youtube");
   assert.equal(relatedSearchPhrase(["hi"], "The title"), "The title");
 });
-test("computer readiness distinguishes none, ready, paused and offline", () => {
-  assert.equal(summarizeComputerReadiness([]).tone, "none");
-  assert.equal(summarizeComputerReadiness([{ name: "Mac", status: "revoked", processingEnabled: true }]).tone, "none");
-  assert.equal(summarizeComputerReadiness([{ name: "Mac", status: "online", processingEnabled: true }]).tone, "ready");
-  assert.match(summarizeComputerReadiness([{ name: "Mac", status: "paused", processingEnabled: true }]).label, /paused/);
-  assert.match(summarizeComputerReadiness([{ name: "Mac", status: "offline", processingEnabled: true }]).label, /offline/);
-});
-
 import { replaceSourceNotes, saveSourceNote, type SourceNoteDeps } from "./source-note-service";
 const source = { kind: "reference", title: "T", version: 4, archived: false, payload: { notes: "old", description: "keep" } };
 function deps(over: Partial<SourceNoteDeps> = {}) {
@@ -98,9 +89,6 @@ test("an online and signed-in Mac cannot show ready while its disk gate blocks p
   mac.capabilities.processingBlocked = ["low_disk_space"];
   mac.capabilities.hardware = { freeDiskGb: 18.2 };
   assert.ok(computerTasks(mac).every(task => !task.ready && task.detail.startsWith("Low disk space (18.2 GB free)")));
-  const summary = summarizeComputerReadiness([{ name: "Mac", ...mac }]);
-  assert.equal(summary.tone, "attention");
-  assert.match(summary.detail, /Low disk space/);
 });
 
 test("a chat citation opens the matching explanation span and retains exact fallback evidence", () => {

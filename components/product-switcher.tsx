@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { BriefcaseBusiness, Clapperboard, type LucideIcon } from "lucide-react"
+import { ArrowLeftRight, BriefcaseBusiness, Clapperboard, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export type ProductKey = "crm" | "studio"
@@ -36,34 +36,44 @@ export function ProductSwitcher({
   const products = PRODUCTS.filter((product) => targets[product.key])
   if (products.length < 2) return null
 
+  const activeLabel = products.find(({ key }) => key === active)?.label
+  const options = compact ? products.filter(({ key }) => key !== active) : products
+
   return (
     <div
       role="group"
       aria-label="Switch product"
-      className={cn("fm-segmented fm-segmented--fill", compact && "fm-segmented--stack", className)}
+      className={cn("fm-segmented fm-segmented--fill", compact && "fm-segmented--compact", className)}
     >
-      {products.map(({ key, label, icon: Icon }) => {
+      {options.map(({ key, label, icon: Icon }) => {
         const target = targets[key]!
         const isActive = key === active
         const classes = "fm-segment"
-        const content = (
+        const switchLabel = compact ? `Switch to ${label}` : undefined
+        const destination = { "aria-label": switchLabel, title: switchLabel }
+        const content = compact ? (
+          <>
+            <span>{activeLabel}</span>
+            <ArrowLeftRight aria-hidden="true" />
+          </>
+        ) : (
           <>
             <Icon aria-hidden="true" />
-            <span className={compact ? "fm-sr" : undefined}>{label}</span>
+            <span>{label}</span>
           </>
         )
         if (isActive) {
-          return <span key={key} aria-current="page" title={compact ? label : undefined} className={classes}>{content}</span>
+          return <span key={key} aria-current="page" className={classes}>{content}</span>
         }
         if ("href" in target) {
-          return target.document ? <a key={key} href={target.href} title={compact ? label : undefined} className={classes}>{content}</a> : <Link key={key} href={target.href} prefetch title={compact ? label : undefined} className={classes}>{content}</Link>
+          return target.document ? <a key={key} href={target.href} {...destination} className={classes}>{content}</a> : <Link key={key} href={target.href} prefetch {...destination} className={classes}>{content}</Link>
         }
         return (
           <form key={key} action={"formAction" in target ? target.formAction : target.action} method={"formAction" in target ? "post" : undefined} className="contents">
             {Object.entries(target.fields ?? {}).map(([name, value]) => (
               <input key={name} type="hidden" name={name} value={value} />
             ))}
-            <button type="submit" title={compact ? label : undefined} className={classes}>{content}</button>
+            <button type="submit" {...destination} className={classes}>{content}</button>
           </form>
         )
       })}

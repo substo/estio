@@ -21,17 +21,18 @@ export const getSiteConfig = cache(async (domain: string) => {
     // The canonical domain is on Location; managed domains resolve through PublicSiteDomain.
     // The app's own domain has neither: its public site belongs to the platform Location, whose domain stays unset.
     const isAppDomain = domain === APP_DOMAIN;
-    let location = isAppDomain
-        ? await db.location.findFirst({ where: { isPlatformMaster: true, authRealm: "estio" }, select: publicLocationSelect })
-        : await db.location.findFirst({ where: { domain }, select: publicLocationSelect });
-    if (!location && !isAppDomain) {
-        const resolution = await resolvePublicSiteDomain(domain);
-        if (resolution) location = await db.location.findUnique({ where: { id: resolution.locationId }, select: publicLocationSelect });
-    }
+    const binding = isAppDomain ? null : await resolvePublicSiteDomain(domain);
+    if (!isAppDomain && (!binding || binding.redirect || binding.status !== "ACTIVE")) return null;
+    const location = await db.location.findFirst({
+        where: binding
+            ? { id: binding.locationId, authRealm: "estio", isPlatformMaster: false }
+            : { isPlatformMaster: true, authRealm: "estio" },
+        select: publicLocationSelect,
+    });
     if (!location) return null;
 
     const config: WebsiteConfig = {
-        locationId: location.id, domain: isAppDomain ? APP_DOMAIN : location.domain, theme: null, navLinks: null, footerLinks: null,
+        locationId: location.id, domain: binding?.canonicalHostname ?? APP_DOMAIN, theme: null, navLinks: null, footerLinks: null,
         socialLinks: null, legalLinks: null, footerDisclaimer: null, footerBio: null, heroContent: null,
         contactInfo: null, homeSections: null, favoritesConfig: null, searchConfig: null, submissionsConfig: null,
         primaryColor: null, publicListingEnabled: true,

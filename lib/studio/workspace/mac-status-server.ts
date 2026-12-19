@@ -5,32 +5,26 @@ import { resolveActiveLocation } from "@/lib/auth/active-location";
 import { getStudioAccess } from "../access";
 import { canManageStudioAi } from "../ai-settings-policy";
 import { studioDb } from "../studio-db";
-import { describeMac, type MacStatusInput } from "./mac-status";
+import { describeMac } from "./mac-status";
 
-/** Read the requester's last report only. Prefer the Mac that basic video assembly would select. */
-export async function getMacVideoStatus(locationId: string) {
-  const { userId, actor } = await auth();
-  if (!userId || actor) return null;
+/** Snapshot of the viewer's own companion connections in the active Location. */
+export async function getMacConnectionStatus(locationId: string, expectedSessionId: string) {
+  const { userId, sessionId, actor } = await auth();
+  if (!userId || !sessionId || sessionId !== expectedSessionId || actor) return null;
   const access = await getStudioAccess(locationId);
   if (!access || access.userId !== userId || access.locationId !== locationId || !canManageStudioAi(access)) return null;
   const { location } = await resolveActiveLocation();
   if (location?.access !== "member" || location.id !== locationId || location.authRealm !== access.app) return null;
-  const device = await studioDb.one<MacStatusInput>(Prisma.sql`
-    select seen_at, processing_enabled, paused, allowed_kinds,
-      desired_config#>'{features,text}' as text_enabled,
-      (config_version = applied_config_version and config_status = 'applied') as setup_applied,
-      jsonb_build_object(
-        'handlers', report->'handlers', 'videoAssembly', report->'videoAssembly',
-        'draining', report->'draining', 'processingBlocked', report->'processingBlocked',
-        'claude', report->'claude', 'capacity', report->'capacity',
-        'nativeSubscriptionVersion', report->'nativeSubscriptionVersion',
-        'nativeRetryAt', report->'nativeRetryAt', 'usage', report->'usage'
-      ) as report
+
+  // A stale or draining Mac cannot hide another connected Mac. Keep paired Macs with
+  // no current heartbeat in the count so they report offline, rather than unpaired.
+  const snapshot = await studioDb.one<{ paired: boolean; seen_at: string | null }>(Prisma.sql`
+    select count(*) > 0 as paired,
+      max(seen_at) filter (where seen_at <= statement_timestamp()
+        and (report->'draining') is distinct from 'true'::jsonb) as seen_at
     from studio.studio_devices
     where location_id = ${access.locationId} and app = ${access.app}
-      and created_by = ${access.userId} and revoked_at is null
-    order by coalesce(processing_enabled and 'studio.video_assemble' = any(allowed_kinds)
-      and report->'handlers' ? 'studio.video_assemble' and report#>>'{videoAssembly,ready}' = 'true', false) desc,
-      seen_at desc nulls last, created_at desc, id limit 1`);
-  return describeMac(device);
+      and created_by = ${access.userId} and revoked_at is null`);
+  if (!snapshot) throw new Error("Missing Mac connection snapshot");
+  return describeMac(snapshot.paired, snapshot.seen_at);
 }

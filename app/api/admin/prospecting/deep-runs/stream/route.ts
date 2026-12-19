@@ -1,3 +1,4 @@
+import { watchStreamDrain } from "@/lib/realtime/stream-drain";
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import db from '@/lib/db';
@@ -76,6 +77,7 @@ export async function GET(req: NextRequest) {
     const stream = new ReadableStream({
         start(controller) {
             let closed = false;
+            let stopDrain: (() => void) | undefined;
             let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
             let snapshotTimer: ReturnType<typeof setInterval> | null = null;
             let snapshotInFlight = false;
@@ -165,6 +167,8 @@ export async function GET(req: NextRequest) {
             const cleanup = () => {
                 if (closed) return;
                 closed = true;
+                stopDrain?.();
+                req.signal.removeEventListener("abort", onAbort);
                 cancelCleanup = null;
                 if (heartbeatTimer) {
                     clearInterval(heartbeatTimer);
@@ -186,6 +190,8 @@ export async function GET(req: NextRequest) {
                 cleanup();
             };
             req.signal.addEventListener('abort', onAbort);
+            if (req.signal.aborted) return cleanup();
+            stopDrain = watchStreamDrain(controller, onAbort);
 
             sendEvent('connected', {
                 locationId,
@@ -213,7 +219,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
             'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache, no-transform',
+            'Cache-Control': 'private, no-store, no-transform',
             Connection: 'keep-alive',
             'X-Accel-Buffering': 'no',
         },

@@ -1,0 +1,17 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /build
+RUN npm install --no-audit --no-fund --save-exact esbuild@0.27.2 puppeteer-core@24.38.0 zod@3.25.76
+COPY lib/ lib/
+COPY scripts/studio-trends-browser-worker.ts scripts/
+RUN node_modules/.bin/esbuild scripts/studio-trends-browser-worker.ts --bundle --platform=node \
+    --format=cjs --external:puppeteer --external:puppeteer-core --outfile=worker.cjs \
+    && npm uninstall --no-audit --no-fund esbuild
+
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /build/worker.cjs /app/worker.cjs
+COPY --from=build /build/node_modules /app/node_modules
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/node","/app/worker.cjs"]

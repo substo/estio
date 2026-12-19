@@ -1,10 +1,7 @@
-import { sitePath } from "@/lib/substo-sites/policy";
-
 export const isKnowledgeWebsiteReservation = (id: string) => id.startsWith("knowledge-website-");
 
-export function knowledgeWebsiteHref(app: "estio" | "substo", address: string, slug: string) {
-  const page = encodeURIComponent(slug);
-  return app === "substo" ? `${sitePath(address)}/${page}` : `https://${address}/${page}`;
+export function knowledgeWebsiteHref(hostname: string, slug: string) {
+  return `https://${hostname}/${encodeURIComponent(slug)}`;
 }
 
 export type PublicationOption = { statementId: string; revision: number; evidenceId: string; text: string };

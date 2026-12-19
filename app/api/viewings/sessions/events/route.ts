@@ -1,3 +1,4 @@
+import { watchStreamDrain } from "@/lib/realtime/stream-drain";
 import { NextRequest, NextResponse } from "next/server";
 import {
     getViewingSessionEventsChannel,
@@ -41,11 +42,15 @@ export async function GET(req: NextRequest) {
         async start(controller) {
             let subscriber: any | null = null;
             let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+            const lastEventId = req.headers.get("last-event-id");
+            let hasCursor = Boolean(lastEventId && !lastEventId.startsWith("handoff-"));
             let closed = false;
+            let stopDrain: (() => void) | undefined;
 
             const sendEvent = (event: string, data: unknown, id?: string) => {
                 if (closed) return;
                 if (id) {
+                    hasCursor = true;
                     controller.enqueue(encoder.encode(`id: ${id}\n`));
                 }
                 controller.enqueue(encoder.encode(`event: ${event}\n`));
@@ -60,24 +65,16 @@ export async function GET(req: NextRequest) {
             const cleanup = async () => {
                 if (closed) return;
                 closed = true;
+                stopDrain?.();
+                req.signal.removeEventListener("abort", onAbort);
                 cancelCleanup = null;
                 if (heartbeatTimer) {
                     clearInterval(heartbeatTimer);
                     heartbeatTimer = null;
                 }
-                if (subscriber) {
-                    try {
-                        await subscriber.unsubscribe(channel);
-                    } catch {
-                        // Ignore unsubscribe errors during teardown.
-                    }
-                    try {
-                        await subscriber.quit();
-                    } catch {
-                        // Ignore quit errors during teardown.
-                    }
-                    subscriber = null;
-                }
+                // This private Redis connection has no writes to flush. Cancel
+                // pending subscribe/reconnect attempts even when Redis is offline.
+                subscriber?.disconnect();
                 try {
                     controller.close();
                 } catch {
@@ -90,9 +87,12 @@ export async function GET(req: NextRequest) {
                 void cleanup();
             };
             req.signal.addEventListener("abort", onAbort);
+            if (req.signal.aborted) return cleanup();
+            stopDrain = watchStreamDrain(controller, onAbort, { needsCursor: () => !hasCursor });
 
             try {
                 const Redis = (await import("ioredis")).default;
+                if (closed) return;
                 subscriber = new Redis(REDIS_CONNECTION);
 
                 subscriber.on("message", (incomingChannel: string, rawMessage: string) => {
@@ -113,8 +113,8 @@ export async function GET(req: NextRequest) {
                 });
 
                 await subscriber.subscribe(channel);
+                if (closed) return;
 
-                const lastEventId = req.headers.get("last-event-id");
                 if (lastEventId) {
                     const replay = await getViewingSessionRealtimeEventsSince({
                         sessionId: context.sessionId,
@@ -122,6 +122,7 @@ export async function GET(req: NextRequest) {
                         limit: 300,
                     });
                     for (const event of replay) {
+                        if (closed) return;
                         sendEvent("viewing_session", event, event.id);
                     }
                 }
@@ -135,6 +136,7 @@ export async function GET(req: NextRequest) {
                     ts: new Date().toISOString(),
                 });
 
+                if (closed) return;
                 heartbeatTimer = setInterval(() => {
                     sendComment(`heartbeat ${Date.now()}`);
                 }, HEARTBEAT_INTERVAL_MS);
@@ -157,7 +159,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
             "Content-Type": "text/event-stream",
-            "Cache-Control": "no-cache, no-transform",
+            "Cache-Control": "private, no-store, no-transform",
             Connection: "keep-alive",
             "X-Accel-Buffering": "no",
         },

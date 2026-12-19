@@ -37,7 +37,7 @@ export default async function StudioShootPage({ params }: { params: Promise<{ re
   const soundStates = await getShotSoundStates(locationId, [...lineOf.keys()].map(id => ({ id })), lineOf);
   return (
     <ShootBoard locationId={locationId} recordId={recordId} title={record.title} beats={beats} files={files} soundStates={soundStates} archived={record.archived} busy={busy}
-      statusLine={videoAssemblyStatusLine(assembly.view, assembly.macOnline, assembly.narration)} hasVideo={Boolean(loop?.versions.length)}
+      statusLine={videoAssemblyStatusLine(assembly.view, assembly.narration)} hasVideo={Boolean(loop?.versions.length)}
       makeProps={{ voices, availability, soundSources: { music: soundLine("music"), effects: soundLine("effects") }, motion, modelPrefs }} />
   );
 }

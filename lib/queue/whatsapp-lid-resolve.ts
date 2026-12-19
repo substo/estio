@@ -1,3 +1,4 @@
+import { crmConsumer } from "./crm-runtime";
 import type { NormalizedMessage } from "@/lib/whatsapp/sync";
 import { buildQueueJobId, isDuplicateQueueJobError } from "@/lib/queue/job-id";
 
@@ -97,6 +98,7 @@ export async function enqueueDeferredLidMessage(msg: NormalizedMessage, lidJid: 
 }
 
 export async function initWhatsAppLidResolveWorker() {
+    if (!crmConsumer()) return;
     if (_workerPromise) return _workerPromise;
 
     _workerPromise = (async () => {
@@ -120,6 +122,7 @@ export async function initWhatsAppLidResolveWorker() {
             },
             {
                 connection: REDIS_CONNECTION,
+                autorun: process.env.PROCESS_ROLE !== "crm-worker",
                 concurrency: 1,
             }
         );

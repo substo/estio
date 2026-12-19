@@ -34,8 +34,11 @@ test("browser-facing STO status and bind responses do not serialize operational 
 
 test("Clerk middleware still protects dashboard/forum and tenant admin/API paths", async () => {
     const value = await source("middleware.ts");
-    assert.match(value, /createRouteMatcher\(\["\/dashboard\(\.\*\)", "\/forum\(\.\*\)"\]\)/);
-    assert.match(value, /await auth\.protect\(\)/);
+    const matcher = /const isProtectedRoute = createRouteMatcher\(\[([^\]]*)\]\)/.exec(value);
+    assert.ok(matcher, "protected route matcher exists");
+    assert.match(matcher[1], /"\/dashboard\(\.\*\)"/);
+    assert.match(matcher[1], /"\/forum\(\.\*\)"/);
+    assert.match(value, /if \(isProtectedRoute\(req\)\) \{\s*await auth\.protect\(\)/);
     assert.match(value, /url\.pathname\.startsWith\("\/admin"\)/);
     assert.match(value, /url\.pathname\.startsWith\("\/api"\)/);
     assert.match(value, /if \(!userId && !isHandshakePath && !isAuthPage\)/);

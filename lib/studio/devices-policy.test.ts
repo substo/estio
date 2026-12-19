@@ -299,3 +299,7 @@ test("Knowledge failure usage keeps only bounded observations and accepts old cl
   assert.deepEqual(read({ provider, actualModel: "a".repeat(101), usage: { input: 12, cached: 15, output: 3 } }),
     { provider, actualModel: undefined, usage: { input: 12, cached: null, output: 3 } });
 });
+test("the Trends relay capability is a whitelisted protocol number, nothing else", () => {
+  assert.deepEqual(safeDeviceCapabilities({ trendsRelay: { protocolVersion: 1, token: "secret", hosts: ["x.com"] } }), { trendsRelay: { protocolVersion: 1 } });
+  for (const bad of [{ protocolVersion: 0 }, { protocolVersion: "1" }, { protocolVersion: 1.5 }, { protocolVersion: 5000 }, [], "1", null]) assert.equal("trendsRelay" in safeDeviceCapabilities({ trendsRelay: bad }), false);
+});

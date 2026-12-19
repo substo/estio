@@ -62,12 +62,15 @@ export class TrendsFetchError extends Error {
   readonly status: number | null;
   readonly providerCode: number | string | null;
   readonly providerSubcode: number | null;
+  /** Seconds the provider asked the caller to wait (`Retry-After` header), clamped to 0..86400, or null. */
+  readonly retryAfterSeconds: number | null;
 
   constructor(
     code: TrendsFetchErrorCode,
     status: number | null = null,
     providerCode: number | string | null = null,
     providerSubcode: number | null = null,
+    retryAfterSeconds: number | null = null,
   ) {
     super(SAFE_MESSAGES[code]);
     this.name = "TrendsFetchError";
@@ -75,6 +78,7 @@ export class TrendsFetchError extends Error {
     this.status = status;
     this.providerCode = providerCode;
     this.providerSubcode = providerSubcode;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -275,6 +279,20 @@ function validateRequest(args: ReadOnlyRequest): ValidatedTarget {
   return { url, method, bodyText, token: args.token };
 }
 
+/**
+ * `Retry-After` as whole seconds: a delta in seconds or an HTTP date. Anything else, or a negative value, is null.
+ * Clamped to one day. Only the number leaves this function, never the header text.
+ */
+export function parseRetryAfter(header: string | null | undefined, nowMs: number = Date.now()): number | null {
+  if (typeof header !== "string") return null;
+  const text = header.trim();
+  if (/^\d{1,9}$/.test(text)) return Math.min(86_400, Number(text));
+  if (text.length > 64 || !/[A-Za-z]/.test(text)) return null;
+  const at = Date.parse(text);
+  if (!Number.isFinite(at)) return null;
+  return Math.min(86_400, Math.max(0, Math.ceil((at - nowMs) / 1000)));
+}
+
 async function readJson(response: Response): Promise<unknown> {
   let text: string;
   try { text = await response.text(); } catch { return null; }
@@ -320,7 +338,8 @@ export function createReadOnlyFetch(options: { fetcher: TrendsFetcher; timeoutMs
       const body = await readJson(response);
       if (!response.ok) {
         const failure = extractProviderFailure(args.platform, body);
-        throw new TrendsFetchError(classifyFailure(args.platform, response.status, failure), response.status, failure.code, failure.subcode);
+        const retryAfter = parseRetryAfter(response.headers?.get?.("retry-after"));
+        throw new TrendsFetchError(classifyFailure(args.platform, response.status, failure), response.status, failure.code, failure.subcode, retryAfter);
       }
       if (!isRecord(body)) throw new TrendsFetchError("invalid_response", response.status);
 

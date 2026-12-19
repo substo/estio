@@ -2,7 +2,7 @@
 
 This is the short source of truth. It was written 2026-10-26 after the CRM went live on both apps, and later updated with the user's naming decision. Read it first. The other docs listed at the end are history and evidence; where they disagree with this page, this page wins.
 
-Platform administrators monitor the shared database under [Backups & recovery](platform-recovery.md). The admin action can queue a fixed backup request. Recovery stays outside the web runtime.
+Estio platform administrators use [System Health](system-health.md) to check both sites, shared resources and recovery gaps. They monitor the shared database under [Backups & recovery](platform-recovery.md). The admin action can queue a fixed backup request. Recovery stays outside the web runtime.
 
 ## The product in one paragraph
 
@@ -99,6 +99,7 @@ All business details (contact, offer, market, brand voice and look, competitors,
 - **Website** tools are grouped in the CRM sidebar. Publishing manages the public address and availability, and Homepage, Pages, Blog, Menus, and Appearance each have a direct link.
 - **estio.co public pages** are the platform Location's builder site; app paths are listed in `lib/auth/estio-public-site-policy.ts`. Seed them with `scripts/seed-platform-site.ts`.
 - **substo.com public pages** are the substo platform Location's builder site (reserved website slug `substo`, one platform Location per realm). `/` and site paths (a page slug, `/blog`, `/sitemap.xml`) that are not app routes are rewritten to `/sites/substo`; `/sites/substo` itself is 404. Rules: `substoPlatformSiteRewrite` in `lib/auth/host-routing-policy.ts`. Seed with `scripts/seed-platform-site.ts --realm substo`.
+- **Customer websites** publish at their active, verified canonical domain. Substo rechecks the hostname and owning Location before rendering. Old Substo links under `/sites/<slug>` redirect to that domain. Without a verified destination they return 404. Publishing settings keep platform domains fixed and customer domain changes use the existing verification and provisioning flow.
 - **Platform administrator access:** a `PLATFORM_ADMIN` (Estio realm, not impersonating) opens every Estio Location as `ADMIN` with `access: "platform"` (no membership row), and keeps real role and scope where they are a member; `sessionLocationsFor` in `lib/auth/active-location-policy.ts` decides this, each platform open is written to `PlatformLocationAccessAudit`, and a banner shows it. The Substo realm is unchanged; `/admin/platform/*` still denies impersonation.
 - **Credentials** (passwords, OAuth tokens, webhook tokens, API keys) are only in the encrypted settings store (`SettingsSecret`), never in plain columns: [where credentials live](credentials.md).
 - **Video editor:** `video-editor/` is the native macOS editor (Swift) for both apps, kept in this repository since 2026-10-29. It is not part of the web build or deploy. Studio will link content items to editor projects through the paired Mac companion. The old `~/Projects/Substo` folder is retired; its code is on GitHub (`substo/substo-studio`, branch `archive/final-local-state`).

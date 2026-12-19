@@ -1,3 +1,4 @@
+import { crmConsumer, crmConcurrency } from "./crm-runtime";
 import { randomUUID } from "crypto";
 import {
     listDueWhatsAppOutboundOutboxIds,
@@ -87,6 +88,7 @@ export async function enqueueWhatsAppOutboundOutboxJob(args: {
 }
 
 export async function initWhatsAppOutboundWorker() {
+    if (!crmConsumer()) return;
     if (_workerPromise) return _workerPromise;
 
     _workerPromise = (async () => {
@@ -117,7 +119,8 @@ export async function initWhatsAppOutboundWorker() {
             },
             {
                 connection: REDIS_CONNECTION,
-                concurrency: Math.max(Number(process.env.WHATSAPP_OUTBOUND_WORKER_CONCURRENCY || 2), 1),
+                autorun: process.env.PROCESS_ROLE !== "crm-worker",
+                concurrency: crmConcurrency(process.env.WHATSAPP_OUTBOUND_WORKER_CONCURRENCY, 2),
             }
         );
 

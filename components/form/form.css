@@ -107,8 +107,7 @@
 .fm-segmented--fill { display: flex; }
 .fm-segmented--fill .fm-segment { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; text-decoration: none; }
 .fm-segmented--fill .fm-segment svg { width: 0.95rem; height: 0.95rem; flex: none; }
-.fm-segmented--stack { flex-direction: column; align-items: stretch; border-radius: 20px; }
-.fm-segmented--stack .fm-segment { flex: none; min-height: 2.125rem; }
+.fm-segmented--compact .fm-segment { flex-direction: column; gap: 0.2rem; padding-inline: 0.125rem; }
 .fm-segment[aria-current="page"] { cursor: default; }
 
 /* ---------- Subject card ---------- */
@@ -249,7 +248,7 @@
 .fm-rail-aside { margin-inline-start: auto; flex: none; font: var(--form-weight-meta) var(--form-text-caption) / 1 var(--form-font); color: var(--form-muted); }
 .fm-rail-chevron { margin-inline-start: auto; transition: transform var(--form-duration-slow) var(--form-ease); }
 .fm-rail-chevron[data-open="true"] { transform: rotate(180deg); }
-.fm-rail-children { display: grid; gap: 1px; padding: 0.125rem 0 0.25rem 0.5rem; }
+.fm-rail-children:not([hidden]) { display: grid; gap: 1px; padding: 0.125rem 0 0.25rem 0.5rem; }
 .fm-header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding-inline: 0.75rem 1rem; flex: none; background: var(--form-canvas); }
 .fm-avatar-trigger { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: transform var(--form-duration-slow) var(--form-ease); }
 .fm-avatar-trigger:active { transform: scale(var(--form-press-scale)); transition-duration: var(--form-duration-instant); }

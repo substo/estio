@@ -20,8 +20,8 @@ function PublicText({ title, paragraphs }: { title: string; paragraphs: string[]
   </div>;
 }
 
-export function PublicationForm({ state, app, locationId, subjectId }: {
-  state: PublicationState; app: "estio" | "substo"; locationId: string; subjectId: string;
+export function PublicationForm({ state, hostname, locationId, subjectId }: {
+  state: PublicationState; hostname: string | null; locationId: string; subjectId: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -63,7 +63,7 @@ export function PublicationForm({ state, app, locationId, subjectId }: {
 
   const options = results ?? state.options;
   const shown = [...options, ...selection.filter(item => !options.some(option => option.statementId === item.statementId))];
-  const liveHref = state.current?.live && state.site && state.slug ? knowledgeWebsiteHref(app, state.site, state.slug) : null;
+  const liveHref = state.current?.live && hostname && state.slug ? knowledgeWebsiteHref(hostname, state.slug) : null;
 
   return <div className="space-y-5" aria-busy={pending}>
     {(state.current || state.slug) && <section className="space-y-2 rounded-lg border p-4" aria-label="Publication status">
@@ -90,7 +90,7 @@ export function PublicationForm({ state, app, locationId, subjectId }: {
 
     {preview ? <section className="space-y-4" aria-labelledby="publication-preview-heading">
       <h2 id="publication-preview-heading" className="text-xl font-semibold" tabIndex={-1} ref={previewHeading}>Public preview</h2>
-      <p className="break-all text-sm">{knowledgeWebsiteHref(app, preview.site, preview.slug)}</p>
+      <p className="break-all text-sm">{hostname ? knowledgeWebsiteHref(hostname, preview.slug) : "Connect a verified domain to open the public page."}</p>
       <div className={preview.current ? "grid gap-3 sm:grid-cols-2" : ""}>
         {preview.current && <div className="min-w-0 space-y-2">
           <h3 className="font-medium">Current public version</h3>

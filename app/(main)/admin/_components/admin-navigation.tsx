@@ -39,7 +39,7 @@ export type AdminNavItem = {
 export type AdminNavGroup = {
   label?: string
   items: AdminNavItem[]
-  disclosure?: { icon: LucideIcon; bottom?: boolean }
+  disclosure?: { icon: LucideIcon; bottom?: boolean; openWhenActive?: boolean }
 }
 
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
@@ -107,7 +107,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   },
   {
     label: "Website",
-    disclosure: { icon: PanelsTopLeft },
+    disclosure: { icon: PanelsTopLeft, openWhenActive: true },
     items: [
       {
         href: "/admin/content/website",
@@ -217,28 +217,21 @@ function NavDisclosure({ group, variant, compact }: {
 }) {
   const pathname = usePathname()
   const active = group.items.some(item => item.activePath(pathname))
-  const [manual, setManual] = useState<boolean | null>(null)
-  const [hovering, setHovering] = useState(false)
-  const [childFocused, setChildFocused] = useState(false)
+  const [openOverride, setOpenOverride] = useState<boolean | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
-  const open = hovering || childFocused || (manual ?? active)
+  const open = openOverride ?? (Boolean(group.disclosure.openWhenActive) && active)
   const bottom = group.disclosure.bottom && variant === "desktop"
   const Icon = group.disclosure.icon
 
   return (
     <div
+      data-nav-disclosure={open ? "open" : "closed"}
       className={clsx("flex", bottom ? "flex-col-reverse" : "flex-col")}
-      onPointerEnter={event => {
-        if (variant === "desktop" && event.pointerType === "mouse") setHovering(true)
-      }}
-      onPointerLeave={() => setHovering(false)}
       onKeyDown={event => {
         if (event.key !== "Escape" || !open) return
         event.stopPropagation()
-        setManual(false)
-        setHovering(false)
-        setChildFocused(false)
+        setOpenOverride(false)
         trigger.current?.focus()
       }}
     >
@@ -250,10 +243,7 @@ function NavDisclosure({ group, variant, compact }: {
         title={compact ? group.label : undefined}
         className={railClass(compact, variant)}
         aria-current={active && !open ? "location" : undefined}
-        onClick={() => {
-          setHovering(false)
-          setManual(!(manual ?? active))
-        }}
+        onClick={() => setOpenOverride(!open)}
       >
         <Icon aria-hidden="true" />
         <span className={compact ? "fm-sr" : "fm-rail-label"}>{group.label}</span>
@@ -262,11 +252,7 @@ function NavDisclosure({ group, variant, compact }: {
       <div
         id={id}
         hidden={!open}
-        className={clsx("fm-rail-children", compact && "justify-items-center pl-0", group.disclosure.bottom && "max-h-[45dvh] overflow-y-auto")}
-        onFocus={() => setChildFocused(true)}
-        onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setChildFocused(false)
-        }}
+        className={clsx("fm-rail-children", compact && "justify-items-center !pl-0", group.disclosure.bottom && "max-h-[45dvh] overflow-y-auto")}
       >
         {group.items.map(item => (
           <AdminNavLink key={item.href} item={item} variant={variant} collapsed={compact} />

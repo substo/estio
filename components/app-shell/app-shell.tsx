@@ -13,6 +13,7 @@ import { PlatformAccessBanner } from "@/app/(main)/admin/_components/platform-ac
 import { StudioTenantProvider } from "@/app/(main)/studio/_components/studio-tenant-context"
 import { TenantSessionGuard } from "@/app/(main)/studio/_components/tenant-session-guard"
 import { AppHeader } from "./app-header"
+import { AiUsageProvider } from "@/components/ai-usage/provider"
 import { AppSidebar } from "./app-sidebar"
 import { productShellConfig, settingsNavGroup } from "./product-config"
 import { SidebarPreferenceScript, useSidebarCollapsed } from "./sidebar-preference"
@@ -38,6 +39,28 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
   const role = activeLocationId ? (shell.locationAdmin ? "ADMIN" : "MEMBER") : null
   const sections = settingsSections ?? visibleSettingsSections(app, role, shell.tenantHost, Boolean(shell.impersonation))
   const footerGroups = [settingsNavGroup(product, sections)]
+  const content = <>
+    <AppHeader
+      product={product}
+      app={app}
+      activeLocationId={activeLocationId}
+      studioLocationId={studioLocationId}
+      locations={shell.locations}
+      platformLoginLocations={shell.platformLoginLocations}
+      canViewAiUsage={shell.canViewAiUsage}
+      macStatus={shell.macStatus}
+      productConfig={productConfig}
+      groups={groups}
+      footerGroups={footerGroups}
+      locationAdmin={shell.locationAdmin}
+    />
+    {product === "studio" ? (
+      <StudioTenantProvider locationId={activeLocationId}>
+        <TenantSessionGuard locationId={activeLocationId} />
+        {children}
+      </StudioTenantProvider>
+    ) : children}
+  </>
 
   return (
     <CrmRealmProvider value={app}>
@@ -69,31 +92,14 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
                 className={collapsed ? "justify-center" : "min-w-0"}
               />
             }
-            switcher={<ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-3.5" : "mx-3"} targets={productConfig.targets} />}
+            switcher={<ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-2" : "mx-3"} targets={productConfig.targets} />}
             navigation={<AdminNavigationGroups collapsed={collapsed} groups={groups} locationAdmin={shell.locationAdmin} />}
             footer={<AdminNavigationGroups label="Settings" collapsed={collapsed} groups={footerGroups} />}
           />
           <div className={cn("flex min-w-0 flex-col", appSurface && "h-full min-h-0 overflow-hidden")}>
-            <AppHeader
-              product={product}
-              app={app}
-              activeLocationId={activeLocationId}
-              studioLocationId={studioLocationId}
-              locations={shell.locations}
-              platformLoginLocations={shell.platformLoginLocations}
-              canViewAiUsage={shell.canViewAiUsage}
-              canCheckMac={shell.canCheckMac}
-              productConfig={productConfig}
-              groups={groups}
-              footerGroups={footerGroups}
-              locationAdmin={shell.locationAdmin}
-            />
-            {product === "studio" ? (
-              <StudioTenantProvider locationId={activeLocationId}>
-                <TenantSessionGuard locationId={activeLocationId} />
-                {children}
-              </StudioTenantProvider>
-            ) : children}
+            {activeLocationId && shell.aiUsageSessionId
+              ? <AiUsageProvider app={app} locationId={activeLocationId} expectedSessionId={shell.aiUsageSessionId}>{content}</AiUsageProvider>
+              : content}
           </div>
         </AdminLayoutPolicyProvider>
       </div>

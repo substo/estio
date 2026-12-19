@@ -152,8 +152,8 @@ Firebase App Distribution is useful for tester builds, but it is not the best fi
 Release versions are controlled in `gradle.properties`:
 
 ```properties
-SIMRELAY_VERSION_CODE=1
-SIMRELAY_VERSION_NAME=1.0
+SIMRELAY_VERSION_CODE=2
+SIMRELAY_VERSION_NAME=1.1
 ```
 
 For every Managed Google Play release:
@@ -163,6 +163,8 @@ For every Managed Google Play release:
 3. Build and upload a new release artifact.
 
 Google Play requires every uploaded release to have a higher `versionCode` than the previous release.
+
+The server needs `SIMRELAY_VERSION_NAME` 1.1 or newer for Studio Trends relay leases (`MIN_ANDROID_TRENDS_RELAY_VERSION` in `lib/studio/trends/devices/relay-policy.ts` and the SQL function `studio_trends_device_version_at_least`). The app sends its `VERSION_NAME` as `app_version` in every heartbeat. An older app keeps working for WhatsApp and SMS, and the server refuses a Trends relay lease for it. If you raise the minimum, change the constant, the SQL default and the fixture together.
 
 ## Release Signing
 

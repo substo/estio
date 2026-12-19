@@ -6,8 +6,12 @@ export const subscriptionLogin = { codex: "chatgpt", claude: "claudeai" } as con
 export const usageBuckets = { codex: "codex", claude: "claudeAgent" } as const;
 export const NATIVE_REJECTION_BACKOFF_MS = 5 * 60_000;
 
+export function nativeSubscriptionSignedIn(provider: Provider, report: { authenticated?: unknown; loginMethod?: unknown } | undefined) {
+  return report?.authenticated === true && report.loginMethod === subscriptionLogin[provider];
+}
+
 export function nativeSubscriptionReady(provider: Provider, report: { ready?: unknown; authenticated?: unknown; loginMethod?: unknown } | undefined) {
-  return report?.ready === true && report.authenticated === true && report.loginMethod === subscriptionLogin[provider];
+  return report?.ready === true && nativeSubscriptionSignedIn(provider, report);
 }
 
 /** One fresh provider bucket. Omitted, expired and malformed readings leave allowance unknown. */

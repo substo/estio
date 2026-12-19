@@ -312,7 +312,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         badge: takeaways?.pointCount ? String(takeaways.pointCount) : findings.length ? String(findings.length) : undefined,
         panel: knowledgePanel },
       { id: "script", label: "Script", badge: contentLinks.length ? String(contentLinks.length) : undefined, panel: scriptPanel },
-      { id: "related", label: "Related videos", panel: <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} /> },
+      { id: "related", label: "Related videos", panel: <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} autoStart={record.payload.linkOnly !== true} /> },
     ] : []),
     { id: "notes", label: "My notes", panel: notesPanel },
     { id: "more", label: "Files", panel: moreLinks },

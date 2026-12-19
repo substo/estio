@@ -1,0 +1,193 @@
+.page {
+  display: grid;
+  gap: 16px;
+  color: var(--form-ink, #171818);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.page > *,
+.columns > *,
+.tiles > * {
+  min-width: 0;
+}
+.row,
+.page form,
+.page h2,
+.page dl > div,
+.card nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.page .row:has(nav),
+.page dl > div {
+  justify-content: space-between;
+}
+.page h2 {
+  font-size: 1.04rem;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.page h2 svg {
+  width: 17px;
+  height: 17px;
+}
+.page p,
+.page small,
+.page dt {
+  color: var(--form-muted, #5f6368);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.hero,
+.notice,
+.card {
+  border: 1px solid var(--form-line, #e4e4e1);
+  border-radius: 16px;
+  background: var(--form-surface, #fff);
+  padding: clamp(14px, 2vw, 22px);
+}
+.hero {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 16px;
+  background: #182622;
+  color: #fff;
+  align-items: center;
+}
+.hero h2 {
+  font-size: 1.25rem;
+}
+.hero p {
+  color: #cedbd5;
+}
+.hero > div + div {
+  border-left: 1px solid #ffffff36;
+  padding-left: 16px;
+}
+.notice {
+  background: #fff3d6;
+  border-color: #ecd395;
+}
+.notice,
+.notice p {
+  color: #754604;
+}
+.notice p + p {
+  margin-top: 5px;
+}
+.page > .row a,
+.card nav a {
+  padding: 6px 12px;
+  border: 1px solid var(--form-line, #e4e4e1);
+  border-radius: 999px;
+  font-size: 0.81rem;
+}
+.card nav a[aria-current],
+.card nav a:hover,
+.page > .row a:hover {
+  background: #171818;
+  color: white;
+}
+.page :is(summary, a, button):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.columns,
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.tiles {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.tiles > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  background: var(--form-soft, #f6f6f5);
+  border-radius: 12px;
+}
+.tiles b {
+  font-weight: 600;
+  font-size: 1.25rem;
+  letter-spacing: -0.03em;
+}
+.tiles svg {
+  width: 100%;
+  height: 34px;
+  color: #22694d;
+}
+.tiles small {
+  font-size: 0.74rem;
+}
+.page dl > div {
+  padding: 5px 0;
+}
+.page dd,
+.page summary,
+.page b {
+  font-weight: 550;
+}
+.card details {
+  border-top: 1px solid var(--form-line, #e4e4e1);
+  padding-top: 10px;
+}
+.card summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.card details p,
+.card details > div {
+  margin-top: 8px;
+}
+.page ol {
+  list-style: decimal;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+@media (max-width: 950px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero > div:first-child {
+    grid-column: span 2;
+  }
+  .hero > div:nth-child(2) {
+    border: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 460px) {
+  .page {
+    gap: 12px;
+  }
+  .tiles {
+    gap: 6px;
+  }
+  .tiles > div {
+    padding: 8px;
+  }
+  .tiles b {
+    font-size: 1rem;
+  }
+  .page > .row a {
+    padding: 5px 8px;
+  }
+}

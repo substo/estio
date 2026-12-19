@@ -29,7 +29,7 @@ const saveBusiness = async (locationId: string, patch: BusinessDetailsPatch, act
   const current = await docPayload(locationId, "location.business");
   await upsertDoc(locationId, "location.business", applyDetailsPatch(current ? businessProfileSchema.parse(current) : null, patch, actorUserId) as Record<string, unknown>);
 };
-const saveWebsiteSettings = (database: typeof db, actor: WebsiteActor, value: Parameters<typeof saveSettings>[2]) => saveSettings(database, actor, value, saveBusiness, saveLayout);
+const saveWebsiteSettings = (database: typeof db, actor: WebsiteActor, value: Parameters<typeof saveSettings>[2]) => saveSettings(database, actor, value);
 const saveWebsiteDesign = (database: typeof db, actor: WebsiteActor, form: FormData) => saveDesign(database, actor, form, saveBusiness, saveLayout);
 const input = (slug: string) => ({ slug, published: true, settings: { title: "Public brand", description: "Public description", googleAiApiKey: "NOT-PUBLIC", logoUrl: "javascript:alert(1)" } });
 
@@ -47,6 +47,7 @@ test("public reader rejects Estio and unpublished brands and projects only expli
   assert.equal(await getPublishedWebsite(db, estioSlug), null);
   const actor = await brand();
   const slug = unique("public");
+  await saveLayout(actor.locationId, { siteTitle: "Public brand" });
   await saveWebsiteSettings(db, actor, { ...input(slug), published: false });
   assert.equal(await getPublishedWebsite(db, slug), null);
   await saveWebsiteSettings(db, actor, input(slug));
@@ -55,6 +56,21 @@ test("public reader rejects Estio and unpublished brands and projects only expli
   assert.equal(site?.settings.title, "Public brand");
   assert.equal(site?.settings.logoUrl, "");
   assert.doesNotMatch(JSON.stringify(site), /SECRET|NOT-PUBLIC|PRIVATE-PHONE|Private internal/);
+});
+
+test("the platform root follows Location identity and a verified customer host reads only its owner", async () => {
+  const platform = await brand();
+  const customer = await brand();
+  const slug = unique("customer");
+  await db.location.update({ where: { id: platform.locationId }, data: { isPlatformMaster: true, websitePublished: true } });
+  try {
+    await saveWebsiteSettings(db, customer, input(slug));
+    assert.equal((await getPublishedWebsite(db, "substo"))?.locationId, platform.locationId);
+    assert.equal(await getPublishedWebsite(db, slug, platform.locationId), null);
+    assert.equal((await getPublishedWebsite(db, slug, customer.locationId))?.locationId, customer.locationId);
+  } finally {
+    await db.location.update({ where: { id: platform.locationId }, data: { isPlatformMaster: false } });
+  }
 });
 
 test("identical slugs resolve inside one brand; draft/future content and stale unpublished-site reads are denied", async () => {
@@ -100,18 +116,18 @@ test("website writes require current connected Substo admin authority", async ()
   assert.equal(await db.location.count({ where: { id: { in: [member.locationId, estio.locationId, actor.locationId, foreign.locationId] }, websiteSlug: { not: null } } }), 0);
 });
 
-test("website address races have one winner and address changes require explicit confirmation", async () => {
+test("website address races have one winner and published identifiers remain stable", async () => {
   const a = await brand(); const b = await brand(); const slug = unique("race");
   const results = await Promise.all([saveWebsiteSettings(db, a, input(slug)), saveWebsiteSettings(db, b, input(slug))]);
   assert.equal(results.filter((row) => "message" in row).length, 1);
   assert.equal(await db.location.count({ where: { websiteSlug: slug } }), 1);
   const winner = (await getPublishedWebsite(db, slug))!.locationId === a.locationId ? a : b;
   const next = unique("renamed");
-  assert.ok("error" in await saveWebsiteSettings(db, winner, input(next)));
+  assert.ok("message" in await saveWebsiteSettings(db, winner, input(next)));
   assert.ok(await getPublishedWebsite(db, slug));
-  assert.ok("message" in await saveWebsiteSettings(db, winner, { ...input(next), confirmAddressChange: true }));
-  assert.equal(await getPublishedWebsite(db, slug), null);
-  assert.ok(await getPublishedWebsite(db, next));
+  assert.ok("message" in await saveWebsiteSettings(db, winner, input(next)));
+  assert.ok(await getPublishedWebsite(db, slug));
+  assert.equal(await getPublishedWebsite(db, next), null);
 });
 
 
@@ -145,6 +161,6 @@ test("published homepage uses shared section storage and sanitizes it without re
   await saveLayout(actor.locationId, { heroContent: { headline: "Shared homepage", ctaLink: "/about" }, homeSections: [{ type: "text", enabled: true, order: 1, htmlContent: '<p onclick="bad()">Welcome</p>' }, { type: "hero", enabled: true, order: 0 }, { type: "featured-properties", enabled: true, order: 2 }] });
   const site = (await getPublishedWebsite(db, slug))!;
   assert.deepEqual(site.homeBlocks?.map(block => block.type), ["hero", "text"]);
-  assert.equal(site.homeBlocks?.[0].ctaLink, `/sites/${slug}/about`);
+  assert.equal(site.homeBlocks?.[0].ctaLink, "/about");
   assert.doesNotMatch(JSON.stringify(site.homeBlocks), /onclick|featured-properties/);
 });

@@ -1,3 +1,4 @@
+import { crmConsumer, crmConcurrency } from "./crm-runtime";
 /**
  * lib/queue/sms-relay-outbox.ts
  *
@@ -81,6 +82,7 @@ export async function enqueueSmsRelayOutboxQueueJob(args: {
 }
 
 export async function initSmsRelayOutboxWorker() {
+    if (!crmConsumer()) return;
     if (_workerPromise) return _workerPromise;
 
     _workerPromise = (async () => {
@@ -105,10 +107,8 @@ export async function initSmsRelayOutboxWorker() {
             },
             {
                 connection: REDIS_CONNECTION,
-                concurrency: Math.max(
-                    Number(process.env.SMS_RELAY_OUTBOX_WORKER_CONCURRENCY || 2),
-                    1
-                ),
+                autorun: process.env.PROCESS_ROLE !== "crm-worker",
+                concurrency: crmConcurrency(process.env.SMS_RELAY_OUTBOX_WORKER_CONCURRENCY, 2),
             }
         );
 

@@ -18,6 +18,7 @@ import { executeExportOperation, withAssemblyDownloads } from "./video-assembly-
 import { withVoiceReferences } from "./voices/device";
 import { withStoryboardAvatar } from "./avatar";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
+import { trendsProcessingLocations } from "./trends/processing-policy";
 import {
   defaultDeviceConfig, deviceOnline, deviceResearchReadiness, type DeviceResearchReadiness, formatPairingCode, isAllowedProviderLoginUrl, PAIRING_CODE_ALPHABET, safeDeviceCapabilities,
   type DeviceManagementCommand, type DeviceOperation, type DeviceProvider, type StudioDeviceConfig,
@@ -45,6 +46,7 @@ export interface StudioDeviceSummary {
 type DeviceRow = Omit<StudioDeviceSummary, "last_seen_at" | "capabilities" | "online" | "busy" | "status" | "processingEnabled" | "paused" | "config" | "commands" | "research"> & {
   seen_at: string | null; report: Record<string, unknown>; processing_enabled: boolean; paused: boolean; desired_config: Record<string, unknown>;
   config_version: number; applied_config_version: number; config_status: StudioDeviceSummary["config"]["status"]; config_report: Record<string, unknown>;
+  paired_by_viewer: boolean;
 };
 export const hashStudioDeviceToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -65,7 +67,8 @@ function safeConfigReport(value: Record<string, unknown>): StudioDeviceSummary["
 
 export async function getStudioDevices(locationId: string) {
   const access = await getStudioAccess(locationId); if (!access) return null;
-  const rows = await studioDb.rows<DeviceRow>(Prisma.sql`select id,name,platform,created_at,revoked_at,seen_at,release,started_at,allowed_kinds,report,processing_enabled,paused,desired_config,config_version,applied_config_version,config_status,config_report from studio.studio_devices t where location_id = ${access.locationId} and app = ${access.app} and revoked_at is null order by seen_at desc nulls last, created_at desc, id limit 100`);
+  const rows = await studioDb.rows<DeviceRow>(Prisma.sql`select id,name,platform,created_at,revoked_at,seen_at,release,started_at,allowed_kinds,report,processing_enabled,paused,desired_config,config_version,applied_config_version,config_status,config_report,
+    created_by = ${access.userId} as paired_by_viewer from studio.studio_devices t where location_id = ${access.locationId} and app = ${access.app} and revoked_at is null order by seen_at desc nulls last, created_at desc, id limit 100`);
   const active = rows.map(row => row.id);
   const [running, commands] = active.length ? await Promise.all([
     studioDb.rows<{ device_id: string }>(Prisma.sql`select device_id from studio.studio_jobs t where location_id = ${access.locationId} and device_id = any(string_to_array(${active.join(",")}, ',')::uuid[]) and status = ${'running'} limit 100`),
@@ -73,15 +76,21 @@ export async function getStudioDevices(locationId: string) {
   ]) : [[], []];
   const busy = new Set(running.map(job => job.device_id));
   const now = Date.now();
-  return { canManage: canManageStudioAi(access) && !(await auth()).actor, devices: rows.map((row): StudioDeviceSummary => {
+  return { canManage: canManageStudioAi(access) && !(await auth()).actor, ownedDeviceIds: rows.filter(row => row.paired_by_viewer).map(row => row.id), devices: rows.map((row): StudioDeviceSummary => {
     const online = !row.revoked_at && deviceOnline(row.seen_at, row.report, now);
     const status: StudioDeviceStatus = row.revoked_at ? "revoked" : row.paused ? "paused" : !online ? "offline" : busy.has(row.id) ? "busy" : "online";
     const latest: StudioDeviceCommandSummary[] = [];
     for (const { device_id, ...command } of commands) if (device_id === row.id && !latest.some(c => c.provider === command.provider))
       latest.push({ ...command, display: safeDisplay(command.display) });
     const capabilities = safeDeviceCapabilities(row.report);
+    const research = deviceResearchReadiness({ revoked: Boolean(row.revoked_at), paused: row.paused, processingEnabled: row.processing_enabled,
+      allowedKinds: row.allowed_kinds, seenAt: row.seen_at, capabilities }, now);
     delete capabilities.knowledgeConversationCheckouts;
     delete capabilities.knowledgeProjectCandidates;
+    delete capabilities.capacity;
+    delete capabilities.usage;
+    delete capabilities.claudeUsage;
+    delete capabilities.nativeRetryAt;
     return {
       id: row.id, name: row.name, platform: row.platform ?? (typeof capabilities.platform === "string" ? capabilities.platform : null),
       created_at: row.created_at, revoked_at: row.revoked_at, last_seen_at: row.seen_at, release: row.release, started_at: row.started_at,
@@ -89,8 +98,7 @@ export async function getStudioDevices(locationId: string) {
       config: { version: row.config_version, value: row.config_version > 0 ? row.desired_config as unknown as StudioDeviceConfig : defaultDeviceConfig,
         appliedVersion: row.applied_config_version, status: row.config_status, report: safeConfigReport(row.config_report) },
       commands: latest,
-      research: deviceResearchReadiness({ revoked: Boolean(row.revoked_at), paused: row.paused, processingEnabled: row.processing_enabled,
-        allowedKinds: row.allowed_kinds, seenAt: row.seen_at, capabilities }, now),
+      research,
     };
   }) };
 }
@@ -120,11 +128,18 @@ const currentEstioAdmin = (userId: string, locationId: string) => currentEstioSc
 export async function executeStudioDeviceCommand(token: string, brand: "estio" | "substo", operation: DeviceOperation, body: Record<string, unknown>,
   authorizeEstio = (locationId: string, userId: string) => authorizeEstioSchedule(studioDb, locationId, userId, currentEstioAdmin)) {
   const tokenHash = hashStudioDeviceToken(token);
+  const processingOperation = ["claim", "claim_scheduled", "extend", "complete", "fail"].includes(operation);
+  const processingLocations = processingOperation ? trendsProcessingLocations() : null;
+  const identity = brand === "estio" || processingLocations?.size
+    ? await studioDb.call<{ locationId: string; approvedBy: string } | null>("studio_device_identity", { p_token_hash: tokenHash, p_app: brand })
+    : null;
   let estioAuthorizedBy: string | null = null;
   if (brand === "estio") {
-    const identity = await studioDb.call<{ locationId: string; approvedBy: string } | null>("studio_device_identity", { p_token_hash: tokenHash, p_app: brand });
     if (!identity || !await authorizeEstio(identity.locationId, identity.approvedBy)) throw new StudioCommandError("Access denied.", 403);
     estioAuthorizedBy = identity.approvedBy;
+  }
+  if (identity && processingLocations?.has(identity.locationId)) {
+    body = { ...body, trendsProcessingAllowed: true };
   }
   if (operation === "complete" && body.result && typeof body.result === "object" && "discoverySources" in body.result) {
     const { discoverySources, ...attribution } = body.result;

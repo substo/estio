@@ -1,3 +1,4 @@
+import { crmConsumer } from "./crm-runtime";
 import db from "@/lib/db";
 import { applyPropertyInterestToContact } from "@/lib/leads/contact-property-interest";
 import { importOldCrmPropertyToLocalDb } from "@/lib/crm/old-crm-property-import-service";
@@ -397,6 +398,7 @@ export async function processPasteLeadPropertyImportJob(job: PasteLeadPropertyIm
 }
 
 export async function initPasteLeadPropertyImportWorker() {
+    if (!crmConsumer()) return;
     if (_workerPromise) return _workerPromise;
 
     _workerPromise = (async () => {
@@ -406,7 +408,8 @@ export async function initPasteLeadPropertyImportWorker() {
             async (job: any) => processPasteLeadPropertyImportJob(job.data),
             {
                 connection: REDIS_CONNECTION,
-                concurrency: 2,
+                autorun: process.env.PROCESS_ROLE !== "crm-worker",
+                concurrency: 1,
             }
         );
 

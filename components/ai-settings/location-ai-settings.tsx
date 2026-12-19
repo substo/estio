@@ -17,5 +17,5 @@ export function LocationAiSettings(props: LocationAiSettingsProps) {
   return <LocationAiSettingsView key={props.locationId} {...props}
     keyForm={<KeysOnConnections name="OpenAI" anchor="openai" />}
     geminiKeyForm={<KeysOnConnections name="Gemini" anchor="google" />}
-    budgetForm={<BudgetForm locationId={props.locationId} budget={props.routing.budget} />} />;
+    budgetForm={props.routing.budget ? <BudgetForm locationId={props.locationId} budget={props.routing.budget} /> : null} />;
 }

@@ -307,8 +307,16 @@ export function ViewingSessionCockpit(props: Props) {
         };
 
         source.addEventListener("viewing_session", onRealtime);
+        let plannedHandoff = false;
+        const interrupted = "Realtime connection interrupted. Reconnecting…";
+        source.addEventListener("app-handoff", () => { plannedHandoff = true; });
+        source.addEventListener("open", () => {
+            plannedHandoff = false;
+            setError((current) => current === interrupted ? null : current);
+        });
         source.addEventListener("error", () => {
-            setError("Realtime connection interrupted. Reconnecting…");
+            if (!plannedHandoff) setError(interrupted);
+            plannedHandoff = false;
         });
 
         return () => {

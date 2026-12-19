@@ -8,6 +8,7 @@
  * Auth: standard Clerk/SSO session. Device must belong to the user's location.
  */
 
+import { disconnectAndroidTrendsAccessBestEffort } from "@/lib/studio/trends/devices/android-disconnect";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import db from "@/lib/db";
@@ -147,6 +148,8 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
             locationId: location.id,
         }));
         if (!result.found) return NextResponse.json({ error: "Device not found" }, { status: 404 });
+        // The phone also loses its Studio Trends relay grants and leases (best effort; never touches WhatsApp or SMS state).
+        await disconnectAndroidTrendsAccessBestEffort({ locationId: location.id, deviceId: params.deviceId });
 
         console.info("[SmsRelay] Device safely unlinked", {
             deviceId: params.deviceId,

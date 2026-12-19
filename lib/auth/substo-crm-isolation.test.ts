@@ -233,9 +233,9 @@ test("shared header widgets work from Studio pages on Substo against the tenant 
   });
   for (const [module, action] of [
     ["notifications/actions.ts", "getNotificationSnapshot"], ["notifications/actions.ts", "markNotificationReadAction"],
-    ["notifications/actions.ts", "markAllNotificationsReadAction"], ["_actions/ai-usage.ts", "getLocationAiUsageSummary"],
+    ["notifications/actions.ts", "markAllNotificationsReadAction"], ["_actions/ai-usage.ts", "getLocationAiUsageSummary"], ["_actions/ai-usage.ts", "getHeaderAiUsage"],
   ]) await guard.assertCrmActionAllowed(module, action);
-  assert.equal(resolved, 4);
+  assert.equal(resolved, 5);
   assert.equal(classifySubstoRoute("/api/notifications/events"), "crm-api");
   assert.equal(classifySubstoRoute("/admin/user-profile"), "crm");
   for (const page of ["/studio", "/studio/library", "/settings/team"]) assert.notEqual(classifySubstoRoute(page), "blocked");

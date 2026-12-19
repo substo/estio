@@ -99,3 +99,16 @@ test("registerSummary yields one row per entry with a reason", () => {
   const blocked = rows.find(r => r.status === "blocked");
   assert.ok(blocked && blocked.reason.length > 10);
 });
+
+test("own-account monitor.schedule is registered for all four platforms as documented_unverified, never verified", () => {
+  for (const platform of TRENDS_PLATFORMS) {
+    const entries = CAPABILITY_REGISTER.filter(e => e.platform === platform && e.scope === "own_account" && e.operation === "monitor.schedule" && e.status !== "blocked");
+    assert.equal(entries.length, 1, platform);
+    assert.equal(entries[0].status, "documented_unverified", platform);
+    assert.ok(entries[0].reviewExpiresOn > REGISTER_REVIEWED_ON, platform);
+  }
+});
+
+test("no rival monitor.schedule entry is verified or permitted by the production register", () => {
+  for (const e of CAPABILITY_REGISTER.filter(x => x.operation === "monitor.schedule" && x.scope === "rival_public")) assert.notEqual(e.status, "verified", e.id);
+});

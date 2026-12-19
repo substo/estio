@@ -36,6 +36,7 @@ export function Backups({data:s,now,pending,running,attempted,result,queue,testA
       <div><h1 className="fm-title fm-title--compact">Backups &amp; recovery</h1>
         <p className="fm-meta">Estio and Substo share one PostgreSQL database. All times are UTC.</p></div>
       <div className="flex gap-2 flex-wrap">
+        <FormButtonLink href="/admin/platform/health">System Health</FormButtonLink>
         <FormButtonLink href={path} icon={<RefreshCw size={15}/>}>Refresh</FormButtonLink>
         <form action={queue}><FormButton type="submit" variant="primary" disabled={!canRun} icon={<DatabaseBackup size={16}/>}>
           {running?"Backing up…":pending?"Backup queued":"Back up now"}</FormButton></form>
