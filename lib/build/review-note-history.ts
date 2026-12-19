@@ -213,8 +213,8 @@ export async function pinLibraryAssociationOwner(request: Request) {
   }
 
   return async function run<T>(eventId: string | null, write: boolean, operation: (
-    tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string,
-  ) => Promise<T>) {
+    tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string, actor: BuildAdmin,
+  ) => Promise<T>, checkAdmission?: (tx?: Tx) => Promise<void>) {
     await session();
     await ownerRequestActor(request, actor);
     const result = await db.$transaction(async tx => {
@@ -227,14 +227,17 @@ export async function pinLibraryAssociationOwner(request: Request) {
           SELECT 1 FROM public."BuildProject" WHERE id = ${projectId} FOR UPDATE`;
         if (projects.length !== 1) throw new BuildForbidden();
       }
+      if (checkAdmission) await checkAdmission(tx);
       await authorize(tx, false);
       const note = eventId && await savedNote(tx, scope, eventId);
       const value = note ? await operation(tx, note, actor.internalUserId, projectId,
-        JSON.stringify([actor.clerkUserId, entry.sessionId, versions])) : null;
+        JSON.stringify([actor.clerkUserId, entry.sessionId, versions]), actor) : null;
       // Conflicts are values. They pass exactly the same final checks as receipts.
+      if (checkAdmission) await checkAdmission(tx);
       await authorize(tx, true);
       return value;
     }, { isolationLevel: write ? "ReadCommitted" : "RepeatableRead", timeout: 30000 });
+    if (checkAdmission) await checkAdmission();
     await session();
     return result;
   };

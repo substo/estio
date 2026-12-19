@@ -158,6 +158,10 @@ export function verifyOwnerJournal(scope: ProductMemoryScope, rows: BuildMemoryE
 }
 
 type Journal = Awaited<ReturnType<typeof journal>>;
+export function ownerFeedbackSourceId(submissionId: string) {
+  return digest("submission", submissionId);
+}
+
 function prepare(state: Journal, input: z.infer<typeof command>, actorId: string) {
   const { action, eventId, recordId, reason, expectedRevision } = input;
   // A retry must reproduce the original reference even after later reviews.
@@ -166,7 +170,7 @@ function prepare(state: Journal, input: z.infer<typeof command>, actorId: string
   const stamp = { ...state.where, actorId, at };
   const base = { eventId, recordId, reason };
   if (action === "feedback") {
-    const sourceId = digest("submission", input.submissionId);
+    const sourceId = ownerFeedbackSourceId(input.submissionId);
     const body: FeedbackBody = { ...base, action: "record", kind: "feedback", expectedRevision, text: input.text };
     const change = { ...body, evidence: { kind: "source", id: sourceId, revision: snapshot(stamp, body, sourceId) } } as const;
     return { source: "feedback", sourceId, change, at } as const;
@@ -262,6 +266,35 @@ export async function readOwnerMemory(input: z.input<typeof query>, issued?: Bui
   } catch (error) { return failure(error); }
 }
 
+async function saveEvent(tx: Prisma.TransactionClient, scope: ProductMemoryScope, input: z.infer<typeof command>,
+  actorId: string, mode: "write" | "receipt" | "new") {
+  const state = await journal(tx, scope);
+  const { event, duplicate } = revise(scope, state, input, actorId);
+  requireCondition(!duplicate || mode !== "new", conflict);
+  if (!duplicate) {
+    requireCondition(mode !== "receipt", conflict);
+    await tx.buildMemoryEvent.create({ data: encode(event, BigInt(state.events.length + 1)), select: { eventId: true } });
+  }
+  return { eventId: event.change.eventId, recordId: event.change.recordId, revision: event.revision, at: event.at, duplicate };
+}
+
+// Only for the original owner's locked filing transaction. Never adopt an
+// existing submission or draft. The caller must append consent or roll back.
+type Message = { eventId: string; recordId: string; text: string; reason: string };
+export async function appendOwnerDecisionPair(tx: Prisma.TransactionClient, actor: BuildAdmin,
+  feature: { id: string; revision: number }, feedback: Message & { submissionId: string }, draft: Message) {
+  adminProject(actor, "write");
+  if ("$transaction" in tx) throw new BuildForbidden(); // Never autocommit an isolated event.
+  const scope = await lockScope(tx, actor, target.parse({
+    subjectId: feature.id, nodeRevision: feature.revision, kind: "feature", app: "estio",
+  }));
+  const original = command.parse({ ...feedback, action: "feedback", expectedRevision: 0 });
+  const proposal = command.parse({ ...draft, action: "draft", kind: "decision", expectedRevision: 0,
+    feedbackRecordId: original.recordId, feedbackRevision: 1 });
+  await saveEvent(tx, scope, original, actor.internalUserId, "new");
+  await saveEvent(tx, scope, proposal, actor.internalUserId, "new");
+}
+
 /** Internal only. A proposal is the signed-in owner's own message, never a Talk import. */
 export async function writeOwnerMemory(request: Request, input: z.input<typeof submission>, issued?: BuildAdmin) {
   try {
@@ -276,13 +309,7 @@ export async function writeOwnerMemory(request: Request, input: z.input<typeof s
     const { target, command } = parsed.data;
     const run = (receiptOnly: boolean) => mutateAsOperator(actor, async tx => {
       const scope = await lockScope(tx, actor, target);
-      const state = await journal(tx, scope);
-      const { event, duplicate } = revise(scope, state, command, actor.internalUserId);
-      if (!duplicate) {
-        requireCondition(!receiptOnly, conflict);
-        await tx.buildMemoryEvent.create({ data: encode(event, BigInt(state.events.length + 1)), select: { eventId: true } });
-      }
-      return { eventId: event.change.eventId, recordId: event.change.recordId, revision: event.revision, at: event.at, duplicate };
+      return saveEvent(tx, scope, command, actor.internalUserId, receiptOnly ? "receipt" : "write");
     });
     try {
       return await run(false);
