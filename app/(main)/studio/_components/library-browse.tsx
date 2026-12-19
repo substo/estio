@@ -22,8 +22,10 @@ export function LibraryBrowse({ children, locationId, records, view, platform, p
 }) {
   const searching = Boolean(search && isSearching(search));
   const filteredEmpty = Boolean(platform || page > 0);
+  const savedSources = view === "sources" && !platform && page === 0 && !showArchived &&
+    (!search || (!search.q && search.scope === "all" && search.type === "any" && !search.sinceDays && !search.archived));
   return <div className="fm-frame">
-  <main className="fm-page" style={{ width: "min(94%, 72rem)" }}>
+  <main className="fm-page" data-library-view={savedSources ? "sources" : undefined} style={{ width: "min(94%, 72rem)" }}>
     <header className="fm-page-head"><h1 className="fm-title fm-title--compact">Research library</h1><LibraryAddDialog key={locationId} locationId={locationId} libraryPlacement="studio.library.add-source" /></header>
     {children}
     <LibraryToolbar key={JSON.stringify([view, platform, search, showArchived])} request={search ?? readSearchRequest({ archived: showArchived ? "1" : undefined })} view={view} platform={platform} />
