@@ -634,64 +634,151 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
     });
     // Expiry is not evidence the old writer stopped. Never automatically retry these jobs.
     await tx.buildJob.updateMany({ where: { projectId, state: { in: ["working", "stopping"] }, leaseUntil: { lte: now } }, data: { state: "blocked-lease-expired" } });
-    if (input.action === "release-candidate") {
-      await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...(control.worker as object), canonicalHead: input.sha }) } });
+    if (input.action === "release-candidate" || input.action === "usage" || input.action === "docs") {
+      // The scoped presence update returned the current heartbeat and metadata.
+      const meta = control.worker as { quotaBuckets?: Record<string, { observedAt: string }> };
+      const save = (patch: object) => tx.buildControl.update({
+        where: { ...controlKey(project), revision: control.revision }, data: { worker: json({ ...meta, ...patch }) }, select: { revision: true },
+      });
+      if (input.action === "release-candidate") await save({ canonicalHead: input.sha });
+      else if (input.action === "docs") await save({ docs: { at: now.toISOString(), files: input.files } });
+      else {
+        // Only a newer, fresh reading above the floor clears an observed limit.
+        const fresh = remainingByBucket(input.usage, now.getTime());
+        const quotaBuckets = Object.fromEntries(Object.entries(meta.quotaBuckets ?? {}).filter(([bucket, hit]) => {
+          const reading = input.usage[bucket];
+          return !(reading && (fresh[bucket] ?? 0) > usageFloor && Date.parse(reading.at) > Date.parse(hit.observedAt));
+        }));
+        await save({ quotaBuckets, usage: input.usage });
+      }
       return { ok: true };
     }
     // Legacy direct-Git dispatch is deliberately disabled; every action is sent to its conversation.
     if (input.action === "merge-poll") return { merges: [] };
-    if (input.action === "thread-action-claim") {
-      const active = await tx.buildJob.count({ where: { OR: [{ state: { in: ["working", "stopping", "blocked-lease-expired"] } }, { checkpoint: { path: ["workflow", "state"], equals: "running" } }, { AND: [{ checkpoint: { path: ["workflow", "state"], equals: "blocked" } }, { NOT: { checkpoint: { path: ["workflow", "stopped"], equals: true } } }] }] } });
-      if (active) return { job: null };
-      const job = await tx.buildJob.findFirst({ where: { checkpoint: { path: ["workflow", "state"], equals: "queued" } }, orderBy: { updatedAt: "asc" } });
-      if (!job) return { job: null };
-      const c = job.checkpoint as { workflow: ThreadAction; t3: { threadId: string; branch: string; worktreePath: string }; evidence: { ok: boolean; files: string[]; diffDigest: string } };
-      const profile = (job.attempt as { profile?: import("./contract").Profile } | null)?.profile;
+    if (input.action === "thread-action-claim" || input.action === "thread-action-dispatched" ||
+        input.action === "thread-action-complete" || input.action === "merge-update") {
+      const select = { ...jobFields, attempt: true, leaseToken: true, leaseUntil: true, updatedAt: true };
+      const nextAction = async () => {
+        // Missing stopped evidence also fences writers. JSON path negation alone misses SQL NULL.
+        const [writers] = await tx.$queryRaw<{ active: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM "BuildJob" WHERE "projectId" = ${projectId} AND (
+            state IN ('working', 'stopping', 'blocked-lease-expired') OR "leaseToken" IS NOT NULL OR "leaseUntil" IS NOT NULL
+            OR checkpoint #>> '{workflow,state}' = 'running'
+            OR (checkpoint #>> '{workflow,state}' = 'blocked' AND checkpoint #> '{workflow,stopped}' IS DISTINCT FROM 'true'::jsonb)
+          )) AS active`;
+        if (writers.active) return null;
+        const queued = { projectId, checkpoint: { path: ["workflow", "state"], equals: "queued" } };
+        const orderBy = { updatedAt: "asc" } as const;
+        // A status check may be the only evidence that an interrupted writer stopped.
+        return await tx.buildJob.findFirst({ select, orderBy, where: { ...queued, AND: {
+          checkpoint: { path: ["workflow", "reconcile"], equals: true },
+        } } }) ?? tx.buildJob.findFirst({ select, orderBy, where: queued });
+      };
+      const job = input.action === "thread-action-claim" ? await nextAction()
+        : await tx.buildJob.findUnique({ where: { projectId, id: input.id }, select });
+      if (!job && input.action === "thread-action-claim") return { job: null };
+      requireCondition(job && job.leaseToken === null && job.leaseUntil === null && ["review", "done"].includes(job.state), "No returned task for this action");
+      await checkJobLinks(tx, project, job);
+      const spec = jobSpec.parse(job.spec);
+      const positive = z.number().int().positive();
+      const approved = z.object({
+        revision: positive, policyRevision: positive, standingGrantId: z.never().optional(), spec: jobSpec, nodes: z.array(z.object({ id, revision: positive }).strict()),
+      }).safeParse(job.approval);
+      // Accept, merge, deploy and owner retries advance the job revision after implementation approval.
+      const affected = [...new Set(spec.nodeIds)].sort();
+      requireCondition(approved.success && approved.data.revision < job.revision && canonical(approved.data.spec) === canonical(spec)
+        && canonical(approved.data.nodes.map(node => node.id).sort()) === canonical(affected)
+        && spec.taskType === "implementation" && spec.tools.includes("code-write"), "Invalid implementation approval");
+      const talkId = talkIdOfJob(job);
+      requireCondition(talkId ? id.safeParse(talkId).success && talkIdOfJob({ key: job.key, checkpoint: null }) === talkId
+        : !/^talk-.*-\d+$/.test(job.key),
+        "Invalid conversation link");
+      const sha = z.string().regex(/^[a-f0-9]{40}$/);
+      const thread = z.object({ threadId: id, branch: z.string().min(1), worktreePath: z.string().min(1) });
+      const receipt = z.object({
+        t3: thread,
+        evidence: z.object({ ok: z.literal(true), files: z.array(z.string()).min(1), diffDigest: z.string().min(1),
+          baseRevision: sha.optional(), cwd: z.string().optional(), branch: z.string().optional(), deliveryId: z.string().optional() }),
+        merge: z.object({ state: z.enum(["queued", "merging", "resolving", "merged", "failed"]), sha: sha.optional(),
+          threadId: id.optional(), branch: z.string().optional(), taskSha: sha.optional(), targetSha: sha.optional(), workerId: id.optional() }).optional(),
+        result: z.object({ stopped: z.literal(true).optional(), needsAnswer: z.literal(false).optional(),
+          status: z.literal("completed").optional(), thread: thread.optional() }).optional(),
+      }).safeParse(job.checkpoint);
+      requireCondition(receipt.success && job.checkpoint, "Missing verified delivery");
+      const { t3, evidence, merge, result } = receipt.data;
+      const { inScope, validateDeliveryPath } = await import("./delivery");
+      spec.scope.forEach(validateScopeEntry);
+      evidence.files.forEach(validateDeliveryPath);
+      requireCondition(evidence.files.every(file => inScope(file, spec.scope)) && (evidence.baseRevision ?? spec.baseRevision) === spec.baseRevision
+        && (!result?.thread || canonical(result.thread) === canonical(t3))
+        && (evidence.deliveryId === undefined || evidence.deliveryId === createHash("sha256").update(job.id).digest("hex"))
+        && (evidence.branch ?? t3.branch) === t3.branch && (evidence.cwd ?? t3.worktreePath) === t3.worktreePath, "Delivery changed");
+      const c = job.checkpoint as Record<string, unknown>;
+      const save = (patch: object, state = job.state) => tx.buildJob.update({
+        where: { ...jobVersion(project, job), updatedAt: job.updatedAt, AND: { leaseToken: null, leaseUntil: null }, checkpoint: { equals: json(c) } },
+        data: { state, checkpoint: json({ ...c, ...patch }) }, select: jobReceipt,
+      });
+      if (input.action === "merge-update") {
+        // Only old, already approved merges have a legacy state without a conversation action.
+        requireCondition(c.workflow === undefined && job.state === "done" && merge && (!merge.workerId || merge.workerId === input.workerId) &&
+          (merge.state === "queued" || merge.state === "merging" || merge.state === "resolving"), "Not waiting for a merge");
+        const next = input.merge;
+        requireCondition((next.state === "merged" ? !!next.sha : !next.sha) && (next.state !== "merging" || merge.state === "queued")
+          && (next.state !== "resolving" || merge.state === "merging" || (merge.state === "resolving" && !merge.threadId && next.threadId))
+          && (["branch", "threadId", "targetSha", "taskSha"] as const).every(k => merge[k] === undefined || next[k] === undefined || merge[k] === next[k]),
+          "Merge report superseded");
+        if (next.state === "merged" && next.sha) await addMemory(tx, project, [{ kind: "merged", text: `${spec.title} (${next.sha.slice(0, 7)})` }]);
+        return save({ merge: { ...(c.merge as object), ...next, workerId: input.workerId, at: now.toISOString() } });
+      }
+
+      const parsed = z.object({
+        id: z.string().uuid(), kind: z.enum(["merge", "deploy"]), state: z.enum(["queued", "running"]), at: z.string(),
+        revision: sha.optional(), reconcile: z.boolean().optional(), resume: z.boolean().optional(),
+        stopped: z.boolean().optional(), dispatched: z.boolean().optional(), comment: z.string().optional(),
+        reason: z.string().optional(), text: z.string().optional(),
+        claim: z.object({ workerId: id, revision: positive, dispatched: z.boolean(), digest: z.string() }).optional(),
+      }).strict().safeParse(c.workflow);
+      requireCondition(parsed.success && !parsed.data.stopped, "Invalid conversation action");
+      const { claim, ...action } = parsed.data;
+      requireCondition(action.kind === "merge" ? !action.revision && mergeable(job)
+        : job.state === "done" && merge?.state === "merged" && merge.sha && action.revision, "Action does not match the reviewed result");
+      const pinned = action.kind === "merge" || action.revision === (control.worker as { canonicalHead?: string }).canonicalHead;
+      const { profileSpec } = await import("./contract");
+      const prior = profileSpec.safeParse((job.attempt as { profile?: unknown } | null)?.profile);
+      const profile = prior.success ? prior.data : undefined;
       const allowed = profilesSpec.parse(control.profiles).find(p => p.enabled && p.provider === profile?.provider && p.model === profile?.model && p.tools.includes("code-write"));
       const observed = routing(control.worker);
-      if (!c.workflow.reconcile && (!allowed || observed.exhaustedBuckets.includes(allowed.quotaBucket) || (observed.remaining[allowed.quotaBucket] ?? 100) <= usageFloor)) {
-        await tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json({ ...c, workflow: { ...c.workflow, state: "blocked", stopped: true, reason: "The conversation model is unavailable or no longer approved; open the thread to resolve capacity" } }) } });
-        return { job: null };
+      const available = allowed && !observed.exhaustedBuckets.includes(allowed.quotaBucket) && (observed.remaining[allowed.quotaBucket] ?? 100) > usageFloor;
+      // Preserve the stable action ID for private merge receipts. Fence each claim separately,
+      // including a retry whose earlier turn was already dispatched.
+      const digest = createHash("sha256").update(canonical({ projectId, id: job.id, key: job.key, spec, approval: job.approval,
+        attempt: job.attempt, t3, evidence, merge: merge ?? null, action: { ...action, state: "running", dispatched: false } })).digest("hex");
+      if (input.action === "thread-action-claim") {
+        requireCondition(action.state === "queued" && (action.reconcile || !!action.resume === !!action.dispatched), "Invalid queued action");
+        if (!action.reconcile && (!available || !pinned)) {
+          const reason = !pinned ? "Release changed since approval; approve the new release explicitly"
+            : "The conversation model is unavailable or no longer approved; open the thread to resolve capacity";
+          await save({ workflow: { ...action, state: "blocked", stopped: true, reason } });
+          return { job: null };
+        }
+        const ownership = { workerId: input.workerId, revision: job.revision, dispatched: false, digest };
+        await save({ workflow: { ...action, state: "running", claim: ownership } });
+        return { job: { id: job.id, spec, checkpoint: { workflow: action, t3, evidence, merge }, profile: allowed ?? profile } };
       }
-      await tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json({ ...c, workflow: { ...c.workflow, state: "running" } }) } });
-      return { job: { id: job.id, spec: job.spec, checkpoint: c, profile: allowed ?? profile } };
-    }
-    if (input.action === "thread-action-dispatched") {
-      const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
-      const c = job.checkpoint as { workflow: ThreadAction };
-      requireCondition(c.workflow?.id === input.actionId && c.workflow.state === "running", "Action superseded before dispatch");
-      return tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json({ ...c, workflow: { ...c.workflow, dispatched: true } }) } });
-    }
-    if (input.action === "thread-action-complete") {
-      const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
-      const c = job.checkpoint as { workflow: ThreadAction };
-      requireCondition(c.workflow?.id === input.actionId && c.workflow.state === "running", "Action already completed or superseded");
-      requireCondition(!input.ok || (input.sha && input.stopped), "Verified revision and stopped conversation required");
-      const workflow = { ...c.workflow, stopped: input.stopped, state: input.ok ? "done" : "blocked", text: input.text, ...(input.ok ? { sha: input.sha } : { reason: input.text }), at: now.toISOString() };
-      return tx.buildJob.update({ where: { id: job.id }, data: { state: input.ok && c.workflow.kind === "merge" ? "done" : job.state, checkpoint: json({ ...c, workflow, nextStep: input.ok ? (c.workflow.kind === "merge" ? "Merged; approve deployment when ready" : "Deployed and verified") : "Open the conversation to resolve the blocked action", ...(input.ok && c.workflow.kind === "merge" ? { merge: { state: "merged", sha: input.sha, at: now.toISOString() } } : {}) }) } });
-    }
-    if (input.action === "merge-update") {
-      const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
-      const c = (job.checkpoint ?? {}) as { merge?: Merge };
-      requireCondition(c.merge && c.merge.state !== "merged", "Not waiting for a merge");
-      if (input.merge.state === "merged") await addMemory(tx, project, [{ kind: "merged", text: `${jobSpec.parse(job.spec).title} (${input.merge.sha?.slice(0, 7) ?? "merged"})` }]);
-      return tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json({ ...(job.checkpoint as object), merge: { ...c.merge, ...input.merge, at: now.toISOString() } }) } });
-    }
-    if (input.action === "usage") {
-      const meta = (await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } })).worker as { quotaBuckets?: Record<string, { observedAt: string }> };
-      // A fresh reading with allowance left clears a hit limit, so nobody has to confirm the reset by hand.
-      const fresh = remainingByBucket(input.usage, now.getTime());
-      const quotaBuckets = Object.fromEntries(Object.entries(meta.quotaBuckets ?? {}).filter(([bucket, hit]) => {
-        const reading = input.usage[bucket];
-        return !(reading && (fresh[bucket] ?? 0) > usageFloor && Date.parse(reading.at) > Date.parse(hit.observedAt));
-      }));
-      await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, quotaBuckets, usage: input.usage }) } });
-      return { ok: true };
-    }
-    if (input.action === "docs") {
-      const meta = (await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } })).worker as object;
-      await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, docs: { at: now.toISOString(), files: input.files } }) } });
-      return { ok: true };
+      requireCondition(action.id === input.actionId && action.state === "running" && claim?.workerId === input.workerId
+        && claim.revision === job.revision && claim.digest === digest && (!claim.dispatched || action.dispatched), "Action already completed or superseded");
+      if (input.action === "thread-action-dispatched") {
+        requireCondition(!action.reconcile && !claim.dispatched && available && pinned, "Action superseded before dispatch");
+        return save({ workflow: { ...action, dispatched: true, claim: { ...claim, dispatched: true } } });
+      }
+      requireCondition(!input.ok || (input.sha && input.stopped && (claim.dispatched || action.reconcile)
+        && (action.kind === "merge" || (pinned && action.revision === input.sha))), "Verified revision and stopped conversation required");
+      const workflow = { ...action, stopped: input.stopped, state: input.ok ? "done" : "blocked", text: input.text,
+        ...(input.ok ? { sha: input.sha } : { reason: input.text }), at: now.toISOString() };
+      const merged = input.ok && action.kind === "merge";
+      return save({ workflow, nextStep: input.ok ? (merged ? "Merged; approve deployment when ready" : "Deployed and verified")
+        : "Open the conversation to resolve the blocked action", ...(merged ? { merge: { state: "merged", sha: input.sha, at: now.toISOString() } } : {}) },
+        merged ? "done" : job.state);
     }
     if (input.action === "watch-report" || input.action === "poll") {
       const dayAgo = now.getTime() - 24 * 3600_000;
