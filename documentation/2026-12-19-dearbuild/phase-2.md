@@ -951,3 +951,19 @@ The temporary [Library owner test](../../app/(main)/dearbuild/library-owner.brow
 All 137 focused tests passed with zero skips. Strict TypeScript then caught the wrong choice name in the temporary scenario. The test used `accept` where the UI helper takes `approve`. After correcting the test, all 31 overlapping checks passed again with zero skips. Focused strict TypeScript and seven recovery tests passed. No application change was needed.
 
 The migration checks passed with two private Prisma clients. The map contained 2,489 nodes, 9,433 links and 161 pages. Repeat reconciliation changed zero records. The test scripts removed their scratch data. The clean unpublished task checkout stays available for integration. It had no application build output. No live sign-in, shared database change, full build, worker activation, push or deployment occurred.
+
+## 2.6a3 and 2.4c3a — Check guidance before sending and review a proposal
+
+The local candidate includes the [Talk preview](talk-preview.md) from `500c4d74` as `32c7790b`. Product and Talk use the same memory session. In a new draft, open **Preview guidance**. Choose an edition or use the selected Product entry. Select **Run preview**. Open **Reason and citations** to check why a decision applies and which feedback supports it.
+
+An advisory result leaves the conversation unassigned. An explicit selection keeps its edition and revision. The Library fixture retrieved Estio decision 4 and Substo decision 2. Each cited feedback 1 in its own history. Pending guidance stayed out of both previews. The owner can still edit the message or send it separately. The preview cannot verify delivery to an agent.
+
+The [pending disclosure](pending-view.md) from `90d3d7fc` entered the candidate as `514c819c`. Its test view requests a fresh Product name and loads the exact draft when selected. The workspace still needs the shared review controller. Test the same receipt recovery from both entry points. Opening a proposal must never authorize execution.
+
+### Combined verification at 353a0a12 and 57897fed
+
+The [combined run](combined-checks.md) at `353a0a12` passed 881 Node tests with zero skips. The follow-up at `57897fed` passed 71 overlapping tests with zero skips. Both runs passed focused TypeScript and seven recovery checks. Both used the additional private client from the [note migration rehearsal](review-note-migration.md). Empty, populated, repeated and restored fixtures passed. The previous Review client retained ticket and revocation access.
+
+The follow-up extended the [Library test](../../app/(main)/dearbuild/library-owner.browser.test.ts) in a temporary archive. The first Estio draft contained 8,000 UTF-16 units and ended with an emoji. The owner entered a separate short question and previewed the accepted rule. The request contained only that question and the selected scope. The draft stayed intact. The journal stayed unchanged and the database held zero discussions. After **Send**, the database held one queued discussion with the full draft. Reopening it showed the same text. No job or remote thread appeared.
+
+The latest full map contained 2,495 nodes, 9,458 links and 161 pages. Repeat reconciliation changed zero records. The migration and map checks used disposable PostgreSQL. Browser tests used simulated sign-in and intercepted requests. No full build, live session, shared database, agent activation, push or deployment occurred. Both runs removed their temporary copies. The five clean task checkouts remain unpublished and available for integration. None had application build output.

@@ -27,3 +27,18 @@ A disposable local Git repository contained a base commit, a feature child and a
 - Use an accepted feedback receipt and the verified project, edition, subject and intended outcome. A shared page alone cannot identify a discussion. Keep comments and ideas separate from permission to implement.
 - Preview a destination with a short reason. Show competing matches for owner selection. Reuse an eligible discussion or queue a reply while it is busy. Check [destination support](talk-destination.md) before any history access or delivery.
 - Bind a dispatch attempt to the event, destination, policy and current worker. Reconcile uncertain sends before any retry. Test duplicate reports, late receipts and loss of the Mac. Pilot only after the owner can inspect, correct and stop routing.
+
+### Repeat after the fix
+
+The local candidate includes [4.4a](release-status.md) from `1b7b1065` as `947d1c88`. A repeat used a fresh Git repository, the same later publication time and the actual status helper. Git verified ancestry independently.
+
+| Recorded revision | Git contains the feature | Task label after the fix |
+| --- | --- | --- |
+| Feature commit | Yes | Commit matches the recorded release |
+| Independent hotfix | No | Release inclusion unknown |
+| Earlier base published again | No | Release inclusion unknown |
+| Later descendant | Yes | Release inclusion unknown |
+
+The descendant requires 4.4d. Even a match cannot prove that the reviewer saw the feature. Task history preserves earlier successful actions. An unknown result does not add a deployment reminder. Explicit blockers and owner controls remain available.
+
+The offline confirmation check also found that Escape returned focus to the document body. The same issue occurred on the unchanged starting revision. Track focus restoration separately from release status.

@@ -6,14 +6,14 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Local pilot checkpoint
 
-Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md). It exercises a complete decision through the owner interface. A separate reader retrieves the applicable decision and its original citation. The agent has yet to receive that briefing in a live conversation.
+The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a decision through an owner review and a feature rename. The [Talk preview](2026-12-19-dearbuild/talk-preview.md) shows which decision applies before the owner sends a question. Live agent delivery remains disabled.
 
 | Phase | Local evidence | Next acceptance |
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
-| 2. Memory | The [pending API](2026-12-19-dearbuild/pending-api.md) found the latest proposal. [A stale review](2026-12-19-dearbuild/phase-2.md#a-second-edit-during-review) failed without changing the decision. [Preview](2026-12-19-dearbuild/briefing-preview-api.md) followed the newly accepted revision. | Connect Talk previews and **Needs you** to the same owner session. Keep [live relay](2026-12-19-dearbuild/talk-destination.md) disabled. |
-| 3. Review | The [tab handoff](2026-12-19-dearbuild/review-handshake.md) checked two Library sessions offline. A [pinned note](2026-12-19-dearbuild/review-note.md) kept the original comment and goal through reattachment and retry. | Connect [eligible pages](2026-12-19-dearbuild/phase-3.md#page-integration-order), verify the serving release and rehearse save recovery. |
-| 4. Routing and releases | A [rollback test](2026-12-19-dearbuild/phase-4.md) reproduced a false deployment label in existing task progress. | Remove timestamp inference before using release evidence. Route one verified observation once. |
+| 2. Memory | [Talk](2026-12-19-dearbuild/talk-preview.md) previews approved guidance with citations. The [pending decision list](2026-12-19-dearbuild/pending-view.md) opens a specific draft in a test view. | Connect the list to **Needs you**. Repeat the [concurrent edit](2026-12-19-dearbuild/phase-2.md#a-second-edit-during-review) through the workspace. Keep [live relay](2026-12-19-dearbuild/talk-destination.md) disabled. |
+| 3. Review | The [server check](2026-12-19-dearbuild/review-host-gate.md) evaluates each page separately. [Original notes](2026-12-19-dearbuild/review-note-migration.md) survived ticket cleanup and database restore. | Check both tabs during navigation. Verify the serving release. Save one note under a current session and recover its receipt after an interrupted response. |
+| 4. Routing and releases | The [rollback check](2026-12-19-dearbuild/phase-4.md#repeat-after-the-fix) confirmed that a later timestamp cannot establish deployment. | Match the publication to the web process and artifact. Verify ancestry separately. Route one verified observation once. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
 ## Pilot readiness

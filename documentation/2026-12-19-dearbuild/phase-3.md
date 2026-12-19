@@ -171,3 +171,14 @@ A temporary extension to the [tab fixture](../../tests/dearbuild-picker/review-h
 One Chrome instance stalled while opening the note test context. The first run passed 92 of 93 checks after that instance was stopped. A fresh run passed all 93 with zero skips, focused strict TypeScript and seven recovery tests. The three extra navigation cases ran separately. Migration checks used private Prisma clients and disposable PostgreSQL. Repeating the 2,490-node, 9,433-link and 161-page inventory changed no records.
 
 The clean unpublished task checkout remains available for integration. It had no application build output. Temporary copies and databases were removed. The checks excluded full Next dispatch, production asset loading, live access, activation, push and deployment.
+
+## 3.4b1 and 3.2c2b1 — Keep the original note and check the page
+
+The [note migration](review-note-migration.md) from `15309c74` entered the local candidate as `353a0a12`. The project and event ID identify one observation. The original bytes distinguish retries even when rounding maps two coordinates to the same point. The database preserves the original comment, optional goal and target after ticket removal. A note cannot establish feature identity or approval.
+
+The [document check](review-host-gate.md) from `8ec5faf2` entered as `57897fed`. A successful result permits a later comparison of the account, session and explicit Location. Each sensitive operation must still verify access. The pages do not load this helper yet.
+
+1. Connect the browser identity checks on both sides of the [tab handoff](review-handshake.md). Stop on identity changes or unverified access. Keep the Location cookie private.
+2. Verify the original request and private response before loading either page component. Test ordinary Library visits, client navigation, redirects, copies and restored tabs. Verify that ordinary visitors receive no Review client.
+3. Exercise the note transaction with a synthetic [publication](phase-4.md) and the original session. Check authority again after waits. Reauthorize an exact retry before returning a receipt. Test lost responses, release changes and revocation.
+4. Keep capture disabled until the server can also verify the publication that the reviewer saw. A check of the current server alone cannot identify a stale browser tab.
