@@ -1,3 +1,5 @@
+import { recommendedAutomationPacing } from "../automation-policy";
+import { createAutomationGuard } from "./automation-guard";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -52,7 +54,7 @@ test("fetches metadata without downloading or asking yt-dlp for comments, then s
 const extractorOutput = (count: number, data: object) =>
   `[youtube] Downloading ~${count} comments\n[youtube] Sorting comments by newest first\n${JSON.stringify(data)}\n`;
 
-const commentsJob = { ...job, payload: { ...job.payload, mode: "comments" } };
+const commentsJob = { ...job, payload: { ...job.payload, mode: "comments", automationBucket: "comments" } };
 
 test("refreshes comments using bounded yt-dlp and skips Chrome after a complete read", async () => {
   const saved = new Map<string, SourceDetailsRow>();
@@ -61,8 +63,10 @@ test("refreshes comments using bounded yt-dlp and skips Chrome after a complete 
   let fetch = 0;
   let now = 60_000;
   let inserted = 0;
+  const pacing = createAutomationGuard({ platform: "YouTube", now: () => now,
+    policy: () => ({ ...recommendedAutomationPacing, commentsPerHour: 2 }) });
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(() => now),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing,
     run: async request => {
       assert.ok(request.args.includes("--skip-download") && request.args.includes("--write-comments"));
       assert.ok(request.args.includes("youtube:comment_sort=new;max_comments=250,250,250,50"));
@@ -126,8 +130,10 @@ test("counts an extractor and Chrome fallback as one hourly request per click", 
   let extractions = 0;
   let browserReads = 0;
   let now = 60_000;
+  const pacing = createAutomationGuard({ platform: "YouTube", now: () => now,
+    policy: () => ({ ...recommendedAutomationPacing, commentsPerHour: 2 }) });
   const handler = createSourceDetailsHandler({
-    tools, chrome: async () => "/chrome", enabled: () => true, pacing: createYoutubePacing(() => now),
+    tools, chrome: async () => "/chrome", enabled: () => true, pacing,
     run: async () => {
       extractions++;
       return { stdout: extractorOutput(2, { comment_count: 1, comments: [{ id: row.id, text: row.text }] }), stderr: "" };

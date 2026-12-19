@@ -7,13 +7,14 @@ import { studioDb } from "./studio-db";
 import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { createStudioR2Store, readStudioR2Config } from "./media-r2";
-import { deviceBackgroundWait, deviceOnline } from "./devices-policy";
+import { deviceBackgroundWait, deviceOnline, deviceProcessingBlock } from "./devices-policy";
 import { canonicalYoutubeVideo, normalizeSegments, timestampedTranscript, type SlideOccurrence } from "./video-transcription-policy";
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
 import { buildImportSteps, type ImportStep } from "./import-steps";
 import { getImportKnowledge } from "./import-knowledge";
+import { reportedAutomationHold, videoAutomationBucket, type AutomationHold } from "./automation-policy";
 
 export type VideoOrigin = "paste" | "search" | "suggestion";
 const codeReason: Record<string, VideoNotQueuedReason> = { VT001: "no_mac", VT002: "transcription_off", VT003: "tools_missing", VT004: "companion_outdated", VT005: "nothing_to_redo", "42501": "no_authority" };
@@ -97,6 +98,8 @@ export interface VideoStatus {
   lastAttempt: VideoTranscriptionView | null;
   /** Why a queued job is waiting, so the owner sees a clear status instead of silence. */
   waiting: VideoWaiting;
+  automationHold: AutomationHold | null;
+  processingBlock: string | null;
   /** Plain name of the job the Mac is busy with while this one waits behind it. */
   busyWith: string | null;
   mac: { name: string; online: boolean; lastSeenAt: string | null } | null;
@@ -115,11 +118,13 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
     select id,status,origin,pass,gated,relevance,method,language,duration_seconds,segment_count,transcript_chars,transcript_applied,visual_status,visual_error,frame_count,error_code,error_message,created_at,updated_at,completed_at,device_id,progress
     from studio.studio_video_transcriptions where location_id=${access.locationId} and record_id=${recordId}::uuid order by created_at desc limit 15`);
   const { latest, lastAttempt, framesFrom } = pickVideoRuns(history);
-  if (!latest) return { latest: null, history: [], frames: [], framesFrom: null, lastAttempt: null, waiting: null, busyWith: null, mac: null, meta: null, steps: [], stepsAt: Date.now() };
+  if (!latest) return { latest: null, history: [], frames: [], framesFrom: null, lastAttempt: null, waiting: null, automationHold: null, processingBlock: null, busyWith: null, mac: null, meta: null, steps: [], stepsAt: Date.now() };
   const frames = framesFrom ? await studioDb.rows<VideoFrameView>(Prisma.sql`
     select frame_index,time_seconds,scene_start,scene_end,occurrences,ocr_text,audio_context,selection,status from studio.studio_video_frames
     where location_id=${access.locationId} and transcription_id=${framesFrom}::uuid and status='verified' order by time_seconds,frame_index limit 200`) : [];
   let waiting: VideoStatus["waiting"] = null; let mac: VideoStatus["mac"] = null; let busyWith: string | null = null;
+  let automationHold: AutomationHold | null = null;
+  let processingBlock: string | null = null;
   if (latest.device_id && (latest.status === "queued" || latest.status === "running")) {
     const d = await studioDb.one<{ name: string; seen_at: string | null; report: Record<string, unknown>; paused: boolean; processing_enabled: boolean }>(Prisma.sql`
       select name,seen_at,report,paused,processing_enabled from studio.studio_devices where location_id=${access.locationId} and id=${latest.device_id}::uuid and app=${access.app}`);
@@ -128,6 +133,14 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
       mac = { name: d.name, online, lastSeenAt: d.seen_at };
       if (latest.status === "queued") waiting = !online ? "mac_offline" : d.paused ? "mac_paused" : !d.processing_enabled ? "processing_off"
         : (d.report as { video?: { ready?: boolean } }).video?.ready === false || latest.error_code === "video_tools_missing" ? "tools_missing" : deviceBackgroundWait(d.report) ? "mac_resources" : null;
+      if (latest.status === "queued" && online && !d.paused && d.processing_enabled) {
+        processingBlock = deviceProcessingBlock(d.report);
+        if (!waiting && processingBlock) waiting = "mac_resources";
+        if (!waiting) {
+          automationHold = reportedAutomationHold(d.report.automation, videoAutomationBucket(latest.origin, latest.gated));
+          if (automationHold) waiting = "automation";
+        }
+      }
       if (latest.status === "queued" && !waiting) {
         const busy = await studioDb.one<{ kind: string }>(Prisma.sql`select kind from studio.studio_jobs where device_id=${latest.device_id}::uuid and status='running' and lease_expires_at>clock_timestamp() order by updated_at desc limit 1`).catch(() => null);
         if (busy) { waiting = "mac_busy"; busyWith = busyLabel[busy.kind] ?? null; }
@@ -145,8 +158,8 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
     where t.location_id=${access.locationId} and t.id=${latest.id}::uuid and e.event='started' order by e.at desc limit 1`).catch(() => null);
   const knowledge = await getImportKnowledge(locationId, recordId).catch(() => null);
   const stepsAt = Date.now();
-  const steps = buildImportSteps({ now: stepsAt, run: latest, claimedAt: claimed?.at ?? null, mac, waiting, busyWith, knowledge });
-  return { latest, history, frames, framesFrom, lastAttempt, waiting, busyWith, mac, meta: readSourceMeta(stored?.source_meta), steps, stepsAt,
+  const steps = buildImportSteps({ now: stepsAt, run: latest, claimedAt: claimed?.at ?? null, mac, waiting, busyWith, knowledge, automationHold, processingBlock });
+  return { latest, history, frames, framesFrom, lastAttempt, waiting, automationHold, processingBlock, busyWith, mac, meta: readSourceMeta(stored?.source_meta), steps, stepsAt,
     transcriptPreview: timestampedTranscript(normalizeSegments(claimed?.preview).slice(0, 30)) };
 }
 

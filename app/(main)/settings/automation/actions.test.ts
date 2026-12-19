@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mock, test } from "node:test";
 import type { StudioAccess } from "@/lib/studio/access";
-import type { AutomationSettings } from "@/lib/studio/automation-policy";
+import { defaultAutomationSettings, recommendedAutomationPacing, type AutomationSettings } from "@/lib/studio/automation-policy";
 import { SettingsVersionConflictError } from "@/lib/settings/errors";
 
 const locationId = "fixture-location";
@@ -36,11 +36,11 @@ test("current admins in both apps can save and reset one Location document by ve
     access = { ...admin, app };
     assert.ok((await saveAutomationAction({}, form())).message);
     assert.deepEqual(save.mock.calls.at(-1)?.arguments, [locationId, "database-admin", 3, {
-      youtube: { commentsPerHour: 3, mediaPerHour: 2, spacingSeconds: 70 },
+      ...defaultAutomationSettings, youtube: { commentsPerHour: 3, backgroundPerHour: 2, mediaPerHour: 2, minIntervalSeconds: 70, maxIntervalSeconds: 70, legacySharedMediaPerHour: 2 },
     }]);
   }
   assert.ok((await saveAutomationAction({}, form({ intent: "reset", commentsPerHour: "", version: "4" }))).message);
-  assert.deepEqual(save.mock.calls.at(-1)?.arguments, [locationId, "database-admin", 4, { youtube: null }]);
+  assert.deepEqual(save.mock.calls.at(-1)?.arguments, [locationId, "database-admin", 4, defaultAutomationSettings]);
   assert.deepEqual(revalidate.mock.calls.at(-1)?.arguments, ["/settings/automation"]);
 });
 
@@ -73,4 +73,25 @@ test("bounds are checked before writes and a stale version is reported", async (
   conflict = true;
   assert.match((await saveAutomationAction({}, form())).error ?? "", /Reload this page/);
   conflict = false;
+});
+
+test("v2 saves global defaults and an optional YouTube override by the same version", async () => {
+  const { saveAutomationAction } = await import("./actions");
+  const values = {
+    schemaVersion: "2", "defaults.commentsPerHour": "", "defaults.backgroundPerHour": "2",
+    "defaults.mediaPerHour": "2", "defaults.minIntervalSeconds": "1", "defaults.maxIntervalSeconds": "60",
+    "youtube.commentsPerHour": "1", "youtube.backgroundPerHour": "3", "youtube.mediaPerHour": "4",
+    "youtube.minIntervalSeconds": "7", "youtube.maxIntervalSeconds": "15",
+  };
+  assert.ok((await saveAutomationAction({}, form(values))).message);
+  assert.deepEqual(save.mock.calls.at(-1)?.arguments[3], defaultAutomationSettings);
+  assert.ok((await saveAutomationAction({}, form({ ...values, youtubeOverride: "on" }))).message);
+  assert.deepEqual(save.mock.calls.at(-1)?.arguments[3], {
+    schemaVersion: 2, defaults: recommendedAutomationPacing,
+    youtube: { commentsPerHour: 1, backgroundPerHour: 3, mediaPerHour: 4, minIntervalSeconds: 7, maxIntervalSeconds: 15 },
+  });
+  const count = save.mock.callCount();
+  assert.ok((await saveAutomationAction({}, form({ ...values, "defaults.maxIntervalSeconds": "0" }))).error);
+  assert.ok((await saveAutomationAction({}, form({ ...values, youtubeOverride: "on", "youtube.minIntervalSeconds": "16" }))).error);
+  assert.equal(save.mock.callCount(), count);
 });

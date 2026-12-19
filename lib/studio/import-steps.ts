@@ -1,3 +1,4 @@
+import { automationHoldMessage, automationRetryLabel, type AutomationHold } from "./automation-policy";
 /** Pure: the exact steps of a Library import of a video (Mac transcription and Knowledge intake), each with its state, how long it took and the tool in use. */
 import type { VideoWaiting } from "./video-state-text";
 import { BLOCKED_TEXT, importTranscriptionWait, RECOVERABLE_KNOWLEDGE_ERRORS, type ImportKnowledge, type ImportKnowledgeRun } from "./import-knowledge-policy";
@@ -24,6 +25,8 @@ export interface ImportStepsInput {
   now: number; run: ImportRun; claimedAt: string | null;
   mac: { name: string; online: boolean; lastSeenAt: string | null } | null; waiting: VideoWaiting; busyWith: string | null;
   knowledge: ImportKnowledge | null;
+  automationHold?: AutomationHold | null;
+  processingBlock?: string | null;
 }
 const PHASE_STEP: Record<string, string> = { info: "info", download: "download", transcribe: "transcribe", captions: "transcribe", save: "save", slides_scan: "slides", slides_read: "slides", slides_save: "slides" };
 const ORDER = ["info", "download", "transcribe", "save", "slides"] as const;
@@ -48,14 +51,18 @@ const KNOWLEDGE_ISSUES: Record<string, { text: string; fix?: ImportStep["fix"] }
 };
 
 /** Why a queued run has not been picked up, in the owner's words. */
-export function queuedWaitDetail(waiting: VideoWaiting, mac: ImportStepsInput["mac"], busyWith: string | null, now: number): { detail: string; fix?: ImportStep["fix"] } {
+export function queuedWaitDetail(waiting: VideoWaiting, mac: ImportStepsInput["mac"], busyWith: string | null, now: number, context?: Pick<ImportStepsInput, "automationHold" | "processingBlock">): { detail: string; fix?: ImportStep["fix"] } {
   if (!mac) return { detail: "No Mac is paired for this workspace.", fix: FIX_MAC };
   switch (waiting) {
     case "mac_offline": return { detail: `${mac.name} is offline${mac.lastSeenAt ? `; last seen ${ago(mac.lastSeenAt, now)}` : ""}. It starts by itself when the companion reconnects.` };
     case "mac_paused": return { detail: `${mac.name} is paused in Setup. Resume it and this starts by itself.`, fix: FIX_MAC };
     case "processing_off": return { detail: `Mac processing is off in Setup for ${mac.name}.`, fix: FIX_MAC };
     case "tools_missing": return { detail: `${mac.name} is missing transcription tools. Follow the Setup guide.`, fix: FIX_MAC };
-    case "mac_resources": return { detail: `${mac.name} is waiting for resources. The import starts automatically when capacity returns.` };
+    case "mac_resources": return { detail: context?.processingBlock ?? `${mac.name} is waiting for resources. The import starts automatically when capacity returns.` };
+    case "automation": {
+      const hold = context?.automationHold;
+      return { detail: hold ? automationHoldMessage(hold) + ("retryAt" in hold ? ` Earliest retry ${automationRetryLabel(hold.retryAt)}.` : "") : "Waiting for YouTube automation." };
+    }
     case "mac_busy": return { detail: `${mac.name} is busy${busyWith ? ` ${busyWith}` : " with another job"}; this starts next.` };
     default: return { detail: `${mac.name} is online and waiting for the import.` };
   }
@@ -73,7 +80,7 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
   if (claimed) steps.push({ key: "claim", label: "Picked up by your Mac", state: "done", ...(input.mac ? { tool: input.mac.name } : {}), seconds: queuedFor });
   else if (stopped) steps.push({ key: "claim", label: "Picked up by your Mac", state: "failed", seconds: queuedFor, detail: run.error_message ?? "The run stopped before your Mac picked it up." });
   else {
-    const wait = !input.waiting && run.error_message ? { detail: run.error_message } : queuedWaitDetail(input.waiting, input.mac, input.busyWith, now);
+    const wait = !input.waiting && run.error_message ? { detail: run.error_message } : queuedWaitDetail(input.waiting, input.mac, input.busyWith, now, input);
     steps.push({ key: "claim", label: input.waiting === "mac_busy" ? "Waiting for your Mac to finish another job" : input.waiting ? "Waiting for your Mac" : "Waiting for your Mac to pick it up", state: "waiting", seconds: queuedFor, detail: wait.detail, ...(wait.fix ? { fix: wait.fix } : {}) });
   }
 

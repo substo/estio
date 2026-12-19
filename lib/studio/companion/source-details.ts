@@ -1,3 +1,4 @@
+import { sourceDetailsAutomationBucket } from "../automation-policy";
 import { chromium } from "playwright";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,7 +12,7 @@ import { deviceCall, deviceFailureDetails } from "./http-queue";
 import { CompanionProcessError, runNativeProcess, type ProcessRunner } from "./process";
 import type { VideoLease } from "./video-api";
 import { baseYtDlp, classifyYtDlpFailure } from "./video-transcribe";
-import { PlatformRestriction, type AutomationGuard } from "./automation-guard";
+import { AutomationPaused, PlatformRestriction, type AutomationGuard } from "./automation-guard";
 import { youtubeRestriction } from "./youtube-restriction";
 import type { VideoTools } from "./video-tools";
 import { collectYoutubeComments } from "./youtube-comments";
@@ -64,30 +65,42 @@ export function createSourceDetailsHandler(deps: {
         return;
       }
     };
-    const session = deps.pacing.session(commentsOnly ? "comments" : "media");
-    return deps.pacing.run(session, signal, async () => {
+    const bucket = sourceDetailsAutomationBucket(job.payload, job.idempotency_key);
+    const checkLocalPolicy = () => {
       if (!deps.enabled()) throw new StudioJobError("local_policy", "Mac processing is paused. Try again once it resumes.", false);
+    };
+    return deps.pacing.job(bucket, signal, async request => {
       let metadataError: string | undefined;
       let meta: SourceDetailsMetadata | null = null;
-      let limitWarning: PlatformRestriction | undefined;
-      if (!commentsOnly) try {
-        const { stdout, stderr } = await (deps.run ?? runNativeProcess)({
-          command: tools.paths.ytDlp!, args: [...baseYtDlp(tools), "--skip-download", "--print", youtubeSourceMetadataTemplate, "--", video.url],
-          cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304, stopOnStderr: text => Boolean(youtubeRestriction(text)),
-        });
-        limitWarning = youtubeRestriction(stderr);
-        const json = JSON.parse(stdout) as Record<string, unknown>;
-        meta = readSourceDetailsMeta({ ...parseYoutubeSourceMeta(json), description: json.description, channelUrl: json.channel_url ?? json.uploader_url });
-      } catch (error) {
-        const restriction = error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
-        if (restriction || limitWarning) throw restriction ?? limitWarning;
-        signal.throwIfAborted();
-        if (error instanceof StudioJobError) throw error;
-        metadataError = "YouTube did not return video details.";
+      if (!commentsOnly) {
+        try {
+          meta = await request(signal, async measure => {
+            measure({ operations: 1 });
+            const { stdout, stderr } = await (deps.run ?? runNativeProcess)({
+              command: tools.paths.ytDlp!, args: [...baseYtDlp(tools), "--skip-download", "--print", youtubeSourceMetadataTemplate, "--", video.url],
+              cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304, stopOnStderr: text => Boolean(youtubeRestriction(text)),
+            }).catch(error => {
+              const restriction = error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
+              throw restriction ?? error;
+            });
+            const restriction = youtubeRestriction(stderr);
+            try {
+              const json = JSON.parse(stdout) as Record<string, unknown>;
+              meta = readSourceDetailsMeta({ ...parseYoutubeSourceMeta(json), description: json.description, channelUrl: json.channel_url ?? json.uploader_url });
+              return meta;
+            } finally { if (restriction) throw restriction; }
+          }, checkLocalPolicy);
+        } catch (error) {
+          if (error instanceof AutomationPaused) {
+            // The guard persists a platform restriction before any later save or fallback.
+            try { if (meta) await save({ meta }); } finally { throw error; }
+          }
+          signal.throwIfAborted();
+          if (error instanceof StudioJobError) throw error;
+          metadataError = "YouTube did not return video details.";
+        }
+        if (meta) await save({ meta });
       }
-
-      try { if (meta) await save({ meta }); }
-      finally { if (limitWarning) throw limitWarning; }
       const sentIds = new Set<string>();
       const publish = async (rows: SourceDetailsRow[]) => {
         const newRows: SourceDetailsRow[] = [];
@@ -98,10 +111,16 @@ export function createSourceDetailsHandler(deps: {
           newRows.push(row);
         }
         if (newRows.length) await save({ rows: newRows });
+        return newRows.length;
       };
       const collectChrome = async (): Promise<Collection> => {
-        const result = await (deps.collect ?? collectInChrome)(chrome, video, signal, publish, commentsOnly,
-          reason => report("source_details_chrome_failed", { reason })).catch(error => {
+        const result = await request(signal, async measure => {
+          measure({ operations: 1 });
+          return (deps.collect ?? collectInChrome)(chrome, video, signal, async rows => {
+            const count = await publish(rows);
+            measure({ rows: count });
+          }, commentsOnly, reason => report("source_details_chrome_failed", { reason }), () => measure({ requests: 1 }));
+        }, checkLocalPolicy).catch(error => {
           if (!commentsOnly || !(error instanceof StudioJobError) || error.code !== "source_details_browser") throw error;
           return { status: "unavailable" as const, reason: error.message, unresolved_reply_threads: 0 };
         });
@@ -112,10 +131,16 @@ export function createSourceDetailsHandler(deps: {
       let reportedCommentCount: number | null = null;
       if (commentsOnly) {
         // Both collectors use one paced session. Chrome runs only when the bounded extraction is incomplete.
-        const extracted = await collectWithYtDlp(deps.run ?? runNativeProcess, tools, video.url, signal).catch(error => {
-          if (error instanceof PlatformRestriction || error instanceof StudioJobError) throw error;
-          const restriction = error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
-          if (restriction) throw restriction;
+        const extracted = await request(signal, async measure => {
+          measure({ operations: 1 });
+          const result = await collectWithYtDlp(deps.run ?? runNativeProcess, tools, video.url, signal).catch(error => {
+            const restriction = error instanceof CompanionProcessError ? youtubeRestriction(error.stderr) : undefined;
+            throw restriction ?? error;
+          });
+          measure({ rows: result.rows.length });
+          return result;
+        }, checkLocalPolicy).catch(error => {
+          if (error instanceof StudioJobError) throw error;
           signal.throwIfAborted();
           report("source_details_extractor_failed", { reason: error instanceof CompanionProcessError ? classifyYtDlpFailure(error.stderr) : "unknown" });
           return null;
@@ -192,6 +217,7 @@ async function collectInChrome(
   rows: NonNullable<Parameters<typeof collectYoutubeComments>[5]>["rows"],
   preferNewest: boolean,
   reportError: (reason: ReturnType<typeof classifyBrowserError>) => void,
+  countRequest: () => void,
 ): Promise<Collection> {
   // Use a temporary browser context. The saved YouTube profile remains available for related-video search.
   const browser = await chromium.launch({ executablePath, headless: true, timeout: 20_000 }).catch(() => {
@@ -207,6 +233,11 @@ async function collectInChrome(
     combined.throwIfAborted();
     const page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 900 } });
     await page.route(/^https:\/\/(?:[^/]+\.)?googlevideo\.com\//, route => route.abort());
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (/(?:^|\.)youtube\.com$/.test(url.hostname) &&
+          (request.isNavigationRequest() || url.pathname.startsWith("/youtubei/"))) countRequest();
+    });
     page.on("response", response => {
       const url = new URL(response.url());
       const verifying = /(?:^|\.)google\.com$/.test(url.hostname) && url.pathname.startsWith("/sorry");

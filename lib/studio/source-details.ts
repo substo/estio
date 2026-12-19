@@ -21,9 +21,9 @@ async function source(locationId: string, recordId: string) {
 
 export async function readSourceDetails(access: StudioAccess, recordId: string, sourceUrl: string): Promise<SourceDetailsState> {
   const video = canonicalYoutubeVideo(sourceUrl);
-  const data = await studioDb.one<{ mode: SourceDetailsMode; status: SourceDetailsState["status"]; error: string | null; result: Record<string, unknown> | null; meta: unknown; rows: unknown; mac: SourceDetailsMac | null; reported_count: unknown }>(Prisma.sql`
+  const data = await studioDb.one<{ mode: SourceDetailsMode; automation_bucket: string | null; status: SourceDetailsState["status"]; error: string | null; result: Record<string, unknown> | null; meta: unknown; rows: unknown; mac: SourceDetailsMac | null; reported_count: unknown }>(Prisma.sql`
     with matching as not materialized (
-      select status, last_error_message, lease_expires_at, result, created_at, id, device_id, payload->>'mode' as mode
+      select status, last_error_message, lease_expires_at, result, created_at, id, device_id, payload->>'mode' as mode, payload->>'automationBucket' as automation_bucket
       from studio.studio_jobs where location_id=${access.locationId} and kind='studio.source_details'
        and payload->>'recordId'=${recordId} and payload->>'sourceUrl'=${sourceUrl}
     ), latest as (
@@ -41,7 +41,7 @@ export async function readSourceDetails(access: StudioAccess, recordId: string, 
         and c.location_id is null
         and (c.item_key ~ '^thread-[0-9]+(:reply-[0-9]+)?$' or c.data->>'parentId' ~ '^thread-[0-9]+$')
     )
-    select mode, case when latest.status='running' and lease_expires_at<=clock_timestamp() then 'failed' else latest.status end as status,
+    select mode, automation_bucket, case when latest.status='running' and lease_expires_at<=clock_timestamp() then 'failed' else latest.status end as status,
       case when latest.status='running' and lease_expires_at<=clock_timestamp() then 'The Mac stopped before finishing.'
            when latest.status in ('failed','cancelled') then last_error_message end as error,
       case when d.id is not null then jsonb_build_object('seenAt',d.seen_at,'paused',d.paused,
@@ -65,7 +65,7 @@ export async function readSourceDetails(access: StudioAccess, recordId: string, 
     mode,
     status: data?.status ?? "idle", error: data?.error ?? null, meta: readSourceDetailsMeta(data?.meta), rows,
     waitingForMac: data?.status === "queued" ? sourceDetailsMacWait(data.mac, mode) : null,
-    automationHold: data?.status === "queued" ? sourceDetailsAutomationHold(data.mac, mode) : null,
+    automationHold: data?.status === "queued" ? sourceDetailsAutomationHold(data.mac, mode, undefined, data.automation_bucket === "background") : null,
     reportedCommentCount: readSourceDetailsCount(data?.reported_count),
     fetchedComments, fetchedReplies, outcome: readSourceDetailsOutcome(latest?.outcome),
     reason: typeof latest?.reason === "string" ? latest.reason : null,

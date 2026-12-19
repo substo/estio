@@ -1,4 +1,4 @@
-import { activeAutomationHold, automationReportSchema } from "./automation-policy";
+import { reportedAutomationHold } from "./automation-policy";
 import { deviceBackgroundWait, deviceOnline, deviceProcessingBlock } from "./devices-policy";
 import type { SourceDetailsMode } from "./source-details-policy";
 
@@ -26,8 +26,7 @@ export function sourceDetailsMacWait(mac: SourceDetailsMac | null, mode: SourceD
   return "Waiting for your Mac’s resources to become available.";
 }
 
-export function sourceDetailsAutomationHold(mac: SourceDetailsMac | null, mode: SourceDetailsMode, now = Date.now()) {
+export function sourceDetailsAutomationHold(mac: SourceDetailsMac | null, mode: SourceDetailsMode, now = Date.now(), background = false) {
   if (!mac || !deviceOnline(mac.seenAt, mac.report ?? {}, now)) return null;
-  const report = automationReportSchema.safeParse(mac.report?.automation);
-  return report.success ? activeAutomationHold(report.data.youtube[mode === "comments" ? "comments" : "media"], now) : null;
+  return reportedAutomationHold(mac.report?.automation, background ? "background" : mode === "comments" ? "comments" : "media", now);
 }

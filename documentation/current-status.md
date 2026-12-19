@@ -32,7 +32,7 @@ Server-only code under `lib/studio/trends` adds the evidence register, a default
 
 ## Studio Automation pacing (2026-12-19, task branch)
 
-Settings → Automation serves both apps. It manages each Location's YouTube pacing and links to Studio Schedules. Updated paired Macs keep separate rolling allowances for comments and transcription/details. Local holds keep source fetches queued. A platform rate limit or verification request stops covered work on the affected Mac. See [policy and release smoke](studio-automation-pacing.md).
+Settings → Automation serves both apps. It manages each Location's YouTube pacing and links to Studio Schedules. Companion 113 uses an optional manual comments cap, workload-based intervals, and separate media and background budgets. Local holds keep source fetches and transcriptions queued. A platform rate limit or verification request stops covered work on the affected Mac. See [policy and release smoke](studio-automation-pacing.md).
 
 ## Studio Library YouTube comments (2026-12-17, release candidate)
 

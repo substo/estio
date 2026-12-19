@@ -1,5 +1,5 @@
 import { readAutomationConfig } from "./automation-settings";
-import { automationReportSchema } from "./automation-policy";
+import { automationReportSchema, legacyAutomationConfig } from "./automation-policy";
 import { executeTranscriptCorrection } from "./transcript-correction-device";
 import { executeKnowledgeAgentTool, hasKnowledgeSecret } from "./knowledge-agent/device";
 import { readDiscoveryResult } from "./knowledge-discovery-policy";
@@ -197,7 +197,7 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
       }) : undefined,
       device ? readAutomationConfig(device.locationId) : undefined,
     ]);
-    return { ...state, ...(erasure !== undefined && { erasureCache: erasure }), ...(policy && { automation: policy }) };
+    return { ...state, ...(erasure !== undefined && { erasureCache: erasure }), ...(policy && { automation: automation.data?.protocol === 1 ? legacyAutomationConfig(policy) : policy }) };
   }
   if (operation === "video_frames_reserve" || operation === "video_frames_verify") return executeVideoFrameOperation(operation, call);
   if (operation === "video_export_reserve" || operation === "video_export_verify") return executeExportOperation(operation, call);

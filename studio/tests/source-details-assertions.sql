@@ -114,6 +114,7 @@ BEGIN
  lease:=jsonb_build_object('workerId','mac','jobId',j,'leaseToken',claim#>>'{0,lease_token}');
  IF claim#>>'{0,id}' IS DISTINCT FROM j::text THEN RAISE EXCEPTION 'Eligible fetch was not claimed'; END IF;
  PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"rows":[{"id":"held-then-resumed","text":"Kept while held"}]}');
+ UPDATE studio.studio_devices SET report=report||'{"automation":{"protocol":2}}' WHERE token_hash=h;
  held_command:=lease||'{"failure":{"code":"automation_rate_limit","message":"YouTube rate-limited this Mac.","retryable":true}}';
  BEGIN
   PERFORM studio.studio_source_details_device_command(other,'substo','fail',held_command);
@@ -147,8 +148,90 @@ BEGIN
    OR j IS DISTINCT FROM (studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,held_request,'comments')->>'jobId')::uuid
  THEN RAISE EXCEPTION 'A completion replay duplicated the job or its comments'; END IF;
  j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid(),'comments')->>'jobId')::uuid;
- claim:=studio.studio_source_details_device_command(h,'substo','claim',base);
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base||'{"sourceCommentsReady":true}');
  UPDATE studio.studio_devices SET processing_enabled=false WHERE token_hash=h;
  IF claim#>>'{0,id}' IS DISTINCT FROM j::text OR (SELECT status FROM studio.studio_jobs WHERE id=j)<>'cancelled'
  THEN RAISE EXCEPTION 'Turning off processing did not stop the fetch'; END IF;
+ -- The existing seven-argument watch call uses the background allowance in protocol 2.
+ UPDATE studio.studio_devices SET processing_enabled=true WHERE token_hash=h;
+ j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid())->>'jobId')::uuid;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',
+   base||'{"sourceCommentsReady":true,"sourceMetadataReady":true,"backgroundAutomationReady":false}');
+ IF claim#>>'{0,id}'=j::text OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=j AND status='queued' AND attempts=0)
+ THEN RAISE EXCEPTION 'A background watch used the interactive allowance'; END IF;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',
+   base||'{"sourceCommentsReady":false,"sourceMetadataReady":false,"backgroundAutomationReady":true}');
+ IF claim#>>'{0,id}' IS DISTINCT FROM j::text OR claim#>>'{0,payload,mode}' IS DISTINCT FROM 'details'
+   OR claim#>>'{0,payload,automationBucket}' IS DISTINCT FROM 'background' THEN
+   RAISE EXCEPTION 'Background watch lost its details handler or budget';
+ END IF;
+ lease:=jsonb_build_object('workerId','mac','jobId',j,'leaseToken',claim#>>'{0,lease_token}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"outcome":"reached_end"}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','complete',lease||'{"result":{"sourceDetailsDone":true}}');
+END $$;
+
+-- Both protocol generations use the same video authorization and lease fences.
+DO $$
+DECLARE
+ loc text:='cc000000-0000-4000-8000-0000000000b1';
+ owner_id text:='cs-owner';
+ h text:=repeat('a',64);
+ mac_id uuid;
+ imported uuid:=gen_random_uuid();
+ explicit uuid:=gen_random_uuid();
+ import_run uuid;
+ import_job uuid;
+ explicit_job uuid;
+ result jsonb;
+ lease jsonb;
+ body jsonb:='{"workerId":"mac","leaseSeconds":120,"limit":1,"videoReady":true,"backgroundAutomationReady":false,"videoMediaReady":true}';
+ failure jsonb:='{"failure":{"code":"automation_verification","message":"YouTube asked for verification.","retryable":false}}';
+BEGIN
+ UPDATE studio.studio_devices SET processing_enabled=true,paused=false,
+   desired_config='{"features":{"text":true,"transcription":true},"textProvider":"codex","textModel":null}',
+   config_version=2,applied_config_version=2,config_status='applied',
+   report='{"handlers":["studio.video_transcribe"],"video":{"ready":true},"automation":{"protocol":2}}'
+   WHERE token_hash=h RETURNING id INTO mac_id;
+ INSERT INTO studio.studio_records(location_id,id,kind,title,payload) VALUES
+  (loc,imported,'reference','Import test','{"url":"https://www.youtube.com/watch?v=aaaaaaaaaaa"}'),
+  (loc,explicit,'reference','Transcription test','{"url":"https://www.youtube.com/watch?v=bbbbbbbbbbb"}');
+ result:=studio.studio_enqueue_video_transcription(loc,'substo',owner_id,
+   jsonb_build_object('recordId',imported,'origin','paste','requestKey',gen_random_uuid()::text));
+ import_job:=(result->>'jobId')::uuid;
+ import_run:=(result->>'transcriptionId')::uuid;
+ result:=studio.studio_enqueue_video_transcription(loc,'substo',owner_id,
+   jsonb_build_object('recordId',explicit,'origin','suggestion','requestKey',gen_random_uuid()::text));
+ explicit_job:=(result->>'jobId')::uuid;
+ IF import_job IS NULL OR explicit_job IS NULL THEN RAISE EXCEPTION 'Missing jobs'; END IF;
+
+ result:=studio.studio_video_device_command(h,'substo','claim',body);
+ IF result#>>'{0,id}' IS DISTINCT FROM explicit_job::text
+   OR NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=import_job AND status='queued' AND attempts=0)
+ THEN RAISE EXCEPTION 'Held import used an attempt or blocked explicit work: %',result; END IF;
+ lease:=jsonb_build_object('workerId','mac','jobId',explicit_job,'leaseToken',result#>>'{0,lease_token}');
+ IF studio.studio_video_device_command(h,'substo','claim',body||'{"backgroundAutomationReady":true}')<>'[]'
+ THEN RAISE EXCEPTION 'A second transcription was claimed concurrently'; END IF;
+ PERFORM studio.studio_video_device_command(h,'substo','fail',lease||'{"failure":{"code":"video_no_transcript","message":"Fixture finished.","retryable":false}}');
+
+ result:=studio.studio_video_device_command(h,'substo','claim',body||'{"backgroundAutomationReady":true}');
+ lease:=jsonb_build_object('workerId','mac','jobId',import_job,'leaseToken',result#>>'{0,lease_token}');
+ IF result#>>'{0,id}' IS DISTINCT FROM import_job::text THEN RAISE EXCEPTION 'Eligible import did not resume'; END IF;
+ IF studio.studio_video_device_command(h,'substo','fail',lease||failure||jsonb_build_object('leaseToken',gen_random_uuid()))<>'"lease_lost"'
+   OR studio.studio_video_device_command(h,'substo','fail',lease||failure)<>'"deferred"'
+   OR studio.studio_video_device_command(h,'substo','fail',lease||failure)<>'"lease_lost"'
+ THEN RAISE EXCEPTION 'Verification deferral broke the lease fence'; END IF;
+ IF NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=import_job AND status='queued' AND attempts=0 AND run_after>clock_timestamp())
+   OR NOT EXISTS (SELECT FROM studio.studio_video_transcriptions WHERE id=import_run AND status='queued')
+ THEN RAISE EXCEPTION 'Verification deferral changed the import attempt or status'; END IF;
+
+ UPDATE studio.studio_jobs SET run_after=clock_timestamp() WHERE id=import_job;
+ IF studio.studio_video_device_command(h,'substo','claim',body)<>'[]'
+ THEN RAISE EXCEPTION 'A reported hold did not survive queue deferral'; END IF;
+ UPDATE studio.studio_devices SET report=report||'{"automation":{"protocol":1}}' WHERE id=mac_id;
+ result:=studio.studio_video_device_command(h,'substo','claim',body-'backgroundAutomationReady'-'videoMediaReady');
+ IF result#>>'{0,id}' IS DISTINCT FROM import_job::text OR result#>>'{0,attempts}' IS DISTINCT FROM '1'
+   OR result#>>'{0,lease_token}' IS NOT DISTINCT FROM lease->>'leaseToken'
+ THEN RAISE EXCEPTION 'Protocol 1 could not claim with its existing payload'; END IF;
+ lease:=lease||jsonb_build_object('leaseToken',result#>>'{0,lease_token}');
+ PERFORM studio.studio_video_device_command(h,'substo','fail',lease||'{"failure":{"code":"video_no_transcript","message":"Fixture finished.","retryable":false}}');
 END $$;

@@ -1,5 +1,5 @@
-import { AutomationPaused, createAutomationGuard, type AutomationGuard } from "./automation-guard";
-import { recommendedYoutubePacing } from "../automation-policy";
+import { AutomationPaused, createAutomationGuard, type AutomationGuard, type AutomationRequest } from "./automation-guard";
+import { recommendedAutomationPacing, videoAutomationBucket } from "../automation-policy";
 import { youtubeRestriction } from "./youtube-restriction";
 import { checkSavedTranscript } from "./transcript-correction";
 import { createHash } from "node:crypto";
@@ -148,7 +148,7 @@ export function captionsFromJson3(data: unknown): TranscriptSegment[] {
 function fail(code: string, message: string, retryable = false, retryAfter?: number): never { throw new StudioJobError(code, message, retryable, retryAfter); }
 
 export function createYoutubePacing(now?: () => number) {
-  return createAutomationGuard({ platform: "YouTube", policy: () => recommendedYoutubePacing, now });
+  return createAutomationGuard({ platform: "YouTube", policy: () => recommendedAutomationPacing, now });
 }
 
 export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJobHandler {
@@ -168,6 +168,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const video = parsed.success ? canonicalYoutubeVideo(parsed.data.url) : null;
     if (!parsed.success || !video || video.videoId !== parsed.data.videoId || video.url !== parsed.data.url) fail("invalid_job_payload", "This transcription job is invalid.");
     const payload = parsed.data;
+    const bucket = videoAutomationBucket(payload.origin, Boolean(payload.gate));
+    return pacing.job(bucket, context.signal, request => transcribe(job, context, payload, video, bucket, request));
+  };
+
+  async function transcribe(job: Parameters<StudioJobHandler>[0], context: Parameters<StudioJobHandler>[1],
+    payload: z.infer<typeof payloadSchema>, video: NonNullable<ReturnType<typeof canonicalYoutubeVideo>>,
+    bucket: ReturnType<typeof videoAutomationBucket>, request: AutomationRequest) {
     const scopedDirectory = () => deps.ownedCacheDirectory?.(job.location_id, payload.recordId).catch(() => undefined);
     const scopedCache = await scopedDirectory();
     const cacheDir = deps.ownedCacheDirectory ? scopedCache : deps.cacheDir;
@@ -244,8 +251,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       return Array.isArray(data?.captions?.segments) && data?.meta?.duration > 0 ? data : null;
     })().catch(() => null);
     // Older captions can still serve an offline import when a refresh is held.
-    await pacing.refresh();
-    if (cached && !cached.source && !pacing.hold("media")) cached = null;
+    if (cached && !cached.source && !pacing.hold(bucket)) cached = null;
     const work = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "studio-video-"));
     /** Runs a script that writes {phase,percent,detail} to a progress file, and forwards it while the script works. */
     const withProgress = async <T,>(run: (progressFile: string) => Promise<T>): Promise<T> => {
@@ -267,20 +273,25 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");
       }
     };
-    const session = pacing.session("media");
     const playbackFile = join(work, "playback.json");
     const logTiming = (phase: string, started: number, extra: Record<string, unknown> = {}) =>
       deps.log?.({ event: "video_io_timing", jobId: job.id, phase, elapsedMs: Math.round(performance.now() - started), ...extra });
     const ytdlp = (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal, onStdout?: ProcessRequest["onStdout"]) =>
-      pacing.run(session, processSignal, async () => {
-        if (!deps.enabled()) fail("local_policy", "Waiting for the Mac's processing settings.", true, 300);
+      request(processSignal, async measure => {
         const started = performance.now();
+        measure({ operations: 1 });
         try {
           const result = await exec(tools.paths.ytDlp!, [...baseYtDlp(tools, youtubeArgs),
             ...(deps.cacheDir ? ["--cache-dir", join(deps.cacheDir, "yt-dlp")] : []), ...args],
           timeoutMs, maxOutputBytes, false, {}, processSignal, onStdout);
           const restriction = youtubeRestriction(result.stderr);
           if (restriction) throw restriction;
+          if (args.includes("--write-comments")) {
+            try {
+              const data = JSON.parse(result.stdout) as { comments?: unknown };
+              if (Array.isArray(data?.comments)) measure({ rows: data.comments.length });
+            } catch { /* The existing extractor validates its output at the caller. */ }
+          }
           return result;
         } catch (error) {
           if (error instanceof CompanionProcessError) {
@@ -289,6 +300,8 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           }
           throw error;
         } finally { logTiming("youtube_process", started); }
+      }, () => {
+        if (!deps.enabled()) fail("local_policy", "Waiting for the Mac's processing settings.", true, 300);
       });
     /** Captions first: cheap, no media download. Original language, uploaded subtitles or YouTube's automatic ones. */
     let captionsMemo: Promise<{ segments: TranscriptSegment[]; language?: string } | null> | undefined;
@@ -499,7 +512,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         const visual = await visualPass({ exec, media, report, withProgress, tools, work, segments: [], lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
           .then(frames => ({ status: "ready" as const, frames }), (error: unknown) => {
             if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-            if (error instanceof StudioJobError && error.retryable) throw error;
+            if (error instanceof AutomationPaused || error instanceof StudioJobError && error.retryable) throw error;
             deps.log?.({ event: "video_slides_failed", jobId: job.id, ...describeError(error) });
             return { status: "failed" as const, error: visualMessage(error) };
           });
@@ -668,7 +681,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       await mediaMemo?.catch(() => undefined);
       await rm(work, { recursive: true, force: true });
     }
-  };
+  }
 }
 const stripBand = (r: RelevanceResult & { band?: RelevanceBand }): RelevanceResult => ({ relevant: r.relevant, score: r.score, reason: r.reason, matches: r.matches });
 function visualMessage(error: unknown) {

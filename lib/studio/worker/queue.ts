@@ -4,6 +4,7 @@ import type { StudioDb } from "../db";
 export interface StudioJob {
   id: string; location_id: string; kind: string; payload: Record<string, unknown>;
   lease_token: string; lease_expires_at?: string;
+  idempotency_key?: string | null;
   device_id?: string | null; created_by_clerk_user_id?: string | null;
   attempts: number; max_attempts: number;
   /** Location AI order the server admitted this job on (`{ requested, actual, candidates, skipped }`), when it has one. */

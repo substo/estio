@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
 import { automationReportSchema, canEditAutomation } from "@/lib/studio/automation-policy";
 import { readAutomationConfig } from "@/lib/studio/automation-settings";
+import { deviceProcessingBlock } from "@/lib/studio/devices-policy";
 import { getStudioDevices } from "@/lib/studio/devices";
 import { requireSettingsContext } from "../_components/context";
 import { AutomationSettingsView } from "./view";
@@ -17,8 +18,8 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
     auth(), readAutomationConfig(access.locationId), getStudioDevices(access.locationId), searchParams,
   ]);
   const from = params.from === "studio" || params.from === "crm" ? params.from : null;
-  const macs = devices?.devices.filter(device => /^(?:darwin|macos|mac)$/i.test(device.platform ?? "")).map(({ id, name, online, paused, processingEnabled, capabilities }) => ({
-    id, name, online, paused, processingEnabled, report: automationReportSchema.safeParse(capabilities.automation).data ?? null,
+  const macs = devices?.devices.filter(device => !device.revoked_at && /^(?:darwin|macos|mac)$/i.test(device.platform ?? "")).map(({ id, name, online, paused, processingEnabled, capabilities, config }) => ({
+    id, name, online, paused, processingEnabled, workingHours: config.value.resources?.workingHours ?? null, processingBlock: deviceProcessingBlock(capabilities), report: automationReportSchema.safeParse(capabilities.automation).data ?? null,
   })) ?? [];
 
   return <AutomationSettingsView locationId={access.locationId} locationName={access.locationName}

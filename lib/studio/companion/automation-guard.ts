@@ -5,23 +5,54 @@ import { open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { automationHoldMessage, type AutomationBucket, type AutomationHold, type PlatformPacing } from "../automation-policy";
+import {
+  automationActivitySchema, automationBuckets, automationHistoryLimit, automationHoldMessage, automationTimestamp as time,
+  automationWorkloadBounds, automationWorkloadSchema, type AutomationBucket, type AutomationHold,
+  type AutomationWorkload, type PlatformPacing,
+} from "../automation-policy";
 import { StudioJobError } from "../worker/handlers";
 import { privateDirectory, writePrivateJson } from "./config";
 
 const hour = 3_600_000;
 const minute = 60_000;
 const strikeWindow = 24 * hour;
-const time = z.number().int().nonnegative().max(8_640_000_000_000_000);
-const stateSchema = z.object({
-  version: z.literal(1),
-  starts: z.object({ comments: z.array(time).max(64), media: z.array(time).max(64) }),
-  last: z.object({ session: z.string().uuid(), at: time, active: z.boolean() }).nullable(),
+const starts = z.array(time).max(64);
+const last = z.object({ session: z.string().uuid(), at: time, active: z.boolean() });
+const protections = {
   rateLimit: z.object({ at: time, until: time, strikes: z.number().int().min(1).max(7) }).nullable(),
   verification: z.boolean(),
+};
+const stateSchema = z.object({
+  version: z.literal(2),
+  starts: z.object({ comments: starts, background: starts, media: starts, legacyMedia: starts }),
+  last: last.extend({ workload: automationWorkloadSchema.nullable() }).nullable(),
+  recent: z.array(automationActivitySchema).max(automationHistoryLimit),
+  ...protections,
 }).strict();
 type GuardState = z.infer<typeof stateSchema>;
-const empty = (): GuardState => ({ version: 1, starts: { comments: [], media: [] }, last: null, rateLimit: null, verification: false });
+const storeSchema = z.union([stateSchema, z.object({
+  version: z.literal(1),
+  starts: z.object({ comments: starts, media: starts }),
+  last: last.nullable(),
+  ...protections,
+}).strict().transform((old): GuardState => ({
+  ...old, version: 2, starts: { comments: old.starts.comments, background: [], media: [], legacyMedia: old.starts.media },
+  last: old.last && { ...old.last, workload: null }, recent: [],
+}))]);
+const empty = (): GuardState => ({
+  version: 2, starts: { comments: [], background: [], media: [], legacyMedia: [] }, last: null, rateLimit: null, verification: false, recent: [],
+});
+const emptyWorkload = (): AutomationWorkload => ({ rows: 0, requests: 0, operations: 0, durationMs: 0 });
+
+export function completionIntervalMs(policy: PlatformPacing, work: AutomationWorkload | null) {
+  const ratio = work ? Math.min(1, Math.max(
+    work.rows / automationWorkloadBounds.rows,
+    work.requests / automationWorkloadBounds.requests,
+    work.operations / automationWorkloadBounds.operations,
+    work.durationMs / automationWorkloadBounds.durationMs,
+  )) : 1;
+  return (policy.minIntervalSeconds + Math.ceil(ratio * (policy.maxIntervalSeconds - policy.minIntervalSeconds))) * 1000;
+}
 
 export type AutomationStore = {
   read(): Promise<GuardState>;
@@ -47,7 +78,7 @@ export function fileAutomationStore(directory: string, platform: string): Automa
         if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0 || stat.size > 8192) {
           throw new Error("unsafe_automation_file");
         }
-        return stateSchema.parse(JSON.parse(await file.readFile("utf8")));
+        return storeSchema.parse(JSON.parse(await file.readFile("utf8")));
       } finally { await file.close(); }
     },
     write: state => writePrivateJson(directory, name, state),
@@ -86,6 +117,16 @@ export function retryAfterTime(value: string | undefined, now: number) {
 }
 
 type Session = { id: string; bucket: AutomationBucket; counted: boolean };
+type RecordWorkload = (work: Partial<AutomationWorkload>) => void;
+export type AutomationRequest = <T>(signal: AbortSignal, work: (measure: RecordWorkload) => Promise<T>, checkLocalPolicy?: () => void) => Promise<T>;
+
+function addWorkload(current: AutomationWorkload, added: Partial<AutomationWorkload>) {
+  for (const key of ["rows", "requests", "operations", "durationMs"] as const) {
+    const value = added[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
+    current[key] = Math.min(automationWorkloadBounds[key], current[key] + Math.round(value));
+  }
+}
 
 export function createAutomationGuard(options: {
   platform: string;
@@ -98,7 +139,7 @@ export function createAutomationGuard(options: {
   const store = options.store;
   let state = empty();
   let active = false;
-  let runningSession: string | undefined;
+  let running: Session | undefined;
   let unreadable = Boolean(store);
   let generation = 0;
   let pendingRestriction: GuardState["rateLimit"] = null;
@@ -127,13 +168,22 @@ export function createAutomationGuard(options: {
     const at = now();
     const rateLimit = state.rateLimit?.until ?? 0;
     // Keep an extra quiet period after a process exits without recording the end of a request.
-    const interrupted = state.last?.active && state.last.session !== session?.id && state.last.session !== runningSession
+    const interrupted = state.last?.active && state.last.session !== session?.id && state.last.session !== running?.id
       ? state.last.at + hour : 0;
     const config = options.policy();
-    const limit = bucket === "comments" ? config.commentsPerHour : config.mediaPerHour;
-    const starts = state.starts[bucket].filter(start => start > at - hour);
-    const hourly = !session?.counted && starts.length >= limit ? starts[starts.length - limit] + hour : 0;
-    const spaced = state.last && state.last.session !== session?.id ? state.last.at + config.spacingSeconds * 1000 : 0;
+    const limit = {
+      comments: config.commentsPerHour, background: config.backgroundPerHour, media: config.mediaPerHour,
+    }[bucket];
+    const legacy = bucket === "comments" ? [] : state.starts.legacyMedia;
+    const windowEnd = (history: number[], cap: number | null | undefined) => {
+      if (cap == null || session?.counted) return 0;
+      const starts = history.filter(start => start > at - hour).sort((a, b) => b - a);
+      return starts.length >= cap ? starts[cap - 1] + hour : 0;
+    };
+    const hourly = Math.max(windowEnd([...state.starts[bucket], ...legacy], limit), bucket === "comments" ? 0
+      : windowEnd([...state.starts.background, ...state.starts.media, ...legacy], config.legacySharedMediaPerHour));
+    const spaced = state.last && !state.last.active && state.last.session !== session?.id
+      ? state.last.at + completionIntervalMs(config, state.last.workload) : 0;
     const retryAt = Math.max(rateLimit, interrupted, hourly, spaced);
     if (rateLimit > at) return { reason: "rate_limit", retryAt };
     if (interrupted > at) return { reason: "interrupted", retryAt };
@@ -180,53 +230,93 @@ export function createAutomationGuard(options: {
     return next;
   };
 
+  const record = (activity: GuardState["recent"][number]) => {
+    state.recent = [activity, ...state.recent].slice(0, automationHistoryLimit);
+  };
   return {
     refresh,
     hold,
-    session: (bucket: AutomationBucket): Session => ({ id: randomUUID(), bucket, counted: false }),
-    run: <T>(session: Session, signal: AbortSignal, work: () => Promise<T>) => exclusive(async () => {
+    running: () => running?.bucket ?? null,
+    recent: () => state.recent,
+    job: <T>(bucket: AutomationBucket, signal: AbortSignal, work: (request: AutomationRequest) => Promise<T>) => exclusive(async () => {
       signal.throwIfAborted();
-      const waiting = hold(session.bucket, session);
-      if (waiting) throw paused(waiting);
-      const at = now();
-      for (const key of ["comments", "media"] as const) state.starts[key] = state.starts[key].filter(start => start > at - hour);
-      if (!session.counted) state.starts[session.bucket].push(at);
-      state.last = { session: session.id, at, active: true };
-      await persist();
-      session.counted = true;
-      runningSession = session.id;
+      const session: Session = { id: randomUUID(), bucket, counted: false };
+      const workload = emptyWorkload();
+      let stopped: AutomationPaused | undefined;
+      let completed = false;
+      let operations: Promise<unknown> = Promise.resolve();
+      const request: AutomationRequest = (operationSignal, perform, checkLocalPolicy) => {
+        const next = operations.then(async () => {
+          signal.throwIfAborted();
+          operationSignal.throwIfAborted();
+          if (stopped) throw stopped;
+          const waiting = hold(bucket, session);
+          if (waiting) throw paused(waiting);
+          checkLocalPolicy?.();
+          const at = now();
+          if (!session.counted) {
+            for (const key of [...automationBuckets, "legacyMedia"] as const) state.starts[key] = state.starts[key].filter(start => start > at - hour);
+            state.starts[bucket] = [...state.starts[bucket], at].slice(-64);
+          }
+          state.last = { session: session.id, at, active: true, workload: null };
+          await persist();
+          if (!session.counted) {
+            session.counted = true;
+            running = session;
+            options.onChange?.();
+          }
+          operationSignal.throwIfAborted();
+          const startedAt = now();
+          try {
+            return await perform(added => addWorkload(workload, added));
+          } catch (error) {
+            if (!(error instanceof PlatformRestriction)) throw error;
+            const observed = now();
+            if (error.rateLimited) {
+              const prior = state.rateLimit;
+              const strikes = prior && observed - prior.until < strikeWindow ? Math.min(prior.strikes + 1, 7) : 1;
+              const backoff = Math.min(24 * hour, 30 * minute * 2 ** (strikes - 1));
+              const until = Math.max(prior?.until ?? 0, observed + backoff, retryAfterTime(error.retryAfter, observed));
+              state.rateLimit = { at: observed, until, strikes };
+              pendingRestriction = state.rateLimit;
+              record({ event: "rate_limit", at: observed, bucket, retryAt: until });
+            }
+            if (error.reason === "verification") {
+              state.verification = true;
+              pendingVerification = true;
+              record({ event: "verification", at: observed, bucket });
+            }
+            stopped = paused(hold(bucket)!);
+            await persist();
+            options.onChange?.();
+            throw stopped;
+          } finally {
+            addWorkload(workload, { durationMs: now() - startedAt });
+          }
+        });
+        operations = next.catch(() => undefined);
+        return next;
+      };
       try {
-        signal.throwIfAborted();
-        return await work();
-      } catch (error) {
-        if (!(error instanceof PlatformRestriction)) throw error;
-        const observed = now();
-        if (error.reason === "verification") {
-          state.verification = true;
-          pendingVerification = true;
-        }
-        if (error.rateLimited) {
-          const prior = state.rateLimit;
-          const strikes = prior && observed - prior.until < strikeWindow ? Math.min(prior.strikes + 1, 7) : 1;
-          const backoff = Math.min(24 * hour, 30 * minute * 2 ** (strikes - 1));
-          const until = Math.max(prior?.until ?? 0, observed + backoff, retryAfterTime(error.retryAfter, observed));
-          state.rateLimit = { at: observed, until, strikes };
-          pendingRestriction = state.rateLimit;
-        }
-        // Persist the platform restriction before letting any other operation run.
-        await persist();
-        options.onChange?.();
-        throw paused(hold(session.bucket, { ...session, counted: false })!);
+        const result = await work(request);
+        completed = true;
+        return result;
       } finally {
-        state.last = { session: session.id, at: now(), active: false };
-        runningSession = undefined;
-        await persist();
-        options.onChange?.();
+        await operations;
+        if (session.counted) {
+          const finished = Math.max(state.last?.at ?? 0, now());
+          state.last = { session: session.id, at: finished, active: false, workload };
+          if (!stopped) record({ event: completed ? "completed" : "failed", at: finished, bucket, workload });
+          running = undefined;
+          await persist();
+          options.onChange?.();
+        }
       }
     }),
     resumeVerification: () => exclusive(async () => {
       if (!state.verification) return false;
       state.verification = false;
+      record({ event: "verification_resumed", at: now() });
       await persist();
       options.onChange?.();
       return true;

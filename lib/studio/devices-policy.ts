@@ -335,7 +335,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     result[provider] = out;
   }
   // Keep within the stored report bound by trimming the longest optional lists first.
-  const lists = [result.knowledgeProjectCandidates, result.localModels, result.knowledgeOllamaModels, (result.codex as { models?: unknown[] } | undefined)?.models, (result.claude as { models?: unknown[] } | undefined)?.models]
+  const lists = [automation.success && automation.data.protocol === 2 ? automation.data.youtube.recent : undefined, result.knowledgeProjectCandidates, result.localModels, result.knowledgeOllamaModels, (result.codex as { models?: unknown[] } | undefined)?.models, (result.claude as { models?: unknown[] } | undefined)?.models]
     .filter((list): list is unknown[] => Array.isArray(list));
   while (JSON.stringify(result).length > REPORT_LIMIT) {
     const longest = lists.reduce((a, b) => (b.length > a.length ? b : a), [] as unknown[]);
@@ -489,6 +489,8 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true,
     ...(typeof v.sourceCommentsReady === "boolean" ? { sourceCommentsReady: v.sourceCommentsReady } : {}),
     ...(typeof v.sourceMetadataReady === "boolean" ? { sourceMetadataReady: v.sourceMetadataReady } : {}),
+    ...(typeof v.backgroundAutomationReady === "boolean" ? { backgroundAutomationReady: v.backgroundAutomationReady } : {}),
+    ...(typeof v.videoMediaReady === "boolean" ? { videoMediaReady: v.videoMediaReady } : {}),
     ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeLibrarySectionsVersion === knowledgeLibrarySectionsVersion ? { knowledgeLibrarySectionsVersion } : {}), ...(v.knowledgeMaintenanceVersion === knowledgeMaintenanceVersion ? { knowledgeMaintenanceVersion } : {}), ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}), ...(v.knowledgeProjectOverviewVersion === 1 ? { knowledgeProjectOverviewVersion: 1 } : {}), ...(v.knowledgeProjectContinuationVersion === 1 ? { knowledgeProjectContinuationVersion: 1 } : {}), ...(v.knowledgeProjectOllamaVersion === 1 ? { knowledgeProjectOllamaVersion: 1 } : {}), ...(v.knowledgeProjectTopicVersion === 1 ? { knowledgeProjectTopicVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });

@@ -28,7 +28,7 @@ export class DeviceSettings {
     if (sentAck && this.pendingAck?.version === sentAck.version) this.pendingAck = undefined;
     if (!state) return false;
     this.state = { processingEnabled: state.processingEnabled, paused: state.paused };
-    if (state.automation && state.automation.version >= this.automation.version) {
+    if (state.automation && (!this.automationConfirmed || state.automation.version > this.automation.version)) {
       this.automation = state.automation;
       this.automationConfirmed = true;
     }
