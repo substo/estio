@@ -27,6 +27,8 @@ The last reported `co.estio.build-worker` configuration pointed to a deleted tem
 
 The workspace shows at most 200 jobs. Conversation lists are bounded and reading the workspace can archive completed conversations. Never infer an empty ledger from those lists. A plain worker `poll` writes presence and can change expired jobs. A pause and both CLI opt-outs still allow other worker activity.
 
+The [scheduled scan](2026-12-19-dearbuild/inventory-source.md) and `--once` require an independently reviewed revision in the process environment as `REVIEWED_HEAD`. The process reads it once at startup. A new revision requires a new review. The disabled recovery configuration runs only preflight. Keep the revision outside the private settings file. Neither the revision nor preflight authorizes execution. The separate conversation, usage and release loops still require their own controls.
+
 ## Local preflight and one-shot inventory
 
 **Do not use `--once` to test connectivity.** It runs a full cycle and can claim and execute work. With no arguments the worker also starts conversation, usage and release action loops. A paused queue does not stop these loops. Keep activation separate. Check pending jobs, conversations, approvals and expired leases before starting any service.
@@ -39,7 +41,7 @@ BUILD_CHECKOUT="$(pwd -P)" node --import tsx scripts/build-worker.ts --inventory
 
 - `--inventory` defaults to `--dry-run`. It prints the full local HEAD and counts of source files, page files, resolved imports and files with uncertain dependencies. It sends nothing. The count of page files can include duplicate routes.
 - Use a persistent, clean checkout of `github.com/substo/estio` with that repository as Git origin. Use the tracked worker script from the same commit. Temporary paths and task checkouts under the user's T3 and Codex worktree directories fail validation. Staged, modified, untracked or hidden index changes block the scan. Ignored local files are outside the inventory.
-- The scanner checks tracked TypeScript and CSS files in `app`, `components` and `lib` against their committed Git blobs. It skips tests and symlinks. It rejects missing or changed files, a moved HEAD, an inventory without pages and an oversized request. This check uses local Git only. It cannot establish remote or deployed revision freshness.
+- The scanner checks tracked TypeScript and CSS files in `app`, `components` and `lib` against their committed Git blobs. It skips tests. It rejects links, submodules, blank sources, missing or changed files, sparse checkouts, a moved HEAD, an inventory without pages and an oversized request. This check uses local Git only. It cannot establish remote or deployed revision freshness.
 
 For a full configuration check, use the private environment prepared for that Mac. Keep the secret out of command arguments and logs.
 
@@ -57,7 +59,7 @@ Preflight checks the worker ID and local T3 files. Use an executable `BUILD_T3_C
 node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --inventory --apply "$REVIEWED_HEAD"
 ```
 
-Apply checks the source, target, credential format and configuration again. It sends one authenticated `reconcile` request with paths, hashes and import metadata. It updates the inventory and scan time, can mark removed or affected records stale, and leaves worker presence unchanged. T3 availability does not gate inventory. Neither diagnostic command polls, claims jobs, creates checkpoints, relays conversations, runs models or performs release actions.
+Apply checks the source, target, credential format and configuration again. It sends one authenticated `reconcile` request with paths, hashes and import metadata. A changed map or revision refreshes the saved time. An identical scan keeps it. Reconciliation can mark affected records stale and leaves worker presence unchanged. T3 availability does not gate inventory. Neither diagnostic command polls, claims jobs, creates checkpoints, relays conversations, runs models or performs release actions.
 
 Exit code 0 means the selected operation succeeded. A local scan can succeed with failed credential, target or T3 checks. Exit code 1 means a failed check or operation. Exit code 2 means invalid arguments. For `reconcile-unconfirmed`, check the map and recorded scan revision before any retry. The server may have applied the request.
 
