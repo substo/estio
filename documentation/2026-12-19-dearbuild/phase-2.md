@@ -691,3 +691,41 @@ The [combined recipe](combined-checks.md) now includes all DearBuild browser tes
 Both inventory rehearsals returned 2,469 nodes, 9,333 links and 161 pages. Repeat reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
 
 Git whitespace checks passed. The scratch runs removed temporary sources, clients and databases. Both clean, unpublished task checkouts remain available for integration. Neither had build output to reclaim. Real sign-in, physical devices, screen readers and full Next.js dispatch remain unverified. No shared database, provider call, worker activation, full application build, release integration, push or deployment was involved.
+
+## Tasks 2.7b, 2.6b2 and 2.6b1a — Keep the question and its decision together
+
+The [Library owner test](library-owner-flow.md) now runs with the [Talk history checks](talk-history.md) and the [queue checks](talk-poll-fairness.md). Local integration included `ceb2870c` as `8ce0a919`, `f2b4fdfc` as `35ee2ba9` and `d06f6c4f` as `993f2f02`. Both browser branches included the same missing type import correction. The worker now passes both the scan position on polls and delivery details on acknowledgements. Execution history retains its separate read-only behavior.
+
+### What the owner can verify offline
+
+The permanent test opens a scanned Library page in a 390 px Chrome window. It runs the workspace, middleware and request handlers with simulated Clerk and disposable PostgreSQL. It creates **Add source**, records the original feedback and reviews separate decisions. The owner renames the feature to **Import video** and retains the old name. The old name still opens the same record after reload.
+
+- In Estio, the accepted rule at revision 4 reuses a duplicate URL and preserves human notes. The pending edit at revision 5 stays inactive.
+- In Substo, the accepted rule at revision 2 creates a separate source. Each edition cites its own original feedback at revision 1.
+- The owner asks “Improve how we add videos.” from the renamed feature. The saved question keeps its Estio selection and current feature revision. The queue stays paused. The test reads the briefing separately. No message goes to an agent.
+- A lost response after saving a note allows an exact retry. The journal contains one copy. When access ends, the browser clears private data.
+
+### History and queue behavior
+
+The relay matches an echoed prompt to the stored owner messages before applying display limits. The permanent case uses 29,101 characters. Two extra scratch runs repeated the same PostgreSQL test with 21,101 and 23,101 characters. For the shorter runs, change the extra context length from 8,000 to zero or 2,000 and adjust the expected total. All three kept the entire 8,000-character question and the original ID. The two extra runs passed 16 tests with zero skips.
+
+Missing or conflicting delivery evidence preserves the previous transcript and flags incomplete history. The tests reject an apparent Start inside clipped text or a combined message. A history read cannot reconstruct owner text already overwritten by an older server. Upgrade the worker and server together. Retain the original data for a compatible rollback.
+
+Revision `92ed140f` limits each browser message to its ID, role, text, time and sent flag. The workspace, conversation detail and command responses omit dispatch receipts. The server keeps the evidence for the next history check. The fake relay also uses a test-only filename so Product excludes it from the map.
+
+Each poll checks at most 25 candidates and returns up to five results per group. With 127 older held questions in each group, the eligible questions appeared on poll six. No test changed conversation timestamps to force progress. Polls must reach the same server instance to continue a sweep. Restarting that instance resets progress. The scan position grants no execution authority.
+
+### What remains before delivery
+
+1. **2.6b3a.** Treat an external progress report as tracking information. Block access to unverified transcripts through existing mirrors, new requests and polling.
+2. **2.6b3b.** Verify the destination independently before reading messages. Check the T3 environment, project, repository, thread and current model against the authorized assignment. A reported thread ID cannot supply that proof.
+3. **2.6b3c.** Bind each send and history read to the current worker, destination, policy, attempt and exact pending messages. Record uncertain outcomes for review. Test interruption before acknowledgement, retries and late replies without a second send.
+4. **2.6b4.** Refresh the briefing on the first turn, on scope changes and before edits. Capture the prompt and the agent's acknowledgement separately. Keep the delivery switch off until the independent worker gates pass.
+
+### Combined checks at 92ed140f
+
+The [combined recipe](combined-checks.md) passed 634 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The Node total includes the Library browser flow. The two extra history runs and the full inventory check ran separately.
+
+The full scan returned 2,471 nodes, 9,337 links and 161 pages. Repeating the scan changed zero records. Missing evidence, partial inventory and repeated startup authorization failed as expected. The workspace omitted the private authorization receipt.
+
+The three clean task checkouts remain available for unpublished integration. None had local build output to reclaim. The script removed its scratch sources, clients and databases. No live sign-in, provider request, shared database change, worker activation, full application build, release integration, push or deployment formed part of these checks.

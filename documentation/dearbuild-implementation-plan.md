@@ -4,6 +4,18 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## Local pilot checkpoint
+
+Start with the [Library owner test](2026-12-19-dearbuild/library-owner-flow.md). It exercises a complete decision through the owner interface. A separate reader retrieves the applicable decision and its original citation. The agent has yet to receive that briefing in a live conversation.
+
+| Phase | Local evidence | Next acceptance |
+| --- | --- | --- |
+| 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
+| 2. Memory | The Library flow preserves separate rules after a rename. [Talk history](2026-12-19-dearbuild/talk-history.md) retains the question. | Show guidance and verified open work in one feature. Verify the destination and delivery receipt before using a live agent. |
+| 3. Review | The first test target is the Library import control. | Pin a comment offline. Rename the control and resize the page. Recover only a unique, verified target. |
+| 4. Routing and releases | The existing queue and approval records provide the starting point. | Route one comment once. Keep release status unknown until the serving revision is verified. |
+| 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
+
 ## Pilot readiness
 
 Follow the [Phase 1 checks](2026-12-19-dearbuild/phase-1.md) and [Phase 2 integration record](2026-12-19-dearbuild/phase-2.md). Local checks use synthetic data. The [isolation audit](2026-12-19-dearbuild/project-isolation-audit.md) separates three decisions.
@@ -82,6 +94,12 @@ Land dependent changes only after the parent change passes review. Parallel task
 
 **Recovery.** Disable issuance, revoke grants and unload the client. Keep review history readable to its authorized project.
 
+### First picker trial
+
+1. **3.1a · First-party fixture.** Select the nested icon inside **Add source** by pointer and select its button by keyboard. Confirm one stable target. Type a comment and a goal. Verify that selection never activates the underlying import. Cancel and check focus.
+2. **3.1b · Comparison.** Repeat the same cases for each candidate that can run locally. Record the version, license, added bundle size, network requests and browser storage. Record any unsupported case. Do not send user data to a service.
+3. **3.1c · Decision.** Require the same stable key and context after a rename, resize or reload. Reject ambiguous targets, changed editions and wrong pages. Confirm that normal sessions load no review code. Select the smallest option that passes. Review the grant design before connecting it to a signed-in app.
+
 ## Phase 4 — Route work and learn from releases
 
 **Outcome:** The right thread receives feedback once. After a successful release, DearBuild updates facts and identifies decisions that need review.
@@ -117,7 +135,7 @@ Land dependent changes only after the parent change passes review. Parallel task
 
 ## Integration, evidence and release
 
-- First independent batch: 1.1, 1.2 and 1.3. Integrate and test these together before 1.4. The retrieval fixture and release replay tests can proceed independently once their record formats are stable. Do not queue five speculative implementations against stale code.
+- The first batch combined 1.1, 1.2 and 1.3 before 1.4. The retrieval fixture and release replay tests can proceed independently once their record formats are stable. Do not queue five speculative implementations against stale code.
 - Every task supplies focused tests and a clean diff. Run the combined Build tests, affected host and auth cases, and targeted type checks against the same candidate. Use the repository heavy-work gate before a full typecheck or build. Check the actual branch and active sessions before clearing caches.
 - For UI changes record desktop and phone, populated, empty and filtered states, focus, keyboard and denial cases. For data changes use disposable PostgreSQL with repeated migrations, row counts, stale writes and project separation. For agents use synthetic events, deterministic clocks, fake T3 and fake providers before any live verification.
 - Record evidence in documentation under the run date. Identify simulated, local, authenticated and released results separately. Defer real model calls, worker activation, external publication and production data changes until authorized. A manual release stays with the canonical release workflow. The word “shipped” requires the serving revision and release evidence.
