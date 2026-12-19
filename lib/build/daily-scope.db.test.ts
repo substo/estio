@@ -75,6 +75,22 @@ test("worker selection stays inside the pilot ledger", { skip: !bin }, async t =
   sql("-c", `CREATE UNIQUE INDEX task_key ON "BuildJob" ("projectId", key);
     CREATE UNIQUE INDEX edge_pair ON "BuildEdge" ("projectId", "fromId", "toId", kind)`);
 
+  await t.test("legacy merge poll expires only the pilot writer when both projects share job and control IDs", async () => {
+    await reset();
+    await db.buildControl.create({ data: { projectId: foreign, worker: { private: marker } } });
+    await db.buildJob.createMany({ data: [projectId, foreign].map(projectId => ({ projectId, id: "writer", key: "writer",
+      state: "working", leaseToken: "keep", leaseUntil: new Date(0), spec })) });
+    const before = await snapshot(foreign);
+    assert.deepEqual(await worker(project, { action: "merge-poll", workerId: "fixture" }), { merges: [] });
+    const local = await job("writer");
+    assert.equal(local.state, "blocked-lease-expired");
+    assert.equal(local.leaseToken, "keep");
+    const meta = (await control()).worker as { id: string; lastSeenAt: string };
+    assert.equal(meta.id, "fixture");
+    assert.equal(meta.lastSeenAt, new Date().toISOString());
+    assert.deepEqual(await snapshot(foreign), before);
+  });
+
   await t.test("poll and report touch only due pilot references, heartbeat and expired leases", async () => {
     await reset();
     await db.buildControl.create({ data: { projectId: foreign, worker: { private: marker } } });

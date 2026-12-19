@@ -743,7 +743,6 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       requireCondition(action.kind === "merge" ? !action.revision && mergeable(job)
         : job.state === "done" && merge?.state === "merged" && merge.sha && action.revision, "Action does not match the reviewed result");
       const pinned = action.kind === "merge" || action.revision === (control.worker as { canonicalHead?: string }).canonicalHead;
-      const { profileSpec } = await import("./contract");
       const prior = profileSpec.safeParse((job.attempt as { profile?: unknown } | null)?.profile);
       const profile = prior.success ? prior.data : undefined;
       const allowed = profilesSpec.parse(control.profiles).find(p => p.enabled && p.provider === profile?.provider && p.model === profile?.model && p.tools.includes("code-write"));
