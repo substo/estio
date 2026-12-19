@@ -198,9 +198,11 @@ async function runWorker(once: boolean) {
   // Conversations run beside the queue: a long task never delays a reply. Each conversation is handled by one turn at a time.
   const inflight = new Set<string>();
   const talkLoop = async () => {
+    let cursor: string | undefined;
     for (;;) {
       try {
-        const { talks } = await call({ action: "talk-poll", workerId });
+        const { talks, cursor: next } = await call({ action: "talk-poll", workerId, cursor });
+        cursor = typeof next === "string" && next.length <= 1024 ? next : undefined;
         for (const talk of talks as (Parameters<typeof talkTurn>[0]["talk"] & { id: string })[]) {
           if (inflight.has(talk.id)) continue;
           inflight.add(talk.id);
@@ -210,7 +212,10 @@ async function runWorker(once: boolean) {
             .catch(error => call({ action: "talk-sync", workerId, id: talk.id, messages: [], running: false, needsAnswer: false, error: (error instanceof Error ? error.message : "Conversation relay failed").slice(0, 500) }).catch(() => undefined))
             .finally(() => inflight.delete(talk.id));
         }
-      } catch (error) { console.error("Build talk poll failed", error instanceof Error ? error.message : ""); }
+      } catch {
+        cursor = undefined; // An older server can reject the optional field after rollback.
+        console.error("Build talk poll failed");
+      }
       await new Promise(resolve => setTimeout(resolve, 3000));
     }
   };

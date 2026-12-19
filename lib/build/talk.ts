@@ -7,6 +7,7 @@ import { Prisma, type BuildTalk } from "@prisma/client";
 import { z } from "zod";
 import { extractPlan, id, jobSpec, difficulty } from "./contract";
 import { boundedHistory, dispatch, maxMessages, pendingOwner, promptDigest, reconcileHistory, threadMessage, type TalkMessage } from "./talk-history";
+import { talkPollCursor, type PollPosition } from "./talk-poll-cursor";
 import { lockTalkPolicy } from "./talk-eligibility";
 import { historySize, matchesTalkSubject, savedPlan, subjectConflict, talkSource, talkSubject } from "./talk-subject";
 import { validateScopeEntry } from "./delivery";
@@ -324,24 +325,47 @@ export async function talk(project: BuildProjectContext, id: string) {
   return (await reviewSubjects(project, [checked.talk]))[0];
 }
 
-type PollRow = Conversation & Pick<BuildTalk, "profile" | "title" | "base"> & { pending: Prisma.JsonValue };
+type PollRow = Conversation & Pick<BuildTalk, "profile" | "title" | "base" | "updatedAt"> & { pending: Prisma.JsonValue };
 // Keep a turn together. Never split an oversized batch into additional model calls.
 const pendingMessages = z.array(z.object({
   role: z.literal("owner"), sent: z.literal(false), id: z.string().min(1).max(40), text: z.string().min(1).max(8000),
 })).max(maxPending).refine(rows => new Set(rows.map(m => m.id)).size === rows.length);
 
-async function pollTalks(tx: Prisma.TransactionClient, project: BuildProjectContext) {
+const pollBatch = 25, pollLimit = 5;
+async function pollTalks(tx: Prisma.TransactionClient, project: BuildProjectContext, workerId: string, cursor?: string) {
   const projectId = projectIdOf(project);
-  // Look past held rows without fetching full transcripts. Skip busy rows and
-  // keep the thread, message IDs and profile stable until the read commits.
-  const batch = (where: Prisma.Sql) => tx.$queryRaw<PollRow[]>`
-    SELECT id, state, "threadId", plan, profile, title, base,
-      jsonb_path_query_array(messages, '$[*] ? (@.role == "owner" && @.sent == false)') AS pending
-    FROM "BuildTalk" WHERE "projectId" = ${projectId} AND ${where}
-    ORDER BY "updatedAt", id LIMIT 25 FOR SHARE SKIP LOCKED`;
-  const active = await batch(Prisma.sql`state IN ('queued', 'thinking')`);
-  const background = await batch(Prisma.sql`state IN (${Prisma.join(backgroundTalkWhere.state.in)}, 'execution') AND "threadId" IS NOT NULL`);
-  const checked = await checkedTalks(tx, project, [...active, ...background]);
+  const token = talkPollCursor(projectId, workerId);
+  const positions = await token.read(cursor);
+  async function batch(where: Prisma.Sql, position?: PollPosition) {
+    // IDs are generated conversation IDs or "execution-" plus a job ID (120 bytes).
+    const scope = Prisma.sql`"projectId" = ${projectId} AND ${where} AND octet_length(id) <= 130`;
+    // BuildTalk uses timestamp(3) without time zone. Bind UTC text explicitly
+    // so the session time zone cannot shift the comparison by several hours.
+    const read = (after?: PollPosition) => tx.$queryRaw<PollRow[]>`
+      SELECT id, state, "threadId", plan, profile, title, base, "updatedAt",
+        jsonb_path_query_array(messages, '$[*] ? (@.role == "owner" && @.sent == false)') AS pending
+      FROM "BuildTalk" WHERE ${scope}
+        ${after ? Prisma.sql`AND ("updatedAt", id) > (${new Date(after.at).toISOString()}::timestamp, ${after.id})
+          AND "updatedAt" <= ${new Date(after.through).toISOString()}::timestamp` : Prisma.empty}
+      ORDER BY "updatedAt", id LIMIT ${pollBatch} FOR SHARE SKIP LOCKED`;
+    let rows = await read(position);
+    if (position && !rows.length) {
+      position = undefined;
+      rows = await read();
+    }
+    // A sweep must end even if sync keeps moving history rows to the back.
+    // Only a full first page needs a separate lookup of the upper bound.
+    let through = position?.through ?? rows.at(-1)?.updatedAt.getTime();
+    if (!position && rows.length === pollBatch) {
+      const [last] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+        SELECT "updatedAt" FROM "BuildTalk" WHERE ${scope} ORDER BY "updatedAt" DESC LIMIT 1`;
+      through = last.updatedAt.getTime();
+    }
+    return { rows, through, eligible: [] as PollRow[] };
+  }
+  const active = await batch(Prisma.sql`state IN ('queued', 'thinking')`, positions.active);
+  const background = await batch(Prisma.sql`state IN (${Prisma.join(backgroundTalkWhere.state.in)}, 'execution') AND "threadId" IS NOT NULL`, positions.background);
+  const checked = await checkedTalks(tx, project, [...active.rows, ...background.rows]);
   const candidates = [];
   for (const { talk, jobs } of checked) {
     const pending = pendingMessages.safeParse(talk.state === "execution" ? [] : talk.pending);
@@ -354,14 +378,13 @@ async function pollTalks(tx: Prisma.TransactionClient, project: BuildProjectCont
   }
   // Take policy last, after any subject waits. A committed revocation wins.
   const policy = candidates.some(c => c.unsent.length) ? await lockTalkPolicy(tx, project) : null;
-  let activeLeft = 5, backgroundLeft = 5;
   const talks = [];
   for (const { talk, unsent } of candidates) {
     const profile = unsent.length && policy ? policy.pinned(talk.profile) : null;
     if (unsent.length && !profile) continue;
-    const foreground = talk.state === "queued" || talk.state === "thinking";
-    if (foreground ? !activeLeft : !backgroundLeft) continue;
-    if (foreground) activeLeft--; else backgroundLeft--;
+    const group = talk.state === "queued" || talk.state === "thinking" ? active : background;
+    group.eligible.push(talk);
+    if (group.eligible.length > pollLimit) continue;
     // Bound threads without a send need only the IDs and history window.
     let playbook = "";
     if (policy && profile && !talk.threadId) {
@@ -372,18 +395,25 @@ async function pollTalks(tx: Prisma.TransactionClient, project: BuildProjectCont
     talks.push({ id: talk.id, ...(talk.state === "execution" ? { execution: true } : {}), threadId: talk.threadId, messageLimit: (talk.plan as TalkPlan | null)?.historyLimit ?? 60,
       title: profile ? talk.title : "", base: profile ? talk.base : null, profile, playbook, delimiter: ownerDelimiter, unsent });
   }
-  return { talks };
+  function next({ rows, through, eligible }: typeof active) {
+    // Stop at the fifth result only if a sixth would otherwise be lost.
+    // A short, exhausted page restarts its group at the oldest row.
+    if (through === undefined || (eligible.length <= pollLimit && rows.length < pollBatch)) return;
+    const last = eligible.length > pollLimit ? eligible[pollLimit - 1] : rows[pollBatch - 1];
+    return { at: last.updatedAt.getTime(), id: last.id, through };
+  }
+  return { talks, cursor: await token.write({ active: next(active), background: next(background) }) };
 }
 
 export const talkWorkerCommand = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("talk-poll"), workerId: id }).strict(),
+  z.object({ action: z.literal("talk-poll"), workerId: id, cursor: z.string().max(1024).optional() }).strict(),
   z.object({ action: z.literal("talk-sent"), workerId: id, id, threadId: thread, messageIds: z.array(z.string().max(40)).max(maxPending), dispatch: dispatch.optional() }).strict(),
   z.object({ action: z.literal("talk-sync"), workerId: id, id, messages: z.array(threadMessage).max(maxMessages), running: z.boolean(), needsAnswer: z.boolean(), error: z.string().max(500).optional(), base: z.string().regex(/^[a-f0-9]{40}$/).optional(), historyLimit: historySize.optional(), historyMore: z.boolean().optional(), historyShortened: z.boolean().optional() }).strict(),
 ]);
 export async function talkWorker(project: BuildProjectContext, input: z.infer<typeof talkWorkerCommand>) {
   const projectId = projectIdOf(project);
   input = talkWorkerCommand.parse(input);
-  if (input.action === "talk-poll") return db.$transaction(tx => pollTalks(tx, project), { isolationLevel: "ReadCommitted" });
+  if (input.action === "talk-poll") return db.$transaction(tx => pollTalks(tx, project, input.workerId, input.cursor), { isolationLevel: "ReadCommitted" });
   const result = await mutate(project, async tx => {
     const { talk, jobs } = await lockTalk(tx, project, input.id);
     if (talk.state === "archived") return talk;
