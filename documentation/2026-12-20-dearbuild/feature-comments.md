@@ -65,3 +65,21 @@ grep -q '^# skipped 0$' result.log
 ```
 
 Node 26.6.0 and TypeScript 5.9.3 used private Prisma 6.19.2 clients. All schemas retained the existing unrelated `SetNull` warning. The exit trap removed the archive and clients. The checks exclude browser UI, live sign-in, production proxies and performance, shared data, T3, agents, providers, full builds and deployment.
+
+## Integration with filing and Next.js
+
+Local candidate `7ea9951f` includes the index from `1b5f73f7`. All 211 focused tests and five stock Next.js fixture tests passed with zero skips. Strict targeted TypeScript and Git whitespace checks passed. The task checkout remains clean, registered and unpublished for integration. It had no application build output.
+
+The private archive included the [two-route Next.js fixture](../../tests/dearbuild-association/runtime.test.ts), [filing journey](../../app/(main)/dearbuild/filing-owner-journey.browser.test.ts) and [comparison journey](compare-owner-journey.md). The following additional assertions ran only in the archive.
+
+1. After filing the first idea through Next.js, request the index with the same Estio feature ID and revision. The author received one reference with the original timestamp. Its relation required review. A second owner received an empty result. Missing forwarding and simulated sign-out returned 403. A changed target revision returned 409.
+2. In the browser journey, query both features through the Product memory handler after every change. Check each event ID and classification revision. Both features must return an empty list after removal. Repeat the check immediately after recovering the lost first receipt.
+
+| Filing revision | Import a video URL | Search saved sources |
+| --- | --- | --- |
+| 1 and 4 | One reference | Empty |
+| 2 and 5 | Empty | One reference |
+| 3 and 6 | Empty | Empty |
+| 3 after retrying change 1 | Empty | Empty |
+
+The browser exercised the filing controls. The test read the index through the handler separately. The Product view still needs its own acceptance test. These runs used simulated authentication and a loopback listener. They did not use a production proxy.

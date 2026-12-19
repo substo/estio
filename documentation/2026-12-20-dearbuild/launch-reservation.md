@@ -60,3 +60,13 @@ The [reservation tests](../../lib/build/review-launch.db.test.ts) use simulated 
 The [migration drill](../../scripts/test-dearbuild-project-migration.cjs) covers empty, populated, repeated and restored Build fixtures, forced failure, schema comparison and previous-client ticket operations before and after restore. The restricted prior role cannot read reservations. This excludes the full migration history, production privileges, a full build, shared databases, live services and deployment.
 
 **193 tests passed with zero skips.** Focused strict TypeScript, migration checks and Git whitespace checks passed. The run used Node 26.6.0, Prisma 6.19.2 and PostgreSQL 17.10. All three client generations ran inside the guarded temporary archive.
+
+## Verification with the feature index
+
+The local candidate at `61de551d` includes the reservation service from `c3139d96` and the [feature index](feature-comments.md). All 221 tests passed with zero skips. Strict targeted TypeScript and Git whitespace checks passed.
+
+Run the local verification above with five private clients. Include the original legacy schema, the pre-association schema from `27174f29`, the pre-inbox schema from `070dc1f5`, the pre-launch schema from `1897d7f3` and the candidate. Validate all generator names and output paths before generation. Add the feature index, owner routing status and inbox database tests. The intercepted Chrome tests used GPU acceleration disabled in the private copy.
+
+The migration drill preserved the empty, populated, repeated and restored fixtures. The pre-launch client could still use tickets before and after restore without access to reservations. All five schemas retained the existing unrelated `SetNull` warning.
+
+The restart case used a private PostgreSQL server. Begin rejected both the spent and canceled commitments after restart. Restoring an earlier pending row did not permit a second collection in this drill. A backup can still predate other requests. Keep the purge procedure above. The browser prototype and database service remain separate. The task checkout stays registered and unpublished for integration. It had no application build output.

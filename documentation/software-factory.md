@@ -128,6 +128,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | Merge assist | Live | Verifies, commits, merges and pushes; an agent resolves conflicts, checked before push | Press Merge | Needs you, Product |
 | Product memory | Live | Records accepted, merged, redone and decided work; gives it to new conversations and tasks | Add, pin or remove notes | Playbook |
 | [Saved Studio Library comments](2026-12-19-dearbuild/review-history-view.md) | Local candidate | Checks current owner access and returns recent comment references | Open Saved comments, then select one original | Workspace header |
+| [Comments filed under a feature](2026-12-20-dearbuild/feature-comments.md) | Local API | Returns up to 20 of the original author’s references for one confirmed Estio Studio feature | Product view pending | Private Product memory handler |
 | [Library feature corrections](2026-12-20-dearbuild/association-owner-view.md) | Local candidate, disabled by default | Checks the original owner and current features. Keeps each change. | Select a feature or remove its assignment. Classify the comment and confirm. | Saved comments → Review filing |
 | Deploy | Stays with you | Never deploys | Deploy | `deploy-local-build.sh` |
 
@@ -169,6 +170,8 @@ In the local pilot, open **Saved comments** and select a Library comment. Compar
 If the reply is lost, **Retry same change** resubmits the original request. A successful retry can return a receipt for an earlier change. Check **Current filing** for the latest choice. Keep the workspace open during recovery. Reloading clears unsent drafts and pending requests.
 
 Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for both filing and Product memory. Live forwarding and signed-in acceptance remain open.
+
+The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The browser prototype still uses a test store. The service needs a private transport and verified publication before live use.
 
 The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
 
