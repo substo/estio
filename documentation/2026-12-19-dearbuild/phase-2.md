@@ -877,3 +877,26 @@ The installed Nightly launcher points to the bundled CLI. Static inspection conf
 - **2.6a2–a3.** Let the signed-in owner preview the guidance for a question and edition without sending it. Use the same filtered projection as the offline prompt. Distinguish an advisory match from an explicit selection. Show a stale or ambiguous result without assigning the conversation. Preserve the full question if the search reader needs a shorter input.
 - **2.6b3c.** Require content-free inspection, verified first-turn reservation and operations conditional on the same assignment. Bind the exact ordered messages, worker, policy, run and delivery attempt to receipts. Test lost responses and stop on uncertainty. Keep transport acceptance separate from agent acknowledgement.
 - **2.6c.** Support a harness requesting a briefing for its own authorized assignment. Scope access to the project, repository and edition. Test startup, reassignment, revocation and the pre-write refresh without reading an unrelated transcript. Treat an absent hook as unsupported. Keep browser credentials and worker execution grants out of this interface.
+
+## 2.4b2 — Resume a discussion from Product
+
+Local commit `0f35cd4b` includes `b49327a1` from `t3/resume-owner-discussions`. The [discussion controls](subject-discussions-ui.md) request the list only when the owner opens it. A fresh detail request checks the selected discussion, feature, edition and saved revision. Closing Talk restores the owner's place. A draft stays in page memory for the same discussion and selection.
+
+The [Library owner test](../../app/(main)/dearbuild/library-owner.browser.test.ts) opens the Estio discussion by ID. Substo returns no verified link. The list excludes message text. Reading the question leaves the paused queue and the stored conversation unchanged.
+
+### Rename after a question enters the queue
+
+A separate run extended the Library test in a temporary copy. It used the real middleware and handlers, simulated Clerk, disposable PostgreSQL and offline Chrome at 390 px.
+
+1. Queued the question under **Import video**, revision 2. Opened it from the Estio overview and verified that the reply field was available.
+2. Renamed the same record to **Import saved video** and retained the previous name as an alias. The record advanced to revision 3.
+3. Reopened discussions from revision 3. The list returned the original discussion ID, revision 2 and **Review required**. The original question remained readable. The sheet offered no reply field, Send, Start, Archive or history request.
+4. Closed the sheet with Escape. The stored discussion and paused control were unchanged. All ten journal entries remained. No job appeared. The view stayed within 390 px.
+
+All four results passed in the temporary run. The permanent browser suite separately covers blocked actions, stale replies, drafts, keyboard navigation and denial. A browser check cannot establish ownership of a remote thread. Live relay remains disabled.
+
+### Combined verification for 2.4b2 and 3.3a
+
+At `0f35cd4b`, the [combined checks](combined-checks.md) passed 776 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The earlier 90 focused tests overlap this set. The migration rehearsal passed on empty, populated, repeated and restored fixtures with private clients. The inventory returned 2,480 nodes, 9,401 links and 161 pages. A repeat scan changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+The [Library placements check](phase-3.md#33a--distinguish-two-buttons-for-one-import-action) and the extra rename used temporary copies. Both clean, unpublished task checkouts remain available for integration. Neither had application build output to reclaim. No live sign-in, physical device, screen reader, full Next.js build or live transport was tested. No shared database change, activation, release merge, push or deployment occurred.

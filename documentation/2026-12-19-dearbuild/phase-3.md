@@ -76,3 +76,20 @@ The [combined recipe](combined-checks.md) passed 741 Node tests with zero skips 
 Both runs checked legacy and current clients on empty, populated, repeated and restored migration fixtures. Both inventories returned 2,478 nodes, 9,385 links and 161 pages. Repeating the scan changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
 
 The orchestration pass completed the pending checkout registration. All three clean unpublished task checkouts remain available for integration. None had application build output to reclaim. Temporary copies and disposable databases were removed. The [extra Library scenario](phase-2.md#22d3b--compare-two-purposes-on-one-library-page) ran separately. No live sign-in, worker activation, shared database change, full build, push, release merge or deployment occurred.
+
+## 3.3a — Distinguish two buttons for one import action
+
+Local commit `e84bea5a` includes `391e5deb` from `t3/dearbuild-library-placements`. The [three Library keys](library-placements.md) identify the header import button, the empty-state import button and search. Both import buttons open the same dialog. Each key identifies where the owner left a note. It cannot grant access or confirm a Product feature.
+
+The [closed-dialog test](../../app/(main)/studio/_components/library-browse.test.tsx) could not load the server-only destination lookup under Node. The same failure occurred before and after the placement change. Revision `3e557a9e` isolates the lookup during test import and fails on any call. It checks the unmarked Studio overview and both marked buttons. The closed markup contains no Location value. Application behavior is unchanged by the test fix.
+
+### Pin recovery across a change in Library contents
+
+A temporary Git merge tree combined `0f35cd4b` with release revision `6c601eb0` for an offline check. Neither branch moved. Chrome used the Library browse, dialog trigger and toolbar components with the prototype picker. Navigation, data, import form contents and styling were simplified.
+
+- At 320, 390 and 1280 px, both import buttons had identical labels. The test pinned a comment and goal to the empty-state button.
+- Adding Library content removed that button. The pin stayed detached even after the empty view returned in the same session.
+- Explicit keyboard reattachment moved the pin to the header. The comment and goal survived. The header pin remained when content returned. An unmarked dialog could not receive the pin.
+- No Library action ran. No external request occurred. The test used temporary in-memory notes.
+
+**3.3b** should resolve only the declared visible control on a verified Library view. Test missing and duplicate keys, incompatible meaning, rerendering, and navigation away. Keep the picker outside ordinary visits. Durable feedback requires a verified session and a separate save operation.
