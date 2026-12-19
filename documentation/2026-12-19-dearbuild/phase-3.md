@@ -55,3 +55,24 @@ The service has no route or caller. The proposed request path and environment se
 The [combined check](phase-2.md#integration-evidence) included 92 targeted tests with zero skips, focused strict TypeScript and seven Python recovery tests. The inventory returned 2,474 nodes, 9,363 links and 161 pages. A second reconciliation changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
 
 Next, exchange one short-lived grant for a separate, limited review session. A second redemption must fail. Verify session and Location changes, two tabs, expiry, access loss, rollback and deliberate exit before connecting a signed-in tab. Keep the picker disconnected until the target verifies the same authority.
+
+## 3.2b — Issue and redeem a one-time grant
+
+Included `390441e4` from `t3/single-use-review-grant` as `a1b81cbc`. The [server service](review-grant.md) uses a 30-second single-use grant and a separate 10-minute session. These are pilot defaults. The session does not renew. Every operation checks the original authority and a separate proof for the tab. No live membership, route or browser launch was added by this task.
+
+The [migration](../../prisma/migrations/20261219314000_dearbuild_review_grant/migration.sql) stores a verifier and rotates the membership version on changes. Concurrent redemption produces one session. A lost response after commit requires a new launch. A rollback before commit leaves the original grant intact. Follow the [restore procedure](review-grant.md#binding-and-recovery) for every restored copy. A data-only rewind in a running database can revive older ticket rows.
+
+### Next browser steps
+
+1. **3.2c1.** Test the private HTTP route with Review disabled by default. Keep grant and session secrets inaccessible to client scripts. Check two simultaneous launches and reject ambiguous inputs.
+2. **3.2c2.** Open a first-party Library tab only after the owner asks. Confirm the exact origin, window, route and current Location at both ends. Generate a fresh tab proof in volatile memory. A copied URL must have no authority.
+3. **3.2d.** Check the session before loading the picker. Remove the overlay on expiry, exit, access loss or a change of destination. Discard delayed results. Verify ordinary Library visits load no Review client.
+4. **3.3a.** Prepare stable control keys for the header, empty state and search. Confirm the actual actions on the page. Separate placement from feature identity. Keep the keys inert outside Review.
+
+### Combined verification for 2.2d3b, 2.6b3b and 3.2b
+
+The [combined recipe](combined-checks.md) passed 741 Node tests with zero skips at `50b208ad`. The expanded TypeScript check found that the isolated Git test environment lacked the Next declaration for `NODE_ENV`. Revision `a2a9a2ba` explicitly sets the value to `test` in that fixture. It changes no application code. All 92 targeted tests passed again with no skips. Focused strict TypeScript and seven Python recovery tests passed. The counts overlap.
+
+Both runs checked legacy and current clients on empty, populated, repeated and restored migration fixtures. Both inventories returned 2,478 nodes, 9,385 links and 161 pages. Repeating the scan changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
+
+The orchestration pass completed the pending checkout registration. All three clean unpublished task checkouts remain available for integration. None had application build output to reclaim. Temporary copies and disposable databases were removed. The [extra Library scenario](phase-2.md#22d3b--compare-two-purposes-on-one-library-page) ran separately. No live sign-in, worker activation, shared database change, full build, push, release merge or deployment occurred.

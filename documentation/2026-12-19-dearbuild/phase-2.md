@@ -852,3 +852,28 @@ All three results in the extra run passed after correcting the scratch compariso
 Keep the feature, edition and return position when opening Talk. Verify the destination with a fresh detail read even when the workspace has a cached copy. Require the exact saved subject, edition and revision. Offer inspection only for earlier revisions. A mismatch must never open a substitute conversation or create a new one. Check later responses and denial after navigation. Test keyboard and phone use.
 
 The memory switch remains disabled. No live sign-in, provider request, worker activation, shared database change, full build, publication or deployment occurred. Production lookup speed remains unverified. Temporary test data was removed. The clean unpublished task checkout stays available for integration. It had no application build output to reclaim.
+
+## 2.2d3b — Compare two purposes on one Library page
+
+Local commit `fd946bb6` includes `5d59a88d` from `t3/distinct-feature-owner-ui`. The [owner controls](distinct-features-ui.md) show existing features before offering another purpose. An owner can open an existing record. For overlapping editions, creation needs the complete server comparison and a separate confirmation. An edit clears the prior confirmation.
+
+A temporary extension to the [Library owner test](../../app/(main)/dearbuild/library-owner.browser.test.ts) used 390 px Chrome, simulated Clerk, actual middleware and handlers, and disposable PostgreSQL. The first run omitted the existing Product link request after reload. The corrected test handled that request before starting the comparison.
+
+1. Reopened Library after renaming **Add source** to **Import video** and saving a shared note. The page offered **Open Import video**.
+2. Described **Search saved sources** for both editions. The comparison returned the original import ID and revision 2. The confirmation was clear. Creation stayed unavailable until the owner selected it with the keyboard.
+3. Compared the submitted review with the server response. They matched. The new feature received its own ID and a second link from the same page. Its Substo decision history started empty.
+4. Saved feedback and accepted a case-insensitive search decision. Search had three events. All ten import events and the original conversation stayed unchanged. The queue stayed paused and no jobs appeared.
+
+All three results in the extended run passed. The added steps ran in a temporary test copy only.
+
+## 2.6b3b — Keep live delivery disabled
+
+Local commit `50b208ad` includes `2702b6cf` from `t3/talk-destination-verifier`. The [destination verifier](talk-destination.md) checks an independently authorized assignment, local repository and actual harness metadata in fixtures. It has no production caller. The existing worker still uses its original relay.
+
+The installed Nightly launcher points to the bundled CLI. Static inspection confirmed that `thread show` calls `readLatestMessages`. It reads message content before applying the output limit, including when that limit is zero. The available thread list contract does not guarantee worktree, branch and all required run and permission details. Neither proves ownership before reading content. This finding applies to the inspected bundle. It does not establish a limitation of every T3 version.
+
+### Next agent steps
+
+- **2.6a2–a3.** Let the signed-in owner preview the guidance for a question and edition without sending it. Use the same filtered projection as the offline prompt. Distinguish an advisory match from an explicit selection. Show a stale or ambiguous result without assigning the conversation. Preserve the full question if the search reader needs a shorter input.
+- **2.6b3c.** Require content-free inspection, verified first-turn reservation and operations conditional on the same assignment. Bind the exact ordered messages, worker, policy, run and delivery attempt to receipts. Test lost responses and stop on uncertainty. Keep transport acceptance separate from agent acknowledgement.
+- **2.6c.** Support a harness requesting a briefing for its own authorized assignment. Scope access to the project, repository and edition. Test startup, reassignment, revocation and the pre-write refresh without reading an unrelated transcript. Treat an absent hook as unsupported. Keep browser credentials and worker execution grants out of this interface.
