@@ -380,3 +380,21 @@ Build the owner review surface in parallel with retrieval once its service contr
 The [isolated suite](combined-checks.md) passed 449 Node tests with zero skips, seven Python tests and focused strict TypeScript. This run includes the Talk selection and owner review regressions. The inventory fixture stored 2,447 records, 9,214 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated authorization failed as expected.
 
 The task checkout was clean, with no build output to reclaim. It remains available for integration because the work is unpublished. No shared database, live request, full build, push or deployment was involved.
+
+## Task 2.2c2b1 — Private Product link lookup
+
+Included `e6a891d8` as `0afc91c4`. The [private Product link handler](product-link-api.md) uses one authenticated, read-only request. A raw job ID reaches that job even when a confirmed feature has the same ID. A typed subject link can open the feature. Without an edition filter, different valid destinations require the person to choose Estio or Substo.
+
+The job lookup checks the full ledger and returns only ID, title and state. It preserves the 200-job workspace limit. The request keeps the original server-issued account through body parsing and the database read. Reassignment of the same sign-in ID cannot transfer that request. A concurrent account update can cancel the read. The handler then checks only the account and returns denial or temporary failure.
+
+### Integration order
+
+- Connect Product navigation after the composer change. The existing browser still prefers a local entry over a job with the same ID. Keep P2.1 open until the browser follows the [navigation checks](product-link-api.md#browser-veto-rules-for-22c2b2). A delayed result must not override a newer edition, search or map. Test keyboard focus on an older job summary and explicit edition choice on a phone.
+- The identity transaction now takes the actor as its first argument. When combining 2.5a with this change, retain that signature and the account recheck after serialization failure. Repeat the access-loss and account-replacement tests alongside the briefing tests.
+- The private review endpoint in 2.3c1 uses the first-party service. Keep it disabled by default. Keep the original account across body reads, waits and retries. Verify exact receipts and the active decision before enabling any review interface. A memory review cannot approve a job.
+
+### Combined checks at 0afc91c4
+
+The [isolated suite](combined-checks.md) passed 459 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The Product link handler, Talk selection and owner memory tests ran together. The inventory fixture stored 2,448 records, 9,221 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated authorization failed as expected. The workspace response omitted the private receipt.
+
+Git whitespace checks passed. Temporary sources, clients and databases were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, signed-in browser, full build, release integration, push or deployment was involved.
