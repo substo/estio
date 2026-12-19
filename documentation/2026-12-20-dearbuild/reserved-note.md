@@ -1,6 +1,6 @@
 # DearBuild Review · Save a note from a reserved Library session
 
-**Disconnected server candidate. Keep Review disabled.** The application POST still supplies null evidence. This change adds no route, settings, schema, production verifier or deployment lock. The [reservation service](launch-reservation.md) and this service use the same generation-bound opening. The browser prototype still runs separately.
+**Server service. Keep Review disabled.** The [private handler](reserved-note-http.md) now exercises this service in offline tests. The application POST still supplies null evidence. This change adds no route, settings, schema, production verifier or deployment lock. The [reservation service](launch-reservation.md) and this service use the same generation-bound opening. The browser prototype still runs separately.
 
 ## Contract for a future HTTP caller
 

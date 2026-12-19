@@ -37,7 +37,7 @@ Use `Content-Type: application/json` and exactly `{"routeTemplate":"/studio/libr
 | `check` | `/studio/library` | P | L | Omit | Verify the session without renewal. |
 | `end` | `/studio/library` | P | L | Omit | Delete that session and expire its cookie. |
 
-Serialize Issue across cooperating tabs. Return L to the matched receiver only. Use the same host-only `__Secure-DearBuild-Review-<L>` cookie with Secure, HttpOnly, SameSite=Strict and Path=/api/build/review. Discard R after Exchange. Require Check before use. Send End once on exit while authorized. Clear local state even on failure. Reserved Note always fails before body consumption.
+Serialize Issue across cooperating tabs. Return L to the matched receiver only. Use the same host-only `__Secure-DearBuild-Review-<L>` cookie with Secure, HttpOnly, SameSite=Strict and Path=/api/build/review. Discard R after Exchange. Require Check before use. Send End once on exit while authorized. Clear local state even on failure. Launch-only mode rejects Note before reading the body. The [reserved note handler](reserved-note-http.md) requires two additional server checks for a save.
 
 Require private, no-store responses. The handler also sets `Referrer-Policy: no-referrer`. A disabled handler returns empty 404. Other handler denials return empty 403 without any cookie, selector or reason. Middleware can refuse earlier. Treat every unexpected result, stale reply or uncertain outcome as terminal. Never downgrade or reuse a seed. Committed operations stay spent. Keep credentials, cookies, headers, tenant data and bodies out of URLs, logs, traces, analytics, shared storage and caches.
 
@@ -102,4 +102,4 @@ tests/dearbuild-picker/{review-note-transport,review-handshake,review-page-entry
 lib/build/{review-reserved-note.db,review-guidance-consent.db,review-guidance.db,review-note-association-storage.db,product-memory.db}.test.ts
 ```
 
-The existing browser tests cover the original launch modes. The reserved HTTP and note checks use separate injected fixtures. No browser test here proves a complete reserved launch and save. No production verifier, live authentication, deployment lock or shared permission was exercised. The application still passes null evidence.
+The existing browser tests cover the original launch modes. At this checkpoint the reserved HTTP and note checks used separate fixtures. The [later handler test](reserved-note-http.md) joins them with synthetic evidence. No browser test here proves a complete reserved launch and save. No production verifier, live authentication, deployment lock or shared permission was exercised. The application still passes null evidence.

@@ -128,7 +128,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | Merge assist | Live | Verifies, commits, merges and pushes; an agent resolves conflicts, checked before push | Press Merge | Needs you, Product |
 | Product memory | Live | Records accepted, merged, redone and decided work; gives it to new conversations and tasks | Add, pin or remove notes | Playbook |
 | [Saved Studio Library comments](2026-12-19-dearbuild/review-history-view.md) | Local candidate | Checks current owner access and returns recent comment references | Open Saved comments, then select one original | Workspace header |
-| [Save a reserved Library comment](2026-12-20-dearbuild/reserved-note.md) | Offline test only | Checks the original tab, session, publication, generation and capture before storage or receipt recovery | Keep the exact draft after a lost reply | No application caller |
+| [Save a reserved Library comment](2026-12-20-dearbuild/reserved-note-http.md) | Offline test only | Checks the original tab, session, publication, generation and capture before storage or receipt recovery | Keep the exact draft after a lost reply | No application caller |
 | [Comments filed under a feature](2026-12-20-dearbuild/feature-comments-view.md) | Local candidate, disabled by default | Checks the original author, filing and feature revision | Open a confirmed Studio feature. For shared features, choose Estio in the App filter. | Product → Filed comments |
 | [Library feature corrections](2026-12-20-dearbuild/association-owner-view.md) | Local candidate, disabled by default | Checks the original owner and current features. Keeps each change. | Select a feature or remove its assignment. Classify the comment and confirm. | Saved comments → Review filing |
 | [Comment delivery](2026-12-20-dearbuild/owner-delivery-view.md) | Local candidate, disabled by default | Shows the latest assignment and identifies the change that the reported delivery concerns | Select a comment and check delivery. Refresh after a correction. | Saved comments → Check delivery |
@@ -178,7 +178,7 @@ The [private consent table](2026-12-20-dearbuild/guidance-consent-storage.md) ha
 
 The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The [Review handler](2026-12-20-dearbuild/launch-http.md) can issue and collect a reservation in tests. It requires independent server evidence. The application supplies none. Drain old grants and sessions before any protocol change.
 
-The [reserved note service](2026-12-20-dearbuild/reserved-note.md) needs independent capture evidence and a deployment lock through commit. Keep saves disabled.
+The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
 
 To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. The [feature index](2026-12-20-dearbuild/feature-comments.md) shows up to 20 references for that feature. A partial list can also indicate missing evidence.
 

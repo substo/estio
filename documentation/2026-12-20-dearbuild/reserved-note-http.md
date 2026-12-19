@@ -37,3 +37,9 @@ The first run exposed an intermittent [plain session fixture](../../lib/build/re
 **232 tests passed. Zero failed or skipped.** Staged tree `0a0dab1a6f17a61a296b56d28a338d0a821ef9c7` passed focused strict TypeScript and Git whitespace checks. Only this evidence changed afterward. Node 26.6.0 used disposable PostgreSQL 17.10 clusters on private Unix sockets. Both private Prisma 6.19.2 schemas retained the existing unrelated `SetNull` warning.
 
 The test interrupted delivery after commit. An exact retry returned the original database timestamp. A competing End blocked another retry. The owner read the single original note after End with Review disabled. No job, conversation, memory event, filing, consent or routing record appeared. The checks also covered stale captures, same-publication generation changes, a one-microsecond publication change, wrong credentials, mixed protocols, forbidden headers, session changes and interruption before commit.
+
+## Combined handler verification
+
+Local candidate `52b7be6e` includes the handler and the reserved HTTP test from `330fe69f`. Both branches changed the same ordinary session test. The candidate kept the [earlier fix](launch-http.md#local-integration-with-the-existing-browser-and-note-services) at `994e232f`. Both versions obtain the selector and session from the HTTP handler. This version also checks the selector range explicitly.
+
+All 272 tests passed with zero skips. The combined run used the server suites above, included the offline Chrome case and added [browser note transport](../../tests/dearbuild-picker/review-note-transport.browser.test.ts). Focused strict TypeScript and Git whitespace checks passed. The reserved save used simulated capture evidence. The browser test covered the original document protocol. This run did not verify a reserved browser save through the production proxy.
