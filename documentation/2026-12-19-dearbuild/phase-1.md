@@ -125,3 +125,9 @@ Task 1.5b2 must replace the row limit with project-level synchronization for ord
 ### Combined local evidence
 
 The first combined TypeScript check found a missing `NODE_ENV` in the fixture's isolated child environment. Revision `88ea0f32` sets it to `test`. The combined suite passed 218 Node tests with zero skips, including 26 worker admission results. All seven Python recovery tests and focused strict TypeScript passed. Git whitespace checks passed. Temporary sources and databases were removed. The clean unpublished task checkout remains available for integration. It had no compiler cache to reclaim. No worker, account, live database or release changed.
+
+## Task 1.4a — Saved inventory time
+
+Reviewed `7f4d71e8` from `t3/72e8338b` and included it as `11dac6b7`. Settings now labels the last saved update. An identical scan leaves this time unchanged. The Mac heartbeat and execution queue stay separate. See [the full-map check](phase-2.md) for the repeated scan result.
+
+Repeated all five status tests on the combined candidate. The task reported twelve offline Chrome fixtures from 320 to 1440 pixels with no horizontal overflow. Those fixtures used simplified styles outside the full app shell. The task checkout is clean, unpublished and retained for integration. It had no compiler cache. No live verification or deployment occurred.
