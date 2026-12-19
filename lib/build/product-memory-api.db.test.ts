@@ -19,6 +19,7 @@ type Command = Extract<OwnerMemoryRequest, { action: "write" }>["command"];
 const target: Target = { subjectId: "library", kind: "feature", app: "estio", nodeRevision: 2 };
 const read = { action: "read", target };
 const overview = { action: "overview", target: { id: "library", revision: 2, app: "estio" } } satisfies OwnerMemoryRequest;
+const discussions = { action: "discussions", target: overview.target } satisfies OwnerMemoryRequest;
 const write = (command: Command, scope: Target = target) => ({ action: "write", target: scope, command });
 const capture = (key: string) => ({
   action: "feedback", submissionId: "private-submission-" + key, recordId: key, eventId: "capture-" + key,
@@ -88,7 +89,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     await send(new Request(url, { headers }), 403);
     for (const setting of [undefined, "true", "0", "1 "]) {
       if (setting !== undefined) process.env.DEARBUILD_OWNER_MEMORY_ENABLED = setting;
-      for (const payload of [read, overview, write(note)]) {
+      for (const payload of [read, overview, discussions, write(note)]) {
         const req = request(JSON.stringify(payload));
         await send(req, 404);
         assert.equal(req.bodyUsed, false);
@@ -213,7 +214,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     const readActor = await getAdminProject();
     assert.ok(readActor);
     await assert.rejects(writeOwnerMemory(request("{}"), { target, command: note }, readActor), BuildForbidden);
-    for (const body of [read, overview, write(note)]) {
+    for (const body of [read, overview, discussions, write(note)]) {
       for (const revoke of [
         `UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-owner'`,
         `UPDATE "User" SET "clerkId" = 'old' WHERE id = 'private-owner';
@@ -317,7 +318,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     const ledger = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
     const node = (tx: Tx) => tx.$queryRaw`SELECT id FROM "BuildNode" WHERE id = 'library' FOR UPDATE`;
     const project = (tx: Tx) => tx.$queryRaw`SELECT id FROM "BuildProject" WHERE id = ${projectId} FOR UPDATE`;
-    for (const [lock, body] of [[ledger, write(replace)], [node, read], [node, overview], [node, write(note)], [project, write(replace)]] as const) {
+    for (const [lock, body] of [[ledger, write(replace)], [node, read], [node, overview], [node, discussions], [node, write(note)], [project, write(replace)]] as const) {
       await check(await blocked(lock, body, tx =>
         tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-owner'`), 403);
       restore();

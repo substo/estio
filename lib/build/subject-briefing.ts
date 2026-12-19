@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import db from "../db";
-import { identityAdditions, productName } from "./contract";
+import { identityAdditions, nodeSpec, productName } from "./contract";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { confirmedProductSubject } from "./product-identity-store";
 import type { ProductMemoryScope } from "./product-memory";
@@ -62,7 +62,7 @@ async function identify(tx: Tx, projectId: string, input: SubjectBriefingQuery) 
   let subject: ProductSubject;
   try { subject = confirmedProductSubject(projectId, row); }
   catch { return review; }
-  return { status: "matched", subject, selection: { id, app, revision: row.revision } } as const;
+  return { status: "matched", subject, row, selection: { id, app, revision: row.revision } } as const;
 }
 
 async function section(tx: Tx, subject: ProductSubject, subjectId: string, app: ProductMemoryScope["app"]) {
@@ -169,4 +169,15 @@ export async function withBriefingSnapshot<T>(read: (
 /** Private owner memory only. No job, release, execution or delivery evidence. */
 export function readSubjectBriefing(input: SubjectBriefingQuery) {
   return withBriefingSnapshot((_tx, _projectId, direct) => direct(input));
+}
+
+/** Lock the same permanent identity as overview without loading any decision history. */
+export function withConfirmedSelection<T>(issued: BuildAdmin, target: z.infer<typeof talkSubject>,
+  read: (tx: Tx, projectId: string, firstRevision: number) => Promise<T>) {
+  return withBriefingSnapshot(async (tx, projectId) => {
+    const match = await identify(tx, projectId, talkSubject.parse(target));
+    if (match.status !== "matched") return match;
+    const identity = nodeSpec.parse(match.row.spec).productIdentity!;
+    return read(tx, projectId, identity.confirmations[0].revision);
+  }, issued);
 }

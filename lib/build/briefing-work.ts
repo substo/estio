@@ -97,13 +97,57 @@ function validTask(job: Task, spec: JobSpec, plan: Plan, index: number, nodes: M
   const approved = approvalNodes.safeParse(job.approvalNodes);
   return approved.success && approved.data.length === spec.nodeIds.length &&
     new Set(approved.data.map(n => n.id)).size === approved.data.length &&
-    approved.data.every(n => spec.nodeIds.includes(n.id) && (settled || nodes.get(n.id)?.revision === n.revision));
+    // A historical discussion retains its reviewed revision after a rename.
+    // Overview only admits plans bound to the current revision.
+    approved.data.every(n => spec.nodeIds.includes(n.id) && (settled ||
+      (n.id === plan.subject?.id ? plan.subject.revision : nodes.get(n.id)?.revision) === n.revision));
 }
 
 function titleOf(title: string) {
   // Free text stays untrusted. Withhold technical paths and thread references.
   if (/[/\\]|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\bthread[:=-]/i.test(title)) return "[title withheld]";
   return Array.from(title.replace(/\s+/g, " ")).slice(0, 160).join("");
+}
+
+// Internal snapshot check shared by overview and planning discussion discovery.
+// Only a complete plan can supply evidence, even when opening a single card.
+export async function verifyPlanCards(tx: Tx, projectId: string, subject: TalkSubject,
+  plans: ReadonlyMap<string, { talkId: string; plan: Plan; keys: string[] }>) {
+  let unresolved = false;
+  const keys = [...plans.values()].flatMap(p => p.keys);
+  const jobs = keys.length ? await tasks(tx, projectId, keys) : [];
+  const byKey = new Map(jobs.map(j => [j.key, j]));
+  if (byKey.size !== jobs.length || new Set(jobs.map(j => j.id)).size !== jobs.length)
+    return { failure: "links" } as const;
+  const specs = new Map<string, JobSpec>();
+  for (const job of jobs) {
+    const parsed = jobSpec.safeParse(job.spec);
+    if (parsed.success) specs.set(job.key, parsed.data);
+  }
+  const ids = [...new Set([...specs.values()].flatMap(spec => spec.nodeIds))];
+  if (ids.length > 256) return { failure: "limit" } as const;
+  const linked = ids.length ? await tx.$queryRaw<Node[]>`
+    SELECT id, revision, spec FROM "BuildNode" WHERE "projectId" = ${projectId}
+      AND id = ANY(${ids}::text[]) AND spec->>'app' IN (${subject.app}, 'both')
+    LIMIT ${ids.length + 1}` : [];
+  const nodes = new Map(linked.filter(n => nodeSpec.safeParse(n.spec).success).map(n => [n.id, n]));
+  if (new Set(linked.map(n => n.id)).size !== linked.length)
+    return { failure: "links" } as const;
+
+  // A plan must be complete, including earlier starts. Never accept a key
+  // that points to another discussion or a sibling with conflicting scope.
+  const verified = new Set<string>();
+  const checkedNodes = [...nodes.values()];
+  for (const { talkId, plan, keys } of plans.values()) {
+    const valid = keys.every((key, i) => {
+      const job = byKey.get(key), spec = specs.get(key);
+      return job?.talkId === talkId && spec && validTask(job, spec, plan, i, nodes) &&
+        matchesTalkSubject(subject, checkedNodes, [spec]);
+    });
+    if (valid) keys.forEach(key => verified.add(key));
+    else unresolved = true;
+  }
+  return { verified, byKey, specs, unresolved };
 }
 
 async function openWork(tx: Tx, projectId: string, subject: TalkSubject) {
@@ -133,39 +177,11 @@ async function openWork(tx: Tx, projectId: string, subject: TalkSubject) {
     else plans.set(binding.talkId, binding);
   }
 
-  const keys = [...plans.values()].flatMap(p => p.keys);
-  const jobs = keys.length ? await tasks(tx, projectId, keys) : [];
-  const byKey = new Map(jobs.map(j => [j.key, j]));
-  if (byKey.size !== jobs.length || new Set(jobs.map(j => j.id)).size !== jobs.length)
-    return { status: "review", reason: "links", items } as const;
-  const specs = new Map<string, JobSpec>();
-  for (const job of jobs) {
-    const parsed = jobSpec.safeParse(job.spec);
-    if (parsed.success) specs.set(job.key, parsed.data);
-  }
-  const ids = [...new Set([...specs.values()].flatMap(spec => spec.nodeIds))];
-  if (ids.length > 256) return incomplete;
-  const linked = ids.length ? await tx.$queryRaw<Node[]>`
-    SELECT id, revision, spec FROM "BuildNode" WHERE "projectId" = ${projectId}
-      AND id = ANY(${ids}::text[]) AND spec->>'app' IN (${subject.app}, 'both')
-    LIMIT ${ids.length + 1}` : [];
-  const nodes = new Map(linked.filter(n => nodeSpec.safeParse(n.spec).success).map(n => [n.id, n]));
-  if (new Set(linked.map(n => n.id)).size !== linked.length)
-    return { status: "review", reason: "links", items } as const;
-
-  // A plan must be complete, including earlier starts. Never accept a key
-  // that points to another discussion or a sibling with conflicting scope.
-  const verified = new Set<string>();
-  const checkedNodes = [...nodes.values()];
-  for (const { talkId, plan, keys } of plans.values()) {
-    const valid = keys.every((key, i) => {
-      const job = byKey.get(key), spec = specs.get(key);
-      return job?.talkId === talkId && spec && validTask(job, spec, plan, i, nodes) &&
-        matchesTalkSubject(subject, checkedNodes, [spec]);
-    });
-    if (valid) keys.forEach(key => verified.add(key));
-    else unresolved = true;
-  }
+  const cards = await verifyPlanCards(tx, projectId, subject, plans);
+  if (cards.failure === "limit") return incomplete;
+  if (cards.failure) return { status: "review", reason: "links", items } as const;
+  const { verified, byKey, specs } = cards;
+  unresolved ||= cards.unresolved;
   for (const { key } of rows) {
     if (!verified.has(key)) continue;
     const { id: jobId, revision, state, privateTitle } = byKey.get(key)!;

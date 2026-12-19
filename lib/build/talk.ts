@@ -67,7 +67,7 @@ async function linkedJobs(tx: Prisma.TransactionClient, project: BuildProjectCon
 
 // Batch-check before returning transcripts, polling, or using the plan for any
 // mutation. A missing started key cannot be repaired by creating a new proposal.
-async function checkedTalks<T extends Conversation>(tx: Prisma.TransactionClient, project: BuildProjectContext, rows: T[]) {
+export async function checkedTalks<T extends Conversation>(tx: Prisma.TransactionClient, project: BuildProjectContext, rows: T[]) {
   const projectId = projectIdOf(project);
   const candidates = rows.flatMap(row => {
     const result = savedPlan.safeParse(row.plan);

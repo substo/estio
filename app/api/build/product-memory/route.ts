@@ -4,6 +4,8 @@ import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overvie
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
 import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
+import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
+import { ownerDiscussions, ownerDiscussionsRequest } from "@/lib/build/subject-discussions-api";
 import { BuildForbidden } from "@/lib/build/project-access";
 
 export const runtime = "nodejs";
@@ -12,7 +14,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
-  ownerOverviewRequest,
+  ownerOverviewRequest, ownerDiscussionsRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -32,6 +34,13 @@ export async function POST(request: Request) {
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
+    if (input.action === "discussions") {
+      const result = await readSubjectDiscussions(input.target, actor);
+      if (result.status === "denied") throw new BuildForbidden();
+      if (result.status === "unavailable") return failure(503, "Product memory unavailable");
+      if (!("items" in result)) return failure(409, "Product memory conflict");
+      return Response.json(ownerDiscussions.parse(result), { headers });
+    }
     if (input.action === "overview") {
       const overview = await readProductOverview(input.target, actor);
       if (overview.status === "denied") throw new BuildForbidden();
