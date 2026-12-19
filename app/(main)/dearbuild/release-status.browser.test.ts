@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { call, open, reply } from "./offline-browser";
 import type { Job } from "./progress";
 
@@ -20,16 +20,43 @@ function task(id: string, checkpoint: object = {}): Job {
     checkpoint: { t3: { threadId: "fixture-thread", branch: "build/import" }, merge, releaseCandidate: feature, ...checkpoint },
   };
 }
-async function load(page: Page, jobs: Job[], release: ReturnType<typeof published> | null, index = 0) {
+type Release = ReturnType<typeof published> | null;
+
+function replySnapshot(page: Page, index: number, jobs: Job[], release: Release) {
+  return reply(page, index, 200, { control: { paused: false, revision: 1, profiles: [], worker: {} },
+    jobs, release, nodes: [node], edges: [] });
+}
+
+async function load(page: Page, jobs: Job[], release: Release, index = 0) {
   if (index) await page.clock.runFor(15_000);
   await call(page, index);
-  await reply(page, index, 200, { control: { paused: false, revision: 1, profiles: [], worker: {} },
-    jobs, release, nodes: [node], edges: [] });
+  await replySnapshot(page, index, jobs, release);
 }
 const needs = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: /^Needs you/ }) });
 const product = (page: Page) => page.locator("#item-feature-import");
 const deploy = { name: "Deploy current release", exact: true };
 const methods = (page: Page) => page.evaluate(() => window.dearBuildFixture.calls.map(c => c.method));
+const activeElement = (page: Page) => page.evaluate(() => document.activeElement?.tagName);
+
+async function assertFocused(target: Locator) {
+  assert.equal(await target.evaluate(el => document.activeElement === el ? "target" : document.activeElement?.tagName), "target");
+}
+
+function activateWithoutFocus(button: Locator) {
+  return button.evaluate<void, HTMLButtonElement>(el => el.click());
+}
+
+async function openApproval(page: Page) {
+  await page.getByRole("group", { name: "Status" }).getByRole("button", { name: /^Done/ }).press("Enter");
+  const row = product(page);
+  await row.locator(":scope > button").press("Enter");
+  await row.getByRole("button", { name: /^Manual/ }).press("Enter");
+  const approve = row.getByRole("button", deploy);
+  await approve.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Deploy the current release?" });
+  await dialog.waitFor();
+  return { approve, dialog };
+}
 
 for (const width of [1440, 390]) test(`Release changes keep deployment history separate from manual approval at ${width}px`, async t => {
   const { page } = await open(t, { width });
@@ -67,19 +94,101 @@ for (const width of [1440, 390]) test(`Release changes keep deployment history s
   await approve.press("Enter");
   const dialog = page.getByRole("dialog");
   await dialog.getByText(/Release ffffffff/).waitFor();
-  assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
-  for (const key of ["Shift+Tab", "Tab"]) {
-    await page.keyboard.press(key);
-    assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
-  }
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  const confirm = dialog.getByRole("button", { name: "Deploy", exact: true });
+  await assertFocused(close);
+  await page.keyboard.press("Shift+Tab");
+  await assertFocused(confirm);
+  await page.keyboard.press("Tab");
+  await assertFocused(close);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
+  await page.clock.runFor(100);
+  await assertFocused(approve);
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.keyboard.press("Tab");
+  await assertFocused(dialog.getByRole("button", { name: "Cancel", exact: true }));
+  await page.keyboard.press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await page.clock.runFor(100);
+  await assertFocused(approve);
   assert.deepEqual(await methods(page), ["GET", "GET", "GET", "GET"]);
-  // The shared confirmation dialog does not restore its external opener after Escape.
-  await approve.focus();
-  await approve.press("Enter");
-  await dialog.getByRole("button", { name: "Deploy", exact: true }).press("Enter");
+  await page.keyboard.press("Enter");
+  await confirm.press("Enter");
+  await dialog.waitFor({ state: "detached" });
   await call(page, 4, "/api/build", { action: "deploy", id: "Manual", revision: 3, sha: feature });
+  assert.deepEqual(await methods(page), ["GET", "GET", "GET", "GET", "POST"]);
+});
+
+test("a refresh can remove the closed confirmation's trigger", async t => {
+  const { page } = await open(t);
+  const manual = task("Manual");
+  await load(page, [manual], published(feature));
+  const { approve, dialog } = await openApproval(page);
+  // Hold Radix's close-autofocus timer until the pending snapshot is applied.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await page.clock.runFor(15_000);
+  await call(page, 1);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  const completed = task("Manual", { workflow: { kind: "deploy", state: "done", sha: feature } });
+  await replySnapshot(page, 1, [completed], published(feature));
+  await approve.waitFor({ state: "detached" });
+  await page.clock.runFor(100);
+  assert.equal(await activeElement(page), "BODY");
+
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.focus();
+  await load(page, [manual], published(feature), 2);
+  await approve.waitFor();
+  await assertFocused(settings);
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(await methods(page), ["GET", "GET", "GET"]);
+});
+
+test("dismissal leaves a disabled trigger alone during a command refresh", async t => {
+  const { page } = await open(t);
+  const jobs = [task("Manual"), task("Pending check", { workflow: { kind: "deploy", state: "blocked" } })];
+  await load(page, jobs, published(feature));
+  const { approve, dialog } = await openApproval(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await activateWithoutFocus(needs(page).getByRole("button", { name: "Check conversation status" }));
+  await call(page, 1, "/api/build", { action: "check-workflow", id: "Pending check", revision: 3 });
+  await reply(page, 1, 200, {});
+  await call(page, 2);
+  assert.ok(await approve.isDisabled());
+  await page.clock.runFor(100);
+  assert.equal(await activeElement(page), "BODY");
+  await replySnapshot(page, 2, jobs, published(feature));
+  await approve.and(page.locator(":enabled")).waitFor();
+  await page.clock.runFor(100);
+  assert.equal(await activeElement(page), "BODY");
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(await methods(page), ["GET", "POST", "GET"]);
+});
+
+test("closing approval preserves focus in the next dialog and through later refreshes", async t => {
+  const { page } = await open(t);
+  const jobs = [task("Manual")];
+  await load(page, jobs, published(feature));
+  const { dialog } = await openApproval(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await activateWithoutFocus(page.getByRole("button", { name: "Talk to DearBuild", exact: true }));
+  const message = page.getByRole("dialog", { name: "New conversation" }).getByRole("textbox", { name: "Message" });
+  await message.waitFor();
+  await assertFocused(message);
+  await page.clock.runFor(100);
+  await assertFocused(message);
+  await load(page, jobs, published(hotfix), 1);
+  await product(page).getByText("Merged. Release inclusion unknown.", { exact: true }).waitFor({ state: "attached" });
+  await assertFocused(message);
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(await methods(page), ["GET", "GET"]);
 });
 
 test("Needs you keeps explicit blockers, stopped-writer checks and missing worker contact", async t => {
