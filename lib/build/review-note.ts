@@ -3,7 +3,7 @@ import { normalizeLibraryPinPlacement, type LibraryPinPlacement } from "./librar
 const libraryRoute: LibraryPinPlacement["routeTemplate"] = "/studio/library";
 const regionFrame = "library-root-v1";
 const regionUnits = 1000;
-const proseLimit = 4000;
+export const libraryReviewProseLimit = 4000;
 const eventIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type LibraryPage = Pick<LibraryPinPlacement, "routeTemplate" | "viewportClass">;
@@ -41,8 +41,8 @@ function exactFields(input: unknown, required: readonly string[], optional: read
   return fields;
 }
 
-function isProse(value: unknown): value is string {
-  return typeof value === "string" && value.length <= proseLimit && !!value.trim() && !/[\0\uD800-\uDFFF]/u.test(value);
+export function isLibraryReviewProse(value: unknown): value is string {
+  return typeof value === "string" && value.length <= libraryReviewProseLimit && !!value.trim() && !/[\0\uD800-\uDFFF]/u.test(value);
 }
 
 function isRegionEdge(edge: unknown): edge is number {
@@ -77,15 +77,24 @@ function normalizeSelection(input: unknown): LibraryReviewSelection | undefined 
   return { kind, routeTemplate, viewportClass, frame: regionFrame, bounds: { left, top, right, bottom } };
 }
 
+/** Copy a capture without retaining any additional fields. */
+export function normalizeLibraryReviewSelection(input: unknown): LibraryReviewSelection | undefined {
+  try {
+    return normalizeSelection(input);
+  } catch {
+    return undefined;
+  }
+}
+
 const draftFields = ["comment", "selection"];
 
 function normalizeDraft(fields: Record<string, unknown>): LibraryReviewNoteDraft | undefined {
   const { comment, goal } = fields;
-  if (!isProse(comment)) return;
+  if (!isLibraryReviewProse(comment)) return;
   const selection = normalizeSelection(fields.selection);
   if (!selection) return;
   if (!("goal" in fields)) return { comment, selection };
-  if (isProse(goal)) return { comment, goal, selection };
+  if (isLibraryReviewProse(goal)) return { comment, goal, selection };
 }
 
 /** Validate decoded JSON and return a detached copy. Authority is checked separately. */
