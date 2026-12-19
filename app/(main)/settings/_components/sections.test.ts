@@ -4,7 +4,7 @@ import test from "node:test";
 import { classifySubstoRoute } from "@/lib/auth/host-routing-policy";
 import { visibleSettingsSections } from "./sections";
 
-const locationRoutesInBothApps = ["general", "ai", "computer", "team", "notifications", "knowledge"];
+const locationRoutesInBothApps = ["general", "ai", "computer", "team", "notifications", "knowledge", "website"];
 const estioSections = ["integrations", "conversations", "contacts", "live-assist", "property-media", "prospecting", "media", "location-data"];
 const integrationPages = [
   "google", "microsoft", "sms-relay", "provider-sync", "ghl", "old-crm", "gemini", "openai-api",
@@ -68,4 +68,14 @@ test("personal connections are in Settings independently of the selected Locatio
   for (const section of ["team", "contacts", "conversations", "live-assist", "property-media", "media", "location-data"]) {
     assert.ok(!menu("estio", "MEMBER", false).includes(`/settings/${section}`), section);
   }
+});
+
+test("Website settings are available to active members and have dedicated Domains and Redirects pages", () => {
+  for (const app of ["estio", "substo"] as const) {
+    assert.ok(menu(app, "MEMBER", false).includes("/settings/website"));
+    assert.ok(!menu(app, null, false).includes("/settings/website"));
+  }
+  assert.ok(pageExists("/settings/website/domains"));
+  assert.ok(pageExists("/settings/website/redirects"));
+  assert.ok(!pageExists("/admin/content/website"));
 });

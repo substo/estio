@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { WebsiteSettingsLink } from "@/components/website/website-settings-link";
 import { Crumbs } from "@/components/form/content";
 
 /**
@@ -18,7 +19,10 @@ export function ContentHead({ title, lead, crumbs, actions }: {
         <h1 className="fm-title fm-title--compact">{title}</h1>
         {lead ? <p className="fm-meta">{lead}</p> : null}
       </div>
-      {actions ? <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>{actions}</div> : null}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        {actions}
+        <WebsiteSettingsLink />
+      </div>
     </header>
   </>;
 }

@@ -52,10 +52,10 @@ test("Website tools share one sidebar group and Substo members do not see admin-
   const api = navigation("substo");
   const group = api.ADMIN_NAV_GROUPS.find((entry: { label: string }) => entry.label === "Website");
   assert.deepEqual(Array.from(group.items, (item: { label: string }) => item.label), [
-    "Publishing", "Homepage", "Pages", "Blog", "Menus", "Appearance",
+    "Homepage", "Pages", "Blog", "Menus", "Appearance",
   ]);
   const member = renderToStaticMarkup(React.createElement(api.AdminNavigationGroups, { locationAdmin: false }));
-  assert.match(member, /href="\/admin\/content\/website"/);
+  assert.doesNotMatch(member, /href="\/admin\/content\/website"/);
   assert.doesNotMatch(member, /href="\/admin\/content\/website\/(navigation|appearance)"/);
 });
 

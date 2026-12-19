@@ -14,6 +14,8 @@ import { BlockEditor } from "./block-editor";
 import { PublicBlockRenderer } from "@/app/(public-site)/_components/public-block-renderer";
 import { SiteThemeWrapper } from "@/components/site-theme-wrapper";
 import { HeroImageField } from "../../_components/content-client";
+import type { RedirectRealm } from "@/lib/website-redirects/policy";
+import { EditorRedirectOption } from "../../_components/editor-redirect-option";
 import { saveFailureText } from "../../_components/content-text";
 import { Pencil } from "lucide-react";
 
@@ -25,13 +27,20 @@ export function PageForm({
     initialData,
     siteConfig,
     locationId,
+    realm,
+    canCreateRedirect,
 }: {
     initialData?: any;
     siteConfig?: any;
     locationId: string;
+    realm: RedirectRealm;
+    canCreateRedirect: boolean;
 }) {
     const [title, setTitle] = useState(initialData?.title || "");
+    const [published, setPublished] = useState(Boolean(initialData?.published));
     const [slug, setSlug] = useState(initialData?.slug || "");
+    const [metaTitle, setMetaTitle] = useState(initialData?.metaTitle || "");
+    const [metaDescription, setMetaDescription] = useState(initialData?.metaDescription || "");
     const [previewMode, setPreviewMode] = useState(false);
 
     // Initialize blocks from JSON or legacy content
@@ -172,8 +181,8 @@ export function PageForm({
 
                 <section className="fm-panel" style={{ gap: "0.9rem", padding: "1.1rem 1.25rem" }}>
                     <h2 className="fm-h3">Search engines</h2>
-                    <Field label="Meta title"><input className="fm-field" name="metaTitle" defaultValue={initialData?.metaTitle || ""} placeholder="Leave blank to use the page title" /></Field>
-                    <Field label="Meta description"><input className="fm-field" name="metaDescription" defaultValue={initialData?.metaDescription || ""} placeholder="A short description for search results" /></Field>
+                    <Field label="Meta title"><input className="fm-field" name="metaTitle" value={metaTitle} onChange={(event) => setMetaTitle(event.target.value)} placeholder="Leave blank to use the page title" /></Field>
+                    <Field label="Meta description"><input className="fm-field" name="metaDescription" value={metaDescription} onChange={(event) => setMetaDescription(event.target.value)} placeholder="A short description for search results" /></Field>
                 </section>
 
                 <div style={{ display: "grid", gap: "0.5rem" }}>
@@ -187,9 +196,10 @@ export function PageForm({
                 </div>
 
                 <label className="fm-check">
-                    <input type="checkbox" name="published" defaultChecked={initialData?.published} />
+                    <input type="checkbox" name="published" checked={published} onChange={(event) => setPublished(event.target.checked)} />
                     <span>Publish on the live site. Leave unticked to keep it as a draft.</span>
                 </label>
+                {canCreateRedirect && <EditorRedirectOption kind="page" realm={realm} previous={initialData ?? null} slug={slug} published={published} />}
 
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem" }}>
                     <FormButton type="submit" variant="primary" loading={pending}>Save page</FormButton>

@@ -42,7 +42,14 @@ type PublicSiteContextDependencies = {
 const defaultDependencies: PublicSiteContextDependencies = {
     getUserId: async () => (await auth()).userId,
     getRequestHeaders: async () => await headers(),
-    resolveDomain: resolvePublicSiteDomain,
+    resolveDomain: async (hostname) => {
+        const binding = await resolvePublicSiteDomain(hostname);
+        if (!binding || binding.redirect || binding.status !== "ACTIVE") return null;
+        return db.location.findFirst({
+            where: { id: binding.locationId, authRealm: "estio", isPlatformMaster: false, websitePublished: true },
+            select: { id: true },
+        }).then((location) => location ? { locationId: location.id } : null);
+    },
     findContact: async (userId) => db.contact.findUnique({
         where: { clerkUserId: userId },
         select: {

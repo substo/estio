@@ -1,5 +1,5 @@
 import "server-only";
-import { isPublicSiteDomainAuthorized } from "@/lib/public-site-domains/service";
+import { resolvePublicSiteDomain } from "@/lib/public-site-domains/service";
 import { parseSsoHandshakeTarget } from "./sso-handshake-target-policy";
 
 /**
@@ -9,6 +9,6 @@ import { parseSsoHandshakeTarget } from "./sso-handshake-target-policy";
 export async function resolveSsoHandshakeTarget(rawRedirectUrl: string): Promise<URL | null> {
     const url = parseSsoHandshakeTarget(rawRedirectUrl);
     if (!url) return null;
-    if (!(await isPublicSiteDomainAuthorized(url.hostname))) return null;
+    if (!(await resolvePublicSiteDomain(url.hostname))) return null;
     return url;
 }

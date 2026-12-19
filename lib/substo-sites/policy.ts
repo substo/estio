@@ -9,11 +9,7 @@ export function siteSlug(value: unknown): string | null {
 }
 /** The one platform site (substo.com itself) is reserved: it is served from the root of substo.com. */
 export const SUBSTO_PLATFORM_SITE_SLUG = "substo";
-/** Internal route of the platform site. Requests to it directly are refused so each page has one URL. */
 export const SUBSTO_PLATFORM_SITE_INTERNAL_PATH = `/sites/${SUBSTO_PLATFORM_SITE_SLUG}`;
-export function isPlatformSiteDirectPath(path: string): boolean {
-  return path === SUBSTO_PLATFORM_SITE_INTERNAL_PATH || path.startsWith(`${SUBSTO_PLATFORM_SITE_INTERNAL_PATH}/`);
-}
 
 export type WebsiteSettings = { title: string; description: string; email: string; accent: string; logoUrl: string };
 export function websiteSettings(value: unknown, fallbackName = "Our brand"): WebsiteSettings {

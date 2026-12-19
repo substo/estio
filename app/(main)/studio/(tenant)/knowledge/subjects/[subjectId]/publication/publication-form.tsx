@@ -123,7 +123,7 @@ export function PublicationForm({ state, hostname, locationId, subjectId }: {
           <Button type="button" variant="outline" disabled={pending} onClick={() => { editing.current = true; setPreview(null); setMessage(""); }}>Edit selection</Button>
         </div>
       </form>
-    </section> : !state.site ? <p>Set an active address in <Link className="underline" href="/admin/content/website">Website publishing</Link> before you preview a page.</p>
+    </section> : !state.site ? <p>Set an active address in <Link className="underline" href="/settings/website/domains">Website domains</Link> before you preview a page.</p>
       : !state.available ? <p>This subject is unavailable for publication. Check its visibility and local-only restrictions.</p>
       : <section className="space-y-4" aria-labelledby="publication-selection-heading">
         <h2 className="text-xl font-semibold" id="publication-selection-heading" tabIndex={-1} ref={selectionHeading}>Select statements</h2>

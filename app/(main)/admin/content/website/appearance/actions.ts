@@ -48,7 +48,7 @@ export async function updateSiteSettings(
         if (!actor) return { message: "Brand admin access is required." };
         const result = await saveWebsiteDesign(db, actor, formData, saveBusinessDetails, saveWebsiteLayout);
         revalidatePath("/admin/content/website/appearance");
-        revalidatePath("/admin/content/website");
+        revalidatePath("/settings/website");
         return result;
     }
 

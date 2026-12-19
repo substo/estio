@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
-import { getSiteConfig } from "@/lib/public-data";
+import { getEstioWebsiteSessionLocation } from "@/lib/public-data";
+import { headers } from "next/headers";
+import { getHostOrigin } from "@/lib/auth/host-brand";
 import db from "@/lib/db";
 import { hashViewingSessionToken } from "@/lib/viewings/sessions/security";
 import { ClientSessionView } from "@/app/(public)/[domain]/viewings/session/[token]/_components/client-session-view";
@@ -14,13 +16,15 @@ export default async function PublicViewingSessionPage(
     const normalizedToken = String(token || "").trim();
     if (!normalizedDomain || !normalizedToken) notFound();
 
-    const siteConfig = await getSiteConfig(normalizedDomain);
-    if (!siteConfig?.locationId) notFound();
+    const origin = getHostOrigin((await headers()).get("host"));
+    if (!origin || new URL(origin).hostname !== normalizedDomain) notFound();
+    const locationId = await getEstioWebsiteSessionLocation(normalizedDomain);
+    if (!locationId) notFound();
 
     const session = await db.viewingSession.findFirst({
         where: {
             sessionLinkTokenHash: hashViewingSessionToken(normalizedToken),
-            locationId: siteConfig.locationId,
+            locationId,
             deletedAt: null,
         },
         select: {

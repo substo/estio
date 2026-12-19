@@ -48,7 +48,7 @@ export default async function NavigationSettingsPage() {
 
     return (
         <FormPage width="form" frame={false}>
-            <ContentHead crumbs={[{ label: "Website", href: "/admin/content/website" }, { label: "Menus" }]} title="Website menus" lead="Manage the links in the header and footer of your public site." />
+            <ContentHead crumbs={[{ label: "Website", href: "/settings/website" }, { label: "Menus" }]} title="Website menus" lead="Manage the links in the header and footer of your public site." />
 
             <div className="grid gap-6">
                 <MenuStyleSelector locationId={orgId} initialStyle={menuStyle} />

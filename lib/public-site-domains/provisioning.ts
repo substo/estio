@@ -68,7 +68,7 @@ export async function processPublicSiteDomainJob(jobId: string) {
                 data: { lastHealthCheckAt: new Date() },
             });
             if (!tlsReady) throw new Error("HTTPS health check failed after TLS provisioning.");
-            await promotePublicSiteDomain({ locationId: job.locationId, domainId: job.domainId });
+            await promotePublicSiteDomain({ locationId: job.locationId, domainId: job.domainId, provision: true });
         } else if (job.operation === "RELEASE") {
             if (job.domain.status !== "RELEASED") throw new Error("Domain is no longer released.");
             if (requiresClerkSatelliteDomain(job.domain.hostname, job.domain.location.authRealm)) {

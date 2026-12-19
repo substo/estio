@@ -45,15 +45,14 @@ export default async function PagesListPage() {
     ]);
     const timeZone = location?.timeZone ?? null;
 
-    const base = hostname ? `https://${hostname}` : null;
-    const substoBase = location.websitePublished ? base : null;
+    const base = hostname && location.websitePublished ? `https://${hostname}` : null;
 
     const rows: Row[] = [
         ...(realm === "estio" ? SYSTEM_PAGES.map((p): Row => ({ key: `system-${p.name}`, name: p.name, path: p.path, kind: "system", published: true, editHref: p.edit, liveHref: base ? `${base}${p.path}` : undefined })) : []),
         ...pages.map((page): Row => {
             if (isKnowledgeWebsiteReservation(page.id)) return { key: page.id, name: "Knowledge publication", path: `/${page.slug}`, kind: "knowledge", published: true };
-            const liveHref = realm === "estio" && base && page.published ? `${base}/${page.slug}`
-                : realm === "substo" && substoBase !== null && page.published ? (substoBase + (page.slug === "home" ? "" : `/${encodeURIComponent(page.slug)}`)) || "/"
+            const liveHref = base && page.published
+                ? base + (realm === "substo" && page.slug === "home" ? "/" : `/${encodeURIComponent(page.slug)}`)
                 : undefined;
             return { key: page.id, name: page.title, path: `/${page.slug}`, kind: "page", published: page.published, updatedAt: page.updatedAt, editHref: `/admin/content/pages/${page.id}`, liveHref, pageId: page.id };
         }),
@@ -76,7 +75,7 @@ export default async function PagesListPage() {
                 actions={<FormButtonLink href="/admin/content/pages/new" variant="primary" icon={<Plus aria-hidden="true" />}>Create page</FormButtonLink>}
             />
 
-            {realm === "substo" ? <p className="fm-meta"><Link className="fm-link" href="/admin/content/website">Manage brand website</Link>{substoBase ? ". Your published pages are public." : ". Publish the brand website to make published pages public."}</p> : null}
+            {!base && <p className="fm-meta">Your website is private. <Link className="fm-link" href={hostname ? "/settings/website" : "/settings/website/domains"}>{hostname ? "Manage publication" : "Set up a primary domain"}</Link></p>}
 
             {rows.length > 0 ? <>
                 <div className="fm-table-wrap fm-table-wrap--cards">

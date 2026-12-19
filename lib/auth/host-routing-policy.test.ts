@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import middleware, { config } from "../../middleware";
 import { classifySubstoRoute, safeAuthRedirect, signedInHandoff, SIGNED_IN_HANDOFF_WINDOW_MS, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "./host-routing-policy";
@@ -107,7 +107,15 @@ test("signed-out Estio Studio pages redirect to login while tenant /studio remai
     const tenant = await middleware(new NextRequest("https://customer.example/studio", { headers: { host: "customer.example", accept: "text/html" } }), undefined);
     assert.equal(tenant.status, 200);
     assert.equal(new URL(tenant.headers.get("x-middleware-rewrite")).pathname, "/customer.example/studio");
-    globalThis.fetch = async () => Response.json({ realm: "substo", siteSlug: "brand-one" });
+    for (const path of ["/live-assist/join/test-token", "/viewings/session/test-token"]) {
+      const session = await middleware(new NextRequest("https://customer.example" + path, { headers: { host: "customer.example" } }), undefined);
+      assert.equal(session.status, 200);
+      assert.equal(new URL(session.headers.get("x-middleware-rewrite")).pathname, "/customer.example" + path);
+    }
+    const signIn = await middleware(new NextRequest("https://customer.example/sign-in?redirect_url=/settings", { headers: { host: "customer.example" } }), undefined);
+    assert.equal(signIn.status, 307);
+    assert.equal(new URL(signIn.headers.get("location")).searchParams.get("redirect_url"), "/settings");
+    globalThis.fetch = async () => Response.json({ realm: "substo", siteSlug: "brand-one", published: true });
     for (const path of ["/admin", "/studio", "/sites", "/api/admin/public-site-domains"]) {
       const result = await middleware(new NextRequest("https://brand.example" + path, { headers: { host: "brand.example" } }), undefined);
       assert.equal(result.status, 404);
@@ -207,11 +215,11 @@ test("Substo reaches the shared /settings pages and may return to them after sig
   assert.equal(classifySubstoRoute("/settings/ai"), "settings");
   // AI settings by type: voice, music and sound effects, images. Anything else under /settings/ai stays closed.
   for (const path of ["/settings/ai/connections", "/settings/ai/voice", "/settings/ai/audio", "/settings/ai/images", "/settings/ai/character"]) assert.equal(classifySubstoRoute(path), "settings", path);
-  for (const path of ["/settings-malicious", "/settings/ai/extra", "/settings/website", "/settings/website/navigation", "/settings/integrations/ghl", "/settings/prospecting", "/settings/location-data"]) {
+  for (const path of ["/settings-malicious", "/settings/ai/extra", "/settings/website/navigation", "/settings/website/domains/extra", "/settings/website/redirects/extra", "/settings/website/redirects-extra", "/settings/website-extra", "/settings/integrations/ghl", "/settings/prospecting", "/settings/location-data"]) {
     assert.equal(classifySubstoRoute(path), "blocked", path);
     assert.equal(safeAuthRedirect(path, "substo"), "/studio");
   }
-  for (const path of ["/settings/computer", "/settings/general", "/settings/team", "/settings/notifications"]) {
+  for (const path of ["/settings/computer", "/settings/general", "/settings/team", "/settings/notifications", "/settings/website", "/settings/website/domains", "/settings/website/redirects"]) {
     assert.equal(classifySubstoRoute(path), "settings", path);
     assert.equal(safeAuthRedirect(path, "substo"), path);
   }
@@ -245,9 +253,9 @@ test("the internal platform site route is a 404, so each page has one URL", () =
     assert.equal(classifySubstoRoute(pathname), "blocked", pathname);
     assert.equal(substoPlatformSiteRewrite("GET", pathname), null, pathname);
   }
-  // Other brands keep /sites/<slug>.
-  assert.equal(classifySubstoRoute("/sites/substo-two"), "site");
-  assert.equal(classifySubstoRoute("/sites/my-brand/about"), "site");
+  // Customer sites also use root-only paths.
+  assert.equal(classifySubstoRoute("/sites/substo-two"), "blocked");
+  assert.equal(classifySubstoRoute("/sites/my-brand/about"), "blocked");
 });
 
 test("middleware rewrites substo.com root pages to the platform site with the public-site headers and 404s the internal route", async () => {
@@ -265,12 +273,99 @@ test("middleware rewrites substo.com root pages to the platform site with the pu
     }
     for (const path of ["/sites/substo", "/sites/substo/about", "/sites/substo/blog"]) assert.equal((await call("GET", path))?.status, 404, path);
     assert.equal((await call("POST", "/about"))?.status, 404);
-    const previousFetch = globalThis.fetch;
-    try {
-      globalThis.fetch = async () => Response.json({ canonicalHostname: "brand.example" });
-      const redirect = await call("GET", "/sites/my-brand/about?ref=old");
-      assert.equal(redirect?.status, 308);
-      assert.equal(redirect?.headers.get("location"), "https://brand.example/about?ref=old");
-    } finally { globalThis.fetch = previousFetch; }
+
+  } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
+});
+
+
+test("legacy paths are blocked before canonical redirects and private previews stay on the app", async (t) => {
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Route should not resolve a customer domain");
+  });
+  const call = (host: string, path: string, method = "GET") =>
+    middleware(new NextRequest(`https://${host}${path}`, { method, headers: { host } }), undefined);
+  for (const host of ["estio.co", "www.estio.co", "substo.com", "customer.example", "www.customer.example"]) {
+    for (const path of ["/sites", "/sites/", "/sites/brand/blog/post?ref=old", "/%73ites/brand", "/sites%2Fbrand"]) {
+      const result = await call(host, path, "HEAD");
+      assert.equal(result?.status, 404, `${host}${path}`);
+      assert.equal(result?.headers.get("location"), null);
+    }
+  }
+  for (const kind of ["pages", "posts"]) {
+    const path = `/admin/content/${kind}/some-id/preview`;
+    assert.equal(classifySubstoRoute(path), "crm");
+    assert.equal(classifySubstoRoute(path + "/other"), "blocked");
+    assert.equal((await call("www.customer.example", path))?.status, 404);
+  }
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test("customer redirects and Substo rewrites require a published site", async (t) => {
+  let resolution: Record<string, unknown> | null = null;
+  t.mock.method(globalThis, "fetch", async () => resolution
+    ? Response.json(resolution)
+    : new Response(null, { status: 404 }));
+  const call = (host: string, path: string) =>
+    middleware(new NextRequest(`https://${host}${path}`, { headers: { host } }), undefined);
+  for (const realm of ["estio", "substo"]) {
+    resolution = { realm, siteSlug: "brand-one", published: false, redirect: true, canonicalHostname: "customer.example" };
+    for (const path of ["/", "/blog/post", "/about", "/sitemap.xml"]) {
+      assert.equal((await call("www.customer.example", path))?.status, 404);
+    }
+    resolution.published = true;
+    const alias = await call("www.customer.example", "/blog/post?ref=alias");
+    assert.equal(alias?.status, 308);
+    assert.equal(alias?.headers.get("location"), "https://customer.example/blog/post?ref=alias");
+  }
+  resolution = null;
+  assert.equal((await call("unverified.example", "/"))?.status, 404);
+});
+
+
+test("Next leaves trailing slashes on legacy website paths for the 404 firewall", async () => {
+  const nextConfig = require("../../next.config.js");
+  for (const path of ["/sites/", "/sites/brand/", "/SITES/brand/", "/%73ites/brand/", "/sites%2Fbrand/"]) {
+    const response = await unstable_getResponseFromNextConfig({ url: `https://estio.co${path}`, nextConfig });
+    assert.equal(response.headers.get("location"), null, path);
+  }
+  const ordinary = await unstable_getResponseFromNextConfig({ url: "https://estio.co/about/", nextConfig });
+  assert.equal(ordinary.status, 308);
+  assert.equal(ordinary.headers.get("location"), "https://estio.co/about");
+});
+
+test("website rules redirect only public GET and HEAD and preserve the configured Location header", async (t) => {
+  const before = process.env.SUBSTO_APP_HOSTS;
+  process.env.SUBSTO_APP_HOSTS = "substo.com";
+  const hosts = ["estio.co", "substo.com", "estio.customer.example", "substo.customer.example"];
+  const fetchMock = t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const host = input.searchParams.get("hostname") || "";
+    const path = input.searchParams.get("path");
+    if (!hosts.includes(host)) return new Response(null, { status: 404 });
+    return Response.json({
+      realm: host.startsWith("substo") ? "substo" : "estio",
+      published: true,
+      siteSlug: "brand-one",
+      websiteRedirect: path === "/old-page" ? { status: 301, destination: "/new-page?keep=1#heading" }
+        : path === "/old-post" ? { status: 302, destination: "https://external.example/post" } : null,
+    });
+  });
+  const call = (host: string, method: string, path: string) =>
+    middleware(new NextRequest(`https://${host}${path}`, { method, headers: { host } }), undefined);
+  try {
+    for (const host of hosts) {
+      const first = await call(host, "GET", "/old-page?drop=1");
+      assert.equal(first?.status, 301, host);
+      assert.equal(first?.headers.get("location"), "/new-page?keep=1#heading");
+      assert.equal(first?.headers.get("cache-control"), "no-store");
+      const second = await call(host, "HEAD", "/old-post");
+      assert.equal(second?.status, 302);
+      assert.equal(second?.headers.get("location"), "https://external.example/post");
+      if (host.startsWith("substo")) assert.equal((await call(host, "GET", "/old-page-extra"))?.headers.get("location"), null);
+    }
+    assert.equal((await call("unverified.example", "GET", "/old-page"))?.status, 404);
+    assert.equal((await call("substo.customer.example", "POST", "/old-page"))?.status, 405);
+    const lastLookup = fetchMock.mock.calls.at(-1)?.arguments[0];
+    assert.ok(lastLookup instanceof URL);
+    assert.equal(lastLookup.searchParams.has("path"), false);
   } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
 });

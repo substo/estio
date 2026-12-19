@@ -57,7 +57,7 @@ function fixture() {
     },
   };
   const locations = [
-    { id: "estate", name: "Estate", isPlatformMaster: false, authRealm: "estio", domain, timeZone: "PRIVATE_TIME_ZONE", credentials: "PRIVATE_LOCATION_DATA" },
+    { id: "estate", name: "Estate", isPlatformMaster: false, authRealm: "estio", domain, websitePublished: true, timeZone: "PRIVATE_TIME_ZONE", credentials: "PRIVATE_LOCATION_DATA" },
     { id: "brand", name: "Brand", isPlatformMaster: false, authRealm: "substo", websiteSlug: siteSlug, websitePublished: true, credentials: "PRIVATE_LOCATION_DATA" },
   ];
   const selectFields = (row: Record<string, unknown>, select: Record<string, boolean>) =>
@@ -220,6 +220,10 @@ function fixture() {
     moveSite: () => { activeDomain = "new.example.test"; activeSiteSlug = "new-orchard"; },
     resetSite: () => { activeDomain = domain; activeSiteSlug = siteSlug; },
     withdraw: () => { active = false; },
+    unpublishSite: (realm: "estio" | "substo") => {
+      const location = locations.find(row => row.authRealm === realm);
+      if (location) location.websitePublished = false;
+    },
     approval: () => load("lib/studio/knowledge-website.ts"),
     setActiveLocation: (id: string) => { activeLocation = { ...activeLocation, id }; },
     setRole: (value: string) => { role = value; },
@@ -360,6 +364,10 @@ if (flight) {
     app.withdraw();
     await check("estio", { listed: false, found: false, host: domain });
     await check("substo", { listed: false, found: false, host: substoHost });
+    app.unpublishSite("estio");
+    app.unpublishSite("substo");
+    await check("estio", { listed: false, found: false, host: domain, sitemapStatus: 404 });
+    await check("substo", { listed: false, found: false, host: substoHost, sitemapStatus: 404 });
   });
 
   test("Substo approval uses the active Location and realm, with each user ID at its own boundary", async () => {
