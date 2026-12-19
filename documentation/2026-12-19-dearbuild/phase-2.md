@@ -31,3 +31,20 @@ Use Astra 6.3 High for changes to authorization, data integrity and execution. U
 ### Before wider use
 
 Keep existing global keys and pilot defaults until legacy writers retire. A separate migration must distinguish row IDs from project-local keys before real projects can share those keys. Preserve existing links and audit history. Test the transition on disposable data. Verify membership revocation, project credentials, runtime privileges and restore procedures before considering onboarding. Admission of another project remains a separate decision under Phase 5.
+
+## Task 2.1b1 — Project context, reports and Design
+
+Reviewed `bb385e03` on `t3/dearbuild-project-boundary` and included it as `716a973e` in the local test candidate. The [access contract](project-access.md) describes the trusted project context. The API authenticates the existing admin or worker before accepting a command. Requests cannot supply project selectors. External reports, stories, Design and the shared control bootstrap use the pilot context. Direct database tools keep their separate operator authority.
+
+The combined suite passed 192 Node tests with zero skips using the isolated Prisma client and PostgreSQL fixtures. The seven Python recovery tests also passed. Two concurrent external reports used the same revision. One succeeded, the other failed and the simultaneous story edit survived. Foreign test records stayed unchanged. Those records used separate test tables. The migrated database still permits exactly one project and has no seeded memberships.
+
+Focused strict TypeScript passed for the API routes, Design page, modified scripts, access tests, Atlas preview, Product view and database fixtures. The candidate passed the Git whitespace check. The temporary source copy, generated client and disposable databases were removed. The unpublished task checkout remains clean for integration with no compiler cache to reclaim. No full build, real sign-in, service change or release occurred.
+
+### Integration order
+
+- Task 2.1b2 scopes workspace reads and operator writes. Pass context through the shared approval, routing and memory functions. Check for unwanted worker metadata in responses.
+- Task 2.1b3 follows those shared functions. Scope the conversation lists, individual reads, row locks, plan creation, relay, archive and approval links. Incoming work must not change another project's conversation or queue.
+- Task 2.1b4a can run alongside 2.1b2. It owns only the inventory reconciliation function and source identity checks. Test bulk SQL, graph propagation, repeated scans, invalid records and transaction rollback. Review the shared store imports when combining both changes.
+- Task 2.1b4b still needs verified repository and revision provenance, daily selection and watch handling. Coordinate its claim and lease checks with 2.1b5. Check every future worker admission operation against the same project context.
+
+A valid server context alone does not filter database rows. Keep the pilot restriction in place through the combined isolation audit.
