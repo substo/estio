@@ -178,16 +178,23 @@ export function ProductOverview({ node, app, session, openJob }: {
   </div>;
 }
 
-function OverviewSections({ overview, node, openJob }: { overview: OwnerOverview; node: WorkspaceNode; openJob: (id: string) => void }) {
+export function OverviewSections({ overview, node, openJob, level = 5 }: {
+  overview: OwnerOverview;
+  node?: WorkspaceNode;
+  openJob?: (id: string) => void;
+  level?: 4 | 5;
+}) {
   const { openWork } = overview;
-  const observation = node.spec.kind === "feature" ? node.spec.observed : undefined;
+  const observation = node?.spec.kind === "feature" ? node.spec.observed : undefined;
   const observed = observation?.trim() === "No implementation evidence" ? undefined : observation;
-  const sources = node.spec.kind === "feature" ? node.spec.sourceRefs ?? [] : [];
+  const sources = node?.spec.kind === "feature" ? node.spec.sourceRefs ?? [] : [];
   const evidence = !!observed?.trim() || sources.length > 0;
+  const Heading = level === 4 ? "h4" : "h5";
+  const Subheading = level === 4 ? "h5" : "h6";
   return <div className="space-y-3">
     <div className={section}>
-      <h5 className="font-semibold">Current</h5>
-      <h6 className="font-medium">Accepted guidance</h6>
+      <Heading className="font-semibold">Current</Heading>
+      <Subheading className="font-medium">Accepted guidance</Subheading>
       {overview.status === "review" && overview.reason === "shared-overlap" &&
         <p>Shared and edition guidance can conflict. Review both scopes. Neither takes priority here.</p>}
       {overview.status === "unknown" ?
@@ -210,17 +217,17 @@ function OverviewSections({ overview, node, openJob }: { overview: OwnerOverview
         {scope.omitted > 0 && <p>{scope.omitted} accepted {scope.omitted === 1 ? "item is" : "items are"} omitted from this overview.</p>}
       </div>)}
       <div className="space-y-1">
-        <h6 className="font-medium">Implementation evidence</h6>
+        {node && <Subheading className="font-medium">Implementation evidence</Subheading>}
         {evidence && <details>
           <summary className={detail}>Recorded observations and sources</summary>
           {observed && <p className={prose}>{observed}</p>}
           {sources.length > 0 && <ul className="space-y-0.5 font-mono text-xs">{sources.map((source, i) => <li key={i}>{source}</li>)}</ul>}
         </details>}
-        <p className={muted}>{evidence ? "The Product record can contain unverified observations. " : "No implementation evidence is available here. "}Release status is unknown.</p>
+        <p className={muted}>{node && (evidence ? "The Product record can contain unverified observations. " : "No implementation evidence is available here. ")}Release status is unknown.</p>
       </div>
     </div>
     <div className={section}>
-      <h5 className="font-semibold">Next</h5>
+      <Heading className="font-semibold">Next</Heading>
       <p className={muted}>{openWork.status === "unknown" ? "Open work is unknown." :
         openWork.status === "verified" ? "These links passed verification. More work can exist." :
         openWork.reason === "links" ? "Some work links need review. Only verified links appear here." :
@@ -228,13 +235,13 @@ function OverviewSections({ overview, node, openJob }: { overview: OwnerOverview
       {Object.entries(stages).map(([stage, label]) => {
         const jobs = openWork.tasks.filter(task => task.stage === stage);
         return jobs.length > 0 && <div key={stage} className="space-y-1">
-          <h6 className="font-medium">{label}</h6><Jobs jobs={jobs} openJob={openJob} />
+          <Subheading className="font-medium">{label}</Subheading><Jobs jobs={jobs} openJob={openJob} />
         </div>;
       })}
       {openWork.status !== "unknown" && !openWork.tasks.length && <p className={muted}>No verified task appears in this result.</p>}
     </div>
     <div className={section}>
-      <h5 className="font-semibold">Ideas</h5>
+      <Heading className="font-semibold">Ideas</Heading>
       {openWork.proposals.length > 0 ? <>
         <p className={muted}>Job proposals awaiting approval.</p>
         <Jobs jobs={openWork.proposals} openJob={openJob} />
@@ -243,11 +250,11 @@ function OverviewSections({ overview, node, openJob }: { overview: OwnerOverview
   </div>;
 }
 
-function Jobs({ jobs, openJob }: { jobs: Job[]; openJob: (id: string) => void }) {
+function Jobs({ jobs, openJob }: { jobs: Job[]; openJob?: (id: string) => void }) {
   return <ul className="space-y-1">
     {jobs.map(job => <li key={job.jobId} className="rounded-md bg-form-soft p-2">
-      <FormButton size="sm" variant="link" className="!h-auto !whitespace-normal !p-0 text-left [overflow-wrap:anywhere]"
-        onClick={() => openJob(job.jobId)}>{job.title}</FormButton>
+      {openJob ? <FormButton size="sm" variant="link" className="!h-auto !whitespace-normal !p-0 text-left [overflow-wrap:anywhere]"
+        onClick={() => openJob(job.jobId)}>{job.title}</FormButton> : <p>{job.title}</p>}
       <details className="text-xs">
         <summary className={detail}>Job details</summary>
         <p>{job.state} · revision {job.revision}</p>

@@ -7,6 +7,7 @@ import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { recentReviewNotes, reviewNoteDetail, type RecentReviewNotes, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { BuildRequestError } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
+import { ReviewNoteFeaturesView } from "./review-note-features-view";
 
 type Read<T> = { state: "loading" | "failed" | "invalid" } | { state: "ready"; data: T };
 type Detail = { eventId: string; result: Read<ReviewNoteDetail> };
@@ -54,6 +55,10 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
     setList(null);
     setDetail(null);
   }, []);
+  const disable = useCallback(() => {
+    close();
+    setClosedByServer(true);
+  }, [close]);
   useLayoutEffect(() => {
     if (unavailable) close();
   }, [close, unavailable]);
@@ -69,8 +74,7 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
     } catch (error) {
       // The session handles the canonical disabled response for all memory surfaces.
       if (error instanceof BuildRequestError && error.status === 404) {
-        close();
-        setClosedByServer(true);
+        disable();
       } else if (isCurrent()) {
         show({ state: error instanceof BuildRequestError && error.status === 400 ? "invalid" : "failed" });
       }
@@ -131,7 +135,9 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
             <FormButton size="sm" onClick={() => { back.current?.focus(); loadDetail(detail.eventId); }}>Retry comment</FormButton>
           </>}
           {detail.result.state === "ready" && (detail.result.data
-            ? <OriginalComment note={detail.result.data} />
+            ? <ReviewNoteFeaturesView key={detail.eventId} eventId={detail.eventId} session={session} disable={disable}>
+              <OriginalComment note={detail.result.data} />
+            </ReviewNoteFeaturesView>
             : <p role="status">This saved comment is unavailable.</p>)}
         </section>}
       </>}
