@@ -132,7 +132,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | [Comments filed under a feature](2026-12-20-dearbuild/feature-comments-view.md) | Local candidate, disabled by default | Checks the original author, filing and feature revision | Open a confirmed Studio feature. For shared features, choose Estio in the App filter. | Product → Filed comments |
 | [Library feature corrections](2026-12-20-dearbuild/association-owner-view.md) | Local candidate, disabled by default | Checks the original owner and current features. Keeps each change. | Select a feature or remove its assignment. Classify the comment and confirm. | Saved comments → Review filing |
 | [Comment delivery](2026-12-20-dearbuild/owner-delivery-view.md) | Local candidate, disabled by default | Shows the latest assignment and identifies the change that the reported delivery concerns | Select a comment and check delivery. Refresh after a correction. | Saved comments → Check delivery |
-| [Library proposal consent](2026-12-20-dearbuild/guidance-consent-storage.md) | Local storage only | Keeps a private link to the original filing, project feedback and decision draft | No connected action | Database only |
+| [Library proposal consent](2026-12-20-dearbuild/guidance-service.md) | Offline service only | Saves project feedback, a pending proposal and private consent together | Separate approval is required | No connected action |
 | Deploy | Stays with you | Never deploys | Deploy | `deploy-local-build.sh` |
 
 Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`. They bind the same revisions as an owner approval and show "Approved by policy". The policy is `autoApprovable` and `autoApprovePolicy` in `lib/build/contract.ts`. It is evaluated on every new proposal (owner or review) by `autoDecide` in `lib/build/store.ts`. Widen it only after Watching shows good judgement.
@@ -174,17 +174,17 @@ If the reply is lost, **Retry same change** resubmits the original request. A su
 
 Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for both filing and Product memory. Live forwarding and signed-in acceptance remain open.
 
-The [private consent table](2026-12-20-dearbuild/guidance-consent-storage.md) has no application caller. Keep proposal submission disabled until one transaction saves all three rows and every review path checks the link.
+The [sharing service](2026-12-20-dearbuild/guidance-service.md) links the new feedback and proposal to the original filing in a [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md). A failed transaction leaves no partial submission. Keep sharing disabled until all current and rollback writers enforce separate review.
 
 The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The [Review handler](2026-12-20-dearbuild/launch-http.md) can issue and collect a reservation in tests. It requires independent server evidence. The application supplies none. Drain old grants and sessions before any protocol change.
 
 The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
 
-To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. The [feature index](2026-12-20-dearbuild/feature-comments.md) shows up to 20 references for that feature. A partial list can also indicate missing evidence.
+To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. The view shows the first 20 references for that feature. A partial list can indicate older results or missing evidence. The [server](2026-12-20-dearbuild/feature-comments-paging.md) distinguishes these cases for clients that request pages. The navigation controls are pending.
 
 Select **Check delivery** in **Saved comments** to see the last checked assignment and any earlier delivery evidence. After a filing change, select **Refresh delivery**. A confirmation for an earlier assignment stays with that change. The check sends no message and starts no work.
 
-The [offline guidance test](2026-12-20-dearbuild/review-guidance.md) keeps the original observation private. The owner writes separate feedback and a proposed rule for the project. Only accepted guidance enters the briefing. The workspace cannot yet record consent and both submissions in one transaction.
+The [offline guidance test](2026-12-20-dearbuild/review-guidance.md) keeps the original observation private. The owner writes separate feedback and a proposed rule for the project. Only accepted guidance enters the briefing. The workspace has no sharing action yet. The owner must omit private details from all project text, including both reasons.
 
 The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
 

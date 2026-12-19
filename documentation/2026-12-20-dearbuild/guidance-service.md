@@ -42,3 +42,19 @@ Staged code tree `00458a29149b84182de32fe198f636ea3884dbe0` passed focused stric
 - The 15 service tests verified rollback after each insert, concurrent repeats, consent and event collisions, changed authority during waits, stale comparisons and exact receipt recovery. An inconsistent later journal entry blocked recovery and new submissions. The pending proposal gave neither edition new guidance.
 - The other 170 tests covered ordinary memory, identity, filing, routing, authority, consent storage and briefing. Jobs, discussions, routing, tickets and control state stayed unchanged in the service fixture.
 - PostgreSQL 17.10 used private sockets. Empty, populated, repeated and restored migration fixtures passed. All five private Prisma clients retained the existing unrelated `SetNull` warning. The scratch archives were removed.
+
+## Combined verification · 20 December 2026
+
+Local candidate `852eea71` combines submission `21c8d5c2` and [feature paging](feature-comments-paging.md). The source commits were `7c98cfcf` and `8f20db16`. Focused strict TypeScript and **333 tests passed with zero skips**. The checks used disposable PostgreSQL, five private Prisma clients, simulated authentication and offline Chrome. All five schemas retained the existing `SetNull` warning.
+
+Use the first [owner delivery test block](owner-delivery-view.md) with the private archive and five clients described above. Include both Product memory and filing POST handlers in the compiler inputs. Add these suites before compilation and run serially with a 90-second test timeout.
+
+```zsh
+suites+=(
+  'app/(main)/dearbuild/'{filed-comments,filed-comments-owner-journey}.browser.test.ts
+  lib/build/{feature-comments.db,feature-comments-api,review-note-association.db,review-note-history.db,review-guidance.db,review-guidance-service.db,review-guidance-consent.db,product-memory-api.db,product-memory-store.db,product-memory.db,product-memory,product-identity-store.db,subject-briefing.db,operator-recheck.db,routing-inbox.db,review-launch-http.db,review-note-storage.db,review-note-association-storage.db,project-access.db}.test.ts
+  lib/auth/{dearbuild-product-routing,host-routing-policy}.test.ts
+)
+```
+
+The browser exercised the existing first page and filing views. The handler tests checked later pages. The service tests checked pending proposals and exact retries. No browser submitted a linked proposal. No live review, deployment lock or agent delivery was tested.
