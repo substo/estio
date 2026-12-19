@@ -7,7 +7,7 @@ import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/hos
 import db from "../db";
 import { featureId, id, nodeSpec, processId } from "./contract";
 import { requestParams } from "./http";
-import { BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import { BuildConflict, checkOperator, finishAsOperator, mutateAsOperator, requireCondition } from "./store";
 import {
   readProductMemory, reviseProductMemory, type ProductMemoryCommand, type ProductMemoryEvent,
@@ -199,11 +199,29 @@ function failure(error: unknown): never {
   throw new Error(unavailable);
 }
 
+// Reuse the direct command schema at the HTTP boundary.
+export { command as ownerMemoryCommand };
+
+// A streamed request must retain its entry actor. Direct calls still run the
+// normal gate. A fresh gate can veto an issued actor, never replace it.
+async function owner(request?: Request, issued?: BuildAdmin) {
+  const fresh = await getAdminProject(request);
+  if (!fresh) throw new BuildForbidden();
+  if (!issued) return fresh;
+  if (adminProject(issued, request ? "write" : "read") !== fresh.project ||
+      issued.internalUserId !== fresh.internalUserId || issued.clerkUserId !== fresh.clerkUserId)
+    throw new BuildForbidden();
+  return issued;
+}
+
+export function isOwnerMemoryConflict(error: unknown) {
+  return error instanceof BuildConflict && (error.message === conflict || error.message === evidenceRequired);
+}
+
 /** Private pilot view. Paging limits disclosure, never the history used for replay. */
-export async function readOwnerMemory(input: z.input<typeof query>) {
+export async function readOwnerMemory(input: z.input<typeof query>, issued?: BuildAdmin) {
   try {
-    const actor = await getAdminProject();
-    if (!actor) throw new BuildForbidden();
+    const actor = await owner(undefined, issued);
     const parsed = query.safeParse(input);
     requireCondition(parsed.success, conflict);
     const { afterPosition = 0, ...target } = parsed.data;
@@ -214,37 +232,52 @@ export async function readOwnerMemory(input: z.input<typeof query>) {
         const { revisions, current, heads } = await journal(tx, scope);
         const active = new Map(current.map(r => [r.recordId, r.revision]));
         requireCondition(afterPosition <= revisions.length, conflict);
-        const items = revisions.slice(afterPosition, afterPosition + 20).map((r, i) => ({
-          position: afterPosition + i + 1, recordId: r.recordId, revision: r.revision,
+        const item = (r: typeof revisions[number], position: number) => ({
+          position, recordId: r.recordId, revision: r.revision,
           eventId: r.event.change.eventId, at: r.event.at, action: r.event.change.action,
           kind: r.kind, status: r.status, text: r.text, reason: r.event.change.reason,
           feedback: r.evidence.kind === "memory" ? { recordId: r.evidence.recordId, revision: r.evidence.revision } : null,
           head: heads.get(r.recordId) === r.revision, activeRevision: active.get(r.recordId) ?? null,
           current: active.get(r.recordId) === r.revision,
-        }));
+        });
+        const window = revisions.slice(afterPosition, afterPosition + 20);
+        const items = window.map((r, i) => item(r, afterPosition + i + 1));
         const end = afterPosition + items.length;
-        return { target, items, nextPosition: end < revisions.length ? end : null };
+        const page = { target, items, nextPosition: end < revisions.length ? end : null };
+        if (!issued) return page;
+
+        // Include only this page's accepted guidance and the originals cited
+        // by either. Use the same replay even when an edit cites a new note.
+        const records = new Set(window.map(r => r.recordId));
+        const related = new Set(current.filter(r => records.has(r.recordId)));
+        const originals = new Set<string>();
+        for (const r of [...window, ...related]) {
+          if (r.evidence.kind === "memory") originals.add(r.evidence.recordId);
+        }
+        return { ...page, related: revisions.flatMap((r, i) =>
+          (i < afterPosition || i >= end) && (related.has(r) || originals.has(r.recordId))
+            ? [item(r, i + 1)] : []) };
       });
     }, { isolationLevel: "ReadCommitted" });
   } catch (error) { return failure(error); }
 }
 
 /** Internal only. A proposal is the signed-in owner's own message, never a Talk import. */
-export async function writeOwnerMemory(request: Request, input: z.input<typeof submission>) {
+export async function writeOwnerMemory(request: Request, input: z.input<typeof submission>, issued?: BuildAdmin) {
   try {
     if (request?.method !== "POST") throw new BuildForbidden();
-    const actor = await getAdminProject(request);
+    const actor = await owner(request, issued);
     const host = request.headers.get("host");
-    if (!actor || resolveHostBrand(host, getHostBrandConfig()) !== "estio" ||
+    if (resolveHostBrand(host, getHostBrandConfig()) !== "estio" ||
         request.headers.get("origin") !== getHostOrigin(host)) throw new BuildForbidden();
     requestParams(request);
     const parsed = submission.safeParse(input);
     requireCondition(parsed.success, conflict);
     const { target, command } = parsed.data;
-    const run = (operator: BuildAdmin, receiptOnly: boolean) => mutateAsOperator(operator, async tx => {
-      const scope = await lockScope(tx, operator, target);
+    const run = (receiptOnly: boolean) => mutateAsOperator(actor, async tx => {
+      const scope = await lockScope(tx, actor, target);
       const state = await journal(tx, scope);
-      const { event, duplicate } = revise(scope, state, command, operator.internalUserId);
+      const { event, duplicate } = revise(scope, state, command, actor.internalUserId);
       if (!duplicate) {
         requireCondition(!receiptOnly, conflict);
         await tx.buildMemoryEvent.create({ data: encode(event, BigInt(state.events.length + 1)), select: { eventId: true } });
@@ -252,15 +285,13 @@ export async function writeOwnerMemory(request: Request, input: z.input<typeof s
       return { eventId: event.change.eventId, recordId: event.change.recordId, revision: event.revision, at: event.at, duplicate };
     });
     try {
-      return await run(actor, false);
+      return await run(false);
     } catch (error) {
       // A writer outside the shared lock may win a unique index. Never retry
       // the append or read an unscoped receipt from the aborted transaction.
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
-      const fresh = await getAdminProject(request);
-      if (!fresh || fresh.internalUserId !== actor.internalUserId || fresh.clerkUserId !== actor.clerkUserId)
-        throw new BuildForbidden();
-      return await run(fresh, true);
+      await owner(request, actor);
+      return await run(true);
     }
   } catch (error) { return failure(error); }
 }
