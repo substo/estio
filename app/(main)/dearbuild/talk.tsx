@@ -7,6 +7,7 @@ import { workStatus } from "@/lib/build/features";
 import type { TalkMessage, TalkPlan } from "@/lib/build/talk";
 import { btn, solid } from "./ui";
 import { cp, Dot, stateWord, WorkflowControls, type Job } from "./progress";
+import { useBuildRequests } from "./access-boundary";
 
 export type Talk = { id: string; title: string; state: string; threadId: string | null; profile: { id?: string; model?: string } | null; messages: TalkMessage[]; plan: TalkPlan | null; error: string | null; updatedAt: string };
 export type PastTalk = Pick<Talk, "id" | "title" | "state" | "threadId" | "plan" | "updatedAt">;
@@ -43,6 +44,7 @@ type SheetProps = { view: TalkView; setView: (v: TalkView) => void; talks: Talk[
   reload: () => Promise<void>; models: { id: string; name: string }[]; reveal: (jobId: string) => void };
 /** The conversation sheet: a conversation with its plan linked to Product, a new conversation, or past conversations. */
 export function TalkSheet({ view, setView, talks, past, jobs, paused, blocker, reload, models, reveal }: SheetProps) {
+  const { read, command, isDenied } = useBuildRequests();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
   const [loaded, setLoaded] = useState<Talk | null>(null);
@@ -54,30 +56,40 @@ export function TalkSheet({ view, setView, talks, past, jobs, paused, blocker, r
     if (!id || talks.some(t => t.id === id)) return;
     let cancelled = false;
     const fetchTalk = async () => {
+      if (isDenied()) return;
       try {
-        const res = id.startsWith("job:")
-          ? await fetch("/api/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "talk-job", id: id.slice(4) }) })
-          : await fetch(`/api/build?talk=${encodeURIComponent(id)}`, { cache: "no-store" });
-        const value = await res.json();
-        if (!res.ok) throw new Error(value.error);
-        if (!cancelled) { setLoaded(value); if (id.startsWith("job:")) setView({ mode: "talk", id: value.id }); }
-      } catch (e) { if (!cancelled) setError(e instanceof Error ? e.message : "Couldn't open it."); }
+        const value = id.startsWith("job:")
+          ? await command<Talk>({ action: "talk-job", id: id.slice(4) })
+          : await read<Talk>(`?talk=${encodeURIComponent(id)}`);
+        if (cancelled || isDenied()) return;
+        setLoaded(value);
+        if (id.startsWith("job:")) setView({ mode: "talk", id: value.id });
+      } catch (e) {
+        if (!cancelled && !isDenied()) setError(e instanceof Error ? e.message : "Couldn't open it.");
+      }
     };
     void fetchTalk();
     const timer = setInterval(() => void fetchTalk(), 4000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [id, talks, setView]);
+  }, [id, talks, setView, read, command, isDenied]);
   // Poll faster while a reply is on its way; the page's normal refresh is slower.
   const working = talks.some(live);
   useEffect(() => { if (!working) return; const timer = setInterval(() => void reload(), 3000); return () => clearInterval(timer); }, [working, reload]);
-  async function post(command: object) {
+  async function post(input: object) {
+    if (isDenied()) return null;
     setBusy(true); setError("");
     try {
-      const res = await fetch("/api/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command) });
-      const value = await res.json(); if (!res.ok) throw new Error(value.error);
-      if (value?.id === id && Array.isArray(value.messages)) setLoaded(value);
-      await reload(); return value as { id?: string } & Partial<Talk>;
-    } catch (e) { setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e)); return null; } finally { setBusy(false); }
+      const value = await command<Partial<Talk>>(input);
+      if (isDenied()) return null;
+      if (value?.id === id && Array.isArray(value.messages)) setLoaded(value as Talk);
+      await reload();
+      return isDenied() ? null : value;
+    } catch (e) {
+      if (!isDenied()) setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e));
+      return null;
+    } finally {
+      if (!isDenied()) setBusy(false);
+    }
   }
   const title = view?.mode === "past" ? "Past conversations" : view?.mode === "new" ? "New conversation" : talk?.title ?? "Conversation";
   return <Sheet open={!!view} onOpenChange={o => { if (!o) setView(null); }}>
@@ -100,10 +112,15 @@ export function TalkSheet({ view, setView, talks, past, jobs, paused, blocker, r
           : view?.mode === "new" ? "DearBuild asks questions, checks the code, then proposes small tasks you start with one tap." : talk?.state === "execution" ? "Execution conversation · synced from T3 on the Mac." : talk ? talkWords(talk) : "Loading…"}</SheetDescription>
       </div>
       {view?.mode === "past" && <PastList past={past} open={id => setView({ mode: "talk", id })} />}
-      {view?.mode === "new" && <Composer key={view.n} seed={view.seed} busy={busy} models={models} onSend={async (text, profileId) => { const r = await post({ action: "talk", text, ...(profileId ? { profileId } : {}) }); if (r?.id) setView({ mode: "talk", id: r.id }); return !!r; }} />}
+      {view?.mode === "new" && <Composer key={view.n} seed={view.seed} busy={busy} models={models} onSend={async (text, profileId) => {
+        const r = await post({ action: "talk", text, ...(profileId ? { profileId } : {}) });
+        if (isDenied()) return false;
+        if (r?.id) setView({ mode: "talk", id: r.id });
+        return !!r;
+      }} />}
       {view?.mode === "talk" && talk && <Conversation talk={talk} jobs={jobs} busy={busy} paused={paused} blocker={blocker} models={models} post={post} reveal={reveal} openTalk={id => setView({ mode: "talk", id })}
-        archive={async () => { if (await post({ action: "talk-archive", id: talk.id })) setView(null); }}
-        reopen={async () => { const r = await post({ action: "talk-reopen", id: talk.id }); if (r) setLoaded({ ...talk, ...r } as Talk); }} />}
+        archive={async () => { if (await post({ action: "talk-archive", id: talk.id }) && !isDenied()) setView(null); }}
+        reopen={async () => { const r = await post({ action: "talk-reopen", id: talk.id }); if (r && !isDenied()) setLoaded({ ...talk, ...r }); }} />}
       {error && <p role="alert" className="border-t px-5 py-2 text-sm text-form-danger">{error}</p>}
     </SheetContent>
   </Sheet>;

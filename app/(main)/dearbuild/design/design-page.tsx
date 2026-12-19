@@ -11,6 +11,7 @@ import {
 import { toHex } from "@/components/form/colour";
 import { colourTokens, formRules, motionTokens, radiusTokens, shadowTokens, spaceTokens, typeScale } from "@/components/form/tokens";
 import { HomeScreen, ReviewScreen, SubjectScreen, sample } from "./screens";
+import { DearBuildAccess, useBuildRequests } from "../access-boundary";
 
 type Recorded = { id: string; name: string; at: string; by: string; canvas: string; guide: string } | null;
 
@@ -65,6 +66,10 @@ const allColours = colourTokens.flatMap(g => g.tokens.map(t => t.name));
 const rawNames = [...spaceTokens, ...radiusTokens.map(t => t.name), ...motionTokens.map(t => t.name)];
 
 export default function DesignPage({ recorded }: { recorded: Recorded }) {
+  return <DearBuildAccess current="Design"><Design recorded={recorded} /></DearBuildAccess>;
+}
+
+function Design({ recorded }: { recorded: Recorded }) {
   const [theme, setTheme] = useState<FormTheme>("system");
   const [reduce, setReduce] = useState(false);
   const key = useThemeKey(theme);
@@ -154,14 +159,19 @@ export default function DesignPage({ recorded }: { recorded: Recorded }) {
 
 function ProjectSystem({ recorded }: { recorded: Recorded }) {
   const router = useRouter();
+  const { command, isDenied } = useBuildRequests();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const record = async () => {
+    if (isDenied()) return;
     setBusy(true); setError("");
     try {
-      const res = await fetch("/api/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "design-system", id: "form" }) });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Could not record the design system.");
-      router.refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+      await command({ action: "design-system", id: "form" });
+      if (!isDenied()) router.refresh();
+    } catch (e) {
+      if (!isDenied()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!isDenied()) setBusy(false);
+    }
   };
   if (recorded) return <p className="fm-meta dp-project">This project&apos;s design system is <b>{recorded.name}</b>, recorded in DearBuild on {new Date(recorded.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}. Agents get it with each task through product memory. Canvas: <code>{recorded.canvas}</code>.</p>;
   return <div className="dp-project dp-project--empty">

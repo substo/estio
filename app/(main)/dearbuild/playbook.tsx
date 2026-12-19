@@ -3,8 +3,10 @@ import { useState } from "react";
 import { btn, solid } from "./ui";
 import { playbookDefaults, playbookNames, playbookText, type PlaybookEdits, type PlaybookName } from "@/lib/build/playbook";
 import type { MemoryEntry } from "@/lib/build/memory";
+import { useBuildRequests } from "./access-boundary";
 
 const icons: Record<PlaybookName, string> = { talk: "💬", task: "🛠️", review: "🔍" };
+type GuidanceDoc = { path: string; text: string };
 
 /**
  * How the agents work: the instructions DearBuild sends, editable here (next thread uses them), and the repository's own
@@ -12,13 +14,19 @@ const icons: Record<PlaybookName, string> = { talk: "💬", task: "🛠️", rev
  */
 export function Playbook({ memory, edits, docs, busy, send, ask }: { memory: MemoryEntry[]; edits: PlaybookEdits | undefined; docs: { path: string; size: number }[]; busy: boolean;
   send: (command: unknown) => Promise<boolean>; ask: (text: string) => void }) {
+  const { read, isDenied } = useBuildRequests();
   const [editing, setEditing] = useState<PlaybookName | null>(null), [text, setText] = useState("");
-  const [doc, setDoc] = useState<{ path: string; text: string } | null>(null), [error, setError] = useState("");
+  const [doc, setDoc] = useState<GuidanceDoc | null>(null), [error, setError] = useState("");
   async function open(path: string) {
+    if (isDenied()) return;
     if (doc?.path === path) { setDoc(null); return; }
     setError("");
-    try { const res = await fetch(`/api/build?doc=${encodeURIComponent(path)}`, { cache: "no-store" }); const value = await res.json(); if (!res.ok) throw new Error(value.error); setDoc(value); }
-    catch (e) { setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e)); }
+    try {
+      const value = await read<GuidanceDoc>(`?doc=${encodeURIComponent(path)}`);
+      if (!isDenied()) setDoc(value);
+    } catch (e) {
+      if (!isDenied()) setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e));
+    }
   }
   // Collapsed: it is reference, read now and then, not part of the daily glance.
   return <details className="group space-y-2">

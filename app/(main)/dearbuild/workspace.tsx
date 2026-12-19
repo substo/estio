@@ -20,6 +20,7 @@ import type { PlaybookEdits } from "@/lib/build/playbook";
 import type { MemoryEntry } from "@/lib/build/memory";
 import type { Usage } from "@/lib/build/contract";
 import { deriveWorkspaceStatus, heartbeatMaxAge, inventoryMaxAge, pendingBlockers, type WorkspaceStatus } from "./status";
+import { DearBuildAccess, useBuildRequests } from "./access-boundary";
 
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
 type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
@@ -41,6 +42,11 @@ const queueLabels = {
 
 /** DearBuild: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
 export default function BuildWorkspace() {
+  return <DearBuildAccess current="Workspace"><Workspace /></DearBuildAccess>;
+}
+
+function Workspace() {
+  const { read, command, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<{ data: Data | null; receivedAt: number | null; failed: boolean }>({ data: null, receivedAt: null, failed: false });
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false), [talkView, setTalkView] = useState<TalkView>(null);
@@ -48,25 +54,38 @@ export default function BuildWorkspace() {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const requests = useRef({ started: 0, applied: 0 });
   const load = useCallback(async () => {
+    if (isDenied()) return;
     // The regular poll, Talk and a command refresh can overlap. An older response cannot replace a newer result.
     const request = ++requests.current.started;
     try {
-      const res = await fetch("/api/build", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) throw new Error("DearBuild refresh failed");
-      const data: Data = await res.json();
+      const data = await read<Data>("", AbortSignal.timeout(10_000));
       if (!data || !Array.isArray(data.jobs) || !Array.isArray(data.nodes) || !Array.isArray(data.edges))
         throw new Error("Invalid DearBuild snapshot");
-      if (request <= requests.current.applied) return;
+      if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
       setSnapshot({ data, receivedAt: Date.now(), failed: false });
     } catch {
-      if (request <= requests.current.applied) return;
+      if (isDenied() || request <= requests.current.applied) return;
       requests.current.applied = request;
       setSnapshot(previous => ({ ...previous, failed: true }));
     }
-  }, []);
+  }, [isDenied, read]);
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
-  const send: Send = async command => { setBusy(true); setError(""); try { const res = await fetch("/api/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command) }); const value = await res.json(); if (!res.ok) throw new Error(value.error); await load(); return true; } catch (e) { setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); } };
+  const send: Send = async input => {
+    if (isDenied()) return false;
+    setBusy(true);
+    setError("");
+    try {
+      await command(input);
+      await load();
+      return !isDenied();
+    } catch (e) {
+      if (!isDenied()) setError(e instanceof TypeError ? "Couldn't reach the server. Check your connection and try again." : e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      if (!isDenied()) setBusy(false);
+    }
+  };
   const { data, receivedAt, failed } = snapshot;
   const w = data?.control?.worker;
   const [clock, setClock] = useState(0);
@@ -87,7 +106,7 @@ export default function BuildWorkspace() {
     setQueueChanging(true);
     // Even a failed write may have reached the server. Read back the state before showing it again.
     if (!await send({ action: "pause", paused: !paused })) await load();
-    setQueueChanging(false);
+    if (!isDenied()) setQueueChanging(false);
   };
   const planBlocker = status.queue === "unavailable" ? "The execution queue is unavailable. Check Settings."
     : !queueKnown || queueChanging ? "Wait for DearBuild to confirm the queue status."
@@ -229,12 +248,18 @@ function Result({ job, busy, send, failed, retry, openTalk }: { openTalk: (id: s
 
 /** What the task changed, readable on the page: new files in full, edits as their changes against the task's base. */
 function ChangedFiles({ job, files }: { job: Job; files: NonNullable<Checkpoint["review"]> }) {
+  const { read, isDenied } = useBuildRequests();
   const [open, setOpen] = useState<string | null>(null), [text, setText] = useState<string | null>(null), [error, setError] = useState("");
   async function show(path: string) {
+    if (isDenied()) return;
     if (open === path) { setOpen(null); return; }
     setOpen(path); setText(null); setError("");
-    try { const res = await fetch(`/api/build?job=${encodeURIComponent(job.id)}&file=${encodeURIComponent(path)}`, { cache: "no-store" }); const value = await res.json(); if (!res.ok) throw new Error(value.error); setText(value.text); }
-    catch (e) { setError(e instanceof TypeError ? "Couldn't reach the server." : e instanceof Error ? e.message : String(e)); }
+    try {
+      const value = await read<{ text: string }>(`?job=${encodeURIComponent(job.id)}&file=${encodeURIComponent(path)}`);
+      if (!isDenied()) setText(value.text);
+    } catch (e) {
+      if (!isDenied()) setError(e instanceof TypeError ? "Couldn't reach the server." : e instanceof Error ? e.message : String(e));
+    }
   }
   const mark = { added: "New", modified: "Changed", deleted: "Removed" };
   return <div className="space-y-1">

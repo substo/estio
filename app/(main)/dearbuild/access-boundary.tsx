@@ -1,0 +1,70 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { FormButton, FormPage, FormScope } from "@/components/form";
+import { DearBuildNavigation } from "./navigation";
+
+type BuildRequests = {
+  read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
+  command: <T>(input: unknown) => Promise<T>;
+  isDenied: () => boolean;
+};
+
+const Requests = createContext<BuildRequests | null>(null);
+
+export function useBuildRequests() {
+  const requests = useContext(Requests);
+  if (!requests) throw new Error("DearBuild requests require an access boundary.");
+  return requests;
+}
+
+export function DearBuildAccess({ current, children }: { current: "Workspace" | "Design"; children: ReactNode }) {
+  const [denied, setDenied] = useState(false);
+  const [controller] = useState(() => new AbortController());
+  const isDenied = useCallback(() => controller.signal.aborted, [controller]);
+  const request = useCallback(async <T,>(query: string, options: RequestInit): Promise<T> => {
+    const access = controller.signal;
+    access.throwIfAborted();
+    const signal = options.signal ? AbortSignal.any([access, options.signal]) : access;
+    const response = await fetch(`/api/build${query}`, { ...options, signal });
+    if (response.status === 401 || response.status === 403) {
+      // Latch before React renders. Concurrent responses and callbacks can finish in the meantime.
+      controller.abort();
+      setDenied(true);
+    }
+    access.throwIfAborted();
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.error ?? "DearBuild request failed.");
+    }
+    const data: T = await response.json();
+    access.throwIfAborted();
+    return data;
+  }, [controller]);
+  const read = useCallback(<T,>(query = "", timeout?: AbortSignal) =>
+    request<T>(query, { cache: "no-store", signal: timeout }), [request]);
+  const command = useCallback(<T,>(input: unknown) =>
+    request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
+
+  // Unmount the whole view, including portaled sheets and state held by their children.
+  if (denied) return <AccessDenied current={current} />;
+  return <Requests.Provider value={{ read, command, isDenied }}>{children}</Requests.Provider>;
+}
+
+function AccessDenied({ current }: { current: "Workspace" | "Design" }) {
+  const reload = useRef<HTMLButtonElement>(null);
+  useEffect(() => { reload.current?.focus(); }, []);
+  const Heading = current === "Workspace" ? "h2" : "h1";
+  return <FormScope frame className="min-h-dvh">
+    <FormPage width="page" frame={false} className="grid-cols-1">
+      <DearBuildNavigation current={current} />
+      <section className="space-y-2 rounded-lg bg-form-soft p-3">
+        <div role="alert">
+          <Heading className="font-medium">DearBuild access denied</Heading>
+          <p id="dearbuild-access-recovery" className="text-sm text-muted-foreground">Sign in with an authorized Estio account, then reload DearBuild.</p>
+        </div>
+        <FormButton ref={reload} size="sm" aria-describedby="dearbuild-access-recovery" onClick={() => window.location.reload()}>Reload DearBuild</FormButton>
+      </section>
+    </FormPage>
+  </FormScope>;
+}
