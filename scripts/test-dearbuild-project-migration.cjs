@@ -18,6 +18,7 @@ const run = (binary, ...args) => execFileSync(binary, args, options).trim();
 const migration = name => path.join(repo, "prisma/migrations", name, "migration.sql");
 const change = migration("20261219311000_dearbuild_project_foundation");
 const memory = migration("20261219313000_dearbuild_product_memory");
+const notes = migration("20261219315000_dearbuild_review_note");
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
 const url = (db, role = "fixture") => `postgresql://${role}@localhost:${env.PGPORT}/${db}?host=${root}`;
@@ -137,6 +138,8 @@ async function clients(db, Old, Current, populated) {
   try {
     assert.equal(await current.buildProject.count(), 1);
     assert.equal(await current.buildReviewTicket.count(), 0);
+    assert.equal(await current.buildReviewNote.count(), 0);
+    await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNote"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewTicket"'), /permission denied/);
     assert.equal(await current.buildProjectMember.count(), 0);
     const projectId = pilot;
@@ -171,6 +174,46 @@ async function clients(db, Old, Current, populated) {
   }
 }
 
+// Exercise the immediate predecessor separately from the pre-project client.
+// The optional third client is prepared only by the guarded archive recipe.
+async function previousSchema(db, all, Previous) {
+  const member = { projectId: pilot, userId: "account" };
+  sql(db, `CREATE ROLE previous LOGIN;
+    GRANT SELECT, UPDATE ON "BuildProjectMember" TO previous;
+    GRANT SELECT, INSERT, DELETE ON "BuildReviewTicket" TO previous;
+    INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','account','REVIEWER');
+    INSERT INTO "BuildReviewTicket" VALUES ('estio-pilot',repeat('a',64),'session',now()-interval '1 hour');
+    INSERT INTO "BuildMemoryEvent" ("projectId","subjectId",app,position,"eventId","recordId",revision,
+      "expectedRevision",actor,"actorId",at,source,"sourceId",action,reason,kind,text,"evidenceSourceId","sourceRevision")
+      VALUES ('estio-pilot','feature','estio',1,'saved','record',1,0,'owner','account',now(),'feedback',
+        'original','record','keep','feedback','  original  ','source','v1')`);
+  const before = snapshot(db, all, false);
+  rejected(db, fs.readFileSync(notes, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, `SELECT to_regclass('"BuildReviewNote"') IS NULL
+    AND to_regprocedure('public.build_review_prose(text)') IS NULL
+    AND to_regprocedure('public.build_check_review_note()') IS NULL
+    AND to_regprocedure('public.build_reject_review_note_mutation()') IS NULL`), "t");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, notes);
+  assert.deepEqual(snapshot(db, all, false), before);
+  assert.equal(sql(db, 'SELECT count(*) FROM "BuildReviewNote"'), "0");
+  if (Previous) {
+    const previous = new Previous({ datasourceUrl: url(db, "previous") });
+    try {
+      assert.equal("buildReviewNote" in previous, false);
+      assert.equal(await previous.buildReviewTicket.count(), 1);
+      const where = { projectId_userId: member };
+      const original = await previous.buildProjectMember.findUniqueOrThrow({ where });
+      const revoked = await previous.buildProjectMember.update({ where, data: { revokedAt: new Date() } });
+      assert.notEqual(revoked.reviewVersion, original.reviewVersion);
+      await assert.rejects(previous.$queryRawUnsafe('SELECT * FROM "BuildReviewNote"'), /permission denied/);
+      assert.equal((await previous.buildReviewTicket.deleteMany()).count, 1);
+      console.log("Previous Review client retained ticket and revocation operations without note access");
+    } finally { await previous.$disconnect(); }
+  }
+  sql(db, 'TRUNCATE "BuildReviewTicket"; DELETE FROM "BuildProjectMember"');
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -180,7 +223,7 @@ async function main() {
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  let Old, Current, cli = "node_modules/prisma/build/index.js";
+  let Old, Current, Previous, cli = "node_modules/prisma/build/index.js";
   if (process.argv.includes("--prepared-clients")) {
     // combined-checks.md already generated both clients in a private archive.
     const legacy = path.join(repo, "legacy-client");
@@ -188,6 +231,12 @@ async function main() {
     for (const file of [legacy, path.join(repo, cli), path.join(repo, "node_modules/@prisma/client"),
       path.join(repo, "node_modules/.prisma/client")]) assert.equal(fs.realpathSync(file), file);
     Old = require(legacy).PrismaClient;
+    if (process.env.DEARBUILD_TEST_PREVIOUS_CLIENT) {
+      const previous = path.join(repo, "previous-client");
+      assert.equal(process.env.DEARBUILD_TEST_PREVIOUS_CLIENT, previous);
+      assert.equal(fs.realpathSync(previous), previous);
+      Previous = require(previous).PrismaClient;
+    }
     Current = require("@prisma/client").PrismaClient;
     cli = path.join(repo, cli);
   } else {
@@ -251,6 +300,13 @@ async function main() {
     assert.equal(sql(db, 'SELECT count(*) FROM "BuildReviewTicket"'), "0");
     assert.deepEqual(snapshot(db, all, false), prior);
     assert.equal(sql(db, 'SELECT count(*) FROM "BuildMemoryEvent"'), "0");
+    all.push("BuildMemoryEvent", "BuildReviewTicket");
+    if (db === "populated") {
+      run("createdb", "-T", db, "previous_schema");
+      await previousSchema("previous_schema", all, Previous);
+    }
+    apply(db, notes);
+    all.push("BuildReviewNote");
     if (db === "populated") {
       // Check Prisma's view of the actual migrated slice, including the two original edge FKs.
       const buildModels = schema.match(/^(?:model|enum) Build\w+ \{[^]*?^\}/gm);
@@ -259,11 +315,11 @@ async function main() {
           id String @id
           platformRole String?
           buildMemberships BuildProjectMember[]
+          buildReviewNotes BuildReviewNote[]
         }
         ${buildModels.join("\n")}`);
       run(process.execPath, cli, "migrate", "diff",
         "--from-url", url(db), "--to-schema-datamodel", "fixture.prisma", "--exit-code");
-      all.push("BuildMemoryEvent", "BuildReviewTicket");
       run("pg_dump", "-Fc", "-f", "after.dump", db);
       run("createdb", "after_restore");
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");

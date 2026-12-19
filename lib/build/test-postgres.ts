@@ -30,6 +30,7 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
     "20261219312000_dearbuild_worker_admission",
     "20261219313000_dearbuild_product_memory",
     "20261219314000_dearbuild_review_grant",
+    "20261219315000_dearbuild_review_note",
   ]) {
     sql("-f", `prisma/migrations/${migration}/migration.sql`);
   }

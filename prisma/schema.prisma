@@ -286,6 +286,7 @@ model User {
   locations     Location[]         @relation("LocationToUser")
   locationRoles UserLocationRole[]
   buildMemberships BuildProjectMember[]
+  buildReviewNotes BuildReviewNote[]
   assignedContacts Contact[] @relation("ContactAssignedUser")
   assignedDeals    DealContext[] @relation("DealAssignedUser")
 
@@ -4424,6 +4425,42 @@ model BuildReviewTicket {
   @@index([projectId, issuedAt])
 }
 
+// Original Library observation and retry receipt. SQL checks membership and
+// origin at insertion, enforces the selection union and blocks later mutation.
+model BuildReviewNote {
+  projectId          String
+  eventId            String
+  reviewerId         String
+  reviewer           User         @relation(fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  editionKey         String
+  edition            BuildEdition @relation(fields: [projectId, editionKey], references: [projectId, key], onDelete: Restrict, onUpdate: Restrict)
+  origin             String
+  environment        String
+  releaseRevision    String
+  buildId            String
+  sourceFingerprint  String
+  captureBinding     String
+  requestFingerprint String
+  recordedAt         DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  comment            String
+  goal               String?
+  routeTemplate      String
+  viewportClass      String
+  kind               String
+  placementKey       String?
+  placementVersion   Int?
+  pointX             Int?
+  pointY             Int?
+  frame              String?
+  regionLeft         Int?
+  regionTop          Int?
+  regionRight        Int?
+  regionBottom       Int?
+
+  @@id([projectId, eventId])
+  @@index([reviewerId])
+}
+
 model BuildRepository {
   id        String       @id
   projectId String
@@ -4438,6 +4475,7 @@ model BuildEdition {
   key       String
   project   BuildProject  @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   origins   BuildOrigin[]
+  reviewNotes BuildReviewNote[]
 
   @@id([projectId, key])
 }

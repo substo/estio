@@ -77,11 +77,13 @@ export async function reviewFixture(t: TestContext, bin: string) {
 
   // Observe an actual blocked statement before changing authority. Use the same
   // blocker transaction for the change so premature authority locks fail quickly.
-  async function blocked<T>(lock: string, operation: () => Promise<T>, during: (tx: Prisma.TransactionClient) => Promise<void>) {
+  async function blocked<T>(lock: string | ((tx: Prisma.TransactionClient) => Promise<void>),
+    operation: () => Promise<T>, during: (tx: Prisma.TransactionClient) => Promise<void>) {
     let result!: Promise<T>;
     await fixture.db.$transaction(async tx => {
       await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
-      await tx.$executeRawUnsafe(lock);
+      if (typeof lock === "string") await tx.$executeRawUnsafe(lock);
+      else await lock(tx);
       result = operation();
       void result.catch(() => {});
       for (let i = 0; i < 200; i++) {
