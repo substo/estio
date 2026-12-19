@@ -1,0 +1,52 @@
+import { z } from "zod";
+import { featureId } from "./contract";
+import { readReviewNoteRequest } from "./review-history-api";
+
+export const routingStatusRequest = readReviewNoteRequest.extend({ action: z.literal("read-review-note-routing") });
+export type RoutingStatusRequest = z.infer<typeof routingStatusRequest>;
+
+const revision = z.number().int().positive().max(2147483647);
+const current = z.object({
+  revision, disposition: z.enum(["idea", "request", "undecided"]),
+  target: z.object({ id: featureId, revision, comparison: z.enum(["matched", "stale", "unknown"]) }).strict().nullable(),
+}).strict().nullable();
+
+const delivery = z.union([
+  z.object({ state: z.literal("unknown"), reason: z.enum(["no-evidence", "held", "inconsistent"]) }).strict(),
+  z.object({
+    state: z.enum(["possible-send", "verified-rejection", "confirmed"]),
+    sequence: revision, classificationRevision: revision, relation: z.enum(["current", "superseded"]),
+  }).strict(),
+]);
+
+const status = z.object({ eventId: routingStatusRequest.shape.eventId, current, delivery }).strict()
+  .refine(({ current, delivery }) => {
+    if (delivery.state === "unknown") return true;
+    if (!current) return false;
+    return delivery.relation === "superseded" ? delivery.classificationRevision < current.revision :
+      delivery.classificationRevision === current.revision && !!current.target && current.disposition === "request";
+  });
+export type RoutingStatus = z.infer<typeof status>;
+
+export function routingStatusFor(eventId: string, minimumRevision = 0) {
+  return status.refine(value => value.eventId === eventId && (value.current?.revision ?? 0) >= minimumRevision).nullable();
+}
+
+// Keep the explanation local. No free text or destination comes over the wire.
+export function describeRoutingDelivery({ delivery }: RoutingStatus) {
+  if (delivery.state === "unknown") {
+    switch (delivery.reason) {
+      case "no-evidence": return "No routing record is available. Delivery is unknown.";
+      case "held": return "Routing is on hold. No attempt is recorded. Delivery is unknown.";
+      case "inconsistent": return "The routing records disagree. Delivery is unknown.";
+    }
+  }
+  const subject = delivery.relation === "superseded"
+    ? `This result applies only to earlier classification ${delivery.classificationRevision}.`
+    : `This result applies to classification ${delivery.classificationRevision}.`;
+  switch (delivery.state) {
+    case "possible-send": return subject + " The note may have been sent. Check delivery before any retry.";
+    case "verified-rejection": return subject + " The destination rejected this attempt. A retry needs a separate decision.";
+    case "confirmed": return subject + " Delivery was confirmed. This does not approve work.";
+  }
+}

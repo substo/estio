@@ -177,7 +177,7 @@ async function matchLibraryFeatures(tx: Pick<Prisma.TransactionClient, "$queryRa
 
 /** Internal only. Called inside the original author's guarded transaction.
  * Never spread this result into a browser response. */
-export async function libraryAssociationSnapshot(tx: Prisma.TransactionClient, projectId: string, note: SavedNote) {
+export async function libraryAssociationSnapshot(tx: Pick<Prisma.TransactionClient, "$queryRaw">, projectId: string, note: SavedNote) {
   const { result, page, links } = await matchLibraryFeatures(tx, projectId, note, true);
   const choices = { eventId: note.eventId, ...result };
   const unavailable = { choices, review: null, identity: null };

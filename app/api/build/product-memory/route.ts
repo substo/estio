@@ -12,6 +12,8 @@ import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, rev
 import { readLibraryNoteFeatures } from "@/lib/build/review-note-features";
 import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/review-note-features-api";
 import { activeOwnerSession, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
+import { readRoutingStatus } from "@/lib/build/routing-owner-status";
+import { routingStatusFor, routingStatusRequest } from "@/lib/build/routing-owner-status-api";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
 import { ownerDiscussions, ownerDiscussionsRequest } from "@/lib/build/subject-discussions-api";
 import { BuildForbidden } from "@/lib/build/project-access";
@@ -23,7 +25,7 @@ const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
-  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest,
+  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -50,6 +52,11 @@ export async function POST(request: Request) {
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
     const entry = { request, actor, sessionId: initial.sessionId };
+    if (input.action === "read-review-note-routing") {
+      const result = await readRoutingStatus(input.eventId, entry);
+      if (result === "busy") return failure(409, "Product memory conflict");
+      return Response.json(routingStatusFor(input.eventId).parse(result), { headers });
+    }
     if (input.action === "suggest-review-note-features") {
       const result = await readLibraryNoteFeatures(input.eventId, entry);
       return Response.json(reviewNoteFeaturesFor(input.eventId).parse(result), { headers });

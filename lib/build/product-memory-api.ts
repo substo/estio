@@ -6,6 +6,7 @@ import type { OwnerDiscussionsRequest } from "./subject-discussions-api";
 import type { OwnerOverviewRequest } from "./product-overview-api";
 import type { ReviewHistoryRequest } from "./review-history-api";
 import type { ReviewNoteFeaturesRequest } from "./review-note-features-api";
+import type { RoutingStatusRequest } from "./routing-owner-status-api";
 import type { ownerMemoryCommand } from "./product-memory-store";
 
 const revision = z.number().int().positive().max(2147483647);
@@ -23,6 +24,7 @@ export type OwnerMemoryRequest =
   | PendingDecisionsRequest
   | ReviewHistoryRequest
   | ReviewNoteFeaturesRequest
+  | RoutingStatusRequest
   | { action: "read"; target: OwnerMemoryTarget; afterPosition?: number }
   | { action: "write"; target: OwnerMemoryTarget; command: z.input<typeof ownerMemoryCommand> };
 
