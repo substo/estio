@@ -15,6 +15,7 @@ async function assets() {
   const bundle = await build({
     stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
       import { createRoot } from "react-dom/client";
+      import { AppShell } from "./components/app-shell/app-shell";
       import { AppHeader } from "./components/app-shell/app-header";
       import { FormScope } from "./components/form/scope";
       import StudioLibraryPage from "./app/(main)/studio/(tenant)/library/page";
@@ -22,7 +23,7 @@ async function assets() {
 
       const query = Object.fromEntries(new URLSearchParams(location.search));
       const app = location.hostname.split(".")[0];
-      const product = location.pathname === "/admin" ? "crm" : "studio";
+      const product = location.pathname.startsWith("/studio") ? "studio" : "crm";
       const channel = query.view === "channels";
       const record = {
         id: "fixture-record", title: channel ? "Example channel" : "Example source", approved: true,
@@ -43,9 +44,19 @@ async function assets() {
 
       function render() {
         const { locationId, role } = window.fixture;
+        if (query.shell) {
+          root.render(<AppShell
+            app={app} product={product}
+            studioLocationId={product === "studio" ? locationId : null}
+            activeLocationId={locationId} locations={[{ id: locationId, name: "Example Location" }]}
+            platformLoginLocations={null} canViewAiUsage={false} aiUsageSessionId={null} macStatus={null}
+            impersonation={null} platformAccess={null} tenantHost={false} locationAdmin={true}
+          ><div className="relative z-10 flex-1 bg-form-canvas">{body}</div></AppShell>);
+          return;
+        }
         root.render(<FormScope><AppHeader
           app={app} product={product}
-          productConfig={{ homeHref: product === "crm" ? "/admin" : "/studio", navGroups: [] }}
+          productConfig={{ homeHref: product === "crm" ? "/admin" : "/studio", navGroups: [], targets: {} }}
           studioLocationId={product === "studio" ? locationId : null}
           activeLocationId={locationId} locations={[{ id: locationId, name: "Example Location" }]}
           platformLoginLocations={null} canViewAiUsage={role === "ADMIN"}
@@ -81,7 +92,7 @@ async function assets() {
       setup(plugin) {
         const mocks: Record<string, string> = {
           "next/link": 'import { createElement, forwardRef } from "react"; export default forwardRef(({ href, prefetch, ...props }, ref) => createElement("a", { href, ref, ...props }));',
-          "next/navigation": 'const router = { push() {}, refresh() {} }; export const useRouter = () => router; export function notFound() { throw new Error("not found"); } export const redirect = notFound;',
+          "next/navigation": 'const router = { push() {}, refresh() {} }; export const useRouter = () => router; export const usePathname = () => location.pathname; export function notFound() { throw new Error("not found"); } export const redirect = notFound;',
           "@/config": "export default { auth: { enabled: true } };",
           "@clerk/nextjs": "export function useAuth() { return window.fixture.auth; }",
           "@clerk/nextjs/server": 'export async function auth() { return { userId: "fixture-owner" }; }',
@@ -89,10 +100,13 @@ async function assets() {
           "@/components/mode-toggle": "export default () => null;",
           "@/components/ai-cost-badge": "export const AICostBadge = () => null;",
           "@/components/notifications/admin-notification-bell": "export const AdminNotificationBell = () => null;",
-          "@/components/product-switcher": "export const ProductSwitcher = () => null;",
           "@/components/tenant-header-selector": `export const TenantHeaderSelector = ({ locations }) => locations[0].name;`,
           "@/components/user-profile": "export const UserProfile = () => null;",
-          "@/app/(main)/admin/_components/admin-navigation": "export const AdminNavigationGroups = () => null;",
+          "@/app/(main)/admin/_components/impersonation-banner": "export const ImpersonationBanner = () => null;",
+          "@/app/(main)/admin/_components/platform-access-banner": "export const PlatformAccessBanner = () => null;",
+          "@/app/(main)/studio/_components/tenant-session-guard": "export const TenantSessionGuard = () => null;",
+          "@/app/(main)/studio/actions": "export async function openEstioStudioLocation(formData) { window.fixture.selectedStudioLocation = formData.get('locationId'); }",
+          "@/components/ai-usage/provider": "export const AiUsageProvider = ({ children }) => children;",
           "@/app/(main)/admin/viewings/sessions/_components/quick-assist-start-button": "export const QuickAssistStartButton = () => null;",
           "@/lib/brand-profile/service": "export async function getBrandProfile() { return {}; }",
           "@/lib/onboarding/auto-open": "export async function onboardingRedirectFor() { return null; }",
@@ -124,14 +138,16 @@ async function setup(context: BrowserContext, fixture: Awaited<ReturnType<typeof
   await context.route("**/*", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: fixture.js });
+    if (path.startsWith("/images/") && path.endsWith(".png")) return route.fulfill({ path: "public" + decodeURIComponent(path) });
     if (path === "/fixture.css") return route.fulfill({ contentType: "text/css", body: fixture.css });
     if (path === endpoint) {
       const headers = route.request().headers();
       calls.push({ tenant: headers["x-studio-tenant"], session: headers["x-studio-session"] });
       return read(route);
     }
-    if (path === "/settings/computer") return route.fulfill({ contentType: "text/html", body: "<h1>Devices</h1>" });
-    if (!["/admin", "/studio", "/studio/library"].includes(path)) throw new Error(`Unexpected fixture request ${path}`);
+    if (path === "/api/studio/product-switch" || path === "/api/studio/tenant-switch") return route.fulfill({ status: 204 });
+    if (path === "/settings/computer" && !new URL(route.request().url()).searchParams.has("shell")) return route.fulfill({ contentType: "text/html", body: "<h1>Devices</h1>" });
+    if (!["/admin", "/admin/conversations", "/studio", "/studio/library", "/settings/computer"].includes(path)) throw new Error(`Unexpected fixture request ${path}`);
     return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>' });
   });
   return { calls, setRead: (fn: typeof read) => { read = fn; } };
@@ -278,5 +294,146 @@ test("expiry, resume, errors and scope changes clear or revalidate the header re
     await page.goto("https://estio.fixture.invalid/studio?member=1");
     await page.getByRole("heading", { name: "Recent sources" }).waitFor();
     assert.equal(await page.getByRole("button", { name: connected }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test("the shared sidebar stays clickable and Settings opens only on activation", { timeout: 60_000 }, async () => {
+  const fixture = await assets();
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 844 } });
+    await setup(context, fixture);
+    const page = await openPage(context);
+    const sidebar = page.locator("[data-app-sidebar]");
+    const settings = sidebar.getByRole("navigation", { name: "Settings" });
+    const trigger = settings.getByRole("button", { name: "Settings" });
+    const devices = settings.getByRole("link", { name: "Devices" });
+    const toggle = sidebar.getByRole("button", { name: /sidebar/ });
+
+    async function checkWidth(width: number) {
+      await page.waitForFunction(expected => document.querySelector("[data-app-sidebar]")?.getBoundingClientRect().width === expected, width);
+      assert.equal(await toggle.getAttribute("aria-expanded"), String(width === 208));
+    }
+
+    async function clickToggleFromContentSide() {
+      const box = (await toggle.boundingBox())!;
+      const position = { x: box.width * 0.8, y: box.height / 2 };
+      await page.mouse.move(box.x + position.x, box.y + position.y);
+      await page.mouse.down();
+      assert.equal(await toggle.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), {
+        x: box.x + position.x, y: box.y + position.y,
+      }), true, "the pressed button still owns the pointer on the content side");
+      await page.mouse.up();
+    }
+
+    await page.goto("https://estio.fixture.invalid/admin/conversations?shell=1");
+    await checkWidth(208);
+    await clickToggleFromContentSide();
+    await checkWidth(68);
+    await page.reload();
+    await checkWidth(68);
+    await page.goto("https://estio.fixture.invalid/studio?shell=1");
+    await checkWidth(68);
+    await page.goto("https://estio.fixture.invalid/settings/computer?shell=1");
+    await checkWidth(68);
+    await trigger.hover();
+    await trigger.focus();
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+    assert.equal(await devices.count(), 0);
+
+    await trigger.click();
+    await devices.waitFor();
+    assert.equal(await devices.getAttribute("aria-current"), "page");
+    await trigger.click();
+    await devices.waitFor({ state: "hidden" });
+    await trigger.press("Space");
+    await devices.focus();
+    await devices.press("Escape");
+    await devices.waitFor({ state: "hidden" });
+    assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+    await trigger.press("Enter");
+    await devices.waitFor();
+    await page.reload();
+    await checkWidth(68);
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+    assert.equal(await devices.count(), 0);
+
+    await clickToggleFromContentSide();
+    await checkWidth(208);
+    await page.reload();
+    await checkWidth(208);
+
+    const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await setup(mobileContext, fixture);
+    const mobilePage = await openPage(mobileContext);
+    await mobilePage.goto("https://estio.fixture.invalid/settings/computer?shell=1");
+    assert.equal(await mobilePage.evaluate(() => document.documentElement.scrollWidth), 390);
+    await mobilePage.getByRole("button", { name: "Open menu" }).click();
+    const sheet = mobilePage.getByRole("dialog");
+    const mobileSettings = sheet.getByRole("navigation", { name: "Settings" });
+    const mobileTrigger = mobileSettings.getByRole("button", { name: "Settings" });
+    const mobileDevices = mobileSettings.getByRole("link", { name: "Devices" });
+    assert.equal(await mobileTrigger.getAttribute("aria-expanded"), "false");
+    assert.equal(await mobileDevices.count(), 0);
+    await mobileTrigger.tap();
+    await mobileDevices.waitFor();
+    await mobileTrigger.press("Enter");
+    await mobileDevices.waitFor({ state: "hidden" });
+    await mobileTrigger.press("Space");
+    await mobileDevices.press("Escape");
+    assert.equal(await mobileTrigger.evaluate(button => button === document.activeElement), true);
+    assert.equal(await mobileTrigger.getAttribute("aria-expanded"), "false");
+    assert.equal(await sheet.getAttribute("data-state"), "open");
+    await mobileTrigger.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+  } finally { await browser.close(); }
+});
+
+test("the 68px rail shows one direct switch with the current product and an accessible destination", { timeout: 60_000 }, async () => {
+  const fixture = await assets();
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 844 } });
+    await context.addInitScript(() => localStorage.setItem("admin-sidebar-collapsed", "true"));
+    await setup(context, fixture);
+    const page = await openPage(context);
+    const sidebar = page.locator("[data-app-sidebar]");
+    const switcher = sidebar.getByRole("group", { name: "Switch product" });
+    for (const app of ["estio", "substo"]) {
+      for (const product of ["crm", "studio"]) {
+        await page.goto(`https://${app}.fixture.invalid/${product === "crm" ? "admin" : "studio"}?shell=1`);
+        await page.waitForFunction(() => document.querySelector("[data-app-sidebar]")?.getBoundingClientRect().width === 68);
+        const rail = (await sidebar.boundingBox())!;
+        const current = product === "crm" ? "CRM" : "Studio";
+        const destination = product === "crm" ? "Studio" : "CRM";
+        const other = switcher.getByRole("button", { name: `Switch to ${destination}` });
+        assert.equal(await switcher.getByRole("button").count(), 1);
+        assert.equal(await other.getAttribute("title"), `Switch to ${destination}`);
+        assert.equal(await other.innerText(), current);
+        assert.equal(await other.locator("svg[aria-hidden=true]").count(), 1);
+        const box = (await other.getByText(current, { exact: true }).boundingBox())!;
+        assert.ok(box.width > 20 && box.height > 8, `${current} is visibly labelled`);
+        assert.ok(box.x >= rail.x && box.x + box.width <= rail.x + rail.width, `${current} fits the rail`);
+        await sidebar.getByRole("link").first().focus();
+        await page.keyboard.press("Tab");
+        assert.equal(await other.evaluate(button => button === document.activeElement), true);
+        const activate = (app === "estio") === (product === "crm")
+          ? () => other.click()
+          : () => page.keyboard.press("Enter");
+        if (app === "estio" && product === "crm") {
+          await activate();
+          await page.waitForFunction("window.fixture.selectedStudioLocation === 'location-a'");
+        } else {
+          const target = product === "crm" ? "/api/studio/product-switch" : "/api/studio/tenant-switch";
+          const request = page.waitForRequest(request => new URL(request.url()).pathname === target);
+          await activate();
+          const submitted = await request;
+          assert.equal(submitted.method(), "POST");
+          const fields = new URLSearchParams(submitted.postData()!);
+          assert.equal(fields.get("product"), product === "crm" ? "studio" : "crm");
+          assert.equal(fields.get(product === "crm" ? "brandId" : "locationId"), "location-a");
+        }
+      }
+    }
   } finally { await browser.close(); }
 });

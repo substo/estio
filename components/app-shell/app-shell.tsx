@@ -92,7 +92,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
                 className={collapsed ? "justify-center" : "min-w-0"}
               />
             }
-            switcher={<ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-3.5" : "mx-3"} targets={productConfig.targets} />}
+            switcher={<ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-2" : "mx-3"} targets={productConfig.targets} />}
             navigation={<AdminNavigationGroups collapsed={collapsed} groups={groups} locationAdmin={shell.locationAdmin} />}
             footer={<AdminNavigationGroups label="Settings" collapsed={collapsed} groups={footerGroups} />}
           />

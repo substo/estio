@@ -33,3 +33,16 @@ test("document product handoffs use native POST forms and preserve the workspace
   assert.match(html, /name="locationId" value="workspace-a"/);
   assert.doesNotMatch(html, /javascript:|\$ACTION/);
 });
+
+test("the compact switch shows the current product and links directly to the other product", () => {
+  for (const [active, current, other, href] of [
+    ["crm", "CRM", "Studio", "/studio"],
+    ["studio", "Studio", "CRM", "/admin"],
+  ] as const) {
+    const html = render({ active, compact: true, targets: { crm: { href: "/admin", document: true }, studio: { href: "/studio" } } });
+    assert.equal(html.match(/<a /g)?.length, 1);
+    assert.ok(html.includes(`href="${href}"`));
+    assert.ok(html.includes(`aria-label="Switch to ${other}"`));
+    assert.ok(html.includes(`<span>${current}</span>`));
+  }
+});

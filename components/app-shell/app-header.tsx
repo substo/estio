@@ -60,7 +60,15 @@ export function AppHeader({
         <SheetTrigger className={formButtonClass({ variant: "ghost", size: "icon", className: "lg:!hidden" })} aria-label="Open menu">
           <Menu aria-hidden="true" />
         </SheetTrigger>
-        <SheetContent side="left" className="flex w-[85vw] max-w-[320px] flex-col gap-0 border-0 p-0">
+        <SheetContent
+          side="left"
+          className="flex w-[85vw] max-w-[320px] flex-col gap-0 border-0 p-0"
+          onEscapeKeyDown={event => {
+            if (event.target instanceof Element && event.target.closest('[data-nav-disclosure="open"]')) {
+              event.preventDefault()
+            }
+          }}
+        >
           <SheetHeader className="p-4 pb-2 text-left">
             <SheetTitle className="fm-h3">
               <Link href={productConfig.homeHref}>{appIdentity(app).name}</Link>
