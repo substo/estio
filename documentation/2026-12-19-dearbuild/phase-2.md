@@ -89,7 +89,7 @@ Included `46172f7c` from `t3/dearbuild-daily-selection` as `23540e9d`. The [sele
 
 - **2.1b4c** verifies incoming inventory on the server against independent evidence for the registered repository and reviewed revision. A valid worker request alone cannot establish that the submitted map is complete.
 - **2.1b5b2** binds each dispatch and completion to a specific claim attempt. Keep the stable action ID for private receipts and recovery. Reject delayed messages from earlier attempts even when the worker and job are unchanged.
-- **2.1b5c** covers lease renewal, stop, completion, capacity fallback, drafts and review proposals. Check stale retries and failure after partial writes.
+- Distinguish out-of-order progress under the same live lease from messages that arrive after a lease ends. Confirm a stopped writer independently before any takeover. Expiry alone cannot authorize a retry.
 - Bind authenticated worker identity to project, repository and permitted operations. Verify the approved source on the server before replacing the map. Tie a watch report to the poll, worker, project and reference revision that requested it.
 - Isolate checkpoints, cached evidence and delivery artifacts by trusted identity. Preserve earlier files during recovery. Check admission and revocation on every independent loop before enabling execution. Keep the pilot constraint through the 2.1b6 audit.
 
@@ -120,3 +120,19 @@ Added a [regression test](../../lib/build/daily-scope.db.test.ts) at `5e6f1f2a`.
 The [combined suite](combined-checks.md) passed 290 Node tests with zero skips, seven recovery tests and focused strict TypeScript. The additional map check stored 2,436 records, 9,161 links and 161 pages. A second reconciliation changed zero records. The workspace hid the receipt and rejected reuse of the synthetic authorization. Both scratch copies and the disposable clusters were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim.
 
 The current action protocol cannot distinguish a delayed receipt from a later compatible retry by the same worker. Task 2.1b5b2 owns that change. Authentication of worker identity and live operation remain separate. No live database, actual conversation action, service activation, full application build, push or deployment occurred.
+
+## Task 2.1b5c — Renewals, stop and completion
+
+Included `46bd3205` from `t3/dearbuild-worker-leases` as `e9197e7f`. The [lease checks](worker-leases.md) cover the project, task, worker, lease token, approval and deadline. The server checks the deadline after lock waits and at the final write. A late failure rolls back the transaction, including quota, draft and proposal changes. A stop acknowledgement can close a revoked lease without accepting work.
+
+Extended the [database test](../../lib/build/worker-leases.db.test.ts) at `6a471287`. A delayed heartbeat could not overwrite a returned result, renew a reassigned job with the old token or reopen work after a stopped acknowledgement. The tests compared control, job, node and conversation rows before and after each rejected message. These checks do not order progress messages under one still-valid token. They cannot prove that a remote process stopped.
+
+All 302 Node tests passed with zero skips, together with seven recovery tests, focused strict TypeScript and Git whitespace checks. The [separate map rehearsal](combined-checks.md) covered 2,436 records, 9,161 links and 161 pages. Repeat reconciliation made no changes. The test confirmed the receipt stayed private and the authorization could not be reused. Fixture copies, generated clients and disposable PostgreSQL clusters were removed. The clean task checkout remains unpublished and had no build output to reclaim. No shared database, full application build, worker activation, push or deployment occurred.
+
+## Task 2.2 — Keep product identity through changes
+
+The [current Product view](../../lib/build/features.ts) uses stored IDs for confirmed features. It derives process keys from display names and can infer an area from a task story. A rename can change those keys. Two unrelated processes can also have the same label. The first example follows Studio Library → Add source. An owner wants a duplicate URL to keep the existing human note. A rename must keep that decision attached to the same feature.
+
+1. **2.2a — Resolve identity offline.** Use authorized records and synthetic tests while the remaining 2.1 controls are under development. Prefer explicit IDs and confirmed aliases. Keep edition and project restrictions. Show ambiguous matches for review. A route move or similar name alone cannot transfer a decision.
+2. **2.2b — Persist confirmed identity.** After the project access checks, reuse existing nodes and edges. Keep the stable ID across renames. Retain previous names and approved keys with their source. Require an expected revision on edits. Test conflicting names, overlapping projects, retries, old links and a restored database.
+3. **2.2c — Connect the Product view and conversations.** Resolve approved prior links to the same subject. Preserve the old view of moved pages. Keep proposals separate when ownership is uncertain. Check a fresh conversation, the original task and both edition filters before adding decision history in 2.3.
