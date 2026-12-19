@@ -61,3 +61,20 @@ grep -q '^# skipped 0$' result.log
 All 63 focused tests passed with zero skips on staged tree `300b0eb2da543f8c0af08aeeb1a53efb30bd4f98`. Strict targeted TypeScript and `git diff --cached --check` passed. Only this evidence file changed afterward. The exit trap removed the temporary source archive and generated client.
 
 The checks use synthetic data, Node 26.6.0, Chrome 159.0.8154.108, PostgreSQL 17.10, Prisma Client 6.19.2 and TypeScript 5.9.3. They exclude live sign-in, Next HTTP dispatch, proxies, real capture, physical touch, screen readers and release verification. No shared database, agent, provider, work dispatch, full build, push or deployment was involved.
+
+## Local integration with delivery status
+
+The owner controls entered the local candidate at `b3b2db8e` from `e8451870`. The [conditional handoff test](routing-conditional-handoff.md) followed at `d0bba04d` from `a19d2b0a`. The two tests cover different kinds of lost replies.
+
+| Lost reply | What the owner can verify | What stays unchanged |
+| --- | --- | --- |
+| The first filing succeeded but its reply never reached the browser. | An explicit retry returns receipt 1. The fresh review shows the later removal at revision 3. | The correction history has no duplicate. The original comment and goal remain intact. |
+| A simulated destination accepted a request but its reply never reached the consumer. | The status stays uncertain until the original attempt receives verified evidence. A subsequent correction remains current. | The earlier confirmation stays with revision 1. The simulated destination accepts the request once. |
+
+For the first case, a temporary extension to the [owner journey](../../app/(main)/dearbuild/filing-owner-journey.browser.test.ts) called the real Product memory handler with `read-review-note-routing` and the same event ID. The test read the record immediately before retry, after the fresh review and after the final removal. Revisions 3, 3 and 6 all showed an unfiled, undecided comment. Delivery remained unknown with no local attempt evidence. The test did not infer delivery from a filing receipt.
+
+For the second case, the [offline transport](../../lib/build/routing-conditional-handoff.db.test.ts) used synthetic permission and destination evidence. It reconnected to the database within one test process. A real restart and the actual harness still need independent verification. Neither test started a job.
+
+The combined browser and database run at `b3b2db8e` passed **229 tests with zero skips**. Focused strict TypeScript passed. Use the reproduction steps above with the [pre-association and pre-inbox clients](association-next-route.md#combined-verification). Add the access denial and Library owner browser suites, all routing suites at that revision, and the history, association and Product memory database tests. The three delivery reads were temporary assertions inside the same journey. Each private Prisma schema retained the existing `SetNull` warning.
+
+At `d0bba04d`, the conditional handoff and subject discussion database suites passed **27 tests with zero skips**. Focused strict TypeScript and Git whitespace checks passed. Both clean, unpublished task checkouts remain registered for integration. Neither had application build output.
