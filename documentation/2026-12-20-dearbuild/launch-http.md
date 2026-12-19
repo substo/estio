@@ -78,3 +78,28 @@ python3 scripts/local-heavy-work.py run typecheck nice -n 18 zsh "${script:?miss
 git diff --check
 git diff --cached --check
 ```
+
+## Local integration with the existing browser and note services
+
+The test candidate combines these local changes.
+
+| Change | Source | Candidate |
+| --- | --- | --- |
+| Review reservation handler | `d83fcea3` | `51d3da1f` |
+| [Private consent storage](guidance-consent-storage.md) | `51cfe762` | `90dc78f4` |
+| [Reserved note service](reserved-note.md) | `27d2ec5b` | `a6d61aec` |
+| [Shared filing revision checks](feature-comments-view.md#shared-revision-verification) | `702b0d8f` | `5c40d337` |
+
+Both initial runs showed a 403 in the ordinary session check. The fixture generated its own random selector before using the HTTP handler. The reserved bit could select the opposite mode. At `994e232f`, the [test](../../lib/build/review-document-binding.db.test.ts) uses the ordinary HTTP issuer and exchange. It checks the selector format and confirms that a valid session still lacks document evidence. No runtime rule changed in this correction.
+
+The combined run passed 386 tests with zero skips, focused strict TypeScript and Git whitespace checks. Use the five isolated clients in the [consent storage guide](guidance-consent-storage.md#local-checks). The earlier Build migration rehearsal at `90dc78f4` passed on empty, populated, repeated and restored fixtures. The existing required-field warning for `SetNull` remains.
+
+Use the server suites above without the Chrome exclusion. Include the following additional tests. Limit concurrency to one and use a 90-second test timeout. Include the Workspace and added browser entry points in the strict typecheck.
+
+```zsh
+tests/dearbuild-picker/{review-note-transport,review-handshake,review-page-entry}.browser.test.ts
+'app/(main)/dearbuild/'{filed-comments,filed-comments-owner-journey,filing-owner-journey,review-note-filing}.browser.test.ts
+lib/build/{review-reserved-note.db,review-guidance-consent.db,review-guidance.db,review-note-association-storage.db,product-memory.db}.test.ts
+```
+
+The existing browser tests cover the original launch modes. The reserved HTTP and note checks use separate injected fixtures. No browser test here proves a complete reserved launch and save. No production verifier, live authentication, deployment lock or shared permission was exercised. The application still passes null evidence.

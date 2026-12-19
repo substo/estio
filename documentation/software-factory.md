@@ -176,7 +176,7 @@ Filing stays disabled without a separate server key. The [local proxy checks](20
 
 The [private consent table](2026-12-20-dearbuild/guidance-consent-storage.md) has no application caller. Keep proposal submission disabled until one transaction saves all three rows and every review path checks the link.
 
-The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The browser prototype still uses a test store. The service needs a private transport and verified publication before live use.
+The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The [Review handler](2026-12-20-dearbuild/launch-http.md) can issue and collect a reservation in tests. It requires independent server evidence. The application supplies none. Drain old grants and sessions before any protocol change.
 
 The [reserved note service](2026-12-20-dearbuild/reserved-note.md) needs independent capture evidence and a deployment lock through commit. Keep saves disabled.
 
