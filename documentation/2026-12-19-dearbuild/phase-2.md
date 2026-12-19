@@ -1003,3 +1003,18 @@ A temporary copy of the [briefing fixture](../../lib/build/briefing-pull.db.test
 3. **New owner conversations** — An unassigned question needs a separate scoped authorization. The current reader accepts only the first owner-approved implementation attempt. Never fabricate a job or treat a supplied thread ID as permission. Confirm the selected scope before sharing private evidence with a new harness.
 
 Live T3 integration remains unsupported. The pilot has no production verifier for the process, active run, model or assignment. No shared grant, model call, agent instruction or worker setting changed.
+
+## Two ways to start with product guidance
+
+At `4673370f`, the local candidate supports separate reads for an assigned implementation and a first question. Both use the same approved product memory. The tests simulate harness identity and authorization. No production harness receives guidance.
+
+| Starting point | Local result | Permission boundary |
+| --- | --- | --- |
+| [Approved task](local-briefing-bridge.md) · `5a12819b` integrated as `e9492808` | A synthetic process received the cited block before its first input. A later pre-edit read included a second decision after acceptance. | The private pipe belongs to one enrolled run. A stopped job, changed assignment, invalid receipt or revocation blocks delivery. |
+| [First question](new-conversation-briefing.md) · `a345648c` integrated as `4673370f` | “Improve how we add videos.” found **Import video** after the **Add source** rename. The first result contained only a private selection for owner review. | Confirmation requires separate authority for the exact question, destination, selected feature, revision and edition. The operation creates no job or discussion. |
+
+In the first-question fixture, the selected Estio feature returned decision 4 and feedback 1. Substo returned its own decision 2. A later draft stayed out. A change to the original question, including whitespace, invalidated its grant. The 512-unit limit applies to this lookup. Do not silently truncate the owner message.
+
+**Next acceptance.** Connect the first-question reader to one reserved empty run in a disposable harness. Preserve the entire authorized question. Hold the output if the destination changes or receives another message. Retain the owner selection in DearBuild until disclosure is authorized. The assigned-task adapter cannot substitute for this first read. A real integration still needs trustworthy enrollment and conditional delivery.
+
+The [combined checks](combined-checks.md) used a temporary source archive, private Prisma clients, simulated Clerk and disposable PostgreSQL. All 157 selected history, briefing, routing and memory tests passed with zero skips. Strict targeted TypeScript passed. The two clean task checkouts remain registered and retained for unpublished integration.

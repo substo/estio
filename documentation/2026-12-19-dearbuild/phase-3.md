@@ -325,3 +325,22 @@ All 38 selection and transport tests passed with zero skips on the final repeat.
 The first extension replaced the simulated request headers as soon as the editor closed. This caused an outstanding End request to return 403. The corrected test waited for its response before changing the simulated request context. Local exit alone cannot establish server termination.
 
 The new document exchange still needs a compatible browser fixture. Exercise issue, exchange, check, save and exit under the same evidence provider. Recheck a changed release and a lost receipt. Verify the [routing examples](phase-4.md#41--route-a-saved-library-note) only after an authorized feature match. This change made no live request, release merge, push or deployment. The clean task checkout remains unpublished and retained. It has no application build output.
+
+## 3.5a2 — Read saved comments from the workspace
+
+Local revision `92ec320c` includes `66f81ec2`. The [private Product memory API](review-history-api.md) lists up to 20 recent references. Only an explicit detail read returns the original comment, optional goal, target and recorded release. An absent note and an inaccessible note return the same result. The application still needs the Saved comments view.
+
+All memory actions now check the active Clerk session before reading the request body. Only the two history reads also require the original author and current pilot owner membership. The owner needs no selected Studio Location to read an existing observation. Opening Library Review still requires one. The memory switch stays disabled by default.
+
+The [Library owner journey](library-owner-flow.md) passed all five checks on the combined candidate with the stronger session check. It covered the rename, separate editions, Talk preview, lost receipt and replacement decision through actual handlers. The run used offline Chrome with GPU acceleration disabled, simulated Clerk and disposable PostgreSQL. It did not exercise the future Saved comments view.
+
+## 3.4b2c4 — Combine document proof with the picker
+
+The browser change at `d4217ae6` depends on `180e2b40`. Its prerequisite has the same stable patch ID as `fc5f14e1`. Include the server change once. Hold the pair outside this candidate until the following combined check passes.
+
+- Resolve the overlapping browser test and React fixture. Preserve both the live selection reader and the original document reference. Supply a different reference to each Library tab.
+- Update the new [history API test](../../lib/build/review-history-api.db.test.ts) to use the document-aware handler for the full Review session. A single capture callback no longer satisfies the contract.
+- Verify a full offline journey. Select **Add source**, save, lose the response, retry and finish the HTTP End request. Open a new owner session without a Location. Read exactly one reference and compare its full detail with the original capture.
+- Reject a cross-tab replay, changed publication and revoked authority. Keep the application closed until the real page, ingress and publication checks pass.
+
+Both task checkouts remain clean, registered and retained. Neither checkout had application build output. No push, release integration, deployment or switch change occurred.
