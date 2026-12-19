@@ -156,7 +156,7 @@ export async function snapshot(project: BuildProjectContext) {
     db.buildNode.findMany({ where: { projectId }, orderBy: { id: "asc" }, select: { id: true, revision: true, spec: true } }),
     db.buildEdge.findMany({ where: { projectId, scopedFrom: { projectId }, scopedTo: { projectId } },
       select: { id: true, fromId: true, toId: true, kind: true, evidence: true } }),
-    db.buildJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" }, take: 200,
+    db.buildJob.findMany({ where: { projectId }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 200,
       select: { ...jobFields, createdAt: true, updatedAt: true, attempt: true } }),
     liveRelease(),
   ]);

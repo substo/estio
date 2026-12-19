@@ -19,7 +19,7 @@ async function currentMap(tx: Prisma.TransactionClient, projectId: string) {
     SELECT id, state, "updatedAt", spec, jsonb_build_object(
       'story', checkpoint->'story', 'workflow', jsonb_build_object('state', checkpoint#>'{workflow,state}'),
       'merge', jsonb_build_object('state', checkpoint#>'{merge,state}')) AS checkpoint
-    FROM "BuildJob" WHERE "projectId" = ${projectId} ORDER BY "createdAt" DESC LIMIT 200`;
+    FROM "BuildJob" WHERE "projectId" = ${projectId} ORDER BY "createdAt" DESC, id ASC LIMIT 200`;
   return productMap({ nodes: nodes.map(workspaceNode), edges, jobs: jobs.map(job => ({
     ...job, updatedAt: job.updatedAt.toISOString(), spec: jobSpec.parse(job.spec),
   })) });

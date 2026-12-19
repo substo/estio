@@ -4,7 +4,7 @@ import { jobSpec, nodeSpec } from "./contract";
 import { externalCommand, trackExternal } from "./external";
 import { productHash, type ProductLinkQuery } from "./product-links";
 import { projectForDatabaseOperator, projectIdOf } from "./project-access";
-import { buildTestDatabase } from "./test-postgres";
+import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const feature = nodeSpec.parse({
@@ -23,23 +23,11 @@ const job = (id: string) => ({ kind: "job" as const, id });
 const display = (id: string) => ({ kind: "display" as const, id });
 
 test("resolve Product links in the authenticated pilot snapshot", { skip: !bin }, async t => {
-  const { db, sql } = await buildTestDatabase(t, bin!);
-  sql("-c", `CREATE TYPE "AuthRealm" AS ENUM ('estio','substo');
-    CREATE TYPE "PlatformRole" AS ENUM ('STANDARD','PLATFORM_ADMIN');
-    ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
-    INSERT INTO "User" VALUES ('private-operator','estio','PLATFORM_ADMIN','clerk'),('member','estio','STANDARD','other')`);
-
-  // Simulate Next and Clerk request inputs only. Exercise the real host, realm, account and transaction checks.
-  const session = { host: "estio.co", userId: "clerk", actor: null as object | null };
-  function mockModule(name: string, exports: object) {
-    const path = require.resolve(name), previous = require.cache[path];
-    require.cache[path] = { exports } as NodeModule;
-    t.after(() => { if (previous) require.cache[path] = previous; else delete require.cache[path]; });
-  }
-  mockModule("server-only", {});
-  mockModule("next/headers", { headers: async () => new Headers({ host: session.host }) });
-  mockModule("@clerk/nextjs/server", { auth: async () => session });
-
+  const fixture = await buildTestDatabase(t, bin!);
+  const { db, sql } = fixture;
+  const { session } = await buildTestAdmin(t, fixture, "private-operator");
+  sql("-c", `INSERT INTO "User" VALUES ('member','estio','STANDARD','other')`);
+  const { snapshot } = await import("./store");
   const { resolveProductLink: resolve } = await import("./product-links.server");
   const { confirmProductIdentity: confirm, newProcessId } = await import("./product-identity-store");
   const project = projectForDatabaseOperator(), projectId = projectIdOf(project);
@@ -77,12 +65,17 @@ test("resolve Product links in the authenticated pilot snapshot", { skip: !bin }
   await t.test("a real external job wins the raw fragment even after leaving the latest 200", async () => {
     const raw = new URL(external.link, "https://estio.co").hash;
     assert.deepEqual(await link(raw), job(id));
+    const time = Date.now() + 1000;
     await db.buildJob.createMany({ data: Array.from({ length: 201 }, (_, n) => ({
       projectId, id: "recent-" + n, key: "recent-" + n, state: "done", spec,
-      createdAt: new Date(Date.now() + n + 1000), approval: { nodes: [] },
-      checkpoint: { story: { area: "Video library", concept: "Private story", updatedAt: "today" } },
+      createdAt: new Date(time + Math.max(n, 1)), approval: { nodes: [] },
+      checkpoint: { story: { area: n < 2 ? "At cutoff " + n : "Video library", concept: "Private story", updatedAt: "today" } },
     })) });
-    const recent = await db.buildJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" }, take: 200 });
+    // The last place in the window is tied. Both readers must choose the same job.
+    const { jobs: recent } = await snapshot(project);
+    assert.equal(recent.at(-1)?.id, "recent-0");
+    assert.deepEqual(await link("#area:at-cutoff-0"), display("area:at-cutoff-0"));
+    assert.deepEqual(await link("#area:at-cutoff-1"), unknown);
     assert.equal(recent.length, 200);
     assert.ok(!recent.some(row => row.id === id));
     for (const app of ["estio", "substo"] as const) {
