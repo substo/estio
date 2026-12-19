@@ -164,7 +164,7 @@ Task 2.6c1 tested a read for one assigned task. A local adapter still needs inde
 
 Task 2.6c3a separates the first question from task approval. Live use still requires verified enrollment and revocable owner permission for each disclosure.
 
-Task 3.5a2 supplies the private history API. Task 3.5a3 shows the original Library comments. Task 3.5b3 lets the owner compare features. Task 3.5c1 stores corrections. The [3.5c2 service](2026-12-19-dearbuild/review-note-association.md) checks the owner and complete feature list again before saving. The private filing handler, owner controls and signed-in acceptance remain open.
+Task 3.5a2 supplies the private history API. Task 3.5a3 shows the original Library comments. Task 3.5b3 lets the owner compare features. Task 3.5c1 stores corrections. The [3.5c2 service](2026-12-19-dearbuild/review-note-association.md) checks the owner and complete feature list again before saving. The [3.5c3 API](2026-12-20-dearbuild/association-owner-api.md) supports filing, correction, removal and history. Filing stays disabled without a separate server key. Owner controls and signed-in acceptance remain open.
 
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 

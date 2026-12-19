@@ -33,7 +33,7 @@ The local task checkout remains clean, registered and retained for integration. 
 
 ## Owner service and routing
 
-**20 December 2026 · Local candidate `bb1f3513`.** The [owner service](../2026-12-19-dearbuild/review-note-association.md) and [routing reader](association-routing.md) now operate on the same saved choices. Neither has a live caller. The private filing endpoint and owner controls remain pending.
+**20 December 2026 · Local candidate `bb1f3513`.** The [owner service](../2026-12-19-dearbuild/review-note-association.md) and [routing reader](association-routing.md) now operate on the same saved choices. Neither has a live caller. This check preceded the [filing endpoint](#private-filing-api).
 
 | Change | Task commit | Local commit | Verified result |
 | --- | --- | --- | --- |
@@ -56,3 +56,29 @@ Both positive reads withheld delivery because coverage was incomplete. A future 
 - At `bb1f3513`, 69 tests passed, including the temporary service-to-reader case above. The runs overlap. All three had zero skips. Focused strict TypeScript and Git whitespace checks passed.
 
 The [isolated setup](../2026-12-19-dearbuild/combined-checks.md) used temporary source archives, private Prisma clients, simulated Clerk and disposable PostgreSQL. All three clean task checkouts are registered and retained for integration. None had application build output. No shared key was provisioned. No live service, shared database, agent delivery, full application build, release merge, push or deployment was involved.
+
+## Private filing API
+
+**20 December 2026 · Local candidate `074eecc3`** includes task `cf8d436f`. The [private POST](association-owner-api.md) accepts an explicit owner choice for one original Library note. It returns a receipt for that change. Read the current state separately after each receipt. Filing never approves a task or sends a message.
+
+A scratch extension to the [HTTP fixture](../../lib/build/review-note-association-api.db.test.ts) added two Estio discussions and a Substo discussion for the same search feature. The real middleware and handler saved each change in disposable PostgreSQL. The [routing reader](../../lib/build/routing-association.ts) checked each result under the same simulated owner.
+
+| Step | Saved state | Related discussion |
+| --- | --- | --- |
+| The session changed during commit. The first response withheld the receipt. | Revision 1 kept the import idea. | Estio import only. |
+| Two corrections competed. One succeeded and the other returned 409. | Revision 2 kept the winning search request. | Estio search only. |
+| The owner removed the choice and retried the initial command. | The API returned receipt 1. Revision 3 remained unfiled. | None. The reader withheld the result. |
+
+The seven fixture checks passed. The two positive reads reported incomplete coverage and unknown delivery. The original observation, discussions, jobs, guidance, graph and control stayed unchanged.
+
+### Remaining acceptance
+
+- Verify the original public request through stock Next.js. The in-process tests supply the exact public URL. A local URL reconstructed behind the proxy can cause a denial before filing.
+- Use the existing Workspace access boundary. An authorized disabled response keeps read-only comparison available. A loss of access clears the private workspace.
+- Let the owner inspect every purpose before choosing one. Show the difference between an earlier receipt and the current choice. Require explicit removal and deliberate retries.
+
+### Combined verification
+
+All **302 tests passed with zero skips**. Focused strict TypeScript and Git whitespace checks passed. Use the [3.5c3 isolated recipe](association-owner-api.md#local-verification). Include the routing association, work evidence and preview tests. Include the four [Saved comments browser suites](compare-owner-journey.md#reproduce) with GPU acceleration disabled in the private copy. The scratch check above reused seven tests and added routing assertions.
+
+Three private Prisma clients passed validation and generation. Each schema retained its earlier warning about `SetNull` on a required field. The previous reader matched the original notes. The clean, unpublished task checkout remains registered and retained for integration. It had no application build output. No live sign-in, shared key, proxy change, worker, full application build, push or deployment was involved.
