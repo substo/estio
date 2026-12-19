@@ -12,8 +12,8 @@ export async function GET(request: Request) {
     if (doc !== null) return response(await guidanceDoc(actor.project, doc));
     if (job !== null || file !== null) return response(await jobFile(actor.project, job ?? "", file ?? ""));
     const one = params.get("talk");
-    if (one) return response(await talk(one));
-    const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(), pastTalks()]);
+    if (one !== null) return response(await talk(actor.project, one));
+    const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(actor.project), pastTalks(actor.project)]);
     return response({ ...state, talks: conversations, pastTalks: past });
   } catch (error) { return failure(error); }
 }
