@@ -6,12 +6,10 @@ import db from "../db";
 import { requestParams } from "./http";
 import { checkOperator, json, mutateAsOperator, requireCondition } from "./store";
 import { Prisma } from "@prisma/client";
-import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
-import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
 import { edgeSpec, featureId, id, nodeSpec, primaryArea, processId, productName } from "./contract";
 import { ownerRequestActor } from "./owner-request";
 import { ownerIdentityRequest, type OwnerIdentityRequest } from "./product-identity-api";
-import { pageRoute } from "./experience";
+import { reviewFeaturePage, scannedPageApp } from "./product-identity-page";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
 
@@ -24,13 +22,7 @@ type Edition = "estio" | "substo";
 function evidenceApp(nodeId: string, spec: Node): Node["app"] | undefined {
   if (spec.app !== "both") return spec.app;
   if (!nodeId.startsWith("file-") && spec.naming !== "derived" && !spec.observed.startsWith("Drafted by review ")) return "both";
-  const route = spec.route;
-  if (spec.kind !== "page" || !route || route === "/" || spec.sourceRefs.length !== 1 ||
-      pageRoute(spec.sourceRefs[0]) !== route) return;
-  if (isLegacyWebsitePath(route)) return "substo";
-  if (isEstioWebsiteSessionPath(route) || /^\/\[domain\](?:\/|$)/.test(route)) return "estio";
-  if (!isEstioAppPath(route)) return;
-  return classifySubstoRoute(route) === "blocked" ? "estio" : "both";
+  return scannedPageApp(spec);
 }
 
 // Match Product's process display convention. A slug is only a review hint.
@@ -139,6 +131,16 @@ export async function lookupProductIdentity(input: z.input<typeof lookup>) {
   return withProductIdentityRead(actor, (_tx, _projectId, resolve) => resolve(input));
 }
 
+function unobservedSubject(command: Extract<OwnerIdentityRequest, { purpose: string }>) {
+  const { primaryArea, purpose } = command;
+  return {
+    kind: command.action === "assign-process" ? "process" : "feature", purpose, intent: purpose,
+    product: primaryArea === "Studio" ? "studio" : primaryArea === "CRM" ? "crm" : "shared",
+    journey: "Not described", observed: "No implementation evidence", freshness: "unknown",
+    sourceRevision: "unobserved", sourceRefs: [], checks: [],
+  };
+}
+
 export async function confirmProductIdentity(request: Request, input: OwnerIdentityRequest, issued?: BuildAdmin) {
   requireCondition(request?.method === "POST", "Operator request required");
   const actor = issued ? await ownerRequestActor(request, issued) : await getAdminProject(request);
@@ -146,7 +148,10 @@ export async function confirmProductIdentity(request: Request, input: OwnerIdent
   requestParams(request);
   const projectId = projectIdOf(actor.project);
   const command = ownerIdentityRequest.parse(input);
-  const { id, revision, name, app, primaryArea, aliases, priorKeys } = command;
+  const { id, name, app, primaryArea } = command;
+  if (command.action === "create-feature-from-page" && (!issued || process.env.DEARBUILD_OWNER_IDENTITY_ENABLED !== "1"))
+    throw new BuildForbidden();
+  const select = { id: true, revision: true };
   const run = (receiptOnly: boolean) => mutateAsOperator(actor, async tx => {
     const where = { projectId_id: { projectId, id } };
     const [row] = await tx.$queryRaw<{ revision: number; spec: unknown }[]>`
@@ -156,6 +161,24 @@ export async function confirmProductIdentity(request: Request, input: OwnerIdent
     // including earlier confirmations and source evidence.
     const stored = row?.spec as Node | undefined;
     const history = stored?.productIdentity;
+    if (command.action === "create-feature-from-page") {
+      requireCondition(row || !receiptOnly, "Feature assignment unavailable");
+      const link = await reviewFeaturePage(tx, actor, command, !!row);
+      // Reconstruct the entire first assignment. Only its server time comes
+      // from the existing record. A changed node or edge needs a new review.
+      const entry = { actorId: actor.internalUserId, at: history?.confirmations[0].at ?? new Date().toISOString(),
+        revision: 1, aliases: [], priorKeys: [] };
+      const spec = nodeSpec.parse({ ...unobservedSubject(command), name, app, naming: "owner", coverage: "confirmed",
+        productIdentity: { version: 1, primaryArea, confirmations: [entry] } });
+      if (row) {
+        requireCondition(row.revision === 1 && isDeepStrictEqual(row.spec, spec), "Feature assignment conflict");
+        return { id, revision: 1 };
+      }
+      const receipt = await tx.buildNode.create({ data: { projectId, id, spec: json(spec) }, select });
+      await tx.buildEdge.create({ data: { projectId, ...link }, select: { id: true } });
+      return receipt;
+    }
+    const { revision, aliases, priorKeys } = command;
     if (command.action === "assign-process" && row) {
       // Only an HTTP submission can recover an unchanged first assignment.
       // Keep direct internal creation create-only. Never replay a later edit.
@@ -187,12 +210,7 @@ export async function confirmProductIdentity(request: Request, input: OwnerIdent
                       WHERE c->'priorKeys' ?| ${priorKeys}::text[]) LIMIT 1`;
       requireCondition(!conflicts.length, "Product key already confirmed");
     }
-    const base = command.action === "assign-process" ? {
-      kind: "process", purpose: command.purpose, intent: command.purpose,
-      product: primaryArea === "Studio" ? "studio" : primaryArea === "CRM" ? "crm" : "shared",
-      journey: "Not described", observed: "No implementation evidence", freshness: "unknown",
-      sourceRevision: "unobserved", sourceRefs: [], checks: [],
-    } : stored;
+    const base = command.action === "assign-process" ? unobservedSubject(command) : stored;
     const entry = {
       actorId: actor.internalUserId, at: new Date().toISOString(), revision: revision + 1,
       ...(previous && previous.name !== name ? { previousName: previous.name } : {}),
@@ -201,7 +219,6 @@ export async function confirmProductIdentity(request: Request, input: OwnerIdent
     const spec = { ...base, name, app, naming: "owner", coverage: "confirmed",
       productIdentity: { version: 1, primaryArea, confirmations: [...(history?.confirmations ?? []), entry] } };
     requireCondition(nodeSpec.safeParse(spec).success, "Product confirmation conflict");
-    const select = { id: true, revision: true };
     if (!row) return tx.buildNode.create({ data: { projectId, id, spec: json(spec) }, select });
     return tx.buildNode.update({ where: { ...where, revision }, data: { spec: json(spec), revision: { increment: 1 } }, select });
   });
@@ -210,7 +227,7 @@ export async function confirmProductIdentity(request: Request, input: OwnerIdent
   } catch (error) {
     // An insert outside the ledger lock can win the index. Reauthorize after
     // rollback and only recover the same scoped assignment. Never rerun creation.
-    if (!issued || command.action !== "assign-process" ||
+    if (!issued || (command.action !== "create-feature-from-page" && command.action !== "assign-process") ||
         !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
     await ownerRequestActor(request, actor);
     return run(true);
