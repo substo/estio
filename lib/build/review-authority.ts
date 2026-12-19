@@ -20,7 +20,8 @@ import {
 } from "./review-document-evidence";
 import { getReviewHostHint, type LibraryReviewPage } from "./review-host-gate";
 import {
-  launchAdmission, launchBody, launchMac, launchRequest, reservedHost, type LaunchDependencies, type ReadLaunchAdmission,
+  bindReservedNote, launchAdmission, launchBody, launchMac, launchRequest, reservedHost, reservedNoteHeaders,
+  type LaunchDependencies, type ReadLaunchAdmission, type ReservedNoteEvidence,
 } from "./review-launch-evidence";
 import { collectLaunch, consumeLaunch, reserveLaunch } from "./review-launch-storage";
 import type { Publication } from "./release-publication";
@@ -315,11 +316,11 @@ async function readTicket(tx: Prisma.TransactionClient, key: Ticket, consume: bo
   const where = Prisma.sql`WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier} AND kind = ${key.kind}`;
   // Competing exchanges and ends serialize on the exact ticket. Deletion
   // and the independent session insert succeed or roll back together.
-  const rows = await tx.$queryRaw<{ issuedAt: Date }[]>(consume
+  const rows = await tx.$queryRaw<{ issuedAt: Date; openingDigest?: string | null }[]>(consume
     ? Prisma.sql`DELETE FROM public."BuildReviewTicket" ${where} RETURNING "issuedAt"`
-    : Prisma.sql`SELECT "issuedAt" FROM public."BuildReviewTicket" ${where} FOR SHARE`);
+    : Prisma.sql`SELECT "issuedAt", "openingDigest" FROM public."BuildReviewTicket" ${where} FOR SHARE`);
   requireReview(rows.length === 1);
-  return { key, window: validity(key.kind, rows[0].issuedAt) };
+  return { key, window: validity(key.kind, rows[0].issuedAt), digest: rows[0].openingDigest };
 }
 
 async function insertTicket(tx: Prisma.TransactionClient, key: Ticket, digest?: string) {
@@ -535,10 +536,11 @@ async function documentInput(request: Request, action: "exchange" | "note") {
 
 // Plain reads only. A note transaction already holds its own session lock.
 // Never acquire an independent lock behind a queued End from this callback.
-async function checkOpening(binding: Verified, tab: string, session: string, publication: Publication, generation?: string) {
+async function checkOpening(binding: Verified, tab: string, session: string, publication: Publication, generation?: string,
+  client: Prisma.TransactionClient = db) {
   const key = ticket(binding, "session", tab, session);
   const digest = openingDigest(session, key.verifier, publication, generation);
-  const rows = await db.$queryRaw<{ issuedAt: Date; now: Date }[]>`
+  const rows = await client.$queryRaw<{ issuedAt: Date; now: Date }[]>`
     SELECT "issuedAt", clock_timestamp() AS now FROM public."BuildReviewTicket"
     WHERE "projectId" = ${key.projectId} AND verifier = ${key.verifier}
       AND kind = 'session' AND "openingDigest" = ${digest}`;
@@ -637,23 +639,74 @@ export async function readLibraryReviewOpening(request: Request, sessionBinding:
 // A failed or uncertain commit never causes a second insert.
 export async function submitLibraryReviewNote(request: Request, tabProof: string, session: string,
   verifyCapture: VerifyLibraryCapture) {
+  return submitNote(request, { mode: "original", tabProof, session, verifyCapture });
+}
+
+/** Disconnected library-v1 entry. Credentials come only from the selected
+ * session on the original Note request. Never fall back to another reader. */
+export async function submitReservedLibraryReviewNote(request: Request, evidence: ReservedNoteEvidence) {
+  return submitNote(request, { mode: "reserved", evidence });
+}
+
+type NoteSource = { mode: "original"; tabProof: string; session: string; verifyCapture: VerifyLibraryCapture }
+  | { mode: "reserved"; evidence: ReservedNoteEvidence };
+
+async function noteCredentials(request: Request, source: NoteSource) {
+  if (source.mode === "original") {
+    requireReview(typeof source.verifyCapture === "function");
+    return source;
+  }
+  const { readAdmission, readCapture } = source.evidence;
+  requireReview(typeof readAdmission === "function" && typeof readCapture === "function");
+  await reservedNoteHeaders(request);
+  const { launch, proof, secret: session } = await documentInput(request, "note");
+  return { mode: "reserved", tabProof: launchProof(launch, proof), session, evidence: { readAdmission, readCapture } } as const;
+}
+
+async function noteCapture(binding: Verified, bytes: Uint8Array, credentials: Awaited<ReturnType<typeof noteCredentials>>) {
+  const scope = documentScope(binding);
+  if (credentials.mode === "original") return bindLibraryCapture(credentials.verifyCapture, scope);
+  const { request } = binding;
+  const { tabProof, session, evidence } = credentials;
+  const capture = await bindReservedNote(request, scope, bytes, captureCorrelation(session, tabProof), evidence);
+  async function check(tx?: Prisma.TransactionClient) {
+    await reservedNoteHeaders(request);
+    const latest = await documentInput(request, "note");
+    requireReview(latest.secret === session && launchProof(latest.launch, latest.proof) === tabProof);
+    await verify(tx ?? db, binding, false);
+    await checkOpening(binding, tabProof, session, capture.release, capture.generation, tx);
+  }
+  await check();
+  return { release: capture.release, async recheck(_phase: "ticket" | "locked" | "delivery", tx?: Prisma.TransactionClient) {
+    await capture.recheck(tx);
+    await check(tx);
+  } };
+}
+
+async function submitNote(request: Request, source: NoteSource) {
   try {
-    requireReview(reviewEnabled() && typeof verifyCapture === "function");
+    requireReview(reviewEnabled());
     rejectCaptureClaims(request);
+    const credentials = await noteCredentials(request, source);
+    const { tabProof, session } = credentials;
     const binding = await requestBinding(request);
     const bytes = await readOwnerRequestBytes(request);
     await verify(db, binding, false);
-    const { actor, target, locationId } = binding;
+    const { actor, target } = binding;
     const projectId = projectIdOf(adminProject(actor, "write"));
     const reviewerId = actor.internalUserId;
-    const { release, recheck } = await bindLibraryCapture(verifyCapture, { projectId, reviewerId, locationId, ...target });
+    const { release, recheck } = await noteCapture(binding, bytes, credentials);
 
     const duplicate = new Error();
     async function attempt(mode: "insert" | "receipt") {
       let receipt: Readonly<{ eventId: string; recordedAt: string }> | undefined;
       await guarded(binding, async tx => {
-        const { key, window } = await presentedTicket(tx, binding, "session", tabProof, session, false);
-        await recheck();
+        const { key, window, digest } = await presentedTicket(tx, binding, "session", tabProof, session, false);
+        // Even a permissive legacy verifier cannot downgrade a reserved ticket.
+        if (credentials.mode === "original") {
+          requireReview(digest === null || digest === openingDigest(session, key.verifier, release));
+        }
+        await recheck("ticket", tx);
         // A ticket or capture wait may outlive access. Check again before
         // touching the note, then take final authority locks after all DML.
         await verify(tx, binding, false);

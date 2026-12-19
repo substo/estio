@@ -80,6 +80,56 @@ function rejectControls(h: Headers) {
   requireLaunch(!h.get("accept")?.toLowerCase().includes("text/x-component"));
 }
 
+// Keep Note separate from launch actions. Both samples must come from trusted
+// request-local sources. Never reconstruct the capture from the submitted bytes.
+const noteAdmission = admission.extend({
+  originalTarget: z.literal("/api/build/review"), action: z.literal("note"),
+});
+const noteCapture = admission.pick({ origin: true, routeTemplate: true, view: true, generation: true }).extend({
+  captured: publication, sessionBinding: z.string().regex(/^[a-f0-9]{64}$/),
+  requestFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type ReservedNoteEvidence = Readonly<{
+  // With tx, lock the deployment admission row FOR SHARE through commit.
+  readAdmission: (scope: Scope, tx?: Prisma.TransactionClient) => Promise<z.infer<typeof noteAdmission> | null>;
+  readCapture: (request: Request, scope: Scope) => Promise<z.infer<typeof noteCapture> | null>;
+}>;
+
+export async function reservedNoteHeaders(request: Request) {
+  const ambient = await headers();
+  for (const h of [request.headers, ambient]) {
+    rejectControls(h);
+    requireLaunch(!h.has("sec-fetch-user"));
+    for (const name of h.keys()) {
+      requireLaunch(!/^x?(?:estio)?(?:review)?(?:sessionbinding|requestfingerprint|capture|captured|serving|openingdigest)$/
+        .test(name.replace(/[^a-z0-9]/g, "")));
+    }
+  }
+  for (const name of ["content-type", "content-length"]) requireLaunch(request.headers.get(name) === ambient.get(name));
+}
+
+export async function bindReservedNote(request: Request, scope: Scope, bytes: Uint8Array, sessionBinding: string,
+  { readAdmission, readCapture }: ReservedNoteEvidence) {
+  const fingerprint = createHash("sha256").update(bytes).digest("hex");
+  async function sample(tx?: Prisma.TransactionClient) {
+    const active = noteAdmission.parse(await readAdmission(scope, tx));
+    const capture = noteCapture.parse(await readCapture(request, scope));
+    // Outside the transaction no admission lock spans the capture read.
+    if (!tx) requireLaunch(isDeepStrictEqual(active, noteAdmission.parse(await readAdmission(scope))));
+    requireLaunch(reviewEnabled() && !request.signal.aborted && capture.sessionBinding === sessionBinding &&
+      capture.requestFingerprint === fingerprint && capture.generation === active.generation &&
+      samePublication(capture.captured, active.serving));
+    return active;
+  }
+  const initial = await sample();
+  return {
+    release: initial.serving, generation: initial.generation,
+    async recheck(tx?: Prisma.TransactionClient) {
+      requireLaunch(isDeepStrictEqual(initial, await sample(tx)));
+    },
+  };
+}
+
 export async function launchRequest(request: Request, action: Action) {
   const h = request.headers, ambient = await headers();
   const tenant = h.get("x-studio-tenant");
