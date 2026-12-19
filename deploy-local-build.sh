@@ -132,6 +132,13 @@ assert_release_input() {
     guard_ssh "$SERVER" "$GUARD_REMOTE check $DEPLOY_TOKEN $LIVE_REVISION"
 }
 assert_release_input
+# Only pass a specific incident after its targeted regression check succeeds.
+VERIFIED_INCIDENT="${ESTIO_TESTED_INCIDENT:--}"
+[[ "$VERIFIED_INCIDENT" == "-" || "$VERIFIED_INCIDENT" =~ ^[a-z]+-[0-9]{13}$ ]] || exit 2
+check_previous_handoff() {
+    ssh $SSH_OPTS $SERVER python3 - admit < scripts/web-slot.py
+}
+check_previous_handoff
 # Read-only production diagnostics, captured while this release holds the lease (opt out with DEPLOY_DIAGNOSTICS=0). Never fails the deploy.
 if [ "${DEPLOY_DIAGNOSTICS:-1}" != "0" ]; then
     echo "🩺 Capturing production diagnostics (PM2, app error log, cron, kernel, Caddy)..."
@@ -400,6 +407,7 @@ assert_release_input
 echo "📁 Preparing target directory ($TARGET_DIR)..."
 # A skipped worker may still have its kernel cwd in the inactive slot.
 # Refuse to erase its files unless this release also restarts that worker.
+check_previous_handoff
 ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$DEPLOY_RUNTIME_SCOPE" "$SCRAPE_WORKER_APP_NAME" "$STUDIO_WORKER_APP_NAME" <<'WORKER_PREFLIGHT'
     set -euo pipefail
     target_dir="$1"
@@ -691,6 +699,9 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
 
     python3 /usr/local/lib/estio/deploy-guard.py check "$DEPLOY_TOKEN" "$LIVE_REVISION"
     CRM_STAGED=0
+    mark_rollout() {
+        python3 "\$TARGET_DIR/scripts/web-slot.py" mark "$TARGET_COLOR" "$DEPLOY_TOKEN" "$RELEASE_REVISION" "\$1" "$VERIFIED_INCIDENT"
+    }
     WEB_STAGED=0
     TRAFFIC_CHANGED=0
     RELEASE_COMMITTED=0
@@ -708,6 +719,7 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
             echo 'Interrupted release: previous traffic restored; manifest unchanged.'
         fi
         if [ "\$rc" -ne 0 ] && [ "\$RELEASE_COMMITTED" -eq 0 ]; then
+            mark_rollout aborted || true
             if [ "\$CRM_STAGED" -eq 1 ]; then
                 pm2 delete "estio-crm-\${TARGET_DIR##*-}" || true
             fi
@@ -742,8 +754,10 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
         npm run settings:kms-preflight
     fi
     python3 scripts/web-slot.py memory 768
+    mark_rollout start
     WEB_STAGED=1
     ESTIO_WEB_REVISION="$RELEASE_REVISION" PORT="\$TARGET_PORT" NODE_ENV=production PROCESS_ROLE=web pm2 start npm --name "\$TARGET_APP_NAME" -- start
+    mark_rollout web
 
     echo "🩺 Waiting for target health check..."
     for i in \$(seq 1 45); do
@@ -763,13 +777,16 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     python3 scripts/web-slot.py memory 384
     CRM_STAGED=1
     ESTIO_WEB_REVISION="$RELEASE_REVISION" bash "\$TARGET_DIR/scripts/crm-deploy.sh" stage "\$TARGET_DIR" "\$ACTIVE_DIR"
+    mark_rollout paused
 
     # Studio readiness must pass before the public symlink/Caddy traffic switch.
     # The helper checks dependencies before replacing a worker and requires this exact release/instance.
     bash "\$TARGET_DIR/scripts/studio-deploy-readiness.sh" "\$TARGET_DIR" "\$ACTIVE_DIR" "\$STUDIO_WORKER_APP_NAME"
+    mark_rollout studio
 
     python3 /usr/local/lib/estio/deploy-guard.py check "$DEPLOY_TOKEN" "$LIVE_REVISION"
     TRAFFIC_CHANGED=1
+    mark_rollout switch
     # Keep symlink aligned with active release directory for operational visibility.
     ln -sfn "\$TARGET_DIR" "\$SYMLINK_PATH"
 
@@ -850,8 +867,10 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
         bash "\$TARGET_DIR/scripts/crm-deploy.sh" paused "\$ACTIVE_DIR"
     fi
     bash "\$TARGET_DIR/scripts/crm-deploy.sh" paused "\$TARGET_DIR"
+    mark_rollout bothPaused
     python3 /usr/local/lib/estio/deploy-guard.py publish "$DEPLOY_TOKEN" "$RELEASE_REVISION" "$(cat .next/BUILD_ID)" "$BUILD_SOURCE_HASH" "$TARGET_COLOR"
     RELEASE_COMMITTED=1
+    mark_rollout published
     if [ -f /home/martin/.deploy-state/postgres-claims-held ]; then
         mv /home/martin/.deploy-state/postgres-claims-held /home/martin/.deploy-state/postgres-claims-released-"$DEPLOY_TOKEN"
     fi
@@ -864,11 +883,11 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
         nohup python3 "\$TARGET_DIR/scripts/web-slot.py" drain "\$ACTIVE_COLOR" "\$DEPLOY_TOKEN" "\$DRAIN_SECONDS" \
             </dev/null >/dev/null 2>&1 &
         if [ -f "\$ACTIVE_DIR/scripts/start-crm-worker.cjs" ]; then
-            bash "\$TARGET_DIR/scripts/crm-deploy.sh" remove "\$ACTIVE_DIR" || record_post_cutover_failure "Old CRM worker cleanup failed"
+            bash "\$TARGET_DIR/scripts/crm-deploy.sh" remove "\$ACTIVE_DIR" && mark_rollout removed || record_post_cutover_failure "Old CRM worker cleanup failed"
         fi
     fi
     if [ ! -f "\$TARGET_DIR/.next/legacy-crm" ]; then
-        bash "\$TARGET_DIR/scripts/crm-deploy.sh" active "\$TARGET_DIR" || record_post_cutover_failure "CRM queues did not activate"
+        bash "\$TARGET_DIR/scripts/crm-deploy.sh" active "\$TARGET_DIR" && mark_rollout active || record_post_cutover_failure "CRM queues did not activate"
     else
         echo "CRM readiness passed. Embedded workers retain claims until the legacy web slot retires."
     fi
@@ -880,6 +899,7 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     fi
     NODE_ENV=production PROCESS_ROLE=scrape-worker \
         pm2 start npm --name "\$SCRAPE_WORKER_APP_NAME" --cwd "\$SYMLINK_PATH" -- run start:scrape-worker
+    mark_rollout scraper
 
     echo "🩺 Waiting for scrape worker readiness..."
     WORKER_READY=0
@@ -1013,6 +1033,7 @@ NODE
     fi
     NODE_ENV=production PROCESS_ROLE=viewing-live-relay \
         pm2 start npm --name "\$VIEWING_RELAY_APP_NAME" --cwd "\$SYMLINK_PATH" -- run start:viewing-live-relay
+    mark_rollout relay
 
     echo "🩺 Waiting for viewing live relay readiness..."
     RELAY_READY=0
@@ -1423,6 +1444,7 @@ NODE
     fi
 
     pm2 save
+    mark_rollout saved
     pm2 list
 
     if [ -n "\$POST_CUTOVER_FAILURES" ]; then
@@ -1431,4 +1453,4 @@ NODE
     fi
 ENDSSH
 
-echo "✅ Local Build Deployment Complete!"
+echo "✅ Published. Release acceptance requires retirement and two healthy five-minute samples."

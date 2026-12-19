@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import json
+import time
 import unittest
 from unittest.mock import patch
 
@@ -38,6 +40,66 @@ class SlotTests(unittest.TestCase):
         self.caddy.write_text("reverse_proxy localhost:3002")
         (self.release / ".next/BUILD_ID").write_text("other")
         self.assertFalse(allowed())
+
+    def test_admission_checks_fresh_two_sample_proof_and_matching_token(self):
+        info = self.root / "meminfo"
+        info.write_text("MemTotal: 4000000 kB\nMemAvailable: 1000000 kB")
+        report = self.root / "report.json"
+        def check():
+            slot.admission(self.root, report, info)
+        check()  # No protocol before its first release.
+        legacy = self.release / ".next/legacy-crm"
+        legacy.touch()
+        with self.assertRaises(SystemExit):
+            check()
+        legacy.unlink()
+        (self.release / "scripts/health").mkdir(parents=True)
+        (self.release / "scripts/health/rollout.ts").touch()
+        revision = "a"*40
+        manifest = {"revision":revision,"slot":"green","token":"first"}
+        (self.state / "current-release.json").write_text(json.dumps(manifest))
+        for step in ("start","published","saved","drained"):
+            slot.record_step("green","first",revision,step,state=self.state)
+        path = self.state / "rollout-green.json"
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        record = json.loads(path.read_text())
+        with self.assertRaises(ValueError):
+            slot.record_step("green","obsolete",revision,"aborted",state=self.state)
+        now = int(time.time()*1000)
+        sample = dict(at=now,release=dict(slot="green",revision=revision[:8]),
+                      rollout=dict(slot="green",revision=revision[:8],passes=2,steps=record["steps"]))
+        def save(value):
+            report.write_text(json.dumps({"latest":value}))
+        save(sample)
+        check()
+        for invalid in [dict(at=now-660000), dict(at=now+60000), dict(release=None),
+                        dict(rollout={**sample["rollout"],"passes":1}),
+                        dict(rollout={**sample["rollout"],"steps":{}})]:
+            save({**sample,**invalid})
+            with self.assertRaises(SystemExit):
+                check()
+        save(sample)
+        path.write_text(json.dumps({**record,"token":"other"}))
+        with self.assertRaises(SystemExit):
+            check()
+        path.write_text(json.dumps(record))
+        info.write_text("MemTotal: 4000000 kB\nMemAvailable: 100000 kB")
+        with self.assertRaises(SystemExit):
+            check()
+
+    def test_previous_worker_must_own_queues_even_before_rollout_protocol(self):
+        (self.release / "scripts").mkdir()
+        (self.release / "scripts/start-crm-worker.cjs").touch()
+        info = self.root / "meminfo"
+        info.write_text("MemTotal: 4000000 kB\nMemAvailable: 1000000 kB")
+        ack = self.release / ".next/crm-state"
+        with patch.object(slot.subprocess, "check_output", return_value="55"):
+            for value in ("54 active", "55 paused"):
+                ack.write_text(value)
+                with self.assertRaises(SystemExit):
+                    slot.admission(self.root, info=info)
+            ack.write_text("55 active")
+            slot.admission(self.root, info=info)
 
     def test_connections(self):
         for name in ("tcp", "tcp6"):

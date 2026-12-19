@@ -1,7 +1,8 @@
+import { stages, type AgentReceipt } from "@/lib/platform-health/agent";
 import type { z } from "zod";
 import { Activity, Gauge, Database, HardDrive, Server, ShieldCheck, Bell, RefreshCw } from "lucide-react";
 import { Crumbs, FormPage, FormButton, FormButtonLink } from "@/components/form";
-import { actions, fresh, minute, type Report, type Sample } from "@/lib/platform-health/report";
+import { actions, incidentState, fresh, minute, type Report, type Sample } from "@/lib/platform-health/report";
 import {
   mediaProblem,
   type delivery,
@@ -32,6 +33,7 @@ type Props = {
   gmail: z.infer<typeof delivery> | null;
   drill: z.infer<typeof rehearsal> | null;
   ownerState: {
+    agent?: AgentReceipt | null;
     allowance?: Allowance | null;
     google: boolean;
     sms: number;
@@ -210,9 +212,11 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
               {p.work?.length ? (
                 <>
                   <p>Heap samples cover the whole process while each workload ran. Workloads can overlap.</p>
-                  {p.work.map(w => <p key={w.name}>
-                    {w.name} · {w.started} started · {w.active} active at last sample · Peak {w.peak} MiB
-                  </p>)}
+                  {p.work.map((w) => (
+                    <p key={w.name}>
+                      {w.name} · {w.started} started · {w.active} active at last sample · Peak {w.peak} MiB
+                    </p>
+                  ))}
                 </>
               ) : null}
               {p.incomplete && <p>Partial log coverage for this interval.</p>}
@@ -225,10 +229,15 @@ function Services({ s, events }: { s: Sample; events: Report["activity"] }) {
           <summary>Recent restarts and error signals</summary>
           {events.slice(0, 20).map((e) => (
             <p key={e.at + e.role}>
-              {time(e.at)} · {names[e.role]}{e.phase && " · " + e.phase} · {e.revision ?? "Unknown release"} ·{" "}
+              {time(e.at)} · {names[e.role]}
+              {e.phase && " · " + e.phase} · {e.revision ?? "Unknown release"} ·{" "}
               {e.planned ? "Release restart" : e.crashes + " unexpected restarts"} · {e.errors} errors ·{" "}
               {forwardCounts(e) && <span>{forwardCounts(e)} · </span>}
-              {e.work?.map(w => <span key={w.name}>{w.name} · {w.started} started · Process peak {w.peak} MiB · </span>)}
+              {e.work?.map((w) => (
+                <span key={w.name}>
+                  {w.name} · {w.started} started · Process peak {w.peak} MiB ·{" "}
+                </span>
+              ))}
               {e.exitCode !== undefined && "PM2 exit code " + e.exitCode + " · "}
               {e.exhausted} heap failures{e.peak !== null ? " · Peak sample " + e.peak + " MiB" : ""}
             </p>
@@ -431,6 +440,70 @@ function Subscriptions({ sample, now }: { sample: Allowance | null; now: number 
   );
 }
 
+function AgentStatus({ agent, now }: { agent: AgentReceipt | null; now: number }) {
+  if (!agent || !fresh(agent.at, now, 30 * minute))
+    return <p>T3 investigations · No recent Mac check-in. Check the watcher and thread binding.</p>;
+  return (
+    <details>
+      <summary>T3 investigations · {stages[agent.stage]}</summary>
+      <Metrics
+        items={[
+          ["Mac check (UTC)", time(agent.at)],
+          ["Incident sample", time(agent.incident)],
+          ["T3 accepted", time(agent.accepted)],
+          ["Observed running", time(agent.started)],
+          ["Reply confirmed", time(agent.completed)],
+          ["Latest research report", time(agent.lastReport)],
+        ]}
+      />
+      <p>
+        The main thread coordinates. A separate read-only research agent investigates. The Mac can miss short runs
+        between checks.
+      </p>
+      {agent.stage === "uncertain" && (
+        <p>Inspect the incident thread before retrying. The watcher will not repeat an uncertain submission.</p>
+      )}
+    </details>
+  );
+}
+const stepLabels = {
+  start: "Deployment started",
+  web: "Web started",
+  paused: "Candidate CRM paused",
+  studio: "Studio ready",
+  switch: "Switch started",
+  bothPaused: "CRM pause checks passed",
+  published: "Release published",
+  removed: "Previous CRM stopped",
+  active: "Serving CRM active",
+  scraper: "Scraper started",
+  relay: "Viewing relay started",
+  saved: "PM2 state saved",
+  drained: "Previous web retired",
+  aborted: "Deployment aborted",
+};
+function Timeline({ s }: { s: Sample }) {
+  const r = s.rollout;
+  if (!r) return <p>Deployment timeline unavailable.</p>;
+  const steps = Object.entries(r.steps).sort((a, b) => a[1]! - b[1]!);
+  return (
+    <details>
+      <summary>
+        Deployment · {r.slot} · {r.steps.drained ? r.passes + "/2 healthy samples" : "Handoff pending"}
+      </summary>
+      <p>
+        Release {r.revision} · First verified {time(r.verifiedAt)} · All times UTC
+      </p>
+      <Metrics items={steps.map(([key, value]) => [stepLabels[key as keyof typeof stepLabels], time(value)])} />
+      {r.passes !== 2 && (
+        <p>
+          Wait for the previous slot to retire and two consecutive healthy five-minute samples before the next
+          release.
+        </p>
+      )}
+    </details>
+  );
+}
 function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: Props) {
   const d = o?.external ? watcher : gmail;
   return (
@@ -439,6 +512,7 @@ function Alerts({ report, ownerState: o, watcher, gmail, now, change, result }: 
         <Bell />
         Owner alerts
       </h2>
+      {o?.agent !== undefined && <AgentStatus agent={o.agent} now={now} />}
       {result && responses.has(result) && <p role="status">{responses.get(result)}</p>}
       <p>
         Estio admin inbox ·{" "}
@@ -597,14 +671,34 @@ export function Health(props: Props) {
             <Services s={s} events={r.activity} />
             <section id="history" className={styles.card}>
               <h2>Incidents</h2>
+              <Timeline s={s} />
               {r.events.length ? (
                 r.events.slice(0, 12).map((e) => (
                   <div key={e.key + e.start}>
                     <b>
-                      {time(e.start)} → {e.end ? time(e.end) : "Open"}
+                      {incidentState(e)} · {time(e.start)} → {e.end ? time(e.end) : "Open"}
                     </b>
                     <p>
                       {actions[e.key]} · {e.revision ?? "Unknown release"}
+                    </p>
+                    {e.prior && (
+                      <p>
+                        Same check at {time(e.prior.start)} on {e.prior.revision ?? "an unknown release"}.
+                      </p>
+                    )}
+                    {e.owners && (
+                      <p>
+                        CRM at onset · blue {e.owners.blue} · green {e.owners.green}
+                      </p>
+                    )}
+                    {e.fatalAt && <p>Heap exhaustion at {time(e.fatalAt)}</p>}
+                    {e.dualAt && <p>Both CRM workers active at {time(e.dualAt)}</p>}
+                    <p>
+                      {e.verified
+                        ? "Verified on " + e.verified.revision + " at " + time(e.verified.at)
+                        : e.end
+                          ? "Service recovered. Cause unresolved."
+                          : "Investigation reference " + e.key + "-" + e.start}
                     </p>
                   </div>
                 ))

@@ -1,6 +1,7 @@
 """Memory admission and guarded retirement of an inactive Estio web slot."""
 import fcntl
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -17,6 +18,73 @@ def memory_ready(info, minimum_mib):
         r"^(MemAvailable|MemTotal):\s+(\d+) kB$", info, re.M)}
     return (values.get("MemTotal", 0) > 0 and
             values.get("MemAvailable", 0) >= max(minimum_mib * 1024, values["MemTotal"] * 0.1))
+
+
+def admission(base=BASE, report=Path("/var/lib/estio-system-health/report.json"),
+              info=Path("/proc/meminfo")):
+    # Under the existing release lease, before backup/build and again before slot reuse.
+    live = base / "estio-app"
+    if not memory_ready(info.read_text(), 768):
+        sys.exit("Hold release: insufficient available memory.")
+    if (live / ".next/legacy-crm").exists():
+        sys.exit("Hold release: embedded CRM workers still own the queues.")
+    if (live / "scripts/start-crm-worker.cjs").exists():
+        # A healthy five-minute sample alone cannot prove current queue ownership.
+        ack = live / ".next/crm-state"
+        pid, phase = ack.read_text().split()
+        slot = live.resolve(strict=True).name.removeprefix("estio-app-")
+        if (phase != "active" or not pid.isdigit() or slot not in PORTS or
+                not 0 <= time.time() - ack.stat().st_mtime <= 15 or
+                subprocess.check_output(["pm2", "pid", "estio-crm-" + slot],
+                                        text=True, timeout=8).strip() != pid):
+            sys.exit("Hold release: the serving CRM worker has no current active acknowledgment.")
+    if not (live / "scripts/health/rollout.ts").exists():
+        return  # Bootstrap from a release without the verification protocol.
+    state = base / ".deploy-state"
+    manifest = json.loads((state / "current-release.json").read_text())
+    slot = manifest["slot"]
+    if slot not in PORTS or report.stat().st_size > 1024 * 1024:
+        sys.exit("Hold release: cannot validate the previous handoff.")
+    record = json.loads((state / ("rollout-" + slot + ".json")).read_text())
+    sample = json.loads(report.read_text())["latest"]
+    observed = sample.get("rollout") or {}
+    now = time.time() * 1000
+    if not (record["token"] == manifest["token"] and record["revision"] == manifest["revision"]
+            and record.get("steps", {}).get("drained") and record.get("steps", {}).get("saved")
+            and observed.get("steps") == record["steps"] and observed.get("slot") == slot
+            and observed.get("revision") == manifest["revision"][:8]
+            and observed.get("passes") == 2 and 0 <= now - sample["at"] <= 600000
+            and (sample.get("release") or {}).get("slot") == slot
+            and sample["release"]["revision"] == observed["revision"]):
+        sys.exit("Hold release: wait for the drain and two current healthy samples.")
+
+
+def record_step(slot, token, revision, step, fix="-", state=None):
+    if state is None:
+        state = STATE
+    if slot not in PORTS or step not in {
+        "start", "web", "paused", "studio", "switch", "bothPaused", "published",
+        "removed", "active", "scraper", "relay", "saved", "drained", "aborted"
+    }:
+        raise ValueError("Invalid rollout step")
+    path = state / ("rollout-" + slot + ".json")
+    if step == "start":
+        if not re.fullmatch("[a-f0-9]{40}", revision):
+            raise ValueError("Invalid rollout revision")
+        data = dict(slot=slot, token=token, revision=revision, steps={})
+        if fix != "-":
+            if not re.fullmatch("[a-z]+-[0-9]{13}", fix):
+                raise ValueError("Invalid incident reference")
+            data["fix"] = fix
+    else:
+        data = json.loads(path.read_text())
+        if data["token"] != token or data["revision"] != revision:
+            raise ValueError("Superseded rollout")
+    data["steps"][step] = int(time.time() * 1000)
+    temp = path.with_suffix(".tmp")
+    with os.fdopen(os.open(temp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY | os.O_NOFOLLOW, 0o600), "w") as out:
+        json.dump(data, out)
+    os.replace(temp, path)
 
 
 def idle(port, proc=Path("/proc/net")):
@@ -95,6 +163,9 @@ def retire(old, token, grace):
                         # Do not let a reboot restore embedded consumers alongside the new worker.
                         subprocess.run(["pm2", "save"], check=True, timeout=20)
                         legacy.unlink(missing_ok=True)
+                        manifest = json.loads((STATE / "current-release.json").read_text())
+                        if (STATE / ("rollout-" + manifest["slot"] + ".json")).exists():
+                            record_step(manifest["slot"], token, manifest["revision"], "drained")
                         return
         else:
             quiet = None
@@ -103,7 +174,11 @@ def retire(old, token, grace):
 
 if __name__ == "__main__":
     action, *args = sys.argv[1:]
-    if action == "memory":
+    if action == "admit":
+        admission()
+    elif action == "mark":
+        record_step(*args)
+    elif action == "memory":
         if not memory_ready(Path("/proc/meminfo").read_text(), int(args[0])):
             sys.exit("Insufficient available RAM for the next process. Keep the current release.")
     elif action == "idle":

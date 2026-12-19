@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   actions,
+  ownership,
+  queueOwners,
   database,
   fresh,
   minute,
@@ -26,6 +28,7 @@ const labels: Record<Issue, string> = {
   estio: "Estio check failed",
   substo: "Substo check failed",
   redis: "Redis check failed",
+  handoff: "Deployment handoff overdue",
   services: "Service status unknown",
   web: "Active web process offline",
   studio: "Studio worker offline",
@@ -71,11 +74,24 @@ const onset = report.shape.points.element
   })
   .partial();
 const checks = report.shape.events.element
-  .pick({ key: true, start: true, end: true, switching: true, probes: true })
+  .pick({
+    memory: true,
+    owners: true,
+    prior: true,
+    verified: true,
+    fatalAt: true,
+    dualAt: true,
+    key: true,
+    start: true,
+    end: true,
+    switching: true,
+    probes: true,
+  })
   .extend({ revision: report.shape.events.element.shape.revision.optional(), onset: onset.optional() });
 export const brief = sample
   .pick({
     at: true,
+    rollout: true,
     release: true,
     host: true,
     estio: true,
@@ -86,14 +102,24 @@ export const brief = sample
     truncated: true,
   })
   .extend({
+    owners: ownership.optional(),
     db: database
       .pick({ connections: true, limit: true, locks: true, slow: true, waiting: true, latency: true })
       .nullable(),
     services: z
-      .array(service.pick({
-        role: true, crashes: true, errors: true, exhausted: true, phase: true, peak: true,
-        forwardLoops: true, forwardBusy: true, forwardTimeouts: true,
-      }))
+      .array(
+        service.pick({
+          role: true,
+          crashes: true,
+          errors: true,
+          exhausted: true,
+          phase: true,
+          peak: true,
+          forwardLoops: true,
+          forwardBusy: true,
+          forwardTimeouts: true,
+        }),
+      )
       .max(7),
     events: z.array(checks).max(48),
     activity: report.shape.activity.element.array().max(8).optional(),
@@ -130,6 +156,7 @@ export function summarize(r: Report, backups: BackupIssue[] = []): Brief {
     baseline,
     activity: r.activity.filter((a) => fresh(a.at, r.latest.at, 60 * minute)).slice(0, 8),
     ...r.latest,
+    owners: queueOwners(r.latest),
     events,
     backups,
     services:
@@ -224,14 +251,33 @@ export function describe(b: Brief, kind: Kind, prior: string) {
   for (const p of b.services) {
     lines.push(
       `${p.role} had ${p.crashes} unexpected restarts, ${p.errors} errors, ${p.exhausted} heap failures` +
-        (p.peak === null ? "." : `, peak heap ${p.peak} MiB.`) + (p.phase ? ` Slot state: ${p.phase}.` : ""),
+        (p.peak === null ? "." : `, peak heap ${p.peak} MiB.`) +
+        (p.phase ? ` Slot state: ${p.phase}.` : ""),
     );
     if (p.forwardLoops || p.forwardBusy || p.forwardTimeouts) {
-      lines.push(`Server Actions on ${p.role} had ${p.forwardLoops ?? 0} blocked repeat forwards, ${p.forwardBusy ?? 0} capacity refusals and ${p.forwardTimeouts ?? 0} header timeouts.`);
+      lines.push(
+        `Server Actions on ${p.role} had ${p.forwardLoops ?? 0} blocked repeat forwards, ${p.forwardBusy ?? 0} capacity refusals and ${p.forwardTimeouts ?? 0} header timeouts.`,
+      );
     }
   }
   if (b.release)
     lines.push(`Active release ${b.release.revision} (${b.release.slot}), published ${utc(b.release.at)}.`);
+  if (b.owners && [...open, ...cleared].some((e) => e.key === "crm" || e.key === "handoff"))
+    lines.push("Current CRM workers · blue " + b.owners.blue + " · green " + b.owners.green + ".");
+  for (const e of [...open, ...cleared]) {
+    if (e.owners) lines.push("CRM at onset · blue " + e.owners.blue + " · green " + e.owners.green + ".");
+    if (e.fatalAt) lines.push("Heap exhaustion confirmed at " + utc(e.fatalAt) + ".");
+    if (e.dualAt) lines.push("Both CRM workers claimed ownership at " + utc(e.dualAt) + ".");
+    if (e.prior)
+      lines.push(
+        labels[e.key] +
+          " also occurred at " +
+          utc(e.prior.start) +
+          " on " +
+          (e.prior.revision ?? "an unknown revision") +
+          ".",
+      );
+  }
   const transition = [...open, ...cleared].find((e) => e.switching)?.switching;
   if (transition) {
     lines.push(
@@ -284,10 +330,18 @@ export function withBrief<T extends object>(receipt: T, r: Report | null, now: n
   const fits = () => Buffer.byteLength(JSON.stringify(value)) <= 4096;
   if (fits()) return value;
   health.events = health.events.filter((e) => e.end === null || fresh(e.end, now, 60 * minute));
+  // Remove redundant service summaries before discarding incident-time evidence.
+  if (!fits() && health.activity?.length)
+    health.services = health.services.filter(
+      (s) => !health.activity?.some((a) => a.role === s.role && a.at === health.at),
+    );
   if (!fits()) for (const a of health.activity ?? []) delete a.work;
   while (health.activity?.length && !fits()) health.activity.pop();
   if (!fits()) for (const e of health.events) delete e.onset;
   if (!fits()) for (const e of health.events) delete e.probes;
   while (!fits() && health.events.at(-1)?.end != null) health.events.pop();
+  if (!fits()) health.services = [];
+  if (!fits()) delete health.rollout;
+  if (!fits()) for (const e of health.events) delete e.prior;
   return fits() ? value : receipt;
 }

@@ -137,9 +137,9 @@ test("recovery, quiet checks, pre-activation and pending prompts cannot spend a 
   assert.match(sent[1], /Do not launch another child/);
   assert.doesNotMatch(sent[1], /delegate_task/);
 });
-test("provider probe failure still produces diagnosis and never leaks raw errors", async () => {
+test("provider probe failure defers diagnosis without parent research or raw errors", async () => {
   let text = "";
-  await forward(
+  const result = await forward(
     config,
     summarize(incident),
     null,
@@ -153,7 +153,8 @@ test("provider probe failure still produces diagnosis and never leaks raw errors
       throw Error("private diagnostic");
     },
   );
-  assert.match(text, /Investigate directly/);
+  assert.equal(result,"capacity");
+  assert.equal(text,"");
   assert.doesNotMatch(text, /private diagnostic/);
   assert.equal(brief.safeParse({ ...summarize(incident), activity: [{ role: "unknown" }] }).success, false);
 });

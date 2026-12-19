@@ -1,3 +1,4 @@
+import { agentReceipt } from "@/lib/platform-health/agent";
 import { headers } from "next/headers";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { notFound, redirect } from "next/navigation";
@@ -58,6 +59,7 @@ async function channels(actor: string) {
   ]);
   const matched = setting?.identity === identity(user);
   return {
+    agent: matched ? await read(agentReceipt,folder+"/agent.json",1024) : undefined,
     allowance: matched ? await read(allowance, folder + "/allowance.json", 1024) : undefined,
     google: user.googleSyncEnabled && token === 1,
     sms,

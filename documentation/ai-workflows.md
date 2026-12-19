@@ -8,7 +8,7 @@ The user's ordered preference in AI settings decides which model runs, local or 
 
 ## Owner System Health investigations
 
-This Mac operations workflow runs outside tenant AI routing. The bundled monitor uses [the investigation prompt](../scripts/health/investigation.ts) and [native subscription checks](../scripts/health/allowance.ts). See [System Health](system-health.md) for the approved subscription models, read-only scope and fallback. The Mac sends the sample time and remaining percentages through its private heartbeat for the matching Estio owner. The dashboard and incident watcher use the [same ranking rules](../lib/platform-health/subscriptions.ts). The parent stays in the Estio project. The separate Studio companion and Location provider preferences do not change.
+This Mac operations workflow runs outside tenant AI routing. The bundled monitor uses [the investigation prompt](../scripts/health/investigation.ts) and [native subscription checks](../scripts/health/allowance.ts). See [System Health](system-health.md) for the approved subscription models, read-only scope and fallback. The Mac sends the sample time and remaining percentages through its private heartbeat for the matching Estio owner. The dashboard and incident watcher use the [same ranking rules](../lib/platform-health/subscriptions.ts). The parent stays in the Estio project and coordinates only. It delegates incident diagnosis to a separate read-only research thread. If no approved subscription is available, the watcher defers the assignment. A recovery update can relay existing findings. The Mac shares only delivery stages and timestamps for report tracking. The separate Studio companion and Location provider preferences do not change.
 
 ## Supported routes
 

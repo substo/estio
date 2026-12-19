@@ -10,9 +10,22 @@ const pct = count.max(100);
 const slot = z.enum(["blue", "green"]);
 const revision = z.string().regex(/^[a-f0-9]{8}$/);
 export const release = z.object({ slot, revision, at: count });
-export const workloads = ["api", "page", "cron", "forward", "whatsapp", "sms", "lid", "contacts", "property"] as const;
+export const workloads = [
+  "api",
+  "page",
+  "cron",
+  "forward",
+  "whatsapp",
+  "sms",
+  "lid",
+  "contacts",
+  "property",
+] as const;
 const diagnostics = {
-  work: z.array(z.object({ name: z.enum(workloads), started: count, active: count, peak: count })).max(workloads.length).optional(),
+  work: z
+    .array(z.object({ name: z.enum(workloads), started: count, active: count, peak: count }))
+    .max(workloads.length)
+    .optional(),
   phase: z.enum(["serving", "draining", "candidate", "inactive", "unknown"]).optional(),
   processRevision: revision.optional(),
   pid: count.optional(),
@@ -91,6 +104,7 @@ export const actions = {
   estio: "Estio health check failed. Check Caddy and the active slot.",
   substo: "Substo home check failed. Check its domain and Caddy route.",
   redis: "Redis check failed. Check the queue service before resuming workers.",
+  handoff: "Deployment handoff overdue. Check the old slot, connections and worker ownership.",
   services: "Process list or serving release unavailable. Check PM2 and the manifest.",
   web: "Active web slot offline. Check release and service readiness.",
   studio: "Studio worker offline. Check readiness and leases before restarting.",
@@ -109,7 +123,36 @@ export type Issue = keyof typeof actions;
 const issue = z.custom<Issue>((v) => typeof v === "string" && Object.hasOwn(actions, v));
 // Keep the published and linked slots separate while deployment changes traffic.
 export const switchEvidence = z.object({ published: slot, linked: slot, revision, leaseFresh: z.boolean() });
+const timestamp = count.int().max(8640000000000000);
+export const rollout = z.object({
+  revision,
+  slot,
+  passes: z.number().int().min(0).max(2),
+  verifiedAt: timestamp.optional(),
+  fix: z
+    .string()
+    .regex(/^[a-z]+-[0-9]{13}$/)
+    .optional(),
+  steps: z.object({
+    start: timestamp,
+    web: timestamp.optional(),
+    paused: timestamp.optional(),
+    studio: timestamp.optional(),
+    switch: timestamp.optional(),
+    bothPaused: timestamp.optional(),
+    published: timestamp.optional(),
+    removed: timestamp.optional(),
+    active: timestamp.optional(),
+    scraper: timestamp.optional(),
+    relay: timestamp.optional(),
+    saved: timestamp.optional(),
+    drained: timestamp.optional(),
+    aborted: timestamp.optional(),
+  }),
+});
+export type Rollout = z.infer<typeof rollout>;
 export const sample = z.object({
+  rollout: rollout.optional(),
   switching: switchEvidence.optional(),
   at: count,
   release: release.nullable(),
@@ -143,17 +186,37 @@ export function issues(s: Sample, prior: Sample | null, media: boolean, backups:
     if (d.locks || d.slow) keys.push("blocked");
   }
   for (const key of ["estio", "substo", "redis"] as const) if (!s[key]) keys.push(key);
-  if (!s.services || !s.release) keys.push("services");
-  else
+  if (s.rollout?.steps.published && !s.rollout.steps.drained && s.at - s.rollout.steps.published > 20 * minute)
+    keys.push("handoff");
+  // Only a short, lease-confirmed switch with both healthy slots explains a missing manifest match.
+  const transition =
+    s.switching?.leaseFresh &&
+    s.switching.linked === s.rollout?.slot &&
+    fresh(s.rollout?.steps.switch, s.at, 2 * minute) &&
+    s.estio &&
+    s.substo &&
+    ["green", "blue", "studio", "scraper", "relay"].every((role) =>
+      s.services?.some((p) => p.role === role && p.online),
+    ) &&
+    s.services?.some((p) => p.role === "crm-" + s.switching?.linked && p.online && p.queueState === "paused") &&
+    s.services?.some(
+      (p) =>
+        p.role === "crm-" + s.switching?.published &&
+        p.online &&
+        ["active", "paused"].includes(p.queueState ?? ""),
+    );
+  if (!s.services || !s.release) {
+    if (!transition) keys.push("services");
+  } else
     for (const role of [s.release.slot, "studio", "scraper", "relay"] as const) {
       if (!s.services.some((v) => v.role === role && v.online))
         keys.push(role === s.release.slot ? "web" : (role as Issue));
     }
   if (s.release && s.services) {
-    const crm = s.services.find(v => v.role === "crm-" + s.release?.slot);
-    const legacy = s.services.find(v => (v.role === "blue" || v.role === "green") && v.role !== s.release?.slot);
+    const crm = s.services.find((v) => v.role === "crm-" + s.release?.slot);
+    const legacy = s.services.find((v) => (v.role === "blue" || v.role === "green") && v.role !== s.release?.slot);
     const handover = crm?.queueState === "handover" && legacy?.online && legacy.phase === "draining";
-    const unexpected = s.services.some(v => v.role !== crm?.role && v.queueState === "active");
+    const unexpected = s.services.some((v) => v.role !== crm?.role && v.queueState === "active");
     if (!crm?.online || (crm.queueState !== "active" && !handover) || unexpected) keys.push("crm");
   }
   if (s.services?.some((v) => v.crashes >= 3)) keys.push("loop");
@@ -213,7 +276,55 @@ const probeFailure = z.union([
 ]);
 export type ProbeFailure = z.infer<typeof probeFailure>;
 export type ProbeFailures = Partial<Record<"estio" | "substo", [ProbeFailure, ProbeFailure]>>;
+export const ownership = z.object({
+  blue: z.enum(["offline", "unknown", "active", "paused", "handover"]),
+  green: z.enum(["offline", "unknown", "active", "paused", "handover"]),
+});
+export function queueOwners(s: Sample) {
+  const state = (slot: string) => {
+    const p = s.services?.find((v) => v.role === "crm-" + slot);
+    return !p ? "unknown" : !p.online ? "offline" : (p.queueState ?? "unknown");
+  };
+  return { blue: state("blue"), green: state("green") } as const;
+}
+const peakEvidence = z.object({
+  role: z.enum(roles),
+  phase: diagnostics.phase,
+  revision: revision.optional(),
+  peak: count.nullable(),
+  gcMs: count.optional(),
+  workload: z.enum(workloads).optional(),
+  fatal: z.boolean(),
+});
+function heapEvidence(s: Sample) {
+  const process = s.services
+    ?.filter((p) => p.exhausted || (p.online && (p.peak ?? 0) >= 1500))
+    .sort((a, b) => b.exhausted - a.exhausted || (b.peak ?? 0) - (a.peak ?? 0))[0];
+  if (!process) return;
+  return {
+    role: process.role,
+    phase: process.phase,
+    revision: process.processRevision,
+    peak: process.peak,
+    gcMs: process.gcMs,
+    workload: process.work?.slice().sort((a, b) => b.peak - a.peak)[0]?.name,
+    fatal: !!process.exhausted,
+  };
+}
 const event = z.object({
+  memory: peakEvidence.optional(),
+  owners: ownership.optional(),
+  fatalAt: timestamp.optional(),
+  dualAt: timestamp.optional(),
+  verified: z.object({ at: timestamp, revision }).optional(),
+  prior: z
+    .object({
+      start: timestamp,
+      revision: revision.nullable(),
+      memory: peakEvidence.optional(),
+      verified: revision.optional(),
+    })
+    .optional(),
   probes: z.tuple([probeFailure, probeFailure]).optional(),
   switching: switchEvidence.optional(),
   key: issue,
@@ -244,13 +355,59 @@ export const report = z.object({
   duration: count,
 });
 export type Report = z.infer<typeof report>;
+export type Incident = Report["events"][number];
+export function incidentState(e: Incident) {
+  if (e.verified) return "Verified fix";
+  if (e.prior) return "Recurring";
+  return e.end === null ? "Unresolved" : "Recovered";
+}
+export function acceptance(s: Sample, prior: Sample | undefined, keys: Issue[]): Rollout | undefined {
+  const r = s.rollout;
+  if (!r) return;
+  const steps = r.steps;
+  const prev = prior?.rollout;
+  const same = prev && prev.steps.start === steps.start && prev.revision === r.revision && prev.slot === r.slot;
+  const eligible =
+    steps.published &&
+    steps.saved &&
+    steps.drained &&
+    !steps.aborted &&
+    s.at > Math.max(steps.saved, steps.drained) &&
+    s.release?.slot === r.slot &&
+    s.release.revision === r.revision &&
+    s.services &&
+    s.services.some((p) => p.role === "crm-" + r.slot && p.online && p.queueState === "active") &&
+    !s.services.some(
+      (p) =>
+        p.online &&
+        (p.role === (r.slot === "blue" ? "green" : "blue") ||
+          p.role === (r.slot === "blue" ? "crm-green" : "crm-blue")),
+    ) &&
+    !keys.some((k) => !["media", "backups", "disk"].includes(k));
+  const consecutive = same && prior && s.at - prior.at >= interval - 30000 && s.at - prior.at <= interval + 60000;
+  const passes = eligible ? Math.min(2, 1 + (consecutive ? prev.passes : 0)) : 0;
+  return { ...r, passes, verifiedAt: same && prev.verifiedAt ? prev.verifiedAt : passes === 2 ? s.at : undefined };
+}
 export function advance(last: Report | null, s: Sample, keys: Issue[], failures: ProbeFailures = {}): Report {
+  if (s.rollout) s = { ...s, rollout: acceptance(s, last?.latest, keys) };
   const events = (last?.events ?? [])
     .filter((e) => e.end === null || e.end > s.at - 7 * day)
-    .map((e) => (e.end === null && !keys.includes(e.key) ? { ...e, end: s.at } : e));
+    .map((e) => ({ ...e, end: e.end === null && !keys.includes(e.key) ? s.at : e.end }));
   for (const key of keys)
-    if (!events.some((e) => e.key === key && e.end === null))
+    if (!events.some((e) => e.key === key && e.end === null)) {
+      const previous = events.find((e) => e.key === key && e.end !== null);
       events.unshift({
+        ...(previous
+          ? {
+              prior: {
+                start: previous.start,
+                revision: previous.revision,
+                memory: previous.memory,
+                verified: previous.verified?.revision,
+              },
+            }
+          : {}),
+        ...(key === "crm" ? { owners: queueOwners(s) } : {}),
         key,
         start: s.at,
         end: null,
@@ -260,14 +417,44 @@ export function advance(last: Report | null, s: Sample, keys: Issue[], failures:
           ? { switching: s.switching }
           : {}),
       });
+    }
+  for (const e of events) {
+    if (e.end === null) {
+      if (e.key === "heap") {
+        const observed = heapEvidence(s);
+        if (observed?.fatal) e.fatalAt ??= s.at;
+        if (
+          observed &&
+          (!e.memory ||
+            (observed.fatal && !e.memory.fatal) ||
+            (observed.fatal === e.memory.fatal && (observed.peak ?? 0) > (e.memory.peak ?? 0)))
+        )
+          e.memory = observed;
+      }
+      if (e.key === "crm") {
+        const owners = queueOwners(s);
+        if (owners.blue === "active" && owners.green === "active") e.dualAt ??= s.at;
+      }
+    } else if (
+      s.rollout?.fix === e.key + "-" + e.start &&
+      s.rollout.passes === 2 &&
+      e.start < s.rollout.steps.start &&
+      !events.some((other) => other.key === e.key && other.start > e.start)
+    ) {
+      e.verified ??= { at: s.at, revision: s.rollout.revision };
+    }
+  }
   const points = (last?.points ?? []).filter((p) => p.at > s.at - 7 * day && p.at < s.at);
   points.push(project(s));
   const recent = (s.services ?? [])
     .filter((p) => p.crashes || p.errors || p.exhausted || p.planned || (p.peak ?? 0) >= 1500)
-    .map((p) => activity.parse({
-      ...p, at: s.at,
-      revision: p.processRevision ?? (p.phase && p.phase !== "serving" ? null : s.release?.revision ?? null),
-    }));
+    .map((p) =>
+      activity.parse({
+        ...p,
+        at: s.at,
+        revision: p.processRevision ?? (p.phase && p.phase !== "serving" ? null : (s.release?.revision ?? null)),
+      }),
+    );
   const activityLog = [...recent, ...(last?.activity ?? []).filter((v) => v.at > s.at - 7 * day)].slice(0, 80);
   return {
     latest: s,

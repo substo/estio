@@ -1,3 +1,4 @@
+import { agentStatus } from "../../lib/platform-health/agent";
 import { readFile, statfs } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -76,6 +77,8 @@ async function main() {
       const mac=macReport.parse(JSON.parse(await (await store.get(macKey,1024)).transformToString()));
       briefs=mac.briefs===true && fresh(mac.at,Date.now(),hour/2);
       s.macAt=mac.at;
+      const agent=agentStatus(mac.agent,Date.parse(mac.at),Date.now());
+      if (agent) await save("agent.json",agent,folder).catch(()=>{});
       const allowance=briefs && reportedAllowance(mac.allowance,Date.parse(mac.at),Date.now());
       if (allowance) await save("allowance.json",allowance,folder).catch(()=>{});
       if (latest && mac.at > latest.verifiedAt && mac.digest!==latest.sha256) s.problems.push("mirror");

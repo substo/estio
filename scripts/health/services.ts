@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, readFileSync, constants, statSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { z } from "zod";
+import { expectedStart } from "./rollout";
 import { memory } from "./memory";
 import { read } from "../../lib/platform-health/state";
 import { fresh, roles, release, service, type Service, type Sample } from "../../lib/platform-health/report";
@@ -129,7 +130,7 @@ function slotDetails(role: string, live: Sample["release"], pid: number, online:
   return { phase, queueState };
 }
 
-export function services(previous: Sample | null, live: Sample["release"], old: Positions) {
+export function services(previous: Sample | null, live: Sample["release"], old: Positions, rollout?: Sample["rollout"], now = Date.now()) {
   const next: Positions = {};
   // PM2 CLI starts a daemon if none exists. Refuse missing daemon state.
   const home = "/root/.pm2";
@@ -172,7 +173,9 @@ export function services(previous: Sample | null, live: Sample["release"], old: 
     estioErrors += counts.estio;
     substoErrors += counts.substo;
     if (p && incomplete) truncated = true;
-    const delta = changes(prior, since, restarts, live?.at);
+    const delta = rollout
+      ? changes(prior, since, restarts, expectedStart(rollout,role,since,now) ? since : undefined)
+      : changes(prior, since, restarts, live?.at);
     const revision = p?.ESTIO_WEB_REVISION;
     return service.parse({
       ...slotDetails(role, live, entry?.pid, p?.status === "online"),

@@ -1,3 +1,4 @@
+import { agentReceipt, type AgentReceipt } from "../../lib/platform-health/agent";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import { actions, fresh, minute, type Issue } from "../../lib/platform-health/re
 import { read } from "../../lib/platform-health/state";
 import { brief, describe, openChecks, type Brief } from "./brief";
 import { routingCapacity, type Allowance, type CapacityMap } from "../../lib/platform-health/subscriptions";
-import { investigation, relevant } from "./investigation";
+import { investigation, relevant, routing } from "./investigation";
 
 const dir = homedir() + "/.config/estio/backup-monitor";
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]{0,119}$/);
@@ -33,6 +34,8 @@ const state = z.object({
   open: z.array(z.custom<Issue>((k) => typeof k === "string" && Object.hasOwn(actions, k))).max(32),
   attempts: z.array(z.number()).max(4),
   uncertain: z.boolean(),
+  run: z.object({ id: z.string().regex(/^[A-Za-z0-9:._%-]{1,512}$/), update: z.boolean() }).optional(),
+  receipt: agentReceipt.optional(),
 });
 type State = z.infer<typeof state>;
 export function ready(raw: unknown, b: Binding) {
@@ -63,13 +66,13 @@ export async function forward(
   now: number,
   persist: (s: State) => Promise<void>,
   available: () => boolean,
-  send: (prompt: string) => void,
+  send: (prompt: string) => unknown,
   probe: () => Promise<CapacityMap> = async () => ({}),
 ) {
   const b: Brief = brief.parse(raw);
-  if (!fresh(b.at, now, 20 * minute) || b.at < config.since) return;
+  if (!fresh(b.at, now, 20 * minute) || b.at < config.since) return "missing" as const;
   b.events = b.events.filter((e) => e.start >= config.since);
-  const last =
+  const last: State =
     previous?.threadId === config.threadId && previous.through >= config.since
       ? previous
       : { threadId: config.threadId, through: config.since, open: [], attempts: [], uncertain: false };
@@ -79,27 +82,62 @@ export async function forward(
   const recent = relevant(b, through)
     .filter((e) => e.end !== null)
     .map((e) => e.key);
+  // Retain a fatal transition through cooldown and recovery, even when the issue key stays unchanged.
+  const escalated = relevant(b, through).some(
+    (e) =>
+      (e.fatalAt ?? 0) > through ||
+      (e.dualAt ?? 0) > through ||
+      (!last.uncertain &&
+        e.end === null &&
+        [30, 120].some((minutes) => e.start + minutes * minute > through && e.start + minutes * minute <= b.at)),
+  );
+  const retry =
+    !last.uncertain &&
+    last.receipt?.stage === "deferred" &&
+    b.at - last.through >= 10 * minute &&
+    b.events.some((e) => e.end === null || (e.end >= through && fresh(e.end, b.at, 60 * minute)));
   const changed =
+    escalated ||
+    retry ||
     open.join() !== last.open.join() ||
     recent.length > 0 ||
     b.events.some((e) => e.end === null && e.start > through);
   if (!changed) return;
   const attempts = last.attempts.filter((at) => now - at < 60 * minute);
-  if (attempts.length >= 4 || attempts.some((at) => now - at < 10 * minute) || !available()) return;
-  const newIncident = relevant(b, through).some(
-    (e) => e.start > through || (e.end === null && !last.open.includes(e.key)),
-  );
+  if (attempts.length >= 4 || attempts.some((at) => now - at < 10 * minute)) return "limited" as const;
+  if (!available()) return "blocked" as const;
+  const newIncident =
+    escalated ||
+    retry ||
+    relevant(b, through).some((e) => e.start > through || (e.end === null && !last.open.includes(e.key)));
   const capacity = newIncident ? await probe().catch(() => ({})) : {};
   // Subscription checks can take seconds. Never use a stale readiness check to answer a pending prompt.
-  if (newIncident && !available()) return;
+  if (newIncident && !available()) return "blocked" as const;
+  if (newIncident && !routing(b, through, capacity).ranked.length) return "capacity" as const;
   const instructions = investigation(b, through, capacity, !newIncident);
   const prior = [...new Set([...last.open, ...recent])].join(",");
   const { subject, lines } = describe(b, open.length ? "incident" : "recovery", prior);
   // Reserve before sending. Never repeat an ambiguous CLI submission or answer a pending approval.
-  const next = { threadId: config.threadId, through: b.at, open, attempts: [...attempts, now], uncertain: true };
+  const receipt: AgentReceipt = {
+    at: now,
+    stage: "uncertain",
+    incident: b.at,
+    lastReport: last.receipt?.lastReport,
+  };
+  const next: State = {
+    threadId: config.threadId,
+    through: b.at,
+    open,
+    attempts: [...attempts, now],
+    uncertain: true,
+    receipt,
+  };
   await persist(next);
-  send([instructions, "", subject, ...lines].join("\n"));
-  await persist({ ...next, uncertain: false });
+  const result = send([instructions, "", subject, ...lines].join("\n"));
+  const run = typeof result === "string" ? { id: result, update: !newIncident } : undefined;
+  await persist(
+    state.parse({ ...next, run, uncertain: false, receipt: { ...receipt, stage: "queued", accepted: now } }),
+  );
 }
 
 export function cli(args: string[], input?: string) {
@@ -119,6 +157,61 @@ export function cli(args: string[], input?: string) {
     maxBuffer: 131072,
   });
 }
+// Read exactly one final assistant reply only after the bound run completes.
+// No result text, provider error or identifier enters the owner status.
+export function observeRun(old: State, b: Binding, now: number, show: (messages: number) => unknown): State {
+  if (!old.run || !old.receipt || old.uncertain || !["queued", "running"].includes(old.receipt.stage)) return old;
+  const snapshot = show(0);
+  const t = z
+    .object({
+      thread: z.object({
+        threadId: z.literal(b.threadId),
+        projectId: z.literal(b.projectId),
+        worktreePath: z.null(),
+        latestRunId: z.string().nullable(),
+        activeRunId: z.string().nullable(),
+        status: z.string(),
+        model: z.literal(b.model),
+        providerInstanceId: z.literal("codex"),
+        runtimeMode: z.literal("approval-required"),
+      }),
+    })
+    .parse(snapshot).thread;
+  const receipt = { ...old.receipt, at: now };
+  if (t.activeRunId === old.run.id && ["running", "starting"].includes(t.status)) {
+    receipt.stage = "running";
+    receipt.started ??= now;
+  } else if (t.latestRunId === old.run.id && t.status === "completed" && !t.activeRunId) {
+    const final = show(1);
+    const valid = z
+      .object({
+        thread: z.object({
+          latestRunId: z.literal(old.run.id),
+          threadId: z.literal(b.threadId),
+          status: z.literal("completed"),
+          projectId: z.literal(b.projectId),
+          activeRunId: z.null(),
+          worktreePath: z.null(),
+        }),
+        messages: z.tuple([
+          z.object({ role: z.literal("assistant"), runId: z.literal(old.run.id), text: z.string() }),
+        ]),
+      })
+      .safeParse(final);
+    const marker = valid.success ? valid.data.messages[0].text.trim().split("\n").at(-1)?.trim() : "";
+    const expected = old.run.update ? "UPDATE" : "REPORT";
+    const linked = valid.success && /\]\(t3-thread:\/\/[^\s)]+\)/.test(valid.data.messages[0].text);
+    if ((old.run.update || linked) && marker === "HEALTH-" + expected + "-" + old.through) {
+      receipt.stage = old.run.update ? "updated" : "reported";
+      receipt.completed = now;
+      if (!old.run.update) receipt.lastReport = now;
+    } else receipt.stage = marker === "HEALTH-DEFERRED-" + old.through ? "deferred" : "unconfirmed";
+  } else if (t.latestRunId === old.run.id && ["failed", "interrupted", "cancelled"].includes(t.status))
+    receipt.stage = "failed";
+  else if (now - (receipt.accepted ?? now) > 30 * minute) receipt.stage = "unconfirmed";
+  return { ...old, receipt };
+}
+
 export async function postToThread(config: Required<Binding>, raw: unknown, sample: Allowance | null) {
   const bound = await enabledThread();
   if (
@@ -130,22 +223,46 @@ export async function postToThread(config: Required<Binding>, raw: unknown, samp
   )
     throw Error("Incident project binding changed");
   const name = "health-delivery.json";
-  const previous = await readJson(name, dir)
+  let previous = await readJson(name, dir)
     .then((data) => state.parse(data))
     .catch((e) => {
       if (e.code === "ENOENT") return null;
       throw e;
     });
-  await forward(
-    bound,
-    raw,
-    previous,
-    Date.now(),
-    (s) => save(name, s, dir),
-    () => ready(JSON.parse(cli(["show", config.threadId, "--messages", "0"])), bound),
-    (prompt) => {
-      cli(["send", config.threadId, "-"], prompt);
-    },
-    async () => routingCapacity(sample, Date.now()),
-  );
+  if (previous && (previous.threadId !== bound.threadId || previous.through < bound.since)) previous = null;
+  const show = (n: number) => JSON.parse(cli(["show", config.threadId, "--messages", String(n)]));
+  const persist = async (value: State) => {
+    await save(name, value, dir);
+    previous = value;
+  };
+  if (previous?.run) {
+    const next = observeRun(previous, bound, Date.now(), show);
+    if (next !== previous) await persist(next);
+  }
+  const status = !raw
+    ? "missing"
+    : await forward(
+        bound,
+        raw,
+        previous,
+        Date.now(),
+        persist,
+        () => ready(JSON.parse(cli(["show", config.threadId, "--messages", "0"])), bound),
+        (prompt) => {
+          return z
+            .object({
+              threadId: z.literal(config.threadId),
+              delivery: z.enum(["started", "queued"]),
+              runId: z.string().min(1),
+            })
+            .parse(JSON.parse(cli(["send", config.threadId, "-"], prompt))).runId;
+        },
+        async () => routingCapacity(sample, Date.now()),
+      ).catch(() => (previous?.uncertain ? ("uncertain" as const) : ("unavailable" as const)));
+  const latest = previous?.receipt;
+  return agentReceipt.parse({
+    ...latest,
+    at: Date.now(),
+    stage: status ?? (previous?.uncertain ? "uncertain" : (latest?.stage ?? "idle")),
+  });
 }

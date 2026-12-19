@@ -57,9 +57,14 @@ async function run() {
       catch { problems.push("encrypted copy"); }
     }
     const sample=await sampling;
+    const agent=thread ? await postToThread(thread,health,sample).catch(()=>({at:Date.now(),stage:"unavailable"}))
+      : {at:Date.now(),stage:"disabled"};
+
     const at=Date.now();
     const allowance=reportedAllowance(sample,at,at);
-    await store.put(macKey,{at:new Date(at).toISOString(),digest,...(thread?{briefs:true}:{}),...(allowance?{allowance}:{})});
+    const checkin={at:new Date(at).toISOString(),digest,...(thread?{briefs:true}:{}),...(allowance?{allowance}:{})};
+    const monitored={...checkin,agent};
+    await store.put(macKey,Buffer.byteLength(JSON.stringify(monitored))<=1024 ? monitored : checkin);
     if (latest.latest && digest) await save(digest+".json",latest.latest,dir);
   } catch { problems.push("backup storage or monitor"); } finally {store?.close();}
   const issues=problems.join(", ");
@@ -74,6 +79,5 @@ async function run() {
   await save("monitor.json",{at:new Date().toISOString(),digest,issues,notified,since},dir);
   console.log("Mac check",issues||"ok");
   if (issues) process.exitCode=1;
-  if(thread && health) await postToThread(thread,health,await sampling).catch(()=>console.error("T3 health summary unavailable"));
 }
 run().catch(()=>{console.error("Mac monitor failed");process.exitCode=1;});

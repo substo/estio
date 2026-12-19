@@ -27,6 +27,7 @@ function harness() {
         messages.push(p);
         if (fail) throw Error();
       },
+      async () => ({codex:{weekly:90}}),
     );
   return { run, messages, uncertain: () => saved?.uncertain };
 }
@@ -122,6 +123,7 @@ test("T3 rejects untrusted input and strips all unapproved text", async () => {
       async () => {},
       () => true,
       (p) => assert.doesNotMatch(p, /external|abc12345abcd/),
+      async () => ({codex:{weekly:90}}),
     );
   await send({ ...b, logs: "external", db: { ...b.db, sql: "external" } });
   await assert.rejects(send({ ...b, events: [{ key: "external", start: now, end: null }] }));

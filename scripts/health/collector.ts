@@ -1,3 +1,4 @@
+import { readRollout } from "./rollout";
 import { summarize } from "./brief";
 import { phoneOwner } from "./phone";
 import { mailOwner } from "./owner";
@@ -71,7 +72,7 @@ function safe<T>(fn: () => T) {
 }
 export async function collect(verified: boolean) {
   const at = Date.now();
-  const [last, base, observation, media, backup, sites, cache] = await Promise.all([
+  const [last, base, observation, media, backup, sites, cache, rollout] = await Promise.all([
     loadReport(),
     read(previous, folder + "/baseline.json", 131072),
     serving().catch(() => null),
@@ -79,15 +80,17 @@ export async function collect(verified: boolean) {
     status(),
     checkSites(),
     redis(),
+    readRollout(at).catch(()=>undefined),
   ]);
   const release = observation?.release ?? null;
   const recent = fresh(base?.at, at) ? base : null;
   const system = safe(() => machine(recent?.ticks ?? null));
   const pg = verified ? safe(() => postgres(runtimeQuery(), recent?.pg ?? null)) : null;
-  const processes = safe(() => services(last?.latest ?? null, release, base?.logs ?? {}));
+  const processes = safe(() => services(last?.latest ?? null, release, base?.logs ?? {}, rollout, at));
   const s = sample.parse({
     at,
     release,
+    rollout,
     switching: observation?.switching,
     host: system?.host ?? null,
     db: pg?.db ?? null,

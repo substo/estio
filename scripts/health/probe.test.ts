@@ -85,7 +85,7 @@ test("confirmed failures survive a deployment and reach Gmail and the private T3
   const prompts: string[] = [];
   await forward(
     { threadId: "fixture", since: now - 1, model: "fixture" },
-    b, null, healthy.latest.at, async () => {}, () => true, (p) => prompts.push(p),
+    b, null, healthy.latest.at, async () => {}, () => true, (p) => prompts.push(p), async () => ({codex:{weekly:90}}),
   );
   assert.equal(prompts.length, 1);
   assert.match(prompts[0], /HTTP 503.*timed out/);
