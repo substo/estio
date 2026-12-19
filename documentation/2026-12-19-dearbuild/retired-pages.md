@@ -29,7 +29,7 @@ NODE_ENV=test DATABASE_URL=postgresql://127.0.0.1:1/dearbuild_fixture \
   node --import tsx --test --test-concurrency=3 lib/build/*.test.ts
 ```
 
-All 104 tests passed with zero skips. Without `DEARBUILD_TEST_PG_BIN`, the database rehearsal skips. The fixture creates a private socket-only PostgreSQL cluster under `/tmp`. It applies only the existing Build workspace migration and removes the cluster after the run.
+All 104 tests passed with zero skips. Without `DEARBUILD_TEST_PG_BIN`, the database rehearsal skips. The fixture creates a private socket-only PostgreSQL cluster under `/tmp`. The original task applied only the Build workspace migration. The combined fixture creates a minimal User table and applies the workspace, talk and project migrations. It removes the cluster after the run.
 
 - `lib/build/retired-pages.db.test.ts` populated three old pages, a dependency, owner evidence, a decision, an approval and curated links. Moving two pages and removing the unrelated page left exactly two active pages. The next identical scan reported zero changes, invalidations and renames. Node revisions, jobs and edges stayed identical. The inventory timestamp can advance.
 - The same fixture checked an old daily claim, a pending watch on a removed screen and a mixed watch. The mixed watch queued once. Repeating the scan and advancing the day did not repeat that update. Restoring both original files with unchanged contents restored their IDs, owner name, links and review eligibility. Undescribed review preceded stale rotation.

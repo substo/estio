@@ -23,8 +23,11 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
   pg("initdb", "-D", dir + "/db", "--username=fixture", "--encoding=UTF8", "--no-locale", "--auth=trust");
   pg("pg_ctl", "-D", dir + "/db", "-l", dir + "/log", "-o", `-k ${dir} -h '' -p 55439`, "-w", "start");
   started = true;
-  pg("psql", "-X", "-h", dir, "-p", "55439", "-U", "fixture", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
-    "-f", "prisma/migrations/20261103120000_build_workspace/migration.sql");
+  const sql = (...args: string[]) => pg("psql", "-X", "-h", dir, "-p", "55439", "-U", "fixture", "-d", "postgres", "-v", "ON_ERROR_STOP=1", ...args);
+  sql("-c", 'CREATE TABLE "User" (id text PRIMARY KEY)');
+  for (const migration of ["20261103120000_build_workspace", "20261104120000_build_talk", "20261219311000_dearbuild_project_foundation"]) {
+    sql("-f", `prisma/migrations/${migration}/migration.sql`);
+  }
   process.env.DATABASE_URL = process.env.DIRECT_URL = `postgresql://fixture@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
   process.env.BUILD_RELEASE_MANIFEST = dir + "/absent";
   const { default: db } = await import("../db");

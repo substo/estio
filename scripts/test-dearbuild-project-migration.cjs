@@ -178,7 +178,7 @@ async function main() {
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   copyPackage("prisma");
   copyPackage("@prisma/client");
-  const baseline = run("git", "-C", repo, "show", "0ad2054d476c822d637c847b77f77abdf3db08e5:prisma/schema.prisma");
+  const baseline = run("git", "-C", repo, "show", "3b7c7ee7fc82eb4fe9981f46b9e0e580f4e19221:prisma/schema.prisma");
   const Old = generate("old", baseline);
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
   const Current = generate("current", schema);

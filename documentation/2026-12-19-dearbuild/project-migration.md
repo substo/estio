@@ -20,7 +20,7 @@ Project indexes cover control and node IDs, edge identity and reverse links, job
 
 ## Disposable rehearsal
 
-Run `node scripts/test-dearbuild-project-migration.cjs` with PostgreSQL 17 tools, the existing dependencies and the source base available in Git. The [script](../../scripts/test-dearbuild-project-migration.cjs) creates a private socket-only cluster under `/tmp`. It loads the original Build workspace and talk migrations plus a minimal synthetic User table. It copies Prisma and its dependencies to scratch and generates both clients there. It accepts no database URL. It stops the cluster and removes its fixtures on completion.
+Run `node scripts/test-dearbuild-project-migration.cjs` with PostgreSQL 17 tools, the existing dependencies and release revision `3b7c7ee7` available in Git. Its Prisma schema is identical to the pre-migration task base. The [script](../../scripts/test-dearbuild-project-migration.cjs) creates a private socket-only cluster under `/tmp`. It loads the original Build workspace and talk migrations plus a minimal synthetic User table. It copies Prisma and its dependencies to scratch and generates both clients there. It accepts no database URL. It stops the cluster and removes its fixtures on completion.
 
 PostgreSQL 17.10 and Prisma 6.19.2 passed. Each cell gives the count before and after the migration, before compatibility writes.
 
