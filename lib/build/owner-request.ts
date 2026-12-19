@@ -1,0 +1,56 @@
+import "server-only";
+import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/host-brand";
+import { requestParams } from "./http";
+import { adminProject, BuildForbidden, getAdminProject, type BuildAdmin } from "./project-access";
+
+export async function ownerRequestActor(request: Request, issued?: BuildAdmin) {
+  const actor = await getAdminProject(request);
+  const host = request.headers.get("host");
+  const site = request.headers.get("sec-fetch-site");
+  const origin = getHostOrigin(host);
+  if (!actor || resolveHostBrand(host, getHostBrandConfig()) !== "estio" || !origin ||
+      origin !== request.headers.get("origin") || (site !== null && site !== "same-origin")) throw new BuildForbidden();
+  if (!issued) return actor;
+  // A fresh session may veto the entry actor, never replace it.
+  if (adminProject(issued, "write") !== actor.project || issued.internalUserId !== actor.internalUserId ||
+      issued.clerkUserId !== actor.clerkUserId) throw new BuildForbidden();
+  return issued;
+}
+
+function fieldCount(value: unknown): number {
+  if (!value || typeof value !== "object") return 0;
+  let count = Array.isArray(value) ? 0 : Object.keys(value).length;
+  for (const child of Object.values(value)) count += fieldCount(child);
+  return count;
+}
+
+const limit = 64 * 1024;
+
+export async function readOwnerRequest<T>(request: Request, schema: { parse(value: unknown): T }): Promise<T> {
+  const length = request.headers.get("content-length");
+  if (requestParams(request).size || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type") ?? "") ||
+      (length !== null && (!/^\d+$/.test(length) || Number(length) > limit))) throw new Error();
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error();
+  const bytes = new Uint8Array(limit);
+  let size = 0;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    if (!(part.value instanceof Uint8Array) || size + part.value.byteLength > limit) {
+      void reader.cancel().catch(() => {});
+      throw new Error();
+    }
+    bytes.set(part.value, size);
+    size += part.value.byteLength;
+  }
+  if (length !== null && size !== Number(length)) throw new Error();
+  const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
+  const input = schema.parse(JSON.parse(source));
+  // JSON.parse retains the last duplicate. Count every colon outside strings
+  // against the validated fields. Both strict schemas have bounded depth and
+  // neither adds defaults nor removes fields.
+  const fields = fieldCount(input);
+  if (source.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length - 1 !== fields) throw new Error();
+  return input;
+}

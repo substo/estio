@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import db from "../db";
 import { requestParams } from "./http";
@@ -7,7 +8,9 @@ import { checkOperator, json, mutateAsOperator, requireCondition } from "./store
 import { Prisma } from "@prisma/client";
 import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
 import { classifySubstoRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
-import { edgeSpec, featureId, id, identityAdditions, nodeSpec, primaryArea, processId, productName } from "./contract";
+import { edgeSpec, featureId, id, nodeSpec, primaryArea, processId, productName } from "./contract";
+import { ownerRequestActor } from "./owner-request";
+import { ownerIdentityRequest, type OwnerIdentityRequest } from "./product-identity-api";
 import { pageRoute } from "./experience";
 import { resolveProductIdentity, type ProductSubject } from "./product-identity";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
@@ -101,16 +104,6 @@ const lookup = z.object({
   app: edition, id: id.optional(), key: id.optional(), name: productName.optional(),
   primaryArea: primaryArea.optional(), route: z.string().min(1).max(400).optional(),
 }).strict();
-const change = identityAdditions.extend({
-  app: z.enum(["estio", "substo", "both"]), primaryArea, name: productName,
-}).strict();
-const revision = z.number().int().positive().max(2147483646);
-const confirmation = z.discriminatedUnion("action", [
-  change.extend({ action: z.literal("confirm-feature"), id: featureId, revision }),
-  change.extend({ action: z.literal("assign-process"), id: processId, revision: z.literal(0),
-    purpose: z.string().trim().min(1).max(1000) }),
-  change.extend({ action: z.literal("edit-process"), id: processId, revision }),
-]);
 
 /** Allocate once per intended process. Reuse on retry, even after a lost response. */
 export function newProcessId() { return "op-" + randomUUID(); }
@@ -146,24 +139,41 @@ export async function lookupProductIdentity(input: z.input<typeof lookup>) {
   return withProductIdentityRead(actor, (_tx, _projectId, resolve) => resolve(input));
 }
 
-export async function confirmProductIdentity(request: Request, input: z.input<typeof confirmation>) {
+export async function confirmProductIdentity(request: Request, input: OwnerIdentityRequest, issued?: BuildAdmin) {
   requireCondition(request?.method === "POST", "Operator request required");
-  const actor = await getAdminProject(request);
+  const actor = issued ? await ownerRequestActor(request, issued) : await getAdminProject(request);
   requireCondition(actor, "Operator required");
   requestParams(request);
   const projectId = projectIdOf(actor.project);
-  const command = confirmation.parse(input);
+  const command = ownerIdentityRequest.parse(input);
   const { id, revision, name, app, primaryArea, aliases, priorKeys } = command;
-  return mutateAsOperator(actor, async tx => {
+  const run = (receiptOnly: boolean) => mutateAsOperator(actor, async tx => {
     const where = { projectId_id: { projectId, id } };
-    const row = await tx.buildNode.findUnique({ where });
-    requireCondition((row?.revision ?? 0) === revision, "Product changed or unavailable");
+    const [row] = await tx.$queryRaw<{ revision: number; spec: unknown }[]>`
+      SELECT revision, spec FROM "BuildNode" WHERE "projectId" = ${projectId} AND id = ${id} FOR UPDATE`;
     const previous = row && nodeSpec.parse(row.spec);
-    const history = previous?.productIdentity;
+    // Validate first, then append to the original JSON. Parsing trims strings,
+    // including earlier confirmations and source evidence.
+    const stored = row?.spec as Node | undefined;
+    const history = stored?.productIdentity;
+    if (command.action === "assign-process" && row) {
+      // Only an HTTP submission can recover an unchanged first assignment.
+      // Keep direct internal creation create-only. Never replay a later edit.
+      const first = history?.confirmations[0];
+      requireCondition(issued && row.revision === 1 && previous.kind === "process" &&
+        previous.app === app && previous.name === name && previous.purpose === command.purpose &&
+        history?.primaryArea === primaryArea && history.confirmations.length === 1 &&
+        first?.revision === 1 && !first.previousName && first.actorId === actor.internalUserId &&
+        isDeepStrictEqual(first.aliases, aliases) && isDeepStrictEqual(first.priorKeys, priorKeys),
+        "Product assignment conflict");
+      return { id, revision: 1 };
+    }
+    requireCondition(!receiptOnly && (row?.revision ?? 0) === revision, "Product changed or unavailable");
     if (previous) {
       requireCondition(previous.kind === (command.action === "confirm-feature" ? "feature" : "process") &&
         (previous.app === app || (!history && previous.app === "both")) &&
         (!history || history.primaryArea === primaryArea), "Product ownership conflict");
+      requireCondition(!history || previous.name !== name || aliases.length || priorKeys.length, "No identity change");
     }
 
     // A prior fragment can have only one confirmed owner in overlapping editions.
@@ -182,7 +192,7 @@ export async function confirmProductIdentity(request: Request, input: z.input<ty
       product: primaryArea === "Studio" ? "studio" : primaryArea === "CRM" ? "crm" : "shared",
       journey: "Not described", observed: "No implementation evidence", freshness: "unknown",
       sourceRevision: "unobserved", sourceRefs: [], checks: [],
-    } : row?.spec as Prisma.JsonObject;
+    } : stored;
     const entry = {
       actorId: actor.internalUserId, at: new Date().toISOString(), revision: revision + 1,
       ...(previous && previous.name !== name ? { previousName: previous.name } : {}),
@@ -190,10 +200,19 @@ export async function confirmProductIdentity(request: Request, input: z.input<ty
     };
     const spec = { ...base, name, app, naming: "owner", coverage: "confirmed",
       productIdentity: { version: 1, primaryArea, confirmations: [...(history?.confirmations ?? []), entry] } };
-    // Validate without rewriting unrelated source evidence through Zod's string trims.
-    nodeSpec.parse(spec);
+    requireCondition(nodeSpec.safeParse(spec).success, "Product confirmation conflict");
     const select = { id: true, revision: true };
     if (!row) return tx.buildNode.create({ data: { projectId, id, spec: json(spec) }, select });
     return tx.buildNode.update({ where: { ...where, revision }, data: { spec: json(spec), revision: { increment: 1 } }, select });
   });
+  try {
+    return await run(false);
+  } catch (error) {
+    // An insert outside the ledger lock can win the index. Reauthorize after
+    // rollback and only recover the same scoped assignment. Never rerun creation.
+    if (!issued || command.action !== "assign-process" ||
+        !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    await ownerRequestActor(request, actor);
+    return run(true);
+  }
 }
