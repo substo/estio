@@ -15,7 +15,8 @@ import type { VideoTools } from "./video-tools";
 import { collectYoutubeComments } from "./youtube-comments";
 import { classifyBrowserError } from "./youtube-search";
 
-type Collection = Pick<Awaited<ReturnType<typeof collectYoutubeComments>>, "status" | "reason" | "unresolved_reply_threads">;
+type Collection = Pick<Awaited<ReturnType<typeof collectYoutubeComments>>,
+  "status" | "reason" | "unresolved_reply_threads" | "reportedCommentCount">;
 export function createSourceDetailsHandler(deps: {
   tools: () => Promise<VideoTools>;
   chrome: () => Promise<string | null>;
@@ -69,7 +70,10 @@ export function createSourceDetailsHandler(deps: {
 
     const paced = async <T>(run: () => Promise<T>) => {
       try {
-        return await deps.pacing.pace(run, session);
+        return await deps.pacing.pace(() => {
+          signal.throwIfAborted();
+          return run();
+        }, session);
       } catch (error) {
         if (error instanceof StudioJobError && (error.code === "video_paced" || error.code === "video_rate_limited")) {
           throw new StudioJobError(error.code, `YouTube is on a cooldown for this Mac. Try ${action} again in about ${Math.max(1, Math.ceil((error.retryAfterSeconds ?? 60) / 60))} minutes.`, false);
@@ -112,17 +116,20 @@ export function createSourceDetailsHandler(deps: {
       }
       if (newRows.length) await save({ rows: newRows });
     };
-    let result: Collection = meta?.commentCount === 0
-      ? { status: "reached_end", reason: "YouTube reports no comments for this video.", unresolved_reply_threads: 0 }
-      : await paced(() => (deps.collect ?? collectInChrome)(chrome, video, signal, publish, stopForLimit, commentsOnly,
+    const collectChrome = async (): Promise<Collection> => {
+      const result = await paced(() => (deps.collect ?? collectInChrome)(chrome, video, signal, publish, stopForLimit, commentsOnly,
         reason => report("source_details_chrome_failed", { reason }))).catch(error => {
         if (!commentsOnly || !(error instanceof StudioJobError) || error.code !== "source_details_browser") throw error;
         return { status: "unavailable" as const, reason: error.message, unresolved_reply_threads: 0 };
       });
-    report("source_details_collected", { collector: "chrome", outcome: result.status, rowsSent: sentIds.size, unresolvedReplyThreads: result.unresolved_reply_threads });
+      report("source_details_collected", { collector: "chrome", outcome: result.status, rowsSent: sentIds.size, unresolvedReplyThreads: result.unresolved_reply_threads });
+      return result;
+    };
+    let result: Collection;
     let reportedCommentCount: number | null = null;
-    if (commentsOnly && result.status !== "reached_end" && sentIds.size < SOURCE_DETAILS_LIMIT) {
-      const fallback = await paced(async () => {
+    if (commentsOnly) {
+      // Both collectors use one paced session. Chrome runs only when the bounded extraction is incomplete.
+      const extracted = await paced(async () => {
         try {
           return await collectWithYtDlp(deps.run ?? runNativeProcess, tools, video.url, signal, stopForLimit);
         } catch (error) {
@@ -134,20 +141,37 @@ export function createSourceDetailsHandler(deps: {
           return null;
         }
       });
-      if (fallback) {
-        reportedCommentCount = fallback.expected;
-        for (let offset = 0; offset < fallback.rows.length; offset += SOURCE_DETAILS_BATCH) {
-          await publish(fallback.rows.slice(offset, offset + SOURCE_DETAILS_BATCH));
-        }
-        if (fallback.rows.length || fallback.expected === 0) {
-          result = fallback.expected !== null && sentIds.size >= fallback.expected
-            ? { status: "reached_end", unresolved_reply_threads: 0 }
-            : { status: "limited", reason: "YouTube returned only part of the comments. Earlier saved comments are still available.", unresolved_reply_threads: 0 };
-        } else if (result.status === "unavailable") {
-          result = { ...result, reason: fallback.emptyReason };
-        }
-        report("source_details_collected", { collector: "yt_dlp", outcome: result.status, rowsSent: sentIds.size, unresolvedReplyThreads: result.unresolved_reply_threads });
+      reportedCommentCount = extracted?.expected ?? null;
+      const extractedRows = extracted?.rows ?? [];
+      for (let offset = 0; offset < extractedRows.length; offset += SOURCE_DETAILS_BATCH) {
+        await publish(extractedRows.slice(offset, offset + SOURCE_DETAILS_BATCH));
       }
+      const complete = extracted?.confirmedEmpty || (sentIds.size > 0 && sentIds.size < SOURCE_DETAILS_LIMIT &&
+        reportedCommentCount !== null && sentIds.size === reportedCommentCount && extracted?.clean);
+      report("source_details_collected", { collector: "yt_dlp", outcome: complete ? "reached_end" : sentIds.size ? "limited" : "unavailable", rowsSent: sentIds.size });
+      if (complete) {
+        result = { status: "reached_end", unresolved_reply_threads: 0,
+          ...(extracted?.confirmedEmpty ? { reason: extracted.emptyReason } : {}) };
+      } else {
+        const browser = sentIds.size < SOURCE_DETAILS_LIMIT ? await collectChrome() : null;
+        if (browser?.reportedCommentCount != null) {
+          reportedCommentCount = Math.max(browser.reportedCommentCount, reportedCommentCount ?? 0);
+        }
+        const browserComplete = browser?.status === "reached_end" && browser.reportedCommentCount != null &&
+          browser.reportedCommentCount === reportedCommentCount && sentIds.size >= browser.reportedCommentCount;
+        result = browserComplete ? browser : {
+          status: sentIds.size ? "limited" : "unavailable",
+          unresolved_reply_threads: browser?.unresolved_reply_threads ?? 0,
+          reason: sentIds.size
+            ? "YouTube returned only part of the comments. Earlier saved comments are still available."
+            : extracted?.emptyReason ?? browser?.reason ?? "YouTube did not return comments. Try again.",
+        };
+      }
+    } else {
+      result = meta?.commentCount === 0
+        ? { status: "reached_end", reason: "YouTube reports no comments for this video.", unresolved_reply_threads: 0 }
+        : await collectChrome();
+      reportedCommentCount = result.reportedCommentCount ?? null;
     }
     const reason = [metadataError, result.reason].filter(Boolean).join(" ").slice(0, 300);
     await save({ outcome: metadataError && result.status === "reached_end" ? "interrupted" : result.status,
@@ -165,17 +189,23 @@ async function collectWithYtDlp(run: ProcessRunner, tools: VideoTools, url: stri
   const { stdout, stderr } = await run({
     command: tools.paths.ytDlp!,
     args: [...baseYtDlp(tools, null, [`comment_sort=new;max_comments=${SOURCE_DETAILS_LIMIT},${SOURCE_DETAILS_LIMIT},${SOURCE_DETAILS_LIMIT},50`]),
-      "--retries", "0", "--extractor-retries", "0", "--skip-download", "--write-comments", "--print",
+      "--retries", "0", "--extractor-retries", "0", "--skip-download", "--write-comments", "--no-quiet", "--print",
       "%(.{comments,comment_count})j", "--", url],
     cwd: tmpdir(), signal, timeoutMs: 90_000, maxOutputBytes: 4_194_304,
   });
   const failure = classifyYtDlpFailure(stderr);
   if (failure === "rate_limited" || failure === "bot_check") throw stopForLimit(failure);
-  const data = JSON.parse(stdout) as Record<string, unknown>;
+  // yt-dlp's JSON comment_count counts extracted rows. Its progress line describes YouTube's total.
+  const lines = stdout.trim().split(/\r?\n/);
+  const data = JSON.parse(lines.find(line => line.startsWith("{")) ?? "") as Record<string, unknown>;
   const rows = parseYoutubeSourceComments(data.comments, SOURCE_DETAILS_LIMIT).flatMap(comment => comment.id
     ? readSourceDetailsRows([{ ...comment, parentId: comment.parentId ?? null }]) ?? [] : []);
-  const expected = readSourceDetailsCount(data.comment_count);
-  return { rows, expected, emptyReason: commentsFailureReason(stderr, expected) };
+  const advertised = stdout.match(/^\[youtube\] Downloading ~(\d+) comments[ \t]*$/m);
+  const expected = advertised ? readSourceDetailsCount(Number(advertised[1])) : null;
+  // An explicit zero with an empty list is different from a missing list or a failed extraction.
+  const clean = Array.isArray(data.comments) && !/\b(?:WARNING|ERROR):.*\b(?:comments?|repl(?:y|ies))\b/i.test(stderr);
+  const confirmedEmpty = clean && expected === 0 && data.comment_count === 0 && rows.length === 0;
+  return { rows, expected, clean, confirmedEmpty, emptyReason: commentsFailureReason(stderr, confirmedEmpty ? 0 : null) };
 }
 
 async function collectInChrome(

@@ -21,3 +21,11 @@ A read-only call to the Mac's installed yt-dlp returned 62 unique IDs for `9Wwi9
 Companion 109 uses the bounded extractor when Chrome returns an incomplete or unavailable result. The extractor shares the existing YouTube request limit. Replaying both captures through the new companion handler and device parser with a local test writer kept totals at 62 and 95 on the repeat. Every reply had a saved parent. The PostgreSQL fixture verified the existing record-scoped insert and persisted the reported YouTube count. The reports contain aggregate counts only. Raw captures were stored in temporary directories during the check.
 
 Verification includes 94 focused tests and the disposable PostgreSQL 17 suite. The follow-up live save and duplicate smoke still need the new release and companion version.
+
+## Companion 111 follow-up
+
+Comments-only fetches now start with bounded yt-dlp. A complete extraction skips Chrome. An incomplete extraction saves its rows before Chrome tries to fill the gap. Both operations share one hourly slot and retain the shared cooldown. An empty failure leaves earlier rows available and shows an error.
+
+The installed yt-dlp reports the number of extracted rows in JSON. Companion reads the separate YouTube estimate from the extractor's progress output. A matching estimate, stable IDs and a clean extraction establish completion. Chrome checks reply continuations and uses an exact visible count when available.
+
+A local read of `9Wwi9zzH5kA` returned a YouTube estimate of 65 and 65 distinct IDs, including 21 replies. The repeat fixture added overlapping IDs, a new comment and a new reply. A further repeat inserted zero rows. The PostgreSQL 17 fixture kept five saved rows while advancing the reported count from five to seven. A fresh render of the Source Details panel showed separate YouTube, saved and current fetch totals. The signed-in production smoke remains part of release acceptance.

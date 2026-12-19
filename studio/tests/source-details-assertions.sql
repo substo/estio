@@ -93,6 +93,15 @@ BEGIN
  SELECT result INTO outcome FROM studio.studio_jobs WHERE id=j;
  IF outcome->>'comments' IS DISTINCT FROM '0' OR outcome->>'replies' IS DISTINCT FROM '0'
  THEN RAISE EXCEPTION 'A repeated fetch saved duplicate rows: %',outcome; END IF;
+ PERFORM studio.studio_source_details_device_command(h,'substo','source_details_batch',lease||'{"outcome":"limited","unresolved":0,"reportedCommentCount":7}');
+ PERFORM studio.studio_source_details_device_command(h,'substo','complete',lease||'{"result":{"sourceDetailsDone":true}}');
+ -- Reload totals independently of job progress. A new fetch can update YouTube's count without inserting rows.
+ IF (SELECT count(*) FROM studio.studio_source_details_comments
+     WHERE (location_id,record_id,video_id)=(loc,source_id,'dQw4w9WgXcQ'))<>5
+   OR (SELECT result->>'reportedCommentCount' FROM studio.studio_jobs WHERE id=j AND status='succeeded') IS DISTINCT FROM '7'
+ THEN RAISE EXCEPTION 'Repeat did not preserve saved rows and refresh the reported total'; END IF;
+ j:=(studio.studio_request_source_details(loc,'substo',owner_id,source_id,url,url,gen_random_uuid(),'comments')->>'jobId')::uuid;
+ claim:=studio.studio_source_details_device_command(h,'substo','claim',base);
  UPDATE studio.studio_devices SET processing_enabled=false WHERE token_hash=h;
  IF claim#>>'{0,id}' IS DISTINCT FROM j::text OR (SELECT status FROM studio.studio_jobs WHERE id=j)<>'cancelled'
  THEN RAISE EXCEPTION 'Turning off processing did not stop the fetch'; END IF;

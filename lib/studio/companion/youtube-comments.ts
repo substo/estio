@@ -21,6 +21,7 @@ type Result = {
   status: "reached_end" | "limited" | "unavailable" | "interrupted";
   reason?: string;
   displayed_count?: string;
+  reportedCommentCount?: number;
   unresolved_reply_threads: number;
   order: "newest_first" | "youtube_default";
   signed_in?: boolean;
@@ -156,6 +157,10 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
   }
   result.displayed_count = (await root.locator("ytd-comments-header-renderer #count").first()
     .textContent({ timeout: 1_000 }).catch(() => ""))?.trim() || undefined;
+  // Only publish an exact count. Compact labels such as 1.2K are rounded.
+  if (/^\d[\d,]*\s+comments?$/i.test(result.displayed_count ?? "")) {
+    result.reportedCommentCount = parseVisibleCount(result.displayed_count) ?? undefined;
+  }
   if (!ready || !await threads.count()) {
     const message = await root.locator("ytd-message-renderer").first().textContent({ timeout: 1_000 }).catch(() => "");
     return stop("unavailable", navigationIssue(page) || message?.trim() || "YouTube did not return comments in this browser.");
@@ -205,7 +210,7 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
         if (await replies.count()) {
           const accessible = replies.getByRole("button", { name: /^\d[\d,.\s]* repl(?:y|ies)$/i });
           const open = accessible.or(replies.locator(REPLY_BUTTON)).filter({ visible: true }).first();
-          const next = replies.locator(`${NEXT}:visible`).last();
+          const next = replies.locator(NEXT).last();
           let unresolved = false;
           if (!await replies.locator(COMMENT).count() && await open.isVisible()) {
             await beforeLoad();
@@ -222,7 +227,10 @@ export async function collectYoutubeComments(page: Page, videoId: string, limit:
               await append(row, `${parent}:reply-${index + 1}`);
             }
             if (comments.length >= limit) return stop("limited", "Stopped at the requested row limit.");
-            if (!await next.count()) break;
+            if (!await next.count()) {
+              if (replyCount && rows.length < Number(replyCount[1])) unresolved = true;
+              break;
+            }
             await beforeLoad();
             await activate(page, next).catch(() => {});
             if (!await waitForGrowth(page, REPLIES, processed, rows.length)) {
