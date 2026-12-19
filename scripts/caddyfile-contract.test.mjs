@@ -44,27 +44,35 @@ test("www.substo.com is left to its external DNS owner", () => {
   }
 });
 
-test("Estio hosts remain unchanged", () => {
+test("both www listeners reject legacy sites before redirecting other URIs to Estio", () => {
   const blocks = siteBlocks(source);
   assert.ok(blocks.get("estio.co").includes("reverse_proxy localhost:3002"));
-  assert.deepEqual(blocks.get("www.estio.co").filter(Boolean), ["redir https://estio.co{uri} 308"]);
+  for (const address of ["www.estio.co", "http://www.estio.co"]) {
+    assert.deepEqual(blocks.get(address).filter(Boolean), [
+      "@legacy_website path_regexp (?i)^/sites(/|$)",
+      "route {",
+      "respond @legacy_website 404",
+      "redir https://estio.co{uri} 308",
+      "}",
+    ], address);
+  }
   assert.ok(blocks.has(":443"));
 });
 
-test("only the exact Estio HTTPS filing POST gets a proxy-owned port", () => {
+test("only the exact Estio HTTPS filing POST and Product memory POST get a proxy-owned port", () => {
   for (const port of [3001, 3002]) {
     const rendered = renderForPort(source, port);
     const estio = siteBlocks(rendered).get("estio.co").filter(Boolean);
-    const filing = estio.indexOf("@filing {");
-    assert.ok(filing >= 0);
+    const ownerPosts = estio.indexOf("@owner_posts {");
+    assert.ok(ownerPosts >= 0);
     // Keep the delete before the conditional set. An absolute-form target can
     // have the same upstream URI as the allowed origin-form request.
-    assert.deepEqual(estio.slice(filing), [
-      "@filing {",
+    assert.deepEqual(estio.slice(ownerPosts), [
+      "@owner_posts {",
       "method POST",
-      'expression `{http.request.uri} == "/api/build/review-note-association"`',
+      'expression `{http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory"]`',
       "}",
-      "route @filing {",
+      "route @owner_posts {",
       "request_header -X-Forwarded-Port",
       '@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}`',
       "request_header @canonical X-Forwarded-Port 443",

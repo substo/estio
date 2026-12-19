@@ -6,13 +6,17 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sym
 import { Agent, request } from "node:http";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { recentReviewNotes, reviewNoteDetail } from "../../lib/build/review-history-api";
 import { associationCommandFor, associationDisabled, associationHistoryFor, associationReceiptFor,
   associationReviewFor } from "../../lib/build/review-note-association-api";
+import { reviewNoteFeaturesFor } from "../../lib/build/review-note-features-api";
+import { routingStatusFor } from "../../lib/build/routing-owner-status-api";
 import { scanSources, sourceFileId } from "../../lib/build/scanner";
 import { buildTestAdmin, buildTestDatabase } from "../../lib/build/test-postgres";
 
 const cli = require.resolve("next/dist/bin/next");
 const path = "/api/build/review-note-association";
+const memoryPath = "/api/build/product-memory";
 const origin = "https://estio.co";
 const headers = { host: "estio.co", origin, "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin",
   "sec-fetch-dest": "empty", "content-type": "application/json", "x-forwarded-host": "estio.co",
@@ -25,9 +29,12 @@ function build(t: TestContext) {
   const write = (file: string, data: string) => writeFileSync(join(cwd, file), data);
   symlinkSync(realpathSync("node_modules"), join(cwd, "node_modules"));
   cpSync("lib", join(cwd, "lib"), { recursive: true });
-  const dir = "app" + path;
-  mkdirSync(join(cwd, dir), { recursive: true });
-  for (const file of ["middleware.ts", dir + "/route.ts"]) copyFileSync(file, join(cwd, file));
+  for (const route of [path, memoryPath]) {
+    const dir = "app" + route;
+    mkdirSync(join(cwd, dir), { recursive: true });
+    copyFileSync(join(dir, "route.ts"), join(cwd, dir, "route.ts"));
+  }
+  copyFileSync("middleware.ts", join(cwd, "middleware.ts"));
   copyFileSync("tests/dearbuild-association/clerk.fixture.ts", join(cwd, "clerk.ts"));
   write("instrumentation.ts", `export async function register() {
     if (process.env.NEXT_RUNTIME === "nodejs") (await import("./lib/ops/process-diagnostics")).installProcessDiagnostics();
@@ -117,7 +124,7 @@ async function start(t: TestContext, fixture: ReturnType<typeof build>, dbUrl: s
     });
 }
 
-test("owner filing on stock Next production dispatch", async t => {
+test("owner filing and Saved comments on stock Next production dispatch", async t => {
   const bin = process.env.DEARBUILD_TEST_PG_BIN;
   assert.ok(bin, "Use a private Prisma client and disposable PostgreSQL");
   const fixture = build(t);
@@ -163,11 +170,15 @@ test("owner filing on stock Next production dispatch", async t => {
     assert.equal(disabled.cache, "private, no-store");
     associationDisabled.parse(JSON.parse(disabled.body));
     assert.equal((await send(review, { "user-agent": "anonymous" })).status, 403);
+    const saved = await send({ action: "read-review-note", eventId }, {}, memoryPath);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.cache, "private, no-store");
+    assert.equal(reviewNoteDetail.parse(JSON.parse(saved.body))?.eventId, eventId);
   });
   await t.test("only the exact authorized POST can use a reviewed option", async t => {
     const send = await start(t, fixture, url, true);
-    async function success(input: unknown, changes: Changes = {}) {
-      const result = await send(input, changes);
+    async function success(input: unknown, changes: Changes = {}, target = path) {
+      const result = await send(input, changes, target);
       assert.equal(result.status, 200);
       assert.equal(result.cache, "private, no-store");
       return JSON.parse(result.body);
@@ -215,7 +226,36 @@ test("owner filing on stock Next production dispatch", async t => {
     assert.ok(current);
     const history = associationHistoryFor(current).parse(await success({ action: "history", eventId }));
     assert.equal(history?.items.length, 1);
+
+    await t.test("Saved comments reads the filed idea only for its author with the public port", async () => {
+      async function read(action: string) {
+        const list = action === "recent-review-notes";
+        const input = list ? { action } : { action, eventId };
+        const deniedHeaders: Changes[] = [{ "x-forwarded-port": null }, { "user-agent": "anonymous" }, { "user-agent": "acting" }];
+        for (const changes of deniedHeaders) {
+          const denied = await send(input, changes, memoryPath);
+          assert.equal(denied.status, 403, action + " " + JSON.stringify(changes));
+          assert.equal(denied.cache, "private, no-store");
+        }
+        const other = await success(input, { "user-agent": "second" }, memoryPath);
+        assert.deepEqual(other, list ? { items: [], partial: false } : null);
+        return success(input, {}, memoryPath);
+      }
+      const list = recentReviewNotes.parse(await read("recent-review-notes"));
+      assert.deepEqual(list.items.map(item => item.eventId), [eventId]);
+      const detail = reviewNoteDetail.parse(await read("read-review-note"));
+      assert.equal(detail?.eventId, eventId);
+      assert.equal(detail?.recordedAt, list.items[0].recordedAt);
+      assert.equal(detail?.comment, "Import video");
+      const choices = reviewNoteFeaturesFor(eventId).parse(await read("suggest-review-note-features"));
+      assert.deepEqual(choices, snapshot.choices);
+      const status = routingStatusFor(eventId, 1).parse(await read("read-review-note-routing"));
+      assert.deepEqual(status, { eventId, current: { revision: 1, disposition: "idea",
+        target: { ...command.target, comparison: "matched" } }, delivery: { state: "unknown", reason: "no-evidence" } });
+    });
+
     sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='owner'`);
+    assert.equal((await send({ action: "read-review-note-routing", eventId }, {}, memoryPath)).status, 403);
     assert.equal((await send(command)).status, 403);
     assert.equal((await send(review)).status, 403);
     assert.equal(await db.buildReviewNoteAssociation.count(), 1);
