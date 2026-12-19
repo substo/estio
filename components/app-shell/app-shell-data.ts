@@ -6,6 +6,7 @@ import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { canAccessAiUsageView } from "@/lib/ai/usage-summary-scope";
 import { getPlatformAdminContext } from "@/lib/auth/platform-access";
 import { listPlatformLocationLoginOptions } from "@/lib/auth/platform-location-options";
+import { getMacConnectionStatus } from "@/lib/studio/workspace/mac-status-server";
 import type { ActiveLocationResolution } from "@/lib/auth/active-location";
 import type { AppShellData, ShellApp } from "./types";
 
@@ -33,6 +34,10 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
   const theme = siteConfig?.theme as { logo?: { url?: string; lightUrl?: string } } | null | undefined;
   const host = resolveHostBrand((await headers()).get("host"), getHostBrandConfig());
   const canViewAiUsage = Boolean(location) && !session.actor && canAccessAiUsageView("location", resolution.role === "ADMIN");
+  const canCheckMac = host === app && resolution.status === "authorized" && resolution.role === "ADMIN"
+    && location?.access === "member" && location.authRealm === app && Boolean(session.userId)
+    && session.userId === resolution.clerkUserId && !session.actor && !impersonation
+    && (studioLocationId === null || studioLocationId === location.id);
   return {
     app,
     activeLocationId: location?.id ?? null,
@@ -48,8 +53,11 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
       && (canViewAiUsage || (host === app && location?.access === "member")) ? session.sessionId : null,
     locationAdmin: resolution.role === "ADMIN",
     tenantHost: host === "tenant",
-    canCheckMac: host === app && resolution.status === "authorized" && Boolean(resolution.clerkUserId)
-      && location?.access === "member" && location.authRealm === app && resolution.role === "ADMIN" && !impersonation,
+    // Let the header stream this read without holding back the shell or page.
+    macStatus: canCheckMac && session.sessionId ? {
+      sessionId: session.sessionId,
+      snapshot: getMacConnectionStatus(location.id, session.sessionId).catch(() => "unavailable" as const),
+    } : null,
     studioLocationId,
   };
 }

@@ -151,9 +151,20 @@ function Capabilities({ device }: { device: StudioDeviceSummary }) {
     <p><span className="font-medium">Subscriptions:</span> {(["codex", "claude"] as const).map(p => `${providerName(p)} ${ready(p) ? "ready" : "not ready"}`).join(" · ")}</p>
     <p><span className="font-medium">Allowed work:</span> {allowed.join(", ")}{device.processingEnabled ? "" : " (turn processing on to allow research and summaries)"}</p>
     <p><span className="font-medium">Business research:</span> {device.research.ready ? `Ready on ${device.research.providers.map(providerName).join(" and ")}` : `Not available: ${device.research.reason}`}</p>
+    <p><span className="font-medium">Video assembly:</span> {videoAssemblySetup(device)}</p>
     <VideoSetupGuide device={device} />
     <YoutubeSearchStatus device={device} />
   </div>;
+}
+
+function videoAssemblySetup(device: StudioDeviceSummary) {
+  if (!device.online) return "Start Studio Companion to check video assembly tools.";
+  if (!device.allowed_kinds.includes("studio.video_assemble")) return "Check video processing permissions in Setup.";
+  const { handlers, videoAssembly } = device.capabilities as { handlers?: string[]; videoAssembly?: { ready: boolean; missing: string[] } };
+  if (!handlers?.includes("studio.video_assemble")) return "Update Studio Companion to make videos.";
+  const tools = ["substo", "ffprobe", "Claude sign-in"].filter(tool => videoAssembly?.missing?.includes(tool));
+  if (tools.length) return `Set up ${tools.join(", ")} on this Mac.`;
+  return videoAssembly?.ready ? "The Mac reports that the tools are installed. Each request checks Claude availability." : "Check the Substo Video editor, ffprobe and Claude sign-in.";
 }
 
 /** Whether this Mac can run Related YouTube search in its own browser, and the one step that unblocks it. */

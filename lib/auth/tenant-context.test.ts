@@ -69,6 +69,8 @@ test("Studio shell loads the same platform location choices as CRM without repla
       const shellData = load("components/app-shell/app-shell-data.ts", {
         "server-only": {},
         "next/headers": { headers: async () => new Headers({ host: "estio.co" }) },
+        "@clerk/nextjs/server": { auth: async () => ({ userId: "owner", sessionId: "session", actor: null }) },
+        "@/lib/studio/workspace/mac-status-server": { getMacConnectionStatus: async () => null },
         "@/lib/auth/host-brand": await import("./host-brand"),
         // The Location's config row (layout from the website document, logos from the Business profile).
         "@/lib/location-config/service": { getLocationConfig: async (locationId: string) => { assert.equal(locationId, "tenant-b"); return { theme: { logo: { url: "/logo.png", lightUrl: "/logo-light.png" } } }; } },
@@ -93,7 +95,7 @@ test("Studio shell loads the same platform location choices as CRM without repla
       // The same tenant logo and admin-only AI usage rule as the CRM header.
       assert.equal(result.logoUrl, "/logo.png");
       assert.equal(result.canViewAiUsage, role === "ADMIN");
-      assert.equal(result.canCheckMac, role === "ADMIN");
+      assert.equal(result.macStatus, null, "a mismatched Studio scope cannot request Mac status");
     }
   }
 });

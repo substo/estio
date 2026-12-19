@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -91,12 +92,15 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "@clerk/nextjs/server": { auth: async () => ({ actor: impersonating ? {} : undefined }) },
     "../_components/settings-ui": { SettingsPage: ({ title, children }: { title: string; children: ReactNode }) => createElement(Fragment, null, createElement("h1", null, title), children) },
     "./mobile-devices": { MobileDevices },
+    "./trends-device-settings": { TrendsDeviceSettings: () => null },
+    "@/lib/branding/crm-vocabulary": { crmVocabulary },
+    "@/lib/studio/trends/devices/companion": { companionAllows: () => false },
     "@/lib/platform/profile": { getPlatformProfile: async () => ({ origin: `https://${app}.example` }) },
     "@/lib/studio/devices": {
       getStudioDevices: async (id: string) => {
         assert.ok(type !== "mobile" || code, "mobile view skips Mac inventory");
         assert.equal(id, locationId);
-        return { canManage: role === "ADMIN", devices };
+        return { canManage: role === "ADMIN", ownedDeviceIds: devices.map(device => device.id), devices };
       },
     },
     "../_components/context": { requireSettingsContext },
@@ -163,6 +167,20 @@ test("Devices names the selected model in failure guidance and at the recovery n
   const renderedText = html.replace(/<[^>]*>/g, "");
   assert.match(renderedText, /Codex 0\.177\.3 · synthetic-recovered passed the Knowledge tool check/);
   assert.match(renderedText, /Claude 2\.1\.346 · synthetic-failed did not pass the Knowledge check\. Select another Research model/);
+});
+
+test("Devices keeps video setup separate from the Mac connection", async () => {
+  const device: StudioDeviceSummary = {
+    ...offline, online: true, status: "online", allowed_kinds: ["studio.video_assemble"],
+    capabilities: {
+      handlers: ["studio.video_assemble"],
+      videoAssembly: { ready: false, missing: ["Claude sign-in", "unrecognized tool"] },
+    },
+  };
+  const html = await renderSettings({ app: "substo", role: "ADMIN", devices: [device] });
+  assert.match(html, /Online \(1\)/);
+  assert.match(html.replace(/<[^>]*>/g, ""), /Video assembly: Set up Claude sign-in on this Mac/);
+  assert.doesNotMatch(html, /unrecognized tool/);
 });
 
 test("Devices is read-only for Location members", async () => {

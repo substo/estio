@@ -5,7 +5,7 @@ import { AppUpdateSlot } from "@/components/deploy/live-deploy-guard"
 import { Menu } from "lucide-react"
 import config from "@/config"
 import ModeToggle from "@/components/mode-toggle"
-import { MacChip } from "@/app/(main)/studio/_components/workspace/mac-chip"
+import { MacStatusSlot } from "./mac-chip"
 import { AICostBadge } from "@/components/ai-cost-badge"
 import { AdminNotificationBell } from "@/components/notifications/admin-notification-bell"
 import { ProductSwitcher, type ProductKey } from "@/components/product-switcher"
@@ -35,12 +35,12 @@ export function AppHeader({
   locations,
   platformLoginLocations,
   canViewAiUsage,
-  canCheckMac,
+  macStatus,
   productConfig,
   groups,
   footerGroups,
   locationAdmin,
-}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage" | "canCheckMac"> & {
+}: Pick<AppShellData, "app" | "studioLocationId" | "activeLocationId" | "locations" | "platformLoginLocations" | "canViewAiUsage" | "macStatus"> & {
   product: ProductKey
   productConfig: ProductShellConfig
   groups?: AdminNavGroup[]
@@ -100,7 +100,9 @@ export function AppHeader({
         ) : null}
         <AppUpdateSlot />
         {tenantWidgets ? <AdminNotificationBell /> : null}
-        {activeLocationId && canCheckMac && macScopeMatches ? <MacChip key={activeLocationId} locationId={activeLocationId} product={product} /> : null}
+        {activeLocationId && macStatus && macScopeMatches ? (
+          <MacStatusSlot key={JSON.stringify([app, activeLocationId, macStatus.sessionId])} locationId={activeLocationId} product={product} {...macStatus} />
+        ) : null}
         {tenantWidgets ? (
           <div className={canViewAiUsage ? AI_USAGE_SLOT_CLASS : "empty:hidden"}>
             <AICostBadge showSpend={canViewAiUsage} />

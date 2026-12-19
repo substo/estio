@@ -29,12 +29,12 @@ export type VideoAssemblyJobStatus = "queued" | "running" | "succeeded" | "faile
 export interface VideoAssemblyView { jobId: string; status: VideoAssemblyJobStatus; message: string | null; summary: string | null; webSources?: WebResearchSource[]; createdAt: string }
 /** One calm line for the record page; the Mac's own failure text is already user-safe and bounded. */
 export interface NarrationView { status: "running" | "done" | "failed"; done: number; total: number; message: string | null; jobId: string | null; createdAt: string }
-export function videoAssemblyStatusLine(view: VideoAssemblyView | null, macOnline: boolean | null, narration: NarrationView | null = null): string | null {
+export function videoAssemblyStatusLine(view: VideoAssemblyView | null, narration: NarrationView | null = null): string | null {
   // The narration step comes first: its progress, or its failure when nothing newer has started.
   if (narration?.status === "running") return `Preparing the narration: ${narration.done} of ${narration.total} voiced…`;
   if (narration?.status === "failed" && (!view || Date.parse(narration.createdAt) > Date.parse(view.createdAt))) return narration.message ?? videoAssemblyMessages.narration_not_ready;
   if (!view) return null;
-  if (view.status === "queued") return macOnline === false ? "Waiting for your Mac to come online." : "Queued for your Mac.";
+  if (view.status === "queued") return "Queued for your Mac.";
   if (view.status === "running") return "Your Mac is editing the video. This can take several minutes.";
   if (view.status === "succeeded") return view.summary ? `Done: ${view.summary}` : "Done. The edited video is in this piece's uploads below.";
   return view.message ?? (view.status === "cancelled" ? "Cancelled because the Mac's settings changed. Make the video again." : "The Mac could not finish this video. Make it again.");

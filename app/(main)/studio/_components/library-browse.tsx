@@ -11,8 +11,8 @@ import { LibrarySearchResults } from "./library-search";
 import { LibraryToolbar } from "./library-toolbar";
 import { isSearching, readSearchRequest, type SearchRequest, type SearchResult } from "@/lib/studio/library-search-policy";
 
-export function LibraryBrowse({ locationId, records, view, platform, page, hasNext, readiness, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
-  readiness?: ReactNode; locationId: string; records: LibraryCardRecord[]; view: "sources" | "channels"; platform: string; page: number; hasNext: boolean;
+export function LibraryBrowse({ locationId, records, view, platform, page, hasNext, showArchived = false, search, results, trendsAvailable = false, monitoring, monitoringError }: {
+  locationId: string; records: LibraryCardRecord[]; view: "sources" | "channels"; platform: string; page: number; hasNext: boolean;
   showArchived?: boolean; search?: SearchRequest; results?: SearchResult[];
   /** The server kill switch allows Trends for this Location: show the Trends tab. */
   trendsAvailable?: boolean;
@@ -27,7 +27,6 @@ export function LibraryBrowse({ locationId, records, view, platform, page, hasNe
     <LibraryToolbar key={JSON.stringify([view, platform, search, showArchived])} request={search ?? readSearchRequest({ archived: showArchived ? "1" : undefined })} view={view} platform={platform} />
     {searching && search ? <LibrarySearchResults request={search} results={results ?? []} locationId={locationId} view={view} platform={platform} /> : <>
     <LibraryViewTabs active={view} trendsAvailable={trendsAvailable} platform={platform} showArchived={showArchived} />
-    {readiness}
     {monitoringError ? <p role="alert" className="fm-meta">{monitoringError}</p> : null}
     <LibraryAutoEnrich key={`${locationId}:${view}:${platform}:${page}`} locationId={locationId} records={records} />
     {records.length ? <LibraryCards records={records} channels={view === "channels"} locationId={locationId} monitoring={monitoring} /> : <EmptyState

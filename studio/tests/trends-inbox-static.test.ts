@@ -31,7 +31,7 @@ test("the Library page branches to Trends before it lists, searches or mounts an
   const end = page.indexOf("\n  }", branch);
   assert.ok(end > branch, "Trends branch closes before the source views");
   assert.match(page.slice(branch, end), /return <TrendsView/);
-  for (const later of ["listStudioLibrary(locationId", "searchStudio(locationId", "<LibraryBrowse", "<ComputerReadiness"]) {
+  for (const later of ["listStudioLibrary(locationId", "searchStudio(locationId", "<LibraryBrowse"]) {
     const at = page.indexOf(later);
     assert.ok(at > end, `${later} comes after the Trends branch`);
   }

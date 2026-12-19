@@ -124,7 +124,7 @@ test("Mac status rejects stale or unauthorized reads before device storage and k
   for (const app of ["estio", "substo"]) {
     const owner = { app, userId: "owner", locationId: "location-a", role: "ADMIN" };
     const member = { id: owner.locationId, authRealm: app, access: "member" };
-    let session: { userId: string | null; actor: boolean } = { userId: owner.userId, actor: false };
+    let session: { userId: string | null; sessionId: string; actor: boolean } = { userId: owner.userId, sessionId: "session-a", actor: false };
     let access: typeof owner | null = owner;
     let location = member;
     let reads = 0;
@@ -139,16 +139,19 @@ test("Mac status rejects stale or unauthorized reads before device storage and k
         reads++;
         assert.match(query.sql, /where location_id = \? and app = \?\s+and created_by = \? and revoked_at is null/);
         assert.deepEqual(query.values, [owner.locationId, app, owner.userId]);
-        if (reads > 1) throw new Error("private database detail");
-        return null;
+        assert.match(query.sql, /max\(seen_at\) filter[\s\S]*report->'draining'/);
+        assert.doesNotMatch(query.sql, /videoAssembly|allowed_kinds|paused|capacity|processing_enabled|studio_jobs|studio_device_commands/);
+        if (reads === 1) return { paired: false, seen_at: null };
+        if (reads === 2) return { paired: true, seen_at: new Date().toISOString() };
+        throw new Error("private database detail");
       } } },
     });
     const route = load("app/(main)/studio/(tenant)/mac-status/api/route.ts", {
       "@/lib/studio/route-context": context(), "@/lib/studio/workspace/mac-status-server": service,
     });
-    const get = async (tenant: string | null = owner.locationId) => {
+    const get = async (tenant: string | null = owner.locationId, sessionId: string | null = "session-a") => {
       const result = await route.GET(new Request(`https://${app}.test/studio/mac-status/api?locationId=other`, {
-        headers: tenant ? { "X-Studio-Tenant": tenant } : {},
+        headers: { ...(tenant ? { "X-Studio-Tenant": tenant } : {}), ...(sessionId ? { "X-Studio-Session": sessionId } : {}) },
       }), { params: Promise.resolve({}) });
       assert.match(result.headers.get("Cache-Control"), /no-store/);
       return result;
@@ -156,9 +159,11 @@ test("Mac status rejects stale or unauthorized reads before device storage and k
     assert.equal((await get(null)).status, 409);
     assert.equal((await get("location-b")).status, 409);
     assert.equal((await get("x".repeat(256))).status, 400);
+    assert.equal((await get(owner.locationId, null)).status, 403);
+    assert.equal((await get(owner.locationId, "another-session")).status, 403);
     session.userId = null;
     assert.equal((await get()).status, 403);
-    session = { userId: owner.userId, actor: true };
+    session = { userId: owner.userId, sessionId: "session-a", actor: true };
     assert.equal((await get()).status, 403);
     session.actor = false;
     for (access of [null, { ...owner, userId: "other" }, { ...owner, role: "MEMBER" }, { ...owner, locationId: "other" }]) {
@@ -172,10 +177,15 @@ test("Mac status rejects stale or unauthorized reads before device storage and k
     location = member;
     const none = await get();
     assert.equal(none.status, 200);
-    assert.equal((await none.json()).label, "No Mac paired");
+    assert.equal((await none.json()).state, "unpaired");
+    const connected = await get();
+    assert.equal(connected.status, 200);
+    const status = await connected.json();
+    assert.equal(status.state, "connected");
+    assert.deepEqual(Object.keys(status).sort(), ["checkedAt", "expiresAt", "state"]);
     const unavailable = await get();
     assert.equal(unavailable.status, 503);
-    assert.doesNotMatch(await unavailable.text(), /private database detail|No Mac paired/);
-    assert.equal(reads, 2);
+    assert.doesNotMatch(await unavailable.text(), /private database detail|unpaired/);
+    assert.equal(reads, 3);
   }
 });

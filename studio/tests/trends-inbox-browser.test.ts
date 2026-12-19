@@ -58,7 +58,6 @@ function assets() {
       }`,
       "@/lib/studio/library-search": `export async function searchStudio() { throw new Error("Unrequested Library search"); }`,
       "@/lib/studio/trends/monitors": `export const monitors = { list: async () => ({ ok: true, data: window.__CFG__.monitorBoard ?? null }) };`,
-      "../../_components/computer-readiness": `export function ComputerReadiness() { return null; }`,
       "./library-add-dialog": `export function LibraryAddDialog() { return null; }`,
       "./library-item-menu": `export function LibraryItemActions() { return null; }`,
       "@clerk/nextjs/server": `export async function auth() { return {}; }`,
@@ -1479,7 +1478,7 @@ test("Phase 5 T6 uses explicit rights, offline funding, keyboard recovery and cu
       }
       await dialog.getByLabel("Paste a transcript").fill("A synthetic transcript that can be used in a summary.");
       await dialog.getByLabel("Mac, subscription and model").selectOption({ label: "Review Mac · Codex · fixture-model" });
-      await dialog.getByText("Mac offline. The request will wait for this Mac.").waitFor();
+      await dialog.getByText("This request waits for the selected Mac to reconnect.").waitFor();
       await dialog.getByText(/Funding uses your personal subscription/).waitFor();
       const confirmation = dialog.getByRole("button", { name: "Confirm and request summary" });
       assert.equal(await confirmation.isDisabled(), true);

@@ -2,7 +2,6 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import { notFound } from "next/navigation";
 import { listStudioLibrary } from "@/lib/studio/library";
 import { LIBRARY_PLATFORMS } from "@/lib/studio/library-presentation";
-import { ComputerReadiness } from "../../_components/computer-readiness";
 import { LibraryBrowse } from "../../_components/library-browse";
 import { isTrendsRequest, TrendsView, type TrendsQuery } from "../../_components/trends-view";
 import { searchStudio } from "@/lib/studio/library-search";
@@ -22,7 +21,7 @@ export default async function StudioLibraryPage({ params, searchParams }: {
 }) {
   const { locationId } = await studioRouteParams(params);
   const query = await searchParams;
-  // Trends branches first: it lists no saved sources, runs no search and mounts no enrichment or readiness polling.
+  // Trends branches before saved sources, search and Library enrichment.
   if (isTrendsRequest(query)) {
     const status = await monitors.list(locationId);
     const coverage = status.ok && status.data ? <TrendsMonitorCoverage board={status.data} /> :
@@ -46,5 +45,5 @@ export default async function StudioLibraryPage({ params, searchParams }: {
   ])) : undefined;
   return <LibraryBrowse locationId={locationId} records={result.records} view={view} platform={platform} page={result.page} hasNext={result.hasNext} showArchived={showArchived} search={search} results={results ?? undefined}
     monitoring={channelControls} monitoringError={monitoring && !monitoring.ok && monitoring.error.status === 503 ? monitoring.error.message : undefined}
-    trendsAvailable={trendsAvailable} readiness={<ComputerReadiness locationId={locationId} />} />;
+    trendsAvailable={trendsAvailable} />;
 }

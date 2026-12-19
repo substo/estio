@@ -30,9 +30,9 @@ const PLAN_BLOCKED: Record<NonNullable<SummaryAction["reason"]>, string> = {
 };
 
 const READINESS: Record<ProcessingRouteOption["readiness"], string> = {
-  ready: "Mac and subscription ready",
-  mac_offline: "Mac offline. The request will wait for this Mac.",
-  mac_unavailable: "Mac unavailable. The request will wait for this route.",
+  ready: "Ready to summarize",
+  mac_offline: "This request waits for the selected Mac to reconnect.",
+  mac_unavailable: "This request waits until the selected Mac can process it.",
   subscription_unavailable: "Subscription unavailable. The request will wait for sign-in or capacity.",
 };
 

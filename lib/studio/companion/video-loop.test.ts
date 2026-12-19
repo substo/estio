@@ -100,10 +100,10 @@ test("server boundary accepts the new result shapes and refuses a path or extras
 
 test("status lines: narration progress first, its failure only when newer, loop messages and codes map", () => {
   const view = { jobId: "j", status: "succeeded" as const, message: null, summary: "Done.", createdAt: "2026-11-23T10:00:00Z" };
-  assert.match(videoAssemblyStatusLine(view, null, { status: "running", done: 3, total: 6, message: null, jobId: null, createdAt: "2026-11-23T11:00:00Z" })!, /3 of 6/);
-  assert.equal(videoAssemblyStatusLine(view, null, { status: "failed", done: 1, total: 6, message: "Key rejected.", jobId: null, createdAt: "2026-11-23T11:00:00Z" }), "Key rejected.");
-  assert.match(videoAssemblyStatusLine(view, null, { status: "failed", done: 1, total: 6, message: "Key rejected.", jobId: null, createdAt: "2026-11-23T09:00:00Z" })!, /Done/);
-  assert.equal(videoAssemblyStatusLine(null, null, null), null);
+  assert.match(videoAssemblyStatusLine(view, { status: "running", done: 3, total: 6, message: null, jobId: null, createdAt: "2026-11-23T11:00:00Z" })!, /3 of 6/);
+  assert.equal(videoAssemblyStatusLine(view, { status: "failed", done: 1, total: 6, message: "Key rejected.", jobId: null, createdAt: "2026-11-23T11:00:00Z" }), "Key rejected.");
+  assert.match(videoAssemblyStatusLine(view, { status: "failed", done: 1, total: 6, message: "Key rejected.", jobId: null, createdAt: "2026-11-23T09:00:00Z" })!, /Done/);
+  assert.equal(videoAssemblyStatusLine(null), null);
   assert.equal(threadReplyLine({ id: "m", instruction: "x", createdAt: "", status: "running", reply: null }), "Working on it. This can take several minutes.");
   assert.equal(threadReplyLine({ id: "m", instruction: "x", createdAt: "", status: "succeeded", reply: "Shortened." }), "Shortened.");
   assert.match(threadReplyLine({ id: "m", instruction: "x", createdAt: "", status: "failed", reply: null }), /could not finish/);

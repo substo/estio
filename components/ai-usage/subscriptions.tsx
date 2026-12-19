@@ -14,7 +14,7 @@ const resetFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", time
 const statusText = {
   missing: "Usage unavailable. Check your subscription or update the companion on your Mac.",
   stale: "The last reading expired. Check your subscription for current usage.",
-  offline: "Your Mac is offline. Usage updates when it reconnects and reports a new reading.",
+  offline: "Waiting for a new usage reading.",
 } as const;
 
 export function SubscriptionUsageDetails() {
