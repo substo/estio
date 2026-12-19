@@ -25,7 +25,7 @@ The old `/admin/platform/build` and `/admin/platform/build/design` URLs redirect
 
 ## Execution queue and worker status
 
-The Workspace header shows **Execution queue enabled** or **Execution queue paused**. Pausing stops new queue claims. Conversations, approved merge or deploy actions and work already in progress can continue. Resume allows the worker to claim eligible approved work.
+The Workspace header shows **Execution queue enabled** or **Execution queue paused**. Pausing blocks new claims. The server requests a stop at the next task heartbeat. Check the linked T3 thread to confirm it stopped. Conversations and approved merge or deploy actions can continue. Resume allows the worker to claim eligible approved work.
 
 **Settings** shows the Mac worker heartbeat and repository inventory as separate readings. The heartbeat uses `lastSeenAt`. Contact in the last two minutes only confirms a recent request to DearBuild. T3 readiness and task progress require separate evidence. Inventory uses `scannedAt` and `head` from the last successful reconciliation. DearBuild flags an inventory report at 24 hours. An unchanged scan can leave the report timestamp old. Inventory reads source and updates the app map. Work needs its own approval.
 

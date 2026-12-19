@@ -276,7 +276,7 @@ function WorkerStatusDetails({ status }: { status: WorkspaceStatus }) {
     unconfirmed,
   }[inventory.state];
   return <>
-    <p className="text-sm text-muted-foreground">Pausing stops new queue claims. Active tasks, conversations and approved merge or deploy actions can continue.</p>
+    <p className="text-sm text-muted-foreground">Pausing blocks new claims and requests a stop at the next task heartbeat. Check T3 to confirm the task stopped. Conversations and approved merge or deploy actions can continue.</p>
     <dl className="grid gap-3 text-sm sm:grid-cols-2">
       <div className="min-w-0">
         <dt className="font-medium">Mac worker heartbeat</dt>

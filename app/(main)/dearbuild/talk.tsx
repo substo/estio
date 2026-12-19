@@ -165,7 +165,7 @@ function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal,
           {plan && started.length < plan.started.length && <li className="text-xs text-muted-foreground">Older tasks are no longer listed on the page.</li>}</ul>
           : <><ol className="space-y-1.5">{plan.items.map((item, i) => { const it = item as { title: string; outcome: string; scope: string[] }; return <li key={i} className="text-sm"><span className="font-medium">{i + 1}. {it.title}</span><span className="block text-xs text-muted-foreground">{it.outcome}</span></li>; })}</ol></>}
             {plan && !allStarted && !archived && <div className="flex flex-wrap items-center gap-2"><button disabled={busy || !!blocker} className={solid} onClick={() => void post({ action: "talk-start", id: talk.id, runId: plan.runId })}>Start {plan.items.length === 1 ? "it" : `all ${plan.items.length}`}</button>
-              <span className="text-xs text-muted-foreground">{blocker ?? (paused ? "Starting also resumes the paused queue." : "Each task runs in its own T3 thread and branch. Nothing is merged or deployed.")}</span></div>}
+              <span className="text-xs text-muted-foreground">{blocker ?? (paused ? "Starting also resumes the paused queue." : "Tasks continue in the linked conversation. Merge and deployment need separate approval.")}</span></div>}
         {allStarted && !archived && <p className="text-xs text-muted-foreground">This conversation archives itself when all its tasks are done.</p>}
       </div>}
       <div ref={end} />

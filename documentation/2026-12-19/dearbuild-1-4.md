@@ -11,7 +11,7 @@ The task branch started from the reviewed local candidate `0ad2054d476c822d637c8
 | Repository inventory | Show the last successful reconciliation time and revision from `scannedAt` and `head`. Mark the report old at 24 hours. An unchanged scan can leave the prior reconciliation time in place. |
 | Needs you | Show a paused queue when approved tasks are waiting. Show missing recent contact when there is pending work that depends on the worker. |
 
-Settings holds heartbeat, inventory and reported subscription usage. A queue pause stops new claims. Active tasks, conversations and approved merge or deploy actions can continue. Work approval remains separate from an inventory.
+Settings holds heartbeat, inventory and reported subscription usage. A queue pause blocks new claims. A paused queue requests a stop at the next task heartbeat. T3 may continue until interrupted. Conversations and approved merge or deploy actions can continue. Work approval remains separate from an inventory.
 
 ## Local checks
 
