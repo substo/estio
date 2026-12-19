@@ -67,3 +67,7 @@ Node 26.6.0 and Next 15.5.10 used disposable PostgreSQL 17.10 on private Unix so
 All five fixture tests passed directly and again with TLS Caddy on each slot. Both slots returned the same four private reads through Caddy without client forwarding. Each rejected the extra Origin and Fetch Metadata cases. The separate echo check also verified HTTP/2 forwarding for both exact POSTs with absent and conflicting headers. The Next runs used HTTP/1.1.
 
 The Caddy harness and certificate were temporary. These results establish what the local proxy and listeners received. They cannot establish the browser target before edge normalization. The checks exclude live infrastructure, real Clerk sessions, shared data, external delivery, full application builds and deployment.
+
+## Candidate verification
+
+Local candidate `2e7d698d` includes the forwarding change from `c0a1b347`, the [owner controls](association-owner-view.md#local-integration-with-delivery-status) and the [simulated handoff](routing-conditional-handoff.md). The combined checkout passed all five Caddy contracts, seven slot tests and eleven deployment guard tests. The proxy fixture, middleware, both handlers and their server dependencies match the tested task revision. The task checkout remains clean, registered and unpublished for integration. It had no application build output.

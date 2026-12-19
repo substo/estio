@@ -168,7 +168,7 @@ In the local pilot, open **Saved comments** and select a Library comment. Compar
 
 If the reply is lost, **Retry same change** resubmits the original request. A successful retry can return a receipt for an earlier change. Check **Current filing** for the latest choice. Keep the workspace open during recovery. Reloading clears unsent drafts and pending requests.
 
-Filing stays disabled without a separate server key. The [Next.js check](2026-12-20-dearbuild/association-next-route.md) requires the verified public port on the internal listener. Signed-in acceptance remains open.
+Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for both filing and Product memory. Live forwarding and signed-in acceptance remain open.
 
 The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
 
