@@ -15,7 +15,7 @@ export async function POST(request: Request) {
       const parsed = z.object({ action: z.literal("reconcile"), scan: scanSpec }).strict().parse(input);
       return response(await reconcile(project, parsed.scan));
     }
-    // Conversation relay stays off the global Build lock so chat is not held up by a long reconcile.
+    // Conversation polls are read-only. Delivery and sync take the Build lock before the conversation row lock.
     if (typeof input.action === "string" && input.action.startsWith("talk-")) return response(await talkWorker(project, talkWorkerCommand.parse(input)));
     return response(await worker(project, workerCommand.parse(input)));
   } catch (error) { return failure(error); }
