@@ -48,3 +48,17 @@ Focused strict TypeScript passed for the API routes, Design page, modified scrip
 - Task 2.1b4b still needs verified repository and revision provenance, daily selection and watch handling. Coordinate its claim and lease checks with 2.1b5. Check every future worker admission operation against the same project context.
 
 A valid server context alone does not filter database rows. Keep the pilot restriction in place through the combined isolation audit.
+
+## Task 2.1b4a — Persisted inventory and graph
+
+Reviewed `0e08fcd6` from `t3/scope-project-reconciliation` and included it as `b47c4865`. The [inventory reconciliation tests](inventory-scope.md) cover scoped reads, naming refreshes, link changes, historical records and rollback of a late collision. An exact repeat leaves the stored update time unchanged. The Settings label needs to describe the last saved inventory update. A successful check alone need not refresh that value.
+
+A separate full-map check read the clean Git candidate with the repository scanner. The test saved 2,435 source records, 9,154 import links and 161 pages in disposable PostgreSQL. The request size was 767,948 bytes. Repeating the snapshot returned zero changes, invalidations and renames. Counts and the control record stayed identical. Neither run created jobs or conversations. This confirms local reconciliation at the observed size. It does not establish worker startup or live inventory status.
+
+### Next inventory checks
+
+1. **2.1b4b1 — Verify the scan source.** The one-shot diagnostic already checks a pinned Git tree. The scheduled scan still enumerates working files and skips missing sources. An incomplete list can mark existing screens removed. Verify the trusted repository and reviewed revision before accepting replacement inventory. Fail before any write on an incomplete checkout, changed revision or malformed source set. Test a tracked page missing from the working directory separately from a committed deletion. Keep a last known good map on failure.
+2. **2.1b4b2 — Scope scheduled review.** Filter watches, references, daily selection and grants before ordering or limiting. Keep previous pages out of current review. Check replays, revoked grants and mixed project fixtures before testing job claims.
+3. **2.1b5 — Worker operations.** Bind worker permissions to the same project and repository. Use project-scoped checks for claims, conversation references, leases, checkpoints and retries. Keep execution disabled during diagnostics.
+
+The combined suite passed 224 Node tests with no skips and seven Python recovery tests. Focused strict TypeScript and whitespace checks passed. Temporary sources and disposable clusters were removed. The clean unpublished task checkout remains available for integration. It had no compiler cache. No live worker, shared database, full build or deployment was involved.
