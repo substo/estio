@@ -431,3 +431,31 @@ Keep the pilot audit, compatible rollback readers and worker checks separate. No
 The [isolated suite](combined-checks.md) passed 480 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The 21 intercepted browser tests covered the existing denial cases and the new Product selection, stale draft and approval checks. They used the real React views with simulated responses. The separate database tests used simulated sessions. The full-map fixture stored 2,450 nodes, 9,238 links and 161 pages. A repeat made no changes. Missing evidence, partial inventory and authorization replay failed as expected.
 
 Both task checkouts were clean and had no build output to reclaim. They remain available for integration because the work is unpublished. Git whitespace checks passed. The test scripts removed private clients, sources and databases. No signed-in browser, physical phone, screen reader, live worker, shared database, full application build, release integration, push or deployment was involved.
+
+## Task 2.3c1 — Review feedback and decisions through the private API
+
+Included `8c4b637f` as `4f35ccd1`. The [private memory handler](memory-api.md) supports recording feedback, proposing a goal or decision, editing a proposal, accepting it, superseding an earlier decision and dismissing a draft. It shares the verified journal with the [subject briefing](subject-briefing.md). The server checks the original account before reading the body and again after waits. Reads and writes remain off by default. Only isolated fixtures enabled them.
+
+The [cross-page test](../../lib/build/product-memory-api.db.test.ts) placed an edit at position 21. The response for page two included the previous active decision, its original feedback and the different original feedback for the edit. These rows came from one database replay. The browser can compare the change without trusting an older page. A late review with a different draft, active revision or predecessor failed. Repeating the original acceptance returned the first receipt and left the later proposal intact.
+
+### Owner experience for 2.3c2
+
+1. Open a confirmed feature or assigned process in Product. Show its name and area. For a shared subject, distinguish the shared rule from each edition's rule. A combined Product filter cannot choose a history.
+2. Keep the primary view short. Show active guidance and changes awaiting review first. Keep original words, reasons and past revisions available on demand. Make partial history explicit. An empty first page or missing connection cannot prove there is no guidance.
+3. Before review, fetch the draft's page again. Compare the proposal, current decision and their original notes using only that response. Require the exact head, draft event and active revision. An owner must explicitly accept, replace or dismiss. No review starts a job.
+4. Preserve unsent text on temporary failure. For an uncertain write, reconcile or repeat the exact request only after the person chooses Retry. Refresh after a valid receipt. Discard private state on access denial. If the owner API is disabled, stop its requests and close the review surface.
+5. Exercise the first and second pages, a concurrent review, an uncertain response, a rename and a late denial. Check narrow layouts, focus return and keyboard access. Repeat the Library example with the real handlers in a disposable database before pilot use.
+
+### First-use clarification for 2.2d
+
+The [scanner](../../lib/build/scanner.ts) inventories files. A discovered page may have no feature record. The existing [draft confirmation path](../../lib/build/store.ts) can create a feature when a page already has a proposal. A generated Product label, story or job is not a permanent record.
+
+- **2.2d1** confirms an existing feature or assigns a process. Include a rehearsal that confirms the feature, accepts a sourced decision and renames the feature through actual handlers. Verify the approved alias, original citations and stale Talk selection together.
+- **2.2d1b** covers a page without a feature or a draft. Let the owner name a feature and describe its purpose in plain language. Verify the active page, edition and reviewed revision. Create a stable feature and its directed page link together. Treat an uncertain duplicate as a review. A retry must not create another record. An invalid link must leave neither change behind. Never require a live worker or owner-written code for this path.
+- **2.2d2** brings both cases into Product. Offer existing records before creation. Keep an existing page description separate from a decision about how the feature should behave. An owner may then start a scoped Talk or record feedback.
+
+### Combined checks at 4f35ccd1
+
+The [isolated suite](combined-checks.md) passed 491 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. The test inventory stored 2,452 records, 9,245 links and 161 pages. A second reconciliation changed zero records. Missing evidence, partial inventory and repeated authorization failed as expected. The workspace response omitted the private receipt.
+
+Git whitespace checks passed. The test script removed temporary sources, clients and databases. The clean task checkout remains available for integration because the work is unpublished. It had no build output to reclaim. The handler tests simulated authentication. They did not cover a signed-in review interface or production-scale replay. No shared database, live worker, full build, push or deployment was involved.
