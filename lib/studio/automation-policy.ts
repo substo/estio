@@ -148,5 +148,5 @@ export function canEditAutomation(role: string | null | undefined, tenantHost: b
 
 export const youtubeResumeCommand = "npm run start:studio-companion -- youtube-resume --verified";
 export const automationRetryLabel = (time: number) => new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+  dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
 }).format(time) + " UTC";
