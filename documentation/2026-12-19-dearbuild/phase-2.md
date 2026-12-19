@@ -900,3 +900,28 @@ All four results passed in the temporary run. The permanent browser suite separa
 At `0f35cd4b`, the [combined checks](combined-checks.md) passed 776 Node tests with zero skips, focused strict TypeScript and seven Python recovery tests. The earlier 90 focused tests overlap this set. The migration rehearsal passed on empty, populated, repeated and restored fixtures with private clients. The inventory returned 2,480 nodes, 9,401 links and 161 pages. A repeat scan changed zero records. Missing evidence, incomplete inventory and repeated startup authorization failed as expected. The workspace omitted the private receipt.
 
 The [Library placements check](phase-3.md#33a--distinguish-two-buttons-for-one-import-action) and the extra rename used temporary copies. Both clean, unpublished task checkouts remain available for integration. Neither had application build output to reclaim. No live sign-in, physical device, screen reader, full Next.js build or live transport was tested. No shared database change, activation, release merge, push or deployment occurred.
+
+## 2.6a2 — Preview a question before sending
+
+Local commit `242c62ce` includes `7e1e3eec` from `t3/dearbuild-briefing-preview-api`. The [preview action](briefing-preview-api.md) uses the same filtered evidence as the agent reader. A matching name can suggest a subject. Only the owner's selection supplies an explicit binding. A stale selection conflicts. The response omits the prompt, original note, unapproved edits and private attribution.
+
+The next Talk control must run only when the owner asks. Keep the 8,000-unit draft intact. Preview accepts 512 UTF-16 code units. Let the owner write a shorter preview question separately. Discard results after changes to the draft, query, subject, edition or session. Neither the preview nor its absence changes Send. This step does not contact an agent.
+
+## 2.4c1 — Find pending decisions
+
+Local commit `8f233abc` includes `1bf2d610` from `t3/pending-review-reader`. The [reader](pending-decisions.md) returns references to the latest pending proposals. It checks each edition and shared history separately. It reads a maximum of 1,024 events and 128 subjects. It returns up to 32 references. Older settled events count against the budget. A partial or invalid result cannot support an empty state.
+
+- **2.4c2.** Connect the private memory action with the original administrator, disabled defaults and no writes. Fetch a fresh page for a selected pending reference. Require the exact event, position, record, kind and revision at the head of the record.
+- **2.4c3.** Add a compact review list to **Needs you**. Use one bounded lookup. Load the decision and original feedback only after selection. Keep the edition, focus and unsent drafts on return. Warn when the list is incomplete. Never approve from a summary.
+
+### Combined checks for 2.4c1, 2.6a2, 3.2c1 and 3.3b
+
+The [guarded recipe](combined-checks.md) ran three overlapping focused suites. All passed with zero skips. Each run also passed focused strict TypeScript, seven Python recovery tests and migration checks with isolated clients. The first run covered 292 tests at `242c62ce`. The next covered 105 at `96d60980`. The final run covered 101 at `8f233abc`. Its map contained 2,488 nodes, 9,429 links and 161 pages. Repeat reconciliation made no changes. Missing evidence, partial inventory and repeated admission failed as expected.
+
+The last two runs extended the Library owner test in temporary copies. The test supplied preview requests directly through the browser fixture, middleware and real memory handler. It used simulated Clerk and disposable PostgreSQL. There was no preview button yet.
+
+1. Filled the unsent Talk message with 8,000 UTF-16 code units. The API rejected a preview of that full message. Every request left the full draft intact.
+2. Used a separate short question. Both explicit and advisory lookups returned **Import video**. Estio returned revision 4 and Substo returned revision 2. Both cited their original feedback at revision 1. Neither included the pending suggestion. The older feature selection returned 409 for each edition.
+3. In the final run, called the new reader directly with the issued administrator. It returned one Estio reference at position 6. A fresh memory page contained pending edit 5, active decision 4 and original feedback 1. The journals and paused queue were unchanged. No discussion or job existed before Send.
+
+The four unpublished task checkouts remain clean and retained. None had application build output to reclaim. Temporary copies and databases were removed. The checks did not cover real sign-in, production proxies, a full application build, live agent delivery or deployment. Review and memory remain disabled by default.

@@ -93,3 +93,28 @@ A temporary Git merge tree combined `0f35cd4b` with release revision `6c601eb0` 
 - No Library action ran. No external request occurred. The test used temporary in-memory notes.
 
 **3.3b** should resolve only the declared visible control on a verified Library view. Test missing and duplicate keys, incompatible meaning, rerendering, and navigation away. Keep the picker outside ordinary visits. Durable feedback requires a verified session and a separate save operation.
+
+## 3.2c1 — Verify the private Review request
+
+Local revision `0bbc10ae` includes `61ce605c` from `t3/dearbuild-review-endpoint`. The [private endpoint](review-endpoint.md) supports issue, exchange, check and end. Middleware and the handler both require the two explicit Review settings. The default response is a closed route. The session confers no feedback write or execution authority.
+
+The [offline Chrome test](../../lib/build/review-endpoint.db.test.ts) shares one HTTPS cookie jar across tabs. Each launch receives its own HttpOnly cookie. The browser also needs the matching proof held by that Library tab. A second exchange cannot clear the first session. Closing one session leaves the other usable. Tests simulate Clerk and inject Host and Fetch Metadata at interception. They cannot establish production proxy behavior.
+
+### Connect the separate tab
+
+- **3.2c2a.** Verify the two windows, exact paths, origin, active document, account, session and Location. Use one short-lived channel. Exercise issue, exchange and check across two tabs. Discard delayed results on navigation and denial.
+- **3.2c2b.** Add an explicit action in the private workspace. Check the real Library entry point, sign-in redirects and browser isolation headers. A blocked launch must leave the ordinary Library usable. Verify a copied address grants no Review access. Keep the picker out of ordinary visits.
+- **3.2d.** Verify the serving revision before loading the picker. Remove it on logout, expiry, exit or a changed context. Test ordinary assets, focus restoration, two tabs and an outstanding save. Recheck authority inside each future write transaction.
+
+## 3.3b — Resolve the exact control
+
+Local revision `96d60980` includes `2c69f83d` from `t3/dearbuild-library-pin-resolver`. The [resolver](library-pin-resolution.md) accepts three declared placements in the saved-source and watched-channel views. It requires the current Library root, the declared version and a unique visible button. The caller must retain the reattachment state until the reviewer chooses a new target. Trends remains outside the pilot.
+
+The [browser tests](../../tests/dearbuild-picker/library-pin.browser.test.ts) exercise actual Library controls with synthetic content and offline action boundaries. They cover normal actions, selection, resize, rerender, missing or hidden controls and duplicate keys. The integration resolved a test recipe conflict by retaining the Library checks and including both picker test files. There is no application caller yet.
+
+### Save a comment once
+
+1. **3.4a.** Validate the original comment, optional goal, event ID and one element, page or region target. Reject unexpected metadata. A page selection cannot replace a missing element without an owner choice.
+2. **3.4b.** Rehearse an additive migration and restore. Keep original observations separate from confirmed guidance. Bind the event to the authenticated reviewer, project, edition, target and serving release. Record target corrections separately. Use the same event ID only for the exact original submission. Test concurrent saves, expiry during a write, lost receipts and retries.
+3. **3.4c.** Connect the protected save after verifying the current Review session and release. A stale page must retain its draft and ask for review. A save grants no approval. Verify one record after an interrupted response and zero new jobs.
+4. **3.5.** Show the confirmed feature, competing matches, approved decisions and related open work. Require a deliberate choice when multiple features share a page. Keep correction history and make the original observation available to authorized reviewers.
