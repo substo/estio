@@ -72,11 +72,11 @@ test("conversation scope with disposable project fixtures", { skip: !bin }, asyn
     messages: [{ id: "o", text: marker, role: "owner", sent: false }] } });
   const foreignJob = await db.buildJob.create({ data: { ...other, id: "outside", key: "outside", spec: { ...spec, title: marker },
     checkpoint: { t3: { threadId } } } });
-  const local = await db.buildTalk.create({ data: { projectId, id: "local", title: "Local", state: "queued", messages: [{ id: "mine", role: "owner", sent: false, text: "local" }] } });
+  const local = await db.buildTalk.create({ data: { projectId, id: "local", title: "Local", profile: profiles[0], base: head, state: "queued", messages: [{ id: "mine", role: "owner", sent: false, text: "local" }] } });
   const foreignControl = await db.buildControl.create({ data: { ...other, profiles, worker: { head, memory: [{ at: now, kind: "note", text: marker }] } } });
   await t.test("a foreign control cannot supply a profile, memory or bootstrap authority", async () => {
     await assert.rejects(owner({ action: "talk", text: "new" }));
-    assert.equal((await polled()).length, 1);
+    assert.deepEqual(await polled(), []);
     await assert.rejects(sync(local.id, [reply("plan")]));
     assert.deepEqual(await control(), foreignControl);
     assert.deepEqual(await read(local.id), local);

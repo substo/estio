@@ -93,7 +93,8 @@ test("DearBuild hands a conversation plan to the worker in disposable PostgreSQL
     const delivered = await talkWorker(project, sent);
     assert.ok("threadId" in delivered);
     assert.equal(delivered.threadId, threadId);
-    assert.deepEqual(delivered.messages, (created.messages as TalkMessage[]).map(message => ({ ...message, sent: true })));
+    assert.deepEqual(delivered, { id: created.id, threadId });
+    assert.deepEqual((await talk(project, created.id)).messages, (created.messages as TalkMessage[]).map(message => ({ ...message, sent: true })));
     assert.deepEqual(await talkWorker(project, sent), delivered);
 
     const runId = "fixture-plan";

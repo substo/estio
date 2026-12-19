@@ -66,12 +66,15 @@ test("HTTP worker identity stays with one registered pilot and one role", { skip
       CREATE TABLE public."${name}" (LIKE original."${name}" INCLUDING DEFAULTS, PRIMARY KEY ("projectId", id))`);
   }
   await db.buildRepository.create({ data: { projectId: other, ...inventoryRepository } });
+  const profile = { id: "approved", provider: "fixture", model: "test", account: "test", enabled: true,
+    billing: "subscription", options: {}, quotaBucket: "test", taskTypes: ["review"], tools: ["git-read"],
+    dataScope: "estio-repository", quality: 3, concurrency: 1, maxAttempts: 1, fallbacks: [] };
   for (const scope of [projectId, other]) {
     const title = scope === other ? marker : "pilot";
-    await db.buildControl.create({ data: { projectId: scope, worker: { id: workerId, title }, paused: true } });
+    await db.buildControl.create({ data: { projectId: scope, profiles: [profile], worker: { id: workerId, title }, paused: true } });
     await db.buildJob.create({ data: { projectId: scope, id, key: id, spec: {}, state: "working",
       workerId, leaseToken: token, leaseUntil: new Date(0) } });
-    await db.buildTalk.create({ data: { projectId: scope, id, title, threadId, state: "queued",
+    await db.buildTalk.create({ data: { projectId: scope, id, title, threadId, profile, state: "queued",
       messages: [{ role: "owner", id, sent: false, text: title }] } });
   }
   await t.test("a registration in the other project cannot authorize the same worker", async () => {

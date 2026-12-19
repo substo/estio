@@ -5,10 +5,11 @@ import { backgroundTalkWhere, freshStarts, startDigest, planKey } from "./talk-p
 import db from "@/lib/db";
 import { Prisma, type BuildTalk } from "@prisma/client";
 import { z } from "zod";
-import { extractPlan, id, jobSpec, profilesSpec, selectProfile, difficulty, type JobSpec } from "./contract";
+import { extractPlan, id, jobSpec, difficulty } from "./contract";
+import { lockTalkPolicy } from "./talk-eligibility";
 import { historySize, matchesTalkSubject, savedPlan, subjectConflict, talkSource, talkSubject } from "./talk-subject";
 import { validateScopeEntry } from "./delivery";
-import { addMemory, checkOperator, currentTalkSubject, finishAsOperator, json, mutate, mutateAsOperator, relayedApproval, requireCondition, routed, routing, type ApproveProposal } from "./store";
+import { addMemory, checkOperator, currentTalkSubject, finishAsOperator, json, mutate, mutateAsOperator, relayedApproval, requireCondition, routed, type ApproveProposal } from "./store";
 import { extractRemember, memoryHeading, memoryText, type MemoryEntry } from "./memory";
 import { ownerDelimiter, talkPrompt, type PlaybookEdits } from "./playbook";
 import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } from "./conversations";
@@ -21,7 +22,7 @@ import { talkIdOfJob, archivedPlan, autoArchive, reopenedPlan, type PlanLike } f
  */
 export type TalkMessage = { id: string; role: "owner" | "agent"; text: string; at?: string; sent?: boolean };
 export type TalkPlan = NonNullable<z.infer<typeof savedPlan>>;
-const maxMessages = 1000, maxText = 20000;
+const maxMessages = 1000, maxText = 20000, maxPending = 50;
 const thread = z.string().regex(/^[a-zA-Z0-9:._-]{1,120}$/);
 const checkpointLinks = z.object({
   talkId: id.optional(), t3: z.object({ threadId: thread.optional() }).optional(),
@@ -105,9 +106,13 @@ async function lockTalk(tx: Prisma.TransactionClient, project: BuildProjectConte
   return checked;
 }
 const messagesOf = (v: unknown) => (Array.isArray(v) ? v : []) as TalkMessage[];
-/** Conversation planning reads code and writes nothing; prefer a Hard-level approved model. */
-function talkProfile(profiles: unknown, worker: unknown) {
-  return selectProfile(profilesSpec.parse(profiles), { taskType: "review", tools: ["git-read"], quality: difficulty.hard, profileId: "auto" } as JobSpec, routing(worker));
+const pendingOwner = (m: TalkMessage) => m.role === "owner" && m.sent === false;
+const modelConflict = "That conversation model is unavailable. Check the allowed models and allowance.";
+
+async function currentSelection(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: Conversation, jobs: PlanJob[]) {
+  const plan = talk.plan as TalkPlan | null;
+  return !plan?.subjectReview && (!plan?.subject ||
+    await currentTalkSubject(tx, project, plan.subject, jobs.map(j => jobSpec.parse(j.spec))));
 }
 
 export const talkOwnerCommand = z.discriminatedUnion("action", [
@@ -163,26 +168,33 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
   if (input.action === "talk") {
     const message: TalkMessage = { id: `o-${randomUUID()}`, role: "owner", text: input.text, at: new Date().toISOString(), sent: false };
     if (!input.talkId) return talkTransaction(admin, async tx => {
-      const [control] = await tx.$queryRaw<{ profiles: unknown; worker: unknown }[]>`
-        SELECT profiles, worker FROM "BuildControl" WHERE "projectId" = ${projectId} AND id = 'build' FOR SHARE`;
-      await checkOperator(tx, admin, "before");
-      // The owner may pick an allowed model for a new conversation; otherwise Build chooses (Hard level, most allowance left).
-      const chosen = input.profileId && control ? profilesSpec.parse(control.profiles).find(p => p.id === input.profileId && p.enabled && p.taskTypes.includes("review")) : undefined;
-      requireCondition(!input.profileId || chosen, "That model is no longer allowed");
-      const profile = chosen ?? (control && talkProfile(control.profiles, control.worker));
-      requireCondition(control && profile, "Allow at least one model first (settings)");
-      const head = (control.worker as { head?: string }).head;
-      requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet; wake the Mac and try again");
       const subject = input.subject;
       if (subject) requireCondition(await currentTalkSubject(tx, project, subject), subjectConflict);
+      const policy = await lockTalkPolicy(tx, project);
+      await checkOperator(tx, admin, "before");
+      const profile = policy.choose(input.profileId);
+      requireCondition(profile, modelConflict);
+      const head = (policy.worker as { head?: string }).head;
+      requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet; wake the Mac and try again");
       return tx.buildTalk.create({ data: {
         plan: subject ? json({ runId: "", items: [], started: [], at: message.at, subject }) : Prisma.DbNull,
         projectId, title: input.text.split("\n")[0].slice(0, 80), state: "queued", base: head, profile: json(profile), messages: json([message]) } });
     });
     return talkTransaction(admin, async tx => {
-      const { talk } = await lockOwnerTalk(tx, admin, input.talkId!);
+      const { talk, jobs } = await lockOwnerTalk(tx, admin, input.talkId!);
       requireCondition(!["archived", "execution"].includes(talk.state), "Use task feedback to continue an execution conversation");
-      return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { messages: json([...messagesOf(talk.messages), message].slice(-maxMessages)), state: talk.state === "thinking" ? "thinking" : "queued", error: null } });
+      requireCondition(await currentSelection(tx, project, talk, jobs), subjectConflict);
+      const profile = (await lockTalkPolicy(tx, project)).pinned(talk.profile);
+      requireCondition(profile && (!input.profileId || profile.id === input.profileId), modelConflict);
+      const messages = [...messagesOf(talk.messages), message];
+      requireCondition(messages.filter(pendingOwner).length <= maxPending, "Wait for pending messages before adding another");
+      if (messages.length > maxMessages) {
+        const oldest = messages.findIndex(m => !pendingOwner(m));
+        messages.splice(oldest, 1);
+      }
+      return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: {
+        messages: json(messages), state: talk.state === "thinking" ? "thinking" : "queued", error: null,
+      } });
     });
   }
   // Archiving records when and why on the plan JSON; reopening clears it (see conversations.ts).
@@ -199,8 +211,7 @@ export async function talkOwner(admin: BuildAdmin, input: z.infer<typeof talkOwn
     const { talk, jobs } = await lockOwnerTalk(tx, admin, input.id);
     const plan = talk.plan as TalkPlan | null;
     requireCondition(talk.state !== "archived" && talk.state !== "execution" && plan?.items.length && plan.runId === input.runId, "The plan changed or is closed; reload");
-    requireCondition(!plan.subjectReview && (!plan.subject ||
-      await currentTalkSubject(tx, project, plan.subject, jobs.map(j => jobSpec.parse(j.spec)))), subjectConflict);
+    requireCondition(await currentSelection(tx, project, talk, jobs), subjectConflict);
     const tasks = jobs.length ? jobs : await proposePlan(tx, project, talk, plan);
     const started = await startPlan(tx, project, talk, plan, tasks, approve);
     return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { plan: json(started) } });
@@ -316,27 +327,68 @@ export async function talk(project: BuildProjectContext, id: string) {
   return (await reviewSubjects(project, [checked.talk]))[0];
 }
 
+type PollRow = Conversation & Pick<BuildTalk, "profile" | "title" | "base"> & { pending: Prisma.JsonValue };
+// Keep a turn together. Never split an oversized batch into additional model calls.
+const pendingMessages = z.array(z.object({
+  role: z.literal("owner"), sent: z.literal(false), id: z.string().min(1).max(40), text: z.string().min(1).max(8000),
+})).max(maxPending).refine(rows => new Set(rows.map(m => m.id)).size === rows.length);
+
+async function pollTalks(tx: Prisma.TransactionClient, project: BuildProjectContext) {
+  const projectId = projectIdOf(project);
+  // Look past held rows without fetching full transcripts. Skip busy rows and
+  // keep the thread, message IDs and profile stable until the read commits.
+  const batch = (where: Prisma.Sql) => tx.$queryRaw<PollRow[]>`
+    SELECT id, state, "threadId", plan, profile, title, base,
+      jsonb_path_query_array(messages, '$[*] ? (@.role == "owner" && @.sent == false)') AS pending
+    FROM "BuildTalk" WHERE "projectId" = ${projectId} AND ${where}
+    ORDER BY "updatedAt", id LIMIT 25 FOR SHARE SKIP LOCKED`;
+  const active = await batch(Prisma.sql`state IN ('queued', 'thinking')`);
+  const background = await batch(Prisma.sql`state IN (${Prisma.join(backgroundTalkWhere.state.in)}, 'execution') AND "threadId" IS NOT NULL`);
+  const checked = await checkedTalks(tx, project, [...active, ...background]);
+  const candidates = [];
+  for (const { talk, jobs } of checked) {
+    const pending = pendingMessages.safeParse(talk.state === "execution" ? [] : talk.pending);
+    if (!pending.success) continue;
+    if (pending.data.length) {
+      if (!await currentSelection(tx, project, talk, jobs)) continue;
+      if (!talk.threadId && !/^[a-f0-9]{40}$/.test(talk.base ?? "")) continue;
+    } else if (!talk.threadId) continue;
+    candidates.push({ talk, unsent: pending.data.map(({ id, text }) => ({ id, text })) });
+  }
+  // Take policy last, after any subject waits. A committed revocation wins.
+  const policy = candidates.some(c => c.unsent.length) ? await lockTalkPolicy(tx, project) : null;
+  let activeLeft = 5, backgroundLeft = 5;
+  const talks = [];
+  for (const { talk, unsent } of candidates) {
+    const profile = unsent.length && policy ? policy.pinned(talk.profile) : null;
+    if (unsent.length && !profile) continue;
+    const foreground = talk.state === "queued" || talk.state === "thinking";
+    if (foreground ? !activeLeft : !backgroundLeft) continue;
+    if (foreground) activeLeft--; else backgroundLeft--;
+    // Bound threads without a send need only the IDs and history window.
+    let playbook = "";
+    if (policy && profile && !talk.threadId) {
+      const meta = policy.worker as { playbook?: PlaybookEdits; memory?: MemoryEntry[] };
+      const memory = memoryText(meta.memory, 4000);
+      playbook = talkPrompt(meta.playbook, memory ? `${memoryHeading}\n${memory}` : "");
+    }
+    talks.push({ id: talk.id, threadId: talk.threadId, messageLimit: (talk.plan as TalkPlan | null)?.historyLimit ?? 60,
+      title: profile ? talk.title : "", base: profile ? talk.base : null, profile, playbook, delimiter: ownerDelimiter, unsent });
+  }
+  return { talks };
+}
+
 const threadMessage = z.object({ role: z.string().max(40), text: z.string().max(maxText), runId: z.string().max(200).optional() }).strict();
 export const talkWorkerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("talk-poll"), workerId: id }).strict(),
-  z.object({ action: z.literal("talk-sent"), workerId: id, id, threadId: thread, messageIds: z.array(z.string().max(40)).max(50) }).strict(),
+  z.object({ action: z.literal("talk-sent"), workerId: id, id, threadId: thread, messageIds: z.array(z.string().max(40)).max(maxPending) }).strict(),
   z.object({ action: z.literal("talk-sync"), workerId: id, id, messages: z.array(threadMessage).max(maxMessages), running: z.boolean(), needsAnswer: z.boolean(), error: z.string().max(500).optional(), base: z.string().regex(/^[a-f0-9]{40}$/).optional(), historyLimit: historySize.optional(), historyMore: z.boolean().optional(), historyShortened: z.boolean().optional() }).strict(),
 ]);
 export async function talkWorker(project: BuildProjectContext, input: z.infer<typeof talkWorkerCommand>) {
   const projectId = projectIdOf(project);
   input = talkWorkerCommand.parse(input);
-  if (input.action === "talk-poll") {
-    const [active, background] = await Promise.all([
-      db.buildTalk.findMany({ where: { projectId, state: { in: ["queued", "thinking"] } }, orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: 5 }),
-      db.buildTalk.findMany({ where: { projectId, OR: [backgroundTalkWhere, { state: "execution", threadId: { not: null } }] }, orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: 5 }),
-    ]);
-    const open = (await checkedTalks(db, project, [...active, ...background])).map(c => c.talk);
-    const meta = open.length ? (await db.buildControl.findUnique({ where: controlKey(project) }))?.worker as { playbook?: PlaybookEdits; memory?: MemoryEntry[] } | undefined : undefined;
-    const memory = memoryText(meta?.memory, 4000);
-    return { talks: open.map(t => ({ id: t.id, title: t.title, threadId: t.threadId, base: t.base, profile: t.profile, playbook: talkPrompt(meta?.playbook, memory ? `${memoryHeading}\n${memory}` : ""), delimiter: ownerDelimiter, messageLimit: (t.plan as TalkPlan | null)?.historyLimit ?? 60,
-      unsent: (t.state === "execution" ? [] : messagesOf(t.messages)).filter(m => m.role === "owner" && m.sent === false).map(m => ({ id: m.id, text: m.text })) })) };
-  }
-  return mutate(project, async tx => {
+  if (input.action === "talk-poll") return db.$transaction(tx => pollTalks(tx, project), { isolationLevel: "ReadCommitted" });
+  const result = await mutate(project, async tx => {
     const { talk, jobs } = await lockTalk(tx, project, input.id);
     if (talk.state === "archived") return talk;
     if (talk.state === "execution") {
@@ -363,7 +415,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     if (input.error) return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { state: "error", error: input.error } });
 
     // The thread is the record: rebuild from it, keep page messages not yet relayed, and pick up the latest plan.
-    const unsent = messagesOf(talk.messages).filter(m => m.role === "owner" && m.sent === false);
+    const unsent = messagesOf(talk.messages).filter(pendingOwner);
     const fromThread: TalkMessage[] = input.messages.map((m, i) => ({ id: `t-${i}-${m.runId ?? ""}`.slice(0, 120), role: m.role === "user" ? "owner" as const : "agent" as const,
       text: (m.role === "user" && m.text.includes(ownerDelimiter) ? m.text.split(ownerDelimiter).at(-1)! : m.text).trim() })).filter(m => m.text);
     let plan = talk.plan as TalkPlan | null, tasks = jobs;
@@ -424,4 +476,6 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     const messages = [...fromThread, ...unsent];
     return tx.buildTalk.update({ where: { projectId, id: talk.id }, data: { base: input.base ?? talk.base, messages: json(messages.slice(-maxMessages)), plan: plan ? json(plan) : Prisma.DbNull, state, error: null } });
   });
+  // A sync or receipt must never double as a poll for another queued turn.
+  return { id: result.id, threadId: result.threadId };
 }

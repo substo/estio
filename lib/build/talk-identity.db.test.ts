@@ -114,6 +114,7 @@ test("Talk binds only a checked selection in disposable PostgreSQL", { skip: !bi
   await sync(proposed, [reply("old")]);
   const original = await task(proposed, "old");
   assert.deepEqual(jobSpec.parse(original.spec).nodeIds, [a.id, "source"]);
+  const queued = await post({ action: "talk", text: initial, subject: a });
   const current = { ...await rename(a, "Import video"), app: a.app };
   const b = await feature("feature-b", "substo");
 
@@ -121,6 +122,10 @@ test("Talk binds only a checked selection in disposable PostgreSQL", { skip: !bi
     const found = await lookupProductIdentity({ app: "estio", name: "Add source" });
     assert.ok(found.status === "matched" && found.id === a.id);
     await post({ action: "talk", text: initial, subject: a }, 409);
+    await post({ action: "talk", talkId: queued.id, text: "More" }, 409);
+    const poll = await talkWorker(project, { action: "talk-poll", workerId });
+    assert.ok("talks" in poll && !poll.talks.some(row => row.id === queued.id));
+    assert.deepEqual((await read(queued.id)).messages, queued.messages);
     const messages = [{ role: "user", text: initial }, reply("first"), start("early")];
     for (let i = 0; i < 2; i++) {
       const row = await sync(before, messages);
