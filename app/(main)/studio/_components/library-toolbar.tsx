@@ -51,7 +51,8 @@ export function LibraryToolbar({ request, view, platform }: { request: SearchReq
       event.preventDefault();
       router.push(searchHref({ ...request, q: query.trim(), view, platform }));
     }} className="flex h-full min-w-0 flex-1 items-center gap-1">
-      <FormButton type="submit" variant="ghost" size="icon" aria-label="Search" icon={<Search aria-hidden="true" />} />
+      <FormButton type="submit" variant="ghost" size="icon" aria-label="Search" icon={<Search aria-hidden="true" />}
+        data-dearbuild-placement="studio.library.search" data-dearbuild-placement-version="1" />
       <input type="search" aria-label="Search the library" value={query} onChange={event => setQuery(event.target.value)} minLength={MIN_QUERY} maxLength={MAX_QUERY} placeholder="Search library…" />
     </form>
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
