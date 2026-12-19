@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Prisma } from "@prisma/client";
 import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryRequest, type OwnerMemoryTarget } from "./product-memory-api";
 import { ownerBriefingPreview } from "./briefing-preview-api";
+import { pendingDecisions } from "./pending-decisions-api";
 import { ownerOverview } from "./product-overview-api";
 import { BuildForbidden, getAdminProject } from "./project-access";
 import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
@@ -19,6 +20,7 @@ type Target = OwnerMemoryTarget;
 type Command = Extract<OwnerMemoryRequest, { action: "write" }>["command"];
 const target: Target = { subjectId: "library", kind: "feature", app: "estio", nodeRevision: 2 };
 const read = { action: "read", target };
+const pendingRequest = { action: "pending-decisions" } satisfies OwnerMemoryRequest;
 const overview = { action: "overview", target: { id: "library", revision: 2, app: "estio" } } satisfies OwnerMemoryRequest;
 const preview = { action: "preview", app: "estio", question: "Add source" } satisfies OwnerMemoryRequest;
 const selected = { ...preview, selection: overview.target } satisfies OwnerMemoryRequest;
@@ -63,6 +65,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
   }
   const send = async (req: Request, status: Status) => check(await POST(req), status);
   const post = (body: unknown, status: Status) => send(request(JSON.stringify(body)), status);
+  const pendingList = async () => pendingDecisions.parse(await post(pendingRequest, 200));
   const page = async (scope: Target = target, afterPosition?: number) =>
     ownerMemoryPage.parse(await post({ ...read, target: scope, afterPosition }, 200));
   const submit = async (command: Command, scope: Target = target) => ownerMemoryReceipt.parse(await post(write(command, scope), 200));
@@ -92,7 +95,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     await send(new Request(url, { headers }), 403);
     for (const setting of [undefined, "true", "0", "1 "]) {
       if (setting !== undefined) process.env.DEARBUILD_OWNER_MEMORY_ENABLED = setting;
-      for (const payload of [read, overview, discussions, preview, selected, write(note)]) {
+      for (const payload of [read, overview, discussions, preview, selected, pendingRequest, write(note)]) {
         const req = request(JSON.stringify(payload));
         await send(req, 404);
         assert.equal(req.bodyUsed, false);
@@ -103,6 +106,28 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
   });
 
   process.env.DEARBUILD_OWNER_MEMORY_ENABLED = "1";
+  await t.test("pending decisions share the owner gate and reject every caller selector", async () => {
+    const body = JSON.stringify(pendingRequest);
+    const invalidHeaders: Record<string, string>[] = [{ origin: "https://substo.com" }, { "sec-fetch-site": "cross-site" }];
+    for (const patch of invalidHeaders) {
+      const req = request(body, patch);
+      await send(req, 403);
+      assert.equal(req.bodyUsed, false);
+    }
+    session.actor = {};
+    await post(pendingRequest, 403);
+    session.actor = null;
+    for (const extra of [{ target }, { app: "estio" }, { projectId }, { actor: admin }, { afterPosition: 0 },
+      { selection: overview.target }, { command: note }]) await post({ ...pendingRequest, ...extra }, 400);
+    for (const req of [
+      request(body, {}, "?app=estio"), request(body, { "x-build-project": projectId }),
+      request(body.replace("{", '{"act\\u0069on":"pending-decisions",')), request(body.padEnd(65537)),
+    ]) await send(req, 400);
+    assert.deepEqual(await pendingList(), { status: "complete", items: [] });
+    assert.equal(await db.buildControl.count(), 0);
+    assert.equal(await count(), 0);
+  });
+
   await t.test("strict envelope, selectors, escaped keys, bytes and stream limits", async () => {
     const body = JSON.stringify(read);
     session.actor = {};
@@ -241,7 +266,7 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     const readActor = await getAdminProject();
     assert.ok(readActor);
     await assert.rejects(writeOwnerMemory(request("{}"), { target, command: note }, readActor), BuildForbidden);
-    for (const body of [read, overview, discussions, preview, selected, write(note)]) {
+    for (const body of [read, overview, discussions, preview, selected, pendingRequest, write(note)]) {
       for (const revoke of [
         `UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-owner'`,
         `UPDATE "User" SET "clerkId" = 'old' WHERE id = 'private-owner';
@@ -295,28 +320,56 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
 
   await t.test("page two carries the exact active decision and both originals from page one", async () => {
     await submit(draft);
+    const originalReference = { target, recordId: draft.recordId, eventId: draft.eventId, kind: draft.kind,
+      revision: 1, position: 2 };
+    assert.deepEqual(await pendingList(), { status: "complete", items: [originalReference] });
     await post(write({ ...accept, draftEventId: "wrong" }), 409);
     const first = await submit(accept);
+    assert.deepEqual(await pendingList(), { status: "complete", items: [] });
+    const [settledDraft] = (await page(originalReference.target, originalReference.position - 1)).items;
+    assert.equal(settledDraft.eventId, originalReference.eventId);
+    assert.equal(settledDraft.status, "draft");
+    assert.equal(settledDraft.head, false);
+    await post(write({ ...accept, eventId: "repeat-review-of-stale-draft" }), 409);
     await submit({ ...capture("new-note"), text: "A different source for the edit." });
     for (let i = 0; i < 16; i++) await submit(capture("padding-" + i));
     await submit(edit);
+    const before = await db.buildMemoryEvent.findMany({ orderBy: { eventId: "asc" } });
+    const pending = await pendingList();
+    assert.deepEqual(pending, { status: "complete", items: [
+      { ...originalReference, position: 21, revision: 3, eventId: edit.eventId },
+    ] });
+    assert.ok(pending.status === "complete");
+    const [reference] = pending.items;
     const a = await page();
     assert.equal(a.nextPosition, 20);
     assert.deepEqual(a.related, []);
-    const b = await page(target, a.nextPosition);
+    const b = await page(reference.target, reference.position - 1);
+    assert.deepEqual(b.target, reference.target);
     assert.equal(b.nextPosition, null);
     assert.equal(b.items.length, 1);
     const [item] = b.items;
-    assert.deepEqual([item.position, item.status, item.eventId, item.revision, item.head, item.activeRevision, item.text, item.reason],
-      [21, "draft", edit.eventId, 3, true, 2, edit.text, edit.reason]);
+    assert.deepEqual([item.position, item.recordId, item.eventId, item.revision, item.kind, item.head, item.status],
+      [reference.position, reference.recordId, reference.eventId, reference.revision, reference.kind, true, "draft"]);
+    assert.deepEqual([item.activeRevision, item.text, item.reason], [2, edit.text, edit.reason]);
     assert.deepEqual(b.related, [a.items[0], a.items[2], a.items[3]]);
     const [original, active, cited] = b.related;
     assert.equal(original.text, note.text);
+    assert.equal(cited.text, "A different source for the edit.");
     assert.equal(active.current, true);
     assert.equal(active.text, draft.text);
     assert.equal(active.reason, accept.reason);
     assert.deepEqual(active.feedback, { recordId: original.recordId, revision: 1 });
     assert.deepEqual(item.feedback, { recordId: cited.recordId, revision: 1 });
+    const guidance = ownerBriefingPreview.parse(await post(selected, 200));
+    assert.ok(guidance.match === "explicit");
+    assert.deepEqual(guidance.scopes[0].accepted, [{
+      kind: "decision", text: draft.text, reason: accept.reason,
+      citation: { subjectId: target.subjectId, app: "estio", recordId: draft.recordId, revision: 2 },
+      feedbackCitation: { subjectId: target.subjectId, app: "estio", recordId: note.recordId, revision: 1 },
+    }]);
+    assert.doesNotMatch(JSON.stringify(guidance), /Reuse the source|A different source for the edit/);
+    assert.deepEqual(await db.buildMemoryEvent.findMany({ orderBy: { eventId: "asc" } }), before);
     assert.deepEqual(await submit(accept), { ...first, duplicate: true });
     for (const patch of [{ draftEventId: draft.eventId }, { activeRevision: 1 }, { expectedRevision: 1 }])
       await post(write({ ...replace, ...patch }), 409);
@@ -346,12 +399,20 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
     const node = (tx: Tx) => tx.$queryRaw`SELECT id FROM "BuildNode" WHERE id = 'library' FOR UPDATE`;
     const project = (tx: Tx) => tx.$queryRaw`SELECT id FROM "BuildProject" WHERE id = ${projectId} FOR UPDATE`;
     for (const [lock, body] of [[ledger, write(replace)], [node, read], [node, overview], [node, discussions],
-      [node, preview], [node, selected], [node, write(note)], [project, write(replace)]] as const) {
+      [node, preview], [node, selected], [node, pendingRequest], [node, write(note)], [project, write(replace)]] as const) {
       await check(await blocked(lock, body, tx =>
         tx.$executeRaw`UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-owner'`), 403);
       restore();
       assert.deepEqual(await page(target, 20), before);
     }
+    await check(await blocked(node, pendingRequest, async tx => {
+      await tx.$executeRaw`UPDATE "User" SET "clerkId" = 'old' WHERE id = 'private-owner'`;
+      await tx.$executeRaw`INSERT INTO "User" VALUES ('replacement','estio','PLATFORM_ADMIN','clerk')`;
+    }), 403);
+    restore();
+    await check(await blocked(node, pendingRequest, tx =>
+      tx.$executeRaw`UPDATE "BuildNode" SET revision = revision WHERE id = 'library'`), 409);
+    assert.deepEqual(await page(target, 20), before);
   });
 
   await t.test("rollback keeps guidance and retry succeeds only against the reviewed draft", async () => {
@@ -388,14 +449,21 @@ test("private owner memory POST on disposable PostgreSQL", { skip: !bin }, async
   });
 
   await t.test("a rename invalidates the target revision but preserves exact citations and receipts", async () => {
+    await submit({ ...draft, recordId: "rename-rule", eventId: "rename-draft" });
     const before = await page(target, 20);
     const original = await submit(note);
+    const pending = await pendingList();
+    assert.ok(pending.status === "complete");
+    const [reference] = pending.items;
+    assert.equal(reference.recordId, "rename-rule");
     await confirm(request("{}"), { action: "confirm-feature", id: target.subjectId, name: "Import video", primaryArea: "Studio",
       revision: 2, app: "both", aliases: ["Add source"], priorKeys: [] });
     await post(read, 409);
+    await post({ action: "read", target: reference.target, afterPosition: reference.position - 1 }, 409);
     await post(overview, 409);
     await post(write(note), 409);
     target.nodeRevision++;
+    assert.deepEqual(await pendingList(), { status: "complete", items: [{ ...reference, target }] });
     assert.deepEqual(await page(target, 20), { ...before, target });
     assert.deepEqual(await submit(note), original);
   });

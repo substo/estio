@@ -2,7 +2,7 @@ import { z } from "zod";
 import { id } from "./contract";
 import { ownerMemoryTarget } from "./product-memory-api";
 
-// Future private action. Only the server selects the project and actor.
+// Only the server selects the project and actor.
 export const pendingDecisionsRequest = z.object({ action: z.literal("pending-decisions") }).strict();
 export type PendingDecisionsRequest = z.infer<typeof pendingDecisionsRequest>;
 

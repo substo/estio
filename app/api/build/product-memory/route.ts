@@ -4,6 +4,8 @@ import { ownerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
 import { readProductOverview } from "@/lib/build/briefing-work";
 import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overview-api";
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
+import { readPendingDecisions } from "@/lib/build/pending-decisions";
+import { pendingDecisions, pendingDecisionsRequest } from "@/lib/build/pending-decisions-api";
 import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
@@ -16,7 +18,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
-  ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest,
+  ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -36,6 +38,13 @@ export async function POST(request: Request) {
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
+    if (input.action === "pending-decisions") {
+      const result = await readPendingDecisions(actor);
+      if (result.status === "denied") throw new BuildForbidden();
+      if (result.status === "review") return failure(409, "Product memory conflict");
+      if (result.status === "unavailable") return failure(503, "Product memory unavailable");
+      return Response.json(pendingDecisions.parse(result), { headers });
+    }
     if (input.action === "preview") {
       const { app, question, selection } = input;
       if (selection && selection.app !== app) return failure(400, "Invalid product memory request");

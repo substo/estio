@@ -39,6 +39,7 @@ test("pending owner proposals on disposable PostgreSQL", { skip: !bin }, async t
   const { db, sql } = fixture;
   const { session, admin } = await buildTestAdmin(t, fixture, "private-admin");
   const projectId = admin.project.projectId;
+  const { POST } = await import("../../app/api/build/product-memory/route");
   const { readPendingDecisions } = await import("./pending-decisions");
   const { confirmProductIdentity: confirm, newProcessId } = await import("./product-identity-store");
   const { writeOwnerMemory, readOwnerMemory } = await import("./product-memory-store");
@@ -46,6 +47,22 @@ test("pending owner proposals on disposable PostgreSQL", { skip: !bin }, async t
     method: "POST", headers: { host: "estio.co", origin: "https://estio.co" },
   });
   const read = () => readPendingDecisions(admin);
+  const previous = process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
+  process.env.DEARBUILD_OWNER_MEMORY_ENABLED = "1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
+    else process.env.DEARBUILD_OWNER_MEMORY_ENABLED = previous;
+  });
+  const route = async (status: 200 | 503 = 200) => {
+    const response = await POST(new Request("https://estio.co/api/build/product-memory", {
+      method: "POST", headers: { host: "estio.co", origin: "https://estio.co", "content-type": "application/json" },
+      body: JSON.stringify({ action: "pending-decisions" }),
+    }));
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const result: unknown = await response.json();
+    return status === 200 ? pendingDecisions.parse(result) : result;
+  };
   const state = () => Promise.all([
     db.buildMemoryEvent.findMany({ orderBy: { eventId: "asc" } }), db.buildNode.findMany({ orderBy: { id: "asc" } }),
     db.buildControl.findMany(), db.buildJob.findMany(), db.buildTalk.findMany(), db.buildEdge.findMany(),
@@ -128,7 +145,7 @@ test("pending owner proposals on disposable PostgreSQL", { skip: !bin }, async t
     const start = performance.now();
     assert.deepEqual(await read(), expected);
     t.diagnostic(`${before[0].length} events, one local read ${(performance.now() - start).toFixed(1)} ms`);
-    assert.deepEqual(await read(), expected);
+    assert.deepEqual(await route(), expected);
     const fresh = ownerMemoryPage.parse(await readOwnerMemory({ ...latest.target, afterPosition: latest.position - 1 }, admin));
     const [head] = fresh.items;
     assert.ok(head.head && head.status === "draft" && head.eventId === latest.eventId && head.revision === latest.revision);
@@ -209,14 +226,17 @@ test("pending owner proposals on disposable PostgreSQL", { skip: !bin }, async t
       reset(fault);
       assert.deepEqual(await read(), { status: "incomplete", reason: "evidence" }, fault);
     }
+    assert.deepEqual(await route(), { status: "incomplete", reason: "evidence" });
     reset(`ALTER TABLE "BuildMemoryEvent" RENAME TO unavailable`);
     assert.deepEqual(await read(), { status: "unavailable", reason: "read-failed" });
+    assert.deepEqual(await route(503), { error: "Product memory unavailable" });
     sql("-c", 'ALTER TABLE unavailable RENAME TO "BuildMemoryEvent"');
   });
   await t.test("budget exhaustion never replays prefixes or emits an empty success", async () => {
     reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM original_events e, generate_series(1,1024)
       WHERE e."eventId"='shared-capture'`);
     assert.deepEqual(await read(), limit);
+    assert.deepEqual(await route(), limit);
     reset(`INSERT INTO "BuildNode" SELECT n.* FROM original_nodes n, generate_series(1,128) WHERE id='library-search'`);
     assert.deepEqual(await read(), limit);
     reset(`UPDATE "BuildNode" SET spec=spec || jsonb_build_object('name',repeat('x',131072)) WHERE id='library-search'`);
@@ -237,7 +257,7 @@ test("pending owner proposals on disposable PostgreSQL", { skip: !bin }, async t
     assert.equal(result.status, "truncated");
     assert.deepEqual(result.items.map(i => i.recordId),
       Array.from({ length: pendingDecisionLimit }, (_, i) => "a-" + String(i + 1).padStart(2, "0")));
-    assert.deepEqual(await read(), result);
+    assert.deepEqual(await route(), result);
     assert.deepEqual(await state(), before);
     sql("-c", `UPDATE "BuildMemoryEvent" SET text='bad' WHERE "eventId"='substo-draft'`);
     assert.deepEqual(await read(), { status: "incomplete", reason: "evidence" });
