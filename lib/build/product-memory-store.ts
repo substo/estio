@@ -1,0 +1,261 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { Prisma, type BuildMemoryEvent } from "@prisma/client";
+import { z } from "zod";
+import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/host-brand";
+import db from "../db";
+import { featureId, id, nodeSpec, processId } from "./contract";
+import { requestParams } from "./http";
+import { BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { BuildConflict, checkOperator, finishAsOperator, mutateAsOperator, requireCondition } from "./store";
+import {
+  readProductMemory, reviseProductMemory, type ProductMemoryCommand, type ProductMemoryEvent,
+  type ProductMemoryScope,
+} from "./product-memory";
+
+const revision = z.number().int().positive().max(2147483647);
+const target = z.object({
+  subjectId: id, kind: z.enum(["feature", "process"]), nodeRevision: revision,
+  app: z.enum(["both", "estio", "substo"]),
+}).strict();
+const query = target.extend({ afterPosition: z.number().int().nonnegative().safe().optional() });
+const base = z.object({ recordId: id, eventId: id, reason: z.string().max(4000) }).strict();
+const message = base.extend({ text: z.string().max(4000) });
+const proposal = message.extend({ feedbackRecordId: id, feedbackRevision: z.literal(1) });
+const review = base.extend({ expectedRevision: revision, draftEventId: id });
+const command = z.discriminatedUnion("action", [
+  message.extend({ action: z.literal("feedback"), submissionId: id, expectedRevision: z.literal(0) }),
+  proposal.extend({ action: z.literal("draft"), kind: z.enum(["decision", "goal"]), expectedRevision: z.literal(0) }),
+  proposal.extend({ action: z.literal("edit"), expectedRevision: revision }),
+  review.extend({ action: z.literal("accept"), activeRevision: z.null() }),
+  review.extend({ action: z.literal("dismiss"), activeRevision: revision.nullable() }),
+  review.extend({ action: z.literal("supersede"), activeRevision: revision }),
+]);
+const submission = z.object({ target, command }).strict();
+const unavailable = "Product memory unavailable";
+const conflict = "Product memory changed or invalid";
+const evidenceRequired = "Requires original owner feedback. Other sources need a verified adapter.";
+
+async function lockScope(tx: Prisma.TransactionClient, actor: BuildAdmin, input: z.infer<typeof target>): Promise<ProductMemoryScope> {
+  const projectId = projectIdOf(actor.project);
+  const { subjectId, nodeRevision, kind, app } = input;
+  const rows = await tx.$queryRaw<{ spec: unknown }[]>`
+    SELECT spec FROM "BuildNode"
+    WHERE "projectId" = ${projectId} AND id = ${subjectId} AND revision = ${nodeRevision}
+      AND spec->>'kind' = ${kind} AND spec->>'app' IN (${app}, 'both')
+    FOR SHARE`;
+  await checkOperator(tx, actor, "before");
+  requireCondition(rows.length === 1, conflict);
+  const spec = nodeSpec.parse(rows[0].spec);
+  requireCondition(spec.productIdentity && spec.productIdentity.confirmations.at(-1)!.revision <= nodeRevision, conflict);
+  const common = { projectId, name: spec.name, app: spec.app, primaryArea: spec.productIdentity.primaryArea };
+  const subjects = [kind === "feature"
+    ? { ...common, kind, nodeId: featureId.parse(subjectId), coverage: spec.coverage }
+    : { ...common, kind, assignedId: processId.parse(subjectId) }];
+  return { projectId, subjectId, app, subjects };
+}
+
+function encode({ change, at, ...event }: ProductMemoryEvent, position: bigint): BuildMemoryEvent {
+  const evidence = "evidence" in change ? change.evidence : null;
+  return {
+    ...event, at: new Date(at), position, eventId: change.eventId, recordId: change.recordId,
+    expectedRevision: change.expectedRevision, reason: change.reason, action: change.action,
+    kind: "kind" in change ? change.kind : null, text: "text" in change ? change.text : null,
+    supersedes: "supersedes" in change ? change.supersedes : null,
+    evidenceSourceId: evidence?.kind === "source" ? evidence.id : null,
+    sourceRevision: evidence?.kind === "source" ? evidence.revision : null,
+    evidenceRecordId: evidence?.kind === "memory" ? evidence.recordId : null,
+    evidenceRevision: evidence?.kind === "memory" ? evidence.revision : null,
+  };
+}
+
+// The offline replay parses every field. Round-trip its parsed result below to
+// reject unused columns, mixed citations and gaps rather than normalizing them.
+function decode(row: BuildMemoryEvent) {
+  const { projectId, subjectId, app, actor, actorId, source, sourceId, at, revision, eventId, recordId, action,
+    reason, expectedRevision, kind, text, evidenceRecordId, evidenceRevision, evidenceSourceId, sourceRevision, supersedes } = row;
+  return { projectId, subjectId, app, actor, actorId, source, sourceId, at: at.toISOString(), revision,
+    change: { eventId, recordId, action, reason, expectedRevision,
+      ...(kind !== null && { kind }), ...(supersedes !== null && { supersedes }),
+      ...(text !== null && { text, evidence: evidenceRecordId === null
+        ? { kind: "source", id: evidenceSourceId, revision: sourceRevision }
+        : { kind: "memory", recordId: evidenceRecordId, revision: evidenceRevision } }),
+    } } as ProductMemoryEvent;
+}
+
+// The immutable event IS the first-party message. These are versioned snapshot
+// references, not signatures or a way to authenticate external content.
+function digest(...parts: unknown[]) {
+  return "owner-v1:" + createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+type Stamp = Pick<ProductMemoryEvent, "projectId" | "subjectId" | "app" | "actorId" | "at">;
+type FeedbackBody = Omit<Extract<ProductMemoryCommand, { action: "record" }>, "evidence">;
+function snapshot(s: Stamp, c: ProductMemoryCommand | FeedbackBody, ...links: unknown[]) {
+  return digest(s.projectId, s.subjectId, s.app, s.actorId, s.at, c.action, c.recordId, c.eventId,
+    c.expectedRevision, c.reason, "kind" in c && c.kind, "text" in c && c.text, ...links);
+}
+
+// Keep the predecessor as it was at each draft, including historical retries.
+// Build IDs cannot contain '/'.
+const draftKey = (recordId: string, revision: number) => recordId + "/" + revision;
+function ownerSources() {
+  const originals = new Map<string, string>();
+  const drafts = new Map<string, { event: ProductMemoryEvent; active: number | null }>();
+  const accepted = new Map<string, number>();
+  function reference(s: Stamp, c: ProductMemoryCommand) {
+    if (c.action === "draft" || c.action === "edit") {
+      const link = c.evidence;
+      requireCondition(link.kind === "memory" && link.revision === 1, evidenceRequired);
+      const original = originals.get(link.recordId);
+      requireCondition(original, evidenceRequired);
+      return snapshot(s, c, link.recordId, link.revision, original);
+    }
+    const draft = drafts.get(draftKey(c.recordId, c.expectedRevision));
+    requireCondition(draft, conflict);
+    return snapshot(s, c, draft.event.sourceId, draft.active);
+  }
+  function verify(event: ProductMemoryEvent) {
+    const { change: c, sourceId } = event;
+    requireCondition(event.actor === "owner", unavailable);
+    if (c.action === "record") {
+      const link = c.evidence;
+      requireCondition(c.kind === "feedback" && /^owner-v1:[0-9a-f]{64}$/.test(sourceId) &&
+        link.kind === "source" && link.id === sourceId && link.revision === snapshot(event, c, sourceId), unavailable);
+      originals.set(c.recordId, link.revision);
+      return;
+    }
+    requireCondition(sourceId === reference(event, c), unavailable);
+    if (c.action === "draft" || c.action === "edit") {
+      drafts.set(draftKey(c.recordId, event.revision), { event, active: accepted.get(c.recordId) ?? null });
+    } else if (c.action !== "dismiss") accepted.set(c.recordId, event.revision);
+  }
+  return { verify, reference, drafts };
+}
+
+async function journal(tx: Prisma.TransactionClient, scope: ProductMemoryScope) {
+  const { subjects, ...where } = scope;
+  const rows = await tx.buildMemoryEvent.findMany({ where, orderBy: { position: "asc" } });
+  try {
+    const { revisions, current } = readProductMemory(scope, rows.map(decode));
+    const links = ownerSources();
+    const heads = new Map<string, number>();
+    const events = revisions.map(({ event }, i) => {
+      requireCondition(isDeepStrictEqual(encode(event, BigInt(i + 1)), rows[i]), unavailable);
+      links.verify(event);
+      heads.set(event.change.recordId, event.revision);
+      return event;
+    });
+    return { revisions, current, heads, events, where, links };
+  } catch {
+    throw new BuildConflict(unavailable);
+  }
+}
+
+type Journal = Awaited<ReturnType<typeof journal>>;
+function prepare(state: Journal, input: z.infer<typeof command>, actorId: string) {
+  const { action, eventId, recordId, reason, expectedRevision } = input;
+  // A retry must reproduce the original reference even after later reviews.
+  const prior = state.events.find(e => e.change.eventId === eventId);
+  const at = prior?.at ?? new Date().toISOString();
+  const stamp = { ...state.where, actorId, at };
+  const base = { eventId, recordId, reason };
+  if (action === "feedback") {
+    const sourceId = digest("submission", input.submissionId);
+    const body: FeedbackBody = { ...base, action: "record", kind: "feedback", expectedRevision, text: input.text };
+    const change = { ...body, evidence: { kind: "source", id: sourceId, revision: snapshot(stamp, body, sourceId) } } as const;
+    return { source: "feedback", sourceId, change, at } as const;
+  }
+  if (action === "draft" || action === "edit") {
+    const body = { ...base, text: input.text,
+      evidence: { kind: "memory" as const, recordId: input.feedbackRecordId, revision: input.feedbackRevision } };
+    const change: ProductMemoryCommand = action === "draft"
+      ? { ...body, action, expectedRevision, kind: input.kind } : { ...body, action, expectedRevision };
+    return { source: "conversation", sourceId: state.links.reference(stamp, change), change, at } as const;
+  }
+  const draft = state.links.drafts.get(draftKey(recordId, expectedRevision));
+  requireCondition(draft?.event.change.eventId === input.draftEventId && draft.active === input.activeRevision, conflict);
+  const change: ProductMemoryCommand = action === "supersede" ? { ...base, action, expectedRevision, supersedes: input.activeRevision }
+    : { ...base, action, expectedRevision };
+  return { source: "review", sourceId: state.links.reference(stamp, change), change, at } as const;
+}
+
+function revise(scope: ProductMemoryScope, state: Journal, input: z.infer<typeof command>, actorId: string) {
+  const { change, ...source } = prepare(state, input, actorId);
+  try {
+    return reviseProductMemory(scope, state.events, { ...source, actor: "owner", actorId }, change);
+  } catch {
+    throw new BuildConflict(conflict);
+  }
+}
+
+function failure(error: unknown): never {
+  if (error instanceof BuildForbidden || error instanceof BuildConflict) throw error;
+  throw new Error(unavailable);
+}
+
+/** Private pilot view. Paging limits disclosure, never the history used for replay. */
+export async function readOwnerMemory(input: z.input<typeof query>) {
+  try {
+    const actor = await getAdminProject();
+    if (!actor) throw new BuildForbidden();
+    const parsed = query.safeParse(input);
+    requireCondition(parsed.success, conflict);
+    const { afterPosition = 0, ...target } = parsed.data;
+    return await db.$transaction(async tx => {
+      await checkOperator(tx, actor, "before");
+      return finishAsOperator(tx, actor, async () => {
+        const scope = await lockScope(tx, actor, target);
+        const { revisions, current, heads } = await journal(tx, scope);
+        const active = new Map(current.map(r => [r.recordId, r.revision]));
+        requireCondition(afterPosition <= revisions.length, conflict);
+        const items = revisions.slice(afterPosition, afterPosition + 20).map((r, i) => ({
+          position: afterPosition + i + 1, recordId: r.recordId, revision: r.revision,
+          eventId: r.event.change.eventId, at: r.event.at, action: r.event.change.action,
+          kind: r.kind, status: r.status, text: r.text, reason: r.event.change.reason,
+          feedback: r.evidence.kind === "memory" ? { recordId: r.evidence.recordId, revision: r.evidence.revision } : null,
+          head: heads.get(r.recordId) === r.revision, activeRevision: active.get(r.recordId) ?? null,
+          current: active.get(r.recordId) === r.revision,
+        }));
+        const end = afterPosition + items.length;
+        return { target, items, nextPosition: end < revisions.length ? end : null };
+      });
+    }, { isolationLevel: "ReadCommitted" });
+  } catch (error) { return failure(error); }
+}
+
+/** Internal only. A proposal is the signed-in owner's own message, never a Talk import. */
+export async function writeOwnerMemory(request: Request, input: z.input<typeof submission>) {
+  try {
+    if (request?.method !== "POST") throw new BuildForbidden();
+    const actor = await getAdminProject(request);
+    const host = request.headers.get("host");
+    if (!actor || resolveHostBrand(host, getHostBrandConfig()) !== "estio" ||
+        request.headers.get("origin") !== getHostOrigin(host)) throw new BuildForbidden();
+    requestParams(request);
+    const parsed = submission.safeParse(input);
+    requireCondition(parsed.success, conflict);
+    const { target, command } = parsed.data;
+    const run = (operator: BuildAdmin, receiptOnly: boolean) => mutateAsOperator(operator, async tx => {
+      const scope = await lockScope(tx, operator, target);
+      const state = await journal(tx, scope);
+      const { event, duplicate } = revise(scope, state, command, operator.internalUserId);
+      if (!duplicate) {
+        requireCondition(!receiptOnly, conflict);
+        await tx.buildMemoryEvent.create({ data: encode(event, BigInt(state.events.length + 1)), select: { eventId: true } });
+      }
+      return { eventId: event.change.eventId, recordId: event.change.recordId, revision: event.revision, at: event.at, duplicate };
+    });
+    try {
+      return await run(actor, false);
+    } catch (error) {
+      // A writer outside the shared lock may win a unique index. Never retry
+      // the append or read an unscoped receipt from the aborted transaction.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+      const fresh = await getAdminProject(request);
+      if (!fresh || fresh.internalUserId !== actor.internalUserId || fresh.clerkUserId !== actor.clerkUserId)
+        throw new BuildForbidden();
+      return await run(fresh, true);
+    }
+  } catch (error) { return failure(error); }
+}
