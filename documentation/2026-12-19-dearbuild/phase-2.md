@@ -317,3 +317,20 @@ The [isolated setup](combined-checks.md) generated previous and current Prisma c
 The restore test compared 12 events across four scopes before and after the dump. It verified that the accepted Estio rule remained at revision 4 despite draft 5. The original feedback retained its whitespace. Substo kept its own rule. A separate recovery check successfully appended an explicit synthetic review at revision 6 on each copy. A restricted writer could append events but could not edit, delete or truncate history.
 
 The task branch passed focused strict TypeScript. This combined run did not repeat the compiler, browser or full suite during another checkout's build. Git whitespace checks passed. Temporary sources, clients and clusters were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, release merge, push or deployment was involved.
+
+## Task 2.2c2a — Resolve earlier Product links
+
+Included `8f00f4aa` as `0933a92a`. The [link reader](product-links.md) now uses the shared operator check from 2.1b6b in its repeatable-read transaction. The incoming change had an older local account check. The combined reader rechecks the server-issued actor under a shared account lock before querying a job or confirmed identity. Direct job links do not depend on graph validity.
+
+The [database test](../../lib/build/product-links.db.test.ts) registers an external job and a feature with the same ID. The original fragment still reaches the job after 201 more jobs. Typed destinations can select either record. A competing alias or generated entry requires review. At `c723b531` both readers sort equal creation times by ascending job ID. The test puts two jobs at the cutoff and verifies that the workspace and link reader agree on which generated area exists.
+
+**P2.1 remains open in the browser.** The current browser still tries its local entry ID before the job ID. The internal resolver has no HTTP caller. Do not treat the database result as signed-in navigation evidence.
+
+1. **2.2c2b1 — Private handler.** Authenticate before reading the bounded request. Preserve a job link with no edition selected. Never guess which of two competing subjects to open. Verify the job's approved scope and conversation links before returning a single read-only summary outside the latest 200. Keep private details and validation errors out of the response.
+2. **2.2c2b2 — Browser navigation.** Use the access boundary for reads. Check the current map before opening a destination. Request an edition when needed. A stale response, ambiguity or missing record cannot open a different entry. Test reload, keyboard focus, a narrow view, a removed job, an older job and denial during navigation.
+
+### Combined checks at c723b531
+
+The [combined suite](combined-checks.md) passed 425 Node tests with zero skips, seven Python recovery tests and focused strict TypeScript. This includes the PostgreSQL journal restore, operator revocation, Product link and browser access tests. The extra inventory check accepted 2,445 records, 9,204 links and 161 pages. A repeat made no changes. Missing evidence, incomplete inventory and reused authorization all failed. The workspace omitted the private receipt.
+
+Git whitespace checks passed. Temporary sources, clients and databases were removed. The clean unpublished task checkout remains available for integration. It had no build output to reclaim. No shared database, live worker, signed-in browser, full application build, release merge, push or deployment was involved.
