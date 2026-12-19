@@ -925,3 +925,29 @@ The last two runs extended the Library owner test in temporary copies. The test 
 3. In the final run, called the new reader directly with the issued administrator. It returned one Estio reference at position 6. A fresh memory page contained pending edit 5, active decision 4 and original feedback 1. The journals and paused queue were unchanged. No discussion or job existed before Send.
 
 The four unpublished task checkouts remain clean and retained. None had application build output to reclaim. Temporary copies and databases were removed. The checks did not cover real sign-in, production proxies, a full application build, live agent delivery or deployment. Review and memory remain disabled by default.
+
+## 2.4c2 — Open the exact pending decision through the owner API
+
+Local commit `5924691a` includes `1410d45f` from `t3/wire-pending-memory-read`. The [private action](pending-api.md) uses the existing owner memory switch. It takes no project, identity or edition selector. Each returned reference identifies one pending draft. It grants no permission to approve it.
+
+### A second edit during review
+
+The temporary [Library owner test](../../app/(main)/dearbuild/library-owner.browser.test.ts) extension sent requests through the browser fixture, middleware and real handlers. It used the browser's actual history parser and review command helpers. Clerk was simulated. PostgreSQL was disposable. The test did not mount the upcoming **Needs you** controls.
+
+1. With an 8,000-unit unsent message, the list found one Estio change. Reading from position 5 returned pending revision 5 at position 6, active revision 4 and feedback revision 1. The message stayed intact.
+2. Prepared a review of revision 5. Saved a different edit as revision 6 before submitting the prepared review. The old command returned HTTP 409. No journal entry changed. Reopening the older page showed revision 5 as historical. The browser rejected it for review.
+3. Refreshed the list. Only revision 6 remained pending. Preview still returned revision 4. A new review of revision 6 showed the original feedback. Accepting that exact edit created revision 7. The list returned a complete empty result.
+4. The Estio preview now cited revision 7 and original feedback 1. Substo still cited its own revision 2. The conversation and paused queue stayed unchanged. No job appeared.
+
+### Integrate the owner view
+
+- **2.4c3a.** Build a compact disclosure with an explicit refresh. Show coverage and edition. Request the exact history page only when the owner selects a proposal. Keep reviews separate from execution approvals.
+- **2.4c3b.** Share one memory session across Product, Talk previews and Needs you. Reuse the existing approval and uncertain-receipt paths. Coordinate with the release-status change in the same workspace. Keep drafts, focus and edition on return.
+- The [workspace](../../app/(main)/dearbuild/workspace.tsx) refreshes every 15 seconds. Do not fetch pending decisions on that interval. Its task count cannot establish that no memory proposals exist. Scope any empty message to the checks that ran. A failed workspace refresh cannot verify a new selection.
+- Repeat the edit-during-review check through the mounted controls. Include two proposals for the same feature, a shared history, a renamed feature, an uncertain response and a late denial.
+
+### Local verification
+
+All 137 focused tests passed with zero skips. Strict TypeScript then caught the wrong choice name in the temporary scenario. The test used `accept` where the UI helper takes `approve`. After correcting the test, all 31 overlapping checks passed again with zero skips. Focused strict TypeScript and seven recovery tests passed. No application change was needed.
+
+The migration checks passed with two private Prisma clients. The map contained 2,489 nodes, 9,433 links and 161 pages. Repeat reconciliation changed zero records. The test scripts removed their scratch data. The clean unpublished task checkout stays available for integration. It had no application build output. No live sign-in, shared database change, full build, worker activation, push or deployment occurred.
