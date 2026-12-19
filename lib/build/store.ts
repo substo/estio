@@ -13,14 +13,17 @@ import { keepStory, makeStory, storyFrom, storyInput, storyOf } from "./story";
 import { setStory } from "./external";
 import { releaseFrom } from "./release";
 import { readFile } from "node:fs/promises";
-import { decisionsOf, playbookNames, playbookText, type PlaybookEdits } from "./playbook";
+import { playbookNames, playbookText, type PlaybookEdits } from "./playbook";
 import { memoryHeading, memoryText, remember, type MemoryEntry, type MemoryKind } from "./memory";
 import { designSystemCommand } from "./design-system";
 import { recordDesignSystem } from "./design-system-store";
 import { remainingByBucket, unattendedAllowanceReason, usageFloor, usageSpec } from "./contract";
 import { difficulty } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
-import { controlKey, type BuildProjectContext } from "./project-access";
+import { talkIdOfJob } from "./conversations";
+import { planKey } from "./talk-policy";
+import { approvalView, attemptView, guidanceFiles, reviewFiles, workspaceCheckpoint, workspaceWorker } from "./workspace-view";
+import { controlKey, projectIdOf, type BuildProjectContext } from "./project-access";
 
 export class BuildConflict extends Error {}
 export function requireCondition(ok: unknown, message: string): asserts ok { if (!ok) throw new BuildConflict(message); }
@@ -36,23 +39,17 @@ export async function mutate<T>(project: BuildProjectContext, fn: (tx: Prisma.Tr
     return fn(tx);
   }, { timeout: 30000 });
 }
-function summarizeCheckpoint(value: unknown) {
-  if (!value || typeof value !== "object") return value;
-  const v = value as Record<string, any>;
-  // Changed files are listed here; their text is fetched one at a time (jobFile) so the page refresh stays small.
-  return { review: Array.isArray(v.review) ? v.review.map((f: { path: string; change: string; text?: string; truncated?: boolean }) => ({ path: f.path, change: f.change, size: f.text?.length ?? 0, truncated: f.truncated })) : undefined,
-    workflow: v.workflow, story: v.story, external: v.external, reason: v.reason, nextStep: v.nextStep, t3: v.t3, merge: v.merge, talkId: v.talkId, feedback: v.feedback, auto: v.auto, localCheckpoint: v.localCheckpoint, delivery: v.delivery, evidence: v.evidence, reviewedDiffDigest: v.reviewedDiffDigest, result: v.result ? { status: v.result.status, text: String(v.result.text ?? "").slice(0, 6000), decisions: decisionsOf(String(v.result.text ?? "")), usage: v.result.usage, needsAnswer: v.result.needsAnswer === true } : undefined, independentReview: v.independentReview ? { status: v.independentReview.status, text: String(v.independentReview.text ?? "").slice(0, 2000) } : undefined };
-}
 /** Routing inputs from the worker's reports: subscriptions that hit a limit, and fresh remaining allowance. */
 export function routing(worker: unknown) {
   const w = worker as { quotaBuckets?: object; usage?: unknown };
   return { exhaustedBuckets: Object.keys(w.quotaBuckets ?? {}), remaining: remainingByBucket(w.usage) };
 }
 /** Adds product-memory entries inside the Build lock, re-reading control so concurrent worker updates are kept. */
-export async function addMemory(tx: Prisma.TransactionClient, entries: { kind: MemoryKind; text: string; pinned?: boolean }[]) {
+export async function addMemory(tx: Prisma.TransactionClient, project: BuildProjectContext, entries: { kind: MemoryKind; text: string; pinned?: boolean }[]) {
+  const where = controlKey(project);
   if (!entries.length) return;
-  const meta = (await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } })).worker as { memory?: MemoryEntry[] };
-  await tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, memory: remember(meta.memory, entries) }) } });
+  const meta = (await tx.buildControl.findUniqueOrThrow({ where })).worker as { memory?: MemoryEntry[] };
+  return tx.buildControl.update({ where, select: { revision: true }, data: { worker: json({ ...meta, memory: remember(meta.memory, entries) }) } });
 }
 type Merge = { state: "queued" | "merging" | "resolving" | "merged" | "failed"; at: string; actor?: string; sha?: string; reason?: string; threadId?: string; branch?: string; local?: string; targetSha?: string; taskSha?: string };
 /** A task can be merged when it changed code, its T3 branch exists and the fence passed. */
@@ -65,28 +62,94 @@ function mergeable(job: { state: string; spec: unknown; checkpoint: unknown }) {
 async function liveRelease() {
   try { return releaseFrom(JSON.parse(await readFile(process.env.BUILD_RELEASE_MANIFEST ?? "/home/martin/.deploy-state/current-release.json", "utf8"))); } catch { return null; }
 }
-export async function snapshot() {
-  const [control, nodes, edges, jobs, release] = await Promise.all([
-    db.buildControl.findUnique({ where: { id: "build" } }),
-    db.buildNode.findMany({ orderBy: { id: "asc" } }), db.buildEdge.findMany(),
-    db.buildJob.findMany({ orderBy: { createdAt: "desc" }, take: 200 }), liveRelease(),
-  ]);
-  // Lease tokens are only delivered to authenticated workers, never the browser.
-  // Guidance documents are listed here and fetched one at a time (see guidanceDoc).
-  const { docs, ...worker } = (control?.worker ?? {}) as { docs?: { files?: { path: string; text: string }[]; at?: string } };
-  const listed = control && { ...control, worker: { ...worker, docs: { at: docs?.at, files: (docs?.files ?? []).map(f => ({ path: f.path, size: f.text.length })) } } };
-  return { control: listed, release, nodes, edges, jobs: jobs.map(({ leaseToken, ...job }) => ({ ...job, checkpoint: { ...((summarizeCheckpoint(job.checkpoint) ?? {}) as object), releaseCandidate: (control?.worker as { canonicalHead?: string } | null)?.canonicalHead } })), execution: "Inspection available. Subscription CLI review and isolated delivery require explicit Mac worker opt-in. No merge or deploy" };
+const jobFields = { id: true, key: true, projectId: true, revision: true, state: true, spec: true, approval: true, checkpoint: true } as const;
+type WorkspaceJob = Prisma.BuildJobGetPayload<{ select: typeof jobFields }>;
+const approvalLinks = z.object({
+  nodes: z.array(z.object({ id })).optional(),
+  spec: z.object({ nodeIds: z.array(id) }).optional(),
+});
+
+// Check the stored scope as well as the proposed scope. A key can retain a
+// conversation link even after an older worker replaced the checkpoint.
+function jobLinks(job: WorkspaceJob) {
+  const scope = jobSpec.safeParse(job.spec);
+  const approved = approvalLinks.nullable().safeParse(job.approval);
+  requireCondition(scope.success && approved.success, "Invalid task scope");
+  const explicit = (job.checkpoint as { talkId?: unknown } | null)?.talkId;
+  const implicit = talkIdOfJob({ key: job.key, checkpoint: null });
+  requireCondition(explicit === undefined || (id.safeParse(explicit).success && (!implicit || implicit === explicit)), "Invalid conversation link");
+  const approvalIds = approved.data?.nodes?.map(n => n.id) ?? [];
+  const nodeIds = [...scope.data.nodeIds, ...approvalIds, ...(approved.data?.spec?.nodeIds ?? [])];
+  return { talkId: talkIdOfJob(job), nodeIds };
 }
-export async function jobFile(jobId: string, path: string) {
-  const job = await db.buildJob.findUnique({ where: { id: jobId } });
-  const file = ((job?.checkpoint as { review?: { path: string; change: string; text: string; truncated: boolean }[] } | null)?.review ?? []).find(f => f.path === path);
-  if (!file) throw new BuildConflict("File not in this task's result");
+
+async function scopedNodes(tx: Prisma.TransactionClient, project: BuildProjectContext, nodeIds: string[]) {
+  const projectId = projectIdOf(project), ids = [...new Set(nodeIds)];
+  const nodes = ids.length ? await tx.buildNode.findMany({ where: { projectId, id: { in: ids } }, select: { id: true, revision: true } }) : [];
+  requireCondition(nodes.length === ids.length, "Unknown affected row");
+  return nodes;
+}
+
+async function checkJobLinks(tx: Prisma.TransactionClient, project: BuildProjectContext, job: WorkspaceJob) {
+  const projectId = projectIdOf(project);
+  requireCondition(job.projectId === projectId, "Task not found");
+  const { nodeIds, talkId } = jobLinks(job);
+  await scopedNodes(tx, project, nodeIds);
+  if (talkId) requireCondition(await tx.buildTalk.count({ where: { projectId, id: talkId } }), "Conversation not found");
+}
+
+async function currentJob(tx: Prisma.TransactionClient, project: BuildProjectContext, input: { id: string; revision: number }) {
+  const projectId = projectIdOf(project);
+  requireCondition(input.id && Number.isInteger(input.revision), "Task changed; reload");
+  const job = await tx.buildJob.findUnique({ where: { projectId, id: input.id, revision: input.revision }, select: jobFields });
+  requireCondition(job, "Task changed; reload");
+  await checkJobLinks(tx, project, job);
+  return job;
+}
+
+export async function snapshot(project: BuildProjectContext) {
+  const projectId = projectIdOf(project);
+  const [control, nodes, edges, jobs, release] = await Promise.all([
+    db.buildControl.findUnique({ where: controlKey(project), select: { paused: true, revision: true, profiles: true, worker: true } }),
+    db.buildNode.findMany({ where: { projectId }, orderBy: { id: "asc" }, select: { id: true, revision: true, spec: true, updatedAt: true } }),
+    db.buildEdge.findMany({ where: { projectId, scopedFrom: { projectId }, scopedTo: { projectId } },
+      select: { id: true, fromId: true, toId: true, kind: true, evidence: true } }),
+    db.buildJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" }, take: 200,
+      select: { ...jobFields, createdAt: true, updatedAt: true, attempt: true } }),
+    liveRelease(),
+  ]);
+  const known = new Set(nodes.map(n => n.id)), links = jobs.map(jobLinks);
+  requireCondition(links.every(link => link.nodeIds.every(nodeId => known.has(nodeId))), "Unknown affected row");
+  const talks = [...new Set(links.flatMap(link => link.talkId ? [link.talkId] : []))];
+  if (talks.length) requireCondition(await db.buildTalk.count({ where: { projectId, id: { in: talks } } }) === talks.length, "Conversation not found");
+  const profiles = profilesSpec.safeParse(control?.profiles ?? []);
+  requireCondition(profiles.success, "Invalid profile policy");
+  const listed = control && { ...control, profiles: profiles.data, worker: workspaceWorker(control.worker) };
+  return { control: listed, release, nodes, edges,
+    jobs: jobs.map(({ projectId: _project, checkpoint, approval, attempt, ...job }) => ({ ...job,
+      checkpoint: workspaceCheckpoint(checkpoint, control?.worker), approval: approvalView.parse(approval), attempt: attemptView.parse(attempt) })),
+    execution: "Inspection available. Subscription CLI review and isolated delivery require explicit Mac worker opt-in. No merge or deploy" };
+}
+
+export async function jobFile(project: BuildProjectContext, jobId: string, path: string) {
+  const projectId = projectIdOf(project);
+  requireCondition(jobId && path, "File not in this task's result");
+  const job = await db.buildJob.findUnique({ where: { projectId, id: jobId }, select: jobFields });
+  requireCondition(job, "File not in this task's result");
+  await checkJobLinks(db, project, job);
+  const files = reviewFiles.safeParse((job.checkpoint as { review?: unknown } | null)?.review);
+  const file = files.success && files.data.find(f => f.path === path);
+  requireCondition(file && file.text !== undefined, "File not in this task's result");
   return file;
 }
-export async function guidanceDoc(path: string) {
-  const control = await db.buildControl.findUnique({ where: { id: "build" } });
-  const file = ((control?.worker as { docs?: { files?: { path: string; text: string }[] } } | undefined)?.docs?.files ?? []).find(f => f.path === path);
-  if (!file) throw new BuildConflict("Document not reported by the Mac");
+
+export async function guidanceDoc(project: BuildProjectContext, path: string) {
+  const where = controlKey(project);
+  requireCondition(path, "Document not reported by the Mac");
+  const control = await db.buildControl.findUnique({ where, select: { worker: true } });
+  const docs = guidanceFiles.safeParse((control?.worker as { docs?: unknown } | undefined)?.docs);
+  const file = docs.success && docs.data.files.find(f => f.path === path);
+  requireCondition(file, "Document not reported by the Mac");
   return file;
 }
 export const operatorCommand = z.discriminatedUnion("action", [
@@ -117,20 +180,34 @@ export const operatorCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("watch"), url: z.string().url().max(400), note: z.string().trim().max(1000).optional(), screenIds: z.array(id).max(20) }).strict(),
   z.object({ action: z.literal("watch-update"), id, status: z.enum(["watching", "adopted", "rejected"]).optional(), seen: z.literal(true).optional() }).strict(),
 ]);
+// Only return mutation receipts. The browser refreshes the workspace after a write.
+const jobReceipt = { id: true, key: true, revision: true, state: true } as const;
+function jobVersion(project: BuildProjectContext, job: WorkspaceJob) {
+  return { projectId_key: { projectId: projectIdOf(project), key: job.key }, id: job.id, revision: job.revision, state: job.state };
+}
+
 export async function operator(project: BuildProjectContext, input: z.infer<typeof operatorCommand>, actor: string) {
+  const projectId = projectIdOf(project);
+  const nodeKey = (id: string) => ({ projectId_id: { projectId, id } });
   return mutate(project, async tx => {
     const control = await tx.buildControl.findUniqueOrThrow({ where: controlKey(project) });
+    const policy = { ...controlKey(project), revision: control.revision };
+    const updateControl = (data: Prisma.BuildControlUpdateInput) =>
+      tx.buildControl.update({ where: policy, data, select: { paused: true, revision: true } });
     switch (input.action) {
       case "daily": {
         const profile = profilesSpec.parse(control.profiles).find(p => p.id === input.profileId);
         requireCondition(!input.enabled || (profile?.enabled && profile.taskTypes.includes("review") && profile.tools.includes("git-read")), "Choose an enabled read-only review profile");
         const meta = control.worker as { daily?: { lastRunDate?: string; lastNodeId?: string } };
-        return tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, daily: { enabled: input.enabled, actor, profileId: input.profileId, grantId: randomUUID(), policyRevision: control.revision, lastRunDate: meta.daily?.lastRunDate ?? null, lastNodeId: meta.daily?.lastNodeId ?? null } }) } });
+        if (meta.daily?.lastNodeId != null) await scopedNodes(tx, project, [meta.daily.lastNodeId]);
+        return updateControl({ worker: json({ ...meta, daily: { enabled: input.enabled, actor, profileId: input.profileId, grantId: randomUUID(), policyRevision: control.revision, lastRunDate: meta.daily?.lastRunDate ?? null, lastNodeId: meta.daily?.lastNodeId ?? null } }) });
       }
       case "recheck": {
         const meta = control.worker as { quotaBuckets?: Record<string, unknown> };
-        const buckets = { ...meta.quotaBuckets }; delete buckets[input.bucket];
-        return tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, quotaBuckets: buckets, capacityRecheck: { actor, evidence: input.evidence, at: new Date().toISOString() } }) } });
+        const buckets = { ...meta.quotaBuckets };
+        requireCondition(Object.hasOwn(buckets, input.bucket), "Capacity limit not found");
+        delete buckets[input.bucket];
+        return updateControl({ worker: json({ ...meta, quotaBuckets: buckets, capacityRecheck: { actor, evidence: input.evidence, at: new Date().toISOString() } }) });
       }
       case "playbook": {
         // One level of undo: the text it replaced is kept as previous.
@@ -139,122 +216,134 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
         requireCondition(input.reset || input.text, "Write the new text or reset to the default");
         if (input.reset) delete edits[input.name];
         else edits[input.name] = { text: input.text!, at: new Date().toISOString(), previous: playbookText(meta.playbook, input.name) };
-        return tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, playbook: edits }) } });
+        return updateControl({ worker: json({ ...meta, playbook: edits }) });
       }
       case "continue-workflow": {
-        const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
+        const job = await currentJob(tx, project, input);
         const c = job.checkpoint as { workflow?: ThreadAction };
-        requireCondition(job.revision === input.revision && c.workflow?.state === "blocked" && c.workflow.stopped === true, "Check that the previous conversation turn stopped before continuing");
-        return tx.buildJob.update({ where: { id: job.id }, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, state: "queued", stopped: false, reconcile: false, resume: c.workflow.dispatched === true, comment: input.text, reason: undefined } }) } });
+        requireCondition(c?.workflow?.state === "blocked" && c.workflow.stopped === true, "Check that the previous conversation turn stopped before continuing");
+        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, state: "queued", stopped: false, reconcile: false, resume: c.workflow.dispatched === true, comment: input.text, reason: undefined } }) } });
       }
       case "check-workflow": {
-        const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
+        const job = await currentJob(tx, project, input);
         const c = job.checkpoint as { workflow?: ThreadAction };
-        requireCondition(job.revision === input.revision && c.workflow && ["running", "blocked"].includes(c.workflow.state), "No interrupted action to check");
-        return tx.buildJob.update({ where: { id: job.id }, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, state: "queued", reconcile: true, stopped: false } }) } });
+        requireCondition(c?.workflow && ["running", "blocked"].includes(c.workflow.state), "No interrupted action to check");
+        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...c, workflow: { ...c.workflow, state: "queued", reconcile: true, stopped: false } }) } });
       }
       case "merge":
       case "deploy": {
-        const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
-        requireCondition(job.revision === input.revision, "Task changed; reload");
+        const job = await currentJob(tx, project, input);
         const c = (job.checkpoint ?? {}) as { t3?: { threadId?: string }; merge?: Merge; workflow?: ThreadAction };
         requireCondition(c.t3?.threadId, "Open the linked conversation before this action");
         requireCondition(!c.workflow || c.workflow.state === "done" || (c.workflow.state === "blocked" && c.workflow.stopped === true), "This conversation already has an action in progress");
         if (input.action === "merge") requireCondition(mergeable(job), "Only verified returned code can be merged");
         else requireCondition(c.merge?.state === "merged" && (control.worker as { canonicalHead?: string }).canonicalHead === input.sha, "Approve the exact merged revision before deploying");
         const workflow: ThreadAction = { id: randomUUID(), kind: input.action, state: "queued", at: new Date().toISOString(), ...(input.action === "deploy" ? { revision: input.sha } : {}) };
-        return tx.buildJob.update({ where: { id: job.id }, data: { revision: { increment: 1 }, checkpoint: json({ ...(job.checkpoint as object), workflow }) } });
+        return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { revision: { increment: 1 }, checkpoint: json({ ...(job.checkpoint as object), workflow }) } });
       }
-      case "memory-add": return addMemory(tx, [{ kind: "note", text: input.text, pinned: input.pinned ?? true }]);
+      case "memory-add": return addMemory(tx, project, [{ kind: "note", text: input.text, pinned: input.pinned ?? true }]);
       // The project's design system: stored on control and given to agents as one pinned memory note.
       case "design-system": return recordDesignSystem(tx, project, input, actor);
       case "memory-update": {
         const meta = control.worker as { memory?: MemoryEntry[] };
+        requireCondition(meta.memory?.some(m => m.id === input.memoryId), "Memory entry not found");
         const memory = (meta.memory ?? []).flatMap(m => m.id !== input.memoryId ? [m] : input.remove ? [] : [{ ...m, pinned: input.pinned ?? m.pinned }]);
-        return tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, memory }) } });
+        return updateControl({ worker: json({ ...meta, memory }) });
       }
       case "story": return setStory(tx, project, input.id, input.story, "owner");
-      case "pause": return tx.buildControl.update({ where: { id: "build" }, data: { paused: input.paused } });
+      case "pause": return updateControl({ paused: input.paused });
       case "profiles": {
         requireCondition(control.revision === input.revision, "Profile policy changed; reload");
         const catalog = catalogSpec.safeParse((control.worker as { catalog?: unknown }).catalog);
         const missing = input.profiles.filter(p => p.enabled && !(catalog.success && catalog.data.some(c => c.provider === p.provider && c.model === p.model)));
         requireCondition(!missing.length, `Not in the Mac worker's T3 catalog: ${missing.map(p => p.model).join(", ")}. Start the worker and reload`);
-        return tx.buildControl.update({ where: { id: "build" }, data: { profiles: json(input.profiles), revision: { increment: 1 } } });
+        return updateControl({ profiles: json(input.profiles), revision: { increment: 1 } });
       }
       case "node": {
-        const old = await tx.buildNode.findUnique({ where: { id: input.id } });
+        const old = await tx.buildNode.findUnique({ where: nodeKey(input.id) });
         requireCondition((old?.revision ?? 0) === input.revision, "Node changed; reload");
         // An owner rename is kept; scanner derivation never overwrites it.
         if (old && nodeSpec.parse(old.spec).name !== input.spec.name) input.spec = { ...input.spec, naming: "owner" };
-        return tx.buildNode.upsert({ where: { id: input.id }, create: { id: input.id, spec: json(input.spec) }, update: { spec: json(input.spec), revision: { increment: 1 } } });
+        const select = { id: true, revision: true };
+        if (!old) return tx.buildNode.create({ data: { projectId, id: input.id, spec: json(input.spec) }, select });
+        return tx.buildNode.update({ where: { ...nodeKey(input.id), revision: input.revision }, select, data: { spec: json(input.spec), revision: { increment: 1 } } });
       }
       case "draft": {
-        const node = await tx.buildNode.findUniqueOrThrow({ where: { id: input.id } });
+        const node = await tx.buildNode.findUniqueOrThrow({ where: nodeKey(input.id) });
         requireCondition(node.revision === input.revision, "Screen changed; reload");
         const { draft, ...spec } = nodeSpec.parse(node.spec);
         requireCondition(draft, "No draft on this screen");
-        if (input.decision === "discard") return tx.buildNode.update({ where: { id: node.id }, data: { spec: json(spec), revision: { increment: 1 } } });
+        if (input.decision === "discard") return tx.buildNode.update({ where: { ...nodeKey(node.id), revision: node.revision }, select: { id: true, revision: true }, data: { spec: json(spec), revision: { increment: 1 } } });
         // Confirming makes the draft the screen's description and approved intent, and adds its features under the screen.
         const confirmed = { ...spec, purpose: draft.purpose, journey: draft.journey, intent: draft.purpose, coverage: "confirmed" as const };
-        await tx.buildNode.update({ where: { id: node.id }, data: { spec: json(confirmed), revision: { increment: 1 } } });
+        await tx.buildNode.update({ where: { ...nodeKey(node.id), revision: node.revision }, select: { id: true, revision: true }, data: { spec: json(confirmed), revision: { increment: 1 } } });
         for (const f of draft.features) {
           const featureId = `feature-${createHash("sha256").update(`${node.id}:${f.name.toLowerCase()}`).digest("hex").slice(0, 24)}`;
           const feature = nodeSpec.parse({ ...confirmed, name: f.name, purpose: f.purpose, intent: f.purpose, journey: f.journey || "Not described", kind: "feature", observed: `Drafted by review ${draft.from}; confirmed by owner`, freshness: "unknown", coverage: "confirmed", checks: [], evidenceRevision: undefined, naming: "owner", route: confirmed.route });
-          await tx.buildNode.upsert({ where: { id: featureId }, create: { id: featureId, spec: json(feature) }, update: {} });
-          await tx.buildEdge.upsert({ where: { fromId_toId_kind: { fromId: node.id, toId: featureId, kind: "contains" } }, create: { fromId: node.id, toId: featureId, kind: "contains", evidence: { source: "Owner confirmed draft", revision: confirmed.sourceRevision, coverage: "confirmed" } }, update: {} });
+          await tx.buildNode.upsert({ where: nodeKey(featureId), create: { projectId, id: featureId, spec: json(feature) }, update: {} });
+          await tx.buildEdge.upsert({ where: { projectId_fromId_toId_kind: { projectId, fromId: node.id, toId: featureId, kind: "contains" } }, create: { projectId, fromId: node.id, toId: featureId, kind: "contains", evidence: { source: "Owner confirmed draft", revision: confirmed.sourceRevision, coverage: "confirmed" } }, update: {} });
         }
         return { confirmed: node.id, features: draft.features.length };
       }
       case "auto-approve": {
         const meta = control.worker as object;
-        return tx.buildControl.update({ where: { id: "build" }, data: { worker: json({ ...meta, autoApprove: { mode: input.mode, actor, at: new Date().toISOString() } }) } });
+        return updateControl({ worker: json({ ...meta, autoApprove: { mode: input.mode, actor, at: new Date().toISOString() } }) });
       }
       case "watch": {
         const kind = describeUrl(input.url), nodeId = watchId(input.url);
-        requireCondition(!(await tx.buildNode.findUnique({ where: { id: nodeId } })), "Already on the watch list");
-        requireCondition(await tx.buildNode.count({ where: { id: { in: input.screenIds } } }) === new Set(input.screenIds).size, "Unknown screen");
+        requireCondition(!(await tx.buildNode.findUnique({ where: nodeKey(nodeId) })), "Already on the watch list");
+        await scopedNodes(tx, project, input.screenIds);
         const note = input.note || "Added from link; what to take is not decided yet";
-        await tx.buildNode.create({ data: { id: nodeId, spec: json(nodeSpec.parse({ name: kind.name, purpose: note, app: "both", product: "shared", kind: "reference", intent: note,
+        await tx.buildNode.create({ data: { projectId, id: nodeId, spec: json(nodeSpec.parse({ name: kind.name, purpose: note, app: "both", product: "shared", kind: "reference", intent: note,
           observed: kind.github ? "Not checked yet; the Mac worker checks GitHub daily" : "One-off link; not automatically checked", journey: "Not applicable", sourceRefs: [input.url],
           sourceRevision: "watch", freshness: "unknown", checks: [], coverage: "unknown", section: "Watch list", area: kind.area, naming: "owner",
           watch: { status: "watching", url: input.url, checkable: !!kind.github } })) } });
-        if (input.screenIds.length) await tx.buildEdge.createMany({ data: input.screenIds.map(toId => ({ fromId: nodeId, toId, kind: "inspires", evidence: { source: "Owner link", revision: "watch", coverage: "confirmed" } })), skipDuplicates: true });
+        if (input.screenIds.length) await tx.buildEdge.createMany({ data: [...new Set(input.screenIds)].map(toId => ({ projectId, fromId: nodeId, toId, kind: "inspires", evidence: { source: "Owner link", revision: "watch", coverage: "confirmed" } })) });
         return { id: nodeId };
       }
       case "watch-update": {
-        const node = await tx.buildNode.findUniqueOrThrow({ where: { id: input.id } });
+        const node = await tx.buildNode.findUniqueOrThrow({ where: nodeKey(input.id) });
         const spec = nodeSpec.parse(node.spec);
         requireCondition(spec.kind === "reference" && spec.watch, "Not a watch-list item");
         const watch = { ...spec.watch, ...(input.status ? { status: input.status } : {}), ...(input.seen ? { seen: spec.watch.latest } : {}) };
-        return tx.buildNode.update({ where: { id: node.id }, data: { spec: json({ ...spec, watch }), revision: { increment: 1 } } });
+        return tx.buildNode.update({ where: { ...nodeKey(node.id), revision: node.revision }, select: { id: true, revision: true }, data: { spec: json({ ...spec, watch }), revision: { increment: 1 } } });
       }
-      case "edge": return tx.buildEdge.upsert({ where: { fromId_toId_kind: { fromId: input.edge.fromId, toId: input.edge.toId, kind: input.edge.kind } }, create: { ...input.edge, evidence: json(input.edge.evidence) }, update: { evidence: json(input.edge.evidence) } });
+      case "edge": {
+        const { fromId, toId, kind, evidence } = input.edge;
+        await scopedNodes(tx, project, [fromId, toId]);
+        const key = { projectId, fromId, toId, kind };
+        return tx.buildEdge.upsert({ where: { projectId_fromId_toId_kind: key }, create: { ...key, evidence: json(evidence) },
+          update: { evidence: json(evidence) }, select: { id: true } });
+      }
       case "propose": {
-        requireCondition(await tx.buildNode.count({ where: { id: { in: input.spec.nodeIds } } }) === new Set(input.spec.nodeIds).size, "Unknown affected row");
-        input.spec = await routed(tx, control, input.spec);
-        const existing = await tx.buildJob.findUnique({ where: { key: input.key } });
-        if (existing) { requireCondition(canonical(existing.spec) === canonical(input.spec), "Duplicate key belongs to a different scope"); return existing; }
-        return autoDecide(tx, control, await tx.buildJob.create({ data: { key: input.key, spec: json(input.spec) } }));
+        input.spec = await routed(tx, project, control, input.spec);
+        const existing = await tx.buildJob.findUnique({ where: { projectId_key: { projectId, key: input.key } }, select: jobFields });
+        if (existing) {
+          await checkJobLinks(tx, project, existing);
+          requireCondition(canonical(existing.spec) === canonical(input.spec), "Duplicate key belongs to a different scope");
+          const { id, key, revision, state } = existing;
+          return { id, key, revision, state };
+        }
+        requireCondition(!talkIdOfJob({ key: input.key, checkpoint: null }), "Use the conversation to propose plan tasks");
+        return autoDecide(tx, project, control, await tx.buildJob.create({ data: { projectId, key: input.key, spec: json(input.spec) }, select: jobFields }));
       }
       default: {
-        const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
-        requireCondition(job.revision === input.revision, "Proposal changed; reload");
+        const job = await currentJob(tx, project, input);
         const workflow = (job.checkpoint as { workflow?: ThreadAction } | null)?.workflow;
         requireCondition(!workflow || workflow.state === "done" || (workflow.state === "blocked" && workflow.stopped === true), "Conversation action owns this task; check its status first");
         if (input.action === "revise") {
           requireCondition(job.state === "proposed", "Recover to proposal before changing scope");
-          input.spec = await routed(tx, control, input.spec);
-          return tx.buildJob.update({ where: { id: job.id }, data: { spec: json(input.spec), revision: { increment: 1 }, approval: Prisma.DbNull, attempt: Prisma.DbNull } });
+          input.spec = await routed(tx, project, control, input.spec);
+          return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { spec: json(input.spec), revision: { increment: 1 }, approval: Prisma.DbNull, attempt: Prisma.DbNull } });
         }
         if (input.action === "resume") {
           requireCondition(["waiting-for-capacity", "blocked-configuration", "blocked-stale-approval", "blocked-lease-expired", "failed", "revoked"].includes(job.state), "Stop active work before recovery");
-          return tx.buildJob.update({ where: { id: job.id }, data: { state: "proposed", revision: { increment: 1 }, approval: Prisma.DbNull, leaseToken: null, leaseUntil: null, checkpoint: json({ ...(job.checkpoint as object), recovery: { actor, at: new Date().toISOString(), stoppedEvidence: input.stoppedEvidence } }) } });
+          return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { state: "proposed", revision: { increment: 1 }, approval: Prisma.DbNull, leaseToken: null, leaseUntil: null, checkpoint: json({ ...(job.checkpoint as object), recovery: { actor, at: new Date().toISOString(), stoppedEvidence: input.stoppedEvidence } }) } });
         }
         if (input.action === "revoke") {
           requireCondition(canRevoke(job.state), "Writer may still exist; use explicit stopped-writer recovery");
           // A working lease remains fenced until its worker acknowledges stop or expiry is reconciled.
-          return tx.buildJob.update({ where: { id: job.id }, data: { state: job.state === "working" ? "stopping" : "revoked", revision: { increment: 1 } } });
+          return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { state: job.state === "working" ? "stopping" : "revoked", revision: { increment: 1 } } });
         }
         // Owner feedback lives in checkpoint.feedback; the worker sends unsent notes to the same T3 thread.
         const feedback = [...(((job.checkpoint as { feedback?: unknown[] } | null)?.feedback) ?? [])].slice(-19);
@@ -262,50 +351,67 @@ export async function operator(project: BuildProjectContext, input: z.infer<type
           requireCondition(job.state === "review", "Only reviewed results may be accepted");
           if (input.note) feedback.push({ at: new Date().toISOString(), actor, decision: "accept", note: input.note });
           const accepted = jobSpec.parse(job.spec);
-          await addMemory(tx, [{ kind: "done", text: `${accepted.title}: ${accepted.outcome}` }, ...(input.note ? [{ kind: "feedback" as const, text: `On "${accepted.title}": ${input.note}` }] : [])]);
-          return tx.buildJob.update({ where: { id: job.id }, data: { state: "done", revision: { increment: 1 }, checkpoint: json({ ...(job.checkpoint as object), feedback }) } });
+          await addMemory(tx, project, [{ kind: "done", text: `${accepted.title}: ${accepted.outcome}` }, ...(input.note ? [{ kind: "feedback" as const, text: `On "${accepted.title}": ${input.note}` }] : [])]);
+          return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { state: "done", revision: { increment: 1 }, checkpoint: json({ ...(job.checkpoint as object), feedback }) } });
         }
         if (input.action === "redo") {
           requireCondition(["review", "failed"].includes(job.state), "Only a returned result can be redone");
           const spec = jobSpec.parse(job.spec);
           const profile = selectProfile(profilesSpec.parse(control.profiles), spec, routing(control.worker));
           requireCondition(profile, "No enabled approved model can take this redo");
-          const nodes = await tx.buildNode.findMany({ where: { id: { in: spec.nodeIds } } });
+          const nodes = await scopedNodes(tx, project, spec.nodeIds);
           feedback.push({ at: new Date().toISOString(), actor, decision: "redo", note: input.note });
-          await addMemory(tx, [{ kind: "feedback", text: `On "${spec.title}": ${input.note}` }]);
+          await addMemory(tx, project, [{ kind: "feedback", text: `On "${spec.title}": ${input.note}` }]);
           // Redo is a fresh owner approval of the same scope and base, bound to current revisions.
-          return tx.buildJob.update({ where: { id: job.id }, data: { state: "approved", revision: { increment: 1 },
+          return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { state: "approved", revision: { increment: 1 },
             checkpoint: json({ ...(job.checkpoint as object), feedback, reason: undefined, nextStep: "Redo queued with owner feedback" }),
-            approval: json({ actor, at: new Date().toISOString(), revision: job.revision + 1, spec, policyRevision: control.revision, profile, redo: true, nodes: nodes.map(n => ({ id: n.id, revision: n.revision })) }) } });
+            approval: json({ actor, at: new Date().toISOString(), revision: job.revision + 1, spec, policyRevision: control.revision, profile, redo: true, nodes }) } });
         }
         requireCondition(job.state === "proposed", "Only current proposals can be approved");
-        return approveJob(tx, control, job, actor);
+        return approveJob(tx, project, control, job, actor);
       }
     }
   });
 }
+type PolicyVersion = { id: string; projectId: string; revision: number };
+
+async function currentPolicy(tx: Prisma.TransactionClient, project: BuildProjectContext, expected: PolicyVersion) {
+  const where = controlKey(project);
+  requireCondition(expected.projectId === where.projectId_id.projectId && expected.id === "build" && Number.isInteger(expected.revision), "Profile policy changed; reload");
+  return tx.buildControl.findUniqueOrThrow({ where: { ...where, revision: expected.revision } });
+}
+
 /** Owner approval of a proposal's exact scope, bound to the current policy and map revisions. */
-export async function approveJob(tx: Prisma.TransactionClient, control: { revision: number; profiles: unknown; worker: unknown }, job: { id: string; revision: number; spec: unknown }, actor: string) {
+export async function approveJob(tx: Prisma.TransactionClient, project: BuildProjectContext, policy: PolicyVersion, proposal: WorkspaceJob, actor: string) {
+  const projectId = projectIdOf(project);
+  requireCondition(proposal.projectId === projectId, "Task not found");
+  const control = await currentPolicy(tx, project, policy);
+  const job = await currentJob(tx, project, proposal);
+  requireCondition(job.state === "proposed" && job.key === proposal.key && canonical(job.spec) === canonical(proposal.spec), "Proposal changed; reload");
   const spec = jobSpec.parse(job.spec);
   const profile = selectProfile(profilesSpec.parse(control.profiles), spec, routing(control.worker));
   requireCondition(profile, "No enabled, qualified approved profile");
-  const nodes = await tx.buildNode.findMany({ where: { id: { in: spec.nodeIds } } });
-  const approved = await tx.buildJob.update({ where: { id: job.id }, data: {
-    state: "approved", approval: json({ actor, at: new Date().toISOString(), revision: job.revision, spec, policyRevision: control.revision, profile,
-      nodes: nodes.map(n => ({ id: n.id, revision: n.revision })) }),
-  } });
-  const record = await tx.buildJob.findUniqueOrThrow({ where: { id: job.id }, select: { key: true, checkpoint: true } });
-  const talkId = (record.checkpoint as { talkId?: string } | null)?.talkId;
+  const nodes = await scopedNodes(tx, project, spec.nodeIds);
+  const talkId = (job.checkpoint as { talkId?: string } | null)?.talkId;
   if (talkId) {
-    await tx.$queryRaw`SELECT "id" FROM "BuildTalk" WHERE "id" = ${talkId} FOR UPDATE`;
-    const talk = await tx.buildTalk.findUnique({ where: { id: talkId } });
-    const plan = talk?.plan as { runId?: string; started?: string[] } | null;
-    await tx.buildControl.update({ where: { id: "build" }, data: { paused: false } });
-    if (plan?.runId && record.key.startsWith(`talk-${talkId}-${createHash("sha256").update(plan.runId).digest("hex").slice(0, 8)}-`)) {
-      await tx.buildTalk.update({ where: { id: talkId }, data: { plan: json({ ...plan, started: [...new Set([...(plan.started ?? []), record.key])] }) } });
+    const [talk] = await tx.$queryRaw<{ plan: Prisma.JsonValue }[]>`
+      SELECT "plan" FROM "BuildTalk" WHERE "projectId" = ${projectId} AND "id" = ${talkId} FOR UPDATE`;
+    const plan = talk?.plan as { runId?: string; items?: unknown[]; started?: string[] } | null;
+    requireCondition(plan && typeof plan.runId === "string" && plan.runId && Array.isArray(plan.items), "Plan changed; reload");
+    const runId = plan.runId;
+    const keys = new Set(plan.items.map((_, i) => planKey(talkId, runId, i)));
+    const started = plan.started ?? [];
+    requireCondition(keys.has(job.key) && Array.isArray(started) && started.every(k => keys.has(k)), "Plan changed; reload");
+    if (started.length) {
+      const tasks = await tx.buildJob.findMany({ where: { projectId, key: { in: started } }, select: { key: true, checkpoint: true } });
+      requireCondition(tasks.length === new Set(started).size && tasks.every(task => talkIdOfJob(task) === talkId), "Plan changed; reload");
     }
+    await tx.buildTalk.update({ where: { projectId, id: talkId }, data: { plan: json({ ...plan, started: [...new Set([...started, job.key])] }) } });
+    await tx.buildControl.update({ where: { ...controlKey(project), revision: control.revision }, data: { paused: false } });
   }
-  return approved;
+  return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: {
+    state: "approved", approval: json({ actor, at: new Date().toISOString(), revision: job.revision, spec, policyRevision: control.revision, profile, nodes }),
+  } });
 }
 
 async function contextFor(tx: Prisma.TransactionClient, nodeIds: string[]) {
@@ -328,9 +434,13 @@ async function contextFor(tx: Prisma.TransactionClient, nodeIds: string[]) {
  * Policy auto-approval. "record" stores only what the policy would do; "on" approves within the daily budget with actor
  * "policy". Approval binds the same revisions as an owner approval. Merge and deploy are never part of it.
  */
-async function autoDecide(tx: Prisma.TransactionClient, control: { revision: number; profiles: unknown; worker: unknown }, job: { id: string; revision: number; spec: unknown; checkpoint: unknown }) {
+async function autoDecide(tx: Prisma.TransactionClient, project: BuildProjectContext, policy: PolicyVersion, job: WorkspaceJob) {
+  const projectId = projectIdOf(project);
+  requireCondition(job.projectId === projectId && job.state === "proposed", "Task not found");
+  const control = await currentPolicy(tx, project, policy);
+  await checkJobLinks(tx, project, job);
   const mode = ((control.worker as { autoApprove?: { mode?: string } }).autoApprove?.mode ?? "off") as "off" | "record" | "on";
-  if (mode === "off") return job;
+  if (mode === "off") return { id: job.id, key: job.key, revision: job.revision, state: job.state };
   const spec = jobSpec.parse(job.spec), now = new Date();
   const verdict = autoApprovable(spec);
   const profile = selectProfile(profilesSpec.parse(control.profiles), spec, routing(control.worker));
@@ -340,21 +450,24 @@ async function autoDecide(tx: Prisma.TransactionClient, control: { revision: num
     const reason = unattendedAllowanceReason(profile.quotaBucket, remaining);
     if (reason) verdict.reasons.push(reason);
   }
-  const today = await tx.buildJob.count({ where: { AND: [{ approval: { path: ["auto"], equals: true } }, { approval: { path: ["at"], string_starts_with: now.toISOString().slice(0, 10) } }] } });
+  const today = await tx.buildJob.count({ where: { projectId, AND: [{ approval: { path: ["auto"], equals: true } }, { approval: { path: ["at"], string_starts_with: now.toISOString().slice(0, 10) } }] } });
   const withinBudget = today < autoApprovePolicy.dailyBudget;
   if (verdict.ok && profile && !withinBudget) verdict.reasons.push(`daily budget of ${autoApprovePolicy.dailyBudget} used`);
   const ok = verdict.reasons.length === 0 && !!profile && withinBudget;
   const auto = { mode, wouldApprove: ok, reasons: verdict.reasons, at: now.toISOString() };
   if (mode === "on" && ok) {
-    const nodes = await tx.buildNode.findMany({ where: { id: { in: spec.nodeIds } } });
-    return tx.buildJob.update({ where: { id: job.id }, data: { state: "approved", checkpoint: json({ ...(job.checkpoint as object ?? {}), auto }),
-      approval: json({ actor: "policy", auto: true, at: now.toISOString(), revision: job.revision, spec, policyRevision: control.revision, profile, nodes: nodes.map(n => ({ id: n.id, revision: n.revision })) }) } });
+    const nodes = await scopedNodes(tx, project, spec.nodeIds);
+    return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { state: "approved", checkpoint: json({ ...(job.checkpoint as object ?? {}), auto }),
+      approval: json({ actor: "policy", auto: true, at: now.toISOString(), revision: job.revision, spec, policyRevision: control.revision, profile, nodes }) } });
   }
-  return tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json({ ...(job.checkpoint as object ?? {}), auto }) } });
+  return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: { checkpoint: json({ ...(job.checkpoint as object ?? {}), auto }) } });
 }
 /** Server-side routing: difficulty and model are decided here, never by the browser. */
-export async function routed(tx: Prisma.TransactionClient, control: { profiles: unknown; worker: unknown }, spec: import("./contract").JobSpec) {
-  const dependents = await tx.buildEdge.count({ where: { toId: { in: spec.nodeIds }, kind: { not: "inspires" } } });
+export async function routed(tx: Prisma.TransactionClient, project: BuildProjectContext, policy: PolicyVersion, spec: import("./contract").JobSpec) {
+  const projectId = projectIdOf(project);
+  const control = await currentPolicy(tx, project, policy);
+  await scopedNodes(tx, project, spec.nodeIds);
+  const dependents = await tx.buildEdge.count({ where: { projectId, scopedFrom: { projectId }, scopedTo: { projectId }, toId: { in: spec.nodeIds }, kind: { not: "inspires" } } });
   const assessed = { ...spec, ...assessDifficulty(spec, dependents) };
   const profile = selectProfile(profilesSpec.parse(control.profiles), { ...assessed, profileId: "auto" }, routing(control.worker));
   return { ...assessed, profileId: profile?.id ?? "auto" };
@@ -462,7 +575,7 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       const job = await tx.buildJob.findUniqueOrThrow({ where: { id: input.id } });
       const c = (job.checkpoint ?? {}) as { merge?: Merge };
       requireCondition(c.merge && c.merge.state !== "merged", "Not waiting for a merge");
-      if (input.merge.state === "merged") await addMemory(tx, [{ kind: "merged", text: `${jobSpec.parse(job.spec).title} (${input.merge.sha?.slice(0, 7) ?? "merged"})` }]);
+      if (input.merge.state === "merged") await addMemory(tx, project, [{ kind: "merged", text: `${jobSpec.parse(job.spec).title} (${input.merge.sha?.slice(0, 7) ?? "merged"})` }]);
       return tx.buildJob.update({ where: { id: job.id }, data: { checkpoint: json({ ...(job.checkpoint as object), merge: { ...c.merge, ...input.merge, at: now.toISOString() } }) } });
     }
     if (input.action === "usage") {
@@ -583,10 +696,10 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
         const draft = proposalDraft.safeParse(raw);
         if (!draft.success || draft.data.scope.some(f => { try { validateScopeEntry(f); return false; } catch { return true; } })) { rejected++; continue; }
         const key = `from-${job.id}-${i}`;
-        const proposal = await routed(tx, control, jobSpec.parse({ ...draft.data, reason: `Suggested by review "${spec.title}": ${draft.data.reason}`.slice(0, 4000), nodeIds: spec.nodeIds,
+        const proposal = await routed(tx, project, control, jobSpec.parse({ ...draft.data, reason: `Suggested by review "${spec.title}": ${draft.data.reason}`.slice(0, 4000), nodeIds: spec.nodeIds,
           baseRevision: /^[a-f0-9]{40}$/.test(head ?? "") ? head : spec.baseRevision, endpoint: "review", taskType: "implementation", profileId: "auto", quality: 2, tools: ["git-read", "code-write"], owner: "estio-build" }));
         const card = await tx.buildJob.upsert({ where: { key }, create: { key, spec: json(proposal) }, update: {} });
-        if (card.state === "proposed" && !card.checkpoint) await autoDecide(tx, control, card);
+        if (card.state === "proposed" && !card.checkpoint) await autoDecide(tx, project, control, card);
         created.push(key);
       }
       input.checkpoint = { ...input.checkpoint, proposalsCreated: created.length, proposalsRejected: rejected + Number(input.checkpoint.proposalsDropped ?? 0),

@@ -34,7 +34,13 @@ function fixture() {
     "./design-system": design, "./contract": { sameOrigin }, "./store": { BuildConflict: class extends Error {} },
     "@/lib/build/scanner": {}, "@/lib/build/external": {},
     "@/lib/build/store": {
-      snapshot: async () => { calls.push("read"); return {}; },
+      snapshot: async (project: unknown) => { assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push("read"); return {}; },
+      guidanceDoc: async (project: unknown, path: string) => {
+        assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push(path); return {};
+      },
+      jobFile: async (project: unknown, id: string, path: string) => {
+        assert.equal(boundary.projectIdOf(project), "estio-pilot"); calls.push(id, path); return {};
+      },
       operatorCommand: { parse: (value: unknown) => value },
       operator: async (project: unknown, _: unknown, id: string) => {
         assert.equal(boundary.projectIdOf(project), "estio-pilot");
@@ -102,11 +108,13 @@ test("Estio administrator can open both pages and legacy URLs preserve repeated 
   }
   const url = "https://estio.co/api/build";
   assert.equal((await api.GET(new Request(url))).status, 200);
+  assert.equal((await api.GET(new Request(url + "?doc=guide"))).status, 200);
+  assert.equal((await api.GET(new Request(url + "?job=task&file=path"))).status, 200);
   for (const origin of ["https://substo.com", "https://estio.co"]) {
     const response = await api.POST(new Request(url, { method: "POST", headers: { origin }, body: "{}" }));
     assert.equal(response.status, origin === "https://estio.co" ? 200 : 403);
   }
-  assert.deepEqual(calls, ["design", "read", "operator"]);
+  assert.deepEqual(calls, ["design", "read", "guide", "task", "path", "operator"]);
 });
 
 test("the existing worker bearer only authenticates on an Estio host", () => {

@@ -29,7 +29,7 @@ test("persisted pre-move map, identical scans, daily admission and restoration",
   const curatedEdges = (data: { edges: { evidence: unknown }[] }) =>
     data.edges.filter(e => (e.evidence as { source: string }).source === "owner");
   const state = async () => {
-    const data = await snapshot();
+    const data = await snapshot(project);
     const nodes = data.nodes.map(n => ({ ...n, spec: nodeSpec.parse(n.spec) }));
     const jobs = data.jobs.map(j => ({ ...j, spec: jobSpec.parse(j.spec), updatedAt: j.updatedAt.toISOString() }));
     return { nodes, jobs, edges: data.edges.sort((a, b) => a.id.localeCompare(b.id)) };

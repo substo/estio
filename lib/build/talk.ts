@@ -93,13 +93,13 @@ export async function talkOwner(project: BuildProjectContext, input: z.infer<typ
     const talk = await lockTalk(tx, input.id);
     const plan = talk.plan as TalkPlan | null;
     requireCondition(talk.state !== "archived" && talk.state !== "execution" && plan?.items.length && plan.runId === input.runId, "The plan changed or is closed; reload");
-    await proposePlan(tx, talk, plan);
-    return startPlan(tx, talk, plan, actor);
+    await proposePlan(tx, project, talk, plan);
+    return startPlan(tx, project, talk, plan, actor);
   });
 }
 
 /** Stable proposal identity shared by plan cards and owner approval. */
-async function proposePlan(tx: Prisma.TransactionClient, talk: { id: string; title: string; messages: unknown; base?: string | null }, plan: TalkPlan) {
+async function proposePlan(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: { id: string; title: string; messages: unknown; base?: string | null }, plan: TalkPlan) {
   const control = await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } });
   const head = (control.worker as { head?: string }).head;
   requireCondition(/^[a-f0-9]{40}$/.test(head ?? ""), "The Mac worker has not reported the code yet");
@@ -112,18 +112,18 @@ async function proposePlan(tx: Prisma.TransactionClient, talk: { id: string; tit
     item.scope.forEach(validateScopeEntry);
     const nodeIds = nodes.filter(n => { const s = n.spec as { kind?: string; sourceRefs?: string[] }; return (s.kind === "resource" || s.kind === "page") && s.sourceRefs?.some(path => item.scope.some(scope => scope.endsWith("/") ? path.startsWith(scope) : path === scope)); }).map(n => n.id);
     if (features.length === 1) nodeIds.unshift(features[0].id);
-    const spec = await routed(tx, control, jobSpec.parse({ ...item, reason: `From your conversation "${talk.title}": ${item.reason}`.slice(0, 4000), nodeIds: [...new Set(nodeIds)].slice(0, 30), baseRevision: talk.base ?? head,
+    const spec = await routed(tx, project, control, jobSpec.parse({ ...item, reason: `From your conversation "${talk.title}": ${item.reason}`.slice(0, 4000), nodeIds: [...new Set(nodeIds)].slice(0, 30), baseRevision: talk.base ?? head,
       endpoint: "review", taskType: "implementation", profileId: "auto", quality: difficulty.routine, tools: ["git-read", "code-write"], owner: "estio-build" }));
     await tx.buildJob.upsert({ where: { key }, create: { key, spec: json(spec), checkpoint: json({ talkId: talk.id }) }, update: {} });
   }
 }
-async function startPlan(tx: Prisma.TransactionClient, talk: { id: string }, plan: TalkPlan, actor: string) {
+async function startPlan(tx: Prisma.TransactionClient, project: BuildProjectContext, talk: { id: string }, plan: TalkPlan, actor: string) {
   const control = await tx.buildControl.findUniqueOrThrow({ where: { id: "build" } });
   const started = [...plan.started];
   for (const [i] of plan.items.entries()) {
     const key = planKey(talk.id, plan.runId, i);
     const job = await tx.buildJob.findUniqueOrThrow({ where: { key } });
-    if (job.state === "proposed") await approveJob(tx, control, job, actor);
+    if (job.state === "proposed") await approveJob(tx, project, control, job, actor);
     if (job.state !== "revoked" && !started.includes(key)) started.push(key);
   }
   if (control.paused) await tx.buildControl.update({ where: { id: "build" }, data: { paused: false } });
@@ -189,7 +189,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
     if (input.action === "talk-sync" && !input.running) {
       const last = [...input.messages].reverse().find(m => m.role === "assistant");
       const notes = last ? extractRemember(last.text) : [];
-      if (notes.length) await addMemory(tx, notes.map(text => ({ kind: "decision" as const, text })));
+      if (notes.length) await addMemory(tx, project, notes.map(text => ({ kind: "decision" as const, text })));
     }
 
     if (input.action === "talk-sent") {
@@ -211,7 +211,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
       }
     }
     if (plan?.items.length) {
-      await proposePlan(tx, { ...talk, base: input.base ?? talk.base }, plan);
+      await proposePlan(tx, project, { ...talk, base: input.base ?? talk.base }, plan);
       const jobs = await tx.buildJob.findMany({ where: { key: { in: plan.items.map((_, i) => planKey(talk.id, plan!.runId, i)) }, state: { notIn: ["proposed", "revoked"] } }, select: { key: true } });
       plan = { ...plan, started: [...new Set([...plan.started, ...jobs.map(j => j.key)])] };
     }
@@ -222,7 +222,7 @@ export async function talkWorker(project: BuildProjectContext, input: z.infer<ty
       for (const m of freshStarts(talk.threadId, plan, input.messages, plan.approvals ?? [])) {
         const provenance = startDigest(talk.threadId, m);
         plan = { ...plan, approvals: [...(plan.approvals ?? []), provenance] };
-        const result = await startPlan(tx, talk, plan, `t3:${provenance}`);
+        const result = await startPlan(tx, project, talk, plan, `t3:${provenance}`);
         plan = result.plan as TalkPlan;
       }
     }

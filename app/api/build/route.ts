@@ -5,14 +5,15 @@ import { pastTalks, talk, talkOwner, talkOwnerCommand, talks } from "@/lib/build
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
-  if (!await getAdminProject()) return response({ error: "Forbidden" }, 403);
+  const actor = await getAdminProject();
+  if (!actor) return response({ error: "Forbidden" }, 403);
   try {
     const params = requestParams(request), doc = params.get("doc"), job = params.get("job"), file = params.get("file");
-    if (doc) return response(await guidanceDoc(doc));
-    if (job && file) return response(await jobFile(job, file));
+    if (doc !== null) return response(await guidanceDoc(actor.project, doc));
+    if (job !== null || file !== null) return response(await jobFile(actor.project, job ?? "", file ?? ""));
     const one = params.get("talk");
     if (one) return response(await talk(one));
-    const [state, conversations, past] = await Promise.all([snapshot(), talks(), pastTalks()]);
+    const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(), pastTalks()]);
     return response({ ...state, talks: conversations, pastTalks: past });
   } catch (error) { return failure(error); }
 }
