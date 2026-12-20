@@ -1,0 +1,239 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { useBuildRequests } from "./access-boundary";
+
+type Thread = NonNullable<ChatSnapshot["thread"]>;
+export type ChatSummary = ChatSnapshot["threads"][number];
+export type ChatTurn = Thread["turns"][number];
+type Send = Extract<ChatRequest, { action: "send" }>;
+type ReceiptCheck = { input: Send; saved: (threadId: string) => void; conflict: boolean };
+
+const requestTimeout = 12_000;
+const pollInterval = 3_000;
+const pollWindow = 90_000;
+
+export function isOngoing(turn?: ChatTurn) {
+  return turn?.status === "queued" || turn?.status === "sending";
+}
+
+function sameQuestion(first: Send, second: Send) {
+  return first.previous === second.previous && first.question === second.question && first.app === second.app &&
+    first.model === second.model && first.product?.id === second.product?.id && first.product?.revision === second.product?.revision;
+}
+
+class ChatStatus extends Error {
+  constructor(readonly status: number) {
+    super(`Unexpected Ask AI status ${status}`);
+  }
+}
+
+export function useOwnerChatSession() {
+  const { denyAccess, isDenied } = useBuildRequests();
+  const [snapshot, setSnapshot] = useState<ChatSnapshot>();
+  const [availability, setAvailability] = useState<"checking" | "ready" | "disabled" | "error">("checking");
+  const [threads, setThreads] = useState<Record<string, Thread | null>>({});
+  const [watch, setWatch] = useState<{ id: string; until: number }>();
+  const [busy, setBusy] = useState<{ action: ChatRequest["action"]; threadId?: string }>();
+  const [recovery, setRecovery] = useState<ReceiptCheck>();
+  const [notice, setNotice] = useState("");
+  const lifetime = useRef<AbortController | null>(null);
+  const running = useRef<{ action: ChatRequest["action"] | "poll"; controller: AbortController } | null>(null);
+  const unsaved = useRef<Send | null>(null);
+
+  const request = useCallback(async (input: ChatRequest, signal: AbortSignal) => {
+    const deadline = new AbortController();
+    const timeout = window.setTimeout(() => deadline.abort(), requestTimeout);
+    try {
+      const response = await fetch("/api/build/owner-chat", {
+        method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+        signal: AbortSignal.any([signal, deadline.signal]),
+      });
+      if (response.status === 401 || response.status === 403) denyAccess();
+      if (isDenied()) throw new Error("DearBuild access denied");
+      if (response.status !== 200) throw new ChatStatus(response.status);
+      const data = chatSnapshot.parse(await response.json());
+      signal.throwIfAborted();
+      deadline.signal.throwIfAborted();
+      if (isDenied()) throw new Error("DearBuild access denied");
+      if (input.action !== "list" && data.thread && data.thread.id !== input.threadId) {
+        throw new Error("Unexpected Ask AI conversation");
+      }
+      return data;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }, [denyAccess, isDenied]);
+
+  const apply = useCallback((data: ChatSnapshot, id?: string) => {
+    setSnapshot(data);
+    setAvailability("ready");
+    if (id) setThreads(current => ({ ...current, [id]: data.thread }));
+  }, []);
+
+  const disabled = useCallback((error: unknown) => {
+    if (!(error instanceof ChatStatus) || error.status !== 404) return false;
+    setAvailability("disabled");
+    setSnapshot(undefined);
+    setThreads({});
+    setWatch(undefined);
+    return true;
+  }, []);
+
+  // Give explicit actions priority over a background read.
+  const run = useCallback(async (
+    action: ChatRequest["action"] | "poll", task: (signal: AbortSignal) => Promise<void>, threadId?: string,
+  ) => {
+    const session = lifetime.current;
+    if (!session || isDenied()) return;
+    if (running.current) {
+      if (running.current.action !== "poll" || action === "poll") return;
+      running.current.controller.abort();
+    }
+    const operation = { action, controller: new AbortController() };
+    running.current = operation;
+    if (action !== "poll") setBusy({ action, threadId });
+    try {
+      await task(AbortSignal.any([session.signal, operation.controller.signal]));
+    } finally {
+      if (running.current === operation) {
+        running.current = null;
+        if (action !== "poll") setBusy(undefined);
+      }
+    }
+  }, [isDenied]);
+
+  const refresh = useCallback(() => run("list", async signal => {
+    setNotice("");
+    try {
+      apply(await request({ action: "list" }, signal));
+    } catch (error) {
+      if (signal.aborted || isDenied() || disabled(error)) return;
+      setAvailability("error");
+    }
+  }), [apply, disabled, isDenied, request, run]);
+
+  useEffect(() => {
+    lifetime.current = new AbortController();
+    void refresh();
+    return () => {
+      lifetime.current?.abort();
+      lifetime.current = null;
+      running.current = null;
+    };
+  }, [refresh]);
+
+  function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
+    if (isOngoing(thread?.turns.at(-1))) setWatch({ id, until: Date.now() + pollWindow });
+    else setWatch(current => current?.id === id ? undefined : current);
+  }
+
+  function read(id: string) {
+    return run("read", async signal => {
+      setNotice("");
+      try {
+        const data = await request({ action: "read", threadId: id }, signal);
+        apply(data, id);
+        watchAnswer(id, data.thread);
+        if (!data.thread) setNotice("This conversation is unavailable.");
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        if (error instanceof ChatStatus && error.status === 409) {
+          setThreads(current => ({ ...current, [id]: null }));
+        }
+        setNotice("Couldn’t open this conversation. Check it again.");
+      }
+    }, id);
+  }
+
+  async function checkReceipt(attempt: ReceiptCheck, signal: AbortSignal) {
+    const { input, saved, conflict } = attempt;
+    try {
+      let data: ChatSnapshot;
+      try {
+        data = await request({ action: "read", threadId: input.threadId }, signal);
+        apply(data, input.threadId);
+      } catch (error) {
+        // The pilot returns 409 when a new thread is absent. Check the list
+        // before clearing the pending receipt or permitting another explicit send.
+        if (!(error instanceof ChatStatus) || error.status !== 409 || input.previous) throw error;
+        data = await request({ action: "list" }, signal);
+        apply(data);
+        if (data.threads.some(thread => thread.id === input.threadId)) throw error;
+      }
+      setRecovery(undefined);
+      watchAnswer(input.threadId, data.thread);
+      if (data.thread?.turns.some(turn => turn.id === input.turnId)) {
+        unsaved.current = null;
+        saved(input.threadId);
+        return;
+      }
+      unsaved.current = input;
+      setNotice(conflict
+        ? "The conversation or product changed. Review the current details before sending again."
+        : "The latest check did not find your question. Your draft is still available.");
+    } catch (error) {
+      if (signal.aborted || isDenied()) return;
+      disabled(error);
+      setRecovery(attempt);
+    }
+  }
+
+  function send(input: Send, saved: ReceiptCheck["saved"]) {
+    if (recovery) return;
+    return run("send", async signal => {
+      setNotice("");
+      const previousAttempt = unsaved.current;
+      const command = previousAttempt && sameQuestion(previousAttempt, input) ? previousAttempt : input;
+      try {
+        const data = await request(command, signal);
+        if (!data.thread?.turns.some(turn => turn.id === command.turnId)) throw new Error("Missing Ask AI receipt");
+        apply(data, command.threadId);
+        watchAnswer(command.threadId, data.thread);
+        unsaved.current = null;
+        saved(command.threadId);
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        await checkReceipt({ input: command, saved, conflict: error instanceof ChatStatus && error.status === 409 }, signal);
+      }
+    }, input.previous ? input.threadId : undefined);
+  }
+
+  function checkSend() {
+    if (!recovery) return;
+    return run("read", signal => checkReceipt(recovery, signal), recovery.input.threadId);
+  }
+
+  useEffect(() => {
+    if (!watch) return;
+    const { id, until } = watch;
+    let timer: number;
+    let stopped = false;
+    const stop = () => setWatch(current => current === watch ? undefined : current);
+    const tick = async () => {
+      if (Date.now() >= until) return stop();
+      await run("poll", async signal => {
+        try {
+          const data = await request({ action: "read", threadId: id }, signal);
+          if (stopped) return;
+          apply(data, id);
+          if (!isOngoing(data.thread?.turns.at(-1))) stop();
+        } catch (error) {
+          if (signal.aborted || stopped || isDenied() || disabled(error)) return;
+          stop();
+        }
+      });
+      if (!stopped) timer = window.setTimeout(tick, pollInterval);
+    };
+    timer = window.setTimeout(tick, pollInterval);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [apply, disabled, isDenied, request, run, watch]);
+
+  return { snapshot, availability, threads, busy, recovery: !!recovery, notice,
+    watching: watch?.id, refresh, read, send, checkSend };
+}

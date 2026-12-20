@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
+import { after, test, type TestContext } from "node:test";
+import type { Route } from "playwright";
+import { chatRequest, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { origin, prepareWorkspace } from "./offline-browser";
+
+type Send = Extract<ChatRequest, { action: "send" }>;
+type Turn = NonNullable<ChatSnapshot["thread"]>["turns"][number];
+const endpoint = origin + "/api/build/owner-chat";
+const models = ["model-a", "model-b"];
+const product = { id: "video-import", revision: 3, app: "both", name: "Import video", kind: "feature", primaryArea: "Studio" };
+const timestamp = "2026-12-20T13:00:00.000Z";
+const firstQuestion = "  How should we handle a repeated video URL?\nKeep the original notes. 📎  ";
+
+let fixture: ReturnType<typeof prepareWorkspace> | undefined;
+after(async () => { await (await fixture)?.browser.close(); });
+
+async function openChat(t: TestContext, width: number) {
+  const { browser, css, js } = await (fixture ??= prepareWorkspace({
+    launch: { channel: "chrome", args: ["--disable-background-networking"] },
+    contents: `
+      import { useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { FormScope } from "./components/form";
+      import { DearBuildAccess } from "./app/(main)/dearbuild/access-boundary";
+      import { OwnerChat } from "./app/(main)/dearbuild/owner-chat";
+      function App() {
+        const [view, setView] = useState("home");
+        const [app, setApp] = useState();
+        const [draft, setDraft] = useState("");
+        const [product, setProduct] = useState(${JSON.stringify(product)});
+        return <FormScope>
+          <nav aria-label="Workspace">
+            {[["home", "Home"], ["chats", "Chats"], ["settings", "Settings"]].map(([value, name]) =>
+              <button key={value} onClick={() => setView(value)}>{name}</button>)}
+            <label>Workspace edition <select value={app ?? ""} onChange={event => setApp(event.target.value || undefined)}>
+              <option value="">All</option><option value="estio">Estio</option><option value="substo">Substo</option>
+            </select></label>
+            <button onClick={() => setProduct({ ...product, id: "other-context" })}>Change product</button>
+          </nav>
+          <OwnerChat view={view} app={app} draft={draft} setDraft={setDraft} product={product} />
+        </FormScope>;
+      }
+      createRoot(document.querySelector("#root")).render(
+        <DearBuildAccess current="Workspace" showNavigation={false}><App /></DearBuildAccess>
+      );
+    `,
+  }));
+  const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  const requests: Route[] = [];
+  const events = new EventEmitter();
+  t.after(async () => {
+    await context.close();
+    assert.deepEqual(errors, []);
+  });
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", error => errors.push(error.message));
+  await context.route("**/*", route => {
+    switch (route.request().url()) {
+      case endpoint:
+        requests.push(route);
+        events.emit("request");
+        return;
+      case origin + "/fixture.js": return route.fulfill({ contentType: "text/javascript", body: js });
+      case origin + "/fixture.css": return route.fulfill({ contentType: "text/css", body: css });
+      case origin + "/dearbuild": return route.fulfill({ contentType: "text/html", body: `
+        <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>` });
+      default:
+        errors.push(route.request().url());
+        return route.abort();
+    }
+  });
+  await page.clock.install();
+  await page.goto(origin + "/dearbuild");
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  let index = 0;
+  async function next<T extends ChatRequest["action"]>(action: T) {
+    if (requests.length <= index) await once(events, "request", { signal: AbortSignal.timeout(6500) });
+    const route = requests[index++];
+    const request = route.request();
+    assert.equal(request.method(), "POST");
+    assert.equal(await request.headerValue("origin"), origin);
+    assert.equal(await request.headerValue("content-type"), "application/json");
+    const input = chatRequest.parse(request.postDataJSON());
+    assert.equal(input.action, action);
+    return {
+      input: input as Extract<ChatRequest, { action: T }>,
+      send: (value: ChatSnapshot) => route.fulfill({ json: value }),
+      fail: (status: number) => route.fulfill({ status, json: { error: "Ask AI unavailable" } }),
+      disconnect: () => route.abort(),
+    };
+  }
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+  return { page, button, next, count: () => requests.length };
+}
+
+function snapshot(send?: Send, turns: Turn[] = [], online = true): ChatSnapshot {
+  return {
+    online, models: online ? models : [],
+    threads: send ? [{
+      id: send.threadId, title: "Video import plan", app: send.app, model: send.model,
+      productId: send.product?.id ?? null, updated: timestamp,
+    }] : [],
+    thread: send && turns.length ? { id: send.threadId, turns } : null,
+  };
+}
+
+function turn(send: Send, answer: string | null): Turn {
+  return { id: send.turnId, question: send.question, answer, status: answer === null ? "queued" : "answered", created: timestamp };
+}
+
+test("the Home composer sends only on request and Chats keeps the original edition and model", { timeout: 90_000 }, async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  const question = page.getByRole("textbox", { name: "Question" });
+  await (await next("list")).send(snapshot(undefined, [], false));
+  await question.fill(firstQuestion);
+  assert.equal(await button("Send question").isDisabled(), true);
+  await button("Settings").press("Enter");
+  await page.getByText("Mac offline", { exact: true }).waitFor();
+  await button("Check connection").press("Enter");
+  await (await next("list")).send(snapshot());
+  await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
+  await button("Home").press("Enter");
+  assert.equal(await question.inputValue(), firstQuestion);
+  assert.equal(await button("Send question").isDisabled(), true);
+  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
+  assert.equal(count(), 2);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await button("Send question").press("Enter");
+  const sent = await next("send");
+  assert.partialDeepStrictEqual(sent.input, {
+    question: firstQuestion, app: "estio", product: { id: product.id, revision: product.revision }, model: models[0], previous: null,
+  });
+  await sent.send(snapshot(sent.input, [turn(sent.input, null)]));
+  await page.getByText("Waiting for the Mac…").waitFor();
+  assert.equal(await question.inputValue(), "");
+
+  await button("Settings").press("Enter");
+  await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[1]);
+  await page.getByRole("combobox", { name: "Workspace edition" }).selectOption("substo");
+  await button("Change product").press("Enter");
+  await page.clock.runFor(3000);
+  const check = await next("read");
+  assert.equal(check.input.threadId, sent.input.threadId);
+  const answered = turn(sent.input, "Reuse the source and preserve the notes.");
+  await check.send(snapshot(sent.input, [answered]));
+  await button("Home").press("Enter");
+  await page.getByText(answered.answer!, { exact: true }).waitFor();
+  await page.clock.fastForward(95_000);
+  assert.equal(count(), 4);
+
+  await button("Chats").press("Enter");
+  const row = button(/^Video import plan/);
+  await row.press("Enter");
+  const opened = await next("read");
+  await opened.send(snapshot(sent.input, [answered]));
+  await page.waitForFunction(() => document.activeElement?.textContent === "Video import plan");
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.fill("  What should the owner see?  ");
+  await button("Send reply").press("Enter");
+  const replied = await next("send");
+  assert.partialDeepStrictEqual(replied.input, {
+    threadId: sent.input.threadId, previous: sent.input.turnId, model: models[0], app: "estio",
+    product: null, question: "  What should the owner see?  ",
+  });
+  assert.notEqual(replied.input.turnId, sent.input.turnId);
+  await replied.fail(409);
+  const refreshed = await next("read");
+  assert.equal(refreshed.input.threadId, sent.input.threadId);
+  const external = { ...answered, id: "31943567-3535-449e-87b4-9a7fb638f5a1", question: "Another session changed this chat." };
+  await refreshed.send(snapshot(sent.input, [answered, external]));
+  await page.getByText(/conversation or product changed/).waitFor();
+  assert.equal(await reply.inputValue(), "  What should the owner see?  ");
+  await button("Send reply").press("Enter");
+  const followup = await next("send");
+  assert.equal(followup.input.previous, external.id);
+  await followup.send(snapshot(sent.input, [answered, external, turn(followup.input, null)]));
+  await page.getByText("Waiting for the Mac…").waitFor();
+  await page.clock.fastForward(95_000);
+  await button("Check for answer").waitFor();
+  assert.equal(count(), 8);
+  await button("Back to chats").press("Enter");
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes("Video import plan"));
+});
+
+test("a missing receipt triggers reads and an explicit retry keeps its request IDs", { timeout: 60_000 }, async t => {
+  const { page, button, next, count } = await openChat(t, 1440);
+  await (await next("list")).fail(404);
+  await button("Settings").press("Enter");
+  await page.getByText(/To launch Ask AI/).waitFor();
+  await button("Check connection").press("Enter");
+  await (await next("list")).send(snapshot());
+  await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
+  await button("Chats").press("Enter");
+  await page.getByText("No conversations yet", { exact: true }).waitFor();
+  await button("Home").press("Enter");
+  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("substo");
+  await button(/^Remove product context/).press("Enter");
+  const question = page.getByRole("textbox", { name: "Question" });
+  await question.fill(firstQuestion);
+  await button("Send question").press("Enter");
+  const sent = await next("send");
+  assert.equal(sent.input.product, null);
+  await sent.disconnect();
+  const check = await next("read");
+  assert.equal(check.input.threadId, sent.input.threadId);
+  await check.fail(409);
+  await (await next("list")).send(snapshot());
+  await page.getByText(/latest check did not find your question/).waitFor();
+  assert.equal(await question.inputValue(), firstQuestion);
+  await page.clock.fastForward(95_000);
+  assert.equal(count(), 5);
+  await button("Send question").press("Enter");
+  const retry = await next("send");
+  assert.deepEqual(retry.input, sent.input);
+  await question.fill("Draft for another question");
+  await retry.send(snapshot(sent.input, [turn(sent.input, "Separate the import from its notes.")]));
+  await page.getByText("Separate the import from its notes.").waitFor();
+  assert.equal(await question.inputValue(), "Draft for another question");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440);
+  await button("Chats").press("Enter");
+  await button(/^Video import plan/).press("Enter");
+  await (await next("read")).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(), /Separate the import|Draft for another question/);
+});
+
+test("a timed-out send stays blocked until a read confirms the saved question", { timeout: 60_000 }, async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send(snapshot());
+  await button("Settings").press("Enter");
+  await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
+  await button("Home").press("Enter");
+  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
+  const question = page.getByRole("textbox", { name: "Question" });
+  await question.fill(firstQuestion);
+  await button("Send question").press("Enter");
+  const sent = await next("send");
+  await page.clock.runFor(12_100);
+  const check = await next("read");
+  assert.equal(check.input.threadId, sent.input.threadId);
+  await check.disconnect();
+  await page.getByText(/send result is unknown/).waitFor();
+  assert.equal(await button("Send question").isDisabled(), true);
+  await page.clock.fastForward(95_000);
+  assert.equal(count(), 3);
+  await button("Chats").press("Enter");
+  await button("Check sent question").press("Enter");
+  const recovered = await next("read");
+  assert.equal(recovered.input.threadId, sent.input.threadId);
+  await recovered.send(snapshot(sent.input, [turn(sent.input, "The original question was saved.")]));
+  await button("Home").press("Enter");
+  await page.getByText("The original question was saved.").waitFor();
+  assert.equal(await question.inputValue(), "");
+  assert.equal(count(), 4);
+});
