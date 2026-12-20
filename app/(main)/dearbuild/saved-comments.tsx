@@ -6,6 +6,7 @@ import { isPlacementKey, type LibraryPinPlacement } from "@/lib/build/library-pi
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { recentReviewNotes, reviewNoteDetail, type RecentReviewNotes, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { BuildRequestError } from "./access-boundary";
+import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import type { ProductMemorySession } from "./product-memory";
 import { useFilingSession } from "./use-comment-filing";
 import { ReviewNoteFeaturesView } from "./review-note-features-view";
@@ -30,7 +31,7 @@ function targetName(kind: "element" | "region" | "page", placementKey?: string |
   return isPlacementKey(placementKey) ? savedPlacementNames[placementKey] : "Library control";
 }
 
-export function SavedComments({ session }: { session: ProductMemorySession }) {
+export function SavedComments({ session, savedPin }: { session: ProductMemorySession; savedPin?: SavedPinCapability }) {
   const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
@@ -38,6 +39,7 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
   const refresh = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const previousRow = useRef<HTMLButtonElement | null>(null);
+  const cancelLocate = useRef<(() => void) | null>(null);
   const selected = detail?.eventId;
   const unavailable = session.disabled || closedByServer;
   const filing = useFilingSession(unavailable);
@@ -52,6 +54,7 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
   }, [selected]);
 
   const close = useCallback(() => {
+    cancelLocate.current?.();
     requestVersion.current++;
     previousRow.current = null;
     setList(null);
@@ -85,6 +88,7 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
 
   function loadList() {
     if (unavailable || !session.canRequest() || list?.state === "invalid") return;
+    cancelLocate.current?.();
     setList({ state: "loading" });
     setDetail(null);
     void read<RecentReviewNotes>({ action: "recent-review-notes" }, value => {
@@ -95,6 +99,7 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
 
   function loadDetail(eventId: string) {
     if (!session.canRequest()) return;
+    cancelLocate.current?.();
     setDetail({ eventId, result: { state: "loading" } });
     void read<ReviewNoteDetail>({ action: "read-review-note", eventId }, value => {
       const result = reviewNoteDetail.safeParse(value);
@@ -129,7 +134,11 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
             </>)}
         </section>
         {detail && <section aria-label="Saved comment" className="min-w-0 space-y-3">
-          <FormButton ref={back} size="sm" onClick={() => { requestVersion.current++; setDetail(null); }}>Back to recent comments</FormButton>
+          <FormButton ref={back} size="sm" onClick={() => {
+            cancelLocate.current?.();
+            requestVersion.current++;
+            setDetail(null);
+          }}>Back to recent comments</FormButton>
           {detail.result.state === "loading" && <p role="status">Loading the saved comment…</p>}
           {detail.result.state === "invalid" && <p role="alert">DearBuild couldn’t request this comment.</p>}
           {detail.result.state === "failed" && <>
@@ -139,10 +148,13 @@ export function SavedComments({ session }: { session: ProductMemorySession }) {
           {detail.result.state === "ready" && (detail.result.data
             ? <ReviewNoteFeaturesView key={detail.eventId} eventId={detail.eventId} session={session} disable={disable}
               filing={filing} missing={() => {
+                cancelLocate.current?.();
                 back.current?.focus();
                 setDetail({ eventId: detail.eventId, result: { state: "ready", data: null } });
               }}>
               <OriginalComment note={detail.result.data} />
+              {savedPin && <LocateSavedComment capability={savedPin} original={detail.result.data}
+                canRequest={session.canRequest} cancelRef={cancelLocate} />}
             </ReviewNoteFeaturesView>
             : <p role="status">This saved comment is unavailable.</p>)}
         </section>}

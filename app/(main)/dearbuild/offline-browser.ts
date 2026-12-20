@@ -27,6 +27,7 @@ before(async () => {
       import { createRoot } from "react-dom/client";
       import Workspace from "./app/(main)/dearbuild/workspace";
       import Design from "./app/(main)/dearbuild/design/design-page";
+      import { LocateSavedCommentFixture } from "./app/(main)/dearbuild/locate-saved-comment.test.fixture";
       const pending = [];
       const fixture = window.dearBuildFixture = {
         calls: [], refreshes: 0,
@@ -44,7 +45,7 @@ before(async () => {
         return new Promise((resolve, reject) => pending.push({ resolve, reject }));
       };
       createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
-        ? <Design recorded={null} /> : <Workspace />);
+        ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture /> : <Workspace />);
     ` },
     bundle: true, write: false, jsx: "automatic", platform: "browser", format: "esm",
     define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
@@ -69,7 +70,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-export async function open(t: TestContext, { width = 1440, design = false, hash = "" } = {}) {
+export async function open(t: TestContext, { width = 1440, design = false, hash = "", locate = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const errors: string[] = [];
   t.after(async () => {
@@ -97,7 +98,7 @@ export async function open(t: TestContext, { width = 1440, design = false, hash 
     return route.abort();
   });
   await page.clock.install();
-  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + hash);
+  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + (locate ? "?locate-fixture" : "") + hash);
   assert.deepEqual(errors, []);
   return { page, documents: () => documents };
 }
