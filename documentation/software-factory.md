@@ -215,7 +215,9 @@ The [private guidance API](2026-12-20-dearbuild/guidance-entry.md) separates sha
 
 Follow the [operator rehearsal](2026-12-20-dearbuild/publication-rehearsal.md) before any release integration. A filtered restore can omit private evidence and reopen restricted functions to other database users. Keep access closed until the records, permissions and release checks agree.
 
-The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
+The [restart test](2026-12-20-dearbuild/routing-restart.md) stopped the delivery process before dispatch, after dispatch and after acceptance. Recovery sent nothing. An unresolved attempt stays on hold until the original destination can confirm the outcome. A correction does not authorize another send.
+
+For example, the owner moved a request from **Import video** to **Search sources** after the simulated destination accepted it. The [delivery status](2026-12-20-dearbuild/routing-owner-status.md) linked the late confirmation to the earlier filing. **Search sources** remained the current filing. A delivery receipt confirms that the destination accepted a reference. It does not show whether an agent read it or started work. Live delivery remains disabled.
 
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 

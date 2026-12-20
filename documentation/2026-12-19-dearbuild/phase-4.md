@@ -125,4 +125,14 @@ Local revision `5e9aae8b` integrates `0a43f3e8`. The [preview](routing-preview.m
 - Two plausible purposes require clarification. A confirmed idea stays an idea. A known delivery cannot create a duplicate.
 - A correction after a possible delivery requires reconciliation. Missing coverage cannot justify a new discussion.
 
-The preview has no application caller or delivery permission. Next, read scoped discussions and open work from the existing ledger. Keep verification of the desired outcome, thread ownership and prior delivery independent. For release learning, trace changed files through both prior and current consumers. Keep code changes and verified user behavior separate.
+The preview has no application caller or delivery permission. The [work reader](routing-work-evidence.md) now checks scoped discussions and open work. The [filing reader](../2026-12-20-dearbuild/association-routing.md) follows the latest confirmed choice. Neither reader independently verifies the desired outcome, thread ownership or delivery history.
+
+## 4.2 — Restart and verify the destination
+
+The [restart rehearsal](../2026-12-20-dearbuild/routing-restart.md) used two competing Node processes and a simulated destination. For each stop, PostgreSQL retained one attempt. Recovery cannot send a prompt. It releases the database locks before inspecting the destination history and checks the owner and attempt again before recording a receipt.
+
+- A stop before dispatch left the request unresolved. An empty destination history did not establish rejection.
+- A stop after dispatch without acceptance also left the request unresolved.
+- A stop after acceptance left one recoverable receipt. Two new inspectors recorded it once. The later filing correction remained current.
+
+The next check must verify independent [destination metadata](talk-destination.md) without reading messages. The routing preview can explain a hold when inspection is unavailable. It must not infer ownership from a thread name, a page match or a filing correction.

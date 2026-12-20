@@ -44,3 +44,9 @@ Staged code tree `ae6ff47d5725fad05f88da416bd6e8f72a1df896` passed **112 tests w
 - All three cases recorded one attempt each. Repeated inspections left the two unresolved attempts on hold. Two fresh inspectors recovered one late confirmation. The destination files stayed unchanged.
 - Missing, conflicting and substituted records produced no receipt. The checks included a changed thread, worker, admission, operation, run, message digest and receipt. A failed reader, session replacement and membership revocation prevented confirmation. A revoked owner could not start a lookup.
 - The original notes, Talk and queue control stayed unchanged. No job or Product memory event appeared. These checks exclude live login, real destinations, shared data, providers, worker services, full builds and deployment.
+
+## Combined verification
+
+Local candidate `aec7d703` includes the restart operation from `ad9ab3ad` and the [private owner entry](guidance-entry.md). All 154 tests passed with zero skips. The combined run added the guidance HTTP, Talk destination, agent briefing, assignment and Review history API tests to the selection above. Focused strict TypeScript and Git whitespace checks passed. All three Prisma clients validated and generated privately with the existing `SetNull` warning.
+
+The restart cases used real process termination and disposable PostgreSQL. The destination and sign-in stayed synthetic. There was no live worker, message delivery or production database access.

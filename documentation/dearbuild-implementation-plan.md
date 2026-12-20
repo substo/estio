@@ -13,7 +13,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
 | 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Decide how to describe [reviewer reports](2026-12-20-dearbuild/capture-boundary.md). Verify owner access and proposal review through the private interface. |
-| 4. Routing and releases | [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) separates the latest filing from earlier [inbox attempts](2026-12-20-dearbuild/inbox-and-launch.md), even after removal. The [simulated handoff](2026-12-20-dearbuild/routing-conditional-handoff.md) accepted one request from two competing consumers. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Test recovery across a real process restart before connecting a harness. Preserve Product links at each publication. Check behavior separately. |
+| 4. Routing and releases | The [restart test](2026-12-20-dearbuild/routing-restart.md) recovered a late receipt for the original filing without sending again. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Verify discussion identity without reading messages. Explain the proposed destination before sending. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
 ## Pilot readiness
@@ -202,15 +202,16 @@ Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-re
 
 ### First routing milestone
 
-The [handoff rehearsal](2026-12-20-dearbuild/routing-conditional-handoff.md) tested two consumers and a lost reply. The test reconnected to PostgreSQL in the same process. Its simulated destination accepted one reference. The current [owner view](2026-12-20-dearbuild/owner-delivery-view.md) keeps earlier delivery evidence separate from the latest filing.
+The [handoff rehearsal](2026-12-20-dearbuild/routing-conditional-handoff.md) tested competing consumers and a lost reply. The [4.2a restart test](2026-12-20-dearbuild/routing-restart.md) stopped the winning process at three points. A fresh process inspected the recorded attempt without sending again. Only verified acceptance produced a receipt. The two other attempts remained unresolved.
+
+The owner changed the filing from **Import video** to **Search sources** before recovery. [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) credited the original filing. The new filing stayed current. No job started. The destination and sign-in were simulated.
 
 | Step | Model | Owner outcome and checks |
 | --- | --- | --- |
-| 4.2a | A | Stop the consumer before dispatch, after dispatch and after acceptance. Start a fresh process with no local cache. Recover a verified receipt or show an unresolved attempt. Never send again on uncertainty. |
 | 4.2b | A | Inspect a destination without reading messages or sending a prompt. Require proof of the project, thread, worker, permissions and selected model. Keep unsupported harnesses disconnected. |
 | 4.3a | S | In a read-only preview, show the proposed discussion and why it matches. Distinguish an existing discussion, busy work, an idea, a new discussion and a choice for the owner. Never imply delivery. |
 
-For the first example, file a request on **Import video** and lose the reply. Correct the filing to **Search sources** before recovery. A late receipt must identify the earlier filing. The current filing must not inherit that receipt or trigger another send.
+For the next example, compare two discussions about duplicate imports. One preserves notes and the other warns about duplicate URLs. A shared page alone cannot identify the intended outcome. Show the difference and ask the owner to choose when both fit. If access or destination evidence is missing, show the reason for the hold.
 
 **Exit checks.** Replay a duplicate event, a busy thread, two goals on one page, an uncertain send and an offline Mac. Expect one delivered instruction per confirmed event or a visible reconciliation hold. Replay a release twice and an earlier rollback. The next briefing must cite the serving behavior, preserve the decision and flag missing proof. Include an external change with no Build job. No fixture may merge, push or deploy.
 
