@@ -13,10 +13,32 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
 | 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Decide how to describe [reviewer reports](2026-12-20-dearbuild/capture-boundary.md). Verify owner access and proposal review through the private interface. |
-| 4. Routing and releases | The [restart test](2026-12-20-dearbuild/routing-restart.md) recovered a late receipt for the original filing without sending again. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Verify discussion identity without reading messages. Explain the proposed destination before sending. Preserve Product links at each publication. Check behavior separately. |
+| 4. Routing and releases | The [restart test](2026-12-20-dearbuild/routing-restart.md) recovered a late receipt for the original filing without sending again. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Connect the [offline inspection](2026-12-20-dearbuild/routing-inspection.md) to a preview. Show why a request must wait when the harness cannot verify a discussion. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
+## First owner trial
+
+Use one example throughout the pilot. In Studio Library, the owner wants a repeated video URL to reuse its source and preserve human notes.
+
+1. **Check the existing decision.** Open **Import video** by its previous name, **Add source**. Verify the Estio decision and its original feedback. Switch to Substo and check that its separate rule remains intact.
+2. **Report the problem.** Select the Library control, add a comment and goal, and save once. Reopen the original in **Saved comments**. File it under **Import video**. Verify that filing starts no work.
+3. **Decide what the project can use.** Write separate project feedback and a proposed rule. Check the audience and exact wording before sharing. Leave the proposal pending and verify the previous guidance. Accept the new rule in a separate review.
+4. **Ask again.** Preview the same question in Talk. Verify the new rule, reason and both citations. Check that the private comment, goal and earlier drafts stay out of the briefing.
+5. **Check the destination.** Compare a request to reuse the source with a request to warn about duplicates. Explain the match or the missing evidence. Require a choice when both discussions fit. Verify that preview sends nothing.
+
+Run the steps independently as each becomes available. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Use a synthetic filed comment for steps 3–5 until then. Test the actual harness separately before claiming automatic delivery.
+
 ## Pilot readiness
+
+**First usable milestone.** Start with the private Product list, direct owner decisions and **Preview guidance** in an unsent Talk draft. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
+
+| Check | Evidence needed before an owner trial |
+| --- | --- |
+| Access | Test the real sign-in path and the exact Product routes through both web slots. Check direct navigation, sign-out, revoked access, impersonation and a customer account. |
+| Records | Rehearse the full migration and recovery on disposable data. Verify the current application and the intended rollback version against a renamed feature and its decisions. Older readers reject newer fields. |
+| Permissions | Verify who can write. The memory switch controls both reads and writes. Do not use it as a preview-only switch. Leave the separate project sharing and approval routes disconnected. |
+| Owner result | Verify a cited answer for each edition after a rename. Check that the unanswered draft stays unchanged and that no job, delivery or execution approval appears. |
+
 
 Follow the [Phase 1 checks](2026-12-19-dearbuild/phase-1.md) and [Phase 2 integration record](2026-12-19-dearbuild/phase-2.md). Local checks use synthetic data. The [isolation audit](2026-12-19-dearbuild/project-isolation-audit.md) separates three decisions.
 
@@ -174,7 +196,7 @@ Restore private evidence and public histories from the same backup. A restore li
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
 | 3.5f4e | A | Verify both private guidance POST paths through Caddy and Next.js on each web slot. Reject altered paths and caller-supplied forwarding data. Leave both actions disabled. |
-| 3.5f5 | S | Open proposals from the filed comment. Show who can read each new field. Start with empty fields. Separate sharing from approval. Preserve drafts and offer a receipt check after an uncertain reply. |
+| 3.5f5 | S | [Project guidance](2026-12-20-dearbuild/guidance-view.md) passed offline interface checks. The owner writes new project text, previews it and shares it. A separate review accepts or dismisses the proposal. The application page still omits this action. |
 | 3.5f6 | A | Verify the full flow through the owner interface and briefing. Check edition isolation, access loss, rollback readers and omission of private details. |
 
 **Exit checks.** Pin the Add source control, resize, reload and rename it. Recover the pin or request reattachment. Retry the submission and expect one record. Verify keyboard, mobile, grant expiry, cross-project and cross-origin rejection and a normal customer session without the overlay. A successful save starts no implementation.
@@ -208,8 +230,9 @@ The owner changed the filing from **Import video** to **Search sources** before 
 
 | Step | Model | Owner outcome and checks |
 | --- | --- | --- |
-| 4.2b | A | Inspect a destination without reading messages or sending a prompt. Require proof of the project, thread, worker, permissions and selected model. Keep unsupported harnesses disconnected. |
-| 4.3a | S | In a read-only preview, show the proposed discussion and why it matches. Distinguish an existing discussion, busy work, an idea, a new discussion and a choice for the owner. Never imply delivery. |
+| 4.2b | A | [Discussion inspection](2026-12-20-dearbuild/routing-inspection.md) distinguished idle, busy and unanswered discussions with simulated evidence. The current CLI cannot verify the destination without reading messages. |
+| 4.3a1 | A | Combine the current filing, earlier attempts, work and destination evidence for one owner request. Recheck access and filing changes. Return a read-only explanation. Hold a request when evidence is missing. |
+| 4.3a2 | S | Show the preview in Saved comments. Explain an existing match, busy work, a question, an idea, a possible new discussion or a choice. Keep preview separate from delivery history. Invalidate the result after a filing change. |
 
 For the next example, compare two discussions about duplicate imports. One preserves notes and the other warns about duplicate URLs. A shared page alone cannot identify the intended outcome. Show the difference and ask the owner to choose when both fit. If access or destination evidence is missing, show the reason for the hold.
 

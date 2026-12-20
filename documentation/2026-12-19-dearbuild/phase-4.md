@@ -135,4 +135,6 @@ The [restart rehearsal](../2026-12-20-dearbuild/routing-restart.md) used two com
 - A stop after dispatch without acceptance also left the request unresolved.
 - A stop after acceptance left one recoverable receipt. Two new inspectors recorded it once. The later filing correction remained current.
 
-The next check must verify independent [destination metadata](talk-destination.md) without reading messages. The routing preview can explain a hold when inspection is unavailable. It must not infer ownership from a thread name, a page match or a filing correction.
+The [inspection test](../2026-12-20-dearbuild/routing-inspection.md) used synthetic [destination metadata](talk-destination.md). It checked the owner and current filing before and after the probe. A correction during the probe invalidated the result. A pending question required an answer. An idle result gave no permission to send.
+
+The current CLI cannot provide this evidence without reading messages. Keep it disconnected. The owner preview must explain a hold when inspection is unavailable. A thread name, page match or filing correction cannot establish ownership.

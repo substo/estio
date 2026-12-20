@@ -210,7 +210,9 @@ To find a comment by feature, open **Product → Filed comments** for a confirme
 
 Select **Check delivery** in **Saved comments** to see the last checked assignment and any earlier delivery evidence. After a filing change, select **Refresh delivery**. A confirmation for an earlier assignment stays with that change. The check sends no message and starts no work.
 
-The [offline guidance test](2026-12-20-dearbuild/review-guidance.md) keeps the original observation private. The owner writes separate feedback and a proposed rule for the project. Only accepted guidance enters the briefing. The workspace has no sharing action yet. The owner must omit private details from all project text, including both reasons.
+In the [offline owner view](2026-12-20-dearbuild/guidance-view.md), open **Saved comments → Project guidance**. Choose **Write project submission**. The four fields start empty. The project can read the feedback, proposed rule and both reasons after sharing. Keep private details out of those fields and the review reason.
+
+Choose **Preview submission** to check the audience, feature and wording. Choose **Share with project** to create a proposal. Review it separately before acceptance or dismissal. Only accepted guidance enters the [briefing](2026-12-20-dearbuild/review-guidance.md). If a reply is missing, choose **Check receipt** before reloading. A reload clears the local draft and recovery request. The application page keeps this feature hidden.
 
 The [private guidance API](2026-12-20-dearbuild/guidance-entry.md) separates sharing from approval. Both actions remain disabled in the application. In the [owner review test](2026-12-20-dearbuild/guidance-evidence.md), the owner had ten minutes to confirm a decision. After a lost reply, a receipt check recovered the original decision without submitting it again. A failed decision required a fresh preview.
 

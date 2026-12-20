@@ -36,6 +36,23 @@ suites=('app/(main)/dearbuild/'{guidance,saved-comments,review-note-features-vie
 node --require ./offline.cjs --import tsx --test --test-concurrency=1 "${suites[@]}"
 ```
 
-The Chrome fixture checks the actual React views and Form controls at 1440 × 844 and 390 × 844. It intercepts the HTTP requests and supplies synthetic responses. The separate PostgreSQL journey covers actual handler authorization, transactions and briefing projection. Physical touch, assistive technology and other browser engines remain outside this run. [Browser fixture](../../app/(main)/dearbuild/guidance.browser.test.ts)
+The Chrome fixture checks the actual React views and Form controls at 1440 × 844 and 390 × 844. It intercepts the HTTP requests and supplies synthetic responses. Task 3.5f6 will check the complete journey through the handlers, database and briefing reader. Physical touch, assistive technology and other browser engines remain outside this run. [Browser fixture](../../app/(main)/dearbuild/guidance.browser.test.ts)
 
 Staged tree `c7f9aff0e4b8cabc33b78bdb7d24aaefd4027d96` passed 136 browser tests with zero failures and zero skips. The result includes nine guidance tests and 127 regression tests. Strict focused TypeScript 5.9.3 and Git whitespace checks passed. The run used Chrome 159.0.8154.108 and Node 26.6.0. The private Prisma 6.19.2 client retained the existing `SetNull` warning. The runner removed the temporary source and client.
+
+## Combined verification
+
+Local candidate `db2b362a` includes the owner interface from `2622f610` at `b4fdb979` and the [discussion inspection](routing-inspection.md) from `77ed797d`. All 212 selected tests passed with zero skips. Strict TypeScript passed across 397 matching inputs in the DearBuild, Build, Form and test directories. The two private Prisma clients retained the existing `SetNull` warning.
+
+Use the [private archive setup](../2026-12-19-dearbuild/combined-checks.md) with a temporary home. Include the association, capture and ingress test directories. Disable remote fetches. Use the same offline Chrome settings as the interface check above. Run these files in one process group with serial test files.
+
+```zsh
+suites=(
+  'app/(main)/dearbuild/'{guidance,locate-saved-comment,saved-comments,review-note-features-view,review-note-filing,filing-owner-journey,compare-owner-journey,filed-comments-owner-journey}.browser.test.ts
+  tests/dearbuild-ingress/delivery/capture-reopen.browser.test.ts
+  lib/build/{review-history-api.db,review-guidance-http.db,review-guidance-owner.db,agent-briefing.db,briefing-assignment-flow.db,routing-conditional-handoff.db,routing-inspection.db,routing-association.db,routing-work-evidence.db,routing-preview,talk-destination,talk-history,talk-policy,review-note-history.db,feature-comments.db}.test.ts
+)
+node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-timeout=150000 --test-concurrency=1 --test-reporter=tap "${suites[@]}"
+```
+
+The normal Workspace showed no guidance action and issued no idle guidance request. The guidance interface used intercepted responses. Separate tests exercised the private handlers with disposable PostgreSQL and verified the assigned briefing at startup and before editing. The full browser submission through to the cited briefing remains a separate acceptance check. No signed-in production session, live harness, full build or deployment ran.
