@@ -154,6 +154,7 @@ test("enrolled owner reviews and records pilot features and their own decision i
   assert.ok(lookup && typeof lookup === "object" && "products" in lookup && Array.isArray(lookup.products));
   assert.equal(lookup.products.length, 40);
   assert.equal(await readOnly.page.getByRole("button", { name: "Set up pilot" }).count(), 0);
+  await readOnly.page.getByRole("button", { name: "Product", exact: true }).press("Enter");
   await readOnly.page.getByRole("combobox", { name: "Edition" }).selectOption("substo");
   await readOnly.page.getByRole("button", { name: /^Watched channels/ }).press("Enter");
   await readOnly.next("POST /api/build/product-memory");

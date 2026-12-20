@@ -2,19 +2,23 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedCallback } from "./use-committed-callback";
-import { FormButton, FormPage, FormScope } from "@/components/form";
+import { ClipboardCheck, Search, Sparkles } from "lucide-react";
+import { FormButton } from "@/components/form";
 import type { OwnerLookup } from "@/lib/build/owner-lookup-api";
 import { parseProductHash, productLinkQuery, productLinkResult, type ProductLinkQuery, type ProductLinkResult } from "@/lib/build/product-links";
 import type { OverviewCitation } from "@/lib/build/product-overview-api";
 import { UnexpectedBuildStatus, useBuildRequests } from "./access-boundary";
 import { scopeName } from "./memory-citation";
+import { OwnerChat } from "./owner-chat";
+import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
+import { OwnerPanels } from "./owner-panels";
+import { OwnerProductMap } from "./owner-product-map";
 import { LookupOverview, LookupPreview } from "./owner-lookup-evidence";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import { parseLookup, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
 import { PilotSetup } from "./pilot-setup";
 import { editionName } from "./talk-selection";
 
-const editions = ["estio", "substo"] as const;
 const visibleIn = (product: LookupProduct, app?: LookupEdition) => !app || product.app === "both" || product.app === app;
 const nameText = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -41,18 +45,39 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
 }
 
 export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup; pilotSetup?: boolean }) {
-  const { readWorkspace, invalidateWorkspace, isDenied } = useBuildRequests();
+  const { readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
   const [draft, setDraft] = useState("");
+  const [previewVersion, setPreviewVersion] = useState(0);
   const [app, setApp] = useState<LookupEdition>();
+  const [view, setView] = useState<OwnerView>("home");
+  const [chatView, setChatView] = useState<"home" | "chats" | "settings">("home");
+  const [input, setInput] = useState("");
+  const [invalidLink, setInvalidLink] = useState(false);
+  const [product, setProduct] = useState<LookupProduct>();
+  const [history, setHistory] = useState<{
+    visit: HistoryVisit; product: LookupProduct; fromPreview: boolean; opener: HTMLElement | null; version: number;
+  }>();
   const reloading = useRef(false);
+  const [contextRequest, requestContext] = useState(0);
+  const composer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const selectionHeading = useRef<HTMLHeadingElement>(null);
+  const previewRegion = useRef<HTMLDivElement>(null);
+  const lastProduct = useRef<LookupProduct | undefined>(undefined);
+  const listRows = useRef(new Map<string, HTMLButtonElement>());
 
-  const refresh = useCallback(async () => {
+  const refresh = useCommittedCallback(async () => {
     if (reloading.current || isDenied()) return;
     reloading.current = true;
-    heading.current?.focus();
+    if (view === "product") heading.current?.focus();
+    clear();
+    setInput("");
+    setInvalidLink(false);
+    setProduct(undefined);
+    setHistory(undefined);
     setReload("loading");
     try {
       const lookup = parseLookup(await readWorkspace());
@@ -67,47 +92,14 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
     } finally {
       reloading.current = false;
     }
-  }, [invalidateWorkspace, isDenied, readWorkspace]);
-
-  return <FormScope frame className="min-h-dvh">
-    <FormPage width="page" frame={false} className="min-w-0 grid-cols-1 [overflow-wrap:anywhere]">
-      <header className="fm-page-head">
-        <h1 className="fm-title fm-title--compact">DearBuild</h1>
-        <p className="text-sm text-muted-foreground">{pilotSetup ? "Private pilot · Lookup with setup" : "Private pilot · Read-only"}</p>
-      </header>
-      {pilotSetup && <PilotSetup onFeaturesConfirmed={() => void refresh()} />}
-      <section aria-labelledby="lookup-products-title" className="min-w-0 space-y-3">
-        <h2 id="lookup-products-title" ref={heading} tabIndex={-1} className="text-lg font-semibold">Product</h2>
-        {reload === "loading" && <p role="status">Product changed. Refreshing records…</p>}
-        {reload === "failed" && <>
-          <p role="alert">Couldn’t refresh Product.</p>
-          <FormButton size="sm" onClick={() => void refresh()}>Retry Product refresh</FormButton>
-        </>}
-        {reload === "done" && <p role="status">Product refreshed. Select the current record to check its guidance.</p>}
-        {(!reload || reload === "done") && <LookupProducts products={catalog.products} refresh={refresh}
-          followInitialLink={!reload} app={app} setApp={setApp} draft={draft} setDraft={setDraft} />}
-      </section>
-    </FormPage>
-  </FormScope>;
-}
-
-function LookupProducts({ products, refresh, followInitialLink, app, setApp, draft, setDraft }: {
-  products: LookupProduct[]; refresh: () => void; followInitialLink: boolean;
-  app: LookupEdition | undefined; setApp: (app?: LookupEdition) => void; draft: string; setDraft: (draft: string) => void;
-}) {
-  const { readProductLink, isDenied } = useBuildRequests();
+  });
   const { result, clear, run } = useLookupRead<ProductLinkResult>(refresh);
-  const [input, setInput] = useState("");
-  const [invalidLink, setInvalidLink] = useState(false);
-  const [product, setProduct] = useState<LookupProduct>();
-  const [history, setHistory] = useState<{
-    visit: HistoryVisit; product: LookupProduct; fromPreview: boolean; opener: HTMLElement | null; version: number;
-  }>();
-  const searchField = useRef<HTMLInputElement>(null);
-  const selectionHeading = useRef<HTMLHeadingElement>(null);
-  const lastProduct = useRef<LookupProduct | undefined>(undefined);
-  const listRows = useRef(new Map<string, HTMLButtonElement>());
+
+  const products = catalog.products;
   const selectionEdition = product && (product.app === "both" ? app : product.app);
+  const mapVisible = view === "home" || view === "product";
+  const chatVisible = view === "home" || view === "chats" || view === "settings";
+  const mapReady = !reload || reload === "done";
   const query = lookupQuery(input);
   const name = query && "alias" in query ? nameText(query.alias) : "";
   const listed = products.filter(item => visibleIn(item, app)).map(item => ({
@@ -117,13 +109,30 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
   const rows = matches.length ? [...matches, ...listed.filter(row => !row.nameMatch)] : listed;
 
   useLayoutEffect(() => {
-    if (product !== lastProduct.current && !history) selectionHeading.current?.focus();
-    lastProduct.current = product;
-  }, [product, history]);
+    if (view === "product" && product !== lastProduct.current && !history) selectionHeading.current?.focus();
+    lastProduct.current = view === "product" ? product : undefined;
+  }, [product, history, view]);
+
+  function navigate(next: OwnerView) {
+    setView(next);
+    if (next === "home" || next === "chats" || next === "settings") setChatView(next);
+    if (next !== "home" && next !== "product" && result?.status === "loading") clear();
+  }
+
   function chooseProduct(item: LookupProduct) {
+    navigate("product");
     setHistory(undefined);
     setProduct(item);
-    if (product === item) selectionHeading.current?.focus();
+    if (view === "product" && product === item) selectionHeading.current?.focus();
+  }
+
+  function selectProduct(item: LookupProduct) {
+    if (result?.status === "loading") clear();
+    if (view !== "product" || product !== item) chooseProduct(item);
+    else {
+      setProduct(undefined);
+      setHistory(undefined);
+    }
   }
 
   function filter(edition?: LookupEdition) {
@@ -161,17 +170,18 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
 
   const followHash = useCommittedCallback(() => {
     const hash = window.location.hash;
-    if (products.length && parseProductHash(hash)?.kind === "subject") {
+    if (mapReady && products.length && parseProductHash(hash)?.kind === "subject") {
+      navigate("product");
       setInput(hash);
       void find({ hash }, app);
     }
   });
   useEffect(() => {
-    if (followInitialLink) followHash();
+    followHash();
     const onHashChange = () => followHash();
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, [followInitialLink, followHash]);
+  }, [followHash]);
 
   function openHistory(item: LookupProduct, visit: HistoryVisit, fromPreview = false) {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -196,119 +206,159 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
       else selectionHeading.current?.focus();
     }} />;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
-  return <>
-    {(products.length > 0 || draft) && <div className="flex flex-wrap items-end gap-3">
-      <label className="block space-y-1 text-sm">
-        <span className="font-medium">Edition</span>
-        <select className="fm-field block" value={app ?? ""} onChange={event => {
-          const value = event.target.value;
-          filter(value === "estio" || value === "substo" ? value : undefined);
-        }}>
-          <option value="">All editions</option>
-          {editions.map(edition => <option key={edition} value={edition}>{editionName[edition]}</option>)}
-        </select>
-      </label>
-      {products.length > 0 && <form className="flex min-w-0 flex-wrap items-end gap-2" onSubmit={event => {
-        event.preventDefault();
-        submit();
-      }}>
-        <label className="block min-w-0 space-y-1 text-sm">
-          <span className="font-medium">Name, alias or subject link</span>
-          <input type="search" ref={searchField} className="fm-field block w-full" value={input} onChange={event => {
-            clear();
-            setInvalidLink(false);
-            setInput(event.target.value);
-          }} />
-        </label>
-        <FormButton type="submit" size="sm">Find product</FormButton>
-      </form>}
-    </div>}
-    {invalidLink && <p role="alert">Enter a product name, alias or link that begins with #!subject/.</p>}
-    {result?.status === "loading" && <p role="status">Finding product…</p>}
-    {result?.status === "error" && <p role="alert">Couldn’t find a confirmed product for this link. Check the entry and try again.</p>}
-    {linkState === "choose-app" && <div className="flex flex-wrap items-center gap-2">
-      <p role="status">Choose an edition to find this product.</p>
-      {editions.map(edition => <FormButton key={edition} size="sm" onClick={() => {
-        searchField.current?.focus();
-        filter(edition);
-        submit(edition);
-      }}>Find in {editionName[edition]}</FormButton>)}
-    </div>}
-    {linkState === "review" && <p role="status">This link needs review before DearBuild can identify a product.</p>}
-    {linkState === "unknown" && <p role="status">
-      {matches.length ? "No approved alias matches this entry." : "No confirmed product matches this entry."}
-    </p>}
-    {matches.length > 0 && <p role="status" className="text-sm font-medium">
-      {matches.length} current name {matches.length === 1 ? "match" : "matches"}.
-    </p>}
-    {listed.length ? <ul aria-label="Confirmed products" className="divide-y divide-form-line rounded-lg border border-form-line">
-      {rows.map(({ item, nameMatch }) => <li key={item.id} className={nameMatch ? "bg-form-soft" : undefined}>
-        <FormButton size="sm" variant="ghost" className="!h-auto min-h-11 w-full !justify-start !whitespace-normal rounded-none !px-3 !py-2 text-left"
-          ref={element => { if (element) listRows.current.set(item.id, element); else listRows.current.delete(item.id); }}
-          aria-expanded={product === item} aria-controls={product === item ? "lookup-product-details" : undefined}
-          onClick={() => {
-            if (result?.status === "loading") clear();
-            if (product === item) {
-              setProduct(undefined);
-              setHistory(undefined);
-            } else chooseProduct(item);
-          }}>
-          <span className="min-w-0">
-            <span className="block font-medium">{item.name}</span>
-            <span className="block text-xs text-muted-foreground">{item.primaryArea} · {scopeName[item.app]} · {item.kind}</span>
-            {nameMatch && <span className="block text-xs text-muted-foreground">ID {item.id}</span>}
-          </span>
-        </FormButton>
-      </li>)}
-    </ul> : <p>{products.length ? "No confirmed products in this edition." : "No confirmed products yet."}</p>}
+  const workView = view === "home" || view === "work" || view === "playbook" || view === "settings" ? view : undefined;
+  return <OwnerDashboardShell view={view} setView={navigate} app={app} setApp={filter}>
+    <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
+      <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
+        <OwnerChat contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
+          if (value === draft) return;
+          clearPreviewHistory();
+          setPreviewVersion(version => version + 1);
+          setDraft(value);
+        }} />
+      </div>
 
-    {!products.length && <p className="text-sm text-muted-foreground">
-      Search and guidance are available after the first feature or process is confirmed. This view cannot create or approve records.
-    </p>}
+      <div hidden={!workView} className="min-w-0">
+        <section aria-labelledby={view === "home" ? "owner-needs-you" : undefined}
+          className="space-y-2 rounded-form-block border border-form-line bg-form-surface p-3 sm:space-y-3 sm:p-4">
+          {view === "home" && <div className="flex items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-notice-bg text-form-notice">
+              <ClipboardCheck className="size-4" aria-hidden="true" />
+            </span>
+            <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
+          </div>}
+          {workView && <OwnerPanels view={workView} app={app} />}
+          {pilotSetup && <div hidden={view !== "home" && view !== "settings"}>
+            <div className="rounded-form-field border border-form-line bg-form-soft px-3 py-2 has-[section>button:only-child]:flex has-[section>button:only-child]:flex-wrap has-[section>button:only-child]:items-center has-[section>button:only-child]:justify-between has-[section>button:only-child]:gap-2">
+              <h3 className="text-sm font-medium">{products.length ? "Pilot proposals" : "Pilot setup"}</h3>
+              <PilotSetup populated={!!products.length} onFeaturesConfirmed={() => void refresh()} />
+            </div>
+          </div>}
+        </section>
+      </div>
+    </div>
 
-    {product && <section id="lookup-product-details" aria-labelledby="lookup-selection-title" className="space-y-3 rounded-lg border border-form-line p-4 text-sm">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          {(input.trim() || invalidLink) && <p className="text-xs text-muted-foreground">Open product</p>}
-          <h3 id="lookup-selection-title" ref={selectionHeading} tabIndex={-1} className="text-base font-semibold">{product.name}</h3>
-          <p className="text-muted-foreground">{scopeName[product.app]} · Product revision {product.revision}</p>
+    <div hidden={!mapVisible} className="min-w-0">
+      <section aria-labelledby="lookup-products-title" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-0">
+            <h2 id="lookup-products-title" ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight">Product</h2>
+            {mapReady && listed.length > 0 && <p className="text-sm text-form-muted">
+              {listed.length} confirmed {listed.length === 1 ? "record" : "records"}
+            </p>}
+          </div>
+          {view === "product" && mapReady && (products.length > 0 || draft) &&
+            <FormButton size="sm" variant="ghost" onClick={() => previewRegion.current?.focus()}>Go to guidance preview</FormButton>}
+          {mapReady && products.length > 0 && <form className="flex w-full min-w-0 items-center gap-2 sm:w-auto"
+            role="search" aria-label="Product" onSubmit={event => {
+              event.preventDefault();
+              submit();
+            }}>
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">Name, alias or subject link</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-form-muted" aria-hidden="true" />
+              <input type="search" ref={searchField} placeholder="Name, alias or subject link"
+                className="fm-field block min-h-11 w-full !rounded-lg !pl-9 text-sm sm:w-64" value={input} onChange={event => {
+                  clear();
+                  setInvalidLink(false);
+                  setInput(event.target.value);
+                }} />
+            </label>
+            <FormButton type="submit" size="sm" className="min-h-11 shrink-0">Find product</FormButton>
+          </form>}
         </div>
-        <FormButton size="sm" variant="ghost" onClick={() => {
-          if (result?.status === "loading") clear();
-          listRows.current.get(product.id)?.focus();
-          setProduct(undefined);
-          setHistory(undefined);
-        }}>Close product</FormButton>
-      </div>
-      {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}`}
-        product={product} app={selectionEdition} refresh={refresh} openCitation={citation => openCitation(citation, product)} /> :
-        <div className="flex flex-wrap items-center gap-2">
-          <p>Choose an edition for this shared product.</p>
-          {editions.map(edition => <FormButton key={edition} size="sm" onClick={() => {
-            selectionHeading.current?.focus();
+        {reload === "loading" && <p role="status">Product changed. Refreshing records…</p>}
+        {reload === "failed" && <>
+          <p role="alert">Couldn’t refresh Product.</p>
+          <FormButton size="sm" onClick={() => void refresh()}>Retry Product refresh</FormButton>
+        </>}
+        {reload === "done" && <p role="status">Product refreshed. Select the current record to check its guidance.</p>}
+        {invalidLink && <p role="alert">Enter a product name, alias or link that begins with #!subject/.</p>}
+        {result?.status === "loading" && <p role="status">Finding product…</p>}
+        {result?.status === "error" && <p role="alert">Couldn’t find a confirmed product for this link. Check the entry and try again.</p>}
+        {linkState === "choose-app" && <div className="flex flex-wrap items-center gap-2">
+          <p role="status">Choose an edition to find this product.</p>
+          {ownerEditions.map(edition => <FormButton key={edition} size="sm" onClick={() => {
+            searchField.current?.focus();
             filter(edition);
-          }}>{editionName[edition]}</FormButton>)}
+            submit(edition);
+          }}>Find in {editionName[edition]}</FormButton>)}
         </div>}
-      <div className="flex flex-wrap gap-2">
-        {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
-          Decisions and feedback
-        </FormButton>}
-        {product.app === "both" && <FormButton size="sm" onClick={() => openHistory(product, { scope: "both" })}>
-          Shared decisions and feedback
-        </FormButton>}
-      </div>
-      {historyPanel}
-    </section>}
+        {linkState === "review" && <p role="status">This link needs review before DearBuild can identify a product.</p>}
+        {linkState === "unknown" && <p role="status">
+          {matches.length ? "No approved alias matches this entry." : "No confirmed product matches this entry."}
+        </p>}
+        {mapReady && matches.length > 0 && <p role="status" className="text-sm font-medium">
+          {matches.length} current name {matches.length === 1 ? "match" : "matches"}.
+        </p>}
 
-    {(products.length > 0 || draft) && <LookupPreview key={`${product?.id ?? ""}:${product?.revision ?? ""}:${app ?? ""}`}
-      app={selectionEdition ?? app} product={product} products={products} draft={draft} setDraft={setDraft}
-      refresh={refresh} clearPreviewHistory={clearPreviewHistory}
-      openCitation={(citation, item) => openCitation(citation, item, true)}
-      selectSuggestion={item => {
-        if (isDenied()) return;
-        if (result?.status === "loading") clear();
-        chooseProduct(item);
-      }} />}
-    {!product && historyPanel}
-  </>;
+        <div hidden={view !== "product"} className="space-y-3">
+          {product && <section id="lookup-product-details" aria-labelledby="lookup-selection-title" className="space-y-3 rounded-form-block border border-form-line bg-form-surface p-4 text-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                {(input.trim() || invalidLink) && <p className="text-xs text-muted-foreground">Open product</p>}
+                <h3 id="lookup-selection-title" ref={selectionHeading} tabIndex={-1} className="text-base font-semibold">{product.name}</h3>
+                <p className="text-muted-foreground">{scopeName[product.app]} · Product revision {product.revision}</p>
+              </div>
+              <FormButton size="sm" variant="ghost" onClick={() => {
+                if (result?.status === "loading") clear();
+                listRows.current.get(product.id)?.focus();
+                setProduct(undefined);
+                setHistory(undefined);
+              }}>Close product</FormButton>
+            </div>
+            {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}`}
+              product={product} app={selectionEdition} refresh={refresh} openCitation={citation => openCitation(citation, product)} /> :
+              <div className="flex flex-wrap items-center gap-2">
+                <p>Choose an edition for this shared product.</p>
+                {ownerEditions.map(edition => <FormButton key={edition} size="sm" onClick={() => {
+                  selectionHeading.current?.focus();
+                  filter(edition);
+                }}>{editionName[edition]}</FormButton>)}
+              </div>}
+            <div className="flex flex-wrap gap-2">
+              <FormButton size="sm" icon={<Sparkles aria-hidden="true" />} onClick={() => {
+                requestContext(value => value + 1);
+                if (selectionEdition) setApp(selectionEdition);
+                navigate("home");
+                requestAnimationFrame(() => composer.current?.querySelector("textarea")?.focus());
+              }}>Ask AI about this</FormButton>
+              {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
+                Decisions and feedback
+              </FormButton>}
+              {product.app === "both" && <FormButton size="sm" onClick={() => openHistory(product, { scope: "both" })}>
+                Shared decisions and feedback
+              </FormButton>}
+            </div>
+            {historyPanel}
+          </section>}
+        </div>
+        {mapReady && (listed.length
+          ? <OwnerProductMap rows={rows} selected={view === "product" ? product : undefined} compact={view === "home"}
+            select={selectProduct} registerRow={(id, element) => {
+              if (element) listRows.current.set(id, element);
+              else listRows.current.delete(id);
+            }} showArea={area => {
+              navigate("product");
+              requestAnimationFrame(() => document.getElementById(`owner-product-${area}`)?.focus());
+            }} />
+          : <p className="rounded-form-block border border-form-line bg-form-surface p-4 text-sm text-form-muted">
+            {products.length ? "No confirmed products in this edition." : "No confirmed products yet."}
+          </p>)}
+
+        <div hidden={view !== "product"} className="min-w-0 scroll-mt-4" ref={previewRegion} tabIndex={-1}>
+          {mapReady && (products.length > 0 || draft) && <LookupPreview key={JSON.stringify([product?.id, product?.revision, app, previewVersion])}
+            app={selectionEdition ?? app} product={product} products={products} draft={draft} setDraft={setDraft}
+            refresh={refresh} clearPreviewHistory={clearPreviewHistory}
+            openCitation={(citation, item) => openCitation(citation, item, true)}
+            selectSuggestion={item => {
+              if (isDenied()) return;
+              if (result?.status === "loading") clear();
+              chooseProduct(item);
+            }} />}
+          {!product && historyPanel}
+        </div>
+      </section>
+    </div>
+  </OwnerDashboardShell>;
 }

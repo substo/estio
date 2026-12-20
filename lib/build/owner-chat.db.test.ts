@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { reviewFixture, origin } from "./review-authority.test.fixture";
+import { chatSnapshot } from "./owner-chat-api";
+import { runChatPoll } from "../../scripts/build/owner-chat-bridge";
+
+const bin = process.env.DEARBUILD_TEST_PG_BIN;
+test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fixture", { skip: !bin }, async t => {
+  const { request, sql, db } = await reviewFixture(t, bin!);
+  sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
+  sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
+  const model = "test-model", secret = randomBytes(32).toString("hex");
+  Object.assign(process.env, {
+    DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_PILOT_SETUP_ENABLED: "1",
+    DEARBUILD_CHAT_RELAY_SECRET: secret, DEARBUILD_CHAT_MODELS: model, DEARBUILD_OWNER_CHAT_ENABLED: "0"
+  });
+  const { POST } = await import("../../app/api/build/owner-chat/route");
+  const { POST: worker } = await import("../../app/api/build/chat-relay/route");
+  const { POST: setup } = await import("../../app/api/build/pilot-setup/route");
+  const req = (input: unknown, path = "owner-chat") => request({
+    url: origin + "/api/build/" + path, body: JSON.stringify(input),
+    headers: {
+      "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
+      "x-forwarded-port": "443", "x-studio-tenant": null, cookie: "__session=fixture"
+    }
+  });
+  const relayRequest = (input: unknown, key = secret) => new Request(origin + "/api/build/chat-relay", {
+    method: "POST",
+    headers: { host: "estio.co", "content-type": "application/json", authorization: "Bearer " + key }, body: JSON.stringify(input)
+  });
+  async function relay(input: unknown) {
+    const response = await worker(relayRequest(input));
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  async function query(input: unknown) {
+    const res = await POST(req(input));
+    assert.equal(res.status, 200);
+    return chatSnapshot.parse(await res.json());
+  }
+  const poll = { action: "poll", models: [model] }, list = { action: "list" };
+  assert.equal((await POST(req(list))).status, 404);
+  assert.equal((await worker(relayRequest(poll))).status, 404);
+  process.env.DEARBUILD_OWNER_CHAT_ENABLED = "1";
+  assert.equal((await worker(relayRequest(poll, "bad"))).status, 404);
+  assert.equal((await POST(req({ ...list, projectId: "outside" }))).status, 400);
+  assert.equal((await query(list)).online, false);
+  const catalog = await (await setup(req({ action: "preview" }, "pilot-setup"))).json();
+  assert.ok(catalog.digest);
+  assert.equal((await setup(req({ action: "confirm-features", digest: catalog.digest }, "pilot-setup"))).status, 200);
+  const feature = catalog.features.find((f: { name: string }) => f.name === "Import video");
+  const threadId = randomUUID(), turnId = randomUUID(), question = "What happens if I paste a URL twice?";
+  const send = { action: "send", threadId, turnId, question, app: "estio", model, previous: null, product: { id: feature.id, revision: 1 } };
+  assert.equal((await POST(req(send))).status, 409);
+  assert.equal(await relay(poll), null);
+  assert.equal((await query(list)).online, true);
+  assert.equal((await POST(req({ ...send, model: "unapproved" }))).status, 409);
+  assert.equal((await POST(req({ ...send, product: { id: feature.id, revision: 2 } }))).status, 409);
+  const first = await query(send);
+  assert.equal(first.thread?.turns[0].status, "queued");
+  assert.equal((await query(send)).thread?.turns.length, 1);
+  assert.equal((await POST(req({ ...send, question: "changed" }))).status, 409);
+  const dir = realpathSync(mkdtempSync("/tmp/ask-ai-fixture-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = dir + "/root", checkout = dir + "/tree", projectId = "test-t3-project";
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+  git("init", root);
+  git("-C", root, "remote", "add", "origin", "https://github.com/substo/estio.git");
+  git("-C", root, "-c", "user.name=fixture", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
+  git("-C", root, "worktree", "add", "-b", "build/ask-test", checkout);
+  const config = { root, checkout, directory: dir, projectId, models: [model] };
+  const remote = "local-t3", prompts: string[] = [];
+  let run: string | null = null, opens = 0, mismatch = false;
+  async function call(tool: string, args: Record<string, unknown>) {
+    const thread = {
+      threadId: remote, projectId, providerInstanceId: "codex", model, runtimeMode: "approval-required",
+      interactionMode: "plan", parentThreadId: null, settled: false, snoozed: false, latestRunId: run,
+      status: run ? "completed" : "idle", itemCount: prompts.length * 2, runCount: prompts.length,
+      archived: false, activeRunId: null, pendingRequestCount: 0, worktreePath: checkout, branch: "build/ask-test"
+    };
+    switch (tool) {
+      case "t3_project_list": return { projects: [{ id: projectId, workspaceRoot: root }], nextCursor: null };
+      case "orchestrator_capabilities": return { providers: [{ providerInstanceId: "codex", models: [{ id: model }] }] };
+      case "t3_thread_launch":
+        opens++; assert.equal(args.message, undefined); assert.equal(args.runtimeMode, "approval-required");
+        assert.equal(args.interactionMode, "plan");
+        return { projectId, threadId: remote, runId: null, modelSelection: args.modelSelection };
+      case "t3_thread_list": return { threads: [{ ...thread, projectId: mismatch ? "wrong" : projectId }], nextCursor: null };
+      case "t3_thread_read": return {
+        thread, recentRuns: run ? [{ runId: run, model, providerInstanceId: "codex", status: "completed" }] : [],
+        items: run ? [{
+          type: "assistant_message", runId: run, sourceThreadId: remote, visibility: "local", text: "Answer " + prompts.length,
+          status: "completed", textTruncated: false, position: prompts.length * 2
+        }] : []
+      };
+      case "t3_thread_send":
+        assert.equal(args.threadId, remote);
+        prompts.push(String(args.message)); run = randomUUID();
+        return { threadId: remote, runId: run, delivery: "started" };
+      case "t3_thread_wait": return { runId: run, status: "completed", timedOut: false };
+      default: throw new Error("Unexpected call");
+    }
+  }
+  const read = { action: "read", threadId };
+  let lost = true;
+  await runChatPoll(config, call, async input => {
+    const result = await relay(input);
+    if (input.action === "finish" && lost) { lost = false; throw new Error("lost acknowledgement"); }
+    return result;
+  });
+  assert.equal((await query(read)).thread?.turns[0].answer, "Answer 1");
+  assert.ok(prompts[0].endsWith(question));
+  assert.match(prompts[0], /Import video/);
+  const follow = { ...send, question: "Please explain.", previous: turnId, product: null, turnId: randomUUID() };
+  await query(follow);
+  assert.equal((await POST(req({ ...follow, previous: null }))).status, 409);
+  assert.equal((await query(follow)).thread?.turns.length, 2);
+  await runChatPoll(config, call, relay);
+  assert.equal(opens, 1);
+  assert.equal(prompts.length, 2);
+  assert.equal((await query(read)).thread?.turns[1].answer, "Answer 2");
+  assert.equal((await POST(req({ ...follow, turnId: randomUUID() }))).status, 409);
+  await query({ ...follow, previous: follow.turnId, turnId: randomUUID() });
+  mismatch = true;
+  await assert.rejects(runChatPoll(config, call, relay));
+  assert.equal(prompts.length, 2);
+  assert.equal((await query(read)).thread?.turns[2].status, "blocked");
+  await query({ ...send, threadId: randomUUID(), turnId: randomUUID() });
+  const claims = await Promise.all([relay(poll), relay(poll)]);
+  assert.equal(claims.filter(Boolean).length, 1);
+  const { id, claim } = claims.find(Boolean);
+  assert.ok(!JSON.stringify(claims).includes(question));
+  const release = { action: "release", id, claim, thread: "other" };
+  assert.equal((await worker(relayRequest({ ...release, claim: randomUUID() }))).status, 409);
+  assert.equal((await worker(relayRequest({ ...release, thread: remote }))).status, 409);
+  await relay(release);
+  assert.equal((await worker(relayRequest(release))).status, 409);
+  sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+  assert.equal((await POST(req(read))).status, 403);
+  assert.equal((await worker(relayRequest({ action: "finish", id, claim, thread: "other", run: "r", answer: "late" }))).status, 409);
+  assert.equal(await db.buildJob.count(), 0);
+  assert.equal(await db.buildTalk.count(), 0);
+});

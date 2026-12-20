@@ -1,0 +1,23 @@
+import { chatRequest } from "@/lib/build/owner-chat-api";
+import { ChatConflict, chatPolicy, ownerChat } from "@/lib/build/owner-chat-store";
+import { readOwnerRequest } from "@/lib/build/owner-request";
+import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "private, no-store" };
+const fail = (status: number) => Response.json({ error: "Ask AI unavailable" }, { status, headers });
+
+export async function POST(request: Request) {
+  const config = chatPolicy();
+  if (!config) return fail(404);
+  try {
+    return await withOwnerLookup(request, "POST", async (actor, check) => {
+      const input = await readOwnerRequest(request, chatRequest).catch(() => null);
+      if (!input) return fail(400);
+      return Response.json(await ownerChat(input, actor, check, config), { headers });
+    });
+  } catch (error) {
+    return fail(error instanceof BuildForbidden ? 403 : error instanceof ChatConflict ? 409 : 503);
+  }
+}

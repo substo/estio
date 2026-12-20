@@ -176,7 +176,7 @@ async function checkEdition({ page, next, noMoreCalls }: Visit, app: Edition) {
   if (estio) await pending.getByText(libraryRules.proposed, { exact: true }).waitFor();
   await button("Close history").press("Enter");
   assert.equal(await draft.inputValue(), question);
-  const commands = /Send|Start|Queue|Approve|Settings|Saved comments|Design|^Review|Create|File|Edit|Archive/i;
+  const commands = /Send|Start|Queue|Approve|Saved comments|Design|^Review|Create|File|Edit|Archive/i;
   assert.equal(await page.getByRole("button", { name: commands }).count(), 0);
   assert.equal(await page.getByRole("link").count(), 0);
   await page.clock.fastForward(61_000);
@@ -187,7 +187,7 @@ async function checkQuestionFirst({ page, next, noMoreCalls }: Visit) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const edition = page.getByRole("combobox", { name: "Edition" });
   const draft = page.getByRole("textbox", { name: "Question", exact: true });
-  const products = page.getByRole("list", { name: "Confirmed products" });
+  const products = page.getByRole("region", { name: "Confirmed products" });
   const preview = page.getByRole("region", { name: "Ask a question" });
   const overview = page.getByRole("region", { name: "Product overview" });
   const entries = page.getByRole("region", { name: "Estio decisions and feedback" });
@@ -213,6 +213,7 @@ async function checkQuestionFirst({ page, next, noMoreCalls }: Visit) {
   }
 
   assert.partialDeepStrictEqual((await next("GET /api/build")).output, { mode: "lookup-only" });
+  await button("Product").press("Enter");
   await edition.selectOption("estio");
   assert.equal(await page.getByRole("searchbox", { name: "Name, alias or subject link" }).inputValue(), "");
   await unselected();

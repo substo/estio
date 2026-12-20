@@ -1,0 +1,345 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
+import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
+import { chatRequest } from "@/lib/build/owner-chat-api";
+import type { LookupProduct } from "./owner-lookup-read";
+import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
+import { useCommittedCallback } from "./use-committed-callback";
+
+type Edition = ChatSummary["app"];
+type OwnerChatProps = {
+  contextRequest?: number;
+  navigate?: (view: "chats" | "settings") => void;
+  view: "home" | "chats" | "settings";
+  app?: Edition;
+  product?: LookupProduct;
+  draft: string;
+  setDraft: (value: string) => void;
+};
+
+const editionName = { estio: "Estio", substo: "Substo" };
+const modelKey = "dearbuild.ask-ai.model";
+const questionLimit = 8000;
+const conversationLimit = 50;
+const panel = "min-w-0 rounded-2xl bg-form-surface p-3 sm:p-5";
+const heading = "text-lg font-semibold tracking-tight text-form-ink";
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+function isInEdition(product: LookupProduct, app?: Edition) {
+  return product.app === "both" || product.app === app;
+}
+
+function canSubmit(question: string) {
+  return question.length <= questionLimit && !!question.trim() && !/[\0\uD800-\uDFFF]/u.test(question);
+}
+
+export function OwnerChat({ contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+  const session = useOwnerChatSession();
+  const [chosenModel, setChosenModel] = useState("");
+  const [localEdition, setLocalEdition] = useState<Edition>();
+  const [removedProduct, setRemovedProduct] = useState("");
+  const [homeThread, setHomeThread] = useState<string>();
+  const [selection, setSelection] = useState<ChatSummary>();
+  const [replies, setReplies] = useState<Record<string, string>>({});
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const chatList = useRef<HTMLUListElement>(null);
+  const returnRow = useRef<string>(null);
+  const focusDetail = useRef(false);
+
+  useEffect(() => {
+    try { setChosenModel(window.localStorage.getItem(modelKey) ?? ""); } catch { /* The preference can stay in this tab. */ }
+  }, []);
+
+  const clearHomeDraft = useCommittedCallback((sent: string) => {
+    if (draft === sent) setDraft("");
+  });
+  const edition = app ?? localEdition;
+  const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
+  const context = product && productKey !== removedProduct ? product : undefined;
+  const currentModel = session.snapshot?.models.includes(chosenModel) ? chosenModel : "";
+  const models = session.snapshot?.models ?? [];
+  const online = session.availability === "ready" && session.snapshot?.online === true;
+  const canSend = online && !session.busy && !session.recovery;
+  const readingSelection = session.busy?.action === "read" && session.busy.threadId === selection?.id;
+  const thread = selection ? session.threads[selection.id] : undefined;
+  const latest = thread?.turns.at(-1);
+  const canReply = !!thread && thread.turns.length < conversationLimit && latest?.status === "answered";
+  const homeLatest = homeThread ? session.threads[homeThread]?.turns.at(-1) : undefined;
+  const summary = session.snapshot?.threads.find(item => item.id === selection?.id) ?? selection;
+  const replyModelAvailable = !!summary && models.includes(summary.model);
+
+  useEffect(() => {
+    if (view !== "chats") return;
+    if (selection && focusDetail.current) {
+      focusDetail.current = false;
+      headingRef.current?.focus();
+    } else if (!selection && returnRow.current) {
+      const row = chatList.current?.querySelector<HTMLButtonElement>(`[data-chat-id="${CSS.escape(returnRow.current)}"]`);
+      returnRow.current = null;
+      (row?.disabled ? headingRef.current : row ?? headingRef.current)?.focus();
+    }
+  }, [selection, view]);
+
+  function chooseModel(model: string) {
+    setChosenModel(model);
+    try { window.localStorage.setItem(modelKey, model); } catch { /* The preference can stay in this tab. */ }
+  }
+
+  function start() {
+    if (!canSend || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    const input = chatRequest.safeParse({
+      action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question: draft,
+      app: edition, product: context ? { id: context.id, revision: context.revision } : null, model: currentModel,
+    });
+    if (!input.success || input.data.action !== "send") return;
+    void session.send(input.data, threadId => {
+      setHomeThread(threadId);
+      clearHomeDraft(draft);
+    });
+  }
+
+  function reply() {
+    if (!canSend || !summary || !latest || !canReply || !replyModelAvailable) return;
+    const question = replies[summary.id] ?? "";
+    if (!canSubmit(question)) return;
+    const input = chatRequest.safeParse({
+      action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id, question,
+      app: summary.app, product: null, model: summary.model,
+    });
+    if (!input.success || input.data.action !== "send") return;
+    void session.send(input.data, () => {
+      setReplies(current => current[summary.id] === question ? { ...current, [summary.id]: "" } : current);
+    });
+  }
+
+  const status = session.availability === "checking" ? "Checking connection…"
+    : session.availability === "disabled" ? "Pilot setup required"
+    : session.availability === "error" ? "Connection status unavailable"
+    : online ? "Mac online" : "Mac offline";
+  const guidance = session.availability === "checking" ? "Checking whether Ask AI is ready."
+    : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
+    : !online ? "Check the Mac connection in Settings."
+    : !models.length ? "No pilot models are available. See Settings."
+    : !currentModel ? "Choose a model for this conversation."
+    : !edition ? "Choose an edition."
+    : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
+    : `New chat uses ${currentModel}.`;
+
+  const notices = <>
+    {session.recovery && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-form-soft p-3">
+      <p role="status" className="text-sm">The send result is unknown. Check the conversation before sending again.</p>
+      <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.checkSend()}>Check sent question</FormButton>
+    </div>}
+    {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
+  </>;
+
+  if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
+    <div className="flex items-start gap-2.5 sm:gap-3">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-tile-blue text-form-accent sm:size-10 sm:rounded-xl">
+        <Sparkles aria-hidden="true" className="size-4 sm:size-5" />
+      </span>
+      <div>
+        <h2 className={heading}>Ask AI</h2>
+        <p className="text-sm text-form-muted">Explore product decisions and plans in a read-only chat.</p>
+      </div>
+      {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
+        aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
+        <span aria-hidden="true" className={`size-2 rounded-full ${online ? "bg-form-added" : "bg-form-muted"}`} />
+        T3 Code
+      </button>}
+    </div>
+    <Composer label="Question" placeholder="What would you like to understand or plan?" value={draft} setValue={setDraft}
+      ready={canSend && !!currentModel && !!edition && (!context || isInEdition(context, edition))}
+      busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
+      {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
+        : <label className="fm-label">
+          <span className="sr-only">Chat edition</span>
+          <select className="fm-field max-w-full" value={edition ?? ""} onChange={event => {
+            const value = event.target.value;
+            setLocalEdition(value === "estio" || value === "substo" ? value : undefined);
+          }}>
+            <option value="">Choose edition</option>
+            <option value="estio">Estio</option>
+            <option value="substo">Substo</option>
+          </select>
+        </label>}
+      {models.length > 0 && <select aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
+        value={currentModel} onChange={event => chooseModel(event.target.value)}>
+        <option value="">Choose model</option>
+        {models.map(m => <option key={m} value={m}>{m}</option>)}
+      </select>}
+      {context && <Chip className="min-w-0 max-w-full" aria-label={`Remove product context: ${context.name}`}
+        onClick={() => setRemovedProduct(productKey)}>
+        <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
+      </Chip>}
+    </Composer>
+    {notices}
+    {navigate && !homeLatest && !!session.snapshot?.threads.length &&
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+        <span className="text-form-muted">Recent chats</span>
+        {session.snapshot.threads.filter(t => !app || t.app === app).slice(0, 3).map(t =>
+          <button key={t.id} type="button" disabled={!!session.busy}
+            className="max-w-56 truncate rounded-full bg-form-soft px-3 py-1.5 text-left hover:underline"
+            onClick={() => { focusDetail.current = true; setSelection(t); navigate("chats"); void session.read(t.id); }}>
+            {t.title}
+          </button>)}
+      </div>}
+    {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
+      <h3 className="font-semibold">Latest question</h3>
+      <div role="log" aria-label="Latest question and reply" className="max-h-80 space-y-3 overflow-auto p-0.5">
+        <Turn turn={homeLatest} />
+      </div>
+      {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
+        onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
+      {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
+        const chat = session.snapshot?.threads.find(t => t.id === homeThread);
+        if (chat) { focusDetail.current = true; setSelection(chat); void session.read(chat.id); }
+        navigate("chats");
+      }}>Continue in Chats</FormButton> : <p className="text-sm text-form-muted">Open Chats to continue this conversation.</p>}
+    </div>}
+  </section>;
+
+  if (view === "settings") return <section aria-label="Ask AI settings" className={`${panel} space-y-4`}>
+    <h2 className={heading}>Ask AI settings</h2>
+    <div className="grid gap-3 md:grid-cols-2">
+      <div className="fm-panel content-start">
+        <h3 className="flex items-center gap-2 font-semibold"><Radio className="size-4 shrink-0" aria-hidden="true" /> T3 Code connection</h3>
+        <p role="status" className="flex items-center gap-2 text-sm text-form-body">
+          <span className={`size-2 shrink-0 rounded-full ${online ? "bg-form-added" : "bg-form-muted"}`} aria-hidden="true" />{status}
+        </p>
+        <p className="text-sm text-form-muted">{session.availability === "disabled"
+          ? "To launch Ask AI, enable pilot owner chat, set the allowed models, and start the chat relay on the pilot Mac. Then check the connection."
+          : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
+        <FormButton size="sm" className="justify-self-start" icon={<RefreshCw aria-hidden="true" />}
+          disabled={!!session.busy} onClick={() => void session.refresh()}>Check connection</FormButton>
+      </div>
+      <div className="fm-panel content-start">
+        <h3 className="flex items-center gap-2 font-semibold"><Cpu className="size-4 shrink-0" aria-hidden="true" /> Model</h3>
+        <label className="fm-label">
+          <span>Model for new chats</span>
+          <select className="fm-field !w-full" value={currentModel} disabled={!models.length}
+            onChange={event => chooseModel(event.target.value)}>
+            <option value="">{models.length ? "Choose a model" : "No models available"}</option>
+            {models.map(model => <option key={model} value={model}>{model}</option>)}
+          </select>
+        </label>
+        <p className="text-sm text-form-muted">This browser remembers your choice. Each existing chat keeps its original model.</p>
+      </div>
+    </div>
+    {notices}
+  </section>;
+
+  if (selection && summary && session.availability !== "disabled") {
+    const replyDraft = replies[summary.id] ?? "";
+    const replyHint = !online ? "Check the Mac connection in Settings."
+      : !replyModelAvailable ? "This conversation’s model is unavailable."
+      : isOngoing(latest) ? "Wait for the current answer before replying."
+      : !canReply ? "Start a new chat on Home to continue planning."
+      : undefined;
+    return <section aria-label="Conversation" className={`${panel} space-y-4`}>
+      <FormButton variant="ghost" size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={() => {
+        returnRow.current = selection.id;
+        setSelection(undefined);
+      }}>Back to chats</FormButton>
+      <div>
+        <h2 ref={headingRef} tabIndex={-1} className={`${heading} [overflow-wrap:anywhere]`}>{summary.title}</h2>
+        <p className="mt-1 text-sm text-form-muted [overflow-wrap:anywhere]">
+          {editionName[summary.app]} · {summary.model}{summary.productId && ` · ${product?.id === summary.productId ? product.name : "Product context"}`}
+        </p>
+      </div>
+      {notices}
+      {readingSelection && !thread && <p role="status" className="text-sm text-form-muted">Loading conversation…</p>}
+      {!thread && !readingSelection && <FormButton size="sm" disabled={!!session.busy}
+        onClick={() => void session.read(selection.id)}>Check conversation</FormButton>}
+      {thread && <>
+        <div role="log" aria-label="Questions and answers" className="space-y-5">
+          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} />)}
+        </div>
+        {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
+          onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
+        <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
+          setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
+          ready={canSend && canReply && replyModelAvailable}
+          busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />
+      </>}
+    </section>;
+  }
+
+  const conversations = [...session.snapshot?.threads ?? []].sort((a, b) => b.updated.localeCompare(a.updated));
+  return <section aria-label="Chats" className={`${panel} space-y-3`}>
+    <h2 ref={headingRef} tabIndex={-1} className={heading}>Chats</h2>
+    {notices}
+    {conversations.length > 0 ? <ul ref={chatList} role="list" className="divide-y divide-form-line">
+      {conversations.map(chat => <li key={chat.id}>
+        <ListRowButton className="w-full text-left" symbol={<MessageSquare aria-hidden="true" />} title={chat.title}
+          sub={`${editionName[chat.app]} · ${chat.model}`}
+          time={<time dateTime={chat.updated} className="hidden sm:inline">{dateFormat.format(new Date(chat.updated))}</time>}
+          disabled={!!session.busy}
+          onClick={() => {
+            focusDetail.current = true;
+            setSelection(chat);
+            void session.read(chat.id);
+          }} data-chat-id={chat.id} />
+      </li>)}
+    </ul> : session.availability === "ready" ? <EmptyState title="No conversations yet">Ask a question on Home to start a conversation.</EmptyState>
+      : <p role="status" className="text-sm text-form-muted">{status} {session.availability !== "checking" && "See Settings for connection details."}</p>}
+  </section>;
+}
+
+function Composer({ label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
+  label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
+  busy: boolean; submit: () => void; hint?: string; children?: ReactNode;
+}) {
+  const id = useId();
+  const invalid = !canSubmit(value) && !!value.trim();
+  const isQuestion = label === "Question";
+  return <form className={isQuestion ? "fm-panel !gap-2 !p-2.5 sm:!gap-3 sm:!p-4" : "fm-panel !gap-3"}
+    onSubmit={event => { event.preventDefault(); submit(); }}>
+    <label htmlFor={id} className="sr-only">{label}</label>
+    <textarea id={id} aria-describedby={`${id}-hint ${id}-length`} aria-invalid={invalid || undefined} rows={isQuestion ? 2 : 3}
+      className={`fm-field !text-base ${isQuestion ? "!min-h-20 sm:!min-h-24" : "!min-h-24"}`} placeholder={placeholder} value={value}
+      maxLength={questionLimit} onChange={event => setValue(event.target.value)} />
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
+      <div className="ml-auto flex items-center gap-2">
+        <span id={`${id}-length`} className={`text-xs tabular-nums text-form-muted ${isQuestion && value.length < 7200 ? "sr-only sm:not-sr-only" : ""}`}>
+          {value.length} / {questionLimit}
+        </span>
+        <FormButton type="submit" variant="primary" icon={<ArrowUp aria-hidden="true" />}
+          disabled={!ready || !canSubmit(value)} loading={busy}>{label === "Reply" ? "Send reply" : "Send question"}</FormButton>
+      </div>
+    </div>
+    <p id={`${id}-hint`} className="text-sm text-form-muted" hidden={!hint && !invalid}>
+      {invalid ? "Use up to 8000 characters of valid text." : hint}
+    </p>
+  </form>;
+}
+
+const turnStatus: Record<ChatTurn["status"], string> = {
+  queued: "Waiting for the Mac…",
+  sending: "Waiting for an answer…",
+  answered: "Answered",
+  uncertain: "The Mac could not confirm delivery.",
+  blocked: "The Mac could not answer this question.",
+};
+
+function Turn({ turn }: { turn: ChatTurn }) {
+  return <article className="space-y-3 [overflow-wrap:anywhere]">
+    <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
+      <p className="text-xs font-medium text-form-muted">You</p>
+      <p className="whitespace-pre-wrap text-sm text-form-ink">{turn.question}</p>
+    </div>
+    <div className="flex items-start gap-2.5">
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-form-tile-blue text-form-accent">
+        <Sparkles className="size-3.5" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 space-y-1">
+        <p className="text-xs font-medium text-form-muted">Ask AI</p>
+        {turn.answer === null ? <p className="text-sm text-form-muted">{turnStatus[turn.status]}</p>
+          : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
+      </div>
+    </div>
+  </article>;
+}

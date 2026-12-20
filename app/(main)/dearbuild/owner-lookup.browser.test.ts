@@ -84,7 +84,7 @@ const draft = (page: Page) => page.getByRole("textbox", { name: "Question", exac
 const count = (page: Page) => page.evaluate(() => window.dearBuildFixture.calls.length);
 const noControls = async (page: Page) => {
   assert.equal(await page.getByRole("link").count(), 0);
-  assert.equal(await page.getByRole("button", { name: /Send|Start|Queue|Approve|Settings|Saved comments|Design|^Review$|Create|File|Edit/i }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /Send|Start|Queue|Approve|Saved comments|Design|^Review$|Create|File|Edit/i }).count(), 0);
   assert.equal(await page.locator("[aria-keyshortcuts]").count(), 0);
 };
 
@@ -94,6 +94,7 @@ async function start(t: TestContext, width = 1440, hash = "", data: OwnerLookup 
   await call(page, 0);
   await reply(page, 0, 200, data);
   await page.getByRole("heading", { name: "Product", exact: true }).waitFor();
+  await button(page, "Product").press("Enter");
   return page;
 }
 
@@ -187,7 +188,7 @@ for (const width of [390, 1440]) {
     await draft(page).fill(question);
     await search(page).fill("  VIDEO  ");
     await page.getByText("1 current name match.", { exact: true }).waitFor();
-    const list = page.getByRole("list", { name: "Confirmed products" });
+    const list = page.getByRole("region", { name: "Confirmed products" });
     const row = list.getByRole("button", { name: /^Import video .*ID library-import$/ });
     assert.equal(await list.getByRole("button").first().textContent(), await row.textContent());
     assert.equal(await count(page), 1);
@@ -309,7 +310,7 @@ for (const width of [390, 1440]) test(`advisory citations stay unselected until 
   const app = width === 390 ? "estio" : "substo";
   const scope = width === 390 ? app : "both";
   const scopeLabel = width === 390 ? "Estio" : "Shared";
-  const confirmed = page.getByRole("list", { name: "Confirmed products" });
+  const confirmed = page.getByRole("region", { name: "Confirmed products" });
   const suggestion = page.getByText("Suggested subject · Import video", { exact: true });
   const selectSuggestion = button(page, "Select suggested product");
   await filter(page).selectOption(app);
@@ -626,8 +627,6 @@ for (const value of [
 test("an empty Product list has no creation actions, including with a forged URL selection", async t => {
   const page = await start(t, 390, "#raw-link", { ...lookup, products: [] });
   await page.getByText("No confirmed products yet.").waitFor();
-  await page.getByText("Private pilot · Read-only").waitFor();
-  await page.getByText(/This view cannot create or approve records/).waitFor();
   assert.equal(await button(page, "Find product").count(), 0);
   assert.equal(await draft(page).count(), 0);
   await noControls(page);
@@ -653,6 +652,7 @@ test("real Chrome sends the exact Origin for memory and link POSTs and rejects a
     }
     return route.abort();
   } });
+  await button(page, "Product").press("Enter");
   await filter(page).selectOption("estio");
   await draft(page).fill(question);
   await button(page, "Preview guidance").press("Enter");
