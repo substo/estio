@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { shareUrl } from "../../lib/auth/association-request";
 import { BuildForbidden } from "../../lib/build/project-access";
 import { approvalGate, grant, reviewReads, role } from "../../lib/build/review-guidance-admission.test.fixture";
 import { fixtureKeys, guidanceReviewFixture } from "../../lib/build/review-guidance.test.fixture";
@@ -9,19 +10,20 @@ import { admissionGrants, blue, green, purgeEphemeral, rehearsal } from "./opera
 test("approval commit, filtered recovery and exact read-only receipt", async t => {
   const fixture = await guidanceReviewFixture(t, process.env.DEARBUILD_TEST_PG_BIN!);
   const { dir, db, pg, socket, installAdmission, installGuidanceAdmission, blocked, session, eventId, make } = fixture;
-  const { operator, app, client, proofClient, setup, waitForLock, sampleGrant } = await approvalGate(t, fixture);
+  const { operator, app, client, proofClient, setup, waitForLock, sampleGrant, close } = await approvalGate(t, fixture);
   const { libraryGuidanceOwnerReview } = await import("../../lib/build/review-guidance-owner");
   const { readGuidanceAdmission } = await import("../../lib/build/review-guidance-admission");
   const { evidenceLogin } = await import("../../lib/build/review-guidance-evidence");
-  const installClosed = async () => {
-    installAdmission();
+  const configureClosed = async () => {
     setup(admissionGrants);
     assert.deepEqual(await app.$queryRaw`SELECT review_admission.sample(true)`, [{ sample: null }]);
     installGuidanceAdmission();
     setup(`GRANT USAGE ON SCHEMA review_admission TO ${role}; ${sampleGrant}`);
     assert.equal(await readGuidanceAdmission({ client }), null);
   };
-  await installClosed();
+  // The sharing fixture already installed and opened the gate. Drain it before setup.
+  await close();
+  await configureClosed();
 
   // Compare all rows, including exact timestamps, claims and accepted history.
   // Never emit even synthetic evidence in the report.
@@ -53,14 +55,17 @@ test("approval commit, filtered recovery and exact read-only receipt", async t =
   const deps = { ...reviewReads, client, proofClient, originals: fixture.sharing.originals,
     proofs: fixtureKeys("proof-1"), readRelease: rig.local };
   const review = (body: object) => libraryGuidanceOwnerReview(make(body), deps);
+  const { libraryGuidance } = await import("../../lib/build/review-guidance");
+  const submit = (body: object) => libraryGuidance(make(body, shareUrl), { ...fixture.shareDeps, readRelease: rig.local });
+  const readShare = () => readGuidanceAdmission({ client: fixture.sharing.client }, "share");
   const classificationRevision = await fixture.fileUnder(fixture.add);
   async function prepare(text: string) {
-    // The existing sharing fixture supplies its own simulated admission.
-    const sharing = await fixture.send({ action: "review", eventId, classificationRevision,
+    assert.deepEqual(await readShare(), await readGuidanceAdmission({ client }));
+    const sharing = await submit({ action: "review", eventId, classificationRevision,
       feedback: fixture.feedback, decision: { ...fixture.decision, text } });
     assert.ok(sharing?.status === "review");
     const { reviewed, reviewRef } = sharing;
-    assert.equal((await fixture.send({ action: "confirm", consent: "share-with-project", reviewed, reviewRef }))?.status, "saved");
+    assert.equal((await submit({ action: "confirm", consent: "share-with-project", reviewed, reviewRef }))?.status, "saved");
     const { draftEventId } = await db.buildReviewGuidanceConsent.findFirstOrThrow({ where: { consentId: reviewed.consentId } });
     const preview = await review({ action: "preview", eventId, classificationRevision, draftEventId,
       outcome: "accept", reason: "Preserve annotations." });
@@ -139,7 +144,8 @@ test("approval commit, filtered recovery and exact read-only receipt", async t =
       GRANT SELECT ON "BuildProjectMember","BuildOrigin","BuildEdition","BuildNode","BuildEdge","BuildControl",
         "BuildReviewNote","BuildReviewNoteAssociation","BuildReviewGuidanceConsent","BuildMemoryEvent" TO ${role};
       GRANT EXECUTE ON FUNCTION fixture_project(),fixture_owner_lock(text),fixture_receipt(uuid) TO ${role}`);
-    await installClosed();
+    installAdmission();
+    await configureClosed();
     await lease.close();
     await assert.rejects(lease.open(green), /Restored tickets/);
     await lease.close();
@@ -154,6 +160,14 @@ test("approval commit, filtered recovery and exact read-only receipt", async t =
     await lease.change("private-restore", async () => {
       setup("CREATE SCHEMA guidance_evidence AUTHORIZATION fixture_owner");
       restore("guidance_evidence");
+      // A filtered restore omits the private function ACL as well as the table grants.
+      const sharePrivilege = "SELECT has_function_privilege('serving','guidance_evidence.sample_share()','EXECUTE')";
+      assert.equal(setup(sharePrivilege), "t");
+      setup(`REVOKE ALL ON FUNCTION guidance_evidence.sample_share() FROM PUBLIC, serving;
+        GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_share;
+        GRANT EXECUTE ON FUNCTION guidance_evidence.sample_share() TO estio_guidance_share`);
+      assert.equal(setup(sharePrivilege), "f");
+      assert.equal(await readShare(), null);
       setup(`GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_review, estio_guidance_proof;
         GRANT SELECT ON guidance_evidence.original TO estio_guidance_review;
         GRANT SELECT, INSERT ON guidance_evidence.issuance, guidance_evidence.claim TO estio_guidance_proof`);
@@ -161,6 +175,7 @@ test("approval commit, filtered recovery and exact read-only receipt", async t =
     await assert.rejects(review(recover), BuildForbidden);
     await lease.close();
     assert.notEqual(await lease.open(green), next);
+    assert.deepEqual(await readShare(), await readGuidanceAdmission({ client }));
     assert.deepEqual(await review(pending), { status: "conflict" });
     session.sessionId = "after-restore";
     assert.deepEqual(await review(recover), receipt);
@@ -169,6 +184,7 @@ test("approval commit, filtered recovery and exact read-only receipt", async t =
     await lease.close();
     await lease.switchTo(blue);
     assert.notEqual(await lease.open(blue), first);
+    assert.deepEqual(await readShare(), await readGuidanceAdmission({ client }));
     assert.deepEqual(await review(recover), receipt);
     assert.equal(history(), archive!.history);
     await lease.close();
