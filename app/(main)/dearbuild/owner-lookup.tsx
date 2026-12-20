@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCommittedCallback } from "./use-committed-callback";
 import { FormButton, FormPage, FormScope } from "@/components/form";
 import type { OwnerLookup } from "@/lib/build/owner-lookup-api";
 import { parseProductHash, productLinkQuery, productLinkResult, type ProductLinkQuery, type ProductLinkResult } from "@/lib/build/product-links";
@@ -156,7 +157,7 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
     }
   }
 
-  const followHash = useEffectEvent(() => {
+  const followHash = useCommittedCallback(() => {
     const hash = window.location.hash;
     if (products.length && parseProductHash(hash)?.kind === "subject") {
       setInput(hash);
@@ -168,7 +169,7 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
     const onHashChange = () => followHash();
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, [followInitialLink]);
+  }, [followInitialLink, followHash]);
 
   function openHistory(item: LookupProduct, visit: HistoryVisit, fromPreview = false) {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;

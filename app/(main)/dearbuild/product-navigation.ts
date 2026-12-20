@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { useCommittedCallback } from "./use-committed-callback";
 import { id } from "@/lib/build/contract";
 import { defaultFilters, type Feature, type Filters } from "@/lib/build/features";
 import { productHash, productLinkResult, type ProductLinkResult, type ProductTarget } from "@/lib/build/product-links";
@@ -45,7 +46,7 @@ export function useProductNavigation(snapshot: ProductSnapshot | null, version: 
       lookup({ query: { hash: "#" + entry.id }, displayOnly: true }, filters.app);
     }
   }
-  const readHash = useEffectEvent(() => {
+  const readHash = useCommittedCallback(() => {
     if (location.hash) lookup({ query: { hash: location.hash } }, filters.app);
     else cancel();
   });
@@ -56,7 +57,7 @@ export function useProductNavigation(snapshot: ProductSnapshot | null, version: 
     const changed = () => readHash();
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
-  }, [ready]);
+  }, [ready, readHash]);
 
   useLayoutEffect(() => {
     if (!navigation || !snapshot) return;

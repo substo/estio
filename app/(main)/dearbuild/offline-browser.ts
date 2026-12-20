@@ -66,6 +66,9 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
           </Workspace>);
     ` },
     bundle: true, write: false, jsx: "automatic", platform: "browser", format: "esm",
+    // Match the App Router runtime. The top-level React package can expose newer hooks.
+    alias: { react: "next/dist/compiled/react", "react-dom": "next/dist/compiled/react-dom",
+      scheduler: "next/dist/compiled/scheduler" },
     define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [{
       name: "stub-design-router",

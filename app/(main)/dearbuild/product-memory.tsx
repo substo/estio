@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCommittedCallback } from "./use-committed-callback";
 import { FormButton } from "@/components/form";
 import { ownerMemoryProse, type OwnerMemoryRequest, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
@@ -279,8 +280,8 @@ function MemoryHistory({ target, session, isSelected, selection }: {
       if (current()) setBusy(false);
     }
   }
-  const openHistory = useEffectEvent(() => void load([0], false));
-  useEffect(() => { if (!selection) openHistory(); }, [selection]);
+  const openHistory = useCommittedCallback(() => void load([0], false));
+  useEffect(() => { if (!selection) openHistory(); }, [selection, openHistory]);
 
   const validWords = ownerMemoryProse.safeParse(draft.text).success;
   const validReason = ownerMemoryProse.safeParse(draft.reason).success;
