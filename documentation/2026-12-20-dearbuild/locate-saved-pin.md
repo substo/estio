@@ -57,3 +57,20 @@ The new journey passed 14 scenarios and the enclosing database and network check
 - The single seeded note and Build controls stayed unchanged. No map entry, job, conversation, memory event, filing, guidance permission, review, consent or routing record appeared.
 
 The first run pressed Enter before preparation finished. The fixture now waits for the enabled control. The denial cases also exposed an unnecessary Cancel after Issue and delayed document disposal during an owner read. The handoff now stops reservation cancellation after Issue and releases document evidence immediately on abort.
+
+## Combined verification
+
+Local candidate `839823c9` includes the handoff from `683ef323` at `2052ce69`. All 197 checks passed with zero skips. Strict targeted TypeScript and Git whitespace checks passed. Chrome ran with GPU acceleration disabled in the private copy. The candidate and legacy Prisma schemas retained the existing `SetNull` warning.
+
+Use the archive and serial test commands above with these suites. Include the Saved comments browser test and the serving evidence files in the focused compiler inputs.
+
+```zsh
+suites=(
+  'app/(main)/dearbuild/saved-comments.browser.test.ts'
+  tests/dearbuild-ingress/delivery/{saved-pin,reserved-picker,reserved}.browser.test.ts
+  tests/dearbuild-picker/{library-reopen,review-handshake,review-note-transport}.browser.test.ts
+  lib/build/{serving-review-evidence.db,review-launch-http.db,review-reserved-note.db,review-note-history.db,review-history-api.db,review-note}.test.ts
+)
+```
+
+The existing capture test and the saved placement test ran separately. The placement fixture started with a stored observation. It verified that the other tab received the placement once, without the private note ID, comment or goal. An ambiguous control required reattachment for that owner session. The serving check used the real database lock in a separate server test. The browser test still used simulated launch and release evidence.

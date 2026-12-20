@@ -31,3 +31,9 @@ Staged code tree `5904f23b848c6ef53f85af3d09a2064e3607fec2` passed **189 tests w
 - Both slots completed Begin, render, Collect, Issue, reserved Exchange and Save. An exact retry returned the same receipt. Denials returned no private details. Crossed requests, wrong routes, changed actions, invalid forms, mismatched renders, stale processes, altered files and a one-microsecond publication difference failed.
 - Reopening the gate during the reservation wait rolled back Begin. A drain, changed route or changed responding artifact during the admission lock wait prevented storage. An operator close timed out while a deferred trigger held the save at commit. The save completed, then closure succeeded.
 - A closed gate refused new work and retries. Switching slots at the same revision and returning to the exact original publication rejected earlier sessions and pending Exchange. Reopening identical files again required fresh admission. A new launch saved successfully.
+
+## Combined verification
+
+Local candidate `19efa27d` includes the server adapter from `5d18ad7e`. All 409 tests passed with zero skips. Add `lib/build/serving-review-evidence.db.test.ts` to the [400 owner and release checks](guidance-owner-review.md#combined-verification). The repeat used focused strict TypeScript, private PostgreSQL 17.10 and five isolated Prisma clients. Migration, restore and whitespace checks passed. Prisma retained the existing `SetNull` warning.
+
+The service rejected prior sessions on a slot change, a rollback to identical files and a new opening of the same publication. A fresh session saved successfully. The operator could close the gate after the deferred save committed. Request and response observations came from test code. This repeat did not exercise a real Next.js listener. Verify how Next.js represents the listener URL under Caddy before using the adapter in the application.

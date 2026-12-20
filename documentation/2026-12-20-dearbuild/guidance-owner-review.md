@@ -2,6 +2,8 @@
 
 Local candidate from `0d5ee3ae4ecb1ce348d456fabad74dbf97af0324`. **Keep sharing and review disconnected.** The [server operation](../../lib/build/review-guidance-owner.ts) has no route, UI, switch or production dependencies. It calls the existing [restricted operation](guidance-review-storage.md). No schema, migration, runtime grant or independent Product operation changed.
 
+**Update after 3.5f4c3.** The [approval admission reader](guidance-admission.md) replaces the simulated admission row and the injected `readAdmission` dependency described below. Keep `readRelease` independent. The original submission and proof retention still use test data.
+
 ## Internal handoff
 
 Pass an unread request and trusted dependencies to `libraryGuidanceOwnerReview`. The test uses the association POST envelope for its [owner gate](../../lib/build/review-note-history.ts). The association handler does not accept these actions. Use strict UTF-8 JSON within 65,536 bytes. Duplicate and unknown fields fail.

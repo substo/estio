@@ -43,3 +43,21 @@ Staged tree `9fcf2912e15450cb6082e79ddd52482dbf06b2b0` passed **337 tests with z
 - Restart and a filtered restore blocked access until reinitialization. An interrupted opening left the gate closed. Restored PUBLIC execution blocked approval even after a test opening. After grant repair and fresh admission, the owner recovered both receipts. The test rechecked the briefing and rejected prior pending confirmations.
 
 The tests simulated identity, release observations, private evidence and proof retention. They exercised no live role, shared database, agent, provider, application build or deployment. The next step is a disabled private handler with independently verified dependencies.
+
+## Combined verification
+
+Local candidate `839823c9` includes the new approval reader from `4b17216a`, the [serving adapter](serving-review-evidence.md) and [saved pin handoff](locate-saved-pin.md). All 241 server checks passed with zero skips. The five-client migration rehearsal, focused strict TypeScript and Git whitespace checks passed. The existing Prisma `SetNull` warning remains.
+
+Run the private procedure above with a 150-second timeout and the following suites.
+
+```zsh
+suites=(
+  lib/build/{review-guidance-review.db,review-guidance-service.db,review-guidance-consent.db,review-note-association.db,review-note-association-api.db}.test.ts
+  lib/build/{serving-review-evidence.db,review-guidance-owner.db,review-publication-admission.db,review-reserved-note.db,review-launch.db,review-launch-http.db,review-document-binding.db}.test.ts
+  lib/build/{review-note-transaction.db,release-evidence}.test.ts
+  lib/build/{briefing-assignment-flow.db,feature-comments.db,review-history-api.db,review-note}.test.ts
+  lib/build/{review-note-features.db,review-note-features-api.db,review-note-association-api,agent-briefing.db}.test.ts
+)
+```
+
+The operator could not change the release while a decision committed. When closure acquired the lock first, the owner could not commit the pending decision. Fresh authorization recovered the original receipt after reply loss. The briefing retained both citations and excluded private evidence. The PostgreSQL restart and filtered restore preserved the decisions. The test process kept its private evidence in memory. Application restart recovery remains unverified.

@@ -104,12 +104,15 @@ The [3.2j2b browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) then
 
 The [3.2k1 release lock](2026-12-20-dearbuild/publication-admission.md) starts closed. In PostgreSQL tests, a release change waited for an admitted save to commit. When the release change started first, the old tab could not save. Reopening the exact same build required a new Review. The deployment script and live handler do not use this lock yet.
 
-The [browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) still uses a test table for release checks. The release lock and browser results are separate. A restore limited to the public and studio schemas omits the lock, even when the migration ledger lists it. Recreate it closed in isolation and discard old launch tickets before considering a new opening.
+The [3.2k2a server test](2026-12-20-dearbuild/serving-review-evidence.md) combined the database lock with the local release files. A tab opened on blue could not save after a switch to green. Restoring the original blue release did not revive that tab. A new Review could save. The test supplied the incoming request and the identity of the responding application independently. It did not use a browser.
+
+The [browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) still uses a test table for release checks. The next test must connect these two paths. The [filing route test](2026-12-20-dearbuild/association-next-route.md) showed that Next.js can construct a local listener URL behind the proxy. Check the original request and the exact listener before accepting any internal URL. The public origin must remain Estio.
+
+A restore limited to the public and studio schemas omits the lock, even when the migration ledger lists it. Recreate it closed in isolation and discard old launch tickets before considering a new opening.
 
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
-| 3.2k2a | A | Compare the local release files with the locked publication and the actual document response. Reject mixed requests, stale files, drains and a changed generation even if the build is identical. |
-| 3.2k2b | A | Connect original request and render observations in an isolated Next.js test. Use the actual admission database through launch and save on both slots. Keep capture independent. |
+| 3.2k2b | A | Use Chrome, Caddy, Next.js and the release lock on each slot. Verify the original request, responding build, one saved note after a lost reply and no Review code on ordinary visits. Reject old tabs after rollback. Keep capture independent. |
 | 3.2k3 | A | Rehearse the operator sequence under the release lease. Close before changing files or routes. Drain old tickets and verify both slots across cutover, rollback and a filtered restore. Reopen only after independent checks. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
@@ -121,11 +124,14 @@ The first acceptance case starts in **Saved comments**. The owner opens a saved 
 
 The [3.5d1 view](2026-12-20-dearbuild/reopen-placement.md) followed a control after a move or label change in isolated browser tests. Missing or ambiguous controls required reattachment. Page and region observations showed text only. The view has no active page connection.
 
+The [3.5d2 handoff](2026-12-20-dearbuild/locate-saved-pin.md) rechecked the original note and opened a single marker in a separate Library tab. Only the exact saved placement crossed to Library. The note ID, comment and goal stayed in DearBuild. In the browser test the marker followed **Add source** across a rename and a smaller viewport. Two matching controls required reattachment. The original stayed unchanged.
+
+The test used a previously stored note and a test launcher. Production has no active **Locate in Library** action. The need to reattach persists for the current owner session in this document. A fresh document must check access and placement again.
+
 | Step | Model | Acceptance |
 | --- | --- | --- |
-| 3.5d2 | A | Recheck the original owner and exact saved selection before sending placement to one verified Library tab. Require new authorization after reload. Stop on revocation or replacement. Never put private data in URLs or browser storage. |
 | 3.5d3 | S | Add **Locate in Library** to the opened comment. Show when the current control cannot be verified. Preserve drafts and focus on return. |
-| 3.5d4 | A | Verify one saved observation from capture through a new Review. Test a renamed control, a missing control and a second tab. Require explicit reattachment and preserve the original placement in history. |
+| 3.5d4 | A | Save a new comment on **Add source**, end Review, then reopen it from **Saved comments**. Check a rename, missing control and competing tab. Keep the original unchanged. Require a deliberate new selection for reattachment. |
 
 The two comment views answer different questions. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) shows recent Library observations and lets the owner correct an assignment. [Filed comments](2026-12-20-dearbuild/feature-comments-view.md) starts at one confirmed feature. The owner can open an older observation even when 25 newer comments exist elsewhere. A rename keeps the link and identifies the earlier feature revision. A correction removes the observation from its former feature. Removing a filing preserves the original and the delivery history. The [shared revision check](2026-12-20-dearbuild/feature-comments-view.md#shared-revision-verification) prevents a delayed response in either view from restoring an older assignment.
 
@@ -145,13 +151,14 @@ The [3.5f4c2 service](2026-12-20-dearbuild/guidance-owner-review.md) verifies th
 
 **Before connecting the owner interface**, preserve the original submission evidence and review proof across restarts. The tests keep both in memory. An owner who reopens a filed comment needs to find the pending proposal without copying an event ID. Show the current filing separately from earlier submissions. Never reconstruct consent from a later version of the feature or let a receipt approve another proposal.
 
-The Library lock reader accepts only `estio_review_app`. The decision operation requires `estio_guidance_review`. A separate connection could release its lock before the decision commits. The owner test currently uses a simulated lock. Test a dedicated, read-only lock operation for the approval login. Do not share either login or grant permission to switch releases.
+The [3.5f4c3 approval check](2026-12-20-dearbuild/guidance-admission.md) now holds the release lock on the same connection that records the decision. Library saves, approvals and release switches use separate accounts. Reopening the same release invalidates outstanding previews. If the owner loses a reply after commit, recover the original receipt under fresh authorization. Never repeat an uncertain approval automatically.
+
+The original submission still needs its own release check in production. The approval service tests use the real database lock with simulated identity and release observations. Restarting PostgreSQL does not test the loss of the server's in-memory review evidence.
 
 **Before activation or recovery**, verify the database roles, grants, trigger status and all linked histories against trusted evidence. The migration preserves earlier approvals. In the upgrade test, the reader still showed a synthetic unauthorized approval as active. Keep sharing and connected guidance disabled if an approval lacks independent evidence. Preserve records for review.
 
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
-| 3.5f4c3 | A | Verify that the dedicated approval login can hold the release lock in the transaction that records the decision. Test both lock orders, revoked access, restart and restore. Preserve separate login permissions. |
 | 3.5f4c4 | A | Retain private evidence at submission and use it to verify the exact original on review. Test interrupted writes, tampering, role separation and recovery. Keep private prose out of project records. |
 | 3.5f4c5 | A | Persist review issuance and single-use claims across processes. Test expiry, rotation, concurrent confirmations and recovery after rollback or lost replies. Require fresh confirmation if no committed receipt exists. |
 | 3.5f4d | A | Connect submission, pending proposal lookup, review and recovery behind a disabled private handler. Verify origin, current authority and both release locks. Preserve receipt recovery after correction or removal. |

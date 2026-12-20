@@ -179,6 +179,8 @@ The [sharing service](2026-12-20-dearbuild/guidance-service.md) links the new fe
 
 The [offline owner review](2026-12-20-dearbuild/guidance-owner-review.md) previews one pending rule and the feedback it cites. The original owner separately confirms acceptance or dismissal with a project-visible reason. The [database operation](2026-12-20-dearbuild/guidance-review-storage.md) checks the original owner and current filing. Only acceptance adds guidance to Estio briefings. A later filing correction preserves that decision. No application endpoint offers this review yet.
 
+The [approval test](2026-12-20-dearbuild/guidance-admission.md) holds a release lock until the decision commits. After a release change, start a fresh preview for a pending decision. If the reply was lost, check for the original receipt first. The approval account cannot switch releases.
+
 Before enabling sharing, check linked approvals against trusted owner records. Repeat this check after a restore. Verify the actual application and rollback privileges. Keep sharing disabled until the private owner review path passes these checks.
 
 The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The [Review handler](2026-12-20-dearbuild/launch-http.md) can issue and collect a reservation in tests. It requires independent server evidence. The application supplies none. Drain old grants and sessions before any protocol change.
@@ -189,9 +191,13 @@ In the [offline Library test](2026-12-20-dearbuild/reserved-picker-journey.md), 
 
 The [two-slot browser test](2026-12-20-dearbuild/browser-proxy-journey.md) verified that repeated Save requests produced one original note per database. Normal Library visits received no Review code or proof in this test. The separate [pin view](2026-12-20-dearbuild/reopen-placement.md) can locate a visible control after a label change. It withholds the marker when placement is uncertain. Opening that view from a saved comment remains pending.
 
+In the [saved pin test](2026-12-20-dearbuild/locate-saved-pin.md), the Library tab received the placement once. The owner kept the comment and goal in DearBuild. Closing the tab ended the view. A missing or ambiguous control required reattachment. The test did not change the original or start work. The workspace action remains unavailable.
+
 The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
 
-The [release lock](2026-12-20-dearbuild/publication-admission.md) starts closed in the test database. During a release change, a save can finish before the browser receives its receipt. Check **Saved comments** for the original before entering the comment again. A rollback to identical files still requires a new Review session. The live deployment script does not use this lock.
+The [server verification test](2026-12-20-dearbuild/serving-review-evidence.md) used the [release lock](2026-12-20-dearbuild/publication-admission.md) and local release files. A release switch or rollback invalidated earlier tabs, even when the files matched again. The live application and deployment script do not use this check yet.
+
+A save can finish before the browser receives its receipt. After a release change, check **Saved comments** for the original before entering the comment again. Start a new Review to make another selection.
 
 To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. Use [Older comments and Newer comments](2026-12-20-dearbuild/feature-comments-paging-view.md) to browse up to 20 references per page. An empty page can still have older entries. A warning identifies missing evidence. Choose **Refresh filed comments** to return to the newest page. A changed filing requires a new selection.
 
