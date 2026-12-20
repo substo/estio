@@ -43,3 +43,21 @@ The fixture uses synthetic sign-in, assignments and metadata. It seeds a disposa
 Code tree `d5c2ad561bc45d59eaeadbf39b39549a6fa75452` passed **91 tests with zero skips**, focused strict TypeScript 5.9.3 and Git whitespace checks. Only this record changed afterward. The compiler covered the routing inspection, outcome choice, preview, owner readers, association, work evidence, Talk destination, test database and Product memory route. Node 26.6.0 used PostgreSQL 17.10 and private Prisma 6.19.2. Prisma retained the existing unrelated `SetNull` warning.
 
 The first run found a missing fixture binding and an unchecked test result type. The rerun covered both fixes. Swapping the confirmed discussion purposes moved the match to the busy discussion even though its title and ID stayed the same. A revised proposal at the same work stage, a changed destination, expired eligibility or a replaced session stopped the suggestion. An attempt during inspection still took priority after removal. The reads left the recorded data unchanged.
+
+## Combined verification
+
+Local candidate `b05d2acb` passed 191 tests with zero skips on 20 December. This count includes cases from the earlier run. Focused strict TypeScript and Git whitespace checks passed. Both private Prisma clients retained the existing `SetNull` warning.
+
+The comparison asked one question when both purposes fit. A busy match stayed selected for later review. An unanswered question blocked the match. A new attempt during inspection took priority after removal. The earlier destination kept its receipt after a correction. The default HTTP preview could not return a positive suggestion.
+
+The Chrome tests exercised the existing filing and delivery views. Only the server test called the new comparison. No live discussion or message was read or sent. Use the same private setup with these suites.
+
+```zsh
+export GIT_ALLOW_PROTOCOL=file
+suites=(
+  'app/(main)/dearbuild/'{review-note-filing,filing-owner-journey}.browser.test.ts
+  lib/build/routing*.test.ts
+  lib/build/{talk-destination,review-note-history.db,feature-comments.db,review-note-association-api.db,review-history-api.db,product-memory-api.db,owner-lookup.db}.test.ts
+)
+node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-timeout=150000 --test-concurrency=1 --test-reporter=tap "${suites[@]}"
+```

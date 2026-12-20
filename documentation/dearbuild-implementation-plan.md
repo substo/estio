@@ -258,9 +258,20 @@ The owner changed the filing from **Import video** to **Search sources** before 
 | 4.2b | A | [Discussion inspection](2026-12-20-dearbuild/routing-inspection.md) distinguished idle, busy and unanswered discussions with simulated evidence. The current CLI cannot verify the destination without reading messages. |
 | 4.3a1 | A | The [owner preview](2026-12-20-dearbuild/routing-owner-preview.md) checks the exact filing, prior attempts and work in one read. It can explain a hold. Only isolated fixtures can suggest an existing or new discussion. |
 | 4.3a2 | S | [Preview routing](2026-12-20-dearbuild/routing-owner-preview-view.md) in Saved comments shows advice beside fresh delivery evidence. A correction invalidates the advice. The owner can return to an unsent filing draft. |
-| 4.3b | A | Before suggesting a discussion, verify the requested outcome, open work, earlier attempts and destination independently. Test two valid discussions on the same page. Give the owner a choice when both match. Keep live sends disabled. |
+| 4.3b | A | The [offline comparison](2026-12-20-dearbuild/routing-outcome-choice.md) returned a single purpose, two choices or a reason to wait. It checked the current filing, work, authority and delivery history after each inspection. It has no application caller. |
+| 4.3c | A | Establish how an owner confirms discussion purposes and requested outcomes for other features. Bind each clarification to a fresh comparison. Reject a changed filing or a replaced discussion. Keep clarification separate from permission to send. |
+| 4.3d | S | In Saved comments, show the confirmed purposes and ask one question when several fit. Keep the private draft. Clear obsolete choices on refresh, correction or denial. Verify that choosing a purpose starts no work. |
 
-For the next example, compare two discussions about duplicate imports. One preserves notes and the other warns about duplicate URLs. A shared page alone cannot identify the intended outcome. Show the difference and ask the owner to choose when both fit. If access or destination evidence is missing, show the reason for the hold.
+The test used two discussions about **Import video**. One preserves notes when reusing a source. The other warns about duplicate URLs. A busy match must wait. A possible earlier send takes priority, even after the owner removes the filing. The test uses two predefined purposes and synthetic confirmation. It does not interpret arbitrary comments. The current owner API cannot return these suggestions.
+
+### First release comparison
+
+| Step | Model | Owner outcome and checks |
+| --- | --- | --- |
+| 4.5a | A | The [source comparison](2026-12-19-dearbuild/release-impact-preview.md) follows changed dependencies through each release separately. It keeps missing or ambiguous Product links visible. |
+| 4.5b | A | Observe the authorized Product map separately for each verified publication. Record when the observation occurred. Test a rename, changed links, an external change without a job and rollback. Leave earlier associations unknown when no observation exists. |
+| 4.5c | A | Retain each verified observation with its release identity. Replaying a publication must not replace its original evidence. Rehearse restore and compare the old and new maps without changing accepted decisions. |
+| 4.5d | S | Show the affected features, supporting evidence and gaps. Separate source changes from observed behavior. Offer a decision review only when the evidence identifies a conflict. |
 
 **Exit checks.** Replay a duplicate event, a busy thread, two goals on one page, an uncertain send and an offline Mac. Expect one delivered instruction per confirmed event or a visible reconciliation hold. Replay a release twice and an earlier rollback. The next briefing must cite the serving behavior, preserve the decision and flag missing proof. Include an external change with no Build job. No fixture may merge, push or deploy.
 

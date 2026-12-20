@@ -108,6 +108,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | [Assigned task guidance](2026-12-19-dearbuild/briefing-pull.md) | Offline test only | Checks the current assignment and approved guidance at startup and before an edit | Keep edit approval separate | No live caller |
 | [First question](2026-12-19-dearbuild/new-conversation-briefing.md) | Offline test only | Checks the enrolled run and the owner's permission before any task exists | Confirm the subject, edition and destination | No live caller |
 | [Library routing evidence](2026-12-20-dearbuild/association-routing.md) | Offline test only | Checks the latest saved feature choice against discussions and linked work | Keep delivery and work approval separate | No live caller |
+| [Discussion purposes](2026-12-20-dearbuild/routing-outcome-choice.md) | Offline test only | Compares two verified purposes for the same feature | Clarify which result you want when both fit | No live caller |
 | [Discussion inspection](2026-12-20-dearbuild/routing-inspection.md) | Offline test only | Checks one filed request and the assigned planning discussion without reading messages | Hold on a question or missing proof | No live caller |
 | Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to DearBuild (side sheet) |
 | External progress | Local candidate | Keeps reports and existing planning links visible. Blocks reported threads as history sources. | Review the report | Product → Work |
@@ -215,6 +216,8 @@ To find a comment by feature, open **Product → Filed comments** for a confirme
 
 In the offline pilot, open **Saved comments** and select an original comment. Choose **Check delivery**, then [**Preview routing**](2026-12-20-dearbuild/routing-owner-preview-view.md). **Routing advice** explains what needs attention. **Delivery evidence** shows any earlier attempt or receipt. The preview sends no message and starts no work.
 
+The [separate comparison test](2026-12-20-dearbuild/routing-outcome-choice.md) distinguishes keeping notes from warning about duplicate imports. The test uses two predefined purposes. Saved comments cannot offer those choices yet. The current harness cannot independently verify the destination without reading messages.
+
 For example, a comment can move from **Import video** to **Search sources** while a reply is missing. The earlier attempt still concerns **Import video**. Choose **Refresh delivery** after a correction. Choose **Preview routing** again to check the new filing. Closing the check preserves the filing draft and recovery details.
 
 In the [offline owner view](2026-12-20-dearbuild/guidance-view.md), open **Saved comments → Project guidance**. Choose **Write project submission**. The four fields start empty. The project can read the feedback, proposed rule and both reasons after sharing. Keep private details out of those fields and the review reason.
@@ -263,6 +266,7 @@ External references and what we take from them. **Live in Build → The app › 
 - 2026-12-20. Use explicit job references for stored subjects before and after confirmation. A matching story name alone cannot assign work.
 - 2026-12-20. Require active pilot ownership for the optional lookup trial. Suppress operator writes and automatic archiving, even with conflicting switches. Select the view from the server response. Require a reload if the response mode changes.
 
+- 2026-12-20. Compare the requested result with the purpose of each discussion. A common page or title cannot decide where a comment belongs.
 - 2026-12-20. Keep discussion inspection separate from history and delivery. A verified idle discussion grants no permission to send.
 
 - 2026-12-20. Require the generation from the original reserved Library opening for both saves and retries. A rollback must start a fresh generation.
