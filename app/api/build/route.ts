@@ -25,7 +25,17 @@ export async function GET(request: Request) {
       });
     } catch (error) { return failure(error); }
   }
-  const actor = await getAdminProject();
+  // Pin the original session across the normal account lookup. Reuse even a
+  // denial or failure from that lookup. The optional check cannot replace it.
+  let issued: ReturnType<typeof getAdminProject> | undefined;
+  const issue = () => issued ??= getAdminProject();
+  const comparison = process.env.DEARBUILD_OWNER_MEMORY_ENABLED === "1" &&
+    request.method === "GET" && !request.url.includes("?")
+    ? await import("@/lib/build/publication-owner")
+      .then(({ pinPublicationAvailability }) => pinPublicationAvailability(request, issue))
+      .catch(() => null)
+    : null;
+  const actor = await issue();
   if (!actor) return response({ error: "Forbidden" }, 403);
   try {
     const params = requestParams(request), doc = params.get("doc"), job = params.get("job"), file = params.get("file");
@@ -34,7 +44,9 @@ export async function GET(request: Request) {
     const one = params.get("talk");
     if (one !== null) return response(browserTalk(await talk(actor.project, one)));
     const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(actor), pastTalks(actor.project)]);
-    return response({ ...state, talks: conversations.map(browserTalk), pastTalks: past });
+    const available = await comparison?.().catch(() => false);
+    return response({ ...state, talks: conversations.map(browserTalk), pastTalks: past,
+      ...(available ? { publicationComparison: true } : {}) });
   } catch (error) { return failure(error); }
 }
 export async function POST(request: Request) {

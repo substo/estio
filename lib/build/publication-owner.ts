@@ -3,7 +3,7 @@ import { createSecretKey } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { associationAuthority } from "../auth/association-request";
 import { pinOwnerLookup } from "./owner-lookup";
-import { adminProject, BuildForbidden, validBuildCredential } from "./project-access";
+import { adminProject, BuildForbidden, ownerMode, validBuildCredential, type BuildAdmin } from "./project-access";
 import { loadPublicationMap, summarizePublicationMaps } from "./publication-map";
 import { observationId } from "./publication-map-evidence";
 import { publicationSummaryFor, type PublicationEdition } from "./publication-summary-api";
@@ -24,6 +24,29 @@ function selection() {
 }
 
 const override = /^x(?:dearbuild|build|estio|publication|observation|earlier|later|edition|project|session|actor|source|key|apikey|credential|token)/;
+
+// GET can omit Origin. Next can supply its listener port because the proxy
+// only sets the public port for selected POSTs. Neither form grants access.
+export async function pinPublicationAvailability(request: Request, issue: () => Promise<BuildAdmin | null>) {
+  const selected = selection();
+  if (!selected || ownerMode() !== "normal" || process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1") return null;
+  const h = request.headers, { port } = new URL(request.url);
+  const listener = port && request.url === "https://localhost:" + port + "/api/build";
+  const forwarded = h.get("x-forwarded-port");
+  if (request.method !== "GET" || h.get("host") !== "estio.co" || h.has("forwarded") ||
+      (!listener && request.url !== "https://estio.co/api/build") ||
+      h.get("x-forwarded-host") !== "estio.co" || h.get("x-forwarded-proto") !== "https" ||
+      (forwarded !== null && forwarded !== "443" && !(listener && forwarded === port))) return null;
+  for (const name of h.keys()) {
+    if (override.test(name.replace(/[-_.]/g, ""))) return null;
+  }
+  const { check } = await pinOwnerLookup(request, issue);
+  return async () => {
+    await check();
+    return ownerMode() === "normal" && process.env.DEARBUILD_OWNER_MEMORY_ENABLED === "1" &&
+      isDeepStrictEqual(selected, selection());
+  };
+}
 
 function checkRequest(request: Request) {
   const h = request.headers, url = new URL(request.url);
