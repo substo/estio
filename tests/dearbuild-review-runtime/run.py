@@ -1,4 +1,5 @@
 """Run via scripts/local-heavy-work.py from the task checkout. Use only staged or committed sources."""
+import json
 import os
 from pathlib import Path
 import re
@@ -16,10 +17,11 @@ browser = sys.argv[1:] == ["--browser"]
 regressions = sys.argv[1:] == ["--regressions"]
 guidance = sys.argv[1:] == ["--guidance"]
 lookup = sys.argv[1:] == ["--lookup"]
+journey = sys.argv[1:] == ["--lookup-journey"]
 combined = sys.argv[1:] == ["--all"]
-if sys.argv[1:] and not (listener or browser or regressions or guidance or lookup or combined):
-    sys.exit("Use --listener-only, --browser, --regressions, --guidance, --lookup, --all, or no arguments")
-if not node or (not listener and not regressions and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
+if sys.argv[1:] and not (listener or browser or regressions or guidance or lookup or journey or combined):
+    sys.exit("Use --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --all, or no arguments")
+if not node or (not listener and not regressions and not journey and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 
 with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as directory:
@@ -64,6 +66,19 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
                 'generator client {\n  provider = "prisma-client-js"\n}'] or len(re.findall(r"\bgenerator\b", schema.read_text())) != 1:
             sys.exit("Require the sole default client generator")
         run(str(cli), command, "--schema", str(schema))
+
+    if journey:
+        ui = "app/(main)/dearbuild/"
+        browsers = ("owner-lookup", "owner-lookup-journey", "guidance-owner-journey", "library-owner",
+                    "compare-owner-journey", "filing-owner-journey", "filed-comments-owner-journey")
+        checks = ["lib/build/owner-lookup.db.test.ts", *(ui + name + ".browser.test.ts" for name in browsers)]
+        Path("focused.json").write_text(json.dumps({
+            "extends": "./tsconfig.json", "include": [*checks, ui + "workspace.tsx"],
+            "compilerOptions": {"strict": True, "incremental": False, "noEmit": True},
+        }))
+        run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
+        run("--import", "tsx", "--test", "--test-concurrency=1", "--test-reporter=tap", *checks)
+        sys.exit(0)
 
     Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",

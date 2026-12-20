@@ -18,8 +18,8 @@ type Owner = Pick<Awaited<ReturnType<typeof buildTestAdmin>>, "admin" | "session
   guidance?: Record<"share" | "review", (request: Request) => Promise<Response>>;
 };
 
-/** Prepare one authorized session and database before mounting the actual Workspace. */
-export async function openOwnerWith<T extends Owner>(t: TestContext, width: number, prepare: () => Promise<T>) {
+/** Share one synthetic sign-in and database across independent Workspace visits. */
+export async function ownerSession<T extends Owner>(t: TestContext, prepare: () => Promise<T>) {
   const fetch = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected external request"));
   t.after(() => assert.equal(fetch.mock.callCount(), 0));
   for (const [key, value] of Object.entries({
@@ -92,20 +92,30 @@ export async function openOwnerWith<T extends Owner>(t: TestContext, width: numb
     return { status: result.status, text, output };
   }
 
-  // Install synthetic records through the same handlers before the browser journey.
-  async function post(route: PostRoute, input: unknown) {
+  // Keep setup and direct denial probes separate from the browser request trace.
+  async function post(route: PostRoute, input: unknown, status = 200) {
     const { output } = await dispatch(route, {
       method: "POST", url: route.slice("POST ".length), body: JSON.stringify(input),
       headers: { "content-type": "application/json" },
-    }, 200);
+    }, status);
     return output;
   }
 
-  const { page, documents } = await open(t, { width, guidance: !!guidance });
+  return { fixture, post, dispatch, db: fixture.db, session, admin, project: admin.project };
+}
+
+export async function openOwnerWith<T extends Owner>(t: TestContext, width: number, prepare: () => Promise<T>) {
+  const owner = await ownerSession(t, prepare);
+  return { ...owner, ...await openOwnerVisit(t, width, owner) };
+}
+
+export async function openOwnerVisit(t: TestContext, width: number,
+  { dispatch, fixture }: Awaited<ReturnType<typeof ownerSession>>) {
+  const { page, documents } = await open(t, { width, guidance: !!fixture.guidance });
   // Keep interval polls out of the deliberate request sequence.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let documentNumber = 0, index = 0;
-  async function next(route: Route, { status = 200, loseReceipt = false, talkId = "" } = {}) {
+  async function next(route: Parameters<typeof dispatch>[0], { status = 200, loseReceipt = false, talkId = "", hold = false } = {}) {
     if (documents() !== documentNumber) {
       documentNumber = documents();
       index = 0;
@@ -120,14 +130,15 @@ export async function openOwnerWith<T extends Owner>(t: TestContext, width: numb
     assert.equal(call.method + " " + call.url, route + (talkId ? "?talk=" + encodeURIComponent(talkId) : ""));
     if (route === "POST /api/build") assert.partialDeepStrictEqual(call.input, { action: "talk" });
     const result = await dispatch(route, call, status);
+    const deliver = () => reply(page, i, result.status, result.text, true);
     if (loseReceipt) await page.evaluate(i => window.dearBuildFixture.disconnect(i), i);
-    else await reply(page, i, result.status, result.text, true);
-    return { ...call, output: result.output };
+    else if (!hold) await deliver();
+    return { ...call, output: result.output, deliver };
   }
   async function noMoreCalls() {
     await page.clock.runFor(250);
     assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), index);
     return index;
   }
-  return { page, next, post, noMoreCalls, fixture, db: fixture.db, session, admin, project: admin.project };
+  return { page, next, noMoreCalls };
 }
