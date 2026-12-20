@@ -37,7 +37,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     assert.equal(response.status, 200);
     return response.json();
   }
-  const poll = { action: "poll", models: [model, "gpt-6.3-astra"], routes: routeIds };
+  const poll = { action: "poll", planner:true, models: [model, "gpt-6.3-astra"], routes: routeIds };
+  await relay({...poll,planner:undefined});
+  const oldList = await chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify({action:"list"}) }));
+  assert.deepEqual((await oldList.json()).routes,[]);
   await relay(poll);
   const routes = new Map<string, (r: Request) => Promise<Response>>([
     ["GET /api/build", catalog.GET], ["GET /api/build/owner-panels", panels.GET],
@@ -66,7 +69,24 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     const { prompt } = await relay({ ...delivery, action: "release" });
     assert.match(prompt, /Only this phase grants authority/);
     const result: Report = { ok, what: "Completed " + stage, why: "Benefit", how: "Method", checks: "Tests",
-      steps: stage === "plan" ? [{title: "Change title", difficulty: "hard"}] : [] };
+      steps: [] };
+    if (stage === "plan") {
+      assert.match(prompt, /Choose the implementation models/);
+      assert.match(prompt, /sol-medium/);
+      assert.match(prompt, /delegate=true/);
+      assert.match(prompt, /"verify":"sol-medium"/);
+      assert.equal(ticket.workflow.options.execution,"adaptive");
+      result.steps.push({title:"Change title", difficulty:"hard"});
+      result.modelPlan = { steps:[{route:"astra-low",reason:"The title is in one shared component.",delegate:false}],
+        verify:{route:"sol-high",reason:"Check both editions and keyboard navigation."} };
+      if (ticket.workflow.options.mode==="review") {
+        result.steps.push({title:"Update documentation", difficulty:"easy"});
+        result.modelPlan.steps.push({route:"sol-medium",reason:"A separate writer can check the help text.",delegate:true});
+      }
+    } else if (stage === "implement") {
+      if (ticket.workflow.index===1) assert.match(prompt,/one implementation subagent.*gpt-6.2-sol and medium/);
+      else assert.match(prompt,/without a subagent/);
+    }
     const receipt = { ...delivery, action: "finish", run: randomUUID(), answer: reportText(result), completion: { head, result } };
     prior = receipt.run;
     await relay(receipt);
@@ -75,13 +95,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   }
   await button("Settings").click();
   await combo("Verification").selectOption("sol-medium");
+  await combo("Default task mode").selectOption("review");
   await page.reload();
   await button("Settings").click();
   await page.waitForFunction(() => Array.from(document.querySelectorAll("select")).some(s => s.value === "sol-medium"));
   assert.equal(await combo("Verification").inputValue(), "sol-medium");
   await button("Home").click();
   await combo("Edition").selectOption("estio");
-  await combo("Task mode").selectOption("review");
+  assert.equal(await combo("Task mode").inputValue(),"review");
+  assert.equal(await combo("Implementation").count(),0);
+  assert.equal(await combo("Planning").count(),0);
+  assert.equal(await page.getByText(/Model plan ·/).count(),0);
   await page.getByRole("textbox", { name: "Question", exact: true }).fill("Improve the example title");
   await button("Create plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
@@ -92,17 +116,34 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal((await post(stale)).status,409);
   assert.equal((await post({...stale,task:undefined})).status,409);
   await page.clock.runFor(3500);
+  await button("Approve plan and models").waitFor();
+  await page.getByText("Sol 6.2 · medium · Subagent").waitFor();
+  await page.getByText("The title is in one shared component.").waitFor();
+  await page.getByText("Verification · Sol 6.2 · high").waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button("Continue in Chats").click();
-  await button("Approve plan and implement").waitFor();
-  assert.equal(await combo("Implementation model").inputValue(), "astra-high");
-  await combo("Implementation model").selectOption("astra-low");
-  await button("Approve plan and implement").click();
+  await button("Approve plan and models").waitFor();
+  assert.equal(await combo("Implementation model").count(),0);
+  assert.equal(await relay(poll),null);
+  const planTurn = (await (await post({ action:"read", threadId:first.conversation })).json()).thread.turns[0];
+  const approval = {...stale, model:"gpt-6.3-astra", question:"Approve the plan and models for implementation and verification",
+    task:{stage:"implement",head:a,route:"astra-low",approve:planTurn.workflow.modelPlan}};
+  assert.equal((await post({...approval,task:{...approval.task,approve:undefined}})).status,409);
+  assert.equal((await post({...approval,task:{...approval.task,route:"astra-high"}})).status,409);
+  await relay({...poll,routes:routeIds.filter(r=>r!=="sol-high")});
+  assert.equal((await post(approval)).status,409);
+  assert.equal(await relay(poll),null);
+  await button("Approve plan and models").click();
   await page.getByText("Waiting for the Mac…").waitFor();
-  assert.equal((await complete("implement",b)).workflow.route,"astra-low");
-  await page.clock.runFor(3500);
-  await button("Verify changes").click();
-  await page.getByText("Waiting for the Mac…").waitFor();
-  assert.equal((await complete("verify",b)).workflow.route,"sol-medium");
+  assert.equal((await complete("implement","e".repeat(40))).workflow.route,"astra-low");
+  assert.equal((await post({action:"decline",threadId:first.conversation,turnId:first.id,head:a})).status,409);
+  const second = await complete("implement",b);
+  assert.equal(second.workflow.route,"sol-medium");
+  assert.equal(second.workflow.automatic,true);
+  const review = await complete("verify",b);
+  assert.equal(review.workflow.route,"sol-high");
+  assert.equal(review.workflow.automatic,true);
+  assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
   await button("Push task branch").click();
   await page.getByText("Waiting for the Mac…").waitFor();
@@ -127,7 +168,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await button("Home").click();
-  assert.equal(await combo("Task mode").inputValue(),"ask");
+  assert.equal(await combo("Task mode").inputValue(),"review");
   await combo("Task mode").selectOption("auto");
   await page.getByRole("checkbox", { name: /Push the task branch/ }).check();
   await page.getByRole("textbox", {name:"Question",exact:true}).fill("Make another change");
@@ -136,12 +177,19 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   thread = "other-fixture";
   prior = "";
   await complete("plan",a);
-  assert.equal((await complete("implement","c".repeat(40))).workflow.automatic,true);
+  const automatic = await complete("implement","c".repeat(40));
+  assert.equal(automatic.workflow.automatic,true);
+  assert.equal(automatic.workflow.route,"astra-low");
   await complete("verify","c".repeat(40),false);
   assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
   await page.getByText("Stopped for review").waitFor();
-  await combo("Task mode").selectOption("auto");
+  await button("Settings").click();
+  await combo("Default task mode").selectOption("auto");
+  await page.reload();
+  await button("Home").click();
+  await combo("Edition").selectOption("estio");
+  assert.equal(await combo("Task mode").inputValue(),"auto");
   const autoPush = page.getByRole("checkbox", { name: /Push the task branch/ });
   assert.equal(await autoPush.isChecked(), false);
   await autoPush.check();
@@ -156,6 +204,20 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await complete("verify",d);
   assert.equal((await complete("push",d)).workflow.automatic, true);
   assert.equal(await relay(poll), null);
+  await page.clock.runFor(3500);
+  await combo("Task mode").selectOption("review");
+  await page.getByRole("textbox", {name:"Question",exact:true}).fill("Research something else");
+  await button("Create plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  thread = "declined-fixture";
+  prior = "";
+  const fourth = await complete("plan",a);
+  await page.clock.runFor(3500);
+  await button("Decline plan").click();
+  await page.getByText("Plan declined. No changes started.").waitFor();
+  assert.equal(await button("Approve plan and models").count(),0);
+  assert.equal((await post({...approval,threadId:fourth.conversation,previous:fourth.id,turnId:randomUUID()})).status,409);
+  assert.equal(await relay(poll),null);
   const read = {action:"read", threadId:third.conversation};
   const recorded = await (await post(read)).json();
   assert.deepEqual(recorded.thread.turns.map((t: {workflow:{stage:string}}) => t.workflow.stage), ["plan","implement","verify","push"]);

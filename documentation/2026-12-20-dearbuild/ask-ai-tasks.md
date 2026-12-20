@@ -2,19 +2,23 @@
 
 ## First use
 
-Open Settings and select the reasoning effort for each phase. Settings stores model choices only in this browser.
-Home always starts with **Ask only**. Select an edition, write the request and choose how to proceed.
+On Home, select the edition and describe the outcome. Use **Settings → Default task mode** to save how you want DearBuild to proceed.
+Each browser starts with **Ask only** until you change it. You can change the mode for one request on Home.
 
-| Mode | What the owner authorizes |
+| Mode | What happens after you send the request |
 | --- | --- |
-| Ask only | A read-only T3 plan or answer. Existing conversations keep their original binding. |
-| Review plan | Research in a new task checkout. Open Chats to approve each step and local commit. Select the review model before verification. Approve a task branch push separately. |
-| Autonomous | Research, implementation, local commits and verification for this request. Optionally authorize a task branch push after the checks pass. |
+| Ask only | T3 answers or researches in a read-only conversation. |
+| Review plan | T3 researches in a new task checkout. On Home or in Chats, select **Approve plan and models** or **Decline plan**. One approval covers all listed edits, local commits and verification. Push requires a separate action. |
+| Autonomous | T3 plans, implements, commits locally and verifies. You can authorize a task branch push for this request. The push option resets after each submission. |
 
-Use **One change** for a small fix. **Step by step** limits each turn to one of at most six steps.
-**One subagent per step** asks T3 to delegate one implementation step at a time and wait for completion.
+## How the planner chooses
+
+The planning prompt includes the requested outcome, edition, selected Product guidance when available, model preferences and available reasoning choices.
+T3 proposes one to six ordered steps with a model, effort and reason for each. It chooses direct work or a focused subagent per step.
+It also selects the verification model and explains why. The proposed plan cannot authorize a push or deployment.
+
 The same parent conversation handles the plan, actions, checks and report. T3 can ask for permissions on the Mac.
-The relay waits for delegated work. It does not independently attest to a child agent’s model or work.
+The relay waits for delegated work. It checks the parent model and effort independently. It cannot attest to a child agent’s model or work.
 
 | Phase | Suggested model | Effort |
 | --- | --- | --- |
@@ -24,10 +28,15 @@ The relay waits for delegated work. It does not independently attest to a child 
 | Complex change | Astra 6.3 | High |
 | Verification | Sol 6.2 | High |
 
-These are initial preferences. The planner assigns a difficulty to each step.
-The server uses the saved model for that difficulty. It does not accept an arbitrary model or an action from the plan.
-Each selected model requires a matching server setting, Mac setting and T3 catalog entry. Missing choices stop progression.
-To use another model for review, choose it under **Verification**. The reviewer shares the conversation and can see prior work.
+The planning preference starts the first turn. The other preferences guide the planner.
+For example, the planner can select two different models for two steps of the same difficulty.
+The server records the available choices from the Mac and its own policy. It rejects missing or unsupported choices.
+The approval must match the saved plan turn, revision, ordered model choices, delegation decisions and verifier.
+The owner can decline a pending plan without sending any model request. The declined plan remains visible.
+
+The server continues each successful approved step in the same conversation. It stops on failure or unavailable execution.
+No model is silently substituted. Older tasks keep their original approval requirements.
+The verifier shares the conversation and can see prior work.
 
 This approach uses [task routing and evaluator workflows](https://www.anthropic.com/research/building-effective-agents)
 and a [separate release approval](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
@@ -50,6 +59,13 @@ The local commit and remote branch checks are independent of the model's report.
 
 ## Activation and recovery
 
+The planner update uses the existing workflow JSON column. It requires a matching web release and Mac relay.
+Drain current turns before switching. Publish the web release first, then replace the idle relay with the reviewed bundle.
+Earlier relays do not advertise planner support. Their polls keep ordinary chat available and withhold task choices.
+Refresh old dashboard tabs after the switch. New plan requests require the updated protocol.
+The earlier web version cannot read new workflow fields. Preserve recorded plans and use a compatible reader for recovery.
+
+
 1. Preserve the existing chat policy, relay key, original checkout and receipts. Check for active or uncertain turns before switching.
 2. Apply the additive migration `20261220130000_dearbuild_chat_tasks` through the canonical migrate-only release.
    It adds nullable workflow data and an empty list of task routes. It creates no grants or tasks.
@@ -58,7 +74,7 @@ The local commit and remote branch checks are independent of the model's report.
 4. Install the reviewed bundle using the [relay update procedure](owner-dashboard-chat.md). The web release must support the new protocol first.
    Check the bundle digest. Run `--check` before restarting the idle Mac relay. Verify all six choices.
 5. For the first authorized trial, use **Review plan** on a new small task. Check the T3 checkout, branch, project and saved plan.
-   Confirm that the checkout stays clean until approval. Switch the model for review. Check the actual run, receipt and branch before a push.
+   Confirm that the checkout stays clean until approval. Check the proposed verification model. Check the actual run, receipt and branch before a push.
 
 The T3 configuration API preserves interaction and permission modes. New tasks use default interaction and approval-required permissions.
 The plan instruction forbids writes. The relay checks a clean checkout and unchanged revision after planning.
@@ -75,7 +91,7 @@ Do not start a previous server version with pending task rows. Drain the queue a
 ## Checks
 
 The Chrome test uses simulated sign-in, real HTTP handlers and a disposable PostgreSQL database.
-It tests owner approval, model overrides, an automatic push receipt, a failed review, duplicate receipts, stale release selection and access loss.
+It tests one approval across multiple steps, refusal of modified plans, explicit decline, automatic push, failed verification, duplicate receipts, stale release selection and access loss.
 The bridge test uses a disposable Git repository and simulated T3 service. It checks sequential commits, model changes and destination mismatch.
 The live Mac catalog check reads models only. It does not launch a new task or change a conversation.
 Live task checkout creation, agent delegation, push and release handoff require an authorized pilot trial.

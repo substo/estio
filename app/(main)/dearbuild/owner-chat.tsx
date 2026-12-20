@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { chatRequest } from "@/lib/build/owner-chat-api";
-import { advance, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences, type TaskOptions } from "@/lib/build/chat-task";
+import { advance, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
@@ -37,14 +37,20 @@ function canSubmit(question: string) {
   return question.length <= questionLimit && !!question.trim() && !/[\0\uD800-\uDFFF]/u.test(question);
 }
 
+type Mode = "ask" | "review" | "auto";
+function ModeOptions() {
+  return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
+}
+
 export function OwnerChat({ contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const session = useOwnerChatSession();
-  const [mode, setMode] = useState<"ask" | "review" | "auto">("ask");
+  const [mode, setMode] = useState<Mode>("ask");
+  const [defaultMode, setDefaultMode] = useState<Mode>("ask");
+  const [push, setPush] = useState(false);
   const [savedModels, saveModels] = useState<Preferences>(defaults);
-  const [options, setOptions] = useState<TaskOptions>({ mode: "review", execution: "single", models: defaults, push: false });
   const choices = session.snapshot?.routes ?? [];
   const task = mode !== "ask";
-  const validRoutes = Object.values(options.models).every(r => choices.includes(r));
+  const plannerAvailable = choices.includes(savedModels.plan);
   const [chosenModel, setChosenModel] = useState("");
   const [localEdition, setLocalEdition] = useState<Edition>();
   const [removedProduct, setRemovedProduct] = useState("");
@@ -59,8 +65,15 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   useEffect(() => {
     try {
       const parsed = preferences.safeParse(JSON.parse(localStorage.getItem("dearbuild.reasoning") ?? "null"));
-      if (parsed.success) { saveModels(parsed.data); setOptions(o => ({...o, models: parsed.data})); }
+      if (parsed.success) saveModels(parsed.data);
     } catch { /* No durable storage. */ }
+    try {
+      const preferred = localStorage.getItem("dearbuild.taskMode");
+      if (preferred === "auto" || preferred === "review") {
+        setDefaultMode(preferred);
+        setMode(preferred);
+      }
+    } catch { /* Start in Ask only when storage is disabled. */ }
     try { setChosenModel(window.localStorage.getItem(modelKey) ?? ""); } catch { /* The preference can stay in this tab. */ }
   }, []);
 
@@ -71,7 +84,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
   const context = product && productKey !== removedProduct ? product : undefined;
   const chatModel = session.snapshot?.models.includes(chosenModel) ? chosenModel : "";
-  const currentModel = task ? (validRoutes ? routes[options.models.plan][0] : "") : chatModel;
+  const currentModel = task ? (plannerAvailable ? routes[savedModels.plan][0] : "") : chatModel;
   const models = session.snapshot?.models ?? [];
   const online = session.availability === "ready" && session.snapshot?.online === true;
   const canSend = online && !session.busy && !session.recovery;
@@ -103,7 +116,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   function start() {
     if (!canSend || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
-      ...(mode === "ask" ? {} : { task: { stage: "plan", options: { ...options, mode } } }),
+      ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, push: mode === "auto" && push } } }),
       action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question: draft,
       app: edition, product: context ? { id: context.id, revision: context.revision } : null, model: currentModel,
     });
@@ -111,13 +124,16 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     void session.send(input.data, threadId => {
       setHomeThread(threadId);
       clearHomeDraft(draft);
-      setMode("ask");
-      setOptions({ mode: "review", execution: "single", models: savedModels, push: false });
+      setMode(defaultMode);
+      setPush(false);
     });
   }
 
-  function proceed(command: Command) {
-    if (!canSend || !summary || !latest?.workflow || !canReply) return;
+  function proceed(command: Command, id = selection?.id) {
+    const conversation = id && session.threads[id];
+    const latest = conversation ? conversation.turns.at(-1) : undefined;
+    const summary = session.snapshot?.threads.find(t => t.id === id);
+    if (!canSend || !summary || !latest?.workflow || latest.status !== "answered") return;
     const w = advance(command, latest.workflow);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
@@ -148,10 +164,11 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     : !online && session.watching ? "Waiting for the current answer."
     : !online ? "Check the Mac connection in Settings."
     : !models.length ? "No pilot models are available. See Settings."
-    : task && !validRoutes ? "Select available models for every phase in Model plan."
+    : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
     : !currentModel ? "Choose a model for this conversation."
     : !edition ? "Choose an edition."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
+    : task ? "T3 may ask for permission on the Mac."
     : `New chat uses ${currentModel}.`;
 
   const notices = <>
@@ -184,7 +201,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       </span>
       <div>
         <h2 className={heading}>Ask AI</h2>
-        <p className="text-sm text-form-muted">{choices.length || task ? "Ask a question or start a supervised T3 task." : "Explore product decisions and plans in a read-only chat."}</p>
+        <p className="text-sm text-form-muted">{choices.length || task ? "Ask a question or start a supervised T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat."}</p>
       </div>
       {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
         aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
@@ -192,7 +209,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         T3 Code
       </button>}
     </div>
-    <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder="What would you like to understand or plan?" value={draft} setValue={setDraft}
+    <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
       ready={canSend && !!currentModel && !!edition && (!context || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
@@ -209,13 +226,12 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         </label>}
       {(choices.length > 0 || task) && <select aria-label="Task mode" className="fm-field max-w-full !w-auto" value={mode}
         onChange={event => {
-          const selected = event.target.value as typeof mode;
-          setMode(selected);
-          setOptions({ mode: selected === "auto" ? "auto" : "review", execution: "single", models: savedModels, push: false });
+          setMode(event.target.value as Mode);
+          setPush(false);
         }}>
-        <option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option>
+        <ModeOptions />
       </select>}
-      {task && <TaskSettings options={options} set={setOptions} choices={choices} />}
+      {task && <TaskSettings auto={mode === "auto"} push={push} setPush={setPush} />}
       {!task && models.length > 0 && <select aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
         <option value="">Choose model</option>
@@ -239,10 +255,12 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       </div>}
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
       <h3 className="font-semibold">Latest question</h3>
-      <div role="log" aria-label="Latest question and reply" className="max-h-80 space-y-3 overflow-auto p-0.5">
+      <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
         <Turn turn={homeLatest} />
       </div>
-      {homeLatest.workflow && homeLatest.status === "answered" && <p className="text-sm text-form-muted">Open Chats to review this task and its next action.</p>}
+      {homeLatest.workflow?.stage === "plan" && homeLatest.workflow.modelPlan && homeLatest.status === "answered" &&
+        <TaskAction key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
+          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={command => proceed(command, homeThread)} />}
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
       {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
@@ -281,8 +299,19 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       </div>
     </div>
     {session.snapshot?.routes && <section className="fm-panel">
+      <h3 className="font-semibold">Task preferences</h3>
+      <label className="fm-label"><span>Default task mode</span>
+        <select className="fm-field" value={defaultMode} onChange={event => {
+          const value = event.target.value as Mode;
+          setDefaultMode(value);
+          setMode(value);
+          setPush(false);
+          try { localStorage.setItem("dearbuild.taskMode", value); } catch { /* This session only. */ }
+        }}><ModeOptions /></select>
+      </label>
+      {defaultMode === "auto" && <p>Starting an autonomous task authorizes edits, local commits and verification. Push stays off unless selected for that task.</p>}
       <h3 className="font-semibold">Reasoning preferences</h3>
-      <p className="text-sm text-form-muted">This browser saves model choices for new tasks. Every new question starts in Ask only.</p>
+      <p className="text-sm text-form-muted">This browser saves your preferences. The planning model chooses the steps, subagents and available models for each task.</p>
       <ModelGrid choices={choices} models={savedModels} set={models => {
         saveModels(models);
         try { localStorage.setItem("dearbuild.reasoning", JSON.stringify(models)); } catch { /* This session only. */ }
@@ -320,7 +349,8 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.workflow ? <>
-          {latest.status === "answered" && <TaskAction key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend} submit={proceed} />}
+          {latest.status === "answered" && <TaskAction key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
+            decline={head => void session.decline(selection.id, latest.id, head)} submit={proceed} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
         </> : <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}

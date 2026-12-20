@@ -3,30 +3,68 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
-import { advance, defaults, nextCommand, routes, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
+import { advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { runChatPoll } from "./owner-chat-bridge";
 import { taskResult, verifySelection } from "./chat-task-bridge";
 
-const planned = () => advance({stage:"plan",options:{ mode:"auto", models:defaults, push:true, execution:"steps" }});
+const planned = (): Workflow => ({
+  ...advance({stage:"plan",planner:true,options:{ mode:"auto", models:defaults, push:true, execution:"adaptive" }}),
+  candidates: routeIds
+});
 const response: Report = {ok:true, what:"Rename heading",why:"Clarity",how:"Use a better title",checks:"Unit test",
+  modelPlan: { steps: [
+    {route:"astra-medium",reason:"Review the existing layout.",delegate:false},
+    {route:"sol-medium",reason:"Delegate the separate documentation check.",delegate:true}],
+    verify:{route:"astra-low",reason:"Check both changes together."} },
   steps:[{ title:"Rename heading",difficulty:"hard" },{ title:"Fix documentation",difficulty:"easy" }]};
 
 test("Automatic work follows only the approved sequence and stops at release or failed checks", () => {
-  const prior = { ...planned(), steps: response.steps, head:"a".repeat(40), result:response };
+  const prior = { ...planned(), modelPlan: response.modelPlan, steps: response.steps, head:"a".repeat(40), result:response };
   assert.throws(() => advance({stage:"push",head:prior.head}, prior));
   const step = advance(nextCommand(prior)!,prior,true);
-  assert.equal(step.route,"astra-high");
+  assert.equal(step.route,"astra-medium");
   const second = advance(nextCommand({...step,result:response})!,{...step,result:response},true);
-  assert.equal(second.route,"sol-low");
+  assert.equal(second.route,"sol-medium");
   assert.equal(second.index,1);
   const review = advance(nextCommand({...second,result:response})!,{...second,result:response},true);
-  assert.equal(review.route,"sol-high");
+  assert.equal(review.route,"astra-low");
   assert.equal(nextCommand({...review,result:{...response,ok:false}}),undefined);
   const push = advance(nextCommand({...review,result:response})!,{...review,result:response},true);
   assert.equal(push.stage,"push");
   assert.throws(() => advance(nextCommand({...push,result:response})!,{...push,result:response},true));
   assert.throws(() => advance({stage:"push",head:prior.head},{...review,result:response, options:{...review.options,push:false}},true));
+});
+
+test("A reviewed plan needs exact consent before any automatic work", () => {
+  const initial = planned();
+  const prior: Workflow = { ...initial, options:{...initial.options,mode:"review",push:false},
+    result:response, steps:response.steps, head:"a".repeat(40), modelPlan:response.modelPlan };
+  const proposal = nextCommand(prior)!;
+  assert.ok(proposal.stage==="implement" && proposal.approve);
+  assert.throws(()=>advance(proposal,prior,true));
+  assert.throws(()=>advance({...proposal,route:"sol-low"},prior));
+  assert.throws(()=>advance({...proposal,approve:undefined},prior));
+  assert.throws(()=>advance({...proposal,approve:{...proposal.approve!,steps:proposal.approve!.steps.map(s=>({...s,delegate:true}))}},prior));
+  const first = {...advance(proposal,prior),result:response};
+  assert.equal(delegatedStep(first),false);
+  const second = {...advance(nextCommand(first)!,first,true),result:response};
+  assert.equal(delegatedStep(second),true);
+  const verify = {...advance(nextCommand(second)!,second,true),result:response};
+  assert.equal(verify.route,"astra-low");
+  assert.throws(()=>advance(nextCommand(verify)!,verify,true));
+  const legacy = {...first, candidates:undefined,modelPlan:undefined,options:{...first.options,execution:"steps" as const}};
+  assert.throws(()=>advance(nextCommand(legacy)!,legacy,true));
+});
+
+test("Planner choices must cover all steps and use the admitted catalog",()=>{
+  const w = planned();
+  assert.ok(validatePlan(w,response));
+  assert.equal(validatePlan({...w,candidates:["sol-medium","astra-medium"]},response), false);
+  assert.equal(validatePlan(w,{...response,modelPlan:undefined}), false);
+  assert.equal(validatePlan(w,{...response,steps:response.steps.slice(1)}), false);
+  assert.equal(validatePlan({...w,stage:"verify"},{...response,steps:[]}), false);
+  assert.equal(validatePlan(w,{...response,ok:false}), false);
 });
 
 test("Changed effort, runtime or invalid evidence stops the task",async () => {
@@ -83,7 +121,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         return {...thread,modelSelection:selected};
       case "t3_thread_read": return {thread,recentRuns:run?[{runId:run,model:previousModel,providerInstanceId:"codex",status:"completed"}]:[],
         items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",status:"completed",
-          text:JSON.stringify({...response,steps:count===1?response.steps:[]}),textTruncated:false,position:count*2}]:[]};
+          text:JSON.stringify(count===1 ? response : {...response,steps:[],modelPlan:undefined}),textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
         assert.equal(args.threadId,threadId);
         assert.equal(args.message,"approved");
@@ -96,7 +134,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         }
         run=randomUUID();
         return {threadId,runId:run,delivery:"started"};
-      case "t3_thread_wait":return {runId:run,status:"completed",timedOut:false};
+      case "t3_thread_wait":
+        assert.equal(args.untilDelegatedWorkSettled, count===3 ? true : undefined);
+        return {runId:run,status:"completed",timedOut:false};
       default:throw Error(tool);
     }
   }
@@ -108,7 +148,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       assert.equal(input.run,run);
       assert.ok(input.completion);
       const {head,result}=input.completion;
-      const done={...current,head,result,steps:current.stage==="plan"?result.steps:current.steps};
+      const done={...current,head,result,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
       current=advance(nextCommand(done)!,done,true);
     }
     return {ok:true};
@@ -118,7 +158,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     return runChatPoll(config,call,relay);
   }
   for(let i=0;i<4;i++) await poll(current);
-  assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra high","gpt-6.2-sol low","gpt-6.2-sol high"]);
+  assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
   mismatch=true;

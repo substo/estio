@@ -157,6 +157,19 @@ export function useOwnerChatSession() {
     }, id);
   }
 
+  function decline(threadId: string, turnId: string, head: string) {
+    return run("decline", async signal => {
+      setNotice("");
+      try {
+        const data = await request({ action: "decline", threadId, turnId, head }, signal);
+        apply(data, threadId);
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        setNotice("Couldn’t confirm the decline. Check the conversation before continuing.");
+      }
+    }, threadId);
+  }
+
   async function checkReceipt(attempt: ReceiptCheck, signal: AbortSignal) {
     const { input, saved, conflict } = attempt;
     try {
@@ -244,5 +257,5 @@ export function useOwnerChatSession() {
   }, [apply, disabled, isDenied, request, run, watch]);
 
   return { snapshot, availability, threads, busy, recovery: !!recovery, notice,
-    watching: watch?.id, refresh, read, send, checkSend };
+    watching: watch?.id, refresh, read, send, decline, checkSend };
 }

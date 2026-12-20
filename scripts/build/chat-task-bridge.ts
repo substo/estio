@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { z } from "zod";
-import { report, revision, routeIds, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
+import { report, validatePlan, revision, routeIds, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
 import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import type { Assignment } from "../../lib/build/owner-chat-protocol";
@@ -86,6 +86,7 @@ export function verifyRemote(checkout: string, branch: string, head: string) {
 
 export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
   const result = report.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
+  check(validatePlan(w, result));
   const head = revision.parse(after);
   if (w.stage === "implement" && result.ok) {
     check(head !== before);

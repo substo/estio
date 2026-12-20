@@ -16,7 +16,7 @@ export type Preferences = z.infer<typeof preferences>;
 export const defaults: Preferences = { plan: "sol-medium", easy: "sol-low", standard: "astra-low", hard: "astra-high", verify: "sol-high" };
 export const taskOptions = z.object({
   models: preferences, mode: z.enum(["review", "auto"]), push: z.boolean(),
-  execution: z.enum(["single", "steps", "agents"]),
+  execution: z.enum(["single", "steps", "agents", "adaptive"]),
 }).strict();
 export type TaskOptions = z.infer<typeof taskOptions>;
 export const revision = z.string().regex(/^[a-f0-9]{40}$/);
@@ -24,13 +24,21 @@ const stage = z.enum(["plan", "implement", "verify", "push", "ship"]);
 export type Stage = z.infer<typeof stage>;
 const brief = z.string().trim().min(1).max(500).regex(/^[^\0]+$/);
 const step = z.object({ title: brief, difficulty: z.enum(["easy", "standard", "hard"]) }).strict();
+const modelChoice = z.object({ route, reason: brief }).strict();
+const modelPlan = z.object({
+  steps: z.array(modelChoice.extend({ delegate: z.boolean() })).min(1).max(6), verify: modelChoice,
+}).strict();
+export type ModelPlan = z.infer<typeof modelPlan>;
+export function plannedRoutes(plan: ModelPlan) {
+  return [...plan.steps.map(s => s.route), plan.verify.route];
+}
 export const report = z.object({
-  ok: z.boolean(), what: brief, why: brief, how: brief, checks: brief, steps: z.array(step).max(6),
+  ok: z.boolean(), what: brief, why: brief, how: brief, checks: brief, steps: z.array(step).max(6), modelPlan: modelPlan.optional(),
 }).strict();
 export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
-  z.object({ stage: z.literal("plan"), options: taskOptions }).strict(),
-  z.object({ stage: z.literal("implement"), head: revision, route: route }).strict(),
+  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions }).strict(),
+  z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
   z.object({ stage: z.literal("verify"), head: revision, route: route }).strict(),
   z.object({ stage: z.literal("push"), head: revision }).strict(),
   z.object({ stage: z.literal("ship"), head: revision }).strict(),
@@ -38,36 +46,71 @@ export const taskCommand = z.discriminatedUnion("stage", [
 export type Command = z.infer<typeof taskCommand>;
 export const workflow = z.object({
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
+  // Absent on existing tasks. Never expand an earlier step-only approval.
+  declined: z.literal(true).optional(),
+  candidates: z.array(route).min(1).max(6).optional(), modelPlan: modelPlan.optional(),
   base: revision.optional(), head: revision.optional(), result: report.optional(), automatic: z.boolean(),
 }).strict();
 export type Workflow = z.infer<typeof workflow>;
 export const labels = {
   plan: "Plan", implement: "Implement", verify: "Verify", push: "Push branch", ship: "Request deployment",
 };
+export function validatePlan(w: Workflow, result: Report) {
+  const plan = result.modelPlan;
+  if (w.stage !== "plan") return !plan && !result.steps.length;
+  if (!result.ok) return !plan && !result.steps.length;
+  if (!result.steps.length || (w.options.execution === "single" && result.steps.length !== 1)) return false;
+  const candidates = w.candidates;
+  if (!candidates) return !plan && w.options.execution !== "adaptive";
+  return !!plan && plan.steps.length === result.steps.length &&
+    plannedRoutes(plan).every(r => candidates.includes(r));
+}
+
+export function delegatedStep(w: Workflow) {
+  return w.stage === "implement" && (w.modelPlan ? w.modelPlan.steps[w.index].delegate : w.options.execution === "agents");
+}
+
+export function canAutomate(w: Workflow, command: Command) {
+  if (command.stage === "ship" || command.stage === "plan") return false;
+  if (command.stage === "push") return w.options.mode === "auto" && w.options.push;
+  // The only way into a new reviewed implementation is the owner's full plan approval.
+  return w.options.mode === "auto" || (!!w.modelPlan && w.stage === "implement");
+}
+
 export function nextCommand(w: Workflow): Command | undefined {
-  if (!w.result?.ok || !w.head) return;
-  const { head, options: { models }, steps, index } = w;
+  if (w.declined || !w.result?.ok || !w.head) return;
+  const { head, options: { models }, steps, index, modelPlan } = w;
+  if (w.candidates && (!modelPlan || modelPlan.steps.length !== steps.length)) return;
   if (w.stage === "plan" || w.stage === "implement" && index + 1 < steps.length) {
-    const next = steps[w.stage === "plan" ? 0 : index + 1];
-    if (next) return { stage: "implement", head, route: models[next.difficulty] };
+    const i = w.stage === "plan" ? 0 : index + 1;
+    if (steps[i]) return { stage: "implement", head, route: modelPlan ? modelPlan.steps[i].route : models[steps[i].difficulty],
+      ...(modelPlan && w.stage === "plan" && w.options.mode === "review" ? { approve: modelPlan } : {}) };
   }
-  if (w.stage === "implement") return { stage: "verify", head, route: models.verify };
+  if (w.stage === "implement") return { stage: "verify", head, route: modelPlan?.verify.route ?? models.verify };
   if (w.stage === "verify") return { stage: "push", head };
   if (w.stage === "push") return { stage: "ship", head };
 }
 export function advance(command: Command, prior?: Workflow, automatic = false): Workflow {
   if (!prior && command.stage === "plan" && !automatic) {
+    if (command.options.execution !== "adaptive") throw Error("The planner selects the steps");
+    if (command.options.mode === "review" && command.options.push) throw Error("Push needs separate approval");
     return { stage: "plan", route: command.options.models.plan, index: 0, steps: [], options: command.options, automatic };
   }
   if (!prior || command.stage === "plan") throw Error("A task needs its own plan");
   const expected = nextCommand(prior);
   if (!expected || expected.stage !== command.stage || command.head !== prior.head ||
-      automatic && (command.stage === "ship" || prior.options.mode !== "auto" || command.stage === "push" && !prior.options.push))
+      automatic && !canAutomate(prior, command))
     throw Error("Invalid task transition");
+  if (command.stage === "implement" && expected.stage === "implement" &&
+      JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
+  if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
+    throw Error("Model differs from the plan");
   return { ...prior, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
     route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
 export function taskText(w: Workflow) {
+  if (w.stage === "implement" && w.modelPlan && w.index === 0 && !w.automatic)
+    return "Approve the plan and models for implementation and verification";
   return w.stage === "implement" ? "Implement step " + (w.index + 1) + " · " + w.steps[w.index].title :
     labels[w.stage] + " · " + w.head?.slice(0, 9);
 }

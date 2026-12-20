@@ -9,7 +9,7 @@ import { readAgentBriefing } from "./agent-briefing";
 import { confirmedProductSubject } from "./product-identity-store";
 import { chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
-import { advance, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { advance, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -88,8 +88,14 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
   try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic); }
   catch { throw new ChatConflict(); }
   requireCurrent(choices.includes(w.route) && routes[w.route][0] === input.model);
-  if (w.stage === "plan") requireCurrent(Object.values(w.options.models).every(r => choices.includes(r)));
-  else requireCurrent(input.question === taskText(w) && !input.product);
+  if (w.stage === "plan") {
+    // Capture the server/relay intersection, never a browser-supplied catalog.
+    w.candidates = [...new Set(choices)];
+  } else {
+    requireCurrent(input.question === taskText(w) && !input.product);
+    if (w.modelPlan && previous?.workflow?.stage === "plan")
+      requireCurrent(plannedRoutes(w.modelPlan).every(r => choices.includes(r)));
+  }
   return w;
 }
 
@@ -161,6 +167,21 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
       await enqueue(tx, o, config, input, evidence, choices);
     }
+    if (input.action === "decline") {
+      // Serialize against approval of this exact plan. Recheck for a later turn after taking the lock.
+      const [plan] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid FOR UPDATE`;
+      const w = plan?.workflow;
+      requireCurrent(config.tasks && plan?.policy === config.policy && plan.status === "answered" &&
+        w?.stage === "plan" && w.options.mode === "review" && w.modelPlan && w.result?.ok && w.head === input.head);
+      if (!w.declined) {
+        const updated = await tx.$executeRaw`UPDATE "BuildChatTurn"
+          SET workflow=workflow || '{"declined":true}'::jsonb, updated=clock_timestamp()
+          WHERE id=${plan.id}::uuid AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn"
+            WHERE "threadId"=${plan.threadId}::uuid AND ordinal>${plan.ordinal})`;
+        requireCurrent(updated === 1);
+      }
+    }
     const selected = input.action !== "list" ? input.threadId : null;
     const threads = await tx.$queryRaw<{ id: string; title: string; app: string; model: string; productId: string | null; updated: Date }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated FROM (
@@ -206,7 +227,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     if (input.action === "poll") {
       const models = config.models.filter(m => input.models.includes(m));
       requireCurrent(models.length);
-      const choices = config.tasks ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+      const choices = config.tasks && input.planner ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
       await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
         VALUES (${project},${config.policy},${models}::text[],${choices}::text[],clock_timestamp())
         ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
@@ -275,20 +296,20 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       const w = workflow.parse(turn.workflow);
       requireCurrent(input.completion && reportText(input.completion.result) === input.answer);
       const { result, head } = input.completion;
-      requireCurrent(w.stage === "plan" ? !result.ok || result.steps.length > 0 &&
-        (w.options.execution !== "single" || result.steps.length === 1) : !result.steps.length);
+      requireCurrent(validatePlan(w, result));
       if (w.stage !== "plan") requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
-      completed = { ...w, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
+      completed = { ...w, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', answer=${input.answer},workflow=${completed ? JSON.stringify(completed) : null}::jsonb,
       "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
-    if (completed?.options.mode === "auto") {
+    if (completed) {
       const command = nextCommand(completed);
-      if (command && command.stage !== "ship" && (command.stage !== "push" || completed.options.push)) {
+      if (command && canAutomate(completed, command)) {
         const child = advance(command, completed, true);
         const [device] = await tx.$queryRaw<{ routes: Route[] }[]>`SELECT routes FROM "BuildChatRelay"
           WHERE "projectId"=${project} AND policy=${config.policy}`;
-        if (device?.routes.includes(child.route) && config.taskModels.includes(routes[child.route][0])) {
+        const needed = completed.stage === "plan" && completed.modelPlan ? plannedRoutes(completed.modelPlan) : [child.route];
+        if (needed.every(r => device?.routes.includes(r) && config.taskModels.includes(routes[r][0]))) {
           await enqueue(tx, turn, config, { action: "send", threadId: turn.threadId, previous: turn.id, turnId: randomUUID(),
             question: taskText(child), model: routes[child.route][0], app: turn.app, product: null, task: command },
             turn.evidence, device.routes, true);

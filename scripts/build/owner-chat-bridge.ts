@@ -8,7 +8,7 @@ import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics"
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
 import { allowedRoutes, prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
-import { reportText } from "../../lib/build/chat-task";
+import { delegatedStep, reportText } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
@@ -162,7 +162,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
   await inspectProject(config, call);
   const models = await approvedModels(config, call);
   const choices = config.tasks ? await allowedRoutes(models.filter(m => !config.taskModels || config.taskModels.includes(m)), call) : undefined;
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices } : {}) }));
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
   try {
@@ -207,7 +207,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
-          ...(w?.options.execution === "agents" ? { untilDelegatedWorkSettled: true } : {}) }));
+          ...(w && delegatedStep(w) ? { untilDelegatedWorkSettled: true } : {}) }));
       if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
         if (w) await relay({ action: "heartbeat", ...ticket });
         if (!result.timedOut) await sleep(10000);

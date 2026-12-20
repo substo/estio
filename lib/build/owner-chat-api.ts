@@ -12,6 +12,7 @@ export const chatAnswer = prose(32000);
 export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
+  z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
     question, app: edition, product: chatProduct.nullable(), model: chatModel,
