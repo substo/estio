@@ -49,3 +49,7 @@ Staged test tree `f8355ead07ca165c9dccc94c40cc89ff8f3bad01` passed **11 browser 
 The five-route fixture uses the real browser launcher, receiver, Library header, editor and verified Note transport. The [bundle helper](../../tests/dearbuild-picker/review-page-bundle.ts) substitutes selected Studio dependencies. The test does not verify the full application's hydration, Flight, production chunk layout, real sign-in, Cloudflare or original ingress before normalization.
 
 The next checks need independent capture and deployment evidence across commit, switch and rollback. HTTP cannot prove visible pixels or continued tab presence. The tests used no shared database, real credentials, harness, agent, provider, public endpoint, full application build, activation or deployment.
+
+## Combined verification
+
+Local candidate `0d5ee3ae` includes the browser journey from `30c0453f` and the [approval migration](guidance-review-storage.md). Source tree `174eac4e79ea1d878bdebe979fb9e6fb48aa3a65` passed the browser repeat with Caddy 2.10.2. All 11 checks passed on each slot, with zero skips. Each database retained one note through reply loss and retry. Ordinary visits received no Review client or proof. All five Caddyfile contracts passed. The same fixture limits apply.

@@ -177,6 +177,8 @@ Filing stays disabled without a separate server key. The [local proxy checks](20
 
 The [sharing service](2026-12-20-dearbuild/guidance-service.md) links the new feedback and proposal to the original filing in a [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md). A failed transaction leaves no partial submission. The [ordinary writer](2026-12-20-dearbuild/guidance-write-guard.md) blocks linked approvals, edits and reuse of linked feedback. The [database guard](2026-12-20-dearbuild/guidance-storage-guard.md) also blocks older writers on the migrated test database. It leaves previously accepted decisions unchanged.
 
+The [private database operation](2026-12-20-dearbuild/guidance-review-storage.md) supports one acceptance or dismissal of the original proposal in tests. It checks the original owner and current filing. No application endpoint can use it yet. The signed-in owner must review the exact project text separately before approval.
+
 Before enabling sharing, check linked approvals against trusted owner records. Repeat this check after a restore. Verify the actual application and rollback privileges. Keep sharing disabled until the private owner review path passes these checks.
 
 The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The [Review handler](2026-12-20-dearbuild/launch-http.md) can issue and collect a reservation in tests. It requires independent server evidence. The application supplies none. Drain old grants and sessions before any protocol change.
@@ -184,6 +186,8 @@ The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserv
 The [reserved browser client](2026-12-20-dearbuild/reserved-browser.md) starts and ends a session in the local test. An interrupted launch can leave a reservation until cancellation or expiry. The browser can repeat the request even when the application sends it once. Reject duplicates and require a new user action after a failed launch.
 
 In the [offline Library test](2026-12-20-dearbuild/reserved-picker-journey.md), a lost reply left the comment and goal in the editor. **Try again** sent the same submission after access checks. **Done** ended Review and restored the Library controls. The original owner could still read the comment. Saving alone created no task, decision or delivery.
+
+The [two-slot browser test](2026-12-20-dearbuild/browser-proxy-journey.md) verified that repeated Save requests produced one original note per database. Normal Library visits received no Review code or proof in this test. The separate [pin view](2026-12-20-dearbuild/reopen-placement.md) can locate a visible control after a label change. It withholds the marker when placement is uncertain. Opening that view from a saved comment remains pending.
 
 The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
 

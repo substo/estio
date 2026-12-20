@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | The [browser test](2026-12-20-dearbuild/reserved-picker-journey.md) saved one comment on **Add source** despite a lost reply. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing, correction and removal. The [owner](2026-12-20-dearbuild/feature-comments-paging-view.md) opened an original on the third page of a feature. The [sharing service](2026-12-20-dearbuild/guidance-service.md) saved project feedback, a pending proposal and private consent together in tests. | Reopen the saved pin in a new Review. Verify browser saves through Caddy, real sign-in and release changes. Verify prior approvals and the private review path before connecting sharing. |
+| 3. Review | The [browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) saved one comment and goal through both local web slots despite lost replies. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing, correction and removal. [Filed comments](2026-12-20-dearbuild/feature-comments-paging-view.md) can reopen older originals. Tests cover [pin location](2026-12-20-dearbuild/reopen-placement.md) and [approval storage](2026-12-20-dearbuild/guidance-review-storage.md) separately. | Connect the saved pin to a new authorized Review. Verify real sign-in, capture and release changes. Check prior approvals and the original owner's separate decision before enabling sharing. |
 | 4. Routing and releases | [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) separates the latest filing from earlier [inbox attempts](2026-12-20-dearbuild/inbox-and-launch.md), even after removal. The [simulated handoff](2026-12-20-dearbuild/routing-conditional-handoff.md) accepted one request from two competing consumers. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Test recovery across a real process restart before connecting a harness. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -100,10 +100,13 @@ The [reserved note HTTP test](2026-12-20-dearbuild/reserved-note-http.md) follow
 
 The [reserved picker journey](2026-12-20-dearbuild/reserved-picker-journey.md) connected the browser to the Review handler in isolation. The owner selected **Add source** and entered a comment and goal. The browser lost the first save reply. **Try again** recovered the same receipt. After **Done**, a fresh owner session read the original through the Product memory API. The database held one note. No assignment, proposal or work started. The fixture supplied sign-in, document and release evidence. The test used a local TLS fixture separate from Caddy.
 
+The [3.2j2b browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) then ran through local Caddy and stock Next.js on both slots. Chrome repeated the first Save after losing the reply. The explicit retry recovered one original note per database. Ordinary Library visits received no Review client or proof. These tests used simulated sign-in, release and capture evidence.
+
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
-| 3.2j2b | A | Use Chrome through Caddy and stock Next.js on each web slot. Save one comment and goal. Check recovery after a lost reply. Verify ordinary Library visits receive no Review client or proof. |
-| 3.2k | A | Check the original request, serving artifact and active generation independently. Serialize saves with release switches and rollback. Drain old tickets before changing protocols. |
+| 3.2k1 | A | Hold database admission through each save. Block release changes until active saves finish. Require a fresh generation after a switch or rollback. Test both slots and interrupted changes. |
+| 3.2k2 | A | Verify the original request, serving artifact and current publication independently. Reject stale or inconsistent evidence on launch, exchange and save. |
+| 3.2k3 | A | Rehearse closing admission, draining old tickets and restoring a previous release. Verify both slots reject old sessions before reopening. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
 A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol. HTTP alone cannot prove that the reviewer still saw the page when the database committed the note.
@@ -112,9 +115,10 @@ A database restart can invalidate an open session. Start a fresh Review after th
 
 The first acceptance case starts in **Saved comments**. The owner opens a saved note, locates its control in a new Library Review and returns to the original. The comment and goal stay in DearBuild. The Library needs only the validated placement.
 
+The [3.5d1 view](2026-12-20-dearbuild/reopen-placement.md) followed a control after a move or label change in isolated browser tests. Missing or ambiguous controls required reattachment. Page and region observations showed text only. The view has no active page connection.
+
 | Step | Model | Acceptance |
 | --- | --- | --- |
-| 3.5d1 | S | Locate one saved control in isolation. Follow movement and a label change. Withhold an ambiguous pin. Distinguish page and region observations from controls. Restore focus on exit. |
 | 3.5d2 | A | Recheck the original owner and exact saved selection before sending placement to one verified Library tab. Require new authorization after reload. Stop on revocation or replacement. Never put private data in URLs or browser storage. |
 | 3.5d3 | S | Add **Locate in Library** to the opened comment. Show when the current control cannot be verified. Preserve drafts and focus on return. |
 | 3.5d4 | A | Verify one saved observation from capture through a new Review. Test a renamed control, a missing control and a second tab. Require explicit reattachment and preserve the original placement in history. |
@@ -131,11 +135,12 @@ The [new service](2026-12-20-dearbuild/guidance-service.md) saves both project e
 
 The [application guard](2026-12-20-dearbuild/guidance-write-guard.md) blocks ordinary Product actions on a proposal that cites linked feedback. An older client previously accepted a linked draft by writing directly to the database. The [database guard](2026-12-20-dearbuild/guidance-storage-guard.md) closes that path on the migrated test database. It also rejects consent added after another record has already used the feedback.
 
+The [3.5f4c1 database operation](2026-12-20-dearbuild/guidance-review-storage.md) accepts or dismisses one original pending draft. It requires the current filing, original owner and exact consent. It cannot replace an accepted rule. The test login recovered the same receipt after an interrupted response. The application still needs to authenticate the reviewer and verify the full comparison.
+
 **Before activation or recovery**, verify the database roles, grants, trigger status and all linked histories against trusted evidence. The migration preserves earlier approvals. In the upgrade test, the reader still showed a synthetic unauthorized approval as active. Keep sharing and connected guidance disabled if an approval lacks independent evidence. Preserve records for review.
 
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
-| 3.5f4c1 | A | Allow one dedicated database operation for an original pending draft. Bind the exact review and its evidence. Test both outcomes, duplicate requests, restore and ordinary writer rejection. |
 | 3.5f4c2 | A | Require a separate action by the original owner. Recheck authority, filing, comparison, publication, citations and current decision after waits. Preserve accepted rules until explicit supersession. |
 | 3.5f4d | A | Connect private review and confirmation to a disabled handler. Verify origin, current authority, receipt recovery and rejection after correction or removal. |
 | 3.5f5 | S | Show who can read each new field. Start with empty fields. Require explicit sharing. Preserve drafts and handle an uncertain reply. |
