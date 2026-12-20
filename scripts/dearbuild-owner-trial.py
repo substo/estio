@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 
-BASE = "d1d2f4e257f3d5980046e44225ea6b707cafef9a"
 UI = "app/(main)/dearbuild/"
 ENTRY = UI + "local-owner-trial.ts"
 PG = Path("/opt/homebrew/opt/postgresql@17/bin")
@@ -21,21 +20,14 @@ SANDBOX = """(version 1) (allow default)
 
 
 def snapshot(root, env):
-    # Neither the shared index nor concurrent edits belong to this trial.
-    objects = root / "objects"
-    objects.mkdir()
-    git_env = dict(env, GIT_INDEX_FILE=str(root / "index"), GIT_NO_LAZY_FETCH="1",
-                   GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+    # Resolve one committed tree. Do not mix it with linked checkout files or a shared index.
+    git_env = dict(env, GIT_NO_LAZY_FETCH="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
 
     def git(*args):
         return subprocess.check_output(["/usr/bin/git", "--no-replace-objects", *args], env=git_env)
 
-    shared = git("rev-parse", "--git-path", "objects").decode().strip()
-    git_env.update(GIT_OBJECT_DIRECTORY=str(objects), GIT_ALTERNATE_OBJECT_DIRECTORIES=str(Path(shared).resolve(strict=True)))
-    git("read-tree", BASE)
-    git("add", "--", ENTRY, UI + "offline-browser.ts")
-    git("diff", "--cached", "--check", BASE)
-    tree = git("write-tree").decode().strip()
+    tree = git("rev-parse", "--verify", "HEAD^{tree}").decode().strip()
+    git("cat-file", "-e", tree + ":" + ENTRY)
     print("Offline sample · source tree", tree, flush=True)
     archive = git("archive", tree, "--", "app", "lib", "prisma", "middleware.ts", "components",
                   "tailwind.config.ts", "package.json", "tsconfig.json")
@@ -161,8 +153,9 @@ if __name__ == "__main__":
     if sys.argv[1:] not in (["--interactive"], ["--check"]):
         print("Use --interactive for the offline sample or --check for headless verification.")
         sys.exit(0 if sys.argv[1:] in ([], ["--help"]) else 2)
-    if sys.platform != "darwin" or Path.cwd() != Path(__file__).resolve().parents[1]:
-        sys.exit("Run from the candidate checkout root on macOS")
+    if sys.platform != "darwin":
+        sys.exit("Run the owner trial on macOS")
+    os.chdir(Path(__file__).resolve().parents[1])
     if not (PG / "pg_ctl").is_file() or not Path("/Applications/Google Chrome.app").is_dir():
         sys.exit("Requires local PostgreSQL 17 tools and Google Chrome")
     env = {"PATH": "/opt/homebrew/bin:/usr/bin:/bin"}
