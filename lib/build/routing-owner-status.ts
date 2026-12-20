@@ -85,16 +85,24 @@ async function delivery(tx: Tx, scope: AssociationScope, current: RoutingStatus[
   };
 }
 
-export async function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry) {
+export function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry) {
+  return withRoutingStatus(eventId, entry, async (_tx, _scope, _recordedAt, status) => status);
+}
+
+// Keep any advisory read in the same author snapshot as the full comparison
+// and latest attempt. Only pass the original save time, never the note prose.
+export async function withRoutingStatus<T>(eventId: string, entry: ReviewHistoryEntry, read: (
+  tx: Tx, scope: AssociationScope, recordedAt: string, status: RoutingStatus,
+) => Promise<T>) {
   if (!entry?.actor) throw new BuildForbidden();
   const pinned = { ...entry };
-  return withLibraryReviewNote<RoutingStatus | "busy">(eventId, async (tx, projectId, note) => {
+  return withLibraryReviewNote<T | "busy">(eventId, async (tx, projectId, note) => {
     if (note.eventId !== eventId) throw new BuildForbidden();
     // Never queue behind a participating writer with a pre-write snapshot.
     const [lock] = await tx.$queryRaw<{ held: boolean }[]>`SELECT pg_try_advisory_xact_lock_shared(741903211) AS held`;
     if (!lock?.held) return "busy";
     const scope = { projectId, eventId: note.eventId, editionKey: note.edition, authorId: pinned.actor.internalUserId };
     const current = await classification(tx, scope, note);
-    return { eventId: note.eventId, current, delivery: await delivery(tx, scope, current) };
+    return read(tx, scope, note.recordedAt, { eventId, current, delivery: await delivery(tx, scope, current) });
   }, pinned);
 }

@@ -5,7 +5,7 @@ import { BuildForbidden } from "./project-access";
 import { member, origin, reviewFixture } from "./review-authority.test.fixture";
 import { previewRouting, type RoutingPreviewInput } from "./routing-preview";
 import { planKey } from "./talk-policy";
-import { flagDuplicate, importVideo, preserveNotes } from "./test-fixtures/library-routing.test.data";
+import { correctedRouting, flagDuplicate, importVideo, preserveNotes } from "./test-fixtures/library-routing.test.data";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const projectId = "estio-pilot";
@@ -168,6 +168,40 @@ test("private routing observations use one disposable owner snapshot", { skip: !
     assert.partialDeepStrictEqual(previewRouting(second), { kind: "suggest", talkId: "beta" });
     first.snapshot.conversations[1].outcome = "alternative";
     assert.partialDeepStrictEqual(previewRouting(first), { kind: "clarify", reason: "outcome", choices: ["alpha", "beta"] });
+    assert.deepEqual(await state(), before);
+  });
+
+  await t.test("advisory codes require separate fixture evidence and discard all discussion references", async () => {
+    const { routingAdvice } = await import("./routing-owner-preview");
+    const before = await state();
+    // Only the fixture supplies the independent history, coverage, purpose,
+    // worker and destination results. No inspection or permission is inferred.
+    const input = await verified();
+    const [match, other] = input.snapshot.conversations;
+    assert.equal(routingAdvice(input), "suggest");
+    match.destination = "busy";
+    assert.equal(routingAdvice(input), "wait");
+    match.destination = "question";
+    assert.equal(routingAdvice(input), "blocked");
+    match.destination = "unsupported";
+    assert.equal(routingAdvice(input), "destination");
+    match.destination = "verified";
+    other.outcome = "match";
+    assert.equal(routingAdvice(input), "conversation");
+    other.outcome = "alternative";
+    assert.equal(routingAdvice(input), "outcome");
+    other.outcome = match.outcome = "unrelated";
+    assert.equal(routingAdvice(input), "planning");
+    input.snapshot.planning = "permitted";
+    assert.equal(routingAdvice(input), "plan");
+    for (const patch of [{ coverage: "incomplete" }, { worker: "unknown" }] as const) {
+      assert.equal(routingAdvice({ ...input, snapshot: { ...input.snapshot, ...patch } }), "incomplete");
+    }
+    assert.equal(routingAdvice({ ...input, snapshot: { ...input.snapshot, classificationRevision: 8 } }), "stale");
+    input.delivery = { ...input.delivery, state: "unknown" };
+    assert.equal(routingAdvice(input), "incomplete");
+    assert.equal(routingAdvice(correctedRouting("uncertain")), "delivery");
+    assert.equal(routingAdvice(correctedRouting("delivered")), "delivery");
     assert.deepEqual(await state(), before);
   });
 

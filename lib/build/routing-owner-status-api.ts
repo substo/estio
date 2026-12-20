@@ -11,7 +11,7 @@ const current = z.object({
   target: z.object({ id: featureId, revision, comparison: z.enum(["matched", "stale", "unknown"]) }).strict().nullable(),
 }).strict().nullable();
 
-const delivery = z.union([
+export const routingDelivery = z.union([
   z.object({ state: z.literal("unknown"), reason: z.enum(["no-evidence", "held", "inconsistent"]) }).strict(),
   z.object({
     state: z.enum(["possible-send", "verified-rejection", "confirmed"]),
@@ -19,7 +19,7 @@ const delivery = z.union([
   }).strict(),
 ]);
 
-const status = z.object({ eventId: routingStatusRequest.shape.eventId, current, delivery }).strict()
+const status = z.object({ eventId: routingStatusRequest.shape.eventId, current, delivery: routingDelivery }).strict()
   .refine(({ current, delivery }) => {
     if (delivery.state === "unknown") return true;
     if (!current) return false;
@@ -33,7 +33,7 @@ export function routingStatusFor(eventId: string, minimumRevision = 0) {
 }
 
 // Keep the explanation local. No free text or destination comes over the wire.
-export function describeRoutingDelivery({ delivery }: RoutingStatus) {
+export function describeRoutingDelivery({ delivery }: Pick<RoutingStatus, "delivery">) {
   if (delivery.state === "unknown") {
     switch (delivery.reason) {
       case "no-evidence": return "No routing record is available. Delivery is unknown.";

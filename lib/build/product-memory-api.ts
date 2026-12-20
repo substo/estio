@@ -7,6 +7,7 @@ import type { OwnerDiscussionsRequest } from "./subject-discussions-api";
 import type { OwnerOverviewRequest } from "./product-overview-api";
 import type { ReviewHistoryRequest } from "./review-history-api";
 import type { ReviewNoteFeaturesRequest } from "./review-note-features-api";
+import type { RoutingPreviewRequest } from "./routing-owner-preview-api";
 import type { RoutingStatusRequest } from "./routing-owner-status-api";
 import type { ownerMemoryCommand } from "./product-memory-store";
 
@@ -26,6 +27,7 @@ export type OwnerMemoryRequest =
   | PendingDecisionsRequest
   | ReviewHistoryRequest
   | ReviewNoteFeaturesRequest
+  | RoutingPreviewRequest
   | RoutingStatusRequest
   | { action: "read"; target: OwnerMemoryTarget; afterPosition?: number }
   | { action: "write"; target: OwnerMemoryTarget; command: z.input<typeof ownerMemoryCommand> };

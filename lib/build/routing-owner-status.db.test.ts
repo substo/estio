@@ -4,6 +4,7 @@ import test from "node:test";
 import type { OwnerMemoryRequest } from "./product-memory-api";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { associationReviewFor } from "./review-note-association-api";
+import { routingPreviewFor, type OwnerRoutingPreview } from "./routing-owner-preview-api";
 import { routingStatusFor } from "./routing-owner-status-api";
 import { scanSources, sourceFileId } from "./scanner";
 
@@ -50,9 +51,13 @@ test("saved routing status through the original owner's Product memory POST", { 
   const read = async (id: string = eventId) =>
     routingStatusFor(id).parse(await send(make(JSON.stringify({ ...input, eventId: id }))));
   const deny = () => send(make(), 403);
+  const preview = (classificationRevision: number, id: string = eventId) =>
+    ({ action: "preview-review-note-routing", eventId: id, classificationRevision } satisfies OwnerMemoryRequest);
+  const postPreview = (revision: number, status: 200 | keyof typeof errors = 200, id: string = eventId) =>
+    send(make(JSON.stringify(preview(revision, id))), status);
   const snapshot = () => Promise.all([
     db.buildReviewNote.findMany({ orderBy: { eventId: "asc" } }), db.buildReviewTicket.findMany(),
-    db.buildReviewNoteAssociation.findMany({ orderBy: { revision: "asc" } }), db.buildRoutingInbox.findMany(),
+    db.buildReviewNoteAssociation.findMany({ orderBy: [{ eventId: "asc" }, { revision: "asc" }] }), db.buildRoutingInbox.findMany(),
     db.buildRoutingAttempt.findMany({ orderBy: { sequence: "asc" } }), db.buildRoutingReceipt.findMany({ orderBy: { receiptId: "asc" } }),
     db.buildTalk.findMany(), db.buildJob.findMany(), db.buildMemoryEvent.findMany(), db.buildControl.findMany(),
     db.buildNode.findMany({ orderBy: { id: "asc" } }), db.buildEdge.findMany({ orderBy: { id: "asc" } }),
@@ -69,10 +74,21 @@ test("saved routing status through the original owner's Product memory POST", { 
   const held = { state: "unknown", reason: "held" };
   const missing = { state: "unknown", reason: "no-evidence" };
   const other = randomUUID(), foreign = randomUUID(), substo = randomUUID();
+  async function checkPreview(revision: number, advice: OwnerRoutingPreview["advice"], delivery: unknown, id: string = eventId) {
+    const before = await snapshot();
+    for (let i = 0; i < 2; i++) {
+      const value = await postPreview(revision, 200, id);
+      assert.deepEqual(value, { eventId: id, classificationRevision: revision, advice, delivery });
+      assert.deepEqual(routingPreviewFor(id, revision).parse(value), value);
+    }
+    assert.deepEqual(await snapshot(), before);
+  }
   await t.test("only an authorized Estio author can distinguish missing evidence from a held event", async () => {
     await send(make(), 404);
+    await postPreview(0, 404);
     process.env[memory] = "1";
     await deny();
+    await postPreview(0, 403);
     run(`INSERT INTO "User" VALUES ('other','estio','PLATFORM_ADMIN','second');
       INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER'), ('estio-pilot','other','OWNER')`);
     for (const id of [eventId, other, foreign, substo]) {
@@ -85,11 +101,32 @@ test("saved routing status through the original owner's Product memory POST", { 
       assert.ok(row);
       await db.buildReviewNote.create({ data: row });
     }
-    for (const id of [foreign, substo, randomUUID()]) assert.equal(await read(id), null);
+    for (const id of [foreign, substo, randomUUID()]) {
+      assert.equal(await read(id), null);
+      assert.equal(await postPreview(7, 200, id), null);
+    }
+    await checkPreview(0, "unfiled", missing);
+    await postPreview(1, 409);
     await check(null, missing);
     await db.buildRoutingInbox.create({ data: { projectId, eventId } });
     await check(null, held);
     assert.deepEqual(await read(other), { eventId: other, current: null, delivery: missing });
+  });
+
+  await t.test("preview accepts one event and exact revision without routing inputs", async () => {
+    for (const patch of [{ classificationRevision: undefined }, { projectId }, { editionKey: "substo" },
+      { actor: "other" }, { talkId: "private" }, { subject: {} }, { coverage: "complete" }, { delivery: "none" },
+      { planning: "permitted" }, { worker: "online" }, { outcome: "verified" }, { command: "send" }]) {
+      await send(make(JSON.stringify({ ...preview(0), ...patch })), 400);
+    }
+    const body = JSON.stringify(preview(0));
+    await send(make(body, {}, "?preview=1"), 400);
+    await send(make(body.replace("{", '{"classificationRevision":2,')), 400);
+    for (const name of ["x-event-id", "x-session-id", "origin", "sec-fetch-site", "x-forwarded-host", "authorization"]) {
+      await send(make(body, { [name]: "other" }), 403);
+    }
+    session.actor = { sub: "other" };
+    try { await postPreview(0, 403); } finally { session.actor = null; }
   });
 
   await t.test("the browser cannot supply scope, evidence, an action override or a replacement session", async () => {
@@ -136,7 +173,7 @@ test("saved routing status through the original owner's Product memory POST", { 
   const submit = (body: object) => filing(request({ url: origin + "/api/build/review-note-association", headers,
     body: JSON.stringify(body) }));
   process.env[key] = randomBytes(32).toString("hex");
-  async function choose(target: typeof add | null, disposition: string) {
+  async function choose(target: typeof add | null, disposition: string, eventId: string = input.eventId) {
     const response = await submit({ action: "review", eventId });
     assert.equal(response.status, 200);
     const review = associationReviewFor(eventId).parse(await response.json());
@@ -159,14 +196,65 @@ test("saved routing status through the original owner's Product memory POST", { 
   const historical = { ...outstanding, relation: "superseded" };
   const receiptLock = 'LOCK TABLE "BuildRoutingReceipt" IN ACCESS EXCLUSIVE MODE';
 
+  await t.test("preview follows corrections, removal and the full comparison even without an inbox", async () => {
+    const file = async (target: typeof add | null, disposition: string) => {
+      assert.equal((await submit(await choose(target, disposition, other))).status, 200);
+    };
+    await file(add, "undecided");
+    await checkPreview(1, "disposition", missing, other);
+    await file(search, "idea");
+    await postPreview(1, 409, other);
+    await checkPreview(2, "idea", missing, other);
+    await db.buildNode.update({ where: { id: add.id }, data: { revision: add.revision + 1 } });
+    await checkPreview(2, "review-filing", missing, other);
+    await db.buildNode.update({ where: { id: add.id }, data: { revision: add.revision } });
+    await file(null, "undecided");
+    await postPreview(2, 409, other);
+    await checkPreview(3, "removed", missing, other);
+    await file(add, "request");
+    await checkPreview(4, "incomplete", missing, other);
+  });
+
+  await t.test("local work cannot establish a match or busy status and reads no Talk content", async () => {
+    const plan = { subject: { ...add, app: "estio" }, at: release.at, runId: "", items: [], started: [] };
+    const where = { id: "local-only" };
+    await db.buildTalk.create({ data: { projectId, ...where, threadId, title: "Secret", messages: [], state: "thinking", plan } });
+    const read = () => postPreview(4, 200, other);
+    const lock = 'LOCK TABLE "BuildTalk" IN ACCESS EXCLUSIVE MODE';
+    const original = session.sessionId;
+    await blocked(lock, () => postPreview(4, 403, other), async () => { session.sessionId = "changed"; });
+    session.sessionId = original;
+    await blocked(lock, () => postPreview(4, 403, other), async tx => {
+      await tx.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`;
+    });
+    run(`UPDATE "BuildProjectMember" SET "revokedAt"=NULL WHERE "userId"='private-admin'`);
+    const before = await snapshot();
+    run('ALTER TABLE "BuildTalk" RENAME COLUMN messages TO hidden; ALTER TABLE "BuildTalk" RENAME COLUMN title TO hidden_title');
+    try {
+      assert.deepEqual(await read(), { eventId: other, classificationRevision: 4, advice: "incomplete", delivery: missing });
+    } finally {
+      run('ALTER TABLE "BuildTalk" RENAME COLUMN hidden TO messages; ALTER TABLE "BuildTalk" RENAME COLUMN hidden_title TO title');
+    }
+    assert.deepEqual(await snapshot(), before);
+    await db.buildTalk.update({ where, data: { state: "idle", plan: { ...plan, subject: { ...plan.subject, revision: 3 } } } });
+    await checkPreview(4, "stale", missing, other);
+    await db.buildTalk.update({ where, data: { plan: { ...plan, subject: { ...plan.subject, app: "substo" } } } });
+    await checkPreview(4, "incomplete", missing, other);
+    await db.buildTalk.update({ where, data: { plan: { subject: plan.subject } } });
+    await checkPreview(4, "conflicting", missing, other);
+    await db.buildTalk.delete({ where });
+  });
+
   await t.test("the receipt belongs to one attempt and becomes visible on the next snapshot", async () => {
     assert.equal((await submit(await choose(add, "request"))).status, 200);
     await check(first, held);
+    await checkPreview(1, "incomplete", held);
     // Seed private evidence directly in this disposable database. No dispatcher runs.
     await db.buildTalk.create({ data: { projectId, id: talkId, threadId, title: "Private title", state: "idle",
       messages: [{ text: "Private transcript" }], plan: { subject: { ...add, app: "estio" } } } });
     await db.buildRoutingAttempt.create({ data: initial });
     await check(first, possible);
+    await checkPreview(1, "delivery", possible);
     const before = await blocked(receiptLock, () => read(), async tx => {
       const [writer] = await tx.$queryRaw<{ acquired: boolean }[]>`SELECT pg_try_advisory_xact_lock(741903211) AS acquired`;
       assert.equal(writer.acquired, false);
@@ -174,15 +262,17 @@ test("saved routing status through the original owner's Product memory POST", { 
     });
     assert.deepEqual(before, { eventId, current: first, delivery: possible });
     await check(first, { ...possible, state: "verified-rejection" });
+    await checkPreview(1, "delivery", { ...possible, state: "verified-rejection" });
     await db.buildRoutingAttempt.create({ data: retry });
     await check(first, outstanding);
-    assert.deepEqual(await read(other), { eventId: other, current: null, delivery: missing });
+    assert.deepEqual(await read(other), { eventId: other, current: { ...first, revision: 4 }, delivery: missing });
   });
 
   await t.test("stale comparison, changed thread or missing links never erase a possible send", async () => {
     const where = { id: search.id };
     await db.buildNode.update({ where, data: { revision: search.revision + 1 } });
     await check({ ...first, target: { ...add, comparison: "stale" } }, outstanding);
+    await checkPreview(1, "delivery", outstanding);
     await db.buildNode.update({ where, data: { revision: search.revision } });
     await db.buildNode.update({ where: { id: add.id }, data: { revision: add.revision + 1 } });
     await check({ ...first, target: { ...add, comparison: "stale" } }, outstanding);
@@ -204,6 +294,7 @@ test("saved routing status through the original owner's Product memory POST", { 
     await db.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(741903211)`;
       await send(make(), 409);
+      await postPreview(1, 409);
     });
   });
 
@@ -214,14 +305,18 @@ test("saved routing status through the original owner's Product memory POST", { 
     const winner = choices[responses.findIndex(r => r.status === 200)];
     const correction = { revision: 2, target: { ...search, comparison: "matched" }, disposition: winner.disposition };
     await check(correction, historical);
+    await postPreview(1, 409);
+    await checkPreview(2, "delivery", historical);
     assert.equal((await submit(await choose(null, "undecided"))).status, 200);
     delete process.env[key];
     const removed = { revision: 3, target: null, disposition: "undecided" };
     await check(removed, historical);
+    await checkPreview(3, "delivery", historical);
     await db.buildRoutingReceipt.create({ data: {
       projectId, attemptId: retry.attemptId, outcome: "confirmed", receiptId: randomUUID(),
     } });
     await check(removed, { ...historical, state: "confirmed" });
+    await checkPreview(3, "delivery", { ...historical, state: "confirmed" });
     session.userId = "second";
     try { assert.equal(await read(), null); } finally { session.userId = "clerk"; }
     assert.equal(await read(substo), null);
@@ -248,6 +343,7 @@ test("saved routing status through the original owner's Product memory POST", { 
       CREATE TABLE "BuildRoutingReceipt" AS SELECT * FROM original_receipts WHERE outcome='confirmed'`);
     try {
       await check({ revision: 3, target: null, disposition: "undecided" }, { state: "unknown", reason: "inconsistent" });
+      await checkPreview(3, "delivery", { state: "unknown", reason: "inconsistent" });
     } finally {
       run('DROP TABLE "BuildRoutingReceipt"; ALTER TABLE original_receipts RENAME TO "BuildRoutingReceipt"');
     }
@@ -257,6 +353,7 @@ test("saved routing status through the original owner's Product memory POST", { 
     process.env[key] = randomBytes(32).toString("hex");
     assert.equal((await submit(await choose(add, "request"))).status, 200);
     await check({ ...first, revision: 4 }, { ...historical, state: "confirmed" });
+    await checkPreview(4, "delivery", { ...historical, state: "confirmed" });
   });
   await t.test("an ambiguous highest sequence in a damaged copy cannot select a winner", async () => {
     run(`ALTER TABLE "BuildRoutingAttempt" RENAME TO original_attempts;

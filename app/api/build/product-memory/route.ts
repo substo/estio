@@ -14,6 +14,8 @@ import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, rev
 import { readLibraryNoteFeatures } from "@/lib/build/review-note-features";
 import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/review-note-features-api";
 import { activeOwnerSession, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
+import { readRoutingPreview } from "@/lib/build/routing-owner-preview";
+import { routingPreviewFor, routingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { readRoutingStatus } from "@/lib/build/routing-owner-status";
 import { routingStatusFor, routingStatusRequest } from "@/lib/build/routing-owner-status-api";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
@@ -27,7 +29,8 @@ const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
-  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest, featureCommentsRequest,
+  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest, routingPreviewRequest,
+  featureCommentsRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -59,6 +62,11 @@ export async function POST(request: Request) {
       if (result === "conflict") return failure(409, "Product memory conflict");
       const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after);
       return Response.json(schema.parse(result), { headers });
+    }
+    if (input.action === "preview-review-note-routing") {
+      const result = await readRoutingPreview(input, entry);
+      if (result === "busy" || result === "changed") return failure(409, "Product memory conflict");
+      return Response.json(routingPreviewFor(input.eventId, input.classificationRevision).parse(result), { headers });
     }
     if (input.action === "read-review-note-routing") {
       const result = await readRoutingStatus(input.eventId, entry);
