@@ -125,7 +125,10 @@ export async function projectRoutingWork(tx: Tx, event: Event, chosen: z.infer<t
       return job ? [{ id: job.id, revision: job.revision, state: job.state }] : [];
     }),
   }));
-  return { status: "observed", snapshot: { ...snapshot, conversations }, bindings } as const;
+  // Compare private row versions across waits, including a replacement that
+  // reuses the same ID, thread and update time.
+  const versions = eligible.map(row => ({ talkId: row.id, version: row.rowVersion }));
+  return { status: "observed", snapshot: { ...snapshot, conversations }, bindings, versions } as const;
 }
 
 /** Private Library pilot only. Never return the projection directly to a client. */

@@ -38,11 +38,13 @@ export async function readRoutingPreview(request: RoutingPreviewRequest, entry: 
 }
 
 type Observed = Extract<Awaited<ReturnType<typeof projectRoutingWork>>, { status: "observed" }>;
-export type RoutingBasis = Pick<Observed, "bindings"> & { input: RoutingPreviewInput; delivery: RoutingStatus["delivery"] };
+export type RoutingBasis = Pick<Observed, "bindings" | "versions"> & {
+  input: RoutingPreviewInput; delivery: RoutingStatus["delivery"]; authority: readonly string[];
+};
 
 // Private to the two server readers. Never serialize the basis or await a probe under these locks.
 export function readRoutingPreviewBasis({ eventId, classificationRevision }: RoutingPreviewRequest, entry: ReviewHistoryEntry) {
-  return withRoutingStatus<Preview | RoutingBasis | "changed">(eventId, entry, async (tx, scope, recordedAt, status) => {
+  return withRoutingStatus<Preview | RoutingBasis | "changed">(eventId, entry, async (tx, scope, recordedAt, status, authority) => {
     const { current, delivery } = status;
     if ((current?.revision ?? 0) !== classificationRevision) return "changed";
     const show = (advice: RoutingAdvice) => ({ eventId, classificationRevision, delivery, advice });
@@ -67,7 +69,7 @@ export function readRoutingPreviewBasis({ eventId, classificationRevision }: Rou
 
     const work = await projectRoutingWork(tx, event, filing.selection);
     if (work.status !== "observed") return show(work.status);
-    return { delivery, bindings: work.bindings, input: {
+    return { delivery, authority, versions: work.versions, bindings: work.bindings, input: {
       receipt: { ...event, recordedAt, status: "accepted" },
       association: { ...filing.selection, disposition: filing.disposition, outcome: "unclear" },
       delivery: { ...event, state: "unknown" },

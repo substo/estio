@@ -15,6 +15,7 @@ const maxPlanBytes = 512 * 1024;
 type Candidate = Pick<BuildTalk, "id" | "plan" | "threadId" | "updatedAt"> & {
   state: "queued" | "thinking" | "idle" | "waiting" | "error";
   ambiguous: boolean;
+  rowVersion: string;
 };
 
 // Internal only. The owner list applies its display limit after this window.
@@ -26,7 +27,7 @@ export async function discussionWindow(tx: Pick<Prisma.TransactionClient, "$quer
   // workspace housekeeping can archive otherwise open discussions.
   const rows = await tx.$queryRaw<Candidate[]>`
     WITH candidates AS MATERIALIZED (
-      SELECT id, state, "threadId", "updatedAt",
+      SELECT id, state, "threadId", "updatedAt", xmin::text AS "rowVersion",
         CASE WHEN octet_length(plan::text) <= ${maxPlanBytes} THEN plan END AS plan
       FROM "BuildTalk"
       WHERE "projectId" = ${projectId} AND state IN ('queued','thinking','idle','waiting','error')

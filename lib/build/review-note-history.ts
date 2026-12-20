@@ -130,11 +130,11 @@ export type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"
 
 /** Internal server composition. Finish related reads before the final locked owner checks. */
 export function withLibraryReviewNote<T>(eventId: string, project: (
-  tx: Pick<Tx, "$queryRaw">, projectId: string, note: SavedNote,
+  tx: Pick<Tx, "$queryRaw">, projectId: string, note: SavedNote, authority: readonly string[],
 ) => Promise<T>, entry?: ReviewHistoryEntry) {
-  return readAsAuthor(entry, async (tx, scope) => {
+  return readAsAuthor(entry, async (tx, scope, authority) => {
     const note = await savedNote(tx, scope, eventId);
-    return note && project(tx, scope.projectId, note);
+    return note && project(tx, scope.projectId, note, authority);
   }, "RepeatableRead");
 }
 

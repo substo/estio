@@ -1,7 +1,9 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as same } from "node:util";
 import { z } from "zod";
 import type { ReviewHistoryEntry } from "./review-note-history";
+import { clarificationAnswer, clarificationLimit, purposeLine, routingClarification, type RoutingClarification } from "./routing-clarification-api";
 import { inspectRoutingCandidate } from "./routing-inspection";
 import { adviceForDecision, readRoutingPreviewBasis, type RoutingBasis } from "./routing-owner-preview";
 import { describeRoutingPreview, routingPreviewRequest, type RoutingAdvice, type RoutingPreviewRequest } from "./routing-owner-preview-api";
@@ -25,6 +27,14 @@ export type OutcomeReaders = {
   inspection(talkId: string): { local: InspectionAuthority; probe: InspectionProbe };
 };
 
+export type ClarificationReaders = Omit<OutcomeReaders, "requested" | "purpose"> & {
+  confirmedPurpose(talkId: string): unknown;
+};
+type Source = { kind: "catalog"; readers: OutcomeReaders } | { kind: "owner"; readers: ClarificationReaders };
+const confirmation = z.object({
+  state: z.literal("owner-confirmed"), confirmedBy: z.string(), revision: z.number().int().positive().safe(), text: purposeLine,
+}).strict();
+
 const proof = z.object({
   scope: z.unknown(), verified: z.literal(true), expiresAtMs: z.number().int().safe(), value: z.unknown(),
 }).strict();
@@ -35,71 +45,96 @@ function verified(raw: unknown, scope: object) {
   return result.data.value;
 }
 
-type Description = (typeof descriptions)[keyof typeof descriptions];
-
-function advice(reason: RoutingAdvice, purposes: Description[] = []) {
-  return { advice: reason, explanation: describeRoutingPreview({ advice: reason }), purposes };
+function hold<T extends RoutingAdvice | "history-unknown" | "purpose-unknown" | "stale-choice">(advice: T) {
+  return { advice };
 }
 
 // Compare the independent inventory with the whole window, including work on
 // discussions that may turn out to have a different purpose.
-function evidence(basis: RoutingBasis, authorId: string, readers: OutcomeReaders) {
+function evidence(basis: RoutingBasis, authorId: string, source: Source) {
+  const { readers } = source;
   const { projectId, editionKey, eventId, classificationRevision, subject } = basis.input.snapshot;
   const scope = { projectId, editionKey, eventId, authorId, classificationRevision, subject,
     recordedAt: basis.input.receipt.recordedAt };
   const history = verified(readers.history?.(eventId), scope);
-  if (history === "possible-send") return advice("delivery");
-  if (history !== "verified-unsent") return {
-    ...advice("incomplete"), explanation: "DearBuild cannot verify whether this comment was sent before.",
-  };
-  const goals = z.array(purpose).min(1).max(2).safeParse(verified(readers.requested?.(eventId), scope));
-  if (!goals.success || new Set(goals.data).size !== goals.data.length) return advice("incomplete");
+  if (history === "possible-send") return hold("delivery");
+  if (history !== "verified-unsent") return hold("history-unknown");
+  let goals: z.infer<typeof purpose>[] = [];
+  if (source.kind === "catalog") {
+    const result = z.array(purpose).min(1).max(2).safeParse(verified(source.readers.requested?.(eventId), scope));
+    if (!result.success || new Set(result.data).size !== result.data.length) return hold("incomplete");
+    goals = result.data;
+  }
   const open = [...basis.bindings].sort((a, b) => a.talkId < b.talkId ? -1 : a.talkId > b.talkId ? 1 : 0);
-  if (open.length > 2 || !same(verified(readers.coverage?.(eventId), scope), { complete: true, open }))
-    return advice("incomplete");
+  const limit = source.kind === "catalog" ? 2 : clarificationLimit;
+  if (open.length > limit || !same(verified(readers.coverage?.(eventId), scope), { complete: true, open }))
+    return hold("incomplete");
 
   const candidates = [];
-  for (const { talkId, threadId } of open) {
+  for (const work of open) {
+    const { talkId, threadId } = work;
     const { local, probe } = readers.inspection(talkId);
     const assignment = currentInspection(local, talkId);
-    if (assignment.threadId !== threadId || probe.capability !== "talk-metadata-v1") return advice("destination");
+    if (assignment.threadId !== threadId || probe.capability !== "talk-metadata-v1") return hold("destination");
     const { assignmentId, admissionId, latestRunId, policyRevision, binding } = assignment;
     const target = { ...scope, talkId, threadId, assignmentId, admissionId, latestRunId, policyRevision,
       workerId: binding.workerId, environmentId: binding.environmentId, t3ProjectId: binding.t3ProjectId };
-    const goal = purpose.safeParse(verified(readers.purpose?.(talkId), target));
-    if (!goal.success) return advice("incomplete");
+    let text: string, revision = 0, match = false;
+    if (source.kind === "catalog") {
+      const goal = purpose.safeParse(verified(source.readers.purpose?.(talkId), target));
+      if (!goal.success) return hold("incomplete");
+      text = descriptions[goal.data];
+      match = goals.includes(goal.data);
+    } else {
+      const version = basis.versions.find(v => v.talkId === talkId)!.version;
+      const record = confirmation.safeParse(verified(source.readers.confirmedPurpose?.(talkId), { ...target, work, version }));
+      if (!record.success || record.data.confirmedBy !== authorId) return hold("purpose-unknown");
+      ({ text, revision } = record.data);
+    }
     const readiness = verified(readers.eligibility?.(talkId), target);
-    if (readiness === "offline") return advice("offline");
-    if (readiness !== "eligible-online") return advice("destination");
-    candidates.push({ talkId, assignment, goal: goal.data, match: goals.data.includes(goal.data),
+    if (readiness === "offline") return hold("offline");
+    if (readiness !== "eligible-online") return hold("destination");
+    candidates.push({ talkId, assignment, text, revision, match,
       local, probe, metadataOnly: probe.metadataOnly });
   }
-  if (new Set(candidates.map(c => c.goal)).size !== candidates.length) return advice("conflicting");
-  return { goals: goals.data, candidates };
+  if (new Set(candidates.map(c => c.text.normalize())).size !== candidates.length)
+    return hold(source.kind === "catalog" ? "conflicting" : "purpose-unknown");
+  return { goals, candidates };
 }
 
-function check(basis: RoutingBasis, authorId: string, readers: OutcomeReaders) {
-  try { return evidence(basis, authorId, readers); }
-  catch { return advice("destination"); }
+function check(basis: RoutingBasis, authorId: string, source: Source) {
+  try { return evidence(basis, authorId, source); }
+  catch { return hold("destination"); }
 }
 
-/** Offline, advisory only. No IDs, copied text, actionable handles or permission
- * leave this reader. The existing POST continues to use readRoutingPreview. */
-export async function readRoutingOutcomeChoice(request: RoutingPreviewRequest, entry: ReviewHistoryEntry, readers: OutcomeReaders) {
+type Comparison = {
+  basis: RoutingBasis; authorId: string; sessionId: string;
+  purposes: { assignment: ReturnType<typeof currentInspection>; text: string; revision: number }[];
+};
+
+async function compare(request: RoutingPreviewRequest, entry: ReviewHistoryEntry, source: Source,
+  answer?: { comparison: Comparison; talkId: string } | null) {
   const input = routingPreviewRequest.parse(request);
   const pinned = { ...entry };
   const read = () => readRoutingPreviewBasis(input, pinned);
   const basis = await read();
   if (!basis || typeof basis === "string") return basis;
-  if ("advice" in basis) return advice(basis.advice);
+  if ("advice" in basis) return hold(basis.advice);
 
   const { receipt, snapshot, association } = basis.input;
   const { eventId, classificationRevision, subject } = snapshot;
   if (snapshot.projectId !== "estio-pilot" || snapshot.editionKey !== "estio" || subject.app !== "estio")
-    return advice("conflicting");
-  const inspect = () => check(basis, pinned.actor.internalUserId, readers);
+    return hold("conflicting");
+  const authorId = pinned.actor.internalUserId;
+  const inspect = () => check(basis, authorId, source);
   const start = inspect();
   if ("advice" in start) return start;
+  const comparison: Comparison = { basis, authorId, sessionId: pinned.sessionId,
+    purposes: start.candidates.map(({ assignment, text, revision }) => ({ assignment, text, revision })) };
+  // Even an invalid reply must pass the owner gate and yield to evidence
+  // of a possible send. Reject it before any metadata operation.
+  if (answer === null || (answer && !same(answer.comparison, comparison))) return hold("stale-choice");
+  const asking = source.kind === "owner" && !answer;
   const conversations: RoutingPreviewInput["snapshot"]["conversations"] = [];
   for (const { talkId, local, probe, assignment, match } of start.candidates) {
     // A replacement assignment must never inherit the purpose or eligibility
@@ -117,23 +152,86 @@ export async function readRoutingOutcomeChoice(request: RoutingPreviewRequest, e
     // probe. A new attempt or correction takes priority over an idle result.
     const now = await read();
     if (!now || typeof now === "string") return now;
-    if ("advice" in now) return advice(now.advice);
-    if (!same(now, basis)) return advice("stale");
+    if ("advice" in now) return hold(now.advice);
+    if (!same(now, basis)) return hold("stale");
     const fresh = inspect();
     if ("advice" in fresh) return fresh;
-    if (!same(start, fresh)) return advice("stale");
-    if (result.status === "unavailable" || result.status === "unsupported") return advice("destination");
+    if (!same(start, fresh)) return hold(source.kind === "owner" ? "stale-choice" : "stale");
+    if (result.status === "unavailable" || result.status === "unsupported") return hold("destination");
     const row = snapshot.conversations.find(c => c.talkId === talkId)!;
-    conversations.push({ ...row, destination: result.destination, outcome: match ? "match" : "unrelated" });
+    const selected = answer ? answer.talkId === talkId : match;
+    conversations.push({ ...row, destination: result.destination,
+      outcome: asking ? "alternative" : selected ? "match" : "unrelated" });
   }
 
   const decision = previewRouting({
-    receipt, association: { ...association, outcome: "verified" },
+    receipt, association: { ...association, outcome: asking ? "unclear" : "verified" },
     delivery: { projectId: snapshot.projectId, editionKey: snapshot.editionKey, eventId, state: "none" },
     snapshot: { ...snapshot, coverage: "complete", worker: "online", conversations },
   });
+  return { comparison, decision };
+}
+
+/** The original two-outcome fixture retains its closed vocabulary. */
+export async function readRoutingOutcomeChoice(request: RoutingPreviewRequest, entry: ReviewHistoryEntry, readers: OutcomeReaders) {
+  const result = await compare(request, entry, { kind: "catalog", readers });
+  if (!result || typeof result === "string") return result;
+  const show = (advice: RoutingAdvice, purposes: string[] = []) =>
+    ({ advice, purposes, explanation: describeRoutingPreview({ advice }) });
+  if ("advice" in result) {
+    if (result.advice === "history-unknown") return {
+      ...show("incomplete"), explanation: "DearBuild cannot verify whether this comment was sent before.",
+    };
+    return show(result.advice === "purpose-unknown" || result.advice === "stale-choice" ? "incomplete" : result.advice);
+  }
+  const { decision, comparison } = result;
   const ids = decision.kind === "clarify" ? decision.choices
     : decision.kind === "suggest" || decision.kind === "wait" ? [decision.talkId] : [];
-  const labels = start.candidates.filter(c => ids.includes(c.talkId)).map(c => descriptions[c.goal]).sort();
-  return advice(adviceForDecision(decision), labels);
+  return show(adviceForDecision(decision), comparison.purposes.filter(c => ids.includes(c.assignment.talkId)).map(c => c.text).sort());
+}
+
+// One private, short-lived instance per owner view. Only the opaque answer
+// crosses back. Neither the order nor the displayed text resolves a choice.
+export function createRoutingClarification(readers: ClarificationReaders) {
+  const source = { kind: "owner", readers } as const;
+  let generation = 0;
+  let pending: { comparison: Comparison; choices: Map<string, string> } | undefined;
+
+  async function review(request: RoutingPreviewRequest, entry: ReviewHistoryEntry, reply?: { raw: unknown }):
+    Promise<RoutingClarification | "changed" | "busy" | null> {
+    const current = ++generation;
+    const previous = pending;
+    pending = undefined;
+    const parsed = reply && clarificationAnswer.safeParse(reply.raw);
+    const talkId = parsed?.success && previous?.choices.get(parsed.data.choice);
+    const answer = previous && talkId ? { comparison: previous.comparison, talkId } : reply ? null : undefined;
+    const result = await compare(request, entry, source, answer);
+    if (!result || typeof result === "string") return result;
+    if (current !== generation) return hold("stale-choice");
+    if ("advice" in result) return routingClarification.parse(result);
+    const { comparison, decision } = result;
+    if (!answer && decision.kind === "clarify" && decision.reason === "outcome") {
+      const keys = new Map<string, string>();
+      const choices = comparison.purposes.map(({ assignment, text }) => {
+        const choice = randomUUID();
+        keys.set(choice, assignment.talkId);
+        return { choice, purpose: text };
+      });
+      const view = routingClarification.parse({ advice: "outcome", choices });
+      pending = { comparison, choices: keys };
+      return view;
+    }
+    const advice = adviceForDecision(decision);
+    if (answer && (advice === "suggest" || advice === "wait" || advice === "blocked")) {
+      const selected = comparison.purposes.find(c => c.assignment.talkId === answer.talkId);
+      if (!selected || ("talkId" in decision && decision.talkId !== answer.talkId)) return hold("stale-choice");
+      return { advice, purpose: selected.text };
+    }
+    return routingClarification.parse({ advice });
+  }
+
+  return {
+    compare: (request: RoutingPreviewRequest, entry: ReviewHistoryEntry) => review(request, entry),
+    choose: (request: RoutingPreviewRequest, entry: ReviewHistoryEntry, raw: unknown) => review(request, entry, { raw }),
+  };
 }

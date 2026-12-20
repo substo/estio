@@ -1,0 +1,31 @@
+import { z } from "zod";
+import { describeRoutingPreview } from "./routing-owner-preview-api";
+
+// Offline owner view only. Render the owner's line as plain text.
+export const purposeLine = z.string().min(1).max(160).refine(text =>
+  text.trim() === text && !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text));
+export const clarificationAnswer = z.object({ choice: z.string().uuid() }).strict();
+export const clarificationLimit = 8;
+const options = z.array(clarificationAnswer.extend({ purpose: purposeLine })).min(1).max(clarificationLimit)
+  .refine(rows => new Set(rows.map(r => r.choice)).size === rows.length &&
+    new Set(rows.map(r => r.purpose.normalize())).size === rows.length);
+
+export const routingClarification = z.union([
+  z.object({ advice: z.literal("outcome"), choices: options }).strict(),
+  z.object({ advice: z.enum(["suggest", "wait", "blocked"]), purpose: purposeLine }).strict(),
+  z.object({ advice: z.enum([
+    "unfiled", "removed", "review-filing", "idea", "disposition", "delivery", "incomplete",
+    "stale", "conflicting", "destination", "offline", "history-unknown", "purpose-unknown", "stale-choice",
+  ]) }).strict(),
+]);
+export type RoutingClarification = z.infer<typeof routingClarification>;
+
+export function describeClarification({ advice }: RoutingClarification) {
+  switch (advice) {
+    case "history-unknown": return "DearBuild cannot verify whether this comment was sent before.";
+    case "purpose-unknown": return "Each open discussion needs a distinct purpose confirmed by you.";
+    case "stale-choice": return "This choice expired or the comparison changed. Check the discussion purposes again.";
+    case "outcome": return "Which result do you want?";
+    default: return describeRoutingPreview({ advice });
+  }
+}
