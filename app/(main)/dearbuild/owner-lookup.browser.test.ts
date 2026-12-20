@@ -19,13 +19,15 @@ type Ref = OwnerMemoryPage["target"]["app"];
 const rule = { estio: "Reuse the source and preserve human notes.", substo: "Keep repeated imports separate." };
 const resolved = { kind: "subject", id: product.id, primaryArea: product.primaryArea };
 const target = (app: Edition, item = product as Product) => ({ id: item.id, revision: item.revision, app });
-const rowsTarget = (app: Ref) => ({ subjectId: product.id, nodeRevision: product.revision, kind: product.kind, app });
-const overviewRequest = (app: Edition, item?: Product) => ({ action: "overview", target: target(app, item) });
-const previewRequest = (app: Edition, selection = true, text = question) => ({
-  action: "preview", app, question: text, ...(selection && { selection: target(app) }),
+const rowsTarget = (app: Ref, item = product as Product) => ({
+  subjectId: item.id, nodeRevision: item.revision, kind: item.kind, app,
 });
-const noteRequest = (app: Ref, afterPosition?: number) => ({
-  action: "read", target: rowsTarget(app), ...(afterPosition && { afterPosition }),
+const overviewRequest = (app: Edition, item?: Product) => ({ action: "overview", target: target(app, item) });
+const previewRequest = (app: Edition, selection: boolean | Product = true, text = question) => ({
+  action: "preview", app, question: text, ...(selection && { selection: target(app, selection === true ? product : selection) }),
+});
+const noteRequest = (app: Ref, afterPosition?: number, item?: Product) => ({
+  action: "read", target: rowsTarget(app, item), ...(afterPosition && { afterPosition }),
 });
 const subject = (app: Edition, item = product as Product) => ({
   ...target(app, item), name: item.name, kind: item.kind, scope: item.app,
@@ -47,8 +49,8 @@ function guidance(app: Edition, item = product as Product, scope = app as Ref) {
 const overview = (app: Edition, item?: Product, scope?: Ref) => ({
   ...guidance(app, item, scope), status: "found", openWork: { status: "unknown", proposals: [], tasks: [] },
 });
-const preview = (app: Edition, advisory = false) => ({
-  ...guidance(app), status: advisory ? "advisory" : "found", match: advisory ? "advisory" : "explicit", reason: null,
+const preview = (app: Edition, advisory = false, item?: Product, scope?: Ref) => ({
+  ...guidance(app, item, scope), status: advisory ? "advisory" : "found", match: advisory ? "advisory" : "explicit", reason: null,
   limits: briefingLimits, incomplete: true, openWork: { status: "unknown", reason: null, items: [] },
 });
 const at = "2026-12-20T08:00:00.000Z";
@@ -58,7 +60,7 @@ function feedback(position: number, app: Ref, original = false): OwnerMemoryPage
     status: "recorded", text: original ? `Original direct words for ${app}.\nKeep this wording.` : `Feedback ${position}`,
     reason: "Original reason", feedback: null, head: true, current: false, activeRevision: null };
 }
-function history(app: Ref, after = 0): OwnerMemoryPage {
+function history(app: Ref, after = 0, item?: Product): OwnerMemoryPage {
   const original = feedback(21, app, true);
   const draft: OwnerMemoryPage["items"][number] = {
     position: 22, recordId: "video-decision", revision: 1, eventId: "draft", at, kind: "decision", action: "draft",
@@ -66,11 +68,11 @@ function history(app: Ref, after = 0): OwnerMemoryPage {
     head: false, current: false, activeRevision: 2,
   };
   return after ? {
-    target: rowsTarget(app), items: [original, draft, { ...draft, position: 23, revision: 2, eventId: "accept",
+    target: rowsTarget(app, item), items: [original, draft, { ...draft, position: 23, revision: 2, eventId: "accept",
       action: "accept", status: "accepted", reason: "Accepted reason", head: true, current: true }],
     related: [], nextPosition: null,
   } : {
-    target: rowsTarget(app), items: Array.from({ length: 20 }, (_, index) => feedback(index + 1, app)),
+    target: rowsTarget(app, item), items: Array.from({ length: 20 }, (_, index) => feedback(index + 1, app)),
     related: [], nextPosition: 20,
   };
 }
@@ -300,6 +302,143 @@ for (const width of [390, 1440]) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   });
 }
+
+for (const width of [390, 1440]) test(`advisory citations stay unselected until the owner selects the exact suggestion at ${width}px`, async t => {
+  const suggested = { ...product, id: "suggested-import", revision: 5 };
+  const page = await start(t, width, "", { ...lookup, products: [product, suggested] });
+  const app = width === 390 ? "estio" : "substo";
+  const scope = width === 390 ? app : "both";
+  const scopeLabel = width === 390 ? "Estio" : "Shared";
+  const confirmed = page.getByRole("list", { name: "Confirmed products" });
+  const suggestion = page.getByText("Suggested subject · Import video", { exact: true });
+  const selectSuggestion = button(page, "Select suggested product");
+  await filter(page).selectOption(app);
+  await search(page).fill(product.name);
+  await draft(page).fill(question);
+  await button(page, "Preview guidance").press("Enter");
+  await call(page, 1, memory, previewRequest(app, false));
+  await reply(page, 1, 200, preview(app, true, suggested, scope));
+  await suggestion.waitFor();
+  await page.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
+  for (const [label, revision, record, text] of [
+    ["Accepted revision", 2, "video-decision", "Decision · accepted · revision 2"],
+    ["Original feedback", 1, "video-feedback", "Original feedback · recorded · revision 1"],
+  ] as const) {
+    const opener = button(page, `Open ${label} · ${scopeLabel} · revision ${revision} · Subject ${suggested.id} · Record ${record}`);
+    const index = await count(page);
+    await opener.press("Enter");
+    assert.equal(await confirmed.locator('[aria-expanded="true"]').count(), 0, "Opening evidence must leave all products unselected");
+    assert.equal(await page.getByRole("region", { name: "Product overview" }).count(), 0);
+    assert.ok(await suggestion.isVisible());
+    await call(page, index, memory, noteRequest(scope, undefined, suggested));
+    await reply(page, index, 200, history(scope, 0, suggested));
+    await call(page, index + 1, memory, noteRequest(scope, 20, suggested));
+    await reply(page, index + 1, 200, history(scope, 20, suggested));
+    const entries = page.getByRole("region", { name: `${scopeLabel} decisions and feedback` });
+    await entries.getByText(text, { exact: true }).waitFor();
+    await entries.getByText(`Record ${record}`, { exact: true }).waitFor();
+    assert.ok(await entries.getByRole("heading").first().evaluate(el => el === document.activeElement));
+    await button(page, "Close history").press("Enter");
+    assert.equal(await entries.count(), 0);
+    assert.ok(await opener.evaluate(el => el === document.activeElement));
+    assert.equal(await count(page), index + 2);
+  }
+  assert.equal(await draft(page).inputValue(), question);
+  assert.equal(await filter(page).inputValue(), app);
+  await button(page, "Preview guidance").press("Enter");
+  await call(page, 6, memory, previewRequest(app, false));
+  await reply(page, 6, 200, preview(app, true, suggested, scope));
+  await selectSuggestion.press("Enter");
+  await call(page, 7, memory, overviewRequest(app, suggested));
+  await reply(page, 7, 200, overview(app, suggested));
+  assert.equal(await button(page, /^Import video .*ID library-import$/).getAttribute("aria-expanded"), "false");
+  assert.equal(await button(page, /^Import video .*ID suggested-import$/).getAttribute("aria-expanded"), "true");
+  assert.ok(await page.getByRole("heading", { name: suggested.name, exact: true }).evaluate(el => el === document.activeElement));
+  assert.equal(await suggestion.count(), 0);
+  assert.equal(await draft(page).inputValue(), question);
+  assert.equal(await filter(page).inputValue(), app);
+  await page.clock.fastForward(61_000);
+  assert.equal(await count(page), 8);
+  await button(page, "Preview guidance").press("Enter");
+  await call(page, 8, memory, previewRequest(app, suggested));
+  await reply(page, 8, 200, preview(app, false, suggested));
+  await page.getByText("Reviewed subject · Import video", { exact: true }).waitFor();
+  await noControls(page);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+});
+
+async function openAdvisoryFeedback(page: Page) {
+  await filter(page).selectOption("estio");
+  await draft(page).fill(question);
+  await button(page, "Preview guidance").press("Enter");
+  await call(page, 1, memory, previewRequest("estio", false));
+  await reply(page, 1, 200, preview("estio", true));
+  await page.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
+  await button(page, /^Open Original feedback · Estio · revision 1/).press("Enter");
+  await call(page, 2, memory, noteRequest("estio"));
+}
+
+for (const change of ["question", "edition"] as const) test(`an advisory citation clears when the ${change} changes`, async t => {
+  const page = await start(t);
+  await openAdvisoryFeedback(page);
+  await button(page, "Close history").waitFor();
+  const text = change === "question" ? question + "?" : question;
+  const app = change === "edition" ? "substo" : "estio";
+  if (change === "question") await draft(page).fill(text);
+  else await filter(page).selectOption(app);
+  assert.equal(await button(page, "Close history").count(), 0);
+  assert.equal(await button(page, "Select suggested product").count(), 0);
+  assert.equal(await page.getByText("Suggested subject · Import video").count(), 0);
+  await reply(page, 2, 200, history("estio"));
+  await button(page, "Preview guidance").press("Enter");
+  await call(page, 3, memory, previewRequest(app, false, text));
+  await reply(page, 3, 200, preview(app, true));
+  await page.getByText(`Guidance preview · ${app === "estio" ? "Estio" : "Substo"}`).waitFor();
+  assert.equal(await button(page, "Close history").count(), 0);
+  assert.equal(await count(page), 4);
+});
+
+test("an advisory citation conflict clears the suggestion and rejects obsolete Product references after refresh", async t => {
+  const page = await start(t);
+  await openAdvisoryFeedback(page);
+  await reply(page, 2, 409, { error: "Product memory conflict" });
+  await call(page, 3);
+  assert.equal(await button(page, "Close history").count(), 0);
+  assert.equal(await page.getByText("Suggested subject · Import video").count(), 0);
+  const current = { ...product, revision: 3 };
+  await reply(page, 3, 200, { ...lookup, products: [current] });
+  await page.getByText(/Product refreshed/).waitFor();
+  assert.equal(await button(page, "Select suggested product").count(), 0);
+  assert.equal(await draft(page).inputValue(), question);
+  assert.equal(await filter(page).inputValue(), "estio");
+  for (const [index, item] of [product, { ...current, id: "absent-import" }, { ...current, app: "estio" as const }].entries()) {
+    await button(page, "Preview guidance").press("Enter");
+    await call(page, index + 4, memory, previewRequest("estio", false));
+    await reply(page, index + 4, 200, preview("estio", true, item));
+    await page.getByRole("alert").getByText(/Couldn’t load the guidance preview/).waitFor();
+    assert.equal(await button(page, "Select suggested product").count(), 0);
+    assert.equal(await button(page, /^Open Original feedback/).count(), 0);
+  }
+  assert.equal(await count(page), 7);
+});
+
+test("a late advisory citation denial clears a replacement suggestion", async t => {
+  const page = await start(t);
+  await openAdvisoryFeedback(page);
+  await draft(page).fill(question + "?");
+  await button(page, "Preview guidance").press("Enter");
+  await call(page, 3, memory, previewRequest("estio", false, question + "?"));
+  await reply(page, 3, 200, preview("estio", true));
+  await button(page, "Select suggested product").waitFor();
+  await reply(page, 2, 403, { error: "Forbidden" });
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === "Reload DearBuild");
+  assert.equal(await draft(page).count(), 0);
+  assert.equal(await button(page, "Close history").count(), 0);
+  assert.equal(await button(page, "Select suggested product").count(), 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /Import video|Direct words|Forbidden/);
+  assert.equal(await count(page), 4);
+});
 
 test("a typed subject bookmark resolves; bad links stay local and ambiguous aliases ask for edition", async t => {
   const page = await start(t, 390, "#!subject/library-import");

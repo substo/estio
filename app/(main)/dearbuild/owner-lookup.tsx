@@ -91,13 +91,14 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
   products: LookupProduct[]; refresh: () => void; followInitialLink: boolean;
   app: LookupEdition | undefined; setApp: (app?: LookupEdition) => void; draft: string; setDraft: (draft: string) => void;
 }) {
-  const { readProductLink } = useBuildRequests();
+  const { readProductLink, isDenied } = useBuildRequests();
   const { result, clear, run } = useLookupRead<ProductLinkResult>(refresh);
   const [input, setInput] = useState("");
   const [invalidLink, setInvalidLink] = useState(false);
   const [product, setProduct] = useState<LookupProduct>();
-  const [history, setHistory] = useState<HistoryVisit & { version: number }>();
-  const historyOpener = useRef<HTMLElement | null>(null);
+  const [history, setHistory] = useState<{
+    visit: HistoryVisit; product: LookupProduct; fromPreview: boolean; opener: HTMLElement | null; version: number;
+  }>();
   const searchField = useRef<HTMLInputElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
   const lastProduct = useRef<LookupProduct | undefined>(undefined);
@@ -168,19 +169,28 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [followInitialLink]);
 
-  function openHistory(visit: HistoryVisit) {
-    historyOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setHistory(previous => ({ ...visit, version: (previous?.version ?? 0) + 1 }));
+  function openHistory(item: LookupProduct, visit: HistoryVisit, fromPreview = false) {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setHistory(previous => ({ visit, product: item, fromPreview, opener, version: (previous?.version ?? 0) + 1 }));
   }
 
-  function openCitation(citation: OverviewCitation) {
-    const item = products.find(candidate => candidate.id === citation.subjectId && visibleIn(candidate, app));
-    if (!item || (citation.app === "both" ? item.app !== "both" : citation.app !== (selectionEdition ?? app))) return;
+  function openCitation(citation: OverviewCitation, item: LookupProduct, fromPreview = false) {
+    if (isDenied() || citation.subjectId !== item.id || !visibleIn(item, app) ||
+      (citation.app === "both" ? item.app !== "both" : citation.app !== (selectionEdition ?? app))) return;
     if (result?.status === "loading") clear();
-    setProduct(item);
-    openHistory({ scope: citation.app, citation });
+    openHistory(item, { scope: citation.app, citation }, fromPreview);
   }
 
+  function clearPreviewHistory() {
+    setHistory(previous => previous?.fromPreview ? undefined : previous);
+  }
+
+  const historyPanel = history && <LookupHistory key={history.version} product={history.product} visit={history.visit}
+    refresh={refresh} close={() => {
+      setHistory(undefined);
+      if (history.opener?.isConnected) history.opener.focus();
+      else selectionHeading.current?.focus();
+    }} />;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
   return <>
     {(products.length > 0 || draft) && <div className="flex flex-wrap items-end gap-3">
@@ -263,7 +273,7 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
         }}>Close product</FormButton>
       </div>
       {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}`}
-        product={product} app={selectionEdition} refresh={refresh} openCitation={openCitation} /> :
+        product={product} app={selectionEdition} refresh={refresh} openCitation={citation => openCitation(citation, product)} /> :
         <div className="flex flex-wrap items-center gap-2">
           <p>Choose an edition for this shared product.</p>
           {editions.map(edition => <FormButton key={edition} size="sm" onClick={() => {
@@ -272,22 +282,25 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
           }}>{editionName[edition]}</FormButton>)}
         </div>}
       <div className="flex flex-wrap gap-2">
-        {selectionEdition && <FormButton size="sm" onClick={() => openHistory({ scope: selectionEdition })}>
+        {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
           Decisions and feedback
         </FormButton>}
-        {product.app === "both" && <FormButton size="sm" onClick={() => openHistory({ scope: "both" })}>
+        {product.app === "both" && <FormButton size="sm" onClick={() => openHistory(product, { scope: "both" })}>
           Shared decisions and feedback
         </FormButton>}
       </div>
-      {history && <LookupHistory key={history.version} product={product} visit={history} refresh={refresh} close={() => {
-        setHistory(undefined);
-        if (historyOpener.current?.isConnected) historyOpener.current.focus();
-        else selectionHeading.current?.focus();
-      }} />}
+      {historyPanel}
     </section>}
 
     {(products.length > 0 || draft) && <LookupPreview key={`${product?.id ?? ""}:${product?.revision ?? ""}:${app ?? ""}`}
       app={selectionEdition ?? app} product={product} products={products} draft={draft} setDraft={setDraft}
-      refresh={refresh} openCitation={openCitation} />}
+      refresh={refresh} clearPreviewHistory={clearPreviewHistory}
+      openCitation={(citation, item) => openCitation(citation, item, true)}
+      selectSuggestion={item => {
+        if (isDenied()) return;
+        if (result?.status === "loading") clear();
+        chooseProduct(item);
+      }} />}
+    {!product && historyPanel}
   </>;
 }

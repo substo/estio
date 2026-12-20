@@ -35,9 +35,10 @@ export function LookupOverview({ product, app, refresh, openCitation }: {
   </section>;
 }
 
-export function LookupPreview({ app, product, products, draft, setDraft, refresh, openCitation }: {
+export function LookupPreview({ app, product, products, draft, setDraft, refresh, clearPreviewHistory, openCitation, selectSuggestion }: {
   app: LookupEdition | undefined; product?: LookupProduct; products: LookupProduct[];
-  draft: string; setDraft: (draft: string) => void; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
+  draft: string; setDraft: (draft: string) => void; refresh: () => void; clearPreviewHistory: () => void;
+  openCitation: (citation: OverviewCitation, product: LookupProduct) => void; selectSuggestion: (product: LookupProduct) => void;
 }) {
   const { productMemory } = useBuildRequests();
   const { result, run, clear } = useLookupRead<OwnerBriefingPreview>(refresh);
@@ -45,9 +46,14 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
     action: "preview", app, question: draft,
     ...(product && { selection: { id: product.id, revision: product.revision, app } }),
   });
+  const evidence = result?.status === "ready" ? result.value : undefined;
+  const suggestion = app && !product && evidence?.match === "advisory" ?
+    products.find(item => matchesProduct(evidence.subject, item, app)) : undefined;
+  const citedProduct = product ?? suggestion;
 
   function preview() {
-    if (!app || !request.success) return;
+    if (!app || !request.success || result?.status === "loading") return;
+    clearPreviewHistory();
     void run(async () => {
       const evidence = ownerBriefingPreview.parse(await productMemory(request.data));
       if (evidence.match === "none") {
@@ -66,7 +72,7 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
     <label className="block space-y-1">
       <span className="font-medium">Question</span>
       <textarea className="fm-field block w-full" rows={3} value={draft} aria-describedby="lookup-question-edition"
-        onChange={event => { clear(); setDraft(event.target.value); }} />
+        onChange={event => { clear(); clearPreviewHistory(); setDraft(event.target.value); }} />
     </label>
     <p id="lookup-question-edition" className="text-muted-foreground">
       {app ? `Preview for ${editionName[app]}${product ? ` · ${product.name}` : ""}` : "Choose Estio or Substo to preview guidance."}
@@ -78,6 +84,8 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
       onClick={preview}>Preview guidance</FormButton>
     {result?.status === "loading" && <p role="status">Checking guidance…</p>}
     {result?.status === "error" && <p role="alert">Couldn’t load the guidance preview. Try again.</p>}
-    {app && result?.status === "ready" && <PreviewEvidence preview={result.value} app={app} openCitation={openCitation} />}
+    {app && evidence && <PreviewEvidence preview={evidence} app={app}
+      openCitation={citedProduct && (citation => openCitation(citation, citedProduct))} />}
+    {suggestion && <FormButton size="sm" onClick={() => selectSuggestion(suggestion)}>Select suggested product</FormButton>}
   </section>;
 }
