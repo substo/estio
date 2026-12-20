@@ -119,7 +119,9 @@ export function proxyConfig(port: number, slot: Slot, name: string, correction: 
   auto_https off
   persist_config off
   servers {
-    protocols h1
+    # Caddy 2.10.2 loses the TLS server name in the h1-only fixture.
+    # Offer both protocols as on the application host. The test client uses HTTP/1.1.
+    protocols h1 h2
   }
 }
 https://estio.co:${port} {

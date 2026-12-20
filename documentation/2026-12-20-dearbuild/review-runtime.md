@@ -21,7 +21,7 @@ For a separate direct listener check, append `--listener-only` to the gated Pyth
 
 ## Evidence and limits
 
-The direct run exercised both listeners on the reviewed base `52b7be6e`. **Caddy was unavailable locally.** No external download was permitted. The TLS run remains unverified. The [previous proxy checks](saved-comments-proxy.md) found no added port for Review. The [current template](../../Caddyfile) lists only filing and Product memory.
+The direct run exercised both listeners on the reviewed base `52b7be6e`. The initial task lacked a local Caddy executable. The [combined HTTPS run](#combined-https-run) below completes that check. The [previous proxy checks](saved-comments-proxy.md) found no added port for Review. The [current template](../../Caddyfile) lists only filing and Product memory.
 
 | Direct listener input | Observed result on each slot |
 | --- | --- |
@@ -44,6 +44,16 @@ Both slots rejected an incorrect form, a one-microsecond publication change, rep
 
 ## Next implementation
 
-Verify the default TLS run first. The smallest proxy experiment extends the existing canonical port rule to the two exact POST targets. The intermediate variant adds Review alone. Do not treat either variant as public ingress proof. A future adapter must reject duplicate fields, aliases and transformed targets before normalization. It must bind the original request to the actual initial saved-source render.
+The verified proxy experiment extends the existing canonical port rule to the two exact POST targets. The intermediate variant adds Review alone. Do not treat either variant as public ingress proof. A future adapter must reject duplicate fields, aliases and transformed targets before normalization. It must bind the original request to the actual initial saved-source render.
 
 Require independent tab and capture verification, real Clerk checks and a [deployment lock](review-delivery-path.md) through commit. The test excludes browser gestures, popup delivery, live identity, public edge behavior, cutover, recovery and production log controls. Never use the fixture key, receipt or evidence files outside this isolated run.
+
+## Combined HTTPS run
+
+The local candidate at `0091320e` includes the fixture from `a6d97d74`. The first HTTPS run passed the configuration check and failed the 11 remaining checks. An isolated echo listener reproduced the problem. The Node client sent the Estio server name. With only HTTP/1.1 enabled, Caddy 2.10.2 reported an empty TLS server name to the matcher. The matcher withheld the public port. Offering HTTP/1.1 and HTTP/2 restored the expected name and port. The client continued to use HTTP/1.1. Only the fixture configuration changed.
+
+Staged tree `ee25946929c2eab31483adf6fbb2db5bf44b029b` passed **12 TLS checks with zero skips** and focused strict TypeScript. The test used the [verified archive](filing-proxy.md#local-verification) in a private folder. Both web slots rejected requests when Review was disabled or independent evidence was absent. All five existing Caddy contracts also passed.
+
+With the current matcher, neither exact POST receives the verified public port. Adding only the Review endpoint let Begin succeed. The Library render still failed. In the two-path test, both slots completed the launch, saved one note, recovered its receipt and ended the session. The client sent conflicting port values in a separate check. Caddy replaced them with a single verified value on the test route.
+
+The two-path matcher exists only in this test. The application still supplies no live evidence. The test uses simulated sign-in, a synthetic Library render and simulated capture. It does not verify HTTP/2 requests, Cloudflare, actual Studio pages, live credentials or production routing.
