@@ -170,3 +170,11 @@ In the [private history rehearsal](../2026-12-20-dearbuild/publication-map-stora
 Keep the observation ID for each intended capture. Recover a lost reply with the same ID. A new measurement needs a new ID. The usual filtered restore omits the private schema. A missing observation must leave the comparison unknown. Never rebuild a missing link from today's Product list.
 
 Before connecting a caller, verify the private backup, historical verification keys, access rules and independent list of captured IDs. The server must check current authority again. A verified source comparison cannot establish that the feature reached a user or behaved as intended.
+
+## 4.3e — Check a choice before any send
+
+The [combined browser journey](../2026-12-20-dearbuild/routing-choice-journey.md) connected Saved comments to the authorized comparison in a disposable owner session. An owner chose the duplicate warning from two discussions with the same title. The other discussion was busy. The checked result kept the owner's choice and unsent filing draft.
+
+A filing correction during selection made the earlier answer stale. Removing project access cleared the private view. An earlier attempt without a receipt prompted a delivery check instead of another suggestion. The advisory reads left permissions and records unchanged.
+
+Candidate `7d6896e4` passed 130 tests with zero skips and focused strict TypeScript. The run covered the four browser suites for discussion choice, clarification, filing and Saved comments. The nine server suites covered preview, status, purpose selection, inspection, association and conditional handoff. The tests used simulated authority and destinations. Production still lacks independent discussion verification and confirmation of each purpose.

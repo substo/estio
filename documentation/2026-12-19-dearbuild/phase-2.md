@@ -1047,3 +1047,11 @@ Tree `6b00e979` passed 128 tests with zero skips and focused strict TypeScript. 
 - Database tests for owner lookup, search, subject briefings, open work, agent briefings, assignment, new conversation briefings and the first-question bridge.
 
 The bridge and single-comment checks used separate fixtures. The next check follows the same decision into a new simulated run. No live harness received the question.
+
+## 2.7f — From a private comment to the first prompt
+
+Candidate `6b6859b6` passed 53 tests with zero skips and focused strict TypeScript. The run covered the [first prompt](../2026-12-20-dearbuild/pin-first-prompt.md), the restored lookup journey, the new conversation reader and bridge, and the [Product comparison](../2026-12-20-dearbuild/publication-summary-view.md). The comparison view and its server reader ran separately.
+
+The test followed a new decision in one database. The owner filed a Library pin under **Import video**, shared separate project text and accepted the rule. The simulated coding process received one authorized first prompt. It contained the rule, the approval reason, citations to decision 2 and feedback 1, and the original question. The private pin and goal stayed out. This example starts empty. The restored search example uses different revision numbers.
+
+The lookup session ended before the simulated harness requested guidance. The test supplied a separate grant. The owner preview alone could not send guidance to an agent. The run verified neither a real provider response nor replay protection after a parent process restart.
