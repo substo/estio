@@ -10,7 +10,7 @@ The offline Chrome suite uses 390 × 844 and 1440 × 844 viewports. It checks ke
 
 The combined run passed all 135 tests, including 16 lookup cases. Focused strict TypeScript and Git whitespace checks passed. The run used synthetic browser responses in a guarded scratch copy with a private Prisma client.
 
-The [two-slot API check](owner-lookup-runtime.md) used simulated sign-in. The next verification step connects this interface to the real handlers after a full restore. Live access remains unverified. The trial stays disabled.
+The [two-slot API check](owner-lookup-runtime.md) used simulated sign-in. The [restored owner test](owner-lookup-journey.md) connected this interface to the real handlers with synthetic sessions and disposable PostgreSQL. Live access remains unverified. The trial stays disabled.
 
 ## Combined verification
 

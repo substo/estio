@@ -170,7 +170,7 @@ The product as users see it, not as files: **section › area › screen › fea
 ## Roadmap
 
 Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
-Test the [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) with restored decisions through the actual handlers. Verify worker shutdown separately. The [local proxy checks](2026-12-20-dearbuild/owner-lookup-runtime.md) used simulated sign-in.
+The [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) passed a [restored Library check](2026-12-20-dearbuild/owner-lookup-journey.md) through the actual handlers. The [local proxy checks](2026-12-20-dearbuild/owner-lookup-runtime.md) ran separately. Both used simulated sign-in. Verify live authentication, worker shutdown and the intended rollback build before any shared trial.
 
 Task 2.6c1 tested a read for one assigned task. A local adapter still needs independent authentication of the calling harness and its current run.
 

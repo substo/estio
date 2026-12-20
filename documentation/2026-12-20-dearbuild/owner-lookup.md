@@ -38,7 +38,7 @@ Omit `selection` for advisory search. A suggestion grants no execution authority
 
 ## Limits and rollback
 
-Complete the restored browser check and [audit checklist](owner-trial-audit.md) before activation. Verify both slots, routing, actual Clerk claims, permissions, stopped writers, administrator inventory and compatible recovery on restored data. Existing records must include confirmed identity, an approved alias and edition decisions. This mode cannot prepare them.
+The [restored browser check](owner-lookup-journey.md) passed with synthetic sign-in. Complete the [audit checklist](owner-trial-audit.md) before activation. Verify both slots, routing, actual Clerk claims, permissions, stopped writers, administrator inventory and compatible recovery on restored data. Existing records must include confirmed identity, an approved alias and edition decisions. This mode cannot prepare them.
 
 To end a trial, restrict interactive access first. Check that the independent writing switches are off. Remove the trial setting consistently across serving processes only when the normal administrator audience, operator commands and automatic archive can resume. Drain stale processes and reload clients. Confirm normal responses and disabled identity and memory operations. Keep workers stopped pending separate approval. Preserve identity and journal data. An older binary can reject confirmed records even when all switches are off.
 

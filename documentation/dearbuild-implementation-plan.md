@@ -20,7 +20,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 
 Start with a question about Studio Library. **What should happen if I add the same video URL twice?** The Estio answer should explain why Library reuses the source and preserves human notes.
 
-Use the [lookup-only trial](2026-12-20-dearbuild/owner-lookup.md) with existing decisions. The first rehearsal uses restored synthetic records. Live access remains disabled.
+The [restored owner journey](2026-12-20-dearbuild/owner-lookup-journey.md) passed with synthetic records in the [lookup-only trial](2026-12-20-dearbuild/owner-lookup.md). The same question returned two different approved answers. Estio reuses the source. Substo creates a separate source for each import. These are sample decisions. Release status and actual behavior remain unknown. Live access remains disabled.
 
 1. Find **Import video** by its earlier name, **Add source**. Verify that both names identify one feature.
 2. Select Estio. Preview the question without sending it. Check decision 4 and its original feedback at revision 1. The pending edit at revision 5 must stay out of the answer.
@@ -51,7 +51,7 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | 2.7e2 | S | The [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) opens a confirmed record, compares editions and shows the exact cited revisions. It keeps the question local until preview. It offers no Send or editing actions and starts no polling. |
 | 2.7e2a | S | Show matching current names in the confirmed list. Let the owner select the exact record. Test duplicate names and edition changes. Only an approved alias or permanent link can resolve the feature automatically. |
 | 2.7e3a | A | The [restore test](2026-12-20-dearbuild/owner-reader-restore.md) preserved both editions and exact citations. The older reader at `6c601eb0` rejected the confirmed feature and assigned process. No fallback binary has passed yet. |
-| 2.7e3b | A | Exercise both editions through the trial interface after restore. Compare records before and after each visit. Verify the intended fallback version before considering shared access. |
+| 2.7e3b | A | The [restored browser test](2026-12-20-dearbuild/owner-lookup-journey.md) opened both original citations at phone and desktop widths. The question survived an edition change. Delayed responses could not replace the new answer or restore denied access. All compared rows stayed unchanged during lookup. |
 | 2.7e3c | A | The [two-slot API test](2026-12-20-dearbuild/owner-lookup-runtime.md) passed through TLS Caddy and production-mode Next.js. The same feature returned separate Estio and Substo answers. Role loss, sign-out and impersonation blocked reads. Neither slot wrote or archived records. Sign-in was simulated. |
 | 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
@@ -60,7 +60,7 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | Check | Evidence needed before an owner trial |
 | --- | --- |
 | Access | Check real Clerk sign-in and edge forwarding for the page and Product routes on both slots. Repeat direct navigation, sign-out, revoked access and impersonation checks. Confirm that a customer account cannot open the trial. |
-| Records | Rehearse the full migration and recovery on disposable data. Verify the current application and the intended rollback version against a renamed feature and its decisions. Older readers reject newer fields. |
+| Records | Rehearse the full migration and recovery on disposable data. Verify the actual serving and rollback builds against a renamed feature and its decisions. The earlier reader at `6c601eb0` rejected newer fields. |
 | Permissions | Use only `DEARBUILD_OWNER_LOOKUP_ONLY=1` for the isolated trial. Check who can read direct history, including drafts. Stop workers and delivery separately. Leave writing, sharing and approval switches off. |
 | Owner result | Verify a cited answer for each edition after a rename. Check that the unanswered draft stays unchanged and that no job, delivery or execution approval appears. |
 
@@ -223,6 +223,7 @@ Restore private evidence and public histories from the same backup. A restore li
 | 3.5f4e | A | [Both guidance routes](2026-12-20-dearbuild/guidance-proxy.md) passed local TLS checks on both slots. Verify the actual Next listener, Clerk rewrite and first proxy before activation. Both routes remain disabled. |
 | 3.5f5 | S | [Project guidance](2026-12-20-dearbuild/guidance-view.md) passed offline interface checks. The owner writes new project text, previews it and shares it. A separate review accepts or dismisses the proposal. The application page still omits this action. |
 | 3.5f6 | A | The [owner journey](2026-12-20-dearbuild/guidance-owner-journey.md) recovered two lost replies. The Estio briefing cited one approved decision and its original project feedback. The private note and other proposals stayed out. Verify live sign-in and rollback readers separately. |
+| 3.5f7 | A | Capture one private comment and follow that same record through filing, separate sharing, approval and the next question. Verify both citations in the owner view. Exclude the private comment, goal and filing from the briefing. Check that the other edition receives no new rule. |
 
 **Exit checks.** Pin the Add source control, resize, reload and rename it. Recover the pin or request reattachment. Retry the submission and expect one record. Verify keyboard, mobile, grant expiry, cross-project and cross-origin rejection and a normal customer session without the overlay. A successful save starts no implementation.
 

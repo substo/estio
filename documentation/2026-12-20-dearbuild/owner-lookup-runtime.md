@@ -39,4 +39,4 @@ On 20 December, the integrated commit `d6023107` passed the full local fixture r
 
 The lookup tests used the question “Improve how we add videos.” They checked explicit selection and advisory search. Both returned the approved rule and paired citations for each edition. The fixture lacked complete evidence for open work. Its preview correctly left that status unknown.
 
-Chrome tested the separate Library Review flow. The [first owner trial](../dearbuild-implementation-plan.md#first-owner-trial) still requires a browser check of the lookup interface against the restored records. No shared service or live account took part.
+Chrome tested the separate Library Review flow. A [separate browser check](owner-lookup-journey.md) exercised the lookup interface and actual handlers against restored records without the proxy. No shared service or live account took part.

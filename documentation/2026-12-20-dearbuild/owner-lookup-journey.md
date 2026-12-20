@@ -31,3 +31,9 @@ Separate write probes returned 403. A late Estio preview could not replace Subst
 ## Limits
 
 Keep the trial disabled. This run excludes live authentication, serving permissions, workers, providers, Caddy, a full build and deployment. The [runtime rehearsal](owner-lookup-runtime.md) covers the proxy separately. The [reader check](owner-reader-restore.md) found an incompatible older reader. No intended fallback binary was supplied or verified.
+
+## Integrated repeat
+
+On 20 December, the local integration at `9569fd08` passed the same 40 tests with zero skips. Focused strict TypeScript and whitespace checks passed. This repeat includes the routing changes. The test used the real handlers in process with synthetic sign-in.
+
+The question, citations and decisions survived restore. The preview kept release status and open work unknown. Each edition visit left the stored records unchanged. Revoking membership denied the next preview and cleared the interface. The browser does not poll for revocation while idle.
