@@ -102,11 +102,15 @@ The [reserved picker journey](2026-12-20-dearbuild/reserved-picker-journey.md) c
 
 The [3.2j2b browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) then ran through local Caddy and stock Next.js on both slots. Chrome repeated the first Save after losing the reply. The explicit retry recovered one original note per database. Ordinary Library visits received no Review client or proof. These tests used simulated sign-in, release and capture evidence.
 
+The [3.2k1 release lock](2026-12-20-dearbuild/publication-admission.md) starts closed. In PostgreSQL tests, a release change waited for an admitted save to commit. When the release change started first, the old tab could not save. Reopening the exact same build required a new Review. The deployment script and live handler do not use this lock yet.
+
+The [browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) still uses a test table for release checks. The release lock and browser results are separate. A restore limited to the public and studio schemas omits the lock, even when the migration ledger lists it. Recreate it closed in isolation and discard old launch tickets before considering a new opening.
+
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
-| 3.2k1 | A | Hold database admission through each save. Block release changes until active saves finish. Require a fresh generation after a switch or rollback. Test both slots and interrupted changes. |
-| 3.2k2 | A | Verify the original request, serving artifact and current publication independently. Reject stale or inconsistent evidence on launch, exchange and save. |
-| 3.2k3 | A | Rehearse closing admission, draining old tickets and restoring a previous release. Verify both slots reject old sessions before reopening. |
+| 3.2k2a | A | Compare the local release files with the locked publication and the actual document response. Reject mixed requests, stale files, drains and a changed generation even if the build is identical. |
+| 3.2k2b | A | Connect original request and render observations in an isolated Next.js test. Use the actual admission database through launch and save on both slots. Keep capture independent. |
+| 3.2k3 | A | Rehearse the operator sequence under the release lease. Close before changing files or routes. Drain old tickets and verify both slots across cutover, rollback and a filtered restore. Reopen only after independent checks. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
 A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol. HTTP alone cannot prove that the reviewer still saw the page when the database committed the note.
@@ -137,11 +141,14 @@ The [application guard](2026-12-20-dearbuild/guidance-write-guard.md) blocks ord
 
 The [3.5f4c1 database operation](2026-12-20-dearbuild/guidance-review-storage.md) accepts or dismisses one original pending draft. It requires the current filing, original owner and exact consent. It cannot replace an accepted rule. The test login recovered the same receipt after an interrupted response. The application still needs to authenticate the reviewer and verify the full comparison.
 
+**One remaining dependency affects approval.** The Library lock reader accepts only `estio_review_app`. The decision operation requires `estio_guidance_review`. A separate connection could release its lock before the decision commits. Test a dedicated, read-only lock operation for the approval login. Do not share either login or grant permission to switch releases.
+
 **Before activation or recovery**, verify the database roles, grants, trigger status and all linked histories against trusted evidence. The migration preserves earlier approvals. In the upgrade test, the reader still showed a synthetic unauthorized approval as active. Keep sharing and connected guidance disabled if an approval lacks independent evidence. Preserve records for review.
 
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
 | 3.5f4c2 | A | Require a separate action by the original owner. Recheck authority, filing, comparison, publication, citations and current decision after waits. Preserve accepted rules until explicit supersession. |
+| 3.5f4c3 | A | Verify that the dedicated approval login can hold the release lock in the transaction that records the decision. Test both lock orders, revoked access, restart and restore. Preserve separate login permissions. |
 | 3.5f4d | A | Connect private review and confirmation to a disabled handler. Verify origin, current authority, receipt recovery and rejection after correction or removal. |
 | 3.5f5 | S | Show who can read each new field. Start with empty fields. Require explicit sharing. Preserve drafts and handle an uncertain reply. |
 | 3.5f6 | A | Verify the full flow through the owner interface and briefing. Check edition isolation, access loss, rollback readers and omission of private details. |
