@@ -103,7 +103,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 
 | Capability | Status | What the system decides | What you decide | On the page |
 |---|---|---|---|---|
-| [Owner lookup](2026-12-20-dearbuild/owner-lookup.md) | Local, off | Checks active pilot ownership and limits reads to confirmed Product records and guidance | Compare editions and both citations | [Product and Preview guidance](2026-12-20-dearbuild/owner-lookup-ui.md) |
+| [Owner lookup](2026-12-20-dearbuild/owner-lookup.md) | Local, off | Checks active pilot ownership and limits reads to confirmed Product records and guidance | [Choose a matching name](2026-12-20-dearbuild/owner-name-search.md) and check the decision and feedback for each edition | [Product and Preview guidance](2026-12-20-dearbuild/owner-lookup-ui.md) |
 | Private workspace and Design | Local candidate | Checks host, account and role before access | Open a record or inspect Form | DearBuild navigation |
 | [Assigned task guidance](2026-12-19-dearbuild/briefing-pull.md) | Offline test only | Checks the current assignment and approved guidance at startup and before an edit | Keep edit approval separate | No live caller |
 | [First question](2026-12-19-dearbuild/new-conversation-briefing.md) | Offline test only | Checks the enrolled run and the owner's permission before any task exists | Confirm the subject, edition and destination | No live caller |
@@ -170,6 +170,8 @@ The product as users see it, not as files: **section › area › screen › fea
 ## Roadmap
 
 Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
+When the owner asks without selecting a feature, keep the suggested feature separate from the question. Verify that opening a citation leaves the choice with the owner.
+
 The [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) passed a [restored Library check](2026-12-20-dearbuild/owner-lookup-journey.md) through the actual handlers. The [local proxy checks](2026-12-20-dearbuild/owner-lookup-runtime.md) ran separately. Both used simulated sign-in. Verify live authentication, worker shutdown and the intended rollback build before any shared trial.
 
 Task 2.6c1 tested a read for one assigned task. A local adapter still needs independent authentication of the calling harness and its current run.
@@ -262,6 +264,8 @@ External references and what we take from them. **Live in Build → The app › 
 | Grok research notes (2026-11-03, see `project-coordinator-prompts.md`) | Coordinator, specialists, durable ledger, routines, evidence, approval gates | Taken: ledger, evidence before done, owner gates, start small |
 
 ## Decision log
+
+- 2026-12-20. Use current names to sort the visible Product list. Let the owner choose between matching records. Resolve only approved aliases and permanent links automatically.
 
 - 2026-12-20. Use explicit job references for stored subjects before and after confirmation. A matching story name alone cannot assign work.
 - 2026-12-20. Require active pilot ownership for the optional lookup trial. Suppress operator writes and automatic archiving, even with conflicting switches. Select the view from the server response. Require a reload if the response mode changes.
