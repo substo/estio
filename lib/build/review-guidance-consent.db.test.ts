@@ -251,6 +251,10 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
   for (const command of [accept, edit, alternate, swap]) await write(command);
   const historical = await db.buildMemoryEvent.findMany({ where: { position: { gt: 4 } }, orderBy: { position: "asc" } });
   assert.equal(historical.length, 4);
+  const unrelated = { ...accept, eventId: randomUUID(), recordId: proposal.recordId, draftEventId: proposal.eventId };
+  await write(unrelated);
+  const ordinary = await db.buildMemoryEvent.findFirstOrThrow({ where: { eventId: unrelated.eventId } });
+  ordinary.position = historical[0].position;
   await reset();
   await t.test("an ordinary acceptance waiting on a concurrent consent sees the committed link", async () => {
     await assert.rejects(blocked(async tx => {
@@ -265,7 +269,218 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
     assert.equal(await db.buildMemoryEvent.count(), 4);
   });
 
-  await t.test("an older client with INSERT can bypass the guard but cannot free either chain", { skip: !previous }, async () => {
+  const [approval, replacement, reuse, changed] = historical;
+  const firstFree = approval.position;
+  const reusing = { ...reuse, position: firstFree };
+  const guard = /Invalid guidance write/;
+  const insert = (row: BuildMemoryEvent) => db.buildMemoryEvent.create({ data: row });
+  const asJson = (row: BuildMemoryEvent) => JSON.stringify({ ...row, position: String(row.position) });
+  const sqlInsert = (tx: Prisma.TransactionClient, row: BuildMemoryEvent) => tx.$executeRaw`
+    INSERT INTO public."BuildMemoryEvent" SELECT * FROM json_populate_record(NULL::public."BuildMemoryEvent",
+      ${asJson(row)}::json)`;
+
+  await t.test("inherited memory INSERT works without private access but cannot continue or reuse a link", { skip: !previous }, async () => {
+    const Prior = require(previous!).PrismaClient as typeof PrismaClient;
+    const prior = new Prior({ datasourceUrl: url.replace("fixture@", "pre_consent@") });
+    try {
+      await assert.rejects(prior.buildMemoryEvent.create({ data: approval }), /permission denied/);
+      sql("-c", `CREATE ROLE memory_writer NOLOGIN;
+        GRANT INSERT ON "BuildMemoryEvent" TO memory_writer;
+        GRANT memory_writer TO pre_consent`);
+      await assert.rejects(prior.$queryRawUnsafe('SELECT * FROM "BuildReviewGuidanceConsent"'), /permission denied/);
+      await assert.rejects(prior.$executeRawUnsafe('ALTER TABLE "BuildMemoryEvent" DISABLE TRIGGER USER'), /must be owner/);
+      await assert.rejects(prior.$executeRawUnsafe("SET session_replication_role = replica"), /permission denied/);
+      for (const row of [approval, { ...approval, action: "dismiss" }, reusing,
+        { ...reusing, evidenceRecordId: d.recordId }, { ...replacement, position: firstFree, revision: 2, expectedRevision: 1 },
+        { ...changed, position: firstFree, recordId: proposal.recordId, evidenceRecordId: f.recordId }]) {
+        await assert.rejects(prior.buildMemoryEvent.create({ data: row }), guard);
+        await assert.rejects(sqlInsert(db, row), guard);
+      }
+      await assert.rejects(prior.buildMemoryEvent.createMany({ data: [ordinary,
+        { ...approval, position: firstFree + BigInt(1) }], skipDuplicates: true }), guard);
+      await assert.rejects(prior.buildMemoryEvent.createMany({ data: [d], skipDuplicates: true }), guard);
+      assert.equal(await prior.buildMemoryEvent.count(), 4);
+      assert.deepEqual(await prior.buildMemoryEvent.create({ data: ordinary }), ordinary);
+      assert.deepEqual((await readOwnerMemory(target)).items.filter(item => item.current).map(item => item.eventId),
+        [unrelated.eventId]);
+      assert.equal((await read()).consentDigest, data.consentDigest);
+    } finally { await prior.$disconnect(); }
+  });
+
+  await t.test("a link leaves an independent accepted decision and the other edition writable", async () => {
+    await reset();
+    await insert(ordinary);
+    await create(data);
+    assert.deepEqual((await readOwnerMemory(target)).items.filter(item => item.current).map(item => item.eventId),
+      [unrelated.eventId]);
+    const replacementId = randomUUID();
+    await write({ ...edit, recordId: proposal.recordId, eventId: replacementId });
+    const newEvent = randomUUID();
+    await write({ ...unrelated, action: "supersede", eventId: newEvent, expectedRevision: 3,
+      draftEventId: replacementId, activeRevision: 2 });
+    const scope = { ...target, app: "substo" } as const;
+    const [, separate] = await pair(scope);
+    await writeOwnerMemory(post(), { target: scope, command: { ...accept, eventId: randomUUID(),
+      recordId: separate.recordId, draftEventId: separate.eventId } }, admin);
+    assert.deepEqual((await readOwnerMemory(scope)).items.filter(item => item.current).map(item => item.recordId),
+      [separate.recordId]);
+    assert.deepEqual((await readOwnerMemory(target)).items.filter(item => item.current).map(item => item.eventId),
+      [newEvent]);
+    assert.equal((await read()).consentDigest, data.consentDigest);
+  });
+
+  await t.test("consent commits first and blocked SQL sees the new link", async () => {
+    await reset();
+    await assert.rejects(blocked(async tx => {
+      await tx.buildReviewGuidanceConsent.create({ data });
+    }, () => sqlInsert(db, reusing), async () => {
+      assert.equal(await table.count(), 0);
+    }), guard);
+    assert.equal(await table.count(), 1);
+    assert.equal(await db.buildMemoryEvent.count(), 4);
+  });
+
+  await t.test("memory commits first and waiting consent sees both direct and alternate uses", async () => {
+    for (const row of [approval, reusing, { ...reusing, evidenceRecordId: d.recordId }]) {
+      await reset();
+      await assert.rejects(blocked(async tx => {
+        await sqlInsert(tx, row);
+      }, () => create(data), async () => {
+        assert.equal(await db.buildMemoryEvent.count(), 4);
+      }), row === approval ? /Invalid guidance draft/ : guard);
+      assert.equal(await table.count(), 0);
+      assert.equal(await db.buildMemoryEvent.count(), 5);
+    }
+  });
+
+  await t.test("both orders roll back in one transaction, including alternate history and multi-row consent", async () => {
+    await reset();
+    const before = await history();
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.buildReviewGuidanceConsent.create({ data });
+      await sqlInsert(tx, approval);
+    }), guard);
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.buildMemoryEvent.createMany({ data: [reusing, { ...changed, position: firstFree + BigInt(1) }] });
+      await tx.buildReviewGuidanceConsent.createMany({ data: [next, data] });
+    }), guard);
+    // Sibling writes share the outer statement snapshot. Neither evaluation
+    // order may allow the link and an alternate use to commit together.
+    await assert.rejects(db.$executeRaw`
+      WITH linked AS (
+        INSERT INTO public."BuildReviewGuidanceConsent"
+        SELECT * FROM json_populate_record(NULL::public."BuildReviewGuidanceConsent", ${JSON.stringify(data)}::json)
+        RETURNING "projectId"
+      )
+      INSERT INTO public."BuildMemoryEvent"
+      SELECT e.* FROM linked, json_populate_record(NULL::public."BuildMemoryEvent", ${asJson(reusing)}::json) e`, guard);
+    assert.deepEqual(await history(), before);
+    await insert(reusing);
+    await insert({ ...changed, position: firstFree + BigInt(1) });
+    await assert.rejects(create(data), guard);
+    assert.equal(await table.count(), 0);
+  });
+
+  await t.test("a stale snapshot cannot hide a committed link or citation", async () => {
+    for (const isolationLevel of ["RepeatableRead", "Serializable"] as const) {
+      await reset();
+      await assert.rejects(db.$transaction(async tx => {
+        assert.equal(await tx.buildReviewGuidanceConsent.count(), 0);
+        await create(data);
+        assert.equal(await tx.buildReviewGuidanceConsent.count(), 0);
+        await sqlInsert(tx, approval);
+      }, { isolationLevel }), guard);
+      assert.equal(await db.buildMemoryEvent.count(), 4);
+      await reset();
+      await assert.rejects(db.$transaction(async tx => {
+        assert.equal(await tx.buildMemoryEvent.count(), 4);
+        await insert(reusing);
+        assert.equal(await tx.buildMemoryEvent.count(), 4);
+        await tx.buildReviewGuidanceConsent.create({ data });
+      }, { isolationLevel }), /Guidance requires read committed/);
+      assert.equal(await table.count(), 0);
+    }
+  });
+
+  await t.test("inaccessible storage and inconsistent restored endpoints stop direct appends", async () => {
+    await reset();
+    await create(data);
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.$executeRawUnsafe('ALTER TABLE "BuildReviewGuidanceConsent" RENAME TO fixture_private');
+      await sqlInsert(tx, approval);
+    }), /does not exist/);
+    for (const id of [randomUUID(), other.eventId]) {
+      await assert.rejects(db.$transaction(async tx => {
+        await tx.$executeRawUnsafe('ALTER TABLE "BuildReviewGuidanceConsent" RENAME TO fixture_private');
+        await tx.$executeRawUnsafe('CREATE TABLE "BuildReviewGuidanceConsent" AS TABLE fixture_private');
+        await tx.$executeRaw`UPDATE "BuildReviewGuidanceConsent" SET "feedbackEventId" = ${id}`;
+        await sqlInsert(tx, reusing);
+      }), guard);
+    }
+    assert.equal(await db.buildMemoryEvent.count(), 4);
+  });
+
+  await t.test("owner restore without ACLs and broad runtime grants still enforce both directions", { skip: !previous }, async () => {
+    await reset();
+    await create(data);
+    const dump = dir + "/guard.dump";
+    pg("pg_dump", ...socket, "-Fc", "-f", dump, "postgres");
+    sql("-c", `CREATE ROLE estio_owner;
+      CREATE ROLE service_role;
+      CREATE ROLE estio_app LOGIN;
+      GRANT service_role TO estio_app`);
+    pg("createdb", ...socket, "-O", "estio_owner", "recovered");
+    pg("pg_restore", ...socket, "--single-transaction", "-e", "--no-owner", "--no-acl",
+      "--role=estio_owner", "-d", "recovered", dump);
+    const setup = (query: string) => pg("psql", "-XqAt", ...socket, "-d", "recovered",
+      "-v", "ON_ERROR_STOP=1", "-c", query).toString().trim();
+    assert.equal(setup(`
+      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO estio_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE estio_owner IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO estio_app;
+      SET ROLE estio_owner;
+      CREATE TABLE grant_probe (id int);
+      RESET ROLE;
+      SELECT has_table_privilege('estio_app', 'grant_probe', 'INSERT')
+        AND has_table_privilege('estio_app', '"BuildReviewGuidanceConsent"', 'INSERT')
+        AND NOT has_table_privilege('estio_app', '"BuildMemoryEvent"', 'TRIGGER')
+        AND NOT pg_has_role('estio_app', 'estio_owner', 'MEMBER')
+        AND NOT has_parameter_privilege('estio_app', 'session_replication_role', 'SET')
+        AND (SELECT count(*) FROM pg_proc WHERE proname IN ('build_guard_guidance_memory','build_guard_guidance_link')
+          AND prosecdef AND proowner = 'estio_owner'::regrole) = 2`), "t");
+    const datasourceUrl = url.replace("fixture@", "estio_app@").replace("/postgres?", "/recovered?");
+    const { PrismaClient: Current } = await import("@prisma/client");
+    const Prior = require(previous!).PrismaClient as typeof PrismaClient;
+    const runtime = new Current({ datasourceUrl }), old = new Prior({ datasourceUrl });
+    try {
+      assert.deepEqual(await runtime.buildReviewGuidanceConsent.findMany(), await table.findMany());
+      await assert.rejects(old.buildMemoryEvent.create({ data: approval }), guard);
+      await assert.rejects(runtime.$transaction(async tx => {
+        await tx.$executeRawUnsafe('CREATE TEMP TABLE "BuildReviewGuidanceConsent" (id int)');
+        await sqlInsert(tx, reusing);
+      }), guard);
+      await assert.rejects(runtime.buildReviewGuidanceConsent.deleteMany(), /append only/);
+      await assert.rejects(runtime.buildMemoryEvent.updateMany({ data: { reason: "Changed" } }), /append only/);
+      // A filtered lookup must abort even when the definer is the table owner.
+      setup(`ALTER TABLE "BuildReviewGuidanceConsent" ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE "BuildReviewGuidanceConsent" FORCE ROW LEVEL SECURITY`);
+      await assert.rejects(old.buildMemoryEvent.create({ data: approval }), /row-level security/);
+      setup('ALTER TABLE "BuildReviewGuidanceConsent" DISABLE ROW LEVEL SECURITY');
+      const separate = { ...reusing, evidenceRecordId: other.recordId };
+      assert.deepEqual(await old.buildMemoryEvent.create({ data: separate }), separate);
+      await assert.rejects(runtime.buildReviewGuidanceConsent.create({ data: next }), guard);
+      assert.equal(await old.buildMemoryEvent.count(), 5);
+      assert.equal(await runtime.buildReviewGuidanceConsent.count(), 1);
+    } finally { await Promise.all([runtime.$disconnect(), old.$disconnect()]); }
+  });
+
+  await t.test("upgrade preserves a pre-guard approval and freezes both historical chains", { skip: !previous }, async () => {
+    await reset();
+    // Reproduce the old bypass on the preceding schema, then migrate those exact rows.
+    sql("-c", `DROP TRIGGER build_guard_guidance_memory ON "BuildMemoryEvent";
+      DROP TRIGGER build_guard_guidance_link ON "BuildReviewGuidanceConsent";
+      DROP FUNCTION public.build_guard_guidance_memory(), public.build_guard_guidance_link()`);
+    await create(data);
     const Prior = require(previous!).PrismaClient as typeof PrismaClient;
     const prior = new Prior({ datasourceUrl: url.replace("fixture@", "pre_consent@") });
     try {
@@ -277,6 +492,25 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
       sql("-c", 'REVOKE INSERT ON "BuildMemoryEvent" FROM pre_consent');
       await prior.$disconnect();
     }
+    const baseline = await history();
+    sql("-f", "prisma/migrations/20261220030000_dearbuild_guidance_storage_guard/migration.sql");
+    assert.deepEqual(await history(), baseline);
+    const continuation = { ...approval, revision: 4, expectedRevision: 3, at: changed.at, position: BigInt(9),
+      eventId: randomUUID(), action: "supersede", supersedes: 2 };
+    await assert.rejects(sqlInsert(db, continuation), guard);
+    const acceptAlternate = { ...approval, revision: 3, expectedRevision: 2, at: changed.at, position: BigInt(9),
+      eventId: randomUUID(), recordId: alternate.recordId };
+    await assert.rejects(insert(acceptAlternate), guard);
+    await assert.rejects(insert({ ...reuse, eventId: randomUUID(), recordId: randomUUID(), at: changed.at,
+      position: BigInt(9), evidenceRecordId: alternate.recordId, evidenceRevision: 2 }), guard);
+    // Simulate incomplete recovery inside a rollback. Without revision one,
+    // the alternate's only remaining edit appears unrelated.
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.$executeRawUnsafe('ALTER TABLE "BuildMemoryEvent" DISABLE TRIGGER build_memory_immutable');
+      await tx.buildMemoryEvent.deleteMany({ where: { eventId: reuse.eventId } });
+      await sqlInsert(tx, acceptAlternate);
+    }), guard);
+    assert.deepEqual(await history(), baseline);
     const page = await readOwnerMemory(target);
     assert.deepEqual(page.items.filter(item => item.current).map(item => item.eventId), [accept.eventId]);
     for (const command of [accept, edit, alternate, swap]) await assert.rejects(write(command), rejected);
@@ -285,7 +519,6 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
     await assert.rejects(write({ ...accept, recordId: alternate.recordId, eventId: randomUUID(),
       expectedRevision: 2, draftEventId: swap.eventId }), rejected);
     assert.deepEqual(await readOwnerMemory(target), page);
-    const unrelated = { ...accept, eventId: randomUUID(), recordId: proposal.recordId, draftEventId: proposal.eventId };
     const saved = await write(unrelated);
     assert.equal(saved.duplicate, false);
     assert.deepEqual(await write(unrelated), { ...saved, duplicate: true });
