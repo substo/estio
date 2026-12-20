@@ -18,6 +18,8 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 
 ## First owner trial
 
+Use the [local owner guide](2026-12-20-dearbuild/local-owner-trial.md) to try the read-only Workspace on the pilot Mac. The trial uses sample data. It requires no sign-in, paid request or running web server. The first shared trial has separate access and recovery checks below.
+
 Start with a question about Studio Library. **What should happen if I add the same video URL twice?** The Estio answer should explain why Library reuses the source and preserves human notes.
 
 The [restored owner journey](2026-12-20-dearbuild/owner-lookup-journey.md) passed with synthetic records in the [lookup-only trial](2026-12-20-dearbuild/owner-lookup.md). The same question returned two different approved answers. Estio reuses the source. Substo creates a separate source for each import. These are sample decisions. Release status and actual behavior remain unknown. Live access remains disabled.
@@ -62,7 +64,7 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | 2.7e4 | S | The [question-first test](2026-12-20-dearbuild/owner-question-first-journey.md) exposed a missed match. It now finds **Import video** in both editions. Opening either citation keeps the question intact and the feature unselected. |
 | 2.5b2 | A | [Search](2026-12-19-dearbuild/briefing-search.md) ignores common English openings such as “What should happen if”. The duplicate URL question matches three of four terms. The two-thirds threshold stays unchanged. Deletion and modification questions still require clarification. |
 | 2.7f | A | The [first prompt](2026-12-20-dearbuild/pin-first-prompt.md) included the exact question, the approved Estio rule and both citations. A suggestion alone gave the harness no guidance. An outdated policy, another edition without a rule and a repeated request supplied no prompt. |
-| 2.7g | A | Offer a local, read-only trial with a disposable copy of the sample decisions. Let an owner try their own questions, switch editions and inspect citations. Clearly identify sample data. Leave no saved question, browser profile or database after exit. |
+| 2.7g | A | The [offline Workspace](2026-12-20-dearbuild/local-owner-trial.md) accepts questions, switches editions and opens the cited decisions and original feedback. It uses disposable sample records. Closing the trial removes the temporary profile and database. |
 | 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
 **First usable milestone.** Start with the private Product list, existing decisions and **Preview guidance** for an unsent question. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
