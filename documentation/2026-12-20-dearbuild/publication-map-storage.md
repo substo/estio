@@ -51,3 +51,9 @@ Staged code tree `7f3feb603c81b66cc6883f76bcfb24059725373e` passed **107 tests w
 The Build migration rehearsal passed on empty, populated, repeated and restored fixtures. It checked forced failure, private defaults, prior clients, full restore and separate private restore. The deferred commit held both the admission and operator locks. An authorized reload recovered the lost reply. Wrong keys, changed bytes, a substituted valid record, unexpected grants and incomplete or foreign evidence failed closed.
 
 The initial strict check found a nullable route mismatch. The reader now converts absent fields to the resolver's optional values. No full build, real sign-in, service call, release or deployment ran.
+
+## Combined verification
+
+Local candidate `67f71d0c` passed 138 tests with zero skips. The combined run added owner lookup, Product identity projection and routing clarification to the suites above. Focused strict TypeScript and Git whitespace checks passed. This run used the current private Prisma client. The separate five-client migration rehearsal is recorded above.
+
+The database restart and private restore checks ran again. The comparison stayed unknown after restoring only the public and Studio schemas. The private restore recovered the original comparisons without granting the reader access to the current Product map. The approved events stayed unchanged. No Build job appeared.

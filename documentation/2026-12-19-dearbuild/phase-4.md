@@ -162,3 +162,11 @@ The [owner clarification check](../2026-12-20-dearbuild/routing-owner-clarificat
 A choice applies only to the current comparison. If a discussion changes, compare again. If the matching discussion is busy, wait. If a previous message might have arrived, check delivery first. No answer sends a message or creates a task.
 
 The local service uses temporary memory and simulated purpose confirmations. Up to eight discussions can participate. The owner interface still needs an independent source for confirmed purposes and verified discussion status.
+
+## 4.5c — Recover the earlier map after a restart
+
+In the [private history rehearsal](../2026-12-20-dearbuild/publication-map-storage.md), **Add source** and **Import video** had the same permanent ID. The earlier observation kept its own feature revision and link. A second observation of the same publication recorded a gap. A rollback could not revive the stale link.
+
+Keep the observation ID for each intended capture. Recover a lost reply with the same ID. A new measurement needs a new ID. The usual filtered restore omits the private schema. A missing observation must leave the comparison unknown. Never rebuild a missing link from today's Product list.
+
+Before connecting a caller, verify the private backup, historical verification keys, access rules and independent list of captured IDs. The server must check current authority again. A verified source comparison cannot establish that the feature reached a user or behaved as intended.

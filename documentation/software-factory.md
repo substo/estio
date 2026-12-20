@@ -170,7 +170,7 @@ The product as users see it, not as files: **section › area › screen › fea
 
 ## Roadmap
 
-Task 4.5b compared Library links across two publications and a rollback. Private history storage and independent behavior checks remain open.
+The [release history rehearsal](2026-12-20-dearbuild/publication-map-storage.md) preserved the earlier feature name, later rename and missing links across a database restart. A restore of only the public and Studio schemas omits this history. Restore the private schema from the same backup before relying on earlier comparisons. Keep the original verification keys available separately. No live capture runs yet.
 
 Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
 
