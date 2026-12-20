@@ -11,6 +11,7 @@ import { scopeName } from "./memory-citation";
 import { LookupOverview, LookupPreview } from "./owner-lookup-evidence";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import { parseLookup, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
+import { PilotSetup } from "./pilot-setup";
 import { editionName } from "./talk-selection";
 
 const editions = ["estio", "substo"] as const;
@@ -39,7 +40,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial }: { initial: OwnerLookup }) {
+export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup; pilotSetup?: boolean }) {
   const { readWorkspace, invalidateWorkspace, isDenied } = useBuildRequests();
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
@@ -72,8 +73,9 @@ export function OwnerLookupView({ initial }: { initial: OwnerLookup }) {
     <FormPage width="page" frame={false} className="min-w-0 grid-cols-1 [overflow-wrap:anywhere]">
       <header className="fm-page-head">
         <h1 className="fm-title fm-title--compact">DearBuild</h1>
-        <p className="text-sm text-muted-foreground">Private pilot · Read-only</p>
+        <p className="text-sm text-muted-foreground">{pilotSetup ? "Private pilot · Lookup with setup" : "Private pilot · Read-only"}</p>
       </header>
+      {pilotSetup && <PilotSetup onFeaturesConfirmed={() => void refresh()} />}
       <section aria-labelledby="lookup-products-title" className="min-w-0 space-y-3">
         <h2 id="lookup-products-title" ref={heading} tabIndex={-1} className="text-lg font-semibold">Product</h2>
         {reload === "loading" && <p role="status">Product changed. Refreshing records…</p>}

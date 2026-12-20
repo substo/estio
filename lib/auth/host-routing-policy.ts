@@ -11,6 +11,7 @@ export type OwnerPostPath = typeof associationPath | typeof sharePath | typeof g
 export function isOwnerPost(path: string): path is OwnerPostPath {
   return path === associationPath || path === sharePath || path === guidancePath;
 }
+export const pilotSetupPath = "/api/build/pilot-setup";
 export const reviewPath = "/api/build/review";
 
 function isPathOrNested(pathname: string, root: string): boolean {
@@ -19,7 +20,7 @@ function isPathOrNested(pathname: string, root: string): boolean {
 
 /** Only the named first-party entries can serve this namespace. Never fall through to a builder site. */
 export function dearBuildRoute(pathname: string): "page" | "api" | "blocked" | null {
-  if (pathname === reviewPath || isOwnerPost(pathname)) return "api";
+  if (pathname === reviewPath || pathname === pilotSetupPath || isOwnerPost(pathname)) return "api";
   if (/^\/(?:dearbuild|admin\/platform\/build)(?:\/design)?\/?$/.test(pathname)) return "page";
   if (/^\/api\/build(?:\/(?:worker|external|product-link|product-memory|product-identity))?\/?$/.test(pathname)) return "api";
   let path = pathname;

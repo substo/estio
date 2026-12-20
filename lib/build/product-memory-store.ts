@@ -352,3 +352,30 @@ export async function writeOwnerMemory(request: Request, input: z.input<typeof s
     }
   } catch (error) { return failure(error); }
 }
+
+// Called exclusively by the opt-in setup transaction after its pinned owner
+// and catalog checks. The browser submits the owner's own text and reason.
+// The catalog proposal is never copied into an original or a draft here.
+export async function appendPilotSetupDecision(tx: Prisma.TransactionClient, actor: BuildAdmin,
+  input: Extract<import("./pilot/setup-api").SetupRequest, { action: "approve-decision" }>) {
+  const { pilotSetupEnabled } = await import("./pilot/setup-gate");
+  const { pilotCatalog } = await import("./pilot/setup-catalog");
+  if (!pilotSetupEnabled() || "$transaction" in tx) throw new BuildForbidden();
+  const proposal = pilotCatalog.decisions.find(entry => entry.id === input.decisionId);
+  requireCondition(proposal && input.digest === pilotCatalog.digest, conflict);
+  const { id, app, subjectId } = proposal;
+  const scope = await lockScope(tx, actor, { subjectId, app, kind: "feature", nodeRevision: 1 });
+  const { text, reason } = input;
+  const recordId = id + "-original";
+  const draftEventId = id + "-draft";
+  await saveEvent(tx, scope, command.parse({
+    action: "feedback", submissionId: recordId, recordId, eventId: recordId, text, reason, expectedRevision: 0,
+  }), actor.internalUserId, "write");
+  await saveEvent(tx, scope, command.parse({
+    action: "draft", kind: "decision", recordId: id, eventId: draftEventId, text, reason, expectedRevision: 0,
+    feedbackRecordId: recordId, feedbackRevision: 1,
+  }), actor.internalUserId, "write");
+  await saveEvent(tx, scope, command.parse({
+    action: "accept", recordId: id, eventId: id + "-accept", reason, expectedRevision: 1, draftEventId, activeRevision: null,
+  }), actor.internalUserId, "write");
+}

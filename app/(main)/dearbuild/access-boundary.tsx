@@ -5,6 +5,7 @@ import { FormButton, FormPage, FormScope } from "@/components/form";
 import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build/product-identity-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
+import type { SetupRequest } from "@/lib/build/pilot/setup-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
 import { guidanceErrors, guidanceFailure, reviewRequest, shareRequest, type ReviewRequest, type ShareRequest } from "@/lib/build/review-guidance-api";
 import { filedCommentObservations } from "./filed-comment-observations";
@@ -16,6 +17,7 @@ type BuildRequests = {
   invalidateWorkspace: () => void;
   denyAccess: () => void;
   readDiscussion: (id: string) => Promise<unknown>;
+  pilotSetup: (input: SetupRequest) => Promise<unknown>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
@@ -113,6 +115,9 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const readProductLink = useCallback((query: ProductLinkQuery) =>
     request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(query) }, true), [request]);
+  const pilotSetup = useCallback((input: SetupRequest) =>
+    request<unknown>("/pilot-setup", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, true), [request]);
   const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
@@ -150,7 +155,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (closed) return <AccessClosed current={current} showNavigation={showNavigation && closed === "denied"} reason={closed} />;
-  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessClosed({ current, showNavigation, reason }: {

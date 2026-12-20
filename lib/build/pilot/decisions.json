@@ -1,0 +1,114 @@
+[
+  {
+    "id": "decision-01",
+    "subject": "platform-accounts",
+    "app": "both",
+    "text": "Use one Location for both CRM and Studio. Check the active Location against the account's same-edition authority on every request. Use Brand as the Substo display name for Location.",
+    "reason": "One tenant boundary keeps CRM and Studio data and access rules aligned.",
+    "reference": "documentation/how-the-app-works.md#names-one-backend-name-per-thing"
+  },
+  {
+    "id": "decision-02",
+    "subject": "platform-accounts",
+    "app": "both",
+    "text": "Keep Estio and Substo login accounts separate, including when both use the same email address.",
+    "reason": "Each edition has its own authentication realm and membership boundary.",
+    "reference": "documentation/how-the-app-works.md#rules"
+  },
+  {
+    "id": "decision-03",
+    "subject": "substo-brand-setup",
+    "app": "substo",
+    "text": "On first Substo sign-in, create a Brand for a person with no Location and no pending invite. If the person has an invite, join the invited Location.",
+    "reason": "Give a new user a usable business context while preserving the invite's destination.",
+    "reference": "documentation/how-the-app-works.md#rules"
+  },
+  {
+    "id": "decision-04",
+    "subject": "crm-conversations",
+    "app": "substo",
+    "text": "Expose generic CRM routes through an explicit allowlist. Keep property-only modules and unapproved integration actions closed on the server.",
+    "reason": "Shared implementation must preserve the generic edition's access boundary, including direct route and action requests.",
+    "reference": "documentation/substo-crm-route-firewall.md#opened-surface-and-isolation-authority"
+  },
+  {
+    "id": "decision-05",
+    "subject": "platform-ai-settings",
+    "app": "both",
+    "text": "Prefer existing subscriptions and local processing where the operation supports them. Run a paid fallback only when the Location explicitly enables it and its budget permits it.",
+    "reason": "The Location controls spending and can see which connection ran.",
+    "reference": "documentation/how-the-app-works.md#provider-preference-principle"
+  },
+  {
+    "id": "decision-06",
+    "subject": "platform-devices",
+    "app": "both",
+    "text": "Keep the supported local model baseline usable on an 8 GB Apple-silicon Mac. Load one model at a time and require licence acceptance before installation.",
+    "reason": "The baseline Mac has limited memory and each installed model needs suitable usage terms.",
+    "reference": "documentation/how-the-app-works.md#core-principle-the-customers-own-machine-and-subscriptions-first-not-paid-apis"
+  },
+  {
+    "id": "decision-07",
+    "subject": "platform-business-profile",
+    "app": "both",
+    "text": "Store shared business details in the Location's Business profile. Keep the Location's name, domain and time zone on the Location itself.",
+    "reason": "CRM and Studio use one business description, and tenant identity stays in its authoritative fields.",
+    "reference": "documentation/how-the-app-works.md#business-profile-and-onboarding"
+  },
+  {
+    "id": "decision-08",
+    "subject": "website-publication",
+    "app": "both",
+    "text": "Publish customer websites on their active verified canonical address. Keep the two platform domains fixed.",
+    "reason": "Public URLs must resolve to the intended business and remain under verified control.",
+    "reference": "documentation/how-the-app-works.md#data-and-hosting"
+  },
+  {
+    "id": "decision-09",
+    "subject": "substo-public-address",
+    "app": "substo",
+    "text": "Redirect old Substo site paths only to the same Brand's verified canonical domain. Return 404 when no verified destination exists.",
+    "reason": "A legacy URL must preserve tenant ownership and must lead to a verified site.",
+    "reference": "documentation/substo-public-websites.md#authority-and-public-data"
+  },
+  {
+    "id": "decision-10",
+    "subject": "studio-source-summary",
+    "app": "both",
+    "text": "State whether a source summary used a description or a saved transcript. Use no paid fallback for Library summaries.",
+    "reason": "A description cannot establish what is in the video. The current Library workflow requires the account's paired subscription companion.",
+    "reference": "documentation/studio-library.md#runtime-prerequisites-and-evidence"
+  },
+  {
+    "id": "decision-11",
+    "subject": "studio-watch-channel",
+    "app": "both",
+    "text": "Treat Watch channel as a relationship in Library. Require separate authority for Discovery approval, subscriptions or scheduled monitoring.",
+    "reason": "Saving a creator relationship grants no platform or scheduling permission.",
+    "reference": "documentation/studio-library.md#current-source-capabilities"
+  },
+  {
+    "id": "decision-12",
+    "subject": "studio-source-lifecycle",
+    "app": "both",
+    "text": "Preview linked material before moving a Library item to the Bin. Keep linked scripts and Knowledge by default, and block deletion while processing is active.",
+    "reason": "Authors need to see what leaves the collection and retain material they already use. The processing check prevents concurrent deletion.",
+    "reference": "documentation/studio-library.md#archive-and-delete"
+  },
+  {
+    "id": "decision-13",
+    "subject": "studio-knowledge",
+    "app": "both",
+    "text": "Preserve citations to saved excerpts when a Library source is deleted. Mark the source as removed. Keep approved Knowledge unless the user chooses the previewed removal of statements supported only by that source.",
+    "reason": "A durable excerpt preserves the evidence behind retained guidance. A statement supported by another source can remain.",
+    "reference": "documentation/studio-library.md#archive-and-delete"
+  },
+  {
+    "id": "decision-14",
+    "subject": "dearbuild-owner-lookup",
+    "app": "estio",
+    "text": "Limit pilot lookup to the enrolled Estio owner and to confirmed Product subjects. Keep command, Review and worker paths closed in lookup-only mode.",
+    "reason": "The owner can inspect established context without starting work or changing stored guidance.",
+    "reference": "documentation/2026-12-20-dearbuild/owner-lookup.md"
+  }
+]
