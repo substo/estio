@@ -48,7 +48,8 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | Step | Model | Owner outcome and checks |
 | --- | --- | --- |
 | 2.7e1 | A | The [lookup-only API](2026-12-20-dearbuild/owner-lookup.md) requires an active Estio administrator with pilot owner membership. It permits confirmed Product lookup, history, overview and unsent preview. It blocks operator writes and automatic archiving even with conflicting settings. |
-| 2.7e2 | S | Show only the available trial actions. Hide Send, editing, filing, queue and approval controls. Preserve the unsent question. Check desktop, phone, keyboard shortcuts and access loss. |
+| 2.7e2 | S | The [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) opens a confirmed record, compares editions and shows the exact cited revisions. It keeps the question local until preview. It offers no Send or editing actions and starts no polling. |
+| 2.7e2a | S | Show matching current names in the confirmed list. Let the owner select the exact record. Test duplicate names and edition changes. Only an approved alias or permanent link can resolve the feature automatically. |
 | 2.7e3a | A | The [restore test](2026-12-20-dearbuild/owner-reader-restore.md) preserved both editions and exact citations. The older reader at `6c601eb0` rejected the confirmed feature and assigned process. No fallback binary has passed yet. |
 | 2.7e3b | A | Exercise both editions through the trial interface after restore. Compare records before and after each visit. Verify the intended fallback version before considering shared access. |
 | 2.7e3c | A | The [two-slot API test](2026-12-20-dearbuild/owner-lookup-runtime.md) passed through TLS Caddy and production-mode Next.js. The same feature returned separate Estio and Substo answers. Role loss, sign-out and impersonation blocked reads. Neither slot wrote or archived records. Sign-in was simulated. |

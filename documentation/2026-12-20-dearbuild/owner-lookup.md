@@ -1,6 +1,6 @@
 # DearBuild owner lookup trial
 
-20 December 2026. Local server candidate for the first lookup in the [owner trial](../dearbuild-implementation-plan.md#first-owner-trial). **Disabled. Hold activation.** The current workspace expects the normal response. It cannot render this trial contract yet.
+20 December 2026. Local server candidate for the first lookup in the [owner trial](../dearbuild-implementation-plan.md#first-owner-trial). **Disabled. Hold activation.** The local [Product interface](owner-lookup-ui.md) checks the first response before opening the trial or the normal workspace.
 
 ## Server boundary
 
@@ -14,7 +14,7 @@ The trial denies normal operator and Design access, identity confirmation, proce
 
 **Stop and verify workers and delivery independently before any trial.** Queue pause alone is insufficient. The mode cannot stop running work, other servers, CLI writers or the separate worker and external reporting APIs. Their credentials retain their existing authority.
 
-## Sol contract
+## Browser contract
 
 Use same-origin requests. Reject redirects. Send JSON POSTs with the exact browser Origin and no query string. Keep the question local until explicit preview. Do not send project, user or mode selectors.
 
@@ -38,7 +38,7 @@ Omit `selection` for advisory search. A suggestion grants no execution authority
 
 ## Limits and rollback
 
-Complete the Sol view and [audit checklist](owner-trial-audit.md) before activation. Verify both slots, routing, actual Clerk claims, permissions, stopped writers, administrator inventory and compatible recovery on restored data. Existing records must include confirmed identity, an approved alias and edition decisions. This mode cannot prepare them.
+Complete the restored browser check and [audit checklist](owner-trial-audit.md) before activation. Verify both slots, routing, actual Clerk claims, permissions, stopped writers, administrator inventory and compatible recovery on restored data. Existing records must include confirmed identity, an approved alias and edition decisions. This mode cannot prepare them.
 
 To end a trial, restrict interactive access first. Check that the independent writing switches are off. Remove the trial setting consistently across serving processes only when the normal administrator audience, operator commands and automatic archive can resume. Drain stale processes and reload clients. Confirm normal responses and disabled identity and memory operations. Keep workers stopped pending separate approval. Preserve identity and journal data. An older binary can reject confirmed records even when all switches are off.
 
@@ -61,6 +61,6 @@ node --v8-pool-size=2 --import tsx --test --test-concurrency=1 --test-reporter=t
 
 On 20 December, the local integration at `f932207d` passed 228 tests with zero skips. Focused strict TypeScript also passed. The [isolated setup](../2026-12-19-dearbuild/combined-checks.md) used private clients, disposable PostgreSQL and simulated sign-in.
 
-The run repeated the handler selection above and added Product grouping, routing status, routing preview and guidance HTTP tests. Three offline Chrome journeys covered the existing Library owner, filing and guidance flows in normal mode. Trial checks used the actual server handlers. The trial interface still needs separate browser verification.
+The run repeated the handler selection above and added Product grouping, routing status, routing preview and guidance HTTP tests. Three offline Chrome journeys covered the existing Library owner, filing and guidance flows in normal mode. Trial checks used the actual server handlers. The [interface checks](owner-lookup-ui.md) used simulated responses. The [two-slot API checks](owner-lookup-runtime.md) used synthetic sign-in.
 
 With conflicting settings, trial requests could read the selected decisions but could not submit commands or file notes. A completed conversation remained unarchived until normal mode resumed. A changed owner binding stopped an in-flight lookup. These checks do not cover independent workers or live sign-in.

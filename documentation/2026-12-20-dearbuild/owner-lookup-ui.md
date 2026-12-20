@@ -2,7 +2,7 @@
 
 The client selects the Product view from a validated lookup response. The normal workspace starts after its first valid snapshot. A change of mode closes the view and requires a fresh page load. [Lookup contract](owner-lookup.md)
 
-The trial lists confirmed products first. Use the edition filter and enter a name, alias or typed subject link. Open current guidance to see its reason and exact revisions. Open a citation to read that revision in its own scope. **Decisions and feedback** pages through direct history. A question remains in the browser until **Preview guidance** runs. A revision conflict reloads the list and keeps the draft. An access denial clears the view and cancels pending requests.
+The trial lists confirmed products first. Choose an edition. Select a listed feature or enter an approved alias or permanent subject link. A current name alone can require review. Open current guidance to see its reason and exact revisions. Open a citation to read that revision in its own scope. **Decisions and feedback** pages through direct history. A question remains in the browser until **Preview guidance** runs. A revision conflict reloads the list and keeps the draft. An access denial clears the view and cancels pending requests.
 
 ## Local verification
 
@@ -10,4 +10,12 @@ The offline Chrome suite uses 390 × 844 and 1440 × 844 viewports. It checks ke
 
 The combined run passed all 135 tests, including 16 lookup cases. Focused strict TypeScript and Git whitespace checks passed. The run used synthetic browser responses in a guarded scratch copy with a private Prisma client.
 
-The next verification step connects the browser to the real handlers and disposable PostgreSQL. Signed-in access and serving-slot checks remain open. The trial stays disabled.
+The [two-slot API check](owner-lookup-runtime.md) used simulated sign-in. The next verification step connects this interface to the real handlers after a full restore. Live access remains unverified. The trial stays disabled.
+
+## Combined verification
+
+On 20 December, local commit `085a3a3e` passed 277 tests with zero skips. Focused strict TypeScript and whitespace checks passed. Both temporary Prisma clients retained the existing `SetNull` warning.
+
+The [isolated setup](../2026-12-19-dearbuild/combined-checks.md) covered the lookup view, access denial, overview, pending decisions and Talk preview. It also repeated the normal Library, filing and guidance journeys. Lookup browser cases used simulated data. The separate handler tests used disposable PostgreSQL. This run did not connect the lookup view to a restored database.
+
+The [link test](../../lib/build/product-links.db.test.ts) distinguishes approved aliases from display names. **Add source** can resolve when approved as an alias. Searching for the current name **Import video** can require review. The next interface check must let the owner select a matching listed feature without assigning identity from its name alone.
