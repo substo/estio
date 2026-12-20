@@ -425,3 +425,19 @@ The cue for the next question was the approved alias **Add source**. This test d
 On 20 December 2026, the owner approved the [Reviewer-reported design](../2026-12-20-dearbuild/capture-boundary.md) for the pilot. The browser reports the selected area. The server checks authorization, the active session, the opening document and the release. These checks do not prove which pixels were visible. A submitted Save can finish after the tab closes. A lost reply leaves the result uncertain until the reviewer checks the receipt or saved history.
 
 Follow the [implementation sequence](../dearbuild-implementation-plan.md#what-a-saved-comment-means). The decision does not activate Review, permit shared writes or authorize agent delivery.
+
+### 3.4b2d4a — Preserve the original selection source
+
+The [storage check](../2026-12-20-dearbuild/reported-selection-storage.md) covered the original owner's exact detail, lost replies, mismatched retries, legacy reads and writes, revocation and database recovery. All 211 focused tests passed. The private test clients retained the existing Prisma `SetNull` warning. Older notes have no selection source. The verified release and the reported selection have separate meanings. No migration ran on a shared database.
+
+### 3.4b2d4c1 — Explain Save before the reviewer submits
+
+The [pilot editor](../2026-12-20-dearbuild/reported-selection-editor.md) keeps the selection source with the original target. Changing the source invalidates that selection. Only a matching receipt shows success. The 36 checks included keyboard and touch input, cancellation, lost replies and retries with the original bytes. Chrome used simulated replies. No production caller supplies the new mode.
+
+## 3.5f8 — Try a separate owner decision locally
+
+The [offline decision trial](../2026-12-20-dearbuild/local-decision-trial.md) starts after filing. The owner writes new project text. Sharing a proposal leaves the answer unchanged. Separate acceptance makes the Estio rule and both citations available in lookup. Switching to lookup closes writing for the rest of the session. A new run starts with a fresh sample.
+
+This trial uses a simulated owner and a private PostgreSQL database. The sample never starts work. The original [read-only trial](../2026-12-20-dearbuild/local-owner-trial.md) remains available separately.
+
+The combined run at `9f0be8a18` passed `--check-decision` with the [selection storage migration](../2026-12-20-dearbuild/reported-selection-storage.md). This run checked the sample owner journey, focused strict TypeScript and 11 related tests with zero skips. The launcher removed the temporary files. The trial starts from an existing comment. It does not test a new Save. The visible window and the full 20-minute timer remain unverified.

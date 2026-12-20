@@ -142,3 +142,22 @@ test("reconcile full map twice and admit one synthetic start with the guard inst
 TS
 node --import tsx --test --test-reporter=tap lib/build/full-map.fixture.ts
 ```
+
+
+## Changed TypeScript files · 20 December 2026
+
+The single compiler run stopped before it finished. A retry with 107 library test files exhausted the Node heap. Smaller groups covered all 495 changed TypeScript files present at `5f20a6c75` relative to `3b7c7ee7`. This check excluded five deleted paths. Later changes have separate focused checks.
+
+Use `git diff --diff-filter=ACMRT --name-only 3b7c7ee7 5f20a6c75` and retain paths ending in `.ts` or `.tsx`. Use the private current client and the isolated archive procedure above. Include the tracked `types`, `tests` and `scripts` directories. Extend the project tsconfig with strict checks, no emit and no incremental output. Include `types/**/*.d.ts` with each group. Run one compiler at a time under the Mac gate.
+
+| Paths in Git order | Files | Checked revision |
+| --- | ---: | --- |
+| All remaining paths after the groups below | 221 | `61844f94` |
+| Under `tests/` | 83 | `5f20a6c75` |
+| Under `app/` with `.test.` in the path | 40 | `5f20a6c75` |
+| Under `lib/` with `.test.` in the path and filename sorting before p | 44 | `61844f94` |
+| Remaining library tests, split into 27, 27, 27 and 26 files | 107 | `5f20a6c75` |
+
+All eight groups passed. The two revisions differ in only two TypeScript paths. The Workspace comparison journey added one browser test. The [ingress fixture](../../tests/dearbuild-ingress/runtime.test.ts) now keeps the literal type of `NODE_ENV` when compiled with Next types. The emitted fixture JavaScript stayed identical. The [45 comparison checks](../2026-12-20-dearbuild/publication-workspace-journey.md) passed again with zero skips on `5f20a6c75`.
+
+This check covers changed files in groups. It cannot detect every interaction between separate groups. No complete application build ran.

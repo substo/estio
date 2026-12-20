@@ -198,9 +198,9 @@ The [3.4b2d3 experiment](2026-12-20-dearbuild/capture-boundary.md) generated the
 
 | Step | Model | Acceptance |
 | --- | --- | --- |
-| 3.4b2d4a | A | Store the origin of the selection with the original note. Keep older records unchanged. Verify exact retries, owner history, rollback and restore. |
+| 3.4b2d4a | A | [Storage and owner history](2026-12-20-dearbuild/reported-selection-storage.md) preserve the selection source on a new original. Exact retries require the same source. Older records keep their original values. Restore and rollback passed with disposable data. |
 | 3.4b2d4b | A | Bind the server-selected reporting mode to one launch through Save. Validate the original report and exact request. Keep independent observation separate. Verify current authority, session, opening and release under the existing transaction lock. Reject mixed modes. |
-| 3.4b2d4c1 | S | Show **Reviewer-reported** beside the selected area. Explain that Save can finish after the tab closes. Preserve drafts before submission. Direct uncertain reviewers to **Saved comments**. |
+| 3.4b2d4c1 | S | The [pilot editor](2026-12-20-dearbuild/reported-selection-editor.md) labels a control, page or region **Reviewer-reported**. It explains that a submitted Save can finish after the tab closes. It directs reviewers to **Saved comments** if the receipt is missing. |
 | 3.4b2d4c2 | S | Show the selection source in **Saved comments** and **Filed comments** only when the original contains it. Keep the label separate from release evidence. Leave older notes unlabelled. |
 | 3.4b2d4d | A | Exercise the compiled handler and browser with disposable data. Verify exit before Save, exit after submission, revoked access, release changes, lost replies and one exact retry. Reopen the original through Saved comments and Product. Confirm one note and no sharing, approval or work. |
 
