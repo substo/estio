@@ -87,12 +87,18 @@ const trigger = (page: Page) => feature(page).getByRole("button", { name: title,
 const dialog = (page: Page) => page.getByRole("dialog", { name: title });
 const field = (page: Page) => dialog(page).getByLabel("Edition");
 const read = (page: Page) => dialog(page).getByRole("button", { name: /^(Read|Refresh) comparison$/ });
-const review = (page: Page) => dialog(page).getByText("Review difference", { exact: true });
+const review = (page: Page) => dialog(page).getByRole("button", { name: "Review difference", exact: true });
+const closeReview = (page: Page) => dialog(page).getByRole("button", { name: "Close review", exact: true });
+const reviewDetails = (page: Page) => dialog(page).getByRole("region", { name: "Difference review" });
 const comparison = (page: Page) => dialog(page).getByRole("list", { name: "Import behavior comparison" });
 const countReads = (page: Page) => page.evaluate(() => window.importComparisonFixture.calls.length);
 
 async function request(page: Page, index: number, edition: "estio" | "substo", revision = 3) {
   await read(page).click();
+  return pendingCall(page, index, edition, revision);
+}
+
+async function pendingCall(page: Page, index: number, edition: "estio" | "substo", revision = 3) {
   await page.waitForFunction(i => window.importComparisonFixture.calls.length > i, index);
   const call = await page.evaluate(i => {
     const { edition, revision } = window.importComparisonFixture.calls[i];
@@ -112,6 +118,25 @@ function respond(page: Page, index: number, value: unknown) {
 
 async function focused(locator: Locator) {
   await locator.and(locator.page().locator(":focus")).waitFor();
+}
+
+async function noDetails(page: Page) {
+  assert.equal(await reviewDetails(page).count(), 0);
+  assert.equal(await dialog(page).getByText("This review is read-only.", { exact: false }).count(), 0);
+}
+
+async function checkReview(page: Page, index: number) {
+  await review(page).press("Enter");
+  const call = await pendingCall(page, index, "substo");
+  await dialog(page).getByRole("status").filter({ hasText: "Checking the comparison before opening review" }).waitFor();
+  assert.equal(await review(page).getAttribute("aria-expanded"), "false");
+  assert.equal(await comparison(page).count(), 0);
+  await noDetails(page);
+  return call;
+}
+
+function flushRender(page: Page) {
+  return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function fits(page: Page, width: number) {
@@ -180,6 +205,9 @@ test("desktop Estio shows agreement and citations and preserves an open identity
 
 test("mobile Substo offers an inline keyboard review only for the supported difference", async t => {
   const page = await open(t, 390);
+  await feature(page).getByRole("button", { name: "Edit name and aliases" }).click();
+  const draft = feature(page).getByRole("textbox", { name: "Name", exact: true });
+  await draft.fill("Unsaved mobile name");
   await trigger(page).focus();
   await page.keyboard.press("Enter");
   await focused(field(page));
@@ -201,15 +229,134 @@ test("mobile Substo offers an inline keyboard review only for the supported diff
   await page.keyboard.press("Tab");
   await focused(review(page));
   assert.equal(await review(page).evaluate(node => getComputedStyle(node).outlineStyle), "solid");
-  await page.keyboard.press("Enter");
-  await dialog(page).getByText("The approved sample decision stays as recorded.", { exact: false }).waitFor();
+  await checkReview(page, 1);
+  await focused(review(page));
+  // Field order in the reply is independent of the validated comparison.
+  const { newRequest, ...rest } = substo;
+  await respond(page, 1, { newRequest: { notes: newRequest.notes, source: newRequest.source }, ...rest });
+  await reviewDetails(page).getByText("This review is read-only.", { exact: false }).waitFor();
+  await focused(closeReview(page));
+  assert.equal(await closeReview(page).getAttribute("aria-expanded"), "true");
+  assert.equal(await closeReview(page).getAttribute("aria-controls"), await reviewDetails(page).getAttribute("id"));
   await comparison(page).waitFor();
-  assert.equal(await dialog(page).getByRole("button").count(), 2);
-  assert.equal(await countReads(page), 1);
   await fits(page, 390);
+  await page.keyboard.press("Space");
+  await focused(review(page));
+  await noDetails(page);
+  assert.equal(await countReads(page), 2);
+  await checkReview(page, 2);
+  await respond(page, 2, substo);
+  await reviewDetails(page).waitFor();
+  await request(page, 3, "substo");
+  await noDetails(page);
+  await respond(page, 3, substo);
+  await review(page).waitFor();
+  await noDetails(page);
+  assert.equal(await countReads(page), 4);
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "hidden" });
   await focused(trigger(page));
+  assert.equal(await draft.inputValue(), "Unsaved mobile name");
+});
+
+test("changed citations or outcomes require an explicit review of the new conflict", async t => {
+  const page = await open(t);
+  await trigger(page).click();
+  await field(page).selectOption("substo");
+  await request(page, 0, "substo");
+  await respond(page, 0, substo);
+
+  const newDecision = { ...substo, guidance: { ...substo.guidance!, decisionRevision: 4 } };
+  const newTest = { ...newDecision, test: { ...substo.test!, testRevision: "0123456789ab" } };
+  const newOutcome = { ...newTest, newRequest: {
+    source: { preference: "reuse", observed: "reuse", status: "agreement" },
+    notes: { preference: "changed", observed: "retained", status: "conflict" },
+  } } satisfies BehaviorComparison;
+  for (const [offset, value] of [newDecision, newTest, newOutcome].entries()) {
+    const index = 1 + offset * 2;
+    await checkReview(page, index);
+    await respond(page, index, value);
+    await dialog(page).getByRole("status").filter({ hasText: "The comparison changed since the last check" }).waitFor();
+    await dialog(page).getByText("Results are from the last check.").waitFor();
+    await focused(review(page));
+    await noDetails(page);
+    assert.equal(await countReads(page), index + 1);
+
+    await checkReview(page, index + 1);
+    await respond(page, index + 1, value);
+    const details = reviewDetails(page);
+    await details.waitFor();
+    assert.deepEqual(await details.getByRole("listitem").allTextContents(),
+      [value === newOutcome ? "Human notes on the original source" : "Add the same video again"]);
+    await closeReview(page).press("Space");
+    await noDetails(page);
+  }
+});
+
+test("a review check fails closed on transport error, invalid evidence, missing evidence or denial", async t => {
+  const page = await open(t);
+  await trigger(page).click();
+  await field(page).selectOption("substo");
+  const cases = [
+    { reply: "transport-error", role: "alert", message: "Couldn’t read" },
+    { reply: { kind: "comparison", value: { ...substo, subjectRevision: 2 } }, role: "alert", message: "invalid result" },
+    { reply: { kind: "comparison", value: null }, role: "status", message: "There is no comparison evidence" },
+    { reply: { kind: "denied" }, role: "alert", message: "Access to this import comparison was denied" },
+  ] as const;
+  for (const [offset, { reply, role, message }] of cases.entries()) {
+    const index = offset * 2;
+    await request(page, index, "substo");
+    await respond(page, index, substo);
+    await checkReview(page, index + 1);
+    await settle(page, index + 1, reply);
+    const status = dialog(page).getByRole(role).filter({ hasText: message });
+    await status.waitFor();
+    await noDetails(page);
+    assert.equal(await comparison(page).count(), 0);
+    assert.equal(await review(page).count(), 0);
+    await focused(reply === "transport-error" || reply.kind !== "denied" ? read(page) : status);
+  }
+});
+
+test("explicit refresh and tab hiding fence an unfinished review", async t => {
+  const page = await open(t);
+  function setHidden(hidden: boolean) {
+    return page.evaluate(value => {
+      Object.defineProperty(document, "hidden", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  }
+  await trigger(page).click();
+  await field(page).selectOption("substo");
+  await request(page, 0, "substo");
+  await respond(page, 0, substo);
+  await checkReview(page, 1);
+  await request(page, 2, "substo");
+  await respond(page, 2, substo);
+  await review(page).waitFor();
+  await respond(page, 1, substo);
+  await flushRender(page);
+  await noDetails(page);
+
+  await checkReview(page, 3);
+  await respond(page, 3, substo);
+  await reviewDetails(page).waitFor();
+  await setHidden(true);
+  await noDetails(page);
+  await setHidden(false);
+  await flushRender(page);
+  await focused(review(page));
+  assert.equal(await countReads(page), 4);
+
+  await checkReview(page, 4);
+  await setHidden(true);
+  await focused(read(page));
+  await setHidden(false);
+  await respond(page, 4, substo);
+  await flushRender(page);
+  assert.equal(await countReads(page), 5);
+  assert.equal(await comparison(page).count(), 0);
+  await noDetails(page);
 });
 
 test("partial and missing evidence keep available sides and withhold advisory review", async t => {
@@ -287,13 +434,14 @@ test("changing the edition and Product revision discards old reads and a late de
   await review(page).waitFor();
   await respond(page, 0, estio);
   assert.match(await dialog(page).innerText(), /Substo · Import video/);
-  await request(page, 2, "substo");
+  await checkReview(page, 2);
   await page.evaluate(() => window.importComparisonFixture.revise(4));
   await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('[role="dialog"] select')?.value === "");
   await field(page).selectOption("estio");
   await request(page, 3, "estio", 4);
   await respond(page, 3, { ...estio, subjectRevision: 4 });
   await dialog(page).getByText("Estio · Import video · Product revision 4").waitFor();
+  await noDetails(page);
   await settle(page, 2, { kind: "denied" });
   const denied = dialog(page).getByRole("alert").filter({ hasText: "Access to this import comparison was denied" });
   await denied.waitFor();
@@ -305,6 +453,42 @@ test("changing the edition and Product revision discards old reads and a late de
   await trigger(page).click();
   await denied.waitFor();
   assert.equal(await countReads(page), 4);
+});
+
+test("review rejects a stale Product snapshot and an ended reader binding", async t => {
+  const page = await open(t);
+  await trigger(page).click();
+  await field(page).selectOption("substo");
+  await request(page, 0, "substo");
+  await respond(page, 0, substo);
+  await checkReview(page, 1);
+  await page.evaluate(() => window.importComparisonFixture.revise(4, false));
+  await respond(page, 1, substo);
+  await dialog(page).getByRole("status").filter({ hasText: "The Product record changed" }).waitFor();
+  await focused(read(page));
+  await noDetails(page);
+
+  await page.evaluate(() => window.importComparisonFixture.revise(3, false));
+  await request(page, 2, "substo");
+  await respond(page, 2, substo);
+  await checkReview(page, 3);
+  await page.evaluate(() => window.importComparisonFixture.replaceReader(true));
+  await page.waitForFunction(() => window.importComparisonFixture.calls[3].signal.aborted);
+  await field(page).selectOption("substo");
+  await request(page, 4, "substo");
+  await respond(page, 4, substo);
+  await review(page).waitFor();
+  await respond(page, 3, substo);
+  await flushRender(page);
+  await noDetails(page);
+
+  await checkReview(page, 5);
+  await respond(page, 5, substo);
+  await reviewDetails(page).waitFor();
+  await page.evaluate(() => window.importComparisonFixture.replaceReader(false));
+  await dialog(page).waitFor({ state: "hidden" });
+  await noDetails(page);
+  await focused(feature(page).getByRole("button", { name: /Import video/ }));
 });
 
 test("the selected Product edition limits a shared record to that edition", async t => {
@@ -358,10 +542,10 @@ test("Product compares measured Studio imports with the current accepted sample"
   await opener.press("Enter");
   const results = comparison(page);
   const source = results.getByRole("listitem").first();
-  const details = dialog(page).locator("details");
+  const details = reviewDetails(page);
   const noReview = async () => {
     assert.equal(await review(page).count(), 0);
-    assert.equal(await details.count(), 0);
+    await noDetails(page);
     assert.equal(await results.getByText("Differs from the sample").count(), 0);
   };
 
@@ -380,7 +564,7 @@ test("Product compares measured Studio imports with the current accepted sample"
   async function deliver({ i, value }: Awaited<ReturnType<typeof start>>) {
     await respond(page, i, value);
     // Flush the old promise and a render before testing that a late response had no effect.
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await flushRender(page);
   }
 
   async function show(edition: BehaviorComparison["edition"], mode?: Parameters<typeof journey.compare>[2]) {
@@ -408,7 +592,9 @@ test("Product compares measured Studio imports with the current accepted sample"
   assert.match(await source.innerText(), /Create a separate source for each import/);
   assert.match(await source.innerText(), /Studio reused the original source/);
   assert.equal(await results.getByText("The sample gives no preference.").count(), 2);
-  await review(page).press("Enter");
+  const matchingCheck = index++;
+  const matchingCall = await checkReview(page, matchingCheck);
+  await deliver({ i: matchingCheck, value: await journey.compare(matchingCall.edition, matchingCall.revision) });
   await details.getByText(/This review is read-only/).waitFor();
   assert.deepEqual(await details.getByRole("listitem").allTextContents(), ["Add the same video again"]);
   assert.equal(await details.locator("a, button, input, form").count(), 0);
@@ -437,20 +623,19 @@ test("Product compares measured Studio imports with the current accepted sample"
   await show("substo");
   await review(page).waitFor();
   await journey.replaceRule();
-  // There is no push channel. Record the idle boundary without requiring a future client to stay stale.
-  if (await review(page).isVisible()) {
-    t.diagnostic("An idle dialog still offers the previous read-only review until refresh.");
-    await review(page).press("Enter");
-    await details.getByText(/This review is read-only/).waitFor();
-    assert.match(await dialog(page).innerText(), /Decision revision 2 · Original feedback revision 1/);
-    assert.equal(await details.locator("a, button, input, form").count(), 0);
-    await journey.unchanged();
-  }
-  await show("substo");
+  // The Product revision is unchanged. Review alone must check the accepted rule.
+  const changedCheck = index++;
+  const changedCall = await checkReview(page, changedCheck);
+  await deliver({ i: changedCheck, value: await journey.compare(changedCall.edition, changedCall.revision) });
+  await dialog(page).getByRole("status").filter({ hasText: "The comparison changed since the last check" }).waitFor();
+  await focused(read(page));
   await dialog(page).getByText("No approved sample citation is available.").waitFor();
+  assert.match(await dialog(page).innerText(), /Substo · Import video · Product revision 3/);
+  assert.doesNotMatch(await dialog(page).innerText(), /Decision revision 2|Create a separate source/);
   assert.equal(await results.getByText("Evidence incomplete").count(), 3);
   assert.match(await source.innerText(), /Studio reused the original source/);
   await noReview();
+  await journey.unchanged();
 
   await show("substo", "replacement");
   await deliver(lateRule);
