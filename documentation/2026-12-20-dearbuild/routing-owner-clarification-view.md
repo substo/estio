@@ -34,4 +34,10 @@ The fixtures use synthetic comments, filing evidence and 4.3c replies. The brows
 
 Staged code tree `2f09be92876c3965a9162536de161ac0043661b1` passed all 11 clarification tests with zero skips. Strict targeted TypeScript 5.9.3 passed. The run used Chrome 159.0.8154.108, Node 26.6.0 and private Prisma 6.19.2. Prisma reported its existing `SetNull` warning.
 
-The wider run passed 50 existing cases and found six existing workspace failures. Both the candidate and the unmodified base `581c89d2` timed out at Saved comments in those six cases. The tests expect to open Saved comments when the initial Workspace snapshot fails. The current Workspace waits for that snapshot before it shows the control.
+## Combined verification
+
+Six existing browser cases timed out before reaching the new choice screen. Four left the first Workspace read pending. Two expected Saved comments after a failed read. Both the unmodified base `581c89d2` and the task branch reproduced these failures.
+
+The [normal Workspace](../2026-12-19-dearbuild/review-history-view.md) waits for the server to distinguish it from the lookup-only trial. The corrected tests supply that response. The phone test verifies that Saved comments stays hidden during a failed load and pending retry. After a successful retry, opening the dialog triggers its first comment read. A separate case checks that a feature missing from the initial Product list requires a fresh read before inspection. The application access checks stay unchanged.
+
+Combined tree `151f42d9` passed **105 tests with zero skips** and focused strict TypeScript. The run covered the seven suites above, owner lookup, the filing journey and the server clarification tests. Include both `locate-saved-comment.test.fixture.tsx` and `routing-clarification.test.fixture.tsx` for the browser type declarations. Delayed 401 and 403 replies cleared the private view. The browser adapter and the server comparison still ran separately.

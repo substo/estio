@@ -224,6 +224,8 @@ In the offline pilot, open **Saved comments** and select an original comment. Ch
 
 The [comparison test](2026-12-20-dearbuild/routing-outcome-choice.md) distinguishes keeping notes from warning about duplicate imports. The [clarification test](2026-12-20-dearbuild/routing-owner-clarification.md) checks a choice against the complete set of confirmed purposes. If the chosen discussion is busy, the owner must wait. A different discussion cannot take its place. The current harness cannot independently verify the destination without reading messages. These choices remain offline.
 
+In the [offline choice screen](2026-12-20-dearbuild/routing-owner-clarification-view.md), choose **Check delivery**, then **Preview routing**. Read the confirmed purposes. Choose the result you want or leave the question unanswered. The choice requests advice only. A change to the filing requires a new comparison. The normal Workspace still uses the existing preview.
+
 For example, a comment can move from **Import video** to **Search sources** while a reply is missing. The earlier attempt still concerns **Import video**. Choose **Refresh delivery** after a correction. Choose **Preview routing** again to check the new filing. Closing the check preserves the filing draft and recovery details.
 
 In the [offline owner view](2026-12-20-dearbuild/guidance-view.md), open **Saved comments → Project guidance**. Choose **Write project submission**. The four fields start empty. The project can read the feedback, proposed rule and both reasons after sharing. Keep private details out of those fields and the review reason.

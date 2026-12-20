@@ -2,7 +2,7 @@
 
 Local candidate based on `4673370f8086cd8e02d1208824b9cdcd06b15941`.
 
-Open **Saved comments** in the DearBuild Workspace header. The Form dialog works before the workspace snapshot loads. The [private Product memory session](review-history-api.md) checks current owner access without a Studio Location or an active Review.
+Wait for DearBuild to confirm the normal Workspace. Open **Saved comments** in its header. If the first load fails, choose **Retry refresh**. The [lookup-only trial](../2026-12-20-dearbuild/owner-lookup-ui.md) excludes Saved comments. The [private Product memory session](review-history-api.md) checks current owner access without a Studio Location or an active Review.
 
 The dialog requests the recent references when the owner opens it or chooses **Refresh comments**. It keeps the server order and shows the Library target and local recording time. A partial response identifies the 20 most recent comments and reports that older comments exist.
 

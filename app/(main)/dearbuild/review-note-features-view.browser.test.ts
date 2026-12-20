@@ -270,12 +270,11 @@ test("a stale choice already known to Product never sends an overview request", 
   assert.equal((await postActions(page)).includes("overview"), false);
 });
 
-test("checks Product on demand when comments opened without a workspace snapshot", async t => {
+test("checks Product on demand when the initial Workspace lacks the suggested feature", async t => {
   const { page } = await open(t);
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await call(page, 0);
-  await reply(page, 0, 503, {});
-  await page.getByText("Couldn’t load DearBuild.").waitFor();
+  await reply(page, 0, 200, snapshot(search));
   await openNote(page);
   await compare(page, 3);
   await reply(page, 3, 200, suggestions());

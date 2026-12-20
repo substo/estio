@@ -48,15 +48,22 @@ async function showRecent(page: Page, index = 1) {
   await focus(page, "Refresh comments");
 }
 
-test("phone keyboard opens without a snapshot and reads only on demand", async t => {
+test("phone keyboard opens comments on demand after a failed Workspace load and retry", async t => {
   const { page } = await open(t, { width: 390 });
   await call(page, 0);
+  assert.equal(await opener(page).count(), 0);
   await reply(page, 0, 503, {});
   await page.getByText("Couldn’t load DearBuild.").waitFor();
+  assert.equal(await opener(page).count(), 0);
+  await button(page, "Retry refresh").press("Enter");
+  await call(page, 1);
+  assert.equal(await opener(page).count(), 0);
+  await reply(page, 1, 200, snapshot);
+  await opener(page).waitFor();
   assert.equal(await requests(page), 0);
-  await showRecent(page);
+  await showRecent(page, 2);
   await dialog(page).getByText("Loading recent comments…").waitFor();
-  await reply(page, 1, 200, empty);
+  await reply(page, 2, 200, empty);
   await dialog(page).getByText("You have no saved comments for Studio Library.").waitFor();
   await page.keyboard.press("Tab");
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Close");
@@ -111,6 +118,8 @@ for (const width of [390, 1440]) test(`lists recent targets first and shows one 
 
 test("failed, malformed and missing reads have distinct results and explicit retry", async t => {
   const { page } = await open(t);
+  await call(page, 0);
+  await reply(page, 0, 200, snapshot);
   await showRecent(page);
   await page.evaluate(() => window.dearBuildFixture.disconnect(1));
   await dialog(page).getByRole("alert").waitFor();
@@ -146,6 +155,8 @@ test("failed, malformed and missing reads have distinct results and explicit ret
 
 test("refresh, Back and close discard obsolete successes without delaying a new selection", async t => {
   const { page } = await open(t);
+  await call(page, 0);
+  await reply(page, 0, 200, snapshot);
   await showRecent(page);
   await refresh(page).press("Enter");
   await call(page, 2, api, recent);
@@ -197,6 +208,8 @@ test("a late disabled reply closes history, returns focus and stops history requ
 
 for (const status of [401, 403]) test(`late HTTP ${status} clears history and denies the workspace`, async t => {
   const { page } = await open(t);
+  await call(page, 0);
+  await reply(page, 0, 200, snapshot);
   await showRecent(page);
   await refresh(page).press("Enter");
   await call(page, 2, api, recent);
