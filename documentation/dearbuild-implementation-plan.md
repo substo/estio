@@ -18,7 +18,20 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 
 ## First owner trial
 
-Use one example throughout the pilot. In Studio Library, the owner wants a repeated video URL to reuse its source and preserve human notes.
+Start with a question about Studio Library. **What should happen if I add the same video URL twice?** The Estio answer should explain why Library reuses the source and preserves human notes.
+
+Use the [lookup-only trial](2026-12-20-dearbuild/owner-lookup.md) with existing decisions. The first rehearsal uses restored synthetic records. Live access remains disabled.
+
+1. Find **Import video** by its earlier name, **Add source**. Verify that both names identify one feature.
+2. Select Estio. Preview the question without sending it. Check decision 4 and its original feedback at revision 1. The pending edit at revision 5 must stay out of the answer.
+3. Switch to Substo. Check its separate decision 2 and its own feedback at revision 1. Keep the question intact.
+4. Verify that the visit creates no discussion, task or approval. Check that the server leaves completed conversations unarchived. Revoke access and verify that the interface clears private results.
+
+These revision numbers identify the test records. Real records have their own citations. A missing decision needs a separate setup step. The trial cannot create one.
+
+## Complete Library journey
+
+Test these steps separately from the lookup-only trial. Steps 2 and 3 require write access in an isolated rehearsal.
 
 1. **Check the existing decision.** Open **Import video** by its previous name, **Add source**. Verify the Estio decision and its original feedback. Switch to Substo and check that its separate rule remains intact.
 2. **Report the problem.** Select the Library control, add a comment and goal, and save once. Reopen the original in **Saved comments**. File it under **Import video**. Verify that filing starts no work.
@@ -30,23 +43,24 @@ Run the steps independently as each becomes available. The [capture experiment](
 
 ## Pilot readiness
 
-The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edition-specific answers after restore. It also found that the current switch lets every authorized Estio platform administrator write direct decisions. The earlier reader rejected confirmed features and assigned processes. Keep shared writes off.
+The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edition-specific answers after restore. The normal memory switch, `DEARBUILD_OWNER_MEMORY_ENABLED=1`, lets every authorized Estio platform administrator write direct decisions. The earlier reader rejected confirmed features and assigned processes. Keep shared writes off.
 
 | Step | Model | Owner outcome and checks |
 | --- | --- | --- |
-| 2.7e1 | A | Restrict a trial to an authorized owner looking up existing records. Permit Product lookup, decisions, overview and unsent preview. Prevent interactive writes and automatic archiving. Keep normal behavior when the trial is off. |
+| 2.7e1 | A | The [lookup-only API](2026-12-20-dearbuild/owner-lookup.md) requires an active Estio administrator with pilot owner membership. It permits confirmed Product lookup, history, overview and unsent preview. It blocks operator writes and automatic archiving even with conflicting settings. |
 | 2.7e2 | S | Show only the available trial actions. Hide Send, editing, filing, queue and approval controls. Preserve the unsent question. Check desktop, phone, keyboard shortcuts and access loss. |
-| 2.7e3a | A | Repeat the restored reader checks with a known older version and a compatible local candidate. Compare the feature, process, editions and citations. Preserve the difference between database access and a working reader. |
+| 2.7e3a | A | The [restore test](2026-12-20-dearbuild/owner-reader-restore.md) preserved both editions and exact citations. The older reader at `6c601eb0` rejected the confirmed feature and assigned process. No fallback binary has passed yet. |
 | 2.7e3b | A | Exercise both editions through the trial interface after restore. Compare records before and after each visit. Verify the intended fallback version before considering shared access. |
+| 2.7e3c | A | Verify the Product list, links and memory requests through Caddy and production-mode Next.js on each local web slot. Check forwarded headers, sign-in rewrites and denial paths. |
 | 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
-**First usable milestone.** Start with the private Product list, direct owner decisions and **Preview guidance** in an unsent Talk draft. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
+**First usable milestone.** Start with the private Product list, existing decisions and **Preview guidance** for an unsent question. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
 
 | Check | Evidence needed before an owner trial |
 | --- | --- |
 | Access | Test the real sign-in path and the exact Product routes through both web slots. Check direct navigation, sign-out, revoked access, impersonation and a customer account. |
 | Records | Rehearse the full migration and recovery on disposable data. Verify the current application and the intended rollback version against a renamed feature and its decisions. Older readers reject newer fields. |
-| Permissions | Verify who can write. The memory switch controls both reads and writes. Do not use it as a preview-only switch. Leave the separate project sharing and approval routes disconnected. |
+| Permissions | Use only `DEARBUILD_OWNER_LOOKUP_ONLY=1` for the isolated trial. Check who can read direct history, including drafts. Stop workers and delivery separately. Leave writing, sharing and approval switches off. |
 | Owner result | Verify a cited answer for each edition after a rename. Check that the unanswered draft stays unchanged and that no job, delivery or execution approval appears. |
 
 
@@ -215,7 +229,7 @@ Restore private evidence and public histories from the same backup. A restore li
 
 ### Pilot decision
 
-Use the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) for the first Estio Library trial. The [offline comparison](2026-12-19-dearbuild/picker-comparison.md) reproduced incorrect pin placement and unintended keyboard actions in the tested alternatives. The prototype keeps the original note when a target becomes uncertain. The [note handler](2026-12-19-dearbuild/review-note-http.md) checks the session and saves the original note in one transaction. The production route refuses saves until it can verify the publication the reviewer saw.
+Use the [DearBuild picker](2026-12-19-dearbuild/phase-3.md) for the first Estio Library trial. The [offline comparison](2026-12-19-dearbuild/picker-comparison.md) reproduced incorrect pin placement and unintended keyboard actions in the tested alternatives. The prototype keeps the original note when a target becomes uncertain. The [note handler](2026-12-19-dearbuild/review-note-http.md) checks the session and saves the original note in one transaction. Production saves remain disabled. The server can verify the release that served the page. It cannot verify what appeared on the reviewer’s screen.
 
 Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-review-separately-from-ordinary-studio-access). Keep the workspace independent of Location selection. Require an active, authorized Studio Location for review. Keep Substo sessions separate.
 

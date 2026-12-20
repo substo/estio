@@ -56,3 +56,11 @@ Final focused run on 20 December 2026 passed 183 tests, including parent tests, 
 node --v8-pool-size=2 --import tsx --test --test-concurrency=1 --test-reporter=tap \
   lib/build/{owner-lookup.db,access,operator-recheck.db,product-links-api.db,product-memory-api.db,product-identity-api.db,review-note-association.db,review-launch-http.db,workspace-scope.db,subject-briefing.db,briefing-search.db,briefing-work.db,agent-briefing.db,product-links.db,review-guidance-service.db,talk-identity.db,workspace-view}.test.ts
 ```
+
+## Combined verification
+
+On 20 December, the local integration at `f932207d` passed 228 tests with zero skips. Focused strict TypeScript also passed. The [isolated setup](../2026-12-19-dearbuild/combined-checks.md) used private clients, disposable PostgreSQL and simulated sign-in.
+
+The run repeated the handler selection above and added Product grouping, routing status, routing preview and guidance HTTP tests. Three offline Chrome journeys covered the existing Library owner, filing and guidance flows in normal mode. Trial checks used the actual server handlers. The trial interface still needs separate browser verification.
+
+With conflicting settings, trial requests could read the selected decisions but could not submit commands or file notes. A completed conversation remained unarchived until normal mode resumed. A changed owner binding stopped an in-flight lookup. These checks do not cover independent workers or live sign-in.
