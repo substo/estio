@@ -9,7 +9,7 @@ import { seedLibraryDecisions, selection } from "@/lib/build/new-conversation.te
 import { ownerMemoryPage } from "@/lib/build/product-memory-api";
 import { ownerOverview } from "@/lib/build/product-overview-api";
 import { planKey } from "@/lib/build/talk-policy";
-import { libraryFeedback, libraryRules } from "@/lib/build/test-fixtures/library-history.test.data";
+import { libraryBriefingCases, libraryFeedback, libraryRules } from "@/lib/build/test-fixtures/library-history.test.data";
 import { buildTestAdmin, buildTestDatabase } from "@/lib/build/test-postgres";
 import { findLibraryProduct, ownerRecords, question } from "./owner-lookup-journey.test.fixture";
 import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
@@ -66,7 +66,7 @@ async function restoredOwner(t: TestContext) {
   return { ...owner, db, records, job };
 }
 
-async function checkEdition({ page, next, noMoreCalls }: Visit, app: Edition) {
+function libraryGuidance(app: Edition) {
   const estio = app === "estio";
   const edition = estio ? "Estio" : "Substo";
   const target = { id, revision, app };
@@ -79,6 +79,12 @@ async function checkEdition({ page, next, noMoreCalls }: Visit, app: Edition) {
   const subject = { ...target, name, kind: "feature", scope: "both" };
   const scopes = [{ app, omitted: 0, accepted: [{ ...rule, citation: { ...scope, ...decision },
     feedbackCitation: { ...scope, ...feedback } }] }, { app: "both", accepted: [], omitted: 0 }];
+  return { edition, target, decision, feedback, original, rule, subject, scopes };
+}
+
+async function checkEdition({ page, next, noMoreCalls }: Visit, app: Edition) {
+  const estio = app === "estio";
+  const { edition, target, decision, feedback, original, rule, subject, scopes } = libraryGuidance(app);
   const draft = page.getByRole("textbox", { name: "Question", exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const region = (name: string) => page.getByRole("region", { name, exact: true });
@@ -177,6 +183,110 @@ async function checkEdition({ page, next, noMoreCalls }: Visit, app: Edition) {
   await noMoreCalls();
 }
 
+async function checkQuestionFirst({ page, next, noMoreCalls }: Visit) {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const edition = page.getByRole("combobox", { name: "Edition" });
+  const draft = page.getByRole("textbox", { name: "Question", exact: true });
+  const products = page.getByRole("list", { name: "Confirmed products" });
+  const preview = page.getByRole("region", { name: "Ask a question" });
+  const overview = page.getByRole("region", { name: "Product overview" });
+  const entries = page.getByRole("region", { name: "Estio decisions and feedback" });
+  const suggested = preview.getByText("Suggested subject · Import video", { exact: true });
+  const choose = button("Select suggested product");
+  const { subject, scopes, decision, feedback, rule, original } = libraryGuidance("estio");
+  const strong = libraryBriefingCases.estio.text;
+  const limits = { incomplete: true, limits: briefingLimits, release: { status: "unknown" } };
+  const evidence = { ...limits, reason: null, openWork: { status: "unknown", reason: null, items: [] } };
+
+  async function unselected() {
+    assert.equal(await products.locator('[aria-expanded="true"]').count(), 0);
+    assert.equal(await overview.count(), 0);
+  }
+
+  async function ask(app: Edition, text: string, selected = false) {
+    assert.equal(await draft.inputValue(), text);
+    assert.equal(await edition.inputValue(), app);
+    await button("Preview guidance").press("Enter");
+    const answer = await next(memory);
+    assert.deepEqual(answer.input, { action: "preview", app, question: text, ...(selected && { selection }) });
+    return ownerBriefingPreview.parse(answer.output);
+  }
+
+  assert.partialDeepStrictEqual((await next("GET /api/build")).output, { mode: "lookup-only" });
+  await edition.selectOption("estio");
+  assert.equal(await page.getByRole("searchbox", { name: "Name, alias or subject link" }).inputValue(), "");
+  await unselected();
+  await draft.fill(question);
+  assert.deepEqual(await ask("estio", question), {
+    ...limits, status: "review", reason: "weak", match: "none", openWork: { status: "unknown" },
+  });
+  await preview.getByText("The match was weak. Clarify the question or review a subject in Product.", { exact: true }).waitFor();
+  assert.equal(await choose.count(), 0);
+  assert.equal(await preview.getByRole("heading", { name: "Approved guidance" }).count(), 0);
+  assert.equal(await draft.inputValue(), question);
+  await unselected();
+
+  await draft.fill(strong);
+  const advisory = { ...evidence, status: "advisory", match: "advisory", subject, scopes };
+  assert.deepEqual(await ask("estio", strong), advisory);
+  await suggested.waitFor();
+  await preview.getByText(rule.text, { exact: true }).waitFor();
+  await preview.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
+  await preview.getByText(rule.reason, { exact: true }).waitFor();
+  for (const [label, ref, itemLabel, text] of [
+    ["Accepted revision", decision, "Decision · accepted", rule.text],
+    ["Original feedback", feedback, "Original feedback · recorded", original],
+  ] as const) {
+    const opener = button(`Open ${label} · Estio · revision ${ref.revision} · Subject ${id} · Record ${ref.recordId}`);
+    await opener.press("Enter");
+    const read = await next(memory);
+    assert.deepEqual(read.input, history("estio"));
+    const { items } = ownerMemoryPage.parse(read.output);
+    assert.equal(items.find(item => item.recordId === ref.recordId && item.revision === ref.revision)?.text, text);
+    await entries.getByText("Cited revision", { exact: true }).waitFor();
+    await entries.getByText(`${itemLabel} · revision ${ref.revision}`, { exact: true }).waitFor();
+    await entries.getByText("Record " + ref.recordId, { exact: true }).waitFor();
+    assert.equal(await entries.getByText(text, { exact: true }).textContent(), text);
+    assert.ok(await suggested.isVisible());
+    await unselected();
+    await button("Close history").press("Enter");
+    assert.equal(await entries.count(), 0);
+    assert.ok(await opener.evaluate(el => document.activeElement === el));
+    await unselected();
+    await noMoreCalls();
+  }
+
+  await edition.selectOption("substo");
+  assert.equal(await suggested.count(), 0);
+  const substo = libraryGuidance("substo");
+  assert.deepEqual(await ask("substo", strong), { ...advisory, subject: substo.subject, scopes: substo.scopes });
+  await preview.getByText(libraryRules.substo, { exact: true }).waitFor();
+  assert.equal(await page.getByText(libraryRules.current, { exact: true }).count(), 0);
+  await unselected();
+  await edition.selectOption("estio");
+  assert.equal(await preview.getByText(libraryRules.substo, { exact: true }).count(), 0);
+  assert.deepEqual(await ask("estio", strong), advisory);
+  await suggested.waitFor();
+  await unselected();
+
+  await choose.press("Enter");
+  assert.deepEqual((await next(memory)).input, { action: "overview", target: selection });
+  await overview.getByText(rule.text, { exact: true }).waitFor();
+  assert.equal(await products.locator('[aria-expanded="true"]').count(), 1);
+  assert.equal(await suggested.count(), 0);
+  await noMoreCalls();
+  const explicit = { ...advisory, status: "found", match: "explicit" };
+  assert.deepEqual(await ask("estio", strong, true), explicit);
+  await preview.getByText("Reviewed subject · Import video", { exact: true }).waitFor();
+  await draft.fill(question);
+  assert.deepEqual(await ask("estio", question, true), explicit);
+  await preview.getByText(rule.text, { exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), question);
+  await page.clock.fastForward(61_000);
+  assert.equal(await noMoreCalls(), 10);
+  assert.equal(page.context().pages().length, 1);
+}
+
 test("lookup-only Workspace reads the restored Library without starting work", { skip: !bin }, async t => {
   const saved = process.env[trial];
   delete process.env[trial];
@@ -205,6 +315,14 @@ test("lookup-only Workspace reads the restored Library without starting work", {
       assert.deepEqual(records(), before);
     }
     assert.equal(await visit.noMoreCalls(), 12);
+  });
+
+  for (const width of [390, 1440]) await t.test(`a question before product selection at ${width}px`, async t => {
+    const before = records();
+    const visit = await openOwnerVisit(t, width, owner);
+    await checkQuestionFirst(visit);
+    assert.equal(await visit.page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.deepEqual(records(), before);
   });
 
   await t.test("a delayed Estio preview cannot replace the new Substo answer", async t => {
