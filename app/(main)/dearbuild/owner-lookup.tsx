@@ -14,6 +14,7 @@ import { editionName } from "./talk-selection";
 
 const editions = ["estio", "substo"] as const;
 const visibleIn = (product: LookupProduct, app?: LookupEdition) => !app || product.app === "both" || product.app === app;
+const nameText = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
 function lookupQuery(text: string): ProductLinkQuery | undefined {
   const value = text.trim();
@@ -97,11 +98,18 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
   const [product, setProduct] = useState<LookupProduct>();
   const [history, setHistory] = useState<HistoryVisit & { version: number }>();
   const historyOpener = useRef<HTMLElement | null>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
   const lastProduct = useRef<LookupProduct | undefined>(undefined);
   const listRows = useRef(new Map<string, HTMLButtonElement>());
   const selectionEdition = product && (product.app === "both" ? app : product.app);
-  const listed = products.filter(item => visibleIn(item, app));
+  const query = lookupQuery(input);
+  const name = query && "alias" in query ? nameText(query.alias) : "";
+  const listed = products.filter(item => visibleIn(item, app)).map(item => ({
+    item, nameMatch: !!name && nameText(item.name).includes(name),
+  }));
+  const matches = listed.filter(row => row.nameMatch);
+  const rows = matches.length ? [...matches, ...listed.filter(row => !row.nameMatch)] : listed;
 
   useLayoutEffect(() => {
     if (product !== lastProduct.current && !history) selectionHeading.current?.focus();
@@ -139,7 +147,6 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
   }
 
   function submit(edition = app) {
-    const query = lookupQuery(input);
     if (query) void find(query, edition);
     else {
       clear();
@@ -169,6 +176,7 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
   function openCitation(citation: OverviewCitation) {
     const item = products.find(candidate => candidate.id === citation.subjectId && visibleIn(candidate, app));
     if (!item || (citation.app === "both" ? item.app !== "both" : citation.app !== (selectionEdition ?? app))) return;
+    if (result?.status === "loading") clear();
     setProduct(item);
     openHistory({ scope: citation.app, citation });
   }
@@ -192,7 +200,7 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
       }}>
         <label className="block min-w-0 space-y-1 text-sm">
           <span className="font-medium">Name, alias or subject link</span>
-          <input type="search" className="fm-field block w-full" value={input} onChange={event => {
+          <input type="search" ref={searchField} className="fm-field block w-full" value={input} onChange={event => {
             clear();
             setInvalidLink(false);
             setInput(event.target.value);
@@ -207,19 +215,25 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
     {linkState === "choose-app" && <div className="flex flex-wrap items-center gap-2">
       <p role="status">Choose an edition to find this product.</p>
       {editions.map(edition => <FormButton key={edition} size="sm" onClick={() => {
+        searchField.current?.focus();
         filter(edition);
         submit(edition);
       }}>Find in {editionName[edition]}</FormButton>)}
     </div>}
     {linkState === "review" && <p role="status">This link needs review before DearBuild can identify a product.</p>}
-    {linkState === "unknown" && <p role="status">No confirmed product matches this entry.</p>}
+    {linkState === "unknown" && <p role="status">
+      {matches.length ? "No approved alias matches this entry." : "No confirmed product matches this entry."}
+    </p>}
+    {matches.length > 0 && <p role="status" className="text-sm font-medium">
+      {matches.length} current name {matches.length === 1 ? "match" : "matches"}.
+    </p>}
     {listed.length ? <ul aria-label="Confirmed products" className="divide-y divide-form-line rounded-lg border border-form-line">
-      {listed.map(item => <li key={item.id}>
+      {rows.map(({ item, nameMatch }) => <li key={item.id} className={nameMatch ? "bg-form-soft" : undefined}>
         <FormButton size="sm" variant="ghost" className="!h-auto min-h-11 w-full !justify-start !whitespace-normal rounded-none !px-3 !py-2 text-left"
           ref={element => { if (element) listRows.current.set(item.id, element); else listRows.current.delete(item.id); }}
           aria-expanded={product === item} aria-controls={product === item ? "lookup-product-details" : undefined}
           onClick={() => {
-            clear();
+            if (result?.status === "loading") clear();
             if (product === item) {
               setProduct(undefined);
               setHistory(undefined);
@@ -228,6 +242,7 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
           <span className="min-w-0">
             <span className="block font-medium">{item.name}</span>
             <span className="block text-xs text-muted-foreground">{item.primaryArea} · {scopeName[item.app]} · {item.kind}</span>
+            {nameMatch && <span className="block text-xs text-muted-foreground">ID {item.id}</span>}
           </span>
         </FormButton>
       </li>)}
@@ -236,10 +251,12 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
     {product && <section id="lookup-product-details" aria-labelledby="lookup-selection-title" className="space-y-3 rounded-lg border border-form-line p-4 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
+          {(input.trim() || invalidLink) && <p className="text-xs text-muted-foreground">Open product</p>}
           <h3 id="lookup-selection-title" ref={selectionHeading} tabIndex={-1} className="text-base font-semibold">{product.name}</h3>
           <p className="text-muted-foreground">{scopeName[product.app]} · Product revision {product.revision}</p>
         </div>
         <FormButton size="sm" variant="ghost" onClick={() => {
+          if (result?.status === "loading") clear();
           listRows.current.get(product.id)?.focus();
           setProduct(undefined);
           setHistory(undefined);

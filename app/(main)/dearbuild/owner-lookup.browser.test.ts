@@ -30,13 +30,13 @@ const noteRequest = (app: Ref, afterPosition?: number) => ({
 const subject = (app: Edition, item = product as Product) => ({
   ...target(app, item), name: item.name, kind: item.kind, scope: item.app,
 });
-const cite = (app: Ref, recordId: string, revision: number) => ({ app, subjectId: product.id, recordId, revision });
+const cite = (app: Ref, subjectId: string, recordId: string, revision: number) => ({ app, subjectId, recordId, revision });
 const release = { status: "unknown" };
 
 function guidance(app: Edition, item = product as Product, scope = app as Ref) {
   const accepted = [{
     kind: "decision", text: rule[app], reason: "Decision reason for " + app,
-    citation: cite(scope, "video-decision", 2), feedbackCitation: cite(scope, "video-feedback", 1),
+    citation: cite(scope, item.id, "video-decision", 2), feedbackCitation: cite(scope, item.id, "video-feedback", 1),
   }];
   const scopes = item.app === "both" ? [app, "both"] : [app];
   return {
@@ -86,7 +86,7 @@ const noControls = async (page: Page) => {
   assert.equal(await page.locator("[aria-keyshortcuts]").count(), 0);
 };
 
-async function start(t: TestContext, width = 1440, hash = "", data = lookup) {
+async function start(t: TestContext, width = 1440, hash = "", data: OwnerLookup = lookup) {
   const { page } = await open(t, { width, hash, search: "?review-fixture&mode=normal&approved=1" });
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await call(page, 0);
@@ -177,6 +177,129 @@ for (const width of [390, 1440]) test(`lookup opens a renamed product and previe
     })),
   ]);
 });
+
+for (const width of [390, 1440]) {
+  test(`a current name stays a list choice when the alias needs review at ${width}px`, async t => {
+    const page = await start(t, width, "", { ...lookup, products: [substo, product] });
+    await filter(page).selectOption("substo");
+    await draft(page).fill(question);
+    await search(page).fill("  VIDEO  ");
+    await page.getByText("1 current name match.", { exact: true }).waitFor();
+    const list = page.getByRole("list", { name: "Confirmed products" });
+    const row = list.getByRole("button", { name: /^Import video .*ID library-import$/ });
+    assert.equal(await list.getByRole("button").first().textContent(), await row.textContent());
+    assert.equal(await count(page), 1);
+
+    await search(page).fill("Import video");
+    await search(page).press("Enter");
+    await call(page, 1, link, { alias: "Import video", app: "substo" });
+    await reply(page, 1, 200, { kind: "review" });
+    await page.getByText(/This link needs review/).waitFor();
+    assert.equal(await row.getAttribute("aria-expanded"), "false");
+    assert.equal(await count(page), 2);
+    assert.ok(await search(page).evaluate(el => el === document.activeElement));
+    assert.ok((await row.boundingBox())!.y < 844);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+    await row.press("Enter");
+    await call(page, 2, memory, overviewRequest("substo"));
+    await reply(page, 2, 200, overview("substo"));
+    await page.getByText(rule.substo, { exact: true }).waitFor();
+    const heading = page.getByRole("heading", { name: product.name, exact: true });
+    assert.ok(await heading.evaluate(el => el === document.activeElement));
+    assert.equal(await draft(page).inputValue(), question);
+    assert.ok(await page.getByText(/This link needs review/).isVisible());
+    await button(page, "Close product").press("Enter");
+    assert.ok(await row.evaluate(el => el === document.activeElement));
+
+    await search(page).fill("video");
+    await search(page).press("Enter");
+    await call(page, 3, link, { alias: "video", app: "substo" });
+    await reply(page, 3, 200, { kind: "unknown" });
+    await page.getByText("No approved alias matches this entry.", { exact: true }).waitFor();
+    assert.equal(await row.getAttribute("aria-expanded"), "false");
+  });
+
+  test(`duplicate current names show distinct IDs and follow the edition filter at ${width}px`, async t => {
+    const duplicate = { ...product, id: "source-import" } as const;
+    const otherEdition = { ...product, id: "estio-import", app: "estio" } as const;
+    const page = await start(t, width, "", { ...lookup, products: [product, duplicate, otherEdition] });
+    await search(page).fill(" IMPORT   VIDEO ");
+    await page.getByText("3 current name matches.", { exact: true }).waitFor();
+    const first = button(page, /^Import video .*ID library-import$/);
+    const second = button(page, /^Import video .*ID source-import$/);
+    const third = button(page, /^Import video .*ID estio-import$/);
+    await first.waitFor();
+    await second.waitFor();
+    await third.waitFor();
+    await search(page).press("Enter");
+    await call(page, 1, link, { alias: "IMPORT   VIDEO" });
+    await reply(page, 1, 200, { kind: "choose-app" });
+    await button(page, "Find in Substo").press("Enter");
+    await call(page, 2, link, { alias: "IMPORT   VIDEO", app: "substo" });
+    await reply(page, 2, 200, { kind: "review" });
+    await page.getByText(/This link needs review/).waitFor();
+    await page.getByText("2 current name matches.", { exact: true }).waitFor();
+    assert.ok(await search(page).evaluate(el => el === document.activeElement));
+    assert.equal(await third.count(), 0);
+    assert.equal(await first.getAttribute("aria-expanded"), "false");
+    assert.equal(await second.getAttribute("aria-expanded"), "false");
+    assert.equal(await count(page), 3);
+
+    await second.press("Enter");
+    await call(page, 3, memory, overviewRequest("substo", duplicate));
+    await reply(page, 3, 200, overview("substo", duplicate));
+    await page.getByText(rule.substo, { exact: true }).waitFor();
+    await filter(page).focus();
+    await filter(page).selectOption("estio");
+    await page.getByText("3 current name matches.", { exact: true }).waitFor();
+    await third.waitFor();
+    assert.equal(await second.getAttribute("aria-expanded"), "true");
+    await call(page, 4, memory, overviewRequest("estio", duplicate));
+    await reply(page, 4, 200, overview("estio", duplicate));
+    await page.getByText(rule.estio, { exact: true }).waitFor();
+    assert.ok(await filter(page).evaluate(el => el === document.activeElement));
+  });
+
+  test(`clearing a pending search keeps the open product separate and preserves approved aliases at ${width}px`, async t => {
+    const page = await start(t, width);
+    await filter(page).selectOption("substo");
+    await button(page, /^Import playlist/).press("Enter");
+    await call(page, 1, memory, overviewRequest("substo", substo));
+    await reply(page, 1, 200, overview("substo", substo));
+    await draft(page).fill(question);
+
+    await search(page).fill("Import video");
+    await search(page).press("Enter");
+    await call(page, 2, link, { alias: "Import video", app: "substo" });
+    const openProduct = page.getByRole("region", { name: "Import playlist", exact: true });
+    await openProduct.getByText("Open product", { exact: true }).waitFor();
+    const row = button(page, /^Import video .*ID library-import$/);
+    assert.equal(await row.getAttribute("aria-expanded"), "false");
+
+    await search(page).fill("   ");
+    await search(page).press("Enter");
+    await page.getByRole("alert").getByText(/Enter a product name/).waitFor();
+    await reply(page, 2, 200, resolved);
+    assert.equal(await page.getByText("1 current name match.").count(), 0);
+    assert.equal(await row.count(), 0);
+    assert.ok(await openProduct.getByText("Open product", { exact: true }).isVisible());
+    assert.equal(await count(page), 3);
+    assert.ok(await search(page).evaluate(el => el === document.activeElement));
+
+    await search(page).fill("Add source");
+    await button(page, "Find product").click();
+    await call(page, 3, link, { alias: "Add source", app: "substo" });
+    await reply(page, 3, 200, resolved);
+    await call(page, 4, memory, overviewRequest("substo"));
+    await reply(page, 4, 200, overview("substo"));
+    assert.equal(await openProduct.count(), 0);
+    assert.equal(await draft(page).inputValue(), question);
+    await page.clock.fastForward(61_000);
+    assert.equal(await count(page), 5);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  });
+}
 
 test("a typed subject bookmark resolves; bad links stay local and ambiguous aliases ask for edition", async t => {
   const page = await start(t, 390, "#!subject/library-import");
