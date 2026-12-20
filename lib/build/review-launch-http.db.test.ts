@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash, createHmac, createSecretKey, randomBytes } from "node:crypto";
+import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
+import { createHash, createHmac, createSecretKey, randomBytes, randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import test from "node:test";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { cookiePrefix, launchHeader, reviewHeaders } from "../auth/dearbuild-review-http";
+import { cookiePrefix, launchHeader, reportHeader, reviewHeaders } from "../auth/dearbuild-review-http";
 import type { Publication } from "./release-publication";
 import { body, locationId, member, origin, reviewFixture } from "./review-authority.test.fixture";
 import { reviewNoteDetail } from "./review-history-api";
-import type { ReadLaunchAdmission, ReservedNoteEvidence } from "./review-launch-evidence";
+import type { ReadLaunchAdmission, ReportedNoteEvidence, ReservedNoteEvidence } from "./review-launch-evidence";
 import { prepareLibraryReviewNote } from "./review-note";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -110,12 +112,12 @@ test("reserved Library launch through the private middleware and handler", { ski
     assert.deepEqual([...response.headers], [...new Headers(reviewHeaders)]);
   }
   const deny = (result: Promise<Response>) => empty(result, 403);
-  function render(seed: string) {
+  function render(seed: string, mode: "reserved" | "reported" = "reserved") {
     request({ headers: { "x-studio-tenant": null, "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
       "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin", "sec-fetch-dest": "document",
       referer: opener, cookie: selection, "content-type": "text/plain", "content-length": "75" },
       body: "reserved=" + commitment(seed) + "\r\n" });
-    return authority.renderLibraryReviewLaunch(page, evidence("render", seed));
+    return authority.renderLibraryReviewLaunch(page, { ...evidence("render", seed), mode });
   }
   async function pending(seed: string, deps: Evidence = evidence("begin")) {
     await empty(send(start(seed), deps));
@@ -560,6 +562,187 @@ test("reserved Library launch through the private middleware and handler", { ski
       assert.deepEqual(await Promise.all([db.buildJob.count(), db.buildTalk.count(), db.buildMemoryEvent.count(),
         db.buildReviewNoteAssociation.count(), db.buildReviewGuidanceConsent.count(), db.buildRoutingInbox.count(),
         db.buildRoutingAttempt.count(), db.buildRoutingReceipt.count()]), Array(8).fill(0));
+    });
+  });
+
+  await t.test("only the server selects the reviewer-reported launch", async t => {
+    process.env[enabled] = "1";
+    select(locationId);
+    const readAdmission: ReportedNoteEvidence["readAdmission"] = async (_, tx) => {
+      if (tx) await tx.$queryRaw`SELECT 1 FROM effects FOR SHARE`;
+      return { ...target, method: "POST", originalTarget: "/api/build/review", action: "note", open: true, generation, serving };
+    };
+    function reported(action: Action, request?: Request, read = readAdmission) {
+      const rawHeaders = request ? [...request.headers].flat() : [];
+      const readOriginal = () => request ? { request, rawHeaders } : null;
+      return { ...evidence(action), mode: "reported", note: { readAdmission: read, readOriginal } } as const;
+    }
+    const observer = { ...evidence("note"), note: { readAdmission, readCapture: async () => null } };
+    const seed = random();
+    const begin = start(seed);
+    const good = reported("begin");
+    for (const invalid of [{ ...good, mode: undefined }, { ...good, mode: "reserved" }, { ...good, note: undefined },
+      { ...good, note: observer.note }, { ...good, note: { ...good.note, ...observer.note } },
+      { ...good, note: { readAdmission } }, { ...good, note: { ...good.note, report: random() } }]) {
+      await deny(handleReviewPost(begin, invalid as Evidence));
+      assert.ok(!begin.bodyUsed);
+    }
+    await empty(send(begin, good));
+    await deny(send(start(seed, "cancel")));
+    assert.equal(await render(seed), null);
+    const id = await render(seed, "reported");
+    assert.ok(id);
+    await deny(send(collect(seed, id)));
+    const ref = await receive(seed, id, reported("collect"));
+    const oldGrant = await issue(ref), grant = await issue(ref, reported("issue"));
+    // Reject both a crossed grant and a matching grant with a crossed document.
+    await deny(send(make("exchange", body, oldGrant), reported("exchange")));
+    await deny(send(make("exchange", body, oldGrant)));
+    await deny(send(make("exchange", body, grant)));
+    const launch = grant[launchHeader];
+    const cookie = credential(await send(make("exchange", body, grant), reported("exchange")), launch, "s");
+    const tab = { [launchHeader]: launch, [proofHeader]: grant[proofHeader], cookie };
+    await deny(send(make("check", body, tab)));
+    await deny(send(make("end", body, tab)));
+    await empty(send(make("check", body, tab), reported("check")));
+    const otherSeed = random();
+    const otherRef = await receive(otherSeed, await pending(otherSeed));
+    const otherGrant = await issue(otherRef);
+    const otherLaunch = otherGrant[launchHeader];
+    const otherTab = { [launchHeader]: otherLaunch, [proofHeader]: otherGrant[proofHeader],
+      cookie: credential(await send(make("exchange", body, otherGrant)), otherLaunch, "s") };
+    await deny(send(make("check", body, otherTab), reported("check")));
+    const prepared = prepareLibraryReviewNote({ comment: " Café 📝\n ", goal: " Private ",
+      selection: { kind: "page", routeTemplate: page.path, viewportClass: "wide" } })!;
+    // Give the observer its own complete, independently prepared fixture.
+    // Even this matching observation cannot authorize a reported ticket.
+    const sessionBinding = createHmac("sha256", Buffer.from(cookie.split("=s.")[1], "hex"))
+      .update("dearbuild.review.capture.v1:" + hash("dearbuild.review.http.v1:" + launch + ":" + tab[proofHeader])).digest("hex");
+    const observed = { ...target, sessionBinding, generation, captured: first, requestFingerprint: hash(prepared.body) };
+    await deny(send(make("note", prepared.body, tab), { ...observer, note: { readAdmission, readCapture: async () => observed } }));
+    const report = (bytes: string, selector = launch) => "library-save-v1:" + hash("library-save-v1:" + selector + ":" + bytes);
+    const note = (bytes = prepared.body, patch: Patch = {}) => make("note", bytes, { ...tab, [reportHeader]: report(bytes), ...patch });
+    const save = (req: Request, read = readAdmission) => handleReviewPost(req, reported("note", req, read));
+    const lookup = () => db.buildReviewNote.findFirst({ where: { eventId: prepared.eventId } });
+
+    await t.test("report shape, original fields, ambient headers and closed defaults", async () => {
+      const req = note();
+      await empty(edge(req), 404);
+      await deny(POST(req));
+      await deny(handleReviewPost(req, observer));
+      await deny(handleReviewPost(req, legacy));
+      await deny(handleReviewPost(req, reported("note")));
+      const deps = reported("note", req);
+      const raw = deps.note.readOriginal()!.rawHeaders;
+      for (const fields of [raw.slice(0, -1), [...raw, reportHeader.toUpperCase(), report(prepared.body)],
+        [...raw, launchHeader, launch], raw.map(value => value === report(prepared.body) ? report("other") : value),
+        raw.map(value => value === launch ? random(16) : value)]) {
+        await deny(handleReviewPost(req, { ...deps, note: { readAdmission, readOriginal: () => ({ request: req, rawHeaders: fields }) } }));
+      }
+      await deny(handleReviewPost(req, { ...deps, note: { readAdmission, readOriginal: () => ({ request: req.clone(), rawHeaders: raw }) } }));
+      ambient().delete(reportHeader);
+      await deny(handleReviewPost(req, deps));
+      assert.ok(!req.bodyUsed);
+      const invalid: Patch[] = [{ [reportHeader]: null }, { [reportHeader]: "" }, { [reportHeader]: report("x").toUpperCase() },
+        { [reportHeader]: report("x") + ", " + report("x") }, { "x_dearbuild_review_report": report("x") },
+        { "x-estio-dearbuild-review-report": report("x") }, { "x-capture": "1" },
+        { "x-selection-source": "reviewer-reported" }, { "x-protocol": "reported" }];
+      for (const patch of invalid) {
+        const input = note(undefined, patch);
+        await deny(save(input));
+        assert.ok(!input.bodyUsed);
+      }
+      await deny(handleReviewPost(make("check", body, { ...tab, [reportHeader]: report("x") }), reported("check")));
+      await deny(save(note(undefined, { ...otherTab, [reportHeader]: report(prepared.body, otherLaunch) })));
+      await deny(save(note(undefined, { [reportHeader]: report(prepared.body, otherLaunch) })));
+      await deny(save(note(prepared.body + " ", { [reportHeader]: report(prepared.body) })));
+      for (const extra of ['"selectionSource":"reviewer-reported"', '"comment":"duplicate"', '"mode":"reported"']) {
+        await deny(save(note("{" + extra + "," + prepared.body.slice(1))));
+      }
+      await deny(save(note(prepared.body.padEnd(65537))));
+      assert.equal(await lookup(), null);
+    });
+
+    await t.test("the Node listener binds one raw report before normalization", async () => {
+      const { bindReviewListener, observeReviewListener, originalReviewHeaders } = await import("./serving-review-evidence");
+      const req = note(undefined, { "x-forwarded-host": "estio.co", "x-forwarded-proto": "https", "x-forwarded-port": "443" });
+      const fields = [...req.headers].flat();
+      const socket = { localAddress: "127.0.0.1", remoteAddress: "127.0.0.1", localPort: 3001 };
+      function observed(rawHeaders: string[]) {
+        return new AsyncResource("listener").runInAsyncScope(() => {
+          const message = { method: "POST", url: "/api/build/review", socket, rawHeaders } as IncomingMessage;
+          const response = Object.assign(new EventEmitter(), { req: message }) as ServerResponse;
+          observeReviewListener(message, response);
+          assert.equal(originalReviewHeaders(), null);
+          bindReviewListener(req);
+          bindReviewListener(req.clone());
+          const value = originalReviewHeaders();
+          response.emit("close");
+          assert.equal(originalReviewHeaders(), null);
+          return value;
+        });
+      }
+      assert.equal(observed([...fields, reportHeader.toUpperCase(), report(prepared.body)]), null);
+      assert.equal(observed(fields.map(v => v === "note" ? "check" : v)), null);
+      assert.equal(observed(fields.map(v => v === reportHeader ? "x_dearbuild_review_report" : v)), null);
+      assert.equal(observed(fields.map(v => v === report(prepared.body) ? "bad" : v)), null);
+      const value = observed(fields);
+      assert.ok(value);
+      assert.equal(value.request, req);
+      assert.ok(Object.isFrozen(value.rawHeaders));
+      assert.deepEqual(value.rawHeaders, fields);
+    });
+
+    await t.test("admission changes during waits and at final lock prevent the insert", async () => {
+      const req = note();
+      await deny(blocked("SELECT 1 FROM effects FOR UPDATE", () => save(req), async () => { serving = repeated; }));
+      serving = first;
+      let locks = 0;
+      await deny(save(note(), async (scope, tx) => {
+        if (tx && ++locks === 2) generation = random(16);
+        return readAdmission(scope, tx);
+      }));
+      assert.equal(locks, 2);
+      generation = original;
+      assert.equal(await lookup(), null);
+    });
+
+    await t.test("lost receipt and fresh admission on exact retry", async () => {
+      let locked = false;
+      const late = new AbortController();
+      await deny(save(new NextRequest(note(), { signal: late.signal }), async (scope, tx) => {
+        if (tx) locked = true;
+        else if (locked) late.abort();
+        return readAdmission(scope, tx);
+      }));
+      assert.ok(late.signal.aborted);
+      const saved = await lookup();
+      assert.ok(saved);
+      assert.equal(saved.selectionSource, "reviewer-reported");
+      assert.equal(saved.requestFingerprint, hash(prepared.body));
+      await deny(save(note(prepared.body + " ")));
+      let locks = 0;
+      await deny(save(note(), async (scope, tx) => {
+        if (tx && ++locks === 2) session.sessionStatus = "pending"; // receipt transaction
+        return readAdmission(scope, tx);
+      }));
+      session.sessionStatus = "active";
+      assert.equal(locks, 2);
+      const response = await save(note());
+      assert.equal(response.status, 200);
+      assert.deepEqual([...response.headers], [...new Headers({ ...reviewHeaders, "content-type": "application/json" })]);
+      assert.deepEqual(await response.json(), { eventId: saved.eventId, recordedAt: saved.recordedAt.toISOString() });
+      assert.deepEqual(await lookup(), saved);
+    });
+
+    await t.test("revocation while waiting stops a new Save and denies the original receipt", async () => {
+      const count = await db.buildReviewNote.count();
+      const req = note(prepared.body.replace(prepared.eventId, randomUUID()));
+      await deny(blocked('SELECT 1 FROM "BuildReviewTicket" FOR UPDATE', () => save(req), async tx => {
+        await tx.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt"=now()`;
+      }));
+      await deny(save(note()));
+      assert.equal(await db.buildReviewNote.count(), count);
     });
   });
   assert.equal(network.mock.callCount(), 0);

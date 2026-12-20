@@ -1,6 +1,8 @@
 // Shared by middleware and the Node handler. This only rejects requests.
 // The request-bound Review service owns all authentication and authorization.
 import { reviewPath } from "./host-routing-policy";
+export const reportHeader = "x-dearbuild-review-report";
+export const reportFormat = /^library-save-v1:[0-9a-f]{64}$/;
 export const launchHeader = "x-dearbuild-review-launch";
 export const cookiePrefix = "__Secure-DearBuild-Review-";
 export const reviewHeaders = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
@@ -8,7 +10,7 @@ export const reviewHeaders = { "Cache-Control": "private, no-store", "Referrer-P
 const actionHeader = "x-dearbuild-review-action";
 const proofHeader = "x-dearbuild-review-proof";
 const referenceHeader = "x-dearbuild-review-document";
-const allowed = [actionHeader, proofHeader, launchHeader, referenceHeader];
+const allowed = [actionHeader, proofHeader, launchHeader, referenceHeader, reportHeader];
 const selector = /^[a-f0-9]{32}$/;
 const credential = /^[gs]\.[a-f0-9]{64}$/;
 const maxLaunches = 8;
@@ -57,11 +59,15 @@ export function validReviewDocumentCookies(raw: string, tenant: string) {
   return reviewCookies(raw, tenant)?.size === 0;
 }
 
-function validReviewNames(h: Headers) {
+function validReviewNames(h: Headers, reported: boolean) {
+  const report = h.get(reportHeader);
+  const requiresReport = reported && h.get(actionHeader) === "note";
+  if (requiresReport ? !report || !reportFormat.test(report) : report !== null) return false;
   for (const name of h.keys()) {
     const normalized = name.replace(/[^a-z0-9]/g, "");
     if (/^x?(dearbuild|build|review)/.test(normalized) && !allowed.includes(name)) return false;
     if (/^x?(action|tabproof|grant|granttoken|sessiontoken|launch|launchid|document|documentreference)$/.test(normalized)) return false;
+    if (/^x?estio(dearbuild|build|review).*report/.test(normalized)) return false;
     if (normalized === "xstudiotenant" && name !== "x-studio-tenant") return false;
     if (normalized.startsWith("xmiddlewarerequestxdearbuildreview")) return false;
   }
@@ -88,7 +94,9 @@ export function reservedReviewHeaders(h: Headers) {
   return !h.get("accept")?.toLowerCase().includes("text/x-component");
 }
 
-export function reviewPostInput(req: Request) {
+// Only a server-selected protocol can admit a report. Middleware and all
+// existing callers retain the original closed classifier.
+export function reviewPostInput(req: Request, reported = false) {
   const h = req.headers;
   const action = h.get(actionHeader), proof = h.get(proofHeader), launch = h.get(launchHeader);
   const reference = h.get(referenceHeader);
@@ -108,7 +116,7 @@ export function reviewPostInput(req: Request) {
       h.has("proxy-authorization") || h.has("x-middleware-set-cookie") || h.has("x-middleware-override-headers") ||
       h.get("referer") !== (opener ? "https://estio.co/dearbuild" : "https://estio.co/studio/library") ||
       !tenant || !/^[A-Za-z0-9_-]{1,255}$/.test(tenant)) return null;
-  if (!validReviewNames(h)) return null;
+  if (!validReviewNames(h, reported)) return null;
   const cookies = reviewCookies(raw, tenant);
   if (!cookies) return null;
   if (action === "begin" || action === "cancel" || action === "collect") {
@@ -130,12 +138,12 @@ export function reviewPostInput(req: Request) {
 }
 
 // The document service and existing ticket callers accept credentials only.
-export function reviewInput(req: Request) {
-  const input = reviewPostInput(req);
+export function reviewInput(req: Request, reported = false) {
+  const input = reviewPostInput(req, reported);
   return input && !("reservation" in input) ? input : null;
 }
 
-export function sameReviewHeaders(req: Headers, ambient: Headers) {
-  return validReviewNames(ambient) && [...allowed, "cookie", "referer", "sec-fetch-mode", "sec-fetch-dest"].every(
+export function sameReviewHeaders(req: Headers, ambient: Headers, reported = false) {
+  return validReviewNames(ambient, reported) && [...allowed, "cookie", "referer", "sec-fetch-mode", "sec-fetch-dest"].every(
     name => req.get(name) === ambient.get(name));
 }

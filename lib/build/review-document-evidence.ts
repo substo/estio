@@ -65,14 +65,16 @@ export function documentCommitment(reference: string, proof: string) {
 
 // A document grant must never redeem as an ordinary grant, even if the
 // launcher sends the commitment itself as a proof to a session-only server.
-export function documentGrantProof(launch: string, commitment: string) {
-  return createHash("sha256").update("dearbuild.review.document.grant.v1:" + launch + ":" + commitment).digest("hex");
+export function documentGrantProof(launch: string, commitment: string, reported = false) {
+  const domain = reported ? "dearbuild.review.report.grant.v1:" : "dearbuild.review.document.grant.v1:";
+  return createHash("sha256").update(domain + launch + ":" + commitment).digest("hex");
 }
 
 // Match the existing private POST adapter. Never accept a supplied correlation
 // value in place of reconstructing it from the actual selected credentials.
-export function launchProof(launch: string, proof: string) {
-  return createHash("sha256").update("dearbuild.review.http.v1:" + launch + ":" + proof).digest("hex");
+export function launchProof(launch: string, proof: string, reported = false) {
+  const domain = reported ? "dearbuild.review.report.http.v1:" : "dearbuild.review.http.v1:";
+  return createHash("sha256").update(domain + launch + ":" + proof).digest("hex");
 }
 
 export function captureCorrelation(session: string, tab: string) {

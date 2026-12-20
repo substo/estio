@@ -3,15 +3,15 @@ import { createSecretKey, randomBytes } from "node:crypto";
 import type { TestContext } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
-import { reservedReviewHeaders, reviewEnabled, reviewHeaders, reviewInput } from "../../lib/auth/dearbuild-review-http";
+import { reviewInput } from "../../lib/auth/dearbuild-review-http";
 import type { Publication } from "../../lib/build/release-publication";
 import { endpoint, locationId, member, origin, reviewFixture } from "../../lib/build/review-authority.test.fixture";
 import { reviewNoteDetail } from "../../lib/build/review-history-api";
-import type { ReadLaunchAdmission } from "../../lib/build/review-launch-evidence";
+import type { ReadLaunchAdmission, ReportedNoteEvidence } from "../../lib/build/review-launch-evidence";
 import { webFixture } from "../../lib/build/serving-review-evidence.test.fixture";
 import { loopback } from "../dearbuild-ingress/delivery/loopback.fixture";
 import { bundleFiles, pageStyles } from "../dearbuild-picker/review-page-bundle";
-import { reportedWriter } from "./report.fixture";
+import { originalFields } from "./report.fixture";
 
 export const blue: Publication = { slot: "blue", revision: "a".repeat(40), buildId: "blue_1",
   fingerprint: "b".repeat(64), at: "2026-12-20T13:00:00.123456+00:00" };
@@ -35,7 +35,6 @@ export async function serverFixture(t: TestContext) {
   const web = await webFixture(t);
   const { servingReviewEvidence } = await import("../../lib/build/serving-review-evidence");
   const { handleReviewPost } = await import("../../lib/build/review-post");
-  const submit = reportedWriter();
   const key = createSecretKey(randomBytes(32));
   const enabled = "DEARBUILD_REVIEW_ENABLED", memory = "DEARBUILD_OWNER_MEMORY_ENABLED";
   for (const name of [enabled, memory]) {
@@ -107,26 +106,19 @@ export async function serverFixture(t: TestContext) {
     assert.equal(req.bodyUsed, false);
     return response;
   }
-  // Separate test endpoint policy, fixed for this fixture. Consume exactly the
-  // report field at the boundary. All other fields go to the reserved parser.
   async function proposed(raw: Wire) {
-    const deny = () => new Response(null, { status: 403, headers: reviewHeaders });
-    const { [reportHeader]: report, ...headers } = raw.headers;
-    if (!/^library-save-v1:[0-9a-f]{64}$/.test(report)) return deny();
-    const req = input({ headers, bytes: raw.bytes });
-    const parsed = reviewInput(req);
-    if (!reservedReviewHeaders(req.headers) || parsed?.action !== "note" || !/^[89a-f]/.test(parsed.launch)) return deny();
-    const { readAdmission } = observe(req, "note");
+    const req = input(raw);
+    const { read, readAdmission } = observe(req, "note");
     let locks = 0;
-    try {
-      const receipt = await submit(req, { report, async readAdmission(scope, tx) {
+    const note: ReportedNoteEvidence = {
+      readOriginal: originalFields(req, raw.headers),
+      async readAdmission(scope, tx) {
         const sample = await readAdmission(scope, tx);
         if (sample && tx && ++locks === 2) await hooks.locked?.();
         return sample;
-      } });
-      if (!reviewEnabled() || req.signal.aborted) return deny();
-      return Response.json(receipt, { headers: reviewHeaders });
-    } catch { return deny(); }
+      },
+    };
+    return handleReviewPost(req, { mode: "reported", key, read, note });
   }
 
   const files = await bundleFiles(false, { main: "tests/dearbuild-capture/client.fixture.tsx",
@@ -146,7 +138,7 @@ export async function serverFixture(t: TestContext) {
     let result: Response;
     if (path === page.path) {
       const { read } = observe(input(raw, path), "render", bytes.toString("latin1"));
-      const id = await authority.renderLibraryReviewLaunch(page, { key, read });
+      const id = await authority.renderLibraryReviewLaunch(page, { mode: "reported", key, read });
       if (!id) throw new Error("No render");
       return reply("text/html", `<!doctype html><style>${css}</style><body data-render="${id}">
         <div data-app-shell></div><script type="module" src="/main.js"></script>`);
@@ -162,7 +154,8 @@ export async function serverFixture(t: TestContext) {
       const req = input(raw);
       const read: ReadLaunchAdmission = ["begin", "cancel", "exchange", "collect"].includes(action)
         ? observe(req, action as Action).read : async () => null;
-      result = await handleReviewPost(req, { mode: "reserved", key, read });
+      result = await handleReviewPost(req, { mode: "reported", key, read,
+        note: { readAdmission: async () => null, readOriginal: originalFields(req, headers) } });
       if (action === "check" && result.status === 204) {
         checks.push(headers);
         await hooks.check?.();
@@ -194,7 +187,10 @@ export async function serverFixture(t: TestContext) {
     assert.deepEqual(await Promise.all([db.buildJob.count(), db.buildTalk.count(), db.buildMemoryEvent.count(),
       db.buildReviewNoteAssociation.count(), db.buildReviewGuidanceConsent.count(), db.buildRoutingInbox.count(),
       db.buildRoutingAttempt.count(), db.buildRoutingReceipt.count(), db.buildControl.count()]), Array(9).fill(0));
-    return detail;
+    assert.ok(detail);
+    const { selectionSource, ...original } = detail;
+    assert.equal(selectionSource, "reviewer-reported");
+    return original; // The existing browser assertion compares the original fields separately.
   }
   return { server, db, session, wire, checks, responses, hooks, original, proposed, publish, waiting, history };
 }

@@ -7,7 +7,7 @@ import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
 import {
-  reviewEnabled, sameReviewHeaders, validReviewDocumentCookies, validReviewRequestCookies,
+  launchHeader, reportHeader, reservedReviewHeaders, reviewEnabled, sameReviewHeaders, validReviewDocumentCookies, validReviewRequestCookies,
 } from "../auth/dearbuild-review-http";
 import { reviewNavigation } from "../auth/review-navigation";
 import { BuildForbidden } from "./project-access";
@@ -95,13 +95,60 @@ export type ReservedNoteEvidence = Readonly<{
   readCapture: (request: Request, scope: Scope) => Promise<z.infer<typeof noteCapture> | null>;
 }>;
 
+export type ReportedNoteEvidence = Readonly<{
+  readAdmission: ReservedNoteEvidence["readAdmission"];
+  // Snapshot before normalization. The original request association is mandatory.
+  readOriginal: () => { request: Request; rawHeaders: readonly string[] } | null;
+}>;
+
+export function originalReport(request: Request, read: ReportedNoteEvidence["readOriginal"]) {
+  const input = read();
+  requireLaunch(input?.request === request && Array.isArray(input.rawHeaders) && input.rawHeaders.length % 2 === 0);
+  const original = new Headers();
+  for (let i = 0; i < input.rawHeaders.length; i += 2) {
+    const name = input.rawHeaders[i], value = input.rawHeaders[i + 1];
+    requireLaunch(typeof name === "string" && typeof value === "string" && !original.has(name));
+    original.set(name, value);
+    requireLaunch(original.get(name) === value && request.headers.get(name) === value);
+  }
+  requireLaunch(reservedReviewHeaders(original) && sameReviewHeaders(request.headers, original, true));
+  for (const name of [...canonical, "x-studio-tenant"]) {
+    requireLaunch(original.get(name) === request.headers.get(name));
+  }
+  const report = original.get(reportHeader);
+  requireLaunch(report);
+  return report;
+}
+
+// Consistency only. The reviewer can choose both the bytes and the digest.
+// No live capture is inferred. Admission still comes from the serving process.
+export async function bindReportedNote(request: Request, scope: Scope, bytes: Uint8Array, report: string,
+  { readAdmission, readOriginal }: ReportedNoteEvidence) {
+  const prefix = "library-save-v1:";
+  const launch = request.headers.get(launchHeader);
+  const digest = createHash("sha256").update(prefix + launch + ":").update(bytes).digest("hex");
+  requireLaunch(report === prefix + digest);
+  async function sample(tx?: Prisma.TransactionClient) {
+    const active = noteAdmission.parse(await readAdmission(scope, tx));
+    requireLaunch(reviewEnabled() && !request.signal.aborted && originalReport(request, readOriginal) === report);
+    return active;
+  }
+  const initial = await sample();
+  return {
+    release: initial.serving, generation: initial.generation,
+    async recheck(tx?: Prisma.TransactionClient) {
+      requireLaunch(isDeepStrictEqual(initial, await sample(tx)));
+    },
+  };
+}
+
 export async function reservedNoteHeaders(request: Request) {
   const ambient = await headers();
   for (const h of [request.headers, ambient]) {
     rejectControls(h);
     requireLaunch(!h.has("sec-fetch-user"));
     for (const name of h.keys()) {
-      requireLaunch(!/^x?(?:estio)?(?:review)?(?:sessionbinding|requestfingerprint|capture|captured|serving|openingdigest)$/
+      requireLaunch(!/^x?(?:estio)?(?:review)?(?:sessionbinding|requestfingerprint|capture|captured|serving|openingdigest|selectionsource|provenance|report)$/
         .test(name.replace(/[^a-z0-9]/g, "")));
     }
   }

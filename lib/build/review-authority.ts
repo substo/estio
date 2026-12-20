@@ -6,7 +6,7 @@ import { Prisma, type ContactAccessScope, type UserRole } from "@prisma/client";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
-import { reviewEnabled, reviewInput, sameReviewHeaders } from "../auth/dearbuild-review-http";
+import { reportHeader, reviewEnabled, reviewInput, sameReviewHeaders } from "../auth/dearbuild-review-http";
 import { getHostBrandConfig, resolveHostBrand } from "../auth/host-brand";
 import { resolveTenantContext } from "../auth/tenant-context";
 import db from "../db";
@@ -20,13 +20,14 @@ import {
 } from "./review-document-evidence";
 import { getReviewHostHint, type LibraryReviewPage } from "./review-host-gate";
 import {
-  bindReservedNote, launchAdmission, launchBody, launchMac, launchRequest, reservedHost, reservedNoteHeaders,
-  type LaunchDependencies, type ReadLaunchAdmission, type ReservedNoteEvidence,
+  bindReportedNote, bindReservedNote, launchAdmission, launchBody, launchMac, launchRequest, originalReport,
+  reservedHost, reservedNoteHeaders,
+  type LaunchDependencies, type ReadLaunchAdmission, type ReportedNoteEvidence, type ReservedNoteEvidence,
 } from "./review-launch-evidence";
 import { collectLaunch, consumeLaunch, reserveLaunch } from "./review-launch-storage";
 import type { Publication } from "./release-publication";
 import { bindLibraryCapture, type VerifyLibraryCapture } from "./review-note-capture";
-import { reviewNoteColumns, reviewNoteReceiptWhere } from "./review-note-storage";
+import { reportedReviewNoteColumns, reviewNoteColumns, reviewNoteReceiptWhere } from "./review-note-storage";
 import { checkOperator } from "./store";
 
 const pilot = Object.freeze({
@@ -387,10 +388,11 @@ function documentScope(binding: TicketBinding) {
     reviewerId: binding.actor.internalUserId, locationId: binding.locationId, ...binding.target });
 }
 
-function documentKey(binding: TicketBinding, reference: string, publication: Publication, generation?: string) {
+function documentKey(binding: TicketBinding, reference: string, publication: Publication, generation?: string,
+  reported = false) {
   const { revision, buildId, fingerprint, slot, at } = publication;
   const fields = ["saved-sources", revision, buildId, fingerprint, slot, at];
-  if (generation !== undefined) fields.push("library-v1", generation);
+  if (generation !== undefined) fields.push(reported ? "library-reported-v1" : "library-v1", generation);
   return ticket(binding, "document", JSON.stringify(fields), reference);
 }
 
@@ -431,10 +433,10 @@ export async function openLibraryReviewDocument(page: LibraryReviewPage, read: R
 
 // A reservation uses the same durable identity as a document ticket. Include
 // the public commitment and exact admission in a separate keyed domain.
-function launchKey(binding: TicketBinding, commitment: string, key: LaunchDependencies["key"],
+function launchKey(binding: TicketBinding, commitment: string, key: LaunchDependencies["key"], reported: boolean,
   admission: Awaited<ReturnType<typeof launchAdmission>>) {
   const credential = launchMac(key, "scope", commitment);
-  const { projectId, verifier } = documentKey(binding, credential, admission.opening, admission.generation);
+  const { projectId, verifier } = documentKey(binding, credential, admission.opening, admission.generation, reported);
   return { projectId, commitment, binding: verifier };
 }
 
@@ -442,22 +444,32 @@ function intersect(a: Window, b: Window) {
   return { start: Math.max(a.start, b.start), end: Math.min(a.end, b.end) };
 }
 
-async function launchAction(request: Request, action: "begin" | "cancel" | "collect", deps: LaunchDependencies) {
+type Launch = LaunchDependencies & { readonly mode?: "reserved" | "reported" };
+
+// Omission preserves the original service contract. Never interpret an
+// unknown version as a different launch mode.
+function reportedLaunch(deps: Launch) {
+  requireReview(!("mode" in deps) || deps.mode === "reserved" || deps.mode === "reported");
+  return deps.mode === "reported";
+}
+
+async function launchAction(request: Request, action: "begin" | "cancel" | "collect", deps: Launch) {
   try {
+    const reported = reportedLaunch(deps);
     rejectCaptureClaims(request);
     await launchRequest(request, action);
     const binding = await requestBinding(request);
     const admission = await launchAdmission(documentScope(binding), action, deps.read);
     const { commitment, renderId } = await launchBody(request, action);
     await verify(db, binding, false);
-    const key = launchKey(binding, commitment, deps.key, admission);
+    const key = launchKey(binding, commitment, deps.key, reported, admission);
     let reference: string | undefined;
     await guarded(binding, async tx => {
       if (action !== "collect") return reserveLaunch(tx, key, action === "cancel");
       requireReview(renderId);
       const window = await collectLaunch(tx, key, renderId);
       reference = launchMac(deps.key, "reference", key.binding, renderId);
-      const document = documentKey(binding, reference, admission.opening, admission.generation);
+      const document = documentKey(binding, reference, admission.opening, admission.generation, reported);
       return intersect(window, (await readTicket(tx, document, false)).window);
     }, async (phase, tx) => {
       await admission.recheck(tx);
@@ -471,23 +483,24 @@ async function launchAction(request: Request, action: "begin" | "cancel" | "coll
   }
 }
 
-export async function beginLibraryReviewLaunch(request: Request, deps: LaunchDependencies) {
+export async function beginLibraryReviewLaunch(request: Request, deps: Launch) {
   await launchAction(request, "begin", deps);
 }
 
-export async function cancelLibraryReviewLaunch(request: Request, deps: LaunchDependencies) {
+export async function cancelLibraryReviewLaunch(request: Request, deps: Launch) {
   await launchAction(request, "cancel", deps);
 }
 
-export async function collectLibraryReviewLaunch(request: Request, deps: LaunchDependencies) {
+export async function collectLibraryReviewLaunch(request: Request, deps: Launch) {
   const result = await launchAction(request, "collect", deps);
   requireReview(result);
   return result;
 }
 
 /** Reserved POST only. The initial renderer can disclose just the public ID. */
-export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: LaunchDependencies) {
+export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: Launch) {
   try {
+    const reported = reportedLaunch(deps);
     const host = await reservedHost(page);
     const actor = await getAdminProject();
     requireReview(actor && actor.clerkUserId === host.account);
@@ -497,11 +510,11 @@ export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: L
     const binding = { ...base, ...await authorityRows(db, base, "before", "read") };
     const admission = await launchAdmission(documentScope(binding), "render", deps.read);
     requireReview(admission.commitment);
-    const key = launchKey(binding, admission.commitment, deps.key, admission);
+    const key = launchKey(binding, admission.commitment, deps.key, reported, admission);
     const { renderId, window } = await db.$transaction(async tx => {
       const consumed = await consumeLaunch(tx, key);
       const reference = launchMac(deps.key, "reference", key.binding, consumed.renderId);
-      const document = documentKey(binding, reference, admission.opening, admission.generation);
+      const document = documentKey(binding, reference, admission.opening, admission.generation, reported);
       const window = intersect(consumed.window, await insertTicket(tx, document));
       await verifyRows(tx, binding, true, "read");
       await admission.recheck(tx);
@@ -526,10 +539,10 @@ function rejectCaptureClaims(request: Request) {
   }
 }
 
-async function documentInput(request: Request, action: "exchange" | "note") {
+async function documentInput(request: Request, action: "exchange" | "note", reported = false) {
   rejectCaptureClaims(request);
-  const input = reviewInput(request);
-  requireReview(reviewEnabled() && input?.action === action && sameReviewHeaders(request.headers, await headers()) &&
+  const input = reviewInput(request, reported);
+  requireReview(reviewEnabled() && input?.action === action && sameReviewHeaders(request.headers, await headers(), reported) &&
     (await auth()).sessionStatus === "active" && !request.signal.aborted);
   return input;
 }
@@ -557,8 +570,10 @@ export async function exchangeLibraryReviewDocument(request: Request, reference:
 
 // The existing Exchange transaction, with a mandatory generation-bound key.
 // A missing reader can never select ordinary document or session Exchange.
-export async function exchangeReservedLibraryReviewDocument(request: Request, reference: string, read: ReadLaunchAdmission) {
-  return exchangeDocument(request, reference, { mode: "reserved", read });
+export async function exchangeReservedLibraryReviewDocument(request: Request, reference: string, read: ReadLaunchAdmission,
+  mode: "reserved" | "reported" = "reserved") {
+  requireReview(mode === "reserved" || mode === "reported");
+  return exchangeDocument(request, reference, { mode, read });
 }
 
 async function initialAdmission(scope: ReturnType<typeof documentScope>, read: ReadServingPublication) {
@@ -569,19 +584,20 @@ async function initialAdmission(scope: ReturnType<typeof documentScope>, read: R
 }
 
 async function exchangeDocument(request: Request, reference: string,
-  evidence: { mode: "initial"; read: ReadServingPublication } | { mode: "reserved"; read: ReadLaunchAdmission }) {
+  evidence: { mode: "initial"; read: ReadServingPublication } | { mode: "reserved" | "reported"; read: ReadLaunchAdmission }) {
   try {
     requireReview(typeof reference === "string" && secret.test(reference) && typeof evidence.read === "function");
     const input = await documentInput(request, "exchange");
     requireReview(input.reference === reference);
     const { launch, proof, secret: grant } = input;
-    const tab = launchProof(launch, proof);
-    const issue = documentGrantProof(launch, documentCommitment(reference, proof));
+    const reported = evidence.mode === "reported";
+    const tab = launchProof(launch, proof, reported);
+    const issue = documentGrantProof(launch, documentCommitment(reference, proof), reported);
     const binding = await requestBinding(request);
     await readOwnerRequest(request, targetBody);
     await verify(db, binding, false);
     const scope = documentScope(binding);
-    const admission = evidence.mode === "reserved" ? await launchAdmission(scope, "exchange", evidence.read)
+    const admission = evidence.mode !== "initial" ? await launchAdmission(scope, "exchange", evidence.read)
       : await initialAdmission(scope, evidence.read);
     const { opening, generation } = admission;
     const session = randomBytes(32).toString("hex");
@@ -596,7 +612,7 @@ async function exchangeDocument(request: Request, reference: string,
     };
     await guarded(binding, async tx => {
       const owner = await presentedTicket(tx, binding, "grant", issue, grant, true);
-      const document = await readTicket(tx, documentKey(binding, reference, opening, generation), true);
+      const document = await readTicket(tx, documentKey(binding, reference, opening, generation, reported), true);
       await recheck("tickets");
       const key = ticket(binding, "session", tab, session);
       const current = await insertTicket(tx, key, openingDigest(session, key.verifier, opening, generation));
@@ -648,16 +664,31 @@ export async function submitReservedLibraryReviewNote(request: Request, evidence
   return submitNote(request, { mode: "reserved", evidence });
 }
 
+export async function submitReportedLibraryReviewNote(request: Request, evidence: ReportedNoteEvidence) {
+  return submitNote(request, { mode: "reported", evidence });
+}
+
 type NoteSource = { mode: "original"; tabProof: string; session: string; verifyCapture: VerifyLibraryCapture }
-  | { mode: "reserved"; evidence: ReservedNoteEvidence };
+  | { mode: "reserved"; evidence: ReservedNoteEvidence }
+  | { mode: "reported"; evidence: ReportedNoteEvidence };
 
 async function noteCredentials(request: Request, source: NoteSource) {
   if (source.mode === "original") {
-    requireReview(typeof source.verifyCapture === "function");
+    requireReview(typeof source.verifyCapture === "function" && !request.headers.has(reportHeader));
     return source;
   }
+  if (source.mode === "reported") {
+    const { readAdmission, readOriginal } = source.evidence;
+    requireReview(typeof readAdmission === "function" && typeof readOriginal === "function" &&
+      Reflect.ownKeys(source.evidence).length === 2 && !("readCapture" in source.evidence));
+    await reservedNoteHeaders(request);
+    const { launch, proof, secret: session } = await documentInput(request, "note", true);
+    const report = originalReport(request, readOriginal);
+    return { mode: "reported", tabProof: launchProof(launch, proof, true), session, report,
+      evidence: { readAdmission, readOriginal } } as const;
+  }
   const { readAdmission, readCapture } = source.evidence;
-  requireReview(typeof readAdmission === "function" && typeof readCapture === "function");
+  requireReview(typeof readAdmission === "function" && typeof readCapture === "function" && !("readOriginal" in source.evidence));
   await reservedNoteHeaders(request);
   const { launch, proof, secret: session } = await documentInput(request, "note");
   return { mode: "reserved", tabProof: launchProof(launch, proof), session, evidence: { readAdmission, readCapture } } as const;
@@ -667,12 +698,15 @@ async function noteCapture(binding: Verified, bytes: Uint8Array, credentials: Aw
   const scope = documentScope(binding);
   if (credentials.mode === "original") return bindLibraryCapture(credentials.verifyCapture, scope);
   const { request } = binding;
-  const { tabProof, session, evidence } = credentials;
-  const capture = await bindReservedNote(request, scope, bytes, captureCorrelation(session, tabProof), evidence);
+  const { tabProof, session } = credentials;
+  const reported = credentials.mode === "reported";
+  const capture = reported
+    ? await bindReportedNote(request, scope, bytes, credentials.report, credentials.evidence)
+    : await bindReservedNote(request, scope, bytes, captureCorrelation(session, tabProof), credentials.evidence);
   async function check(tx?: Prisma.TransactionClient) {
     await reservedNoteHeaders(request);
-    const latest = await documentInput(request, "note");
-    requireReview(latest.secret === session && launchProof(latest.launch, latest.proof) === tabProof);
+    const latest = await documentInput(request, "note", reported);
+    requireReview(latest.secret === session && launchProof(latest.launch, latest.proof, reported) === tabProof);
     await verify(tx ?? db, binding, false);
     await checkOpening(binding, tabProof, session, capture.release, capture.generation, tx);
   }
@@ -711,7 +745,8 @@ async function submitNote(request: Request, source: NoteSource) {
         // touching the note, then take final authority locks after all DML.
         await verify(tx, binding, false);
         await requireLive(tx, window);
-        const data = reviewNoteColumns(bytes, {
+        const columns = credentials.mode === "reported" ? reportedReviewNoteColumns : reviewNoteColumns;
+        const data = columns(bytes, {
           projectId: key.projectId, reviewerId, editionKey: target.edition, origin: target.origin,
           environment: target.environment, sessionVerifier: key.verifier, release,
         });

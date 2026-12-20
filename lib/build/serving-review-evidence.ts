@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { reportFormat, reportHeader } from "../auth/dearbuild-review-http";
 import { readLocalReleaseEvidence } from "./release-evidence";
 import { publication } from "./release-publication";
 import { samePublication } from "./review-document-evidence";
@@ -37,7 +38,7 @@ const responder = z.union([
 
 // Only a trusted, isolated Node listener may supply this pre-Next observation.
 // Instrumentation and route handlers are separate bundles in the same process.
-type Listener = { request?: Request; matches: (input: z.infer<typeof ingress>) => boolean };
+type Listener = { request?: Request; rawHeaders?: readonly string[]; matches: (input: z.infer<typeof ingress>) => boolean };
 const key = Symbol.for("estio.review.serving.listener.v1");
 const shared = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<Listener | null> };
 const listener = shared[key] ??= new AsyncLocalStorage<Listener | null>();
@@ -47,7 +48,7 @@ const fields = new Set([
   "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-for", "via", "connection",
   "accept", "accept-language", "accept-encoding", "content-type", "content-length", "upgrade-insecure-requests",
   "user-agent", "cache-control", "pragma", "priority", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",
-  "x-studio-tenant", actionHeader, "x-dearbuild-review-launch", "x-dearbuild-review-proof", "x-dearbuild-review-document",
+  "x-studio-tenant", actionHeader, reportHeader, "x-dearbuild-review-launch", "x-dearbuild-review-proof", "x-dearbuild-review-document",
 ]);
 
 function publicAuthority(h: Headers) {
@@ -65,6 +66,7 @@ export function observeReviewListener(req: IncomingMessage, res: ServerResponse)
     if (req.method !== "POST" || (target !== "/api/build/review" && target !== "/studio/library") ||
         socket.remoteAddress !== "127.0.0.1" || socket.localAddress !== "127.0.0.1" ||
         (port !== 3001 && port !== 3002) || res.req !== req) return;
+    if (req.rawHeaders.length % 2) return;
     const raw = new Headers();
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const name = req.rawHeaders[i].toLowerCase();
@@ -73,6 +75,8 @@ export function observeReviewListener(req: IncomingMessage, res: ServerResponse)
     }
     if (!publicAuthority(raw)) return;
     const action = raw.get(actionHeader);
+    if (raw.has(reportHeader) && (target !== "/api/build/review" || action !== "note" ||
+        !reportFormat.test(raw.get(reportHeader)!))) return;
     // Node assigns res.socket after the request-start event. Require the exact
     // pairing when the handler samples, including after each lock wait.
     // Node's stream cleanup can null IncomingMessage.socket after Next reads
@@ -81,13 +85,15 @@ export function observeReviewListener(req: IncomingMessage, res: ServerResponse)
     const connected = () => req.socket === socket ||
       (req.socket === null && req.complete && req.readableEnded && "client" in req && req.client === socket);
     const binding: Listener = {
+      rawHeaders: raw.has(reportHeader) ? Object.freeze(req.rawHeaders.slice()) : undefined,
       matches: ({ request, activePort, originalTarget }) =>
         binding.request === request && !req.aborted && connected() && res.req === req && res.socket === socket &&
         !socket.destroyed && !res.destroyed && !res.writableEnded && socket.localPort === port &&
         port === activePort && target === originalTarget && request.url === "https://localhost:" + port + target &&
-        publicAuthority(request.headers) && action === request.headers.get(actionHeader),
+        publicAuthority(request.headers) && action === request.headers.get(actionHeader) &&
+        raw.get(reportHeader) === request.headers.get(reportHeader),
     };
-    res.once("close", () => { binding.request = undefined; });
+    res.once("close", () => { binding.request = undefined; binding.rawHeaders = undefined; });
     listener.enterWith(binding);
   } catch { /* Invalid raw input must not throw into a diagnostics subscriber. */ }
 }
@@ -99,9 +105,16 @@ export function bindReviewListener(request: Request) {
   if (binding && !binding.request) binding.request = request;
 }
 
+// Only the bound route may read the original fields. Never reconstruct them
+// from Next headers, which can collapse duplicate values.
+export function originalReviewHeaders() {
+  const binding = listener.getStore();
+  return binding?.request && binding.rawHeaders ? { request: binding.request, rawHeaders: binding.rawHeaders } : null;
+}
+
 // Both readers must independently identify the current request from trusted
 // server context. Never pass them the expected request, scope or publication.
-// No app source exists yet. Capture remains a separate required Note reader.
+// No app source exists yet. This sample establishes no selection evidence.
 export function servingReviewEvidence(request: Request, readIngress: () => z.infer<typeof ingress> | null,
   readResponder: () => z.infer<typeof responder> | null) {
   const binding = listener.getStore();

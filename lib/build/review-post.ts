@@ -10,12 +10,12 @@ import {
 import {
   beginLibraryReviewLaunch, cancelLibraryReviewLaunch, collectLibraryReviewLaunch, exchangeReservedLibraryReviewDocument,
   checkReviewSession, endReviewSession, exchangeLibraryReviewDocument, exchangeReviewGrant, issueReviewGrant,
-  readLibraryReviewOpening, submitLibraryReviewNote, submitReservedLibraryReviewNote,
+  readLibraryReviewOpening, submitLibraryReviewNote, submitReportedLibraryReviewNote, submitReservedLibraryReviewNote,
 } from "./review-authority";
 import {
   captureCorrelation, currentView, documentGrantProof, launchProof, samePublication, type ReviewPostEvidence,
 } from "./review-document-evidence";
-import type { LaunchDependencies, ReservedNoteEvidence } from "./review-launch-evidence";
+import type { LaunchDependencies, ReportedNoteEvidence, ReservedNoteEvidence } from "./review-launch-evidence";
 import type { VerifyLibraryCapture } from "./review-note-capture";
 
 function verifyDocument(request: Request, sessionBinding: string, evidence: ReviewPostEvidence): VerifyLibraryCapture {
@@ -43,11 +43,11 @@ function success(launch: string, kind: "grant" | "session" | "clear", secret = "
 }
 
 type ReservedPost = LaunchDependencies & { readonly mode: "reserved"; readonly note?: ReservedNoteEvidence };
-type Evidence = ReviewPostEvidence | ReservedPost | null;
+type ReportedPost = LaunchDependencies & { readonly mode: "reported"; readonly note: ReportedNoteEvidence };
+type Evidence = ReviewPostEvidence | ReservedPost | ReportedPost | null;
 
-// Issue and Check use the common document and session services. Separate the
-// selectors at the HTTP boundary so neither can cross modes. The ticket proof
-// binds all 32 hex characters. A renamed cookie cannot change that binding.
+// Both reserved protocols keep the reserved selector range. Distinct grant
+// and session proofs separate them. Renaming a cookie changes the proof.
 function selector(reserved: boolean) {
   const bytes = randomBytes(16);
   bytes[0] = (bytes[0] & 0x7f) | (reserved ? 0x80 : 0);
@@ -71,8 +71,15 @@ function protocol(evidence: Evidence) {
     const withNote = "note" in evidence;
     if (!exactFields(evidence, "mode", "key", "read", ...(withNote ? ["note"] : []))) return null;
     const { mode, key, read } = evidence;
-    if (mode !== "reserved" || typeof read !== "function" || !(key instanceof KeyObject) ||
+    if ((mode !== "reserved" && mode !== "reported") || typeof read !== "function" || !(key instanceof KeyObject) ||
         key.type !== "secret" || key.symmetricKeySize !== 32) return null;
+    if (mode === "reported") {
+      const { note } = evidence;
+      if (!withNote || !exactFields(note, "readAdmission", "readOriginal")) return null;
+      const { readAdmission, readOriginal } = note;
+      if (typeof readAdmission !== "function" || typeof readOriginal !== "function") return null;
+      return { mode, key, read, note: { readAdmission, readOriginal } } as const;
+    }
     if (!withNote) return { mode, key, read, note: null } as const;
     const { note } = evidence;
     if (!note || !exactFields(note, "readAdmission", "readCapture")) return null;
@@ -99,13 +106,13 @@ function empty() {
 export async function handleReviewPost(request: Request, evidence: Evidence) {
   if (ownerMode() !== "normal" || !reviewEnabled()) return deny(404);
   try {
-    const ambient = await headers();
-    const input = reviewPostInput(request);
-    if (!input || !sameReviewHeaders(request.headers, ambient) || request.signal.aborted) return deny();
-
     const selected = protocol(evidence);
     if (!selected) return deny();
-    const reserved = selected.mode === "reserved";
+    const reported = selected.mode === "reported";
+    const reserved = selected.mode === "reserved" || reported;
+    const ambient = await headers();
+    const input = reviewPostInput(request, reported);
+    if (!input || !sameReviewHeaders(request.headers, ambient, reported) || request.signal.aborted) return deny();
     if (reserved && (!reservedReviewHeaders(request.headers) || !reservedReviewHeaders(ambient) ||
         ["content-type", "content-length"].some(name => request.headers.get(name) !== ambient.get(name)))) return deny();
     if ("reservation" in input) {
@@ -127,14 +134,16 @@ export async function handleReviewPost(request: Request, evidence: Evidence) {
     if (input.action === "issue") {
       const launch = selector(reserved);
       if (input.cookies.has(launch)) return deny();
-      const proof = selected.mode !== "session" ? documentGrantProof(launch, input.proof) : launchProof(launch, input.proof);
+      const proof = selected.mode !== "session" ? documentGrantProof(launch, input.proof, reported) : launchProof(launch, input.proof);
       const grant = await issueReviewGrant(request, proof);
       return await deliver() ? success(launch, "grant", grant.take()) : deny();
     }
     const { action, proof, launch, secret } = input;
     if (action === "note") {
       let receipt;
-      if (reserved) {
+      if (reported) {
+        receipt = await submitReportedLibraryReviewNote(request, selected.note);
+      } else if (selected.mode === "reserved") {
         if (!selected.note) return deny();
         receipt = await submitReservedLibraryReviewNote(request, selected.note);
       } else {
@@ -146,13 +155,13 @@ export async function handleReviewPost(request: Request, evidence: Evidence) {
       const { eventId, recordedAt } = receipt;
       return await deliver() ? Response.json({ eventId, recordedAt }, { headers: reviewHeaders }) : deny();
     }
-    const tab = launchProof(launch, proof);
+    const tab = launchProof(launch, proof, reported);
     if (action === "exchange") {
       let session;
       if (selected.mode !== "session") {
         if (!input.reference) return deny();
         session = reserved
-          ? await exchangeReservedLibraryReviewDocument(request, input.reference, selected.read)
+          ? await exchangeReservedLibraryReviewDocument(request, input.reference, selected.read, selected.mode)
           : await exchangeLibraryReviewDocument(request, input.reference, selected.evidence.readServing);
       } else {
         if (input.reference !== null) return deny();
