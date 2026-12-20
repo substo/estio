@@ -13,6 +13,7 @@ const post = () => new Request("https://estio.co/api/build", {
 const id = "synthetic-import-video";
 const selected = { id, revision: 3, app: "estio" } as const;
 const request = { app: "estio", question: libraryBriefingCases.estio.text } as const;
+const question = "What should happen if I add the same video URL twice?";
 const denied = { status: "denied" };
 const review = { status: "review", reason: "identity" };
 const weak = { status: "review", reason: "weak" };
@@ -97,6 +98,11 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     primaryArea: "Studio", app: "both", aliases: ["Add source"], priorKeys: ["area:add-source"] });
   const competing = await add("editor", "Trim video", ["Cut footage", "Ebb tide"]);
   await decision(competing, "trim", "Retain the timeline markers.");
+  await submit(competing, { action: "draft", kind: "goal", recordId: "chapters", eventId: "chapters-draft",
+    expectedRevision: 0, text: "Preserve chapter timestamps.", reason: "Private drafting rationale",
+    feedbackRecordId: "trim-feedback", feedbackRevision: 1 });
+  await submit(competing, { action: "accept", recordId: "chapters", eventId: "chapters-review",
+    expectedRevision: 1, activeRevision: null, draftEventId: "chapters-draft", reason: "Keep chapters aligned." });
   const adjacent = await add("synthetic-library-collections", "Curated baskets");
   await decision(adjacent, "collections", libraryRules.adjacent);
   await decision(adjacent, "discard", "Rebuild stellar index", "Declined", "dismiss");
@@ -117,6 +123,8 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
       const expected = libraryBriefingCases[app];
       const result = await ask(expected.text, app);
       assert.equal(result.status, "advisory");
+      assert.deepEqual(await ask(question, app), result);
+      assert.equal((await checkPreview({ app, question })).match, "advisory");
       const citation = { ...expected.current[0], projectId };
       assert.deepEqual(result, { status: "advisory", subject: { ...selected, app, name: "Import video",
         kind: "feature", scope: "both", primaryArea: "Studio" },
@@ -162,11 +170,38 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     assert.deepEqual(await state(), before);
   });
 
+  await t.test("ignore question framing only, keeping the action, object and frequency in the score", async () => {
+    for (const text of ["What happens when I add the same video URL twice?",
+      "  WHAT would happen IF\nwe added the same VIDEO URL twice?!  "])
+      assert.deepEqual(await ask(text), original, text);
+    for (const [text, match] of [
+      ["What should happen when I trim a video twice?", "editor"],
+      ["What happens if I lose chapter timestamps?", "editor"],
+      ["What will happen if I refresh captions twice?", processId],
+      ["What happens when I save folders twice?", adjacent.subjectId],
+    ]) {
+      const result = await ask(text);
+      assert.equal(result.status, "advisory", text);
+      assert.equal(result.subject.id, match);
+    }
+    for (const text of ["What happens if I add a URL twice for billing?", "What happens if I delete the same video URL twice?",
+      "What should happen if I change the same video URL twice?",
+      "What happens when I trim the audio?", "What happens if I lose timeline timestamps?",
+      "What happens if I ask about URLs?", "When should video imports happen twice?"])
+      assert.deepEqual(await ask(text), weak, text);
+    for (const text of ["typed twice", "replace and clear", "stellar index", "private observation", "drafting rationale",
+      "archived transcript", "unapproved telescope", "billing fails"])
+      assert.deepEqual(await ask("What happens if " + text + "?"), unknown, text);
+    assert.deepEqual(await ask("What happens if I trim and import video?"), ambiguous);
+    assert.deepEqual(await ask("What happens if I refresh captions twice?", "substo"), unknown);
+    assert.deepEqual(await state(), before);
+  });
+
   await t.test("a selection wins, including failure, and direct selectors keep their original result", async () => {
     const selection = { id: "editor", app: "estio", revision: 2 } as const;
-    assert.deepEqual(await search({ ...request, selection }), await direct(selection));
+    assert.deepEqual(await search({ ...request, question, selection }), await direct(selection));
     for (const change of [{ revision: 1 }, { id: "missing" }, { app: "substo" } as const])
-      assert.deepEqual(await search({ ...request, selection: { ...selection, ...change } }), review);
+      assert.deepEqual(await search({ ...request, question, selection: { ...selection, ...change } }), review);
     assert.deepEqual(await direct({ app: "estio", alias: "Add source" }), await direct(selected));
     assert.deepEqual(await direct({ ...selected, revision: 2, alias: "Add source" }), review);
     assert.deepEqual(await state(), before);
@@ -305,6 +340,7 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
       INSERT INTO "BuildNode" SELECT * FROM fixture_nodes WHERE id = 'editor';
       UPDATE "BuildNode" SET spec = spec || '{"app":"substo","name":"Add video"}' WHERE id = 'editor'`);
     assert.deepEqual(await search(request), overlap);
+    assert.deepEqual(await ask(question), overlap);
     assert.deepEqual(await ask("Reject"), unknown);
     assert.deepEqual(await ask("Library video"), overlap);
     reset(`UPDATE "BuildMemoryEvent" SET text = 'corrupt' WHERE app = 'substo'`);

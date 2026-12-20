@@ -13,9 +13,11 @@ export function ownerRecords(sql: Awaited<ReturnType<typeof buildTestDatabase>>[
   return sql("-Atc", query + " ORDER BY 1").toString().trim().split("\n");
 }
 
-export async function findLibraryProduct({ page, next }: Awaited<ReturnType<typeof openOwnerVisit>>,
-  { id, revision }: { id: string; revision: number }) {
-  const name = "Import video", alias = "Add source";
+type Visit = Awaited<ReturnType<typeof openOwnerVisit>>;
+type Target = { id: string; revision: number };
+const name = "Import video", alias = "Add source";
+
+export async function openLibraryLookup({ page, next }: Visit, { id, revision }: Target) {
   const initial = await next("GET /api/build");
   assert.equal(initial.input, null);
   assert.deepEqual(initial.output, { mode: "lookup-only", products: [
@@ -23,6 +25,9 @@ export async function findLibraryProduct({ page, next }: Awaited<ReturnType<type
   ] });
   await page.getByRole("button", { name: /^Import video/ }).waitFor();
   await page.getByRole("combobox", { name: "Edition" }).selectOption("estio");
+}
+
+export async function selectLibraryAlias({ page, next }: Visit, { id }: Target) {
   const search = page.getByRole("searchbox", { name: "Name, alias or subject link" });
   await search.fill(alias);
   await search.press("Enter");
@@ -30,4 +35,9 @@ export async function findLibraryProduct({ page, next }: Awaited<ReturnType<type
   assert.deepEqual(link.input, { alias, app: "estio" });
   assert.deepEqual(link.output, { kind: "subject", id, primaryArea: "Studio" });
   await page.getByRole("heading", { name, exact: true }).waitFor();
+}
+
+export async function findLibraryProduct(visit: Visit, target: Target) {
+  await openLibraryLookup(visit, target);
+  await selectLibraryAlias(visit, target);
 }

@@ -1,6 +1,8 @@
 # DearBuild 2.5b — Search product memory by question
 
-Local task `t3/dearbuild-memory-search` started at `f78dac05613d3d17322653e6e3c6dbd4dbc19ed1`. The [server reader](../../lib/build/briefing-search.ts) has no application caller. Keep confirmation and memory writes in disposable fixtures.
+Local task `t3/dearbuild-memory-search` started at `f78dac05613d3d17322653e6e3c6dbd4dbc19ed1`. The [server reader](../../lib/build/briefing-search.ts) had no application caller at that checkpoint. Keep confirmation and memory writes in disposable fixtures.
+
+The [question-first check](../2026-12-20-dearbuild/owner-question-first-journey.md) covers the current local lookup. Ranking now removes common openings such as “What happens when” and “What should happen if” from the normalized query only. It keeps “happen” elsewhere. Inside the condition, it keeps action words such as “change” that the general request filter would drop. The original question, evidence, threshold and selection rules stay unchanged.
 
 ## Call and result
 

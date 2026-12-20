@@ -217,18 +217,8 @@ async function checkQuestionFirst({ page, next, noMoreCalls }: Visit) {
   assert.equal(await page.getByRole("searchbox", { name: "Name, alias or subject link" }).inputValue(), "");
   await unselected();
   await draft.fill(question);
-  assert.deepEqual(await ask("estio", question), {
-    ...limits, status: "review", reason: "weak", match: "none", openWork: { status: "unknown" },
-  });
-  await preview.getByText("The match was weak. Clarify the question or review a subject in Product.", { exact: true }).waitFor();
-  assert.equal(await choose.count(), 0);
-  assert.equal(await preview.getByRole("heading", { name: "Approved guidance" }).count(), 0);
-  assert.equal(await draft.inputValue(), question);
-  await unselected();
-
-  await draft.fill(strong);
   const advisory = { ...evidence, status: "advisory", match: "advisory", subject, scopes };
-  assert.deepEqual(await ask("estio", strong), advisory);
+  assert.deepEqual(await ask("estio", question), advisory);
   await suggested.waitFor();
   await preview.getByText(rule.text, { exact: true }).waitFor();
   await preview.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
@@ -259,13 +249,32 @@ async function checkQuestionFirst({ page, next, noMoreCalls }: Visit) {
   await edition.selectOption("substo");
   assert.equal(await suggested.count(), 0);
   const substo = libraryGuidance("substo");
-  assert.deepEqual(await ask("substo", strong), { ...advisory, subject: substo.subject, scopes: substo.scopes });
+  assert.deepEqual(await ask("substo", question), { ...advisory, subject: substo.subject, scopes: substo.scopes });
   await preview.getByText(libraryRules.substo, { exact: true }).waitFor();
+  await preview.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
+  for (const [label, ref] of [["Accepted revision", substo.decision], ["Original feedback", substo.feedback]] as const)
+    await button(`Open ${label} · Substo · revision ${ref.revision} · Subject ${id} · Record ${ref.recordId}`).waitFor();
   assert.equal(await page.getByText(libraryRules.current, { exact: true }).count(), 0);
   await unselected();
   await edition.selectOption("estio");
   assert.equal(await preview.getByText(libraryRules.substo, { exact: true }).count(), 0);
+  assert.equal(await draft.inputValue(), question);
+  const weak = "What happens if I delete the same video URL twice?";
+  await draft.fill(weak);
+  assert.deepEqual(await ask("estio", weak), {
+    ...limits, status: "review", reason: "weak", match: "none", openWork: { status: "unknown" },
+  });
+  await preview.getByText("The match was weak. Clarify the question or review a subject in Product.", { exact: true }).waitFor();
+  assert.equal(await choose.count(), 0);
+  assert.equal(await preview.getByRole("heading", { name: "Approved guidance" }).count(), 0);
+  assert.equal(await draft.inputValue(), weak);
+  await unselected();
+
+  await draft.fill(strong);
   assert.deepEqual(await ask("estio", strong), advisory);
+  await unselected();
+  await draft.fill(question);
+  assert.deepEqual(await ask("estio", question), advisory);
   await suggested.waitFor();
   await unselected();
 
@@ -276,14 +285,14 @@ async function checkQuestionFirst({ page, next, noMoreCalls }: Visit) {
   assert.equal(await suggested.count(), 0);
   await noMoreCalls();
   const explicit = { ...advisory, status: "found", match: "explicit" };
-  assert.deepEqual(await ask("estio", strong, true), explicit);
-  await preview.getByText("Reviewed subject · Import video", { exact: true }).waitFor();
-  await draft.fill(question);
   assert.deepEqual(await ask("estio", question, true), explicit);
+  await preview.getByText("Reviewed subject · Import video", { exact: true }).waitFor();
+  await draft.fill(weak);
+  assert.deepEqual(await ask("estio", weak, true), explicit);
   await preview.getByText(rule.text, { exact: true }).waitFor();
-  assert.equal(await draft.inputValue(), question);
+  assert.equal(await draft.inputValue(), weak);
   await page.clock.fastForward(61_000);
-  assert.equal(await noMoreCalls(), 10);
+  assert.equal(await noMoreCalls(), 11);
   assert.equal(page.context().pages().length, 1);
 }
 

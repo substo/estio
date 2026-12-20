@@ -94,6 +94,7 @@ async function links(tx: Tx, projectId: string, app: Edition, candidates: Map<st
 }
 
 const filler = new Set(["improve", "improving", "please", "better", "change", "fix", "help", "make", "want", "need"]);
+const condition = /^(?:please )?what (?:happens|(?:should|would|will|could|might|can) happen) (?:if|when) (.+)$/;
 function words(text: string) {
   const tokens = text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   // Snowball can shorten a doubled consonant even when it belongs to
@@ -105,7 +106,10 @@ function words(text: string) {
 // aliases, then test ONE supporting document at a time. Never pool terms
 // across journals, decisions or links. A link cannot introduce a subject.
 async function rank(tx: Tx, question: string, docs: Document[]) {
-  const text = words(question).filter(word => !filler.has(word)).join(" ");
+  const tokens = words(question);
+  // Keep the entire condition. Request words such as "change" can be the
+  // action after "if" or "when". Keep "happen" outside this opening.
+  const text = tokens.join(" ").match(condition)?.[1] ?? tokens.filter(word => !filler.has(word)).join(" ");
   const documents = JSON.stringify(docs.map(d => ({ ...d, body: words(d.body).join(" ") })));
   if (Buffer.byteLength(documents) > 2 * 1024 * 1024)
     return { status: "unavailable", reason: "search-limit" } as const;

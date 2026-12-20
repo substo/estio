@@ -18,7 +18,7 @@ import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { saveAndReopen } from "@/tests/dearbuild-ingress/delivery/capture-reopen.browser.fixture";
 import { captureReopen } from "@/tests/dearbuild-ingress/delivery/capture-reopen.fixture";
 import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
-import { findLibraryProduct, ownerRecords, question } from "./owner-lookup-journey.test.fixture";
+import { openLibraryLookup, ownerRecords, question, selectLibraryAlias } from "./owner-lookup-journey.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const filing = "POST /api/build/review-note-association", memory = "POST /api/build/product-memory";
@@ -113,6 +113,9 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
 
   // Sharing alone must leave the same question unanswered.
   const selection = { ...target, app: "estio" };
+  const previewQuestion = { action: "preview", app: "estio", question };
+  assert.partialDeepStrictEqual(ownerBriefingPreview.parse(await post(memory, previewQuestion)),
+    { status: "review", reason: "weak", match: "none" });
   const pendingAnswer = ownerBriefingPreview.parse(await post(memory, { action: "preview", app: "estio", question, selection }));
   assert.partialDeepStrictEqual(pendingAnswer, { status: "unknown", reason: "no-accepted-memory", subject: selection });
   assert.ok("scopes" in pendingAnswer);
@@ -155,6 +158,10 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
   assert.ok(reviewReceiptFor(confirm).parse(await post(review, confirm)));
   assert.deepEqual((await pending()).proposals, []);
   await checkBriefing(true);
+  for (const text of ["Private observation", "Café together", "filing outcome", "split annotations", "annotations intact"]) {
+    assert.partialDeepStrictEqual(ownerBriefingPreview.parse(await post(memory, { ...previewQuestion, question: text })),
+      { status: "unknown", reason: "no-match", match: "none" });
+  }
   assert.equal(await db.buildMemoryEvent.count(), 3);
   assert.equal(await db.buildReviewGuidanceReview.count(), 1);
   const consents = await db.buildReviewGuidanceConsent.findMany({ include: { classification: true, review: true } });
@@ -173,16 +180,40 @@ async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<t
   process.env.DEARBUILD_OWNER_LOOKUP_ONLY = "1";
   const before = ownerRecords(owner.fixture.sql);
   const visit = await openOwnerVisit(t, 390, owner);
-  await findLibraryProduct(visit, target);
+  await openLibraryLookup(visit, target);
   const { page, next, noMoreCalls } = visit;
   const draft = page.getByRole("textbox", { name: "Question", exact: true });
   const panel = page.getByRole("region", { name: "Ask a question" });
+  await draft.fill(question);
+  const edition = page.getByRole("combobox", { name: "Edition" });
   for (const app of ["estio", "substo"] as const) {
-    if (app === "substo") await page.getByRole("combobox", { name: "Edition" }).selectOption(app);
+    if (app === "substo") await edition.selectOption(app);
+    await panel.getByRole("button", { name: "Preview guidance" }).press("Enter");
+    const call = await next(memory);
+    assert.deepEqual(call.input, { action: "preview", app, question });
+    const answer = ownerBriefingPreview.parse(call.output);
+    if (app === "estio") {
+      assert.equal(answer.status, "advisory");
+      assert.partialDeepStrictEqual(answer.subject, { ...target, app, name: "Import video" });
+      assert.deepEqual(answer.scopes, [{ app, accepted: [guidance], omitted: 0 }, { app: "both", accepted: [], omitted: 0 }]);
+      await panel.getByText("Suggested subject · Import video").waitFor();
+      await panel.getByText(decision.text, { exact: true }).waitFor();
+    } else {
+      assert.partialDeepStrictEqual(answer, { status: "review", reason: "weak", match: "none" });
+      await panel.getByText(/The match was weak/).waitFor();
+      assert.equal(await panel.getByText(decision.text).count(), 0);
+    }
+    assert.equal(await draft.inputValue(), question);
+    assert.equal(await page.getByRole("region", { name: "Product overview" }).count(), 0);
+    await noMoreCalls();
+  }
+  await edition.selectOption("estio");
+  await selectLibraryAlias(visit, target);
+  for (const app of ["estio", "substo"] as const) {
+    if (app === "substo") await edition.selectOption(app);
     const selection = { ...target, app };
     const overview = await next(memory);
     assert.deepEqual(overview.input, { action: "overview", target: selection });
-    if (app === "estio") await draft.fill(question);
     assert.equal(await draft.inputValue(), question);
     await panel.getByRole("button", { name: "Preview guidance" }).press("Enter");
     const call = await next(memory);
@@ -233,7 +264,7 @@ async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<t
       await page.getByRole("button", { name: "Close history" }).press("Enter");
     }
   }
-  assert.equal(await noMoreCalls(), 8);
+  assert.equal(await noMoreCalls(), 10);
   assert.deepEqual(ownerRecords(owner.fixture.sql), before);
 }
 
