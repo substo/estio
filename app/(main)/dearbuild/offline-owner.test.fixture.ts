@@ -6,8 +6,20 @@ import { NextRequest } from "next/server";
 import { buildTestAdmin, buildTestDatabase } from "@/lib/build/test-postgres";
 import { open, reply } from "./offline-browser";
 
-/** Step through actual Workspace fetches. Only the Clerk session and Next request context are simulated. */
 export async function openOwner(t: TestContext, bin: string, width: number) {
+  return openOwnerWith(t, width, async () => {
+    const fixture = await buildTestDatabase(t, bin);
+    return { db: fixture.db, ...await buildTestAdmin(t, fixture) };
+  });
+}
+
+type Owner = Pick<Awaited<ReturnType<typeof buildTestAdmin>>, "admin" | "session"> & {
+  db: Awaited<ReturnType<typeof buildTestDatabase>>["db"];
+  guidance?: Record<"share" | "review", (request: Request) => Promise<Response>>;
+};
+
+/** Prepare one authorized session and database before mounting the actual Workspace. */
+export async function openOwnerWith<T extends Owner>(t: TestContext, width: number, prepare: () => Promise<T>) {
   const fetch = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected external request"));
   t.after(() => assert.equal(fetch.mock.callCount(), 0));
   for (const [key, value] of Object.entries({
@@ -21,8 +33,8 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
   }
 
   const { createRouteMatcher } = await import("@clerk/nextjs/server");
-  const fixture = await buildTestDatabase(t, bin);
-  const { session, admin } = await buildTestAdmin(t, fixture);
+  const fixture = await prepare();
+  const { session, admin, guidance } = fixture;
   const requestHeaders = new AsyncLocalStorage<Headers>();
   const nextHeaders = require("next/headers");
   const ambient = nextHeaders.headers;
@@ -44,6 +56,8 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     "POST /api/build": workspace.POST,
     "POST /api/build/product-link": (await import("../../api/build/product-link/route")).POST,
     "POST /api/build/review-note-association": (await import("../../api/build/review-note-association/route")).POST,
+    "POST /api/build/review-guidance": guidance?.review,
+    "POST /api/build/review-guidance-share": guidance?.share,
     "POST /api/build/product-memory": (await import("../../api/build/product-memory/route")).POST,
     "POST /api/build/product-identity": (await import("../../api/build/product-identity/route")).POST,
   };
@@ -56,7 +70,7 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     const req = new NextRequest(origin + call.url, {
       method: call.method, body: call.body,
       headers: { ...call.headers, host: "estio.co", origin, "sec-fetch-site": "same-origin",
-        "x-forwarded-host": "estio.co", "x-forwarded-proto": "https" },
+        "x-forwarded-host": "estio.co", "x-forwarded-proto": "https", "x-forwarded-port": "443" },
     });
     const result = await requestHeaders.run(req.headers, async () => {
       assert.equal(unstable_doesMiddlewareMatch({ config, url: req.url }), true);
@@ -67,7 +81,9 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
       assert.equal(pass.headers.get("location"), null);
       assert.equal(pass.headers.get("x-middleware-rewrite"), null);
       assert.equal(clerk.mock.callCount(), before + 1);
-      return handlers[route](req);
+      const handler = handlers[route];
+      assert.ok(handler, route);
+      return handler(req);
     });
     assert.equal(result.status, status, route);
     assert.equal(result.headers.get("cache-control"), route.includes("/api/build/") ? "private, no-store" : "no-store");
@@ -85,7 +101,7 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     return output;
   }
 
-  const { page, documents } = await open(t, { width });
+  const { page, documents } = await open(t, { width, guidance: !!guidance });
   // Keep interval polls out of the deliberate request sequence.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let documentNumber = 0, index = 0;
@@ -108,5 +124,10 @@ export async function openOwner(t: TestContext, bin: string, width: number) {
     else await reply(page, i, result.status, result.text, true);
     return { ...call, output: result.output };
   }
-  return { page, next, post, db: fixture.db, session, admin, project: admin.project };
+  async function noMoreCalls() {
+    await page.clock.runFor(250);
+    assert.equal(await page.evaluate(() => window.dearBuildFixture.calls.length), index);
+    return index;
+  }
+  return { page, next, post, noMoreCalls, fixture, db: fixture.db, session, admin, project: admin.project };
 }

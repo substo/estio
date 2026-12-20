@@ -68,7 +68,8 @@ export async function guidanceReviewFixture(t: TestContext, bin: string) {
   const fixture = await reviewFixture(t, bin, true);
   const { db, sql, admin, request, select } = fixture;
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
-  t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network access"));
+  const network = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network access"));
+  t.after(() => assert.equal(network.mock.callCount(), 0));
   select();
   const env = process.env;
   process.env = { ...env, DEARBUILD_OWNER_MEMORY_ENABLED: "1", DEARBUILD_ASSOCIATION_REVIEW_KEY: randomBytes(32).toString("hex") };
