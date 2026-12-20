@@ -38,7 +38,7 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | 2.7e2 | S | Show only the available trial actions. Hide Send, editing, filing, queue and approval controls. Preserve the unsent question. Check desktop, phone, keyboard shortcuts and access loss. |
 | 2.7e3a | A | Repeat the restored reader checks with a known older version and a compatible local candidate. Compare the feature, process, editions and citations. Preserve the difference between database access and a working reader. |
 | 2.7e3b | A | Exercise both editions through the trial interface after restore. Compare records before and after each visit. Verify the intended fallback version before considering shared access. |
-| 2.2d4 | A | Fix first confirmation before enabling setup writes. A name match alone can move earlier work to a different feature on screen. Preserve direct links and keep ambiguous history separate. |
+| 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
 **First usable milestone.** Start with the private Product list, direct owner decisions and **Preview guidance** in an unsent Talk draft. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
 
