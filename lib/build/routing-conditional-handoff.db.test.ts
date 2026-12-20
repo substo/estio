@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { isDeepStrictEqual as same } from "node:util";
 import { associationUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { associationCommandFor, associationReceiptFor, associationReviewFor } from "./review-note-association-api";
 import type { RoutingOperation } from "./routing-inbox";
-import { routingStatusFor } from "./routing-owner-status-api";
+import { restartFixture } from "./test-fixtures/routing-restart.test.fixture";
+import { routingConsumer } from "./test-fixtures/routing-consumer.test.fixture";
 import { previewRouting } from "./routing-preview";
 import { scanSources, sourceFileId } from "./scanner";
 import { preserveNotes } from "./test-fixtures/library-routing.test.data";
@@ -18,15 +18,12 @@ const file = "app/(main)/studio/(tenant)/library/page.tsx";
 const release = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b".repeat(64),
   at: "2026-12-19T13:00:00.123Z", slot: "blue" } as const;
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-type Attempt = Extract<RoutingOperation, { action: "attempt" }>;
 
-test("offline conditional handoff of one filed Library request", { skip: !bin, timeout: 60000 }, async t => {
-  const { db, sql, admin, request, session, select } = await reviewFixture(t, bin!);
+test("offline conditional handoff of one filed Library request", { skip: !bin, timeout: 120000 }, async t => {
+  const { db, sql, admin, request, session, select, dir } = await reviewFixture(t, bin!);
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network access"));
   const { POST: filing } = await import("../../app/api/build/review-note-association/route");
-  const { POST: memory } = await import("../../app/api/build/product-memory/route");
-  const { readRoutingAssociationEvidence } = await import("./routing-association");
-  const { libraryRoutingInbox } = await import("./routing-inbox");
+  const { libraryRoutingInbox, reconcileLibraryRouting } = await import("./routing-inbox");
   const { reviewNoteColumns } = await import("./review-note-storage");
   const { confirmProductIdentity, readPageFeatures } = await import("./product-identity-store");
   const { reconcile } = await import("./store");
@@ -83,121 +80,8 @@ test("offline conditional handoff of one filed Library request", { skip: !bin, t
       return receipt.revision;
     }
     assert.equal(await fileUnder(add.id), 1);
-    const sessionId = session.sessionId;
-    const observe = () => readRoutingAssociationEvidence({ request: make(), actor: admin, sessionId }, eventId);
-    async function status() {
-      const response = await memory(make({ action: "read-review-note-routing", eventId }, origin + "/api/build/product-memory"));
-      assert.equal(response.status, 200);
-      const result = routingStatusFor(eventId, 1).parse(await response.json());
-      assert.ok(result);
-      return result;
-    }
-    const inspect = () => inbox({ ...event, action: "inspect" });
     const recover = () => inbox({ ...event, action: "recover" });
-
-    // Synthetic external records for this exact operation. Never derive them from
-    // prose, a local Talk link, a successful owner POST or an empty inbox.
-    const scope = { ...event, classificationRevision: 1, subject, talkId, outcome: "retain-notes-on-reimport" };
-    const required = {
-      history: { ...event, result: "verified-unsent" },
-      coverage: { ...scope, complete: true, openWork: 0 },
-      purpose: { ...scope, match: true },
-      policy: { ...scope, revision: 7, allowReference: true },
-      authority: { ...scope, owner: admin.internalUserId, capability: "relay-reference-once" },
-      worker: { projectId, workerId: "fixture-mac", admission: "fixture-admission", online: true },
-      destination: { projectId, talkId, threadId, environment: "fixture", remoteProject: "private-project",
-        workerId: "fixture-mac", profile: "read-only", previousRun: "prior-run", owned: true, idle: true },
-    };
-    const external = structuredClone(required);
-    external.history.result = "unknown";
-    const reference = JSON.stringify({ kind: "library-request-reference", ...scope });
-    const attempts: Attempt[] = [];
-    type Proof = { operation: Attempt; messageDigest: string; receiptId: string; runId: string; outcome: string;
-      admission: string; destination: typeof required.destination };
-    const accepted: Proof[] = [];
-    let dispatches = 0;
-
-    // No interface accepts an existing operation as a new claim. Each consumer
-    // needs a fresh proof and a separate, nonrecoverable one-use continuation.
-    async function prepare() {
-      if ((await inspect())?.state !== "held") return null;
-      const observed = await observe();
-      if (!observed || !same(external, required)) return null;
-      const { association, snapshot } = observed;
-      const [discussion] = snapshot.conversations;
-      if (association.revision !== scope.classificationRevision || !same(association.subject, subject) ||
-          snapshot.conversations.length !== 1 || discussion.talkId !== talkId || discussion.work.length) return null;
-      const decision = previewRouting({
-        receipt: { ...event, status: "accepted" }, association: { ...association, outcome: "verified" },
-        delivery: { ...observed.delivery, state: "none" },
-        snapshot: { ...snapshot, coverage: "complete", worker: "online",
-          conversations: [{ ...discussion, outcome: "match", destination: "verified" }] },
-      });
-      if (decision.kind !== "suggest" || decision.talkId !== talkId) return null;
-      const operation: Attempt = { ...event, action: "attempt", history: "verified-unsent", attempt: {
-        attemptId: randomUUID(), historyProofId: randomUUID(), previousReceiptId: null,
-        classificationRevision: association.revision, talkId: decision.talkId, threadDigest: digest(threadId),
-        workerId: external.worker.workerId, policyRevision: external.policy.revision,
-      } };
-      let fresh = true;
-      return async function reserve() {
-        if (!fresh) return null;
-        fresh = false;
-        attempts.push(structuredClone(operation));
-        const recorded = await inbox(operation);
-        if (recorded?.state !== "uncertain" || recorded.attempt?.attemptId !== operation.attempt.attemptId) return null;
-        let unused = true;
-        return async function conditionalSend(interleave: () => unknown = () => {}) {
-          if (!unused) return "held";
-          unused = false;
-          return fakeTransport(operation, observed, reference, interleave);
-        };
-      };
-    }
-
-    async function fakeTransport(operation: Attempt, observed: NonNullable<Awaited<ReturnType<typeof observe>>>,
-      message: string, interleave: () => unknown) {
-      dispatches++;
-      await interleave();
-      // Test-only stand-in for atomic conditional acceptance. Freeze the disposable
-      // ledger through the final authorized reads and synchronous fake append.
-      const result = await db.$transaction(async tx => {
-        await tx.$executeRaw`LOCK TABLE "User", "BuildProjectMember", "BuildOrigin", "BuildEdition",
-          "BuildControl", "BuildNode", "BuildEdge", "BuildTalk", "BuildJob", "BuildReviewNoteAssociation",
-          "BuildRoutingAttempt", "BuildRoutingReceipt" IN SHARE MODE NOWAIT`;
-        if (!same(await observe(), observed)) return "refused";
-        const { current, delivery } = await status();
-        const local = await tx.buildTalk.findUnique({ where: { projectId, id: talkId },
-          select: { threadId: true, state: true } });
-        const saved = await tx.buildRoutingAttempt.findUnique({
-          where: { projectId_eventId_sequence: { projectId, eventId, sequence: 1 } },
-        });
-        if (current?.target?.comparison !== "matched" || delivery.state !== "possible-send" ||
-            delivery.relation !== "current" || delivery.sequence !== 1 || !saved ||
-            !same(saved, { projectId, eventId, sequence: 1, recordedAt: saved.recordedAt, ...operation.attempt }) ||
-            local?.threadId !== threadId || local.state !== "idle" || !same(external, required) ||
-            message !== reference || accepted.length)
-          return "refused";
-        accepted.push({ operation: structuredClone(operation), messageDigest: digest(message),
-          admission: external.worker.admission, destination: structuredClone(external.destination),
-          receiptId: randomUUID(), runId: randomUUID(), outcome: "confirmed" });
-        external.history.result = "delivered";
-        return "accepted";
-      });
-      // Drop the reply after acceptance. Only later, read-only inspection can recover it.
-      if (result === "accepted") throw new Error("Lost transport reply");
-      return result;
-    }
-
-    // Check independent destination evidence before writing a terminal inbox receipt.
-    // Never reconstruct a receipt from the mutable current filing or Talk.
-    async function reconcileProof(proof: Proof) {
-      if (!same(proof, accepted[0]) || proof.outcome !== "confirmed") return null;
-      return inbox({ ...event, action: "receipt", attempt: proof.operation.attempt,
-        receiptId: proof.receiptId, outcome: "confirmed" });
-    }
-    return { original, event, fileUnder, observe, status, inspect, recover, external, required, prepare,
-      attempts, accepted, reconcileProof, dispatches: () => dispatches };
+    return { original, event, fileUnder, recover, ...await routingConsumer(admin, session.sessionId, make, event, subject) };
   }
 
   await t.test("the filing, a missing marker and a recovered marker supply no delivery authority", async () => {
@@ -341,6 +225,101 @@ test("offline conditional handoff of one filed Library request", { skip: !bin, t
     assert.deepEqual(await db.buildReviewNote.findMany({ where: { eventId: s.event.eventId } }), [s.original]);
   });
   assert.equal(await db.buildRoutingReceipt.count(), 1);
+
+  for (const stop of ["reserved", "dispatched", "accepted"] as const) {
+    await t.test("hard stop after " + stop + " and cold reconciliation", async () => {
+      const s = await scenario();
+      const { eventId } = s.event;
+      const remote = restartFixture(dir, eventId);
+      assert.equal((await s.recover())?.state, "held");
+      await remote.race(stop, s.required);
+      const frozen = remote.snapshot();
+      const where = { projectId, eventId };
+      const attempts = await db.buildRoutingAttempt.findMany({ where });
+      assert.equal(attempts.length, 1);
+      const [winner] = attempts;
+      const possible = { state: "possible-send", classificationRevision: 1, sequence: 1, relation: "current" };
+      assert.deepEqual((await s.status()).delivery, possible);
+      const history = remote.history();
+      assert.equal(history.dispatches.length, stop === "reserved" ? 0 : 1);
+      assert.equal(history.acceptances.length, stop === "accepted" ? 1 : 0);
+      if (stop !== "reserved") {
+        const { binding, message } = remote.read("dispatch");
+        assert.deepEqual(JSON.parse(message), { kind: "library-request-reference", ...s.event,
+          classificationRevision: 1, subject, talkId, outcome: "retain-notes-on-reimport" });
+        assert.equal(binding.messageDigest, digest(message));
+        assert.equal(binding.operation.attempt.attemptId, winner.attemptId);
+      }
+      for (const prose of [preserveNotes.comment, preserveNotes.goal, "Keep my notes", talk.title])
+        assert.ok(!JSON.stringify(frozen).includes(prose));
+
+      if (stop === "accepted") {
+        assert.equal(await s.fileUnder(search.id), 2);
+        const current = { revision: 2, disposition: "request",
+          target: { id: search.id, revision: 1, comparison: "matched" } };
+        const delivery = { ...possible, relation: "superseded" };
+        assert.deepEqual(await s.status(), { eventId, current, delivery });
+        const check = (read: () => Promise<unknown>) => reconcileLibraryRouting(make(), eventId, read);
+        const [proof] = history.acceptances;
+        const { operation, destination } = proof;
+        const hold = async (evidence: unknown) => assert.equal(await check(async () => evidence), "held");
+        for (const invalid of [null, { ...history, complete: false }, { ...history, receipts: [] },
+          { ...history, dispatches: [] }, { ...history, acceptances: [] },
+          { ...history, acceptances: [proof, { ...proof, outcome: "rejected" }] },
+          { ...history, receipts: [...history.receipts, { ...history.receipts[0], receiptId: randomUUID() }] }])
+          await hold(invalid);
+        for (const patch of [{ receiptId: randomUUID() }, { runId: randomUUID() }, { outcome: "rejected" },
+          { admission: "other" }, { messageDigest: digest("different") }, { destination: { ...destination, remoteProject: "other" } },
+          { destination: { ...destination, environment: "other" } }, { destination: { ...destination, profile: "other" } },
+          { operation: { ...operation, eventId: randomUUID() } }])
+          await hold({ ...history, acceptances: [{ ...proof, ...patch }] });
+
+        // Even mutually consistent outside records cannot replace the local binding.
+        for (const patch of [{ classificationRevision: 2 }, { attemptId: randomUUID() }, { historyProofId: randomUUID() },
+          { talkId: "search" }, { policyRevision: 8 }, { workerId: "other" }, { threadDigest: digest("other") }]) {
+          const changed = { ...operation, attempt: { ...operation.attempt, ...patch } };
+          await hold({ ...history, dispatches: [{ ...history.dispatches[0], operation: changed }],
+            acceptances: [{ ...proof, operation: changed }] });
+        }
+        const moved = { ...destination, threadId: "new-thread" };
+        await hold({ ...history, dispatches: [{ ...history.dispatches[0], destination: moved }],
+          acceptances: [{ ...proof, destination: moved }] });
+        await assert.rejects(check(async () => { throw new Error("offline"); }), BuildForbidden);
+        const initial = session.sessionId;
+        try {
+          await assert.rejects(check(async () => { session.sessionId = randomUUID(); return history; }), BuildForbidden);
+        } finally { session.sessionId = initial; }
+        let reads = 0;
+        try {
+          await assert.rejects(check(async () => {
+            await db.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`;
+            return history;
+          }), BuildForbidden);
+          await assert.rejects(check(async () => { reads++; return history; }), BuildForbidden);
+          assert.equal(reads, 0);
+        } finally {
+          await db.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt"=NULL WHERE "userId"='private-admin'`;
+        }
+        assert.equal((await s.inspect())?.state, "uncertain");
+        await Promise.all([remote.inspect(), remote.inspect()]);
+        const receipt = (await s.inspect())?.receipt;
+        assert.equal(receipt?.attemptId, winner.attemptId);
+        assert.equal(receipt?.receiptId, proof.receiptId);
+        assert.deepEqual(await s.status(), { eventId, current, delivery: { ...delivery, state: "confirmed" } });
+      } else {
+        await remote.inspect();
+        await remote.inspect();
+        assert.equal((await s.inspect())?.state, "uncertain");
+        assert.deepEqual((await s.status()).delivery, possible);
+      }
+      s.external.history.result = "verified-unsent";
+      assert.equal(await s.prepare(), null);
+      assert.deepEqual(remote.snapshot(), frozen);
+      assert.deepEqual(await db.buildRoutingAttempt.findMany({ where }), attempts);
+      assert.deepEqual(await db.buildReviewNote.findMany({ where }), [s.original]);
+    });
+  }
+  assert.equal(await db.buildRoutingReceipt.count(), 2);
   assert.deepEqual(await db.buildTalk.findMany(), [talk]);
   assert.deepEqual(await db.buildControl.findMany(), control);
   assert.equal(await db.buildJob.count(), 0);

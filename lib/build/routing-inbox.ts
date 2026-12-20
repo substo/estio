@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { BuildRoutingAttempt, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { id } from "./contract";
@@ -25,10 +26,13 @@ const attempt = z.object({
   talkId: planningId, threadDigest: z.string().regex(/^[0-9a-f]{64}$/), workerId: id,
   historyProofId: uuid, previousReceiptId: uuid.nullable(),
 }).strict();
+const attemptOperation = event.extend({
+  action: z.literal("attempt"), attempt, history: z.enum(["verified-unsent", "verified-rejection"]),
+});
 const operation = z.discriminatedUnion("action", [
   event.extend({ action: z.literal("inspect") }),
   event.extend({ action: z.literal("recover") }),
-  event.extend({ action: z.literal("attempt"), attempt, history: z.enum(["verified-unsent", "verified-rejection"]) }),
+  attemptOperation,
   event.extend({ action: z.literal("receipt"), attempt, receiptId: uuid, outcome: z.enum(["confirmed", "rejected"]) }),
 ]);
 export type RoutingOperation = z.infer<typeof operation>;
@@ -119,6 +123,67 @@ export async function libraryRoutingInbox(request: Request, evidence: RoutingOpe
     const run = await pinLibraryAssociationOwner(request);
     // Always use the Build writer lock and project lock, including inspection.
     return await run(op.eventId, true, (tx, note, author, project) => observe(tx, note, author, project, op));
+  } catch {
+    throw new BuildForbidden();
+  }
+}
+
+const dispatch = z.object({
+  operation: attemptOperation, admission: id, messageDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  destination: z.object({
+    projectId: id, talkId: planningId, threadId: id, environment: id, remoteProject: id,
+    workerId: id, profile: id, previousRun: id, owned: z.literal(true), idle: z.literal(true),
+  }).strict(),
+}).strict();
+const history = z.object({
+  complete: z.literal(true),
+  dispatches: z.tuple([dispatch]),
+  receipts: z.tuple([z.object({ attemptId: uuid, runId: id, receiptId: uuid }).strict()]),
+  acceptances: z.tuple([dispatch.extend({ outcome: z.literal("confirmed"), runId: id, receiptId: uuid })]),
+}).strict();
+
+type Lookup = Readonly<{ projectId: string; eventId: string; attemptId: string }>;
+
+/** Disconnected. The trusted reader must independently authenticate the original
+ * dispatch and the destination's complete, immutable run/receipt history. It
+ * gets no session, note or send capability. Shape alone cannot prove origin. */
+export async function reconcileLibraryRouting(request: Request, eventId: string,
+  readVerifiedHistory: (key: Lookup) => Promise<unknown>) {
+  try {
+    uuid.parse(eventId);
+    const run = await pinLibraryAssociationOwner(request);
+    const pending = await run(eventId, true, async (tx, note, author, projectId) => {
+      const key = event.parse({ projectId, editionKey: note.edition, eventId, recordedAt: note.recordedAt });
+      const saved = await observe(tx, note, author, projectId, { ...key, action: "inspect" });
+      if (saved?.state === "confirmed") return "confirmed" as const;
+      if (saved?.state !== "uncertain" || !saved.attempt) return null;
+      const { sequence, recordedAt: _time, projectId: project, eventId: original, ...binding } = saved.attempt;
+      if (project !== projectId || original !== eventId || (sequence === 1) !== (binding.previousReceiptId === null))
+        return null;
+      return { key, binding };
+    });
+    if (!pending || pending === "confirmed") return pending ?? "held";
+
+    // No database lock across the read. Keep the same pinned owner, session and
+    // membership versions for the second transaction, even after a correction.
+    const { key, binding } = pending;
+    const evidence = history.safeParse(await readVerifiedHistory({
+      projectId: key.projectId, eventId, attemptId: binding.attemptId,
+    }));
+    if (!evidence.success) return "held";
+    const { dispatches: [sent], acceptances: [accepted], receipts: [ack] } = evidence.data;
+    const { receiptId, runId, outcome, ...received } = accepted;
+    const { destination, operation: op } = sent;
+    if (ack.receiptId !== receiptId || ack.runId !== runId || ack.attemptId !== binding.attemptId ||
+        !isDeepStrictEqual(sent, received) || runId === destination.previousRun ||
+        !isDeepStrictEqual(op, { ...key, action: "attempt", attempt: binding,
+          history: binding.previousReceiptId === null ? "verified-unsent" : "verified-rejection" }) ||
+        destination.projectId !== key.projectId || destination.talkId !== binding.talkId ||
+        destination.workerId !== binding.workerId ||
+        createHash("sha256").update(destination.threadId).digest("hex") !== binding.threadDigest) return "held";
+    const receipt = await run(eventId, true, (tx, note, author, projectId) =>
+      observe(tx, note, author, projectId, { ...key, action: "receipt", attempt: binding, receiptId, outcome }));
+    return receipt?.state === "confirmed" ? "confirmed" : "held";
   } catch {
     throw new BuildForbidden();
   }
