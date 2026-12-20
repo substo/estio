@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
 import { launchHeader } from "../../../lib/auth/dearbuild-review-http";
-import { locationId, member, origin, reviewFixture } from "../../../lib/build/review-authority.test.fixture";
+import { locationId, member, origin, type reviewFixture } from "../../../lib/build/review-authority.test.fixture";
 import type { ReadLaunchAdmission, ReservedNoteEvidence } from "../../../lib/build/review-launch-evidence";
 import { scanSources, sourceFileId } from "../../../lib/build/scanner";
 import { bundleFiles, pageStyles } from "../../dearbuild-picker/review-page-bundle";
@@ -18,8 +18,9 @@ const page = { path: library, searchParams: {}, view: "sources", locationId,
 const serving = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b".repeat(64),
   slot: "blue", at: "2026-12-20T13:00:00.123456+00:00" } as const;
 
-export async function captureReopen(t: TestContext, bin: string) {
-  const { request, sql, db, authority, admin } = await reviewFixture(t, bin);
+export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<typeof reviewFixture>>,
+  app: "estio" | "both" = "estio") {
+  const { request, sql, db, authority, admin } = fixture;
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   sql("-c", member + '; UPDATE "BuildProjectMember" SET role=\'OWNER\'');
   const env = process.env;
@@ -36,13 +37,14 @@ export async function captureReopen(t: TestContext, bin: string) {
   const { confirmProductIdentity } = await import("../../../lib/build/product-identity-store");
   const file = "app/(main)/studio/(tenant)/library/page.tsx";
   await reconcile(admin.project, scanSources(serving.revision, [file], () => "fixture"));
-  await confirmProductIdentity(request({ url: origin + "/api/build/product-identity", headers: {
+  const feature = await confirmProductIdentity(request({ url: origin + "/api/build/product-identity", headers: {
     "x-studio-tenant": null, "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
-  } }), { action: "create-feature-from-page", id: "feature-" + randomUUID(), app: "estio", primaryArea: "Studio",
+  } }), { action: "create-feature-from-page", id: "feature-" + randomUUID(), app, primaryArea: "Studio",
     pageId: sourceFileId(file), pageRevision: 1, name: "Add source", purpose: "Import a video from a URL" }, admin);
 
   // Simulated independent capture. Fix the keyboard point, UUID and UTF-8 bytes before launch.
-  const expected = { eventId: randomUUID(), comment: " Private observation 📝\nAdd source ", goal: "Private goal · Café",
+  const expected = { eventId: randomUUID(), comment: " Private observation 📝\nAdd source duplicated my video URL. ",
+    goal: "Private goal · Keep my Café notes together.",
     selection: { kind: "element", placement: { key: "studio.library.add-source", version: 1,
       routeTemplate: library, viewportClass: "wide", position: { x: 0.5, y: 0.5 } } } };
   const draft = "Private filing draft";
@@ -150,7 +152,7 @@ export async function captureReopen(t: TestContext, bin: string) {
     if (captured && privateData.test(JSON.stringify(fields) + body.toString())) failures.push("private Review reply");
     return { status: response.status, headers: fields, body };
   });
-  return { server, expected, draft, privateData, actions, failures, db, renders, requestFingerprint,
+  return { feature, release: serving, server, expected, draft, privateData, actions, failures, db, renders, requestFingerprint,
     ordinary(value: boolean) { ordinary = value; },
     revoke() { sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=now()'); revoked = true; },
     holdNextDetail() {

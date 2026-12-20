@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { PrismaClient, type Prisma, type BuildReviewGuidanceReview } from "@prisma/client";
+import type { Publication } from "./release-publication";
 import type { OwnerReviewDependencies } from "./review-guidance-owner";
 import type { guidanceReviewFixture } from "./review-guidance.test.fixture";
 
@@ -65,7 +66,10 @@ export const reviewReads: Pick<OwnerReviewDependencies, "lockProject" | "lockOwn
   },
 };
 
-export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<typeof guidanceReviewFixture>>) {
+type GateFixture = Pick<Awaited<ReturnType<typeof guidanceReviewFixture>>,
+  "db" | "sql" | "url" | "installAdmission" | "installGuidanceAdmission" | "pg" | "socket" | "dir" | "sharing">;
+
+export async function approvalGate(t: TestContext, fixture: GateFixture & { release: Publication }) {
   const { db, sql, url, release, installAdmission, installGuidanceAdmission, pg, socket, dir } = fixture;
   const { readGuidanceAdmission } = await import("./review-guidance-admission");
   const setup = (query: string) => sql("-qAtc", query).toString().trim();

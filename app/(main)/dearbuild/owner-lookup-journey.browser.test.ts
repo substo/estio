@@ -11,14 +11,14 @@ import { ownerOverview } from "@/lib/build/product-overview-api";
 import { planKey } from "@/lib/build/talk-policy";
 import { libraryFeedback, libraryRules } from "@/lib/build/test-fixtures/library-history.test.data";
 import { buildTestAdmin, buildTestDatabase } from "@/lib/build/test-postgres";
+import { findLibraryProduct, ownerRecords, question } from "./owner-lookup-journey.test.fixture";
 import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const trial = "DEARBUILD_OWNER_LOOKUP_ONLY";
 const memory = "POST /api/build/product-memory";
-const question = "What should happen if I add the same video URL twice?";
 const { id, revision } = selection;
-const name = "Import video", alias = "Add source", talkId = "private-talk";
+const name = "Import video", talkId = "private-talk";
 type Visit = Awaited<ReturnType<typeof openOwnerVisit>>;
 type Edition = "estio" | "substo";
 const history = (app: Edition) => ({ action: "read", target: { subjectId: id, nodeRevision: revision, kind: "feature", app } });
@@ -49,14 +49,7 @@ async function restoredOwner(t: TestContext) {
   assert.equal(await db.buildControl.count(), 0);
   assert.equal(await db.buildMemoryEvent.count(), 9);
 
-  // Compare every fixture table, including private evidence outside the Prisma schema.
-  function records() {
-    const query = sql("-Atc", `SELECT string_agg(format(
-      'SELECT %L, jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM %I.%I r',
-      schemaname || '.' || tablename, schemaname, tablename), ' UNION ALL ' ORDER BY schemaname, tablename)
-      FROM pg_tables WHERE schemaname IN ('public', 'review_admission', 'guidance_evidence')`).toString();
-    return sql("-Atc", query + " ORDER BY 1").toString().trim().split("\n");
-  }
+  const records = () => ownerRecords(sql);
   const before = records();
   await db.$disconnect();
   const dump = dir + "/lookup.dump";
@@ -71,23 +64,6 @@ async function restoredOwner(t: TestContext) {
   delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
   process.env[trial] = "1";
   return { ...owner, db, records, job };
-}
-
-async function findProduct({ page, next }: Visit) {
-  const initial = await next("GET /api/build");
-  assert.equal(initial.input, null);
-  assert.deepEqual(initial.output, { mode: "lookup-only", products: [
-    { id, revision, name, kind: "feature", app: "both", primaryArea: "Studio" },
-  ] });
-  await page.getByRole("button", { name: /^Import video/ }).waitFor();
-  await page.getByRole("combobox", { name: "Edition" }).selectOption("estio");
-  const search = page.getByRole("searchbox", { name: "Name, alias or subject link" });
-  await search.fill(alias);
-  await search.press("Enter");
-  const link = await next("POST /api/build/product-link");
-  assert.deepEqual(link.input, { alias, app: "estio" });
-  assert.deepEqual(link.output, { kind: "subject", id, primaryArea: "Studio" });
-  await page.getByRole("heading", { name, exact: true }).waitFor();
 }
 
 async function checkEdition({ page, next, noMoreCalls }: Visit, app: Edition) {
@@ -222,7 +198,7 @@ test("lookup-only Workspace reads the restored Library without starting work", {
   for (const width of [390, 1440]) await t.test(`both editions at ${width}px`, async t => {
     const before = records();
     const visit = await openOwnerVisit(t, width, owner);
-    await findProduct(visit);
+    await findLibraryProduct(visit, selection);
     for (const app of ["estio", "substo"] as const) {
       await checkEdition(visit, app);
       assert.equal(await visit.page.evaluate(() => document.documentElement.scrollWidth), width);
@@ -235,7 +211,7 @@ test("lookup-only Workspace reads the restored Library without starting work", {
     const before = records();
     const visit = await openOwnerVisit(t, 1440, owner);
     const { page, next, noMoreCalls } = visit;
-    await findProduct(visit);
+    await findLibraryProduct(visit, selection);
     assert.deepEqual((await next(memory)).input, { action: "overview", target: selection });
     await page.getByText(libraryRules.current, { exact: true }).waitFor();
     await page.getByRole("textbox", { name: "Question" }).fill(question);
@@ -257,7 +233,7 @@ test("lookup-only Workspace reads the restored Library without starting work", {
     const before = records();
     const visit = await openOwnerVisit(t, 390, owner);
     const { page, next, noMoreCalls } = visit;
-    await findProduct(visit);
+    await findLibraryProduct(visit, selection);
     assert.deepEqual((await next(memory)).input, { action: "overview", target: selection });
     await page.getByText(libraryRules.current, { exact: true }).waitFor();
     await page.getByRole("textbox", { name: "Question" }).fill(question);

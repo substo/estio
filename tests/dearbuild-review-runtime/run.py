@@ -17,10 +17,11 @@ browser = sys.argv[1:] == ["--browser"]
 regressions = sys.argv[1:] == ["--regressions"]
 guidance = sys.argv[1:] == ["--guidance"]
 lookup = sys.argv[1:] == ["--lookup"]
-journey = sys.argv[1:] == ["--lookup-journey"]
+story = sys.argv[1:] == ["--library-story"]
+journey = story or sys.argv[1:] == ["--lookup-journey"]
 combined = sys.argv[1:] == ["--all"]
 if sys.argv[1:] and not (listener or browser or regressions or guidance or lookup or journey or combined):
-    sys.exit("Use --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --all, or no arguments")
+    sys.exit("Use --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --library-story, --all, or no arguments")
 if not node or (not listener and not regressions and not journey and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 
@@ -52,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
                NEXT_TELEMETRY_DISABLED="1", CADDY_BIN=caddy, REVIEW_TRANSPORT="listener" if listener else "caddy")
 
     def run(*args):
-        subprocess.run([node, "--v8-pool-size=2", *args], env=env, check=True)
+        subprocess.run([node, "--v8-pool-size=2", *args], env=env, check=True, timeout=360 if story else None)
 
     schema = root / "prisma/schema.prisma"
     cli = mods / "prisma/build/index.js"
@@ -72,12 +73,27 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
         browsers = ("owner-lookup", "owner-lookup-journey", "guidance-owner-journey", "library-owner",
                     "compare-owner-journey", "filing-owner-journey", "filed-comments-owner-journey")
         checks = ["lib/build/owner-lookup.db.test.ts", *(ui + name + ".browser.test.ts" for name in browsers)]
+        inputs = [ui + "workspace.tsx"]
+        if story:
+            inputs += ["tests/dearbuild-ingress/delivery/reserved*.fixture.ts*", "middleware.ts",
+                       "tests/dearbuild-ingress/delivery/*.fixture.tsx"]
+            checks = ["tests/dearbuild-ingress/delivery/capture-reopen.browser.test.ts",
+                      *(ui + name + ".browser.test.ts" for name in
+                        ("one-library-story", "guidance-owner-journey", "owner-lookup-journey"))]
+            browser_fixture = Path(ui + "offline-browser.ts")
+            flags = 'args: ["--disable-background-networking"]'
+            source = browser_fixture.read_text()
+            if source.count(flags) != 1:
+                sys.exit("Verify offline Chrome flags")
+            browser_fixture.write_text(source.replace(flags, 'args: ["--disable-background-networking", "--disable-gpu", '
+                '"--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-proxy-server"]'))
         Path("focused.json").write_text(json.dumps({
-            "extends": "./tsconfig.json", "include": [*checks, ui + "workspace.tsx"],
+            "extends": "./tsconfig.json", "include": [*checks, *inputs],
             "compilerOptions": {"strict": True, "incremental": False, "noEmit": True},
         }))
         run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
-        run("--import", "tsx", "--test", "--test-concurrency=1", "--test-reporter=tap", *checks)
+        options = ["--test-timeout=150000"] if story else []
+        run("--import", "tsx", "--test", "--test-concurrency=1", "--test-reporter=tap", *options, *checks)
         sys.exit(0)
 
     Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,

@@ -1,0 +1,34 @@
+# DearBuild 3.5f7 · One Library history
+
+The [offline test](../../app/(main)/dearbuild/one-library-story.browser.test.ts) uses one disposable PostgreSQL database and one synthetic Estio owner. It starts with a scanned Library page and a confirmed **Add source** feature for both editions. It seeds no comment, filing or Product memory.
+
+1. Chrome opens the reserved Library view at 1280 × 844. The owner selects **Add source**, enters a private comment and goal, saves once and ends Review. **Saved comments** shows the exact original.
+2. The owner confirms **Import video** and keeps **Add source** as an alias. The filing handler receives the saved event ID and the selected feature at revision 2. Filing revision 1 starts no work.
+3. The owner writes new project feedback, a rule and reasons. The sharing preview shows the Estio audience and exact wording. Confirmation records the feedback and a pending decision. A separate review preview leaves both editions without approved guidance. Only explicit acceptance publishes the rule and review reason.
+4. A fresh lookup-only Workspace at 390 × 844 resolves **Add source**. The owner asks “What should happen if I add the same video URL twice?” Estio recommends reuse and preservation of human notes. The two citations open the accepted decision at revision 2 and its original project feedback at revision 1. Substo keeps the question and receives no Estio guidance.
+
+The test follows the event through the filing, consent, draft, review receipt and cited history. It checks the briefing and its prompt before and after acceptance. It checks for unchanged queue controls and no tasks, conversations or routing activity. It compares all public, admission and guidance evidence rows across lookup.
+
+## Reproduce
+
+Stage the test changes first. Run from the checkout root on macOS with local Chrome, Node 26 and PostgreSQL 17.
+
+```sh
+python3 scripts/local-heavy-work.py status
+python3 scripts/local-heavy-work.py run typecheck nice -n 15 python3 tests/dearbuild-review-runtime/run.py --library-story
+git diff --cached --check
+```
+
+The [runner](../../tests/dearbuild-review-runtime/run.py) archives the index and checks private Prisma paths before validation and generation. It runs focused strict TypeScript and the story with the [capture](capture-reopen.md), [guidance](guidance-owner-journey.md) and [lookup](owner-lookup-journey.md) regressions. Require zero failures and zero skips.
+
+## Local result
+
+Staged code tree `332652d8266ecf5d507a3401244375d3b73447a2` passed **9 tests with zero failures and zero skips**. Focused strict TypeScript and Git whitespace checks passed. Only this record followed. The story stored one original, one filing, one consent, three memory events and one guidance review. The eight Workspace reads changed no rows. The queue stayed paused.
+
+The run used Node 26.6.0, Chrome 159.0.8154.108, PostgreSQL 17.10 and TypeScript 5.9.3. Prisma 6.19.2 retained the existing required-field `SetNull` warning. Node reported the `module.register()` deprecation.
+
+## Limits
+
+Keep live Review disabled. The [browser visibility decision](capture-boundary.md) remains open. The capture fixture fixes the keyboard placement, editor UUID and prose before launch. Its independent synthetic reader uses the expected digest and successful Exchange. This cannot prove what a live reviewer saw.
+
+Chrome uses a loopback proxy for capture and intercepted Workspace requests for lookup. The intermediate steps use middleware and authorized handlers in process. Clerk, host, Location, launch and release evidence are synthetic. Sharing, approval, proof and operator access use separate database logins. This excludes live sign-in, Caddy, agents, providers, delivery, a full build and deployment.

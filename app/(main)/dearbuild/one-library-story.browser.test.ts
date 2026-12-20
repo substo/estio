@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import { createSecretKey, randomBytes } from "node:crypto";
+import test, { type TestContext } from "node:test";
+import { guidancePath, sharePath } from "@/lib/auth/host-routing-policy";
+import { ownerBriefingPreview } from "@/lib/build/briefing-preview-api";
+import { ownerIdentityReceipt } from "@/lib/build/product-identity-api";
+import { ownerMemoryPage } from "@/lib/build/product-memory-api";
+import { ownerOverview } from "@/lib/build/product-overview-api";
+import { reviewFixture } from "@/lib/build/review-authority.test.fixture";
+import { approvalGate, reviewReads } from "@/lib/build/review-guidance-admission.test.fixture";
+import {
+  pendingFor, reviewConfirmation, reviewPreviewFor, reviewReceiptFor, reviewResultFor,
+  shareConfirmation, sharePreviewFor, shareReceiptFor, shareResultFor,
+} from "@/lib/build/review-guidance-api";
+import { fixtureKeys, sharingEvidence } from "@/lib/build/review-guidance.test.fixture";
+import { associationCommandFor, associationReceiptFor, associationReviewFor } from "@/lib/build/review-note-association-api";
+import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
+import { saveAndReopen } from "@/tests/dearbuild-ingress/delivery/capture-reopen.browser.fixture";
+import { captureReopen } from "@/tests/dearbuild-ingress/delivery/capture-reopen.fixture";
+import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
+import { findLibraryProduct, ownerRecords, question } from "./owner-lookup-journey.test.fixture";
+
+const bin = process.env.DEARBUILD_TEST_PG_BIN;
+const filing = "POST /api/build/review-note-association", memory = "POST /api/build/product-memory";
+const share = "POST /api/build/review-guidance-share", review = "POST /api/build/review-guidance";
+const feedback = { text: "Repeated imports split my annotations across two entries.", reason: "I need one place to edit notes." };
+const decision = { text: "Reuse the existing source for a duplicate video URL. Preserve human notes.", reason: "Avoid duplicate entries." };
+const approval = "A repeated import must keep the owner's annotations intact.";
+const reason = "Private filing reason", outcome = "Private filing outcome";
+
+async function prepare(t: TestContext) {
+  const web = await webFixture(t);
+  const fixture = await reviewFixture(t, bin!, true);
+  const capture = await captureReopen(t, fixture, "both");
+  const { release, feature, db } = capture;
+  const sharing = await sharingEvidence(t, fixture);
+  const gate = await approvalGate(t, { ...fixture, sharing, release });
+  await gate.install();
+  await web.publish(release, { ...release, slot: "green" });
+  const { guidanceHandler } = await import("@/lib/build/review-guidance-http");
+  const guidance = {
+    share: guidanceHandler(sharePath, { client: sharing.client, originals: sharing.originals, key: createSecretKey(randomBytes(32)) }),
+    review: guidanceHandler(guidancePath, { ...reviewReads, client: gate.client, proofClient: gate.proofClient,
+      originals: sharing.originals, proofs: fixtureKeys("proof-1") }),
+  };
+
+  const control = await db.buildControl.findMany();
+  assert.equal(control[0].paused, true);
+  const { saved, browser } = await saveAndReopen(t, capture);
+  await browser.close();
+  assert.deepEqual(capture.failures, []);
+  assert.equal(capture.renders.size, 1);
+  assert.partialDeepStrictEqual(saved, { kind: "element", placementKey: "studio.library.add-source",
+    reviewerId: fixture.admin.internalUserId, releaseRevision: release.revision, buildId: release.buildId });
+  fixture.select();
+  return { ...fixture, feature, saved, control, guidance };
+}
+
+type Owner = Awaited<ReturnType<typeof storyOwner>>;
+function storyOwner(t: TestContext) {
+  return ownerSession(t, () => prepare(t));
+}
+
+async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db }: Owner) {
+  const target = ownerIdentityReceipt.parse(await post("POST /api/build/product-identity", {
+    action: "confirm-feature", ...feature, name: "Import video", aliases: ["Add source"], priorKeys: [],
+    primaryArea: "Studio", app: "both",
+  }));
+  assert.deepEqual(target, { id: feature.id, revision: feature.revision + 1 });
+  const snapshot = associationReviewFor(eventId).parse(await post(filing, { action: "review", eventId }));
+  assert.ok(snapshot);
+  assert.equal(snapshot.current, null);
+  assert.equal(snapshot.choices.candidates.length, 1);
+  assert.partialDeepStrictEqual(snapshot.choices.candidates[0], { ...target, name: "Import video", placement: "consistent" });
+  const option = snapshot.options.find(o => o.target?.id === target.id);
+  assert.ok(option);
+  const command = associationCommandFor(snapshot).parse({ ...option, eventId, disposition: "request", reason, outcome });
+  assert.deepEqual(command.target, target);
+  const receipt = associationReceiptFor(command).parse(await post(filing, command));
+  assert.equal(receipt?.revision, 1);
+  assert.equal(await db.buildReviewNoteAssociation.count(), 1);
+  return target;
+}
+
+async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOriginal>>) {
+  const { db, post, fixture: { saved: { eventId, projectId } } } = owner;
+  const pending = async () => {
+    const page = pendingFor(eventId, 1).parse(await post(review, { action: "pending", eventId }));
+    assert.ok(page);
+    assert.partialDeepStrictEqual(page.current, { revision: 1, disposition: "request", target });
+    return page;
+  };
+  const page = await pending();
+  assert.deepEqual(page.proposals, []);
+  const input = sharePreviewFor(page, feedback, decision);
+  const preview = shareResultFor(input, page).parse(await post(share, input));
+  assert.ok(preview);
+  const { reviewed, reviewRef } = preview;
+  assert.partialDeepStrictEqual(reviewed, { eventId, audience: "project", edition: "estio",
+    feature: { ...target, name: "Import video" }, feedback, decision });
+  assert.equal(await db.buildMemoryEvent.count(), 0);
+  assert.equal(await db.buildReviewGuidanceConsent.count(), 0);
+  const submit = shareConfirmation.parse({ action: "confirm", consent: "share-with-project", reviewed, reviewRef });
+  assert.ok(shareReceiptFor(submit).parse(await post(share, submit)));
+  const { proposals } = await pending();
+  assert.equal(proposals.length, 1);
+  const proposal = proposals[0];
+  const original = { recordId: reviewed.feedback.recordId, revision: 1 };
+  const accepted = { recordId: reviewed.decision.recordId, revision: 2 };
+  assert.partialDeepStrictEqual(proposal, { eligible: true, draftEventId: reviewed.decision.eventId,
+    feedback: { ...original, ...feedback, eventId: reviewed.feedback.eventId },
+    decision: { ...reviewed.decision, status: "pending", revision: 1, citation: original } });
+
+  // Sharing alone must leave the same question unanswered.
+  const selection = { ...target, app: "estio" };
+  const pendingAnswer = ownerBriefingPreview.parse(await post(memory, { action: "preview", app: "estio", question, selection }));
+  assert.partialDeepStrictEqual(pendingAnswer, { status: "unknown", reason: "no-accepted-memory", subject: selection });
+  assert.ok("scopes" in pendingAnswer);
+  assert.deepEqual(pendingAnswer.scopes, [{ app: "estio", accepted: [], omitted: 0 }, { app: "both", accepted: [], omitted: 0 }]);
+
+  const intent = reviewPreviewFor(proposal, "accept", approval);
+  const check = reviewResultFor(intent, proposal).parse(await post(review, intent));
+  assert.ok(check);
+  const confirm = reviewConfirmation.parse({ action: "confirm", consent: "publish-review-reason", reviewed: check.reviewed });
+  const { reviewEventId } = confirm.reviewed;
+  const scope = { app: "estio", subjectId: target.id };
+  const rule = { kind: "decision", text: decision.text, reason: approval };
+  const guidance = { ...rule, citation: { ...scope, ...accepted }, feedbackCitation: { ...scope, ...original } };
+  const { readAgentBriefing } = await import("@/lib/build/agent-briefing");
+  async function checkBriefing(approved: boolean) {
+    for (const app of ["estio", "substo"] as const) {
+      const result = await readAgentBriefing({ app, question, selection: { ...target, app } });
+      assert.ok("scopes" in result);
+      const visible = approved && app === "estio";
+      assert.equal(result.status, visible ? "found" : "unknown");
+      assert.partialDeepStrictEqual(result.subject, { ...target, app });
+      assert.deepEqual(result.openWork.items, []);
+      assert.deepEqual(result.scopes, [{ app, omitted: 0, accepted: visible ? [{ ...rule,
+        citation: { ...guidance.citation, projectId }, feedbackCitation: { ...guidance.feedbackCitation, projectId } }] : [] },
+        { app: "both", accepted: [], omitted: 0 }]);
+      const { promptBlock, ...data } = result;
+      const line = promptBlock.match(/\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/);
+      assert.ok(line);
+      assert.deepEqual(JSON.parse(line[1]), data);
+      for (const value of ["Private observation", "Private goal", reason, outcome, eventId, reviewed.consentId, reviewRef,
+        reviewed.feedback.submissionId, reviewed.feedback.eventId, proposal.draftEventId, reviewEventId,
+        feedback.text, feedback.reason, decision.reason, ...(visible ? [] : [decision.text, approval, original.recordId, accepted.recordId])])
+        assert.ok(!promptBlock.includes(value), "Private or inactive evidence in briefing");
+    }
+  }
+
+  assert.equal(await db.buildMemoryEvent.count(), 2);
+  assert.equal(await db.buildReviewGuidanceReview.count(), 0);
+  await checkBriefing(false);
+  assert.ok(reviewReceiptFor(confirm).parse(await post(review, confirm)));
+  assert.deepEqual((await pending()).proposals, []);
+  await checkBriefing(true);
+  assert.equal(await db.buildMemoryEvent.count(), 3);
+  assert.equal(await db.buildReviewGuidanceReview.count(), 1);
+  const consents = await db.buildReviewGuidanceConsent.findMany({ include: { classification: true, review: true } });
+  assert.equal(consents.length, 1);
+  assert.partialDeepStrictEqual(consents[0], { eventId, consentId: reviewed.consentId, classificationRevision: 1,
+    classification: { eventId, revision: 1, featureId: target.id, featureRevision: target.revision, reason, outcome },
+    feedbackEventId: reviewed.feedback.eventId, draftEventId: reviewed.decision.eventId, review: { eventId: reviewEventId } });
+  return { original, accepted, guidance, reviewEventId, feedbackEventId: reviewed.feedback.eventId, draftEventId: proposal.draftEventId };
+}
+
+async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<typeof fileOriginal>>,
+  { original, accepted, guidance, reviewEventId, feedbackEventId, draftEventId }: Awaited<ReturnType<typeof publish>>) {
+  delete process.env.DEARBUILD_OWNER_IDENTITY_ENABLED;
+  delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
+  delete process.env.DEARBUILD_REVIEW_ENABLED;
+  process.env.DEARBUILD_OWNER_LOOKUP_ONLY = "1";
+  const before = ownerRecords(owner.fixture.sql);
+  const visit = await openOwnerVisit(t, 390, owner);
+  await findLibraryProduct(visit, target);
+  const { page, next, noMoreCalls } = visit;
+  const draft = page.getByRole("textbox", { name: "Question", exact: true });
+  const panel = page.getByRole("region", { name: "Ask a question" });
+  for (const app of ["estio", "substo"] as const) {
+    if (app === "substo") await page.getByRole("combobox", { name: "Edition" }).selectOption(app);
+    const selection = { ...target, app };
+    const overview = await next(memory);
+    assert.deepEqual(overview.input, { action: "overview", target: selection });
+    if (app === "estio") await draft.fill(question);
+    assert.equal(await draft.inputValue(), question);
+    await panel.getByRole("button", { name: "Preview guidance" }).press("Enter");
+    const call = await next(memory);
+    assert.deepEqual(call.input, { action: "preview", app, question, selection });
+    const answer = ownerBriefingPreview.parse(call.output);
+    assert.ok("scopes" in answer);
+    assert.equal(answer.status, app === "estio" ? "found" : "unknown");
+    assert.partialDeepStrictEqual(answer.subject, { ...selection, name: "Import video" });
+    assert.deepEqual(answer.scopes, [{ app, accepted: app === "estio" ? [guidance] : [], omitted: 0 },
+      { app: "both", accepted: [], omitted: 0 }]);
+    const summary = ownerOverview.parse(overview.output);
+    assert.equal(summary.status, answer.status);
+    assert.deepEqual(summary.scopes, answer.scopes);
+    await panel.getByText("Guidance preview · " + (app === "estio" ? "Estio" : "Substo")).waitFor();
+    const responses = JSON.stringify([overview.output, call.output]);
+    assert.doesNotMatch(responses, /Private |consentId|reviewRef/);
+    assert.ok(!responses.includes(owner.fixture.saved.eventId));
+    if (app === "substo") {
+      const visible = responses + await page.locator("body").textContent();
+      for (const value of [decision.text, approval, feedback.text, original.recordId, accepted.recordId])
+        assert.ok(!visible.includes(value));
+      continue;
+    }
+    await panel.getByText(decision.text, { exact: true }).waitFor();
+    await panel.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
+    await panel.getByText(approval, { exact: true }).waitFor();
+    const entries = page.getByRole("region", { name: "Estio decisions and feedback" });
+    for (const [label, ref, status, text] of [
+      ["Accepted revision", accepted, "Decision · accepted", decision.text],
+      ["Original feedback", original, "Original feedback · recorded", feedback.text],
+    ] as const) {
+      await panel.getByRole("button", { exact: true,
+        name: `Open ${label} · Estio · revision ${ref.revision} · Subject ${target.id} · Record ${ref.recordId}` }).press("Enter");
+      const history = await next(memory);
+      assert.deepEqual(history.input, { action: "read", target: { subjectId: target.id, nodeRevision: target.revision,
+        app, kind: "feature" } });
+      const { items } = ownerMemoryPage.parse(history.output);
+      assert.equal(items.length, 3);
+      assert.partialDeepStrictEqual(items[0], { ...original, ...feedback, eventId: feedbackEventId, status: "recorded", head: true });
+      assert.partialDeepStrictEqual(items[1], { recordId: accepted.recordId, revision: 1, eventId: draftEventId,
+        status: "draft", current: false, feedback: original });
+      assert.partialDeepStrictEqual(items[2], { ...accepted, eventId: reviewEventId, current: true,
+        text: decision.text, reason: approval, status: "accepted", feedback: original });
+      await entries.getByText("Cited revision", { exact: true }).waitFor();
+      await entries.getByText(status + " · revision " + ref.revision, { exact: true }).waitFor();
+      await entries.getByText("Record " + ref.recordId, { exact: true }).waitFor();
+      await entries.getByText(text, { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Close history" }).press("Enter");
+    }
+  }
+  assert.equal(await noMoreCalls(), 8);
+  assert.deepEqual(ownerRecords(owner.fixture.sql), before);
+}
+
+test("one Add source pin becomes separately approved Estio guidance in lookup-only Workspace", {
+  skip: !bin, timeout: 90_000,
+}, async t => {
+  const owner = await storyOwner(t);
+  const { db, fixture: { saved, control } } = owner;
+  async function noWork() {
+    assert.deepEqual(await db.buildReviewNote.findMany(), [saved]);
+    assert.deepEqual(await db.buildControl.findMany(), control);
+    assert.deepEqual(await Promise.all([db.buildJob.count(), db.buildTalk.count(), db.buildRoutingInbox.count(),
+      db.buildRoutingAttempt.count(), db.buildRoutingReceipt.count(), db.buildGuidancePermit.count()]), [0, 0, 0, 0, 0, 0]);
+  }
+  await noWork();
+  const target = await fileOriginal(owner);
+  await noWork();
+  const published = await publish(owner, target);
+  await noWork();
+  await lookup(t, owner, target, published);
+});
