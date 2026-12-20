@@ -48,3 +48,11 @@ The combined local suite passed 73 tests with no skips. Chrome covered populated
 A separate supervised OAuth check verified the Estio project and the configured Codex model against the installed T3 MCP server.
 
 The suite does not establish signed-in production behavior, live message delivery or deployment.
+
+## Supervised Mac acceptance
+
+The owner authorized one live T3 conversation on 20 December 2026. The operator ran the dashboard from commit `f9d8dd233` with the dedicated `build/ask-owner` checkout. The installed T3 MCP service verified the Estio project and `gpt-6.2-sol`. This check used the real Supervised authorization and plan mode.
+
+Chrome sent one harmless test question from Home. The relay opened one empty T3 conversation, verified it, sent the question once and received the completed reply “DearBuild connected.” Chrome showed the answer again in Chats after reload. The fixture counted zero Build jobs. An independent T3 read confirmed the completed run and its answer.
+
+The browser used simulated Clerk access, the real local request handlers and disposable PostgreSQL. The operator removed the one-use test harness. Automated regression tests continue to use a simulated T3 service. Production still requires the canonical release, migration, dedicated relay secret, web settings and a running Mac relay. The Mac credential expires on 19 January 2027 unless revoked sooner.
