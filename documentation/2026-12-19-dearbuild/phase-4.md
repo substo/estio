@@ -250,3 +250,22 @@ The [Product dialog](../2026-12-20-dearbuild/behavior-comparison-view.md) compar
 At `aae950cd`, 66 checks passed with zero skips. Focused strict TypeScript passed. The run covered both Product dialogs, the rollback journey, the owner lookup journey, both server readers and their data contracts. It repeated the two temporary Workspace denial checks from 4.5d3. Some checks overlapped with the earlier run.
 
 The [local importer](../2026-12-20-dearbuild/library-import-observation.md) and [Product screen](../../app/(main)/dearbuild/behavior-comparison.browser.test.ts) ran separately. The screen received synthetic responses. The next check must supply the measured result to the screen through the comparison reader. Identify the sample decision and original feedback by revision. Verify that a missing measurement or a replaced decision removes any unsupported conflict. The production Workspace has no behavior reader.
+
+## 4.5e4 — Check the actual importer result in Product
+
+The [measured journey](../2026-12-20-dearbuild/behavior-comparison-journey.md) connected the local Studio importer, stored sample decisions and Product in offline Chrome. Both editions reused one source and kept the human notes. The original Substo sample requested separate sources. Product listed only that difference. Without the source count, the owner could still see the preference and the notes result. The missing count prevented a review.
+
+### A feature revision cannot identify the current rule
+
+The feature stayed at revision 3 while the test owner replaced Substo decision 2 with decision 4. A new read rejected the obsolete decision and feedback pair. With the new pair, reuse matched the sample. The original decision and feedback remained in history. The comparison made no changes to work or decisions.
+
+At `96a8377d`, a previously loaded dialog still opened details for decision 2 after the replacement. The test recorded this as a diagnostic. The old view offered no writes. The owner had to choose **Refresh comparison** to get the new result.
+
+The combined run at `96a8377d` passed 65 checks with zero skips and focused strict TypeScript. It reproduced the stale review diagnostic. The checks included both comparison dialogs, the measured import, rollback, private comparison authorization and the restored owner lookup. The file citations matched the importer at `031553fa9b5b` and the shared measurement at `f334b8f23d57`. Chrome ran offline. Authentication, remote metadata and summary scheduling remained simulated.
+
+### Acceptance for 4.5e5
+
+- Leave the Substo comparison open. Replace its approved rule without changing the feature. Choose **Review difference** without a manual refresh. Withhold the old details while checking.
+- If the same conflict still applies, show it with its citations. If any citation or outcome changed, present the new result first. A different conflict requires another explicit choice.
+- Clear old details on a failed check, access loss, a change of edition or a hidden tab. Keep the question and unrelated edits intact. Reject delayed replies from the earlier view.
+- Identify the result as the last check. This interaction cannot guarantee continuous updates in an idle browser. Keep the comparison read-only. No background polling or live evidence collection is necessary for this test.

@@ -21,7 +21,7 @@ The test supplies independent measurements from each run. It compares the count 
 
 Import only [behavior-comparison-api.ts](../../lib/build/behavior-comparison-api.ts). Use `behaviorComparisonFor(edition, subjectRevision).safeParse(value)` for the current selection. Discard delayed results after a selection change. Clear previous results on denial, errors, null or invalid data. Keep the action hidden without a reader.
 
-This example comes from the Substo run.
+This example comes from the original Substo run. Its test citation identifies the measurement code at that revision. The [later browser journey](behavior-comparison-journey.md) moved the measurement into a shared fixture. Its test citation changed to `f334b8f23d57`. The importer stayed at `031553fa9b5b`.
 
 ```json
 {
