@@ -119,3 +119,9 @@ Staged code tree `9eb6a5a8888fb564e7df6f68fa0fa9a3484cb4a3` passed **447 tests w
 - Both disabled routes left the body unread. The tests rejected invalid origin, listener substitution, stale build files, extra privileges, invalid bytes, wrong author, logout and revoked access. Multiple pages reopened exact proposals. A changed alternative, correction or removal prevented new review.
 - A cold process reopened pending proposals. A rollback left the proof consumed. Rotation blocked a pending confirmation and preserved committed receipts. Both outcomes survived restart. Recovery left event, consent, receipt, issuance and claim counts unchanged.
 - The Estio briefing included the accepted rule, review reason and both citations. It excluded private details and the dismissed proposal. Substo received neither rule.
+
+## Combined verification
+
+Local candidate `49a36054` includes the handler from `89c97eae`, the [capture experiment](capture-boundary.md) and the [operator rehearsal](publication-rehearsal.md). All 180 tests in the integration selection passed with zero skips. They covered guidance, owner routing, filing, feature comments, comment history, briefing, the two capture experiments and the capture and reopen browser journey. These tests overlap the original selection. They do not connect the owner interface to the new routes.
+
+Focused strict TypeScript and the five-client migration rehearsal passed. Older clients retained their previous access. The existing Prisma `SetNull` warning remains. The [separate release rehearsal](publication-rehearsal.md#combined-verification-with-proposal-sharing) required a fixture correction at `a9238bd2`. No application behavior changed in that correction.

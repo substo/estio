@@ -201,7 +201,9 @@ The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts 
 
 In the [two-slot release test](2026-12-20-dearbuild/serving-review-runtime.md), each local web slot verified the serving files and held the [release lock](2026-12-20-dearbuild/publication-admission.md) during Save. A rollback invalidated earlier tabs, even when the files matched again. The live application and deployment script do not use this check yet.
 
-A save can finish before the browser receives its receipt. After a release change, check **Saved comments** for the original before entering the comment again. Start a new Review to make another selection.
+The [offline Save test](2026-12-20-dearbuild/capture-boundary.md) showed that closing a Library tab can leave a submitted comment in **Saved comments**. Closing the tab does not cancel a request already sent. In the same active editor, use **Try again** to recover a missing receipt. After exit or a release change, check **Saved comments** for the original before entering the comment again.
+
+The test used a browser report for the selection. The server verified the session and release. It could not verify what was visible on screen. The current Review handler rejects this report. Live saves remain disabled.
 
 To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. Use [Older comments and Newer comments](2026-12-20-dearbuild/feature-comments-paging-view.md) to browse up to 20 references per page. An empty page can still have older entries. A warning identifies missing evidence. Choose **Refresh filed comments** to return to the newest page. A changed filing requires a new selection.
 
@@ -209,7 +211,9 @@ Select **Check delivery** in **Saved comments** to see the last checked assignme
 
 The [offline guidance test](2026-12-20-dearbuild/review-guidance.md) keeps the original observation private. The owner writes separate feedback and a proposed rule for the project. Only accepted guidance enters the briefing. The workspace has no sharing action yet. The owner must omit private details from all project text, including both reasons.
 
-The [owner review test](2026-12-20-dearbuild/guidance-evidence.md) recovered a decision after a restart. Confirm within ten minutes of the preview. If the reply is lost, check the receipt before starting another review. If the decision failed, review the proposal again. A receipt confirms only the original decision.
+The [private guidance API](2026-12-20-dearbuild/guidance-entry.md) separates sharing from approval. Both actions remain disabled in the application. In the [owner review test](2026-12-20-dearbuild/guidance-evidence.md), the owner had ten minutes to confirm a decision. After a lost reply, a receipt check recovered the original decision without submitting it again. A failed decision required a fresh preview.
+
+Follow the [operator rehearsal](2026-12-20-dearbuild/publication-rehearsal.md) before any release integration. A filtered restore can omit private evidence and reopen restricted functions to other database users. Keep access closed until the records, permissions and release checks agree.
 
 The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
 

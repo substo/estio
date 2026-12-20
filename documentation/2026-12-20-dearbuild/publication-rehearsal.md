@@ -55,7 +55,7 @@ The [runner](../../tests/dearbuild-publication/run.py) archives the staged tree,
 
 **Limits.** The lease simulation has no SSH, heartbeat, PID checks, kernel locks or process termination. The fixture cannot make lease ownership atomic with a PostgreSQL commit. It does not simulate power failure, real replication, edge caching or a live traffic switch. It reuses exact synthetic timestamps to test the generation fence. A real publication obtains its timestamp after soak. The current [version endpoint](../../app/api/version/route.ts) returns only the build ID and check time. A trustworthy uncached route observation and protected generation handoff still need separate design and authorization.
 
-Clerk, request context, capture, sharing admission and the rollout sequence are simulated. No live roles, keys, backup, proxy, app, browser or deployment participate. This exercise cannot prove what a user saw, test private key recovery or authorize an older writer. Keep the [serving and capture limits](serving-review-runtime.md#limits) in force.
+Clerk, request context, capture and the rollout sequence are simulated. The combined test uses the sharing login and its release check. No live roles, keys, backup, proxy, app, browser or deployment participate. This exercise cannot prove what a user saw, test private key recovery or authorize an older writer. Keep the [serving and capture limits](serving-review-runtime.md#limits) in force.
 
 ## Local results
 
@@ -68,3 +68,11 @@ Staged code tree `30caaabb8dd4af423c8475a14bceed41e084571f` passed **68 tests wi
 - The filtered restore retained both ephemeral tables and approved history. It lost both private schemas and exposed the restricted public function through default execution rights. The operator refused reopening with restored tickets or missing private evidence. After repair and same-archive recovery, a stale confirmation failed. The original owner recovered the same receipt on green and blue. Both tests finished closed.
 
 The runner includes the existing publication, serving, reserved note, launch and guidance owner suites. The standalone release evidence suite requires executing guard code. It is outside this static inspection. No migration compatibility drill, full build or deployment ran.
+
+## Combined verification with proposal sharing
+
+The rehearsal from `ef35ef41` and the [submission path](guidance-entry.md) from `89c97eae` first ran together on `49a36054`. The two fixtures both installed the admission schema. The restore test stopped before it could exercise recovery.
+
+At `a9238bd2`, the rehearsal closes the gate that the sharing fixture already created. It installs a new gate only on the filtered restore target. The sharing and approval logins compare the same publication against local serving files. A restore without ACLs gave the test serving role execution rights on `guidance_evidence.sample_share()`. The test revoked these rights and gave the sharing login access to the sample. It checked the closed state before reopening and compared the two readers on green and blue.
+
+All 68 tests passed with zero skips on tree `a33b58b2`. Strict focused TypeScript and Git whitespace checks passed. The test restored only the permissions needed to verify the sharing sample. It did not enable new submissions on the restored database. No live permissions or deployment scripts changed.

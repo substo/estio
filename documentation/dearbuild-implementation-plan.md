@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Rehearse release changes under the lease. Verify free-form capture, owner access and proposal review through the private interface. |
+| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Decide how to describe [reviewer reports](2026-12-20-dearbuild/capture-boundary.md). Verify owner access and proposal review through the private interface. |
 | 4. Routing and releases | [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) separates the latest filing from earlier [inbox attempts](2026-12-20-dearbuild/inbox-and-launch.md), even after removal. The [simulated handoff](2026-12-20-dearbuild/routing-conditional-handoff.md) accepted one request from two competing consumers. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Test recovery across a real process restart before connecting a harness. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -112,12 +112,22 @@ Next.js reconstructed the URL with a local hostname. The adapter checks the orig
 
 A restore limited to the public and studio schemas omits the lock, even when the migration ledger lists it. Recreate it closed in isolation and discard old launch tickets before considering a new opening.
 
-| Step | Model | Acceptance before live Review |
-| --- | --- | --- |
-| 3.2k3 | A | Rehearse the operator sequence under the release lease. Close before changing files or routes. Drain old tickets and verify both slots across cutover, rollback and a filtered restore. Reopen only after independent checks. |
-| 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
+The [3.2k3 operator rehearsal](2026-12-20-dearbuild/publication-rehearsal.md) closed the database gate before a simulated release change. It preserved the original note and accepted decision across rollback. The restore check blocked access when private records were missing. The live deployment script has no gate integration. The rehearsal simulated lease ownership and routing.
 
-A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol. HTTP alone cannot prove that the reviewer still saw the page when the database committed the note.
+### What a saved comment means
+
+The [3.4b2d3 experiment](2026-12-20-dearbuild/capture-boundary.md) generated the comment, goal and selection after the Library opened. The server verified access, the original session and the serving release. The browser reported the selection. The server could not independently verify which pixels the reviewer saw.
+
+| Event | Observed result |
+| --- | --- |
+| The Library document or its opener changed during the last check | The browser sent no comment. |
+| The release change acquired the lock first | The server rejected the old Save, including after rollback. |
+| Save acquired the lock first and the tab closed before commit | The release change waited. The owner found one original comment under the earlier release. |
+| The reply was lost and the reviewer retried in the same editor | The server returned the original receipt. |
+
+**Pending owner decision.** The recommended pilot stores the selection as reported by the reviewer on a verified Library page. A submitted Save may complete after exit. If independent visual verification is required, keep the draft local. The experiment used a test-only service variant. The current handler rejects its report. After the owner decides, test the selected policy through the actual handler in 3.4b2d4. Keep earlier records unchanged.
+
+A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol.
 
 ### Return to a saved pin
 
@@ -133,7 +143,7 @@ The [3.5d3 owner view](2026-12-20-dearbuild/locate-saved-view.md) shows **Locate
 
 The [3.5d4 offline test](2026-12-20-dearbuild/capture-reopen.md) followed a new comment and goal from **Add source** through **Done** and **Saved comments**. The owner started a filing draft and selected **Locate in Library**. The marker followed the control after a label change and resize. The owner returned to the unsent draft with keyboard focus intact.
 
-Only the current tab received the placement. Missing or duplicate controls required reattachment. Revoking membership removed the marker. The database retained one unchanged original and created no assignment, decision or work. The test supplied sign-in, release and capture evidence. The next check must use free-form input that the server does not know before launch.
+Only the current tab received the placement. Missing or duplicate controls required reattachment. Revoking membership removed the marker. The database retained one unchanged original and created no assignment, decision or work. The test supplied sign-in, release and capture evidence. The separate [free-form test](2026-12-20-dearbuild/capture-boundary.md) chose the text and target after launch.
 
 The two comment views answer different questions. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) shows recent Library observations and lets the owner correct an assignment. [Filed comments](2026-12-20-dearbuild/feature-comments-view.md) starts at one confirmed feature. The owner can open an older observation even when 25 newer comments exist elsewhere. A rename keeps the link and identifies the earlier feature revision. A correction removes the observation from its former feature. Removing a filing preserves the original and the delivery history. The [shared revision check](2026-12-20-dearbuild/feature-comments-view.md#shared-revision-verification) prevents a delayed response in either view from restoring an older assignment.
 
@@ -143,7 +153,7 @@ The [Filed comments controls](2026-12-20-dearbuild/feature-comments-paging-view.
 
 The [Library example](2026-12-20-dearbuild/review-guidance.md) starts with a private comment about duplicate URLs. The owner writes separate project feedback and proposes a rule to reuse an existing source and keep human notes. The original test uses independent calls to show how the accepted rule, reason and two citations reach an agent. The private comment and goal stay out of the briefing.
 
-The [new service](2026-12-20-dearbuild/guidance-service.md) saves both project entries and the [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md) in one transaction. The original owner reviews the exact text, audience and filing before confirmation. The service leaves the rule pending. An exact retry can recover a receipt after a correction. That receipt confirms the earlier submission only. No application endpoint calls the service.
+The [new service](2026-12-20-dearbuild/guidance-service.md) saves both project entries and the [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md) in one transaction. The original owner reviews the exact text, audience and filing before confirmation. The service leaves the rule pending. An exact retry can recover a receipt after a correction. That receipt confirms the earlier submission only. Both application endpoints remain disabled.
 
 The [application guard](2026-12-20-dearbuild/guidance-write-guard.md) blocks ordinary Product actions on a proposal that cites linked feedback. An older client previously accepted a linked draft by writing directly to the database. The [database guard](2026-12-20-dearbuild/guidance-storage-guard.md) closes that path on the migrated test database. It also rejects consent added after another record has already used the feedback.
 
@@ -155,13 +165,15 @@ The [3.5f4c3 approval check](2026-12-20-dearbuild/guidance-admission.md) now hol
 
 The [3.5f4c4 and 3.5f4c5 tests](2026-12-20-dearbuild/guidance-evidence.md) reopened an original submission in a fresh process. The private evidence, feedback, draft and consent commit together. The owner has ten minutes to confirm a review. A failed decision consumes the confirmation. Check the receipt first. If no decision committed, preview again and request a new confirmation.
 
-**Before connecting the owner interface**, apply the release lock to the original submission. Let the owner find pending proposals from a filed comment without copying IDs. Separate the current filing from earlier submissions. Preserve receipt recovery after a correction. Restore private evidence and public histories from the same backup. A restore limited to the public and studio schemas cannot verify a decision.
+The [3.5f4d private API](2026-12-20-dearbuild/guidance-entry.md) finds pending proposals from the original comment. The response separates the current filing from earlier submissions. Sharing and approval use separate accounts. Each transaction locks the serving release through commit. The tests recovered receipts after corrections and rejected stale proposals. Both application paths stay closed without trusted server dependencies.
+
+Restore private evidence and public histories from the same backup. A restore limited to the public and studio schemas cannot verify a decision. Audit function permissions before reopening. The rehearsal found that restoring without permissions can grant general execution rights to restricted functions.
 
 **Before activation or recovery**, verify the database roles, grants, trigger status and all linked histories against trusted evidence. The migration preserves earlier approvals. In the upgrade test, the reader still showed a synthetic unauthorized approval as active. Keep sharing and connected guidance disabled if an approval lacks independent evidence. Preserve records for review.
 
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
-| 3.5f4d | A | Connect submission, pending proposal lookup, review and recovery behind a disabled private handler. Verify origin, current authority and both release locks. Preserve receipt recovery after correction or removal. |
+| 3.5f4e | A | Verify both private guidance POST paths through Caddy and Next.js on each web slot. Reject altered paths and caller-supplied forwarding data. Leave both actions disabled. |
 | 3.5f5 | S | Open proposals from the filed comment. Show who can read each new field. Start with empty fields. Separate sharing from approval. Preserve drafts and offer a receipt check after an uncertain reply. |
 | 3.5f6 | A | Verify the full flow through the owner interface and briefing. Check edition isolation, access loss, rollback readers and omission of private details. |
 

@@ -33,3 +33,9 @@ node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-timeout
 - [Retry](../../tests/dearbuild-capture/retry.browser.test.ts) generated pointer coordinates, multiline Unicode text and a goal after launch. Replacing the opener or changing and restoring the render stopped dispatch. Crossed tabs, changed proof, session, bytes, event, placement, goal and invalid reports failed. Chrome delivered the first Save twice during reply loss. One explicit retry returned the same event and timestamp. End blocked replay.
 - [Exit](../../tests/dearbuild-capture/exit.browser.test.ts) observed both PostgreSQL lock waits. Closing admission first blocked the Save, even after rollback to identical files. With Save first, the tab closed before commit and the switch waited. A fresh owner session read the original blue comment after the switch to green.
 - Each database retained exactly one original with its placement and goal. No filing, approval, consent, job, conversation or routing record appeared.
+
+## Combined verification
+
+Local candidate `713d6f4d` includes the experiment from `4c8a7cb4` with the [listener checks](serving-review-runtime.md) and [private evidence records](guidance-evidence.md). All 118 focused tests passed with zero skips. The repeat added the saved pin and capture and reopen browser journeys, publication admission, the note transaction and launch tests. Strict TypeScript covered the test sources and imported contracts. The dynamically compiled test variant still runs outside the compiler. Both isolated Prisma clients retained the existing `SetNull` warning.
+
+The current handler rejected the experimental report. Only the isolated variant accepted it. This result grants no permission to change what the live service treats as evidence.
