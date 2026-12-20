@@ -46,6 +46,10 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
       const fetchFromBrowser = window.fetch.bind(window);
       window.fetch = (url, options) => {
         if (!url.startsWith("/api/build")) throw new Error("Unexpected fetch " + url);
+        // Keep legacy request traces independent of the dashboard services.
+        if (!window.ownerDashboardFixtures && ["/api/build/owner-chat", "/api/build/owner-panels"].includes(url.split("?")[0])) {
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }
         fixture.calls.push({ url, method: options.method ?? "GET",
           body: options.body, headers: Object.fromEntries(new Headers(options.headers)),
           input: options.body ? JSON.parse(options.body) : null, signal: options.signal,
@@ -93,10 +97,11 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
 
 export async function open(t: TestContext, {
   width = 1440, design = false, hash = "", locate = false, guidance = false, search = "",
-  network,
+  network, ownerDashboard = false,
 }: {
   width?: number; design?: boolean; hash?: string; locate?: boolean; guidance?: boolean; search?: string;
   network?: (route: Route) => Promise<void>;
+  ownerDashboard?: boolean;
 } = {}) {
   const { browser, js, css } = await (scripted ??= prepareWorkspace());
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
@@ -107,6 +112,7 @@ export async function open(t: TestContext, {
   });
   const page = await context.newPage();
   if (network) await page.addInitScript("window.useBrowserBuildRequests = true");
+  if (ownerDashboard) await page.addInitScript("window.ownerDashboardFixtures = true");
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
   let documents = 0;

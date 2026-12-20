@@ -23,8 +23,9 @@ export async function openLibraryLookup({ page, next }: Visit, { id, revision }:
   assert.deepEqual(initial.output, { mode: "lookup-only", products: [
     { id, revision, name, kind: "feature", app: "both", primaryArea: "Studio" },
   ] });
+  await page.getByRole("button", { name: "Product", exact: true }).press("Enter");
   await page.getByRole("button", { name: /^Import video/ }).waitFor();
-  await page.getByRole("combobox", { name: "Edition" }).selectOption("estio");
+  await page.getByRole("combobox", { name: "Edition", exact: true }).selectOption("estio");
 }
 
 export async function selectLibraryAlias({ page, next }: Visit, { id }: Target) {

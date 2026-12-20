@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import type { Page } from "playwright";
+import { ownerLookup, type OwnerLookup } from "@/lib/build/owner-lookup-api";
+import type { OwnerPanel } from "@/lib/build/owner-panels-api";
+import { setupPreview, type SetupPreview } from "@/lib/build/pilot/setup-api";
+import { open } from "./offline-browser";
+
+type Product = OwnerLookup["products"][number];
+const products: Product[] = [
+  { id: "import-video", name: "Import video", primaryArea: "Studio", app: "both", kind: "feature", revision: 1 },
+  { id: "watch-channels", name: "Watch channels", primaryArea: "Studio", app: "both", kind: "feature", revision: 1 },
+  { id: "op-8c979594-56c4-48b0-8855-feddd36e4e6d", name: "Review source captions", primaryArea: "Studio", app: "substo", kind: "process", revision: 1 },
+  { id: "video-export", name: "Export video", primaryArea: "Studio", app: "substo", kind: "feature", revision: 2 },
+  { id: "property-listings", name: "Property listings", primaryArea: "Website", app: "estio", kind: "feature", revision: 1 },
+];
+const reviewTitle = "Review feed changes";
+const date = "2026-12-20T08:00:00.000Z";
+const emptyGroup = { items: [], more: false };
+const review = { title: reviewTitle, outcome: "Check the feed changes", acceptance: ["Review feed behavior"], updatedAt: date, status: "review" } as const;
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+const map = (page: Page) => page.getByRole("region", { name: "Confirmed products" });
+const studio = (page: Page) => map(page).getByRole("region", { name: "Studio", exact: true });
+const edition = (page: Page) => page.getByRole("combobox", { name: "Edition", exact: true });
+
+const setup: SetupPreview = {
+  status: "confirmed", digest: "b".repeat(64), release: "a".repeat(40),
+  features: [{
+    id: products[0].id, name: products[0].name, area: products[0].primaryArea, app: "both", aliases: [],
+    purpose: "Bring videos into Library", observed: "Imports a video", source: "app/library/page.tsx", docs: "documentation/knowledge-base.md",
+  }],
+  decisions: [{
+    id: "verify-source", subjectId: products[0].id, app: "both", text: "Verify the source URL before import.",
+    reason: "Keep each source traceable.", reference: "documentation/knowledge-base.md",
+  }],
+  approved: [],
+};
+
+async function dashboard(t: TestContext, width: number, items = products) {
+  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items });
+  const calls: { path: string; input: unknown }[] = [];
+  const browser = await open(t, {
+    width, search: "?pilot-setup-fixture", ownerDashboard: true,
+    network: async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const input: unknown = request.postDataJSON();
+      calls.push({ path: url.pathname, input });
+      switch (url.pathname) {
+        case "/api/build":
+          assert.equal(request.method(), "GET");
+          return route.fulfill({ json: catalog });
+        case "/api/build/owner-chat":
+          assert.deepEqual(input, { action: "list" });
+          return route.fulfill({ json: { online: true, models: ["gpt-6"], threads: [], thread: null } });
+        case "/api/build/owner-panels": {
+          assert.equal(request.method(), "GET");
+          const app = url.searchParams.get("app");
+          const attention = { items: [{ ...review, acceptance: [...review.acceptance] }], more: false };
+          const base = { mode: "lookup-only", app: app === "estio" || app === "substo" ? app : null } as const;
+          const view = url.searchParams.get("view");
+          switch (view) {
+            case "home":
+              return route.fulfill({ json: { ...base, view, attention, blockers: emptyGroup } satisfies OwnerPanel });
+            case "work":
+              return route.fulfill({ json: { ...base, view, attention, blockers: emptyGroup, progress: emptyGroup, results: emptyGroup } satisfies OwnerPanel });
+            case "playbook":
+              return route.fulfill({ json: { ...base, view, approved: { status: "complete", items: [] },
+                instructions: (["talk", "task", "review"] as const).map(name => ({ name, source: "default", text: "Read approved guidance." })),
+                repositoryGuidance: [] } satisfies OwnerPanel });
+            default:
+              assert.equal(view, "settings");
+              return route.fulfill({ status: 404 });
+          }
+        }
+        case "/api/build/pilot-setup":
+          assert.deepEqual(input, { action: "preview" });
+          return route.fulfill({ json: setupPreview.parse(setup) });
+        default:
+          assert.fail("Unexpected dashboard request " + url.pathname);
+      }
+    },
+  });
+  const { page } = browser;
+  await page.getByRole("heading", { name: "Needs you", level: 2 }).waitFor();
+  return { page, calls };
+}
+
+for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a scoped draft at ${width}px`, async t => {
+  const { page, calls } = await dashboard(t, width);
+  const home = button(page, "Home");
+  assert.equal(await home.getAttribute("aria-current"), "page");
+  const needsYou = page.locator('section[aria-labelledby="owner-needs-you"]');
+  await needsYou.getByText(reviewTitle, { exact: true }).waitFor();
+  const ask = page.getByRole("region", { name: "Ask AI", exact: true });
+  const question = "What guidance is approved for this edition?";
+  await ask.getByRole("textbox", { name: "Question", exact: true }).fill(question);
+  await map(page).getByRole("region", { name: "Website", exact: true }).waitFor();
+  const productTop = (await page.getByRole("heading", { name: "Product", exact: true }).boundingBox())!.y;
+  assert.ok(productTop < 844, `Product starts at y=${productTop} on a ${width} × 844 viewport`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  await studio(page).getByText("4 records", { exact: true }).waitFor();
+  assert.equal(await button(page, /^Export video /).count(), 0);
+
+  await button(page, "View all 4 Studio records").press("Enter");
+  await button(page, /^Export video /).waitFor();
+  assert.equal(await button(page, "Product").getAttribute("aria-current"), "page");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Studio");
+  const draft = page.getByRole("region", { name: "Ask a question" }).getByRole("textbox", { name: "Question", exact: true });
+  assert.equal(await draft.inputValue(), question);
+
+  await button(page, /^Import video /).press("Enter");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Import video");
+  await page.getByText("Choose an edition for this shared product.", { exact: true }).waitFor();
+  await home.press("Enter");
+  await ask.getByRole("button", { name: "Remove product context: Import video" }).waitFor();
+  assert.equal(await ask.getByRole("textbox", { name: "Question", exact: true }).inputValue(), question);
+  await button(page, "Product").press("Enter");
+  await button(page, "Close product").press("Enter");
+
+  await edition(page).selectOption("estio");
+  await studio(page).getByText("2 records", { exact: true }).waitFor();
+  assert.equal(await button(page, /^Export video /).count(), 0);
+  await button(page, "Chats").press("Enter");
+  assert.equal(await button(page, "Chats").getAttribute("aria-current"), "page");
+  await button(page, "Work").press("Enter");
+  await page.getByText(reviewTitle, { exact: true }).waitFor();
+  await button(page, "Playbook").press("Enter");
+  await page.getByRole("heading", { name: "Playbook", exact: true }).waitFor();
+  await button(page, "Settings").press("Enter");
+  assert.equal(await button(page, "Settings").getAttribute("aria-current"), "page");
+  await button(page, "Product").press("Enter");
+  assert.equal(await draft.inputValue(), question);
+  assert.equal(await edition(page).inputValue(), "estio");
+  assert.ok(calls.every(call => call.path !== "/api/build/pilot-setup"));
+});
+
+test("pilot proposals open only on request and return focus when closed", async t => {
+  const { page, calls } = await dashboard(t, 390);
+  const needsYou = page.locator('section[aria-labelledby="owner-needs-you"]');
+  await needsYou.getByText("Pilot proposals").waitFor();
+  assert.equal(calls.filter(call => call.path === "/api/build/pilot-setup").length, 0);
+  const opener = needsYou.getByRole("button", { name: "Set up pilot" });
+  await opener.press("Enter");
+  const proposals = needsYou.locator("summary").filter({ hasText: "Review 1 proposed decisions" });
+  await proposals.press("Enter");
+  await needsYou.locator("summary").filter({ hasText: "Import video · Shared" }).press("Enter");
+  await needsYou.getByText(setup.decisions[0].text, { exact: true }).waitFor();
+  assert.equal(await button(page, "Approve my decision").count(), 0);
+  assert.deepEqual(calls.filter(call => call.path === "/api/build/pilot-setup").map(call => call.input), [{ action: "preview" }]);
+  await button(page, "Close setup").press("Enter");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Set up pilot");
+});
+
+test("an empty dashboard keeps setup available without an empty search form", async t => {
+  const { page } = await dashboard(t, 390, []);
+  await page.getByText("No confirmed products yet.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("searchbox").count(), 0);
+  await page.getByRole("region", { name: "Needs you" }).getByRole("button", { name: "Set up pilot" }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
