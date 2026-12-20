@@ -298,7 +298,7 @@ function Review({ command, node }: { command: Command; node?: WorkspaceNode }) {
       {draft?.selection?.id === id && <p>Your saved Talk draft also uses this record.</p>}
       <p>Earlier Talk selections keep their revision. Review the updated subject and start a new discussion before starting work.</p>
     </>}
-    <p>{page ? "Only this page gets a new feature link." : "Work and links stay where they are."} Saving opens the record in Product. It starts no work and confirms no delivery.</p>
+    <p>{page ? "Only this page gets a new feature link." : "Existing links stay. A matching story name does not link work to this record."} Saving opens the record in Product. It starts no work and confirms no delivery.</p>
   </div>;
 }
 

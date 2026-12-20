@@ -33,6 +33,7 @@ const linkMessage = {
 const pill = (_on: boolean) => "fm-chip";
 const select = "fm-field !w-auto";
 const kindPlural: Record<Kind, string> = { feature: "Features", page: "Pages", process: "Background processes", technology: "Technologies" };
+const entryKind = (f: Feature) => f.storyKey ? "Work by story" : kindWords[f.kind];
 const statusText: Record<Status, string> = { idea: "text-muted-foreground", doing: "text-form-notice", done: "text-form-accent" };
 /** Bookkeeping prefixes ("Idea:", "Owner clarified scope …:") removed from record text. */
 const clean = (text: string) => { const p = /^([^:.]{0,90}):\s+/.exec(text.trim()); return (p && /\b(idea|owner|retain|note|scope|correction)\b/i.test(p[1]) ? text.trim().slice(p[0].length) : text.trim()).replace(/^[a-z]/, c => c.toUpperCase()); };
@@ -176,7 +177,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
           <Dot status={f.status} className="mt-[7px]" />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-baseline gap-x-2"><span className="min-w-0 font-medium [overflow-wrap:anywhere]">{f.name}</span>
-              <span className="text-xs text-muted-foreground">{kindWords[f.kind]}{f.kind !== "technology" ? ` · ${f.areas.join(", ")}` : ""}</span></span>
+              <span className="text-xs text-muted-foreground">{entryKind(f)}{f.kind !== "technology" ? ` · ${f.areas.join(", ")}` : ""}</span></span>
             {f.summary && !expanded(f.id) && <span className="mt-0.5 block truncate text-sm text-muted-foreground">{f.summary}</span>}
           </span>
           <span className={`mt-0.5 hidden shrink-0 text-xs font-medium sm:block ${statusText[f.status]}`}>{statusWords[f.status]}</span>
@@ -252,7 +253,7 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
     <button className={btn} onClick={() => {
       memory.setActive(null);
       const selection = node?.id === f.id && node.spec.kind === f.kind ? selectTalkSubject(node, edition) : undefined;
-      ask(`About "${f.name}" (${kindWords[f.kind].toLowerCase()}): `, selection);
+      ask(`About "${f.name}" (${entryKind(f).toLowerCase()}): `, selection);
     }}>Ask or change something</button>
     {node?.id === f.id && node.spec.kind === f.kind && <ProductMemory node={node} app={edition} session={memory} />}
   </div>;

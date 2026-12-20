@@ -63,6 +63,7 @@ export type ProductLinkResult = z.infer<typeof productLinkResult>;
  * can veto a destination, never authorize one. byId alone collapses duplicates. */
 export function productDisplayKey(map: ProductMap, key: string) {
   if (map.byJob.has(key)) return "conflict";
+  if (map.features.some(entry => entry.storyKey === key && entry.id !== key)) return "conflict";
   const exact = map.features.filter(entry => entry.id === key);
   // A formerly unique process may have split. The old key is still occupied.
   if (/^process:[^:]*$/.test(key) && map.features.some(entry =>

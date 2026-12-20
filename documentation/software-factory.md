@@ -66,9 +66,9 @@ The owner reads Build on an iPad, so each piece of work reads as a short story i
 
 One list, organised by what the product is rather than by work state, so it stays readable with hundreds of entries. It is derived on every load from the existing tables (`lib/build/features.ts`, no model call, no new table, no stored mapping) and shows each thing once:
 
-- **Entries.** Feature records (BuildNode `kind: "feature"`: concepts such as `concept-continuous-research`, and features confirmed from a screen description); story areas of work records that match no record (for example Studio Library, Onboarding, Business data, Build); pages that have work but no area; background processes (each `app/api/cron/*/route.ts` and `lib/queue/*.ts` worker, one entry per name); and technologies.
-- **Work belongs to exactly one entry**, in this order: a feature record it names in `nodeIds`; an entry whose name equals its story area (so a record with area "WhatsApp" lands on the WhatsApp technology); its story area as a feature of its own; the page it names, or the page importing a file it names; otherwise itself, under its title. Dropped work is left out.
-- **Status.** Doing now (amber) when any attached work is approved, running, in review, failed, stuck or merging; Done (green) when there is finished work and nothing open; Ideas (grey) when there are only suggestions, or a concept nobody has started. Processes, technologies and features confirmed from a screen exist, so with no work they are Done. Done is hidden until **Show done**.
+- **Entries.** Product shows stored features, assigned processes, pages with work, inferred processes and technologies. **Work by story** groups jobs by story area when the work has no established feature or process link.
+- **Work belongs to one entry.** A single feature or assigned process in `nodeIds` takes precedence. Missing IDs or conflicting subjects leave the job on its own. Otherwise, a story can match one inferred process or technology by name and file evidence. Other stories keep a separate group. Without a story area, Product uses the named page, an importing page or the job title. Product omits dropped work.
+- **Status.** Open work takes precedence over finished work, then ideas. A confirmed feature or assigned process without work in the current snapshot starts in **Ideas**. Ordinary inventory keeps its existing defaults. A story group shows the status of its jobs. Its name cannot confirm a feature, approve work or prove delivery. **Show done** reveals finished entries.
 - **Technologies** are recognised from file paths only (`technologies` in `features.ts`: AI, WhatsApp, Google, Microsoft, Puppeteer, Web scraping, Old CRM, GoHighLevel, SMS, Mac companion, Clerk, Cloudflare). An entry uses a technology when one of its files matches: scope files for work, linked files for feature records, a page or process and what it imports two steps deep. Add a technology by adding a line there.
 - **Area and app** are separate. Estio and Substo both offer CRM and Studio. Explicit edition scope takes priority. Otherwise the Product list uses host route policy and direct work evidence. Shared entries appear under either edition. Unknown entries remain searchable with no edition selected. Filtering preserves names and work links. These labels do not grant Location access.
 - **Opened**, an entry shows its story (from the record covering the most of it), the technologies it uses (tap to filter), and collapsible **Work**, related features, pages, background processes, what uses it (for a process or technology) and files. Addresses, file paths and record IDs appear only there. `#<record id>` links (returned by the external-work API) open the entry holding that record.
@@ -124,6 +124,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | Screen descriptions | Live | Drafts purpose, journey and up to 5 features in the daily review's own run; undescribed screens go first | Yes or No | Needs you |
 | Playbook | Live | Appends the formats it parses | Edit the instructions; read guidance and skills | Playbook |
 | Product list | Live | One entry per feature, page with work, background process and technology; attaches every work record to exactly one entry; derives status (Ideas / Doing now / Done) and technologies; hides Done until asked | Filter by area, app, kind, technology, status, or search | Product |
+| [Work by story](2026-12-20-dearbuild/story-grouping.md) | Local candidate | Keeps jobs without explicit feature links separate through confirmation and rename | Check the work under its story name | Product |
 | Work stories | Live | Reads the "Story:" section of every task report into the record; keeps it when the record is updated | Nothing; sessions outside Build set stories through the API | Product |
 | Usage gauges and usage-aware routing | Live | Reads allowance every 5 minutes; routes to the subscription with most left; holds background work when low | Nothing | Header |
 | Merge assist | Live | Verifies, commits, merges and pushes; an agent resolves conflicts, checked before push | Press Merge | Needs you, Product |
@@ -165,6 +166,8 @@ The product as users see it, not as files: **section › area › screen › fea
 - **Verify, then deploy.** Run the focused tests (`npx tsx --test lib/build/*.test.ts`). Deploy with the owned workflow from the isolated release checkout (see current status), and update [Build workspace](build-workspace.md) with the evidence.
 
 ## Roadmap
+
+Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
 
 Task 2.6c1 tested a read for one assigned task. A local adapter still needs independent authentication of the calling harness and its current run.
 
@@ -254,6 +257,8 @@ External references and what we take from them. **Live in Build → The app › 
 | Grok research notes (2026-11-03, see `project-coordinator-prompts.md`) | Coordinator, specialists, durable ledger, routines, evidence, approval gates | Taken: ledger, evidence before done, owner gates, start small |
 
 ## Decision log
+
+- 2026-12-20. Use explicit job references for stored subjects before and after confirmation. A matching story name alone cannot assign work.
 
 - 2026-12-20. Keep discussion inspection separate from history and delivery. A verified idle discussion grants no permission to send.
 

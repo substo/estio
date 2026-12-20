@@ -12,8 +12,8 @@ import type { WorkspaceNode } from "./workspace-view";
  *
  * Every work record belongs to exactly one entry, picked in this order:
  *   1. an explicit feature or process in nodeIds (conflicting references keep their own job entry);
- *   2. an ordinary inventory entry whose name equals its story area;
- *   3. its story area, which becomes a feature of its own (several records can share one area);
+ *   2. a unique inferred process or technology matching both story area and source evidence;
+ *   3. its story area, grouped separately from stored features;
  *   4. the page it names (or the page that imports a file it names);
  *   5. otherwise itself, under its title.
  * Status: Doing when any attached work is approved, running, in review, failed, stuck or merging; Done when there is
@@ -39,6 +39,8 @@ export type Feature = {
   areas: Area[]; app: App; tech: string[];
   /** Attached work, newest first. */
   jobIds: string[]; story?: Story; nodeId?: string;
+  /** Original display key of a story group, even if a legacy record occupies it. */
+  storyKey?: string;
   /** All pages it is linked to; workPageIds: the pages its work reaches into (a page's own folder or file, or named). */
   pageIds: string[]; workPageIds: string[]; processIds: string[]; relatedIds: string[]; files: string[];
   updatedAt?: string; text: string;
@@ -271,12 +273,26 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
 
   // Work: each record attaches to exactly one entry.
   const byJob = new Map<string, string>(), storyRank = new Map<string, string>();
-  // Renaming a confirmed record must never redirect work grouped by story.
-  const named = new Map<string, Feature | undefined>();
+  // No stored subject participates in name matching, even before first confirmation.
+  // Capture inventory paths before any job adds its own files to an entry.
+  const inventory = new Map<string, { entry: Feature; paths: string[] } | undefined>();
   for (const f of features) {
-    if (confirmed.has(f.id)) continue;
+    if (f.nodeId) continue;
     const key = norm(f.name);
-    named.set(key, named.has(key) ? undefined : f);
+    const paths = f.kind === "process" ? seed.get(f.id)!.roots : f.files;
+    inventory.set(key, inventory.has(key) ? undefined : { entry: f, paths });
+  }
+  const stories = new Map<string, Feature>();
+  function storyGroup(area: string) {
+    const storyKey = `area:${slug(area)}`;
+    const existing = stories.get(storyKey);
+    if (existing) return existing;
+    let id = storyKey;
+    for (let i = 1; index.has(id); i++) id = `${storyKey}:${i}`;
+    const group = draft({ id, kind: "feature", name: area, summary: "", fallback: "idea", pageIds: [], files: [] });
+    group.storyKey = storyKey;
+    stories.set(storyKey, group);
+    return group;
   }
   const subjects = new Map(features.filter(f => f.nodeId).map(f => [f.id, f]));
   const pageOfJob = (j: JobLike) => {
@@ -293,10 +309,11 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     // Keep multi-subject work reachable by job ID without choosing an owner
     // by input order, a story, an importer or an edition filter.
     const ambiguous = explicit.length > 1 || ids.some(id => !nodeById.has(id));
-    let target = ambiguous ? undefined : explicit[0] ?? (area ? named.get(norm(area)) : undefined);
+    const files = scopeFiles(j);
+    let target: Feature | undefined = ambiguous ? undefined : explicit[0];
     if (!ambiguous && !target && area) {
-      target = draft({ id: `area:${slug(area)}`, kind: "feature", name: area, summary: "", fallback: "idea", pageIds: [], files: [] });
-      named.set(norm(area), target);
+      const match = inventory.get(norm(area));
+      target = match && files.some(path => match.paths.includes(path)) ? match.entry : storyGroup(area);
     }
     if (!ambiguous && !target) {
       const page = pageOfJob(j);
@@ -312,7 +329,6 @@ export function productMap({ nodes, edges, jobs }: { nodes: NodeLike[]; edges: E
     // Confirmed subjects keep their own purpose. WorkItem still displays each task story.
     if (!confirmed.has(target.id) && story && rank && (!target.story || rank > storyRank.get(target.id)!)) { target.story = story; storyRank.set(target.id, rank); }
     // Work brings its pages and files along.
-    const files = scopeFiles(j);
     target.files = [...new Set([...target.files, ...files])];
     // Work reaches a page when its scope is the page's own folder, or a file in it (or in a private "_" folder under it).
     const own = (s: string) => s.endsWith("/") ? s : s.replace(/[^/]+$/, "").replace(/(?:_[^/]+\/)+$/, "");

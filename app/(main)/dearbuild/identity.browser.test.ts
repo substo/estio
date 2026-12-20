@@ -138,6 +138,31 @@ test("Library offers existing features first and confirms the stored row with it
   assert.equal(await count(page), 4);
 });
 
+test("first confirmation keeps matching story work visibly separate on a phone", async t => {
+  const at = "2026-12-19T13:00:00Z";
+  const jobs = [{ id: "history", key: "history", state: "proposed", updatedAt: at, createdAt: at,
+    spec: { title: "Check duplicate videos", outcome: "Keep notes", nodeIds: [], scope: [] },
+    checkpoint: { story: { area: feature.spec.name, concept: "Earlier work.", updatedAt: at } } }];
+  const page = await start(t, { ...withFeature(feature), jobs }, 390);
+  const history = row(page, "area:add-source");
+  await history.getByText(/Work by story/).waitFor();
+  await row(page, feature.id).getByRole("button").first().press("Enter");
+  await button(page, "Confirm feature").press("Enter");
+  await choose(page);
+  await page.getByText(/A matching story name does not link work/).waitFor();
+  await page.getByText(/Recent work naming this record · None shown/).waitFor();
+  await button(page, "Confirm name").press("Enter");
+  await commandAt(page, 1);
+  await reply(page, 1, 200, { id: feature.id, revision: 2 });
+  await refresh(page, 2, { ...withFeature(confirmed), jobs });
+  await confirmedRow(page, feature.id);
+  assert.doesNotMatch(await row(page, feature.id).innerText(), /Earlier work|Check duplicate videos/);
+  await history.getByRole("button").first().press("Enter");
+  await history.getByText("Check duplicate videos", { exact: true }).waitFor();
+  assert.equal(await history.locator("[data-identity-editor]").count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
+
 test("rename shows affected work and Talk, retains only explicit additions and rechecks the discussion", async t => {
   const at = "2026-12-19T13:00:00Z";
   const talk = { id: "topic", title: "Keep human notes", state: "idle", updatedAt: at, messages: [],

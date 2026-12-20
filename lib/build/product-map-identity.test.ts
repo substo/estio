@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { applyFilters, defaultFilters, matches, productMap, statuses, type App, type Area } from "./features";
 import { removedObservation } from "./pages";
+import { productDisplayKey } from "./product-links";
 import type { WorkspaceNode } from "./workspace-view";
 
 type Edition = Exclude<App, "unknown">;
@@ -30,6 +31,77 @@ const studio = subject("feature-studio", "Add source", "Studio", "both");
 const crm = subject("feature-crm", "Add source", "CRM", "estio");
 const substo = subject("feature-substo", "Add source", "CRM", "substo");
 const refresh = subject(operation, "Refresh sources", "Studio", "estio");
+
+const ordinary = (id: string, app: Edition, name = "Add source"): WorkspaceNode => ({
+  id, revision: 1, spec: { name, purpose: "Save a URL.", kind: "feature", app, product: "studio" },
+});
+
+for (const sibling of [undefined, ordinary("B", "substo"), ordinary("B", "both")]) {
+  test(`story history survives first confirmation and rename with ${sibling?.spec.app ?? "no"} sibling`, () => {
+    const original = ordinary("A", "both");
+    const confirmed = subject(original.id, "Add source", "Studio", "both");
+    const renamed = subject(original.id, "Import video", "Studio", "both");
+    const jobs = [job("history", [], "Add source", [], "done"), job("direct", ["A"], "Add source"),
+      job("new-label", [], "Import video", ["app/(main)/admin/properties/page.tsx"], "approved")];
+    const others = sibling ? [sibling] : [];
+    const maps = [[original, ...others], [confirmed, ...others], [renamed, ...others],
+      [renamed, ...others, ordinary("C", "estio"), ordinary("D", "substo", "Import-video")]]
+      .map(nodes => productMap({ nodes, jobs, edges: [] }));
+    assert.deepEqual(maps.map(m => m.byJob.get("history")), Array(4).fill("area:add-source"));
+    for (const map of maps) {
+      assert.deepEqual(map.byJob, maps[0].byJob);
+      assert.equal(map.byJob.get("direct"), "A");
+      assert.equal(map.byJob.get("new-label"), "area:import-video");
+      const history = map.byId.get("area:add-source")!;
+      assert.equal(history.nodeId, undefined);
+      assert.equal(history.app, "unknown");
+      assert.equal(history.status, "done");
+      assert.deepEqual(history.jobIds, ["history"]);
+      assert.ok(matches(history, { q: "Add source" }));
+      for (const app of ["substo", "estio"] as const) assert.ok(!matches(history, { app }));
+      assert.equal(map.byId.get("area:import-video")?.app, "estio");
+      for (const record of map.features.filter(f => f.nodeId)) {
+        assert.deepEqual(record.jobIds, record.id === "A" ? ["direct"] : []);
+        assert.equal(record.status, "idea");
+        if (record.id !== "A") assert.equal(record.summary, "Save a URL.");
+      }
+    }
+  });
+}
+
+test("occupied story keys keep distinct entries and leave the raw link for review", () => {
+  const key = "area:add-source";
+  const nodes = [ordinary(key, "substo"), ordinary(key + ":1", "estio")];
+  const jobs = [job("direct", [key]), job("old", [], "Add source", [], "done"), job("recent", [], "ADD-source", [], "approved", 2)];
+  const map = productMap({ nodes, jobs, edges: [] });
+  const group = map.byId.get(map.byJob.get("old")!)!;
+  assert.equal(group.storyKey, key);
+  assert.deepEqual(group.jobIds, ["recent", "old"]);
+  assert.equal(group.app, "unknown");
+  assert.equal(group.status, "doing");
+  assert.equal(map.byJob.get("direct"), key);
+  assert.deepEqual(map.byId.get(key)?.jobIds, ["direct"]);
+  assert.equal(map.features.length, map.byId.size);
+  assert.equal(productDisplayKey(map, key), "conflict");
+  assert.deepEqual(productMap({ nodes: nodes.reverse(), jobs: jobs.reverse(), edges: [] }), map);
+});
+
+test("a feature name cannot displace inferred work or turn a story into file evidence", () => {
+  const queue = resource("queue", "lib/queue/refresh-sources.ts", "estio");
+  const google = resource("google", "lib/google/import.ts", "both");
+  const jobs = [job("queue-work", [queue.id], "Refresh sources"), job("label", [], "Refresh sources", [], "done"),
+    job("import", [], "Google", [...google.spec.sourceRefs!, "lib/other.ts"], "approved", 2),
+    job("unrelated", [], "Google", ["lib/other.ts"], "done")];
+  for (const extra of [[], [ordinary("sync", "substo", "Refresh sources"), ordinary("search", "estio", "Google")],
+    [refresh, subject("search", "Google", "CRM", "estio")]]) {
+    const map = productMap({ nodes: [queue, google, ...extra], jobs, edges: [] });
+    assert.equal(map.byJob.get("queue-work"), "process:refresh-sources");
+    assert.equal(map.byJob.get("label"), "area:refresh-sources");
+    assert.equal(map.byJob.get("import"), "tech:google");
+    assert.equal(map.byJob.get("unrelated"), "area:google");
+    assert.equal(map.byId.get("area:refresh-sources")?.app, "unknown");
+  }
+});
 
 test("Library rename retains explicit work, linked pages and scope without taking label-only history", () => {
   const listing = page("file-listings", "/admin/properties");

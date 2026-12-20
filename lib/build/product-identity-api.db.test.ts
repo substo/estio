@@ -288,27 +288,47 @@ test("owner identity POST on isolated PostgreSQL", { skip: !bin }, async t => {
       return JSON.parse(text);
     }
     const sibling = "other-add-source", task = "story-only", page = "library-page";
+    const single = "single-feature", singleTask = "single-story", singleName = "Check duplicates";
     await db.buildNode.createMany({ data: [
       { projectId, id: page, spec: { ...feature, kind: "page", name: "Library", route: "/studio/library",
         sourceRefs: ["app/(main)/studio/library/page.tsx"] } },
       { projectId, id: sibling, spec: { ...feature, app: "substo" } },
+      { projectId, id: single, spec: { ...feature, name: singleName } },
       { projectId, id: "resource", spec: { ...feature, kind: "resource" } },
     ] });
     await db.buildEdge.create({ data: { projectId, fromId: page, toId: id, kind: "contains",
       evidence: { source: "Review", revision: "r1", coverage: "confirmed" } } });
-    for (const key of [id, task]) {
+    for (const key of [id, task, singleTask]) {
       const linked = key === id;
-      const spec = jobSpec.parse({ title: feature.name, reason: "Synthetic", outcome: "Checked", nodeIds: linked ? [id] : [],
+      const area = key === singleTask ? singleName : feature.name;
+      const spec = jobSpec.parse({ title: area, reason: "Synthetic", outcome: "Checked", nodeIds: linked ? [id] : [],
         scope: ["lib/video.ts"], acceptance: ["Checked"], baseRevision: "a".repeat(40), endpoint: "review", taskType: "implementation",
         profileId: "fake", quality: 2, tools: ["git-read"], owner: "estio-build" });
       await db.buildJob.create({ data: { projectId, id: key, key, state: "done", spec,
         approval: { nodes: linked ? [{ id, revision: 1 }] : [] },
-        checkpoint: { story: { area: feature.name, concept: "Keep notes", updatedAt: new Date().toISOString() } } } });
+        checkpoint: { story: { area, concept: "Keep notes", updatedAt: new Date().toISOString() } } } });
     }
     const links = () => Promise.all([db.buildJob.findMany({ orderBy: { id: "asc" } }), db.buildEdge.findMany(), db.buildControl.findMany()]);
     const original = await links();
+    async function readProduct() {
+      const workspace = await GET(new Request(build, { headers }));
+      assert.equal(workspace.status, 200);
+      const wire = await workspace.text();
+      assert.doesNotMatch(wire, privateFields);
+      return productMap(JSON.parse(wire));
+    }
+    const before = await readProduct();
     for (const key of [page, "resource", task, "missing", sibling]) await post({ ...review, id: key }, 409);
     assert.deepEqual(await post(review), { id, revision: 2 });
+    const afterFirst = await readProduct();
+    await post({ ...review, id: single, name: singleName });
+    const afterSingle = await readProduct();
+    assert.deepEqual([before, afterFirst, afterSingle].map(map =>
+      [map.byJob.get(task), map.byJob.get(singleTask), map.byJob.get(id)]),
+      Array(3).fill(["area:add-source", "area:check-duplicates", id]));
+    assert.deepEqual(afterFirst.byId.get(sibling)?.jobIds, []);
+    assert.equal(afterSingle.byId.get(single)?.status, "idea");
+    assert.deepEqual(await links(), original);
     await post(review, 409);
     await post({ ...review, id: sibling, app: "substo" });
     const first = await node(id);
@@ -384,21 +404,17 @@ test("owner identity POST on isolated PostgreSQL", { skip: !bin }, async t => {
     assert.equal(plan.subjectReview, true);
     assert.deepEqual((await discuss(current)).plan.subject, current);
     assert.equal(await db.buildTalk.count(), 2);
-    const workspace = await GET(new Request(build, { headers }));
-    assert.equal(workspace.status, 200);
-    const wire = await workspace.text();
-    assert.doesNotMatch(wire, privateFields);
-    const map = productMap(JSON.parse(wire));
-    assert.equal(map.byJob.get(id), id);
-    assert.notEqual(map.byJob.get(task), id);
-    assert.notEqual(map.byJob.get(task), sibling);
+    const map = await readProduct();
+    assert.deepEqual(map.byJob, before.byJob);
     assert.deepEqual(map.featuresOfPage.get(page), [id]);
 
     // A later matching name within the same edition vetoes an alias lookup.
     // Selection by the reviewed ID still returns the exact same citations.
     const neighbor = "new-add-source";
     await db.buildNode.create({ data: { projectId, id: neighbor, spec: feature } });
+    assert.deepEqual((await readProduct()).byJob, before.byJob);
     await post({ ...review, id: neighbor });
+    assert.deepEqual((await readProduct()).byJob, before.byJob);
     assert.deepEqual(await call(link, "/product-link", alias), { kind: "review" });
     assert.deepEqual(await brief(alias), { status: "review", reason: "identity" });
     assert.deepEqual(await brief(current), expected);
