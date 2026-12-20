@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Decide how to describe [reviewer reports](2026-12-20-dearbuild/capture-boundary.md). Verify owner access and proposal review through the private interface. |
+| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Decide how to describe [reviewer reports](2026-12-20-dearbuild/capture-boundary.md). Verify the actual sign-in and permissions for the separate sharing and approval operations. |
 | 4. Routing and releases | The [restart test](2026-12-20-dearbuild/routing-restart.md) recovered a late receipt for the original filing without sending again. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Connect the [offline inspection](2026-12-20-dearbuild/routing-inspection.md) to a preview. Show why a request must wait when the harness cannot verify a discussion. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -29,6 +29,15 @@ Use one example throughout the pilot. In Studio Library, the owner wants a repea
 Run the steps independently as each becomes available. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Use a synthetic filed comment for steps 3–5 until then. Test the actual harness separately before claiming automatic delivery.
 
 ## Pilot readiness
+
+The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edition-specific answers after restore. It also found that the current switch lets every authorized Estio platform administrator write direct decisions. The earlier reader rejected confirmed features and assigned processes. Keep shared writes off.
+
+| Step | Model | Owner outcome and checks |
+| --- | --- | --- |
+| 2.7e1 | A | Restrict a trial to an authorized owner looking up existing records. Permit Product lookup, decisions, overview and unsent preview. Prevent interactive writes and automatic archiving. Keep normal behavior when the trial is off. |
+| 2.7e2 | S | Show only the available trial actions. Hide Send, editing, filing, queue and approval controls. Preserve the unsent question. Check desktop, phone, keyboard shortcuts and access loss. |
+| 2.7e3 | A | Exercise both editions through the trial interface after restore. Compare records before and after each visit. Verify the selected fallback version before considering shared access. |
+| 2.2d4 | A | Fix first confirmation before enabling setup writes. A name match alone can move earlier work to a different feature on screen. Preserve direct links and keep ambiguous history separate. |
 
 **First usable milestone.** Start with the private Product list, direct owner decisions and **Preview guidance** in an unsent Talk draft. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
 
@@ -195,9 +204,9 @@ Restore private evidence and public histories from the same backup. A restore li
 
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
-| 3.5f4e | A | Verify both private guidance POST paths through Caddy and Next.js on each web slot. Reject altered paths and caller-supplied forwarding data. Leave both actions disabled. |
+| 3.5f4e | A | [Both guidance routes](2026-12-20-dearbuild/guidance-proxy.md) passed local TLS checks on both slots. Verify the actual Next listener, Clerk rewrite and first proxy before activation. Both routes remain disabled. |
 | 3.5f5 | S | [Project guidance](2026-12-20-dearbuild/guidance-view.md) passed offline interface checks. The owner writes new project text, previews it and shares it. A separate review accepts or dismisses the proposal. The application page still omits this action. |
-| 3.5f6 | A | Verify the full flow through the owner interface and briefing. Check edition isolation, access loss, rollback readers and omission of private details. |
+| 3.5f6 | A | The [owner journey](2026-12-20-dearbuild/guidance-owner-journey.md) recovered two lost replies. The Estio briefing cited one approved decision and its original project feedback. The private note and other proposals stayed out. Verify live sign-in and rollback readers separately. |
 
 **Exit checks.** Pin the Add source control, resize, reload and rename it. Recover the pin or request reattachment. Retry the submission and expect one record. Verify keyboard, mobile, grant expiry, cross-project and cross-origin rejection and a normal customer session without the overlay. A successful save starts no implementation.
 
@@ -231,7 +240,7 @@ The owner changed the filing from **Import video** to **Search sources** before 
 | Step | Model | Owner outcome and checks |
 | --- | --- | --- |
 | 4.2b | A | [Discussion inspection](2026-12-20-dearbuild/routing-inspection.md) distinguished idle, busy and unanswered discussions with simulated evidence. The current CLI cannot verify the destination without reading messages. |
-| 4.3a1 | A | Combine the current filing, earlier attempts, work and destination evidence for one owner request. Recheck access and filing changes. Return a read-only explanation. Hold a request when evidence is missing. |
+| 4.3a1 | A | The [owner preview](2026-12-20-dearbuild/routing-owner-preview.md) checks the exact filing, prior attempts and work in one read. It can explain a hold. Only isolated fixtures can suggest an existing or new discussion. |
 | 4.3a2 | S | Show the preview in Saved comments. Explain an existing match, busy work, a question, an idea, a possible new discussion or a choice. Keep preview separate from delivery history. Invalidate the result after a filing change. |
 
 For the next example, compare two discussions about duplicate imports. One preserves notes and the other warns about duplicate URLs. A shared page alone cannot identify the intended outcome. Show the difference and ask the owner to choose when both fit. If access or destination evidence is missing, show the reason for the hold.

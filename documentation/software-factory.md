@@ -216,6 +216,8 @@ Choose **Preview submission** to check the audience, feature and wording. Choose
 
 The [private guidance API](2026-12-20-dearbuild/guidance-entry.md) separates sharing from approval. Both actions remain disabled in the application. In the [owner review test](2026-12-20-dearbuild/guidance-evidence.md), the owner had ten minutes to confirm a decision. After a lost reply, a receipt check recovered the original decision without submitting it again. A failed decision required a fresh preview.
 
+The [guidance proxy checks](2026-12-20-dearbuild/guidance-proxy.md) cover both local web slots. The disabled routes returned a private 404 to an authorized owner before reading the submission. A 500 during a Clerk rewrite needs investigation. Check the Next listener name and the original request evidence. Keep the public host and origin checks in place.
+
 Follow the [operator rehearsal](2026-12-20-dearbuild/publication-rehearsal.md) before any release integration. A filtered restore can omit private evidence and reopen restricted functions to other database users. Keep access closed until the records, permissions and release checks agree.
 
 The [restart test](2026-12-20-dearbuild/routing-restart.md) stopped the delivery process before dispatch, after dispatch and after acceptance. Recovery sent nothing. An unresolved attempt stays on hold until the original destination can confirm the outcome. A correction does not authorize another send.

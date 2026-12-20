@@ -52,3 +52,7 @@ Code tree `1d62a97d710cd5fafbfa4a546f81b98adf498364` passed **118 tests with zer
 - Missing, foreign-author and Substo events returned null. A changed unselected feature invalidated the comparison. Old revisions conflicted. Removal and refiling preserved an earlier attempt and its late confirmation.
 - The [browser contract test](../../lib/build/routing-owner-preview-api.test.ts) rejected extra fields, mismatched revisions, incompatible attempt states and unsupported positive claims. The browser bundle had no external imports or server readers.
 - These checks exclude live login, browser UI, T3, providers, worker services, shared data, full builds and deployment.
+
+## Integration check
+
+Candidate `64a207fe` combines the owner preview from `c2db4cec` with both guidance proxy rules and the private inspection helper. All 137 selected tests passed with zero skips on tree `faeda00c5bd3ce22e3f5fef9c0fa124cda84476f`. The selection above also included the routing inspection and guidance HTTP database tests. The broader strict TypeScript check passed. The two private Prisma clients retained the existing `SetNull` warning. This run used simulated authentication and disposable PostgreSQL. It did not contact a harness.

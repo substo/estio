@@ -138,3 +138,11 @@ The [restart rehearsal](../2026-12-20-dearbuild/routing-restart.md) used two com
 The [inspection test](../2026-12-20-dearbuild/routing-inspection.md) used synthetic [destination metadata](talk-destination.md). It checked the owner and current filing before and after the probe. A correction during the probe invalidated the result. A pending question required an answer. An idle result gave no permission to send.
 
 The current CLI cannot provide this evidence without reading messages. Keep it disconnected. The owner preview must explain a hold when inspection is unavailable. A thread name, page match or filing correction cannot establish ownership.
+
+## 4.3a1 — Explain the current filing before any send
+
+The [private routing preview](../2026-12-20-dearbuild/routing-owner-preview.md) can explain a missing filing, a removed feature choice, an idea or a request with incomplete evidence. It checks the original owner and exact filing revision. A prior attempt takes precedence even after a correction. Read its delivery evidence separately from the advice.
+
+**Example.** An owner first files a comment under Import video and then moves it to Search sources. An uncertain reply for Import video still needs reconciliation. Search sources stays current. Neither filing authorizes another message. An empty local inbox cannot prove that a message never arrived.
+
+The owner interface must drop the preview after a filing change. The service has no live issuer for complete discussion coverage or destination identity. Keep positive suggestions in fixtures until both are available.

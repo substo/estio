@@ -36,7 +36,7 @@ suites=('app/(main)/dearbuild/'{guidance,saved-comments,review-note-features-vie
 node --require ./offline.cjs --import tsx --test --test-concurrency=1 "${suites[@]}"
 ```
 
-The Chrome fixture checks the actual React views and Form controls at 1440 × 844 and 390 × 844. It intercepts the HTTP requests and supplies synthetic responses. Task 3.5f6 will check the complete journey through the handlers, database and briefing reader. Physical touch, assistive technology and other browser engines remain outside this run. [Browser fixture](../../app/(main)/dearbuild/guidance.browser.test.ts)
+The Chrome fixture checks the actual React views and Form controls at 1440 × 844 and 390 × 844. It intercepts the HTTP requests and supplies synthetic responses. The [3.5f6 test](guidance-owner-journey.md) checked the complete journey through the handlers, database and briefing reader. Physical touch, assistive technology and other browser engines remain outside this run. [Browser fixture](../../app/(main)/dearbuild/guidance.browser.test.ts)
 
 Staged tree `c7f9aff0e4b8cabc33b78bdb7d24aaefd4027d96` passed 136 browser tests with zero failures and zero skips. The result includes nine guidance tests and 127 regression tests. Strict focused TypeScript 5.9.3 and Git whitespace checks passed. The run used Chrome 159.0.8154.108 and Node 26.6.0. The private Prisma 6.19.2 client retained the existing `SetNull` warning. The runner removed the temporary source and client.
 
@@ -55,4 +55,4 @@ suites=(
 node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-timeout=150000 --test-concurrency=1 --test-reporter=tap "${suites[@]}"
 ```
 
-The normal Workspace showed no guidance action and issued no idle guidance request. The guidance interface used intercepted responses. Separate tests exercised the private handlers with disposable PostgreSQL and verified the assigned briefing at startup and before editing. The full browser submission through to the cited briefing remains a separate acceptance check. No signed-in production session, live harness, full build or deployment ran.
+The normal Workspace showed no guidance action and issued no idle guidance request. The guidance interface used intercepted responses. Separate tests exercised the private handlers with disposable PostgreSQL and verified the assigned briefing at startup and before editing. See the [separate acceptance check](guidance-owner-journey.md) for the browser submission through to the cited briefing. No signed-in production session, live harness, full build or deployment ran.

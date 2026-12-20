@@ -24,3 +24,9 @@ The test starts with a persisted synthetic capture. It simulates Clerk, Next req
 ## Result
 
 Staged code tree `333cfa94c66e35354b9da3bda35e13e67c09ed73` passed **83 tests with zero failures and zero skips**. Focused strict TypeScript 5.9.3 and Git whitespace checks passed. Only this record followed. The run used Node 26.6.0, Chrome 159.0.8154.108 and PostgreSQL 17.10. Both private Prisma 6.19.2 clients retained the existing `SetNull` warning. The runner removed the temporary archive and clients.
+
+## Integration check
+
+Local candidate `4c6c3048` combines the journey from `295c2a51` with the [routing preview](routing-owner-preview.md) and [guidance proxy](guidance-proxy.md). All 40 selected tests passed with zero skips. Strict TypeScript passed across 401 matching inputs. The temporary archive used the current and legacy Prisma clients, blocked external fetches, offline Chrome and disposable PostgreSQL. Prisma retained the existing `SetNull` warning.
+
+The run selected the guidance, comparison, filing and filed-comment owner journeys. It also checked the owner routing status, preview contract, guidance HTTP handler and agent briefing. The test read the briefing directly. It sent no prompt to a live agent. The [trial audit](owner-trial-audit.md) describes the separate conditions for shared access.

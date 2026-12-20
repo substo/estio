@@ -50,3 +50,27 @@ Staged code tree `ac4bac7ca5ca1ab1a185d904d17c568d2ddc7d40` passed five guidance
 A separate private run varied only the Next listener name, simulated Clerk continuation and caller forwarding fields. On both paths and slots, ordinary continuation reached the disabled 404 with either listener name. The simulated identical rewrite returned 500 with `next start -H 127.0.0.1` and 404 with `-H localhost`. Conflicting forwarding fields made no difference. Next normalizes the loopback address to `localhost` in the middleware URL. Its rewrite resolver compares origins against the initial listener URL. The committed guidance test follows the [filing fixture](../../tests/dearbuild-association/runtime.test.ts) and uses `localhost` with IPv4 first. Check actual listener and Clerk rewrite behavior before activation.
 
 Caddy can verify only the target it receives. It cannot prove the original browser request before an edge transformation. Keep redirects disabled in the client. Verify first-hop authority, listener isolation, actual cookies and login, independent release evidence and the deployment lease separately. The test publication uses synthetic metadata and a fingerprint of two emitted route files. No live service, shared database, provider, agent, full application build, activation or deployment participated.
+
+## Combined verification on 20 December
+
+The local candidate `70db2cf2` includes the proxy change from `d1b2e0e3`. The [runtime suite](../../tests/dearbuild-review-runtime/run.py) with `--all` passed strict focused TypeScript and 178 tests with zero skips on tree `8ca705d12f8004fe03ee13df2ae3f3b13d2798f8`.
+
+| Local check | Passed |
+| --- | ---: |
+| Guidance routes on both slots | 5 |
+| Review and Library routing | 16 |
+| Chrome through TLS and Next on port 3001 | 14 |
+| Chrome through TLS and Next on port 3002 | 14 |
+| Release, reservation, grant and note checks | 129 |
+
+The browser checks used the Library Review fixture. Ordinary page loads received no Review client or proof. Both slots recovered a lost Save reply and reopened the original. The guidance checks sent HTTP requests directly through TLS. The Caddy template, slot and deployment guard suites passed another 5, 7 and 11 tests respectively. These counts overlap the earlier task checks. The runner used temporary certificates, verified Caddy 2.10.2, disposable PostgreSQL and a private Prisma client. The existing `SetNull` warning remains.
+
+### Listener and rewrite
+
+The [deployment script](../../deploy-local-build.sh) passes the selected port to the [start command](../../package.json) through the environment. It does not specify a hostname. The loopback URL in its health check describes the client destination only.
+
+With the installed Next 15.5.10, the middleware URL normalizes a loopback IP to `localhost`. The rewrite resolver compares the original URL with the rewritten URL. When the explicit listener name is `127.0.0.1`, the origins can differ. This explains why the simulated identical rewrite needs a separate check. An ordinary middleware continuation skips this comparison.
+
+A second scratch run started Next with `next start` and the slot in `PORT`. It omitted both CLI options for hostname and port. The offline preload restricted the actual socket bind to IPv4 loopback. Next still received no hostname option. The simulated Clerk handler returned an identical rewrite for pending lookup, sharing preview and decision preview. Both disabled exports also received that rewrite. All five guidance tests passed on the same candidate with both slots. No production listener setting changed.
+
+This result supports the repository's start command. It does not resolve the HTTP 500 under an explicit IP hostname. Verify the actual service arguments, Clerk cookies, host forwarding and listener isolation before activation.
