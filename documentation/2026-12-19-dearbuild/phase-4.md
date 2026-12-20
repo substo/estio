@@ -211,3 +211,15 @@ For the two additional checks, a scratch copy of the Product fixture exposed the
 4. Release the Substo success. Check that the private labels and comparison action stay absent.
 
 Both checks passed. The [normal Workspace](../../app/(main)/dearbuild/workspace.tsx) schedules a read every 15 seconds. The browser can delay that read. A successful general read does not prove continued access to a separately restricted comparison. The lookup-only trial does not run this poll or expose the comparison. Check owner membership and the original session independently on each comparison request.
+
+## 4.5e2 — Compare each outcome separately
+
+The [comparison reader](../2026-12-20-dearbuild/behavior-comparison.md) found one conflict. The Substo sample decision calls for a separate source on each import. The local test returned the original source. Both Estio checks agreed with the approved sample. The test preserved the notes in both editions. Substo had no stated preference about notes.
+
+The reader distinguishes three cases.
+
+- A confirmed preference and a different measured result give the owner a reason to review that difference.
+- A reviewed decision can leave a preference unspecified. Neither sample defines what a retry should do. The owner can still see that the retry left the stored record unchanged.
+- Missing or inconsistent evidence leaves the affected result unavailable. It gives no reason for review by itself. Independent results remain visible.
+
+Candidate `ba62bae0` passed 82 checks with zero skips, focused strict TypeScript and Git whitespace checks. The combined run covered the Studio importer and route, local observation, browser data contract, owner lookup, briefings, search and historical summaries. The import and observation file revisions matched the documented example. The fixtures supplied reviewed criteria and local evidence. No live result, decision change or execution followed.
