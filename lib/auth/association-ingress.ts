@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { associationAuthority, associationCandidate, associationUrl } from "./association-request";
-import { associationPath } from "./host-routing-policy";
+import { associationAuthority, associationCandidate } from "./association-request";
+import { associationPath, isOwnerPost, type OwnerPostPath } from "./host-routing-policy";
 
 // The Node observer and route are separate bundles in the same process.
-// Retain only the listener port, never a request, session or header value.
+// Retain only the exact operation and listener port, never a request, session or header value.
 const key = Symbol.for("estio.association.ingress.v1");
-type Binding = { port: number };
+type Binding = { port: number; path: OwnerPostPath };
 const scope = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<Binding | null> };
 const current = scope[key] ??= new AsyncLocalStorage<Binding | null>();
 
@@ -22,7 +22,7 @@ const fields = new Set([
 
 export function observeAssociation(req: IncomingMessage, res: ServerResponse) {
   current.enterWith(null);
-  if (req.method !== "POST" || req.url !== associationPath) return;
+  if (req.method !== "POST" || !req.url || !isOwnerPost(req.url)) return;
   try {
     const { remoteAddress, localPort } = req.socket;
     if (!localPort || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remoteAddress ?? "")) return;
@@ -34,7 +34,7 @@ export function observeAssociation(req: IncomingMessage, res: ServerResponse) {
     }
     if (!associationAuthority(h) || h.get("x-forwarded-port") !== "443" ||
         (h.has("connection") && !/^(?:close|keep-alive)$/i.test(h.get("connection")!))) return;
-    const binding = { port: localPort };
+    const binding = { port: localPort, path: req.url };
     res.once("close", () => { binding.port = 0; });
     current.enterWith(binding);
   } catch {
@@ -42,9 +42,12 @@ export function observeAssociation(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
-export function associationRequestBound(request: Request) {
-  if (!associationCandidate(request)) return false;
+export function associationRequestBound(request: Request, path: OwnerPostPath = associationPath) {
+  if (!associationCandidate(request, path)) return false;
   const observation = current.getStore();
-  if (observation === undefined) return request.url === associationUrl;
-  return !!observation?.port && request.url === "https://localhost:" + observation.port + associationPath;
+  if (observation === undefined) {
+    if (path !== associationPath && [...request.headers.keys()].some(name => !fields.has(name))) return false;
+    return request.url === "https://estio.co" + path;
+  }
+  return !!observation?.port && observation.path === path && request.url === "https://localhost:" + observation.port + path;
 }

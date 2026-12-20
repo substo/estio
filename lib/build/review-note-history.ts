@@ -3,6 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { associationRequestBound } from "../auth/association-ingress";
+import { associationPath, type OwnerPostPath } from "../auth/host-routing-policy";
 import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
@@ -184,7 +185,7 @@ export function withLibraryReviewIndex<T>(entry: ReviewHistoryEntry, read: (
 
 // Private association operations need the same history gate *before* the body,
 // including a baseline for a delete/reinsert under the same membership key.
-export async function pinLibraryOwner(request: Request, reader: Tx) {
+export async function pinLibraryOwner(request: Request, reader: typeof db, path: OwnerPostPath = associationPath) {
   const original = JSON.stringify([...request.headers]);
   const initial = await activeOwnerSession();
   const actor = await ownerRequestActor(request);
@@ -192,13 +193,13 @@ export async function pinLibraryOwner(request: Request, reader: Tx) {
   const projectId = projectIdOf(adminProject(actor, "write"));
   const scope = { ...library, projectId, reviewerId: actor.internalUserId };
   if (initial.userId !== actor.clerkUserId || request.bodyUsed || requestParams(request).size ||
-      !associationRequestBound(request)) throw new BuildForbidden();
+      !associationRequestBound(request, path)) throw new BuildForbidden();
 
   rejectAssociationSelectors(request);
 
   async function session() {
     await ownerSession(entry);
-    if (JSON.stringify([...request.headers]) !== original) throw new BuildForbidden();
+    if (!associationRequestBound(request, path) || JSON.stringify([...request.headers]) !== original) throw new BuildForbidden();
   }
   await session();
   const versions = await ownerVersions(reader, scope, false);
@@ -218,18 +219,13 @@ export async function pinLibraryOwner(request: Request, reader: Tx) {
     return eventId ? savedNote(tx, scope, eventId) : null;
   }
 
-  return { session, authorize, projectId, actor, readNote,
-    authority: JSON.stringify([actor.clerkUserId, entry.sessionId, versions]) };
-}
-
-export async function pinLibraryAssociationOwner(request: Request, client = db) {
-  const { session, authorize, projectId, actor, authority, readNote } = await pinLibraryOwner(request, client);
-  return async function run<T>(eventId: string | null, write: boolean, operation: (
+  const authority = JSON.stringify([actor.clerkUserId, entry.sessionId, versions]);
+  async function run<T>(eventId: string | null, write: boolean, operation: (
     tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string, actor: BuildAdmin,
   ) => Promise<T>, checkAdmission?: (tx?: Tx) => Promise<void>) {
     await session();
     await ownerRequestActor(request, actor);
-    const result = await client.$transaction(async tx => {
+    const result = await reader.$transaction(async tx => {
       if (write) {
         await lockBuildLedger(tx);
         // Every node, edge, control and association mutation takes KEY SHARE
@@ -243,12 +239,22 @@ export async function pinLibraryAssociationOwner(request: Request, client = db) 
       const note = await readNote(tx, eventId);
       const value = note ? await operation(tx, note, actor.internalUserId, projectId, authority, actor) : null;
       // Conflicts are values. They pass exactly the same final checks as receipts.
-      if (checkAdmission) await checkAdmission(tx);
       await authorize(tx, true);
+      if (checkAdmission) {
+        await checkAdmission(tx);
+        await session();
+      }
       return value;
     }, { isolationLevel: write ? "ReadCommitted" : "RepeatableRead", timeout: 30000 });
-    if (checkAdmission) await checkAdmission();
-    await session();
+    if (checkAdmission) {
+      await checkAdmission();
+      await authorize(reader, false);
+    } else await session();
     return result;
-  };
+  }
+  return { session, authorize, projectId, actor, authority, readNote, run };
+}
+
+export async function pinLibraryAssociationOwner(request: Request) {
+  return (await pinLibraryOwner(request, db)).run;
 }

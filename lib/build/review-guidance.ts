@@ -3,47 +3,26 @@ import { createHash, createHmac, KeyObject, randomUUID, timingSafeEqual } from "
 import { isDeepStrictEqual } from "node:util";
 import { Prisma, type PrismaClient, type BuildReviewNoteAssociation } from "@prisma/client";
 import { z } from "zod";
-import { featureId } from "./contract";
+import { sharePath } from "../auth/host-routing-policy";
+import { guidanceCopy as copy, shareRequest as operation } from "./review-guidance-api";
+import { readGuidanceAdmission } from "./review-guidance-admission";
 import { readOwnerRequest } from "./owner-request";
 import { appendOwnerDecisionPair, isOwnerMemoryConflict, ownerFeedbackSourceId, verifyOwnerJournal } from "./product-memory-store";
 import { BuildForbidden } from "./project-access";
-import { publication } from "./release-publication";
+import { publication, type Publication } from "./release-publication";
 import { evidenceLogin, matches, seal, verificationKey, type EvidenceKeys } from "./review-guidance-evidence";
-import { isLibraryReviewEventId, isLibraryReviewProse } from "./review-note";
 import { associationEvidenceDigest, type AssociationScope } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
-import { pinLibraryAssociationOwner, type SavedNote } from "./review-note-history";
+import { pinLibraryOwner, type SavedNote } from "./review-note-history";
 
 type Tx = Prisma.TransactionClient;
-const admission = z.object({
-  open: z.literal(true), generation: z.string().regex(/^[a-f0-9]{32}$/), serving: publication,
-}).strict();
-// Trusted request-local dependencies only. Hold the deployment admission row
-// FOR SHARE on the supplied transaction through commit. No production adapter.
 export type GuidanceDependencies = Readonly<{
   key: KeyObject;
   originals: EvidenceKeys;
   client: PrismaClient;
-  readAdmission: (tx?: Tx) => Promise<z.infer<typeof admission> | null>;
+  readRelease(): Promise<Publication | null>;
 }>;
 
-const uuid = z.string().refine(isLibraryReviewEventId);
-const revision = z.number().int().positive().max(2147483647);
-const prose = z.string().refine(isLibraryReviewProse);
-const message = z.object({ text: prose, reason: prose }).strict();
-const filing = z.object({ eventId: uuid, classificationRevision: revision }).strict();
-const review = filing.extend({ action: z.literal("review"), feedback: message, decision: message });
-const event = message.extend({ recordId: uuid, eventId: uuid });
-const copy = filing.extend({
-  consentId: uuid, policyVersion: z.literal(1), audience: z.literal("project"), edition: z.literal("estio"),
-  feature: z.object({ id: featureId, revision, name: prose, purpose: prose, app: z.enum(["estio", "both"]) }).strict(),
-  feedback: event.extend({ submissionId: uuid }), decision: event,
-});
-const confirm = z.object({
-  action: z.literal("confirm"), consent: z.literal("share-with-project"), reviewed: copy,
-  reviewRef: z.string().length(128).regex(/^[a-f0-9]+$/),
-}).strict();
-const operation = z.discriminatedUnion("action", [review, confirm]);
 type Copy = z.infer<typeof copy>;
 type Input = z.infer<typeof operation>;
 const conflict = { status: "conflict" } as const;
@@ -154,34 +133,38 @@ export async function verifiedOriginal(tx: Tx, keys: EvidenceKeys, scope: Associ
     seal: stored.seal, matchesIdentity: (identity: unknown[]) => matches(seal(key, "comparison", identity), stored.comparison) };
 }
 
-export { admission as guidanceAdmission, copy as guidanceCopy, currentComparison };
+export { currentComparison };
 
 function receipt(consentId: string, recordedAt: Date) {
   return { status: "saved", consentId, recordedAt: recordedAt.toISOString() } as const;
 }
 
-/** Disconnected. The original unread association POST supplies the owner gate.
- * No handler accepts these actions. A review never constitutes confirmation. */
 export async function libraryGuidance(request: Request, dependencies: GuidanceDependencies) {
   try {
-    const { key, readAdmission, originals, client } = dependencies;
+    const { key, readRelease, originals, client } = dependencies;
     await evidenceLogin(client, "estio_guidance_share");
-    const run = await pinLibraryAssociationOwner(request, client);
+    const owner = await pinLibraryOwner(request, client, sharePath);
     verificationKey(originals, originals.active.id);
     if (!(key instanceof KeyObject) || key.type !== "secret" || key.symmetricKeySize !== 32) throw new BuildForbidden();
-    const initial = admission.parse(await readAdmission());
+    const initial = await readGuidanceAdmission({ client }, "share");
+    if (!initial) throw new BuildForbidden();
     const recheck = async (tx?: Tx) => {
       await evidenceLogin(tx ?? client, "estio_guidance_share");
-      if (!isDeepStrictEqual(initial, admission.parse(await readAdmission(tx)))) throw new BuildForbidden();
+      const sample = await readGuidanceAdmission(tx ? { tx } : { client }, "share");
+      if (!isDeepStrictEqual(initial, sample) ||
+          !isDeepStrictEqual(initial.serving, publication.parse(await readRelease()))) throw new BuildForbidden();
     };
+    await recheck();
+    await owner.authorize(client, false);
     let input: Input;
     try { input = await readOwnerRequest(request, operation); }
     catch {
-      await run(null, false, async () => null);
+      await recheck();
+      await owner.authorize(client, false);
       return { status: "invalid" } as const;
     }
     const { eventId, classificationRevision } = input.action === "review" ? input : input.reviewed;
-    const attempt = (retryOnly: boolean) => run(eventId, true, async (tx, note, authorId, projectId, authority, actor) => {
+    const attempt = (retryOnly: boolean) => owner.run(eventId, true, async (tx, note, authorId, projectId, authority, actor) => {
       const scope = { projectId, eventId, authorId, editionKey: note.edition };
       const selected = await tx.buildReviewNoteAssociation.findUnique({
         where: { projectId_eventId_revision: { projectId, eventId, revision: classificationRevision },
@@ -195,7 +178,7 @@ export async function libraryGuidance(request: Request, dependencies: GuidanceDe
       // Issuance authenticates immutable inputs even after the session changes.
       // Only a new append must ALSO reproduce the original freshness proof.
       const issued = (reviewed: Copy, fresh: string) => mac(key, "issued", scope, actor.clerkUserId, capture, filings, reviewed, fresh);
-      if (input.action === "confirm") {
+      if (input.action !== "review") {
         const { reviewed, reviewRef } = input;
         const expected = issued(reviewed, reviewRef.slice(0, 64));
         if (!timingSafeEqual(Buffer.from(expected), Buffer.from(reviewRef.slice(64)))) return conflict;
@@ -211,7 +194,7 @@ export async function libraryGuidance(request: Request, dependencies: GuidanceDe
           if (!original || !isDeepStrictEqual(original.copy, reviewed)) throw new BuildForbidden();
           return receipt(consentId, recordedAt);
         }
-        if (retryOnly) return conflict;
+        if (retryOnly || input.action === "recover") return conflict;
       }
 
       const current = await currentComparison(tx, scope, note, row);

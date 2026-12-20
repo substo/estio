@@ -7,9 +7,10 @@ import { z } from "zod";
 import { readOwnerRequest } from "./owner-request";
 import { BuildForbidden } from "./project-access";
 import { publication, type Publication } from "./release-publication";
-import { currentComparison, guidanceAdmission, guidanceCopy, verifiedOriginal } from "./review-guidance";
-import { readGuidanceAdmission } from "./review-guidance-admission";
-import { isLibraryReviewEventId, isLibraryReviewProse } from "./review-note";
+import { currentComparison, verifiedOriginal } from "./review-guidance";
+import { guidanceAdmission, readGuidanceAdmission } from "./review-guidance-admission";
+import { guidancePath } from "../auth/host-routing-policy";
+import { display, reviewRequest as operation, proposalLimit } from "./review-guidance-api";
 import type { AssociationScope } from "./review-note-association-storage";
 import { pinLibraryOwner, type SavedNote } from "./review-note-history";
 import { lockBuildLedger } from "./store";
@@ -32,22 +33,6 @@ export type OwnerReviewDependencies = Readonly<{
   readReceipt(tx: Tx, consentId: string): Promise<BuildReviewGuidanceReview | null>;
 }>;
 
-const uuid = z.string().refine(isLibraryReviewEventId);
-const first = z.literal(1);
-const selection = guidanceCopy.pick({ eventId: true, classificationRevision: true }).extend({ draftEventId: uuid });
-const intent = selection.extend({ outcome: z.enum(["accept", "dismiss"]), reason: z.string().refine(isLibraryReviewProse) });
-const message = guidanceCopy.shape.decision.extend({ revision: first });
-const display = intent.extend({
-  reviewEventId: uuid, audience: z.literal("project"), edition: z.literal("estio"),
-  disposition: z.literal("request"), feature: guidanceCopy.shape.feature, activeRevision: z.null(),
-  feedback: message, decision: message.extend({ kind: z.literal("decision"), status: z.literal("pending"),
-    citation: z.object({ recordId: uuid, revision: first }).strict() }),
-});
-const operation = z.discriminatedUnion("action", [
-  intent.extend({ action: z.literal("preview") }),
-  z.object({ action: z.literal("confirm"), reviewed: display, consent: z.literal("publish-review-reason") }).strict(),
-  z.object({ action: z.literal("recover"), reviewed: display }).strict(),
-]);
 type Input = z.infer<typeof operation>;
 type Display = z.infer<typeof display>;
 const conflict = { status: "conflict" } as const;
@@ -102,14 +87,58 @@ async function history(tx: Tx, scope: AssociationScope, prior: Original, deps: O
 }
 
 type History = Awaited<ReturnType<typeof history>>;
-function shown(h: History, input: z.infer<typeof intent>, reviewEventId: string) {
+function proposal(h: History) {
   const { feature, feedback: { eventId, recordId, text, reason }, decision } = h.copy;
-  return display.parse({
-    eventId: input.eventId, classificationRevision: input.classificationRevision, draftEventId: decision.eventId,
-    outcome: input.outcome, reason: input.reason, reviewEventId, feature, edition: "estio", audience: "project",
-    disposition: "request", activeRevision: null, feedback: { eventId, recordId, text, reason, revision: 1 },
+  return {
+    eventId: h.copy.eventId, classificationRevision: h.copy.classificationRevision, draftEventId: decision.eventId,
+    feature, edition: "estio", audience: "project", disposition: "request", activeRevision: null,
+    feedback: { eventId, recordId, text, reason, revision: 1 },
     decision: { ...decision, revision: 1, kind: "decision", status: "pending", citation: { recordId, revision: 1 } },
+  } as const;
+}
+
+// Walk an immutable slice of submissions, newest first. Even a page containing
+// only completed reviews can have an older page. Never issue or claim a proof.
+async function pending(tx: Tx, owner: Owner, note: SavedNote, before: string | undefined, deps: OwnerReviewDependencies) {
+  const { projectId, actor } = owner;
+  const { eventId, edition: editionKey } = note;
+  const scope = { projectId, eventId, authorId: actor.internalUserId, editionKey };
+  const head = await tx.buildReviewNoteAssociation.findFirst({
+    where: { projectId, eventId }, orderBy: { revision: "desc" },
   });
+  requireEvidence(!head || (head.authorId === scope.authorId && head.editionKey === editionKey));
+  const comparison = head?.disposition === "request" && head.featureId
+    ? await currentComparison(tx, scope, note, head) : null;
+  const current = head && {
+    revision: head.revision, disposition: head.disposition,
+    target: head.featureId ? { id: head.featureId, revision: head.featureRevision } : null,
+    shareFeature: comparison?.feature ?? null,
+  };
+  const cursor = before && await tx.buildReviewGuidanceConsent.findFirst({
+    where: { ...scope, draftEventId: before }, select: { recordedAt: true, draftEventId: true },
+  });
+  if (before && !cursor) return conflict;
+  const rows = await tx.buildReviewGuidanceConsent.findMany({
+    where: { ...scope, ...(cursor && { OR: [
+      { recordedAt: { lt: cursor.recordedAt } },
+      { recordedAt: cursor.recordedAt, draftEventId: { lt: cursor.draftEventId } },
+    ] }) },
+    orderBy: [{ recordedAt: "desc" }, { draftEventId: "desc" }], take: proposalLimit + 1,
+    select: { draftEventId: true, classificationRevision: true },
+  });
+  const proposals = [];
+  for (const row of rows.slice(0, proposalLimit)) {
+    const original = await verifiedOriginal(tx, deps.originals, scope, actor.clerkUserId,
+      row.draftEventId, row.classificationRevision);
+    requireEvidence(original);
+    const h = await history(tx, scope, original, deps);
+    if (h.review) continue;
+    const eligible = !!comparison && head?.revision === row.classificationRevision &&
+      original.matchesIdentity(comparison.identity) && same(comparison.feature, original.copy.feature);
+    proposals.push({ ...proposal(h), eligible, recordedAt: h.consent.recordedAt.toISOString() });
+  }
+  return { status: "pending", eventId, current, proposals, cursor: before ?? null,
+    before: rows.length > proposalLimit ? rows[proposalLimit - 1].draftEventId : null } as const;
 }
 
 function command(h: History, reviewed: Display) {
@@ -126,7 +155,7 @@ function command(h: History, reviewed: Display) {
   };
 }
 
-async function decide(tx: Tx, owner: Owner, note: SavedNote, input: Input, admission: Admission,
+async function decide(tx: Tx, owner: Owner, note: SavedNote, input: Exclude<Input, { action: "pending" }>, admission: Admission,
   deps: OwnerReviewDependencies, recheck: () => Promise<void>) {
   const selection = input.action === "preview" ? input : input.reviewed;
   const { eventId, classificationRevision, draftEventId } = selection;
@@ -136,7 +165,8 @@ async function decide(tx: Tx, owner: Owner, note: SavedNote, input: Input, admis
   if (!prior) return conflict;
   const before = await history(tx, scope, prior, deps);
   const id = input.action === "preview" ? randomUUID() : input.reviewed.reviewEventId;
-  const reviewed = shown(before, selection, id);
+  const reviewed = display.parse({ ...proposal(before), reviewEventId: id,
+    outcome: selection.outcome, reason: selection.reason });
   const cmd = command(before, reviewed);
   if (input.action !== "preview" && !same(input.reviewed, reviewed)) return conflict;
   const proof = (action: "issue" | "claim" | "recover") => reviewAttempt(deps.proofClient, deps.proofs, {
@@ -178,11 +208,10 @@ async function decide(tx: Tx, owner: Owner, note: SavedNote, input: Input, admis
   return { status: "saved", reviewEventId: id, recordedAt: e.at.toISOString() } as const;
 }
 
-/** Internal only. The association envelope supplies authentication, never dispatch. */
 export async function libraryGuidanceOwnerReview(request: Request, deps: OwnerReviewDependencies) {
   try {
     const { client } = deps;
-    const owner = await pinLibraryOwner(request, client);
+    const owner = await pinLibraryOwner(request, client, guidancePath);
     const initial = await readGuidanceAdmission({ client });
     requireEvidence(initial);
     const checkAdmission = async (tx?: Tx) => {
@@ -203,8 +232,10 @@ export async function libraryGuidanceOwnerReview(request: Request, deps: OwnerRe
       await lockBuildLedger(tx);
       requireEvidence(await deps.lockProject(tx));
       await checkAdmission(tx);
-      const note = await owner.readNote(tx, input.action === "preview" ? input.eventId : input.reviewed.eventId);
-      const value = note && await decide(tx, owner, note, input, initial, deps, () => check(tx));
+      const note = await owner.readNote(tx, "reviewed" in input ? input.reviewed.eventId : input.eventId);
+      const value = note && (input.action === "pending"
+        ? await pending(tx, owner, note, input.before, deps)
+        : await decide(tx, owner, note, input, initial, deps, () => check(tx)));
       requireEvidence(await deps.lockOwner(tx, owner.actor.internalUserId));
       await check(tx);
       return value;

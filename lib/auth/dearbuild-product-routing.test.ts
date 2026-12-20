@@ -35,9 +35,9 @@ test("the DearBuild API filesystem routes all have middleware coverage", () => {
     .map(file => `${root}/${file}`)
     .filter(file => routeFile.test(file))
     .map(file => file.replace(routeFile, ""));
-  // Review and association have separate exact POST-only middleware fixtures.
+  // Review, filing and guidance have separate exact POST-only middleware fixtures.
   assert.deepEqual(routes.sort(), [...existingPaths, ...productRoutes.map(route => route.path),
-    `${root}/review`, `${root}/review-note-association`].sort());
+    `${root}/review`, `${root}/review-note-association`, `${root}/review-guidance-share`, `${root}/review-guidance`].sort());
 });
 
 test("DearBuild Product API middleware and handler boundaries", async t => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { associationUrl } from "../auth/association-request";
+import { guidanceUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
 import type { OwnerReviewDependencies } from "./review-guidance-owner";
 import { fixtureKeys, guidanceReviewFixture } from "./review-guidance.test.fixture";
@@ -168,8 +168,8 @@ test("separate Library owner confirmation uses the restricted login throughout",
     await unread(make(intent()), { client: app });
     await unread(make(intent()), { readRelease: async () => null });
     await unread(make(intent()), { readRelease: async () => ({ ...release, slot: "green" }) });
-    await unread(make(intent(), associationUrl + "?edition=estio"));
-    await unread(request({ url: associationUrl, headers: { ...headers, origin: "https://substo.com" } }));
+    await unread(make(intent(), guidanceUrl + "?edition=estio"));
+    await unread(request({ url: guidanceUrl, headers: { ...headers, origin: "https://substo.com" } }));
     session.actor = {};
     await unread(make(intent()));
     session.actor = null;
@@ -196,7 +196,7 @@ test("separate Library owner confirmation uses the restricted login throughout",
         controller.close();
       },
     }, { highWaterMark: 0 });
-    const req = request({ url: associationUrl, headers, body });
+    const req = request({ url: guidanceUrl, headers, body });
     await deny(libraryGuidanceOwnerReview(req, deps));
     assert.equal(req.bodyUsed, true);
     assert.equal(issued(), before);
@@ -219,7 +219,7 @@ test("separate Library owner confirmation uses the restricted login throughout",
     for (const patch of [{ outcome: "supersede" }, { reason: " " }, { reason: "\0" }, { actor: admin }, { approved: true }]) {
       assert.deepEqual(await run({ ...intent(), ...patch }), invalid);
     }
-    assert.deepEqual(await libraryGuidanceOwnerReview(request({ url: associationUrl, headers,
+    assert.deepEqual(await libraryGuidanceOwnerReview(request({ url: guidanceUrl, headers,
       body: JSON.stringify(cmd).replace("{", '{"action":"confirm",') }), deps), invalid);
     assert.deepEqual(await run({ ...cmd, consent: undefined }), invalid);
     for (const patch of [{ activeRevision: 2 }, { audience: "private" }, { edition: "substo" }, { outcome: "supersede" }]) {
@@ -404,6 +404,9 @@ test("separate Library owner confirmation uses the restricted login throughout",
     }
   });
 
+  const cold = await freshProcess({ action: "pending", eventId });
+  assert.ok(cold?.status === "pending");
+  assert.deepEqual(new Set(cold.proposals.map(p => p.draftEventId)), new Set([a, d, pending].map(p => p.draft.eventId)));
   const reopened = await freshProcess(intent());
   assert.ok(reopened?.status === "preview");
   const accept = { action: "confirm", reviewed: reopened.reviewed, consent: "publish-review-reason" };
@@ -551,6 +554,8 @@ test("separate Library owner confirmation uses the restricted login throughout",
       await deny(run(intent(pending)));
       await deny(run(recover(accept)));
     });
+    const share = await readGuidanceAdmission({ client: fixture.sharing.client }, "share");
+    assert.equal(share?.generation, await generation());
     assert.deepEqual(await run(pendingAtRestore), conflict);
     await verify(next);
   });

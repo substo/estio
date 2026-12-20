@@ -1,6 +1,9 @@
-import { associationPath } from "./host-routing-policy";
+import { associationPath, guidancePath, sharePath, type OwnerPostPath } from "./host-routing-policy";
 
 export const associationUrl = "https://estio.co" + associationPath;
+
+export const shareUrl = "https://estio.co" + sharePath;
+export const guidanceUrl = "https://estio.co" + guidancePath;
 
 export function associationAuthority(h: Headers) {
   return h.get("host") === "estio.co" && h.get("origin") === "https://estio.co" &&
@@ -13,11 +16,12 @@ export function associationAuthority(h: Headers) {
 
 // Edge can only nominate the stock Next listener URL. Node must bind it to
 // this request's socket and the exact target observed before normalization.
-export function associationCandidate(request: Request) {
+export function associationCandidate(request: Request, path: OwnerPostPath = associationPath) {
   const { method, url, headers } = request;
   if (method !== "POST" || !associationAuthority(headers)) return false;
-  if (url === associationUrl) return true;
+  if (path !== associationPath && headers.get("x-forwarded-port") !== "443") return false;
+  if (url === "https://estio.co" + path) return true;
   const { port } = new URL(url);
-  return !!port && url === "https://localhost:" + port + associationPath &&
+  return !!port && url === "https://localhost:" + port + path &&
     headers.get("x-forwarded-port") === "443";
 }

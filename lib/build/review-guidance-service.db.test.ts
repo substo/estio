@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createSecretKey, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { associationUrl } from "../auth/association-request";
+import { associationUrl, shareUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { sharingEvidence } from "./review-guidance.test.fixture";
@@ -13,7 +13,7 @@ const projectId = "estio-pilot", eventId = randomUUID(), add = "feature-import",
 const file = "app/(main)/studio/(tenant)/library/page.tsx", pageId = sourceFileId(file);
 const release = { revision: "a".repeat(40), buildId: "private_build", fingerprint: "b".repeat(64),
   at: "2026-12-19T13:00:00.123456+00:00", slot: "blue" } as const;
-const headers = { "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
+const headers = { "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https", "x-forwarded-port": "443",
   "x-studio-tenant": null };
 const ledger = "SELECT pg_advisory_xact_lock(741903211)";
 const feedback = { text: '  Duplicate "URL" 📝\r\n', reason: "  Café and Cafe\u0301. " };
@@ -38,17 +38,10 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
   const { readPendingDecisions } = await import("./pending-decisions");
   const { readAgentBriefing } = await import("./agent-briefing");
   const { reconcile } = await import("./store");
-  const make = (body: object, url = associationUrl) => request({ url, headers, body: JSON.stringify(body) });
+  const make = (body: object, url = shareUrl) => request({ url, headers, body: JSON.stringify(body) });
   const serving = { ...release, at: String(release.at) };
-  const admission = { open: true as const, generation: "c".repeat(32), serving };
-  const deps: GuidanceDependencies = { ...sharing, key: createSecretKey(randomBytes(32)), readAdmission: async tx => {
-    if (tx) {
-      const [row] = await tx.$queryRaw<{ isolation: string }[]>`
-        SELECT current_setting('transaction_isolation') AS isolation FROM effects WHERE id=1 FOR SHARE`;
-      assert.equal(row.isolation, "read committed");
-    }
-    return admission;
-  } };
+  const deps: GuidanceDependencies = { client: sharing.client, originals: sharing.originals,
+    key: createSecretKey(randomBytes(32)), readRelease: async () => serving };
   const send = (body: object) => libraryGuidance(make(body), deps);
   const review = (classificationRevision: number) => ({ action: "review", eventId, classificationRevision, feedback, decision });
   const deny = (task: Promise<unknown>) => assert.rejects(task, BuildForbidden);
@@ -74,9 +67,9 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     await unread(make(review(1)));
     session.actor = null;
     await unread(make(review(1), "https://substo.com/api/build/review-note-association"));
-    await unread(make(review(1), associationUrl + "?actor=other"));
+    await unread(make(review(1), shareUrl + "?actor=other"));
     await unread(make(review(1)), { ...deps, key: createSecretKey(randomBytes(16)) });
-    await unread(make(review(1)), { ...deps, readAdmission: async () => null });
+    await unread(make(review(1)), { ...deps, readRelease: async () => null });
     assert.equal(await send(review(1)), null);
     const foreign = await capture(randomUUID(), true);
     assert.equal(await send({ ...review(1), eventId: foreign.eventId }), null);
@@ -104,12 +97,12 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     db.buildRoutingReceipt.findMany(), db.buildEdge.findMany({ orderBy: { id: "asc" } })]);
   const before = await effects();
   async function fileUnder(id: string | null, disposition = "request") {
-    const result = await libraryNoteAssociation(make({ action: "review", eventId }));
+    const result = await libraryNoteAssociation(make({ action: "review", eventId }, associationUrl));
     assert.ok(result?.status === "review");
     const option = result.options.find(o => (o.target?.id ?? null) === id);
     assert.ok(option);
     const saved = await libraryNoteAssociation(make({ ...option, eventId, disposition,
-      reason: "Private-reason", outcome: "Private-outcome" }));
+      reason: "Private-reason", outcome: "Private-outcome" }, associationUrl));
     assert.ok(saved?.status === "saved");
     return saved.revision;
   }
@@ -155,7 +148,7 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     const nearLimit = { ...review(rev), feedback: large, decision: large };
     assert.ok(Buffer.byteLength(JSON.stringify(nearLimit)) < 65536);
     assert.deepEqual(await send(nearLimit), invalid);
-    assert.deepEqual(await libraryGuidance(request({ url: associationUrl, headers,
+    assert.deepEqual(await libraryGuidance(request({ url: shareUrl, headers,
       body: JSON.stringify(cmd).replace("{", '{"consent":"wrong",') }), deps), invalid);
     for (const patch of [{ consentId: randomUUID() }, { classificationRevision: rev - 1 },
       { feedback: { ...f, text: feedback.text.trim() } }, { feedback: { ...f, reason: feedback.reason.normalize() } },
@@ -173,7 +166,7 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     assert.deepEqual(await send(cmd), conflict);
     serving.at = "2026-12-19T13:00:00.123457+00:00";
     session.sessionId = "private-session";
-    assert.deepEqual(await send(cmd), conflict);
+    await deny(send(cmd));
     serving.at = release.at;
     assert.deepEqual(await count(), [0, 0]);
   });
@@ -191,8 +184,8 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
         WHERE id='feature-search'`);
     assert.deepEqual(await send(cmd), conflict);
     await db.buildNode.update({ where: { id: search }, data: { spec: node.spec! } });
-    await deny(blocked(ledger, () => send(cmd), async () => { admission.generation = "d".repeat(32); }));
-    admission.generation = "c".repeat(32);
+    await deny(blocked(ledger, () => send(cmd), () => sharing.reopen()));
+    assert.deepEqual(await send(cmd), conflict);
     assert.deepEqual(await count(), [0, 0]);
   });
 
@@ -235,14 +228,11 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
       }
     }
     let checks = 0;
-    await deny(libraryGuidance(make(cmd), { ...deps, readAdmission: async tx => {
-      if (tx && ++checks === 2) {
-        assert.equal(await tx.buildReviewGuidanceConsent.count(), 1);
-        session.sessionId = "late";
-      }
-      return deps.readAdmission(tx);
+    await deny(libraryGuidance(make(cmd), { ...deps, readRelease: async () => {
+      if (++checks === 3) session.sessionId = "late";
+      return serving;
     } }));
-    assert.equal(checks, 2);
+    assert.equal(checks, 3);
     session.sessionId = "private-session";
     assert.deepEqual(await count(), [0, 0]);
   });
@@ -402,10 +392,11 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_commit()`);
     try {
       await deny(blocked("SELECT pg_advisory_xact_lock(853002)", () => send(lost), async tx => {
-        for (const table of ["User", "BuildOrigin", "BuildProjectMember", "BuildEdition", "BuildProject", "effects"]) {
+        for (const table of ["User", "BuildOrigin", "BuildProjectMember", "BuildEdition", "BuildProject"]) {
           const locked = await tx.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM "${table}" FOR UPDATE SKIP LOCKED`);
           assert.ok(locked.length < Number(sql("-Atc", `SELECT count(*) FROM "${table}"`)));
         }
+        assert.deepEqual(await tx.$queryRaw`SELECT 1 FROM review_admission.gate FOR UPDATE SKIP LOCKED`, []);
         session.sessionId = "later-session";
       }));
     } finally { sql("-c", 'DROP TRIGGER hold_commit ON "BuildReviewGuidanceConsent"'); }
@@ -430,6 +421,7 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     await fileUnder(null);
     await rename(add, 2, "Import video");
     serving.at = "2026-12-19T13:00:00.123457+00:00";
+    await sharing.reopen(serving);
     assert.deepEqual(await send(stale), conflict);
     assert.deepEqual(await send(lost), receipt);
     assert.deepEqual(await send({ ...lost, reviewed: { ...lost.reviewed, feedback: f } }), conflict);

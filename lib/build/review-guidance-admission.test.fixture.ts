@@ -76,7 +76,6 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
     CREATE POLICY issue ON guidance_evidence.issuance TO estio_guidance_proof USING (true);
     CREATE POLICY claim ON guidance_evidence.claim TO estio_guidance_proof USING (true);
     CREATE ROLE estio_review_app LOGIN NOINHERIT;
-    CREATE ROLE estio_review_operator LOGIN NOINHERIT;
     GRANT CREATE ON DATABASE postgres TO fixture_owner;
     ${helpers} ${permissions}`);
   const login = (name: string) => {
@@ -85,7 +84,7 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
     return connection;
   };
   const proofClient = login("estio_guidance_proof");
-  const client = login(role), operator = login("estio_review_operator"), app = login("estio_review_app");
+  const client = login(role), operator = fixture.sharing.operator, app = login("estio_review_app");
   const close = async (tx: Prisma.TransactionClient = operator) =>
     (await tx.$queryRaw<{ token: string }[]>`SELECT review_admission.close_gate()::text AS token`)[0].token;
   const open = async (token: string, published = { ...release, at: String(release.at) }, tx: Prisma.TransactionClient = operator) => {
@@ -115,7 +114,6 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
   }
 
   async function install() {
-    installAdmission();
     setup(priorGrants);
     await reopen();
     const before = await app.$queryRaw`SELECT review_admission.sample(true)`;
@@ -170,7 +168,10 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
     setup("CREATE SCHEMA guidance_evidence AUTHORIZATION fixture_owner");
     pg("pg_restore", ...socket, "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl",
       "--schema=guidance_evidence", "--role=fixture_owner", "-d", "postgres", dump);
-    setup(evidenceGrants);
+    setup(`${evidenceGrants};
+      REVOKE ALL ON FUNCTION guidance_evidence.sample_share() FROM PUBLIC, serving;
+      GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_share;
+      GRANT EXECUTE ON FUNCTION guidance_evidence.sample_share() TO estio_guidance_share`);
     await denied();
     await reopen();
   }

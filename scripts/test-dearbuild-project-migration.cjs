@@ -27,6 +27,7 @@ const guidanceGuard = migration("20261220030000_dearbuild_guidance_storage_guard
 const guidanceReview = migration("20261220040000_dearbuild_guidance_review");
 const admission = migration("20261220050000_dearbuild_publication_admission");
 const guidanceAdmission = migration("20261220060000_dearbuild_guidance_admission");
+const guidanceShare = migration("20261220080000_dearbuild_guidance_share");
 const guidanceEvidence = migration("20261220070000_dearbuild_guidance_evidence");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
@@ -442,12 +443,12 @@ function checkClosedAdmission(db) {
     FROM review_admission.gate`), "t");
 }
 
-function checkGuidanceAdmission(db) {
+function checkGuidanceAdmission(db, operation = "review_admission.sample_guidance()") {
   assert.equal(sql(db, `SELECT prosecdef AND provolatile = 'v'
     AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp', 'row_security=off']
     AND NOT EXISTS (SELECT FROM aclexplode(proacl) WHERE grantee <> proowner)
     AND NOT has_function_privilege('legacy',oid,'EXECUTE')
-    FROM pg_proc WHERE oid='review_admission.sample_guidance()'::regprocedure`), "t");
+    FROM pg_proc WHERE oid='${operation}'::regprocedure`), "t");
 }
 
 function installAdmission(db, all) {
@@ -495,6 +496,16 @@ function installEvidence(db, all) {
   sql(db, "ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM legacy");
   rejected(db, source, "already exists");
   checkEvidence(db);
+  const gate = sql(db, "SELECT xmin, * FROM review_admission.gate");
+  const share = fs.readFileSync(guidanceShare, "utf8");
+  sql(db, "ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO legacy");
+  rejected(db, share.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, "SELECT to_regprocedure('guidance_evidence.sample_share()') IS NULL"), "t");
+  apply(db, guidanceShare);
+  sql(db, "ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM legacy");
+  rejected(db, share, "already exists");
+  checkGuidanceAdmission(db, "guidance_evidence.sample_share()");
+  assert.equal(sql(db, "SELECT xmin, * FROM review_admission.gate"), gate);
   assert.deepEqual(snapshot(db, all, false), before);
 }
 
@@ -685,6 +696,7 @@ async function main() {
       checkClosedAdmission("after_restore");
       checkGuidanceAdmission("after_restore");
       checkEvidence("after_restore");
+      checkGuidanceAdmission("after_restore", "guidance_evidence.sample_share()");
       run("createdb", "filtered");
       run("pg_restore", "-e", "--no-acl", "--schema=public", "--schema=studio", "-d", "filtered", "after.dump");
       assert.equal(sql("filtered", "SELECT to_regnamespace('guidance_evidence') IS NULL"), "t");
@@ -692,6 +704,10 @@ async function main() {
       sql("filtered", "CREATE SCHEMA guidance_evidence");
       run("pg_restore", "-e", "--no-acl", "--schema=guidance_evidence", "-d", "filtered", "after.dump");
       checkEvidence("filtered");
+      // A filtered restore omits admission and --no-acl restores PUBLIC execute.
+      rejected("filtered", "SELECT guidance_evidence.sample_share()", "does not exist");
+      sql("filtered", "REVOKE ALL ON FUNCTION guidance_evidence.sample_share() FROM PUBLIC");
+      checkGuidanceAdmission("filtered", "guidance_evidence.sample_share()");
       checkOwnership("after_restore");
       checkConstraints("after_restore");
       await preLaunchClient("after_restore", PreLaunch);
