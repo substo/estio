@@ -28,8 +28,8 @@ function locationColumns() {
   }).join(",");
 }
 
-export async function reviewFixture(t: TestContext, bin: string) {
-  const fixture = await buildTestDatabase(t, bin);
+export async function reviewFixture(t: TestContext, bin: string, restrictedOwner = false) {
+  const fixture = await buildTestDatabase(t, bin, restrictedOwner);
   const { sql } = fixture;
   const admin = await buildTestAdmin(t, fixture, "private-admin");
   const session = Object.assign(admin.session, { sessionId: "private-session", tokenType: "session_token", isAuthenticated: true });

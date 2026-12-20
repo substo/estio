@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { TestContext } from "node:test";
 
 // Never accept a database URL. Each test process gets its own private Unix socket.
-export async function buildTestDatabase(t: TestContext, bin: string) {
+export async function buildTestDatabase(t: TestContext, bin: string, restrictedOwner = false) {
   assert.equal(globalThis.prisma, undefined, "Run this fixture in a fresh test process");
   const dir = mkdtempSync("/tmp/dearbuild-test-");
   const pg = (cmd: string, ...args: string[]) => execFileSync(`${bin}/${cmd}`, args, { env: { NODE_ENV: "test", LC_ALL: "C", PATH: process.env.PATH } });
@@ -22,7 +22,13 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
   started = true;
   const socket = ["-h", dir, "-p", "55439", "-U", "fixture"];
   const sql = (...args: string[]) => pg("psql", "-X", ...socket, "-d", "postgres", "-v", "ON_ERROR_STOP=1", ...args);
-  sql("-c", 'CREATE TABLE "User" (id text PRIMARY KEY)');
+  const owner = restrictedOwner ? ["-c", "SET ROLE fixture_owner"] : [];
+  if (restrictedOwner) sql("-c", `CREATE ROLE fixture_owner NOLOGIN;
+    GRANT CREATE ON SCHEMA public TO fixture_owner;
+    CREATE ROLE serving LOGIN;
+    ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner IN SCHEMA public
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO serving`);
+  sql(...owner, "-c", 'CREATE TABLE "User" (id text PRIMARY KEY)');
   for (const migration of [
     "20261103120000_build_workspace",
     "20261104120000_build_talk",
@@ -37,8 +43,9 @@ export async function buildTestDatabase(t: TestContext, bin: string) {
     "20261220010000_dearbuild_review_launch",
     "20261220020000_dearbuild_review_guidance_consent",
     "20261220030000_dearbuild_guidance_storage_guard",
+    "20261220040000_dearbuild_guidance_review",
   ]) {
-    sql("-f", `prisma/migrations/${migration}/migration.sql`);
+    sql(...owner, "-f", `prisma/migrations/${migration}/migration.sql`);
   }
   const url = `postgresql://fixture@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;

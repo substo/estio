@@ -197,7 +197,7 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
   assert.deepEqual(before[1][0], first);
   const checkImmutable = async () => {
     for (const statement of ['UPDATE "BuildReviewGuidanceConsent" SET audience = audience',
-      'DELETE FROM "BuildReviewGuidanceConsent"', 'TRUNCATE "BuildReviewGuidanceConsent"']) {
+      'DELETE FROM "BuildReviewGuidanceConsent"', 'TRUNCATE "BuildReviewGuidanceConsent", "BuildReviewGuidanceReview"']) {
       await assert.rejects(db.$executeRawUnsafe(statement), /append only/);
     }
     assert.deepEqual(await history(), before);
@@ -477,7 +477,9 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
   await t.test("upgrade preserves a pre-guard approval and freezes both historical chains", { skip: !previous }, async () => {
     await reset();
     // Reproduce the old bypass on the preceding schema, then migrate those exact rows.
-    sql("-c", `DROP TRIGGER build_guard_guidance_memory ON "BuildMemoryEvent";
+    sql("-c", `DROP FUNCTION public.build_review_guidance(jsonb);
+      DROP TABLE "BuildReviewGuidanceReview", "BuildGuidancePermit";
+      DROP TRIGGER build_guard_guidance_memory ON "BuildMemoryEvent";
       DROP TRIGGER build_guard_guidance_link ON "BuildReviewGuidanceConsent";
       DROP FUNCTION public.build_guard_guidance_memory(), public.build_guard_guidance_link()`);
     await create(data);
@@ -494,6 +496,8 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
     }
     const baseline = await history();
     sql("-f", "prisma/migrations/20261220030000_dearbuild_guidance_storage_guard/migration.sql");
+    sql("-f", "prisma/migrations/20261220040000_dearbuild_guidance_review/migration.sql");
+    assert.equal(await db.buildReviewGuidanceReview.count(), 0);
     assert.deepEqual(await history(), baseline);
     const continuation = { ...approval, revision: 4, expectedRevision: 3, at: changed.at, position: BigInt(9),
       eventId: randomUUID(), action: "supersede", supersedes: 2 };

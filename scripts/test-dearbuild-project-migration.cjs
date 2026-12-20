@@ -24,6 +24,7 @@ const inbox = migration("20261219318000_dearbuild_routing_inbox");
 const launches = migration("20261220010000_dearbuild_review_launch");
 const consent = migration("20261220020000_dearbuild_review_guidance_consent");
 const guidanceGuard = migration("20261220030000_dearbuild_guidance_storage_guard");
+const guidanceReview = migration("20261220040000_dearbuild_guidance_review");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -391,6 +392,34 @@ function installGuidanceGuard(db, all) {
   assert.deepEqual(snapshot(db, all, false), before);
 }
 
+function checkGuidanceReview(db) {
+  checkGuidanceGuard(db);
+  assert.equal(sql(db, `SELECT count(*) FROM pg_class WHERE oid IN (
+      '"BuildGuidancePermit"'::regclass, '"BuildReviewGuidanceReview"'::regclass)
+    AND relrowsecurity AND NOT has_table_privilege('legacy', oid, 'INSERT')`), "2");
+  assert.equal(sql(db, `SELECT prosecdef AND provolatile = 'v'
+    AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp', 'row_security=off']
+    AND NOT has_function_privilege('legacy',oid,'EXECUTE')
+    FROM pg_proc WHERE oid='public.build_review_guidance(jsonb)'::regprocedure`), "t");
+}
+
+function installGuidanceReview(db, all) {
+  const before = snapshot(db, all, false);
+  const guard = "SELECT pg_get_functiondef('public.build_guard_guidance_memory()'::regprocedure)";
+  const original = sql(db, guard);
+  const source = fs.readFileSync(guidanceReview, "utf8");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, guard), original);
+  assert.equal(sql(db, `SELECT to_regclass('"BuildGuidancePermit"') IS NULL
+    AND to_regclass('"BuildReviewGuidanceReview"') IS NULL
+    AND to_regprocedure('public.build_review_guidance(jsonb)') IS NULL`), "t");
+  apply(db, guidanceReview);
+  rejected(db, source, "already exists");
+  checkGuidanceReview(db);
+  assert.deepEqual(snapshot(db, all, false), before);
+  assert.deepEqual(snapshot(db, ["BuildGuidancePermit", "BuildReviewGuidanceReview"], false), [[], []]);
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -539,7 +568,12 @@ async function main() {
     assert.deepEqual(snapshot(db, all, false), beforeConsent);
     all.push("BuildReviewGuidanceConsent");
     installGuidanceGuard(db, all);
-    if (db === "populated") installGuidanceGuard("pre_association", all);
+    installGuidanceReview(db, all);
+    if (db === "populated") {
+      installGuidanceGuard("pre_association", all);
+      installGuidanceReview("pre_association", all);
+    }
+    all.push("BuildGuidancePermit", "BuildReviewGuidanceReview");
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
@@ -561,7 +595,7 @@ async function main() {
       run("createdb", "after_restore");
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");
       assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
-      checkGuidanceGuard("after_restore");
+      checkGuidanceReview("after_restore");
       checkOwnership("after_restore");
       checkConstraints("after_restore");
       await preLaunchClient("after_restore", PreLaunch);
