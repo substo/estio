@@ -109,6 +109,8 @@ On December 20, two uploads of the same DearBuild build for `0b52c9fd7` stopped 
 
 For this failure, inspect the first SSH error and preserve both logs. Check the serving manifest, process state, database migration status, canonical tip and artifact fingerprint. Keep the lease timeout, server guard and deployment locks unchanged. Obtain separate retry approval. If the upload competes with the SSH connection, test a local rsync bandwidth limit on disposable files before retrying. Use the owned deployment script for every attempt. Do not copy files into a slot manually.
 
+The authorized retry published the same verified build to blue. A temporary directory on the deployment process's PATH contained only an executable named `rsync`. It ran `exec /usr/bin/rsync --bwlimit=160k "$@"` and preserved all arguments from the deployment script. A local file transfer first verified the rate and byte equality. The release transferred 56,198,012 bytes at 163,793 bytes per second. The deployment retained the original SSH heartbeat, server lease, checks and rollback behavior. The launcher removed the temporary directory on exit. This is a tested recovery option for this Mac. The two timeouts alone do not prove network saturation.
+
 On December 10, two deployments of the verified `808b977e` prebuild reached the soak, then the local `git rev-parse HEAD` probe timed out after two seconds. The guard restored blue traffic and retained the applied forward migration. A retry used macOS Git (`/usr/bin/git`) on the deployment process's PATH and `caffeinate -is`. The same artifact passed the full soak and published to green through the owned workflow.
 
 ### Settings KMS credential and verification
