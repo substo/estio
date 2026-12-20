@@ -434,6 +434,14 @@ The [storage check](../2026-12-20-dearbuild/reported-selection-storage.md) cover
 
 The [pilot editor](../2026-12-20-dearbuild/reported-selection-editor.md) keeps the selection source with the original target. Changing the source invalidates that selection. Only a matching receipt shows success. The 36 checks included keyboard and touch input, cancellation, lost replies and retries with the original bytes. Chrome used simulated replies. No production caller supplies the new mode.
 
+### 3.4b2d4c2–3 — Keep the label with the original selection
+
+The [owner views](../2026-12-20-dearbuild/reported-selection-history.md) use the saved source only when the owner opens the exact original. The [browser receiver](../2026-12-20-dearbuild/reported-selection-browser.md) gives the editor both its label and its Save action. It checks the original target after preparing the report and again after the last session check.
+
+At `e7cef037`, the reported receiver passed the offline tests for explicit submission, closing a draft, closing after submission, lost replies and changed targets. The observer test sent no report. The full focused repeat passed 230 checks with zero skips. One earlier Chrome process ended with SIGKILL. The cause remains unknown.
+
+A source check found the new receiver only in its definition and the offline capture client. The application POST still supplies null evidence. Standalone esbuild browser bundles for reported, observer, session and placement receivers all included the report prefix because they share code. None imported the server authority module or Prisma. These checks cover isolated browser bundles. The deployed Next.js assets and sign-in remain unverified.
+
 ## 3.5f8 — Try a separate owner decision locally
 
 The [offline decision trial](../2026-12-20-dearbuild/local-decision-trial.md) starts after filing. The owner writes new project text. Sharing a proposal leaves the answer unchanged. Separate acceptance makes the Estio rule and both citations available in lookup. Switching to lookup closes writing for the rest of the session. A new run starts with a fresh sample.

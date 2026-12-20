@@ -2,7 +2,7 @@
 
 The [owner decision](capture-boundary.md) approves this wording for the pilot. Live saves stay off.
 
-The [selector](../../components/dearbuild/library-review-selection.tsx) accepts `selectionSource="reviewer-reported"` from its trusted caller. It passes the mode to the [comment editor](../../components/dearbuild/library-review-editor.tsx). Omit the prop for the existing modes.
+The [selector](../../components/dearbuild/library-review-selection.tsx) reads the selection source from the [browser receiver](reported-selection-browser.md) through `transport.bindSave.selectionSource`. It passes that source to the [comment editor](../../components/dearbuild/library-review-editor.tsx). A caller that supplies a transport cannot supply a separate label. Only standalone tests with a direct save callback pass `selectionSource="reviewer-reported"` to the selector.
 
 The editor shows **Reviewer-reported** next to the selected control, page or region. **Save comment** has this description.
 
