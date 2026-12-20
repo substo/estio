@@ -75,6 +75,8 @@ function fixture() {
   deps["@/lib/build/access"] = deps["./access"] = load("lib/build/access.ts");
   const boundary = load("lib/build/project-access.ts");
   deps["@/lib/build/project-access"] = deps["./project-access"] = boundary;
+  deps["../project-access"] = boundary;
+  deps["@/lib/build/pilot/setup-gate"] = load("lib/build/pilot/setup-gate.ts");
   deps["@/lib/build/design-system-store"] = load("lib/build/design-system-store.ts");
   const http = load("lib/build/http.ts");
   deps["@/lib/build/http"] = http;
