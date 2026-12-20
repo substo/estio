@@ -199,7 +199,7 @@ A page comment applies to the whole page. A region describes the area at capture
 
 The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
 
-The [server verification test](2026-12-20-dearbuild/serving-review-evidence.md) used the [release lock](2026-12-20-dearbuild/publication-admission.md) and local release files. A release switch or rollback invalidated earlier tabs, even when the files matched again. The live application and deployment script do not use this check yet.
+In the [two-slot release test](2026-12-20-dearbuild/serving-review-runtime.md), each local web slot verified the serving files and held the [release lock](2026-12-20-dearbuild/publication-admission.md) during Save. A rollback invalidated earlier tabs, even when the files matched again. The live application and deployment script do not use this check yet.
 
 A save can finish before the browser receives its receipt. After a release change, check **Saved comments** for the original before entering the comment again. Start a new Review to make another selection.
 
@@ -208,6 +208,8 @@ To find a comment by feature, open **Product → Filed comments** for a confirme
 Select **Check delivery** in **Saved comments** to see the last checked assignment and any earlier delivery evidence. After a filing change, select **Refresh delivery**. A confirmation for an earlier assignment stays with that change. The check sends no message and starts no work.
 
 The [offline guidance test](2026-12-20-dearbuild/review-guidance.md) keeps the original observation private. The owner writes separate feedback and a proposed rule for the project. Only accepted guidance enters the briefing. The workspace has no sharing action yet. The owner must omit private details from all project text, including both reasons.
+
+The [owner review test](2026-12-20-dearbuild/guidance-evidence.md) recovered a decision after a restart. Confirm within ten minutes of the preview. If the reply is lost, check the receipt before starting another review. If the decision failed, review the proposal again. A receipt confirms only the original decision.
 
 The [4.1b1 inbox](2026-12-20-dearbuild/routing-inbox.md) records possible delivery attempts in offline tests. A missing reply leaves the attempt unresolved. Correcting a feature cannot authorize another send. The [owner status API](2026-12-20-dearbuild/routing-owner-status.md) reports which revision received a delivery confirmation. A later correction keeps its own revision. The API withholds discussion links until DearBuild can verify current access. Live delivery remains disabled.
 

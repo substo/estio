@@ -1,5 +1,7 @@
 # DearBuild 3.2k2a · Serving evidence for reserved Library Review
 
+The [two-slot runtime test](serving-review-runtime.md) now covers the original Node request and Next.js listener URL. The live route remains disconnected.
+
 **Disconnected server candidate. Keep Review disabled.** Branch `t3/dearbuild-serving-review-evidence` starts at `5b35e3b842e702af36ee8a8a2268d073d9b3d737`. The [application route](../../app/api/build/review/route.ts) still supplies null evidence. Only the [offline test](../../lib/build/serving-review-evidence.db.test.ts) calls the [adapter](../../lib/build/serving-review-evidence.ts).
 
 ## Contract

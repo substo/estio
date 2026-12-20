@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | The [browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) saved one comment and goal despite lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing and correction. | Verify live authorization, release changes and [owner review](2026-12-20-dearbuild/guidance-admission.md). Define which capture details the browser can report before enabling the pilot. |
+| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Rehearse release changes under the lease. Verify free-form capture, owner access and proposal review through the private interface. |
 | 4. Routing and releases | [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) separates the latest filing from earlier [inbox attempts](2026-12-20-dearbuild/inbox-and-launch.md), even after removal. The [simulated handoff](2026-12-20-dearbuild/routing-conditional-handoff.md) accepted one request from two competing consumers. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Test recovery across a real process restart before connecting a harness. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -106,13 +106,14 @@ The [3.2k1 release lock](2026-12-20-dearbuild/publication-admission.md) starts c
 
 The [3.2k2a server test](2026-12-20-dearbuild/serving-review-evidence.md) combined the database lock with the local release files. A tab opened on blue could not save after a switch to green. Restoring the original blue release did not revive that tab. A new Review could save. The test supplied the incoming request and the identity of the responding application independently. It did not use a browser.
 
-The [browser journey](2026-12-20-dearbuild/browser-proxy-journey.md) still uses a test table for release checks. The next test must connect these two paths. The [filing route test](2026-12-20-dearbuild/association-next-route.md) showed that Next.js can construct a local listener URL behind the proxy. Check the original request and the exact listener before accepting any internal URL. The public origin must remain Estio.
+The [3.2k2b browser test](2026-12-20-dearbuild/serving-review-runtime.md) connected Chrome, Caddy and Next.js to the real database lock on each local slot. Each database held one note after lost replies and an explicit retry. The old tab could not save after rollback. Ordinary Library visits received no Review assets in the fixture.
+
+Next.js reconstructed the URL with a local hostname. The adapter checks the original public Estio request, exact listener and response before it accepts that URL. The live handler still provides no evidence. The test simulated sign-in, capture and operator observations.
 
 A restore limited to the public and studio schemas omits the lock, even when the migration ledger lists it. Recreate it closed in isolation and discard old launch tickets before considering a new opening.
 
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
-| 3.2k2b | A | Use Chrome, Caddy, Next.js and the release lock on each slot. Verify the original request, responding build, one saved note after a lost reply and no Review code on ordinary visits. Reject old tabs after rollback. Keep capture independent. |
 | 3.2k3 | A | Rehearse the operator sequence under the release lease. Close before changing files or routes. Drain old tickets and verify both slots across cutover, rollback and a filtered restore. Reopen only after independent checks. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
@@ -150,18 +151,16 @@ The [3.5f4c1 database operation](2026-12-20-dearbuild/guidance-review-storage.md
 
 The [3.5f4c2 service](2026-12-20-dearbuild/guidance-owner-review.md) verifies the original owner before reading the proposal. The owner previews the exact feedback, rule, citations, outcome and new reason. A separate confirmation records the decision. Both outcomes make the new reason visible to the project. Only acceptance adds a rule to the Estio agent briefing. The test excluded the private observation, goal and filing history. A lost reply can lead to a receipt check without a second decision.
 
-**Before connecting the owner interface**, preserve the original submission evidence and review proof across restarts. The tests keep both in memory. An owner who reopens a filed comment needs to find the pending proposal without copying an event ID. Show the current filing separately from earlier submissions. Never reconstruct consent from a later version of the feature or let a receipt approve another proposal.
-
 The [3.5f4c3 approval check](2026-12-20-dearbuild/guidance-admission.md) now holds the release lock on the same connection that records the decision. Library saves, approvals and release switches use separate accounts. Reopening the same release invalidates outstanding previews. If the owner loses a reply after commit, recover the original receipt under fresh authorization. Never repeat an uncertain approval automatically.
 
-The original submission still needs its own release check in production. The approval service tests use the real database lock with simulated identity and release observations. Restarting PostgreSQL does not test the loss of the server's in-memory review evidence.
+The [3.5f4c4 and 3.5f4c5 tests](2026-12-20-dearbuild/guidance-evidence.md) reopened an original submission in a fresh process. The private evidence, feedback, draft and consent commit together. The owner has ten minutes to confirm a review. A failed decision consumes the confirmation. Check the receipt first. If no decision committed, preview again and request a new confirmation.
+
+**Before connecting the owner interface**, apply the release lock to the original submission. Let the owner find pending proposals from a filed comment without copying IDs. Separate the current filing from earlier submissions. Preserve receipt recovery after a correction. Restore private evidence and public histories from the same backup. A restore limited to the public and studio schemas cannot verify a decision.
 
 **Before activation or recovery**, verify the database roles, grants, trigger status and all linked histories against trusted evidence. The migration preserves earlier approvals. In the upgrade test, the reader still showed a synthetic unauthorized approval as active. Keep sharing and connected guidance disabled if an approval lacks independent evidence. Preserve records for review.
 
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
-| 3.5f4c4 | A | Retain private evidence at submission and use it to verify the exact original on review. Test interrupted writes, tampering, role separation and recovery. Keep private prose out of project records. |
-| 3.5f4c5 | A | Persist review issuance and single-use claims across processes. Test expiry, rotation, concurrent confirmations and recovery after rollback or lost replies. Require fresh confirmation if no committed receipt exists. |
 | 3.5f4d | A | Connect submission, pending proposal lookup, review and recovery behind a disabled private handler. Verify origin, current authority and both release locks. Preserve receipt recovery after correction or removal. |
 | 3.5f5 | S | Open proposals from the filed comment. Show who can read each new field. Start with empty fields. Separate sharing from approval. Preserve drafts and offer a receipt check after an uncertain reply. |
 | 3.5f6 | A | Verify the full flow through the owner interface and briefing. Check edition isolation, access loss, rollback readers and omission of private details. |
@@ -188,6 +187,18 @@ Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-re
 | 4.4 | A | 2.3, 2.5 | Consume the authoritative post-soak release manifest read-only. Track environment, current and previous serving revision and artifact identity. Verify containment with Git ancestry. Replace time-only deployment inference. Include external commits, repeated deliveries, failed switches, hotfixes and rollbacks. |
 | 4.5 | A | 4.4 | Trace changed files through old and new consumers, explicit links and affected features. Compare evidence, accepted criteria, tests and runtime checks. Record deployed code separately from verified behavior. Save bounded findings with citations and create a reviewable diff for contradictions. A rollback changes current observations and preserves intent. |
 | 4.6 | S | 4.5 | Use approved watched sources to investigate a specific evidence gap. Deduplicate by release, feature, source digest and analysis version. Respect the approved models, usage budget, pause and device readiness. Store dated citations. Treat external content as untrusted evidence. |
+
+### First routing milestone
+
+The [handoff rehearsal](2026-12-20-dearbuild/routing-conditional-handoff.md) tested two consumers and a lost reply. The test reconnected to PostgreSQL in the same process. Its simulated destination accepted one reference. The current [owner view](2026-12-20-dearbuild/owner-delivery-view.md) keeps earlier delivery evidence separate from the latest filing.
+
+| Step | Model | Owner outcome and checks |
+| --- | --- | --- |
+| 4.2a | A | Stop the consumer before dispatch, after dispatch and after acceptance. Start a fresh process with no local cache. Recover a verified receipt or show an unresolved attempt. Never send again on uncertainty. |
+| 4.2b | A | Inspect a destination without reading messages or sending a prompt. Require proof of the project, thread, worker, permissions and selected model. Keep unsupported harnesses disconnected. |
+| 4.3a | S | In a read-only preview, show the proposed discussion and why it matches. Distinguish an existing discussion, busy work, an idea, a new discussion and a choice for the owner. Never imply delivery. |
+
+For the first example, file a request on **Import video** and lose the reply. Correct the filing to **Search sources** before recovery. A late receipt must identify the earlier filing. The current filing must not inherit that receipt or trigger another send.
 
 **Exit checks.** Replay a duplicate event, a busy thread, two goals on one page, an uncertain send and an offline Mac. Expect one delivered instruction per confirmed event or a visible reconciliation hold. Replay a release twice and an earlier rollback. The next briefing must cite the serving behavior, preserve the decision and flag missing proof. Include an external change with no Build job. No fixture may merge, push or deploy.
 

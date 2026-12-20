@@ -1,5 +1,7 @@
 # DearBuild 3.2j2b · Library Review through Chrome, Caddy and Next
 
+The [current runtime test](serving-review-runtime.md) replaces the test admission table below with the release lock and local serving evidence. Authentication and capture remain simulated.
+
 Local test on `t3/offline-browser-proxy-test` from `f84bccb7066ab0d210ba1c0fab83e1176b75781c`. **Keep Review disabled.** The application still has no approved source of launch or capture evidence.
 
 ## What runs

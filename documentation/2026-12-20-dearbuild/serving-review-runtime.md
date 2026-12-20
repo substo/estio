@@ -48,3 +48,9 @@ Staged code tree `67c38f495c39153e955f3ef38e1fa048848719c2` passed 16 TLS tests,
 The revision is the staged Git tree. The timestamp, preceding release, route metadata, startup handoff and Studio merge receipt are fixture inputs. The operator uses a startup report in place of a real uncached deployment probe. The test does not verify every server chunk, release lease, edge transformations or production listener isolation. The rollback withdraws and restores the local link under a closed gate. It does not switch live traffic.
 
 Clerk, the Library data, host signals and capture are synthetic. This test cannot prove a real user's identity, continued visibility or independent production capture. The fixture builds only its isolated Next routes. No live service, shared database, agent work, activation or deployment participates.
+
+## Combined verification
+
+Local candidate `30670b9d` includes the runtime changes from `150310dc` and the [private evidence migration](guidance-evidence.md) from `232a6008`. The combined run used the committed tree `f73f2dfe`. The isolated runtime command with `--all` passed 16 TLS tests, 14 Chrome tests on each slot and 129 serial regressions. All five Caddy contracts passed. No test skipped. Focused strict TypeScript passed. The direct listener results above come from the earlier task run.
+
+The tests used a temporary verified Caddy executable, private Prisma generation and disposable PostgreSQL. The existing `SetNull` warning remains. No application deployment or live traffic took part.

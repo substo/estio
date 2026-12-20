@@ -1,5 +1,7 @@
 # Original owner review of one Library decision · 3.5f4c2
 
+The [durable evidence service](guidance-evidence.md) replaces the in-memory originals and review proofs described below. Use its key rotation and recovery procedure.
+
 Local candidate from `0d5ee3ae4ecb1ce348d456fabad74dbf97af0324`. **Keep sharing and review disconnected.** The [server operation](../../lib/build/review-guidance-owner.ts) has no route, UI, switch or production dependencies. It calls the existing [restricted operation](guidance-review-storage.md). No schema, migration, runtime grant or independent Product operation changed.
 
 **Update after 3.5f4c3.** The [approval admission reader](guidance-admission.md) replaces the simulated admission row and the injected `readAdmission` dependency described below. Keep `readRelease` independent. The original submission and proof retention still use test data.

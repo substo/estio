@@ -63,3 +63,11 @@ Staged code tree `e737204e898e91eac1c429256a12179ccaf55902` passed **352 tests w
 - A new process reopened a real submission. A new process could not reuse a claim after decision rollback. Separate processes confirmed the same dismissal concurrently. One discarded its reply. Another recovered the same receipt. A release closure withheld the acceptance reply after commit. A fresh process recovered it under a new authorized session.
 - Correction, removal, rename, revocation, key rotation, PostgreSQL restart and filtered restore exercised the recovery boundary. After restoring public and studio alone, even fresh admission could not restore approval access. The matching private archive restored both receipts. Tampering with the original capture, filing prefix, consent, issuance or claim blocked recovery after correction.
 - The Estio briefing retained exactly the accepted decision, reason, decision revision 2 and feedback revision 1. It excluded the dismissed rule and private evidence. Substo received neither decision.
+
+## Combined verification
+
+Local candidate `30670b9d` includes the evidence service from `232a6008` and the [two-slot runtime changes](serving-review-runtime.md) from `150310dc`. All 308 tests in the integration selection passed with zero skips. The selection extended the [approval admission suites](guidance-admission.md) with grant, authority, host gate, note storage, association storage, history and the [capture and reopen journey](capture-reopen.md). The runtime suite ran separately and overlaps this selection.
+
+All five private clients passed validation and generation with the existing `SetNull` warning. The migration rehearsal passed on empty, populated, repeated and restored fixtures. The filtered restore excluded the private schema as expected. The owner test recovered both decision receipts after restoring the matching private evidence and reopening admission. The Estio briefing preserved both citations and excluded private evidence. The browser test reopened the original and located the control.
+
+Strict TypeScript passed across 384 DearBuild and Form inputs and their imports. The compiler used a 3 GiB heap limit. Checks used isolated clients, disposable PostgreSQL and simulated authorization. Production permissions, key custody and backup coverage remain unverified.

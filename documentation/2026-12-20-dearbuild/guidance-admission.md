@@ -1,5 +1,7 @@
 # Admission for Library owner decisions · 3.5f4c3
 
+The [restart test](guidance-evidence.md) now verifies the retained original, single-use claim and committed receipt across independent server processes. Submission still needs its own release check.
+
 Local candidate from `6d44607ca7fae979253560696916d7eebddf06b9`. **Keep sharing and approval disconnected.** This change provides no endpoint, production login, runtime grants, switch or deployment change.
 
 ## Transaction boundary
