@@ -165,11 +165,16 @@ test("bearer roles fail closed before parsing or data access and rotate independ
     delete env.BUILD_WORKER_SECRET;
     Object.assign(env, valid);
   }
-  env.DEARBUILD_OWNER_LOOKUP_ONLY = "1";
+  for (const setting of ["1", "invalid"]) {
+    env.DEARBUILD_OWNER_LOOKUP_ONLY = setting;
+    await check(worker, "Bearer " + secret);
+    await check(external, "Bearer " + reporting);
+    await check(worker, "Bearer " + reporting);
+    await check(external, "Bearer " + secret);
+  }
+  env.DEARBUILD_OWNER_LOOKUP_ONLY = "0";
   await check(worker, "Bearer " + secret, true);
   await check(external, "Bearer " + reporting, true);
-  await check(worker, "Bearer " + reporting);
-  await check(external, "Bearer " + secret);
   delete env.DEARBUILD_OWNER_LOOKUP_ONLY;
   for (const invalid of [undefined, "", "bad id", "-mac", "m".repeat(121)]) {
     env.BUILD_WORKER_ID = invalid;

@@ -1,6 +1,12 @@
 # DearBuild owner lookup trial
 
-20 December 2026. Local server candidate for the first lookup in the [owner trial](../dearbuild-implementation-plan.md#first-owner-trial). **Disabled. Hold activation.** The local [Product interface](owner-lookup-ui.md) checks the first response before opening the trial or the normal workspace.
+20 December 2026. Private read-only release for the [owner trial](../dearbuild-implementation-plan.md#first-owner-trial). The local [Product interface](owner-lookup-ui.md) checks the first response before opening the trial or the normal workspace.
+
+## Release controls
+
+The owner authorized one pilot membership. Migration `20261220110000_dearbuild_lookup_owner` counts all Estio platform administrators, including unlinked accounts. It enrolls the sole administrator once, only with a Clerk ID and no previous pilot memberships. It leaves a missing or ambiguous owner, or a previous revocation, untouched. It creates no sample data. An empty Product list is valid. Do not copy fixture decisions to production.
+
+Set `DEARBUILD_OWNER_LOOKUP_ONLY=1` in the canonical production environment before fingerprinting. Verify that write switches and agent credentials remain off. Check the owner view after sign-in. Check denial for a signed-out request. For emergency closure, set the value to `closed` and redeploy. Removing this setting restores the normal operator API.
 
 ## Server boundary
 
@@ -12,7 +18,7 @@ The server checks the original request headers and session around account lookup
 
 The trial denies normal operator and Design access, identity confirmation, process assignment, filing, Review, Talk, Start, queue commands and other memory actions. The administrator page shell still uses its existing gate. The API supplies no workspace snapshot, automatic archive, worker settings, transcripts, unscoped job links or files.
 
-**Stop and verify workers and delivery independently before any trial.** Queue pause alone is insufficient. The mode cannot stop running work, other servers, CLI writers or the separate worker and external reporting APIs. Their credentials retain their existing authority.
+**Stop and verify workers and delivery independently before any trial.** Queue pause alone is insufficient. Lookup and invalid settings reject worker and external reporting requests before parsing the body. They also disable Library Review. This cannot stop work that has already started, another server or a direct database writer.
 
 ## Browser contract
 
