@@ -90,6 +90,14 @@ export function normalizeLibraryReviewSelection(input: unknown): LibraryReviewSe
   }
 }
 
+/** History and read-only handoffs must already be in saved thousandths. */
+export function savedLibraryReviewSelection(input: unknown) {
+  const saved = normalizeLibraryReviewSelection(input);
+  if (saved?.kind !== "element") return saved;
+  const { x, y } = (input as typeof saved).placement.position;
+  if (Object.is(saved.placement.position.x, x) && Object.is(saved.placement.position.y, y)) return saved;
+}
+
 const draftFields = ["comment", "selection"];
 
 function normalizeDraft(fields: Record<string, unknown>): LibraryReviewNoteDraft | undefined {

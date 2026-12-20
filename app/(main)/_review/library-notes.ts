@@ -3,7 +3,7 @@ import type {
   BindLibraryReviewSave, LibraryReview, receiveLibraryReviewWithNotes, receiveReservedLibraryReviewWithNotes, ReviewHost,
 } from "@/lib/build/review-handshake";
 import type { LibraryDocumentSource } from "./library-evidence";
-import { initialOwner } from "./library-owner";
+import { pinLibraryDocument, type Evidence } from "./library-document";
 
 export type Picker = {
   Selection: typeof import("./library-picker").LibraryReviewSelection;
@@ -13,7 +13,6 @@ export type Picker = {
 
 type Receive = typeof receiveLibraryReviewWithNotes;
 type Session = { review: LibraryReview; access: AbortSignal; bindSave: BindLibraryReviewSave };
-type Evidence = Omit<NonNullable<ReturnType<LibraryDocumentSource>>, "takeReference">;
 type ReceiverArgs = [host: ReviewHost, owner: Document, status: HTMLElement,
   ready: (review: LibraryReview, access: AbortSignal) => void, mount: (picker: Picker) => void];
 
@@ -39,40 +38,10 @@ async function receiveVerifiedNotes<T extends Evidence>(
   receive: (host: ReviewHost, ready: Parameters<Receive>[1], pause: (value: boolean) => void, evidence: T) => Promise<void>,
   ...[host, owner, status, ready, mount]: ReceiverArgs
 ) {
-  const root = status.closest("main");
-  const application = root?.closest<HTMLElement>("[data-app-shell]");
-  if (!root || !application || !application.isConnected || application.inert || root.dataset.libraryView !== "sources") return;
-
-  const lost = new AbortController();
-  const stop = () => lost.abort();
-  const lifetime = AbortSignal.any([host.signal, lost.signal]);
-  const evidence = source(document, lifetime);
-  if (!evidence || evidence.revoked.aborted) return stop();
-  const signal = AbortSignal.any([lifetime, evidence.revoked]);
-  const context = () => {
-    if (signal.aborted || initialOwner() !== owner || !application.isConnected ||
-        status.closest("main") !== root || root.closest("[data-app-shell]") !== application ||
-        root.dataset.libraryView !== "sources") throw new Error("Library unavailable");
-    return { root, routeTemplate: "/studio/library", view: root.dataset.libraryView };
-  };
-  const current = () => {
-    try {
-      context();
-      if (evidence.isCurrent() === true && !signal.aborted) return true;
-    } catch { /* Missing evidence is terminal. */ }
-    stop();
-    return false;
-  };
-  if (!current() || !host.current()) return stop();
-
-  // Invalidate even a change and reversal between promise continuations.
-  const observer = new MutationObserver(records => {
-    if (records.some(record => record.target === root && record.type === "attributes")) stop();
-    else current();
-  });
-  observer.observe(application, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-library-view"] });
-  signal.addEventListener("abort", () => { observer.disconnect(); stop(); }, { once: true });
-
+  const pinned = pinLibraryDocument(host, owner, status, source);
+  if (!pinned) return;
+  const { application, evidence, signal, pinnedHost, context, current, stop } = pinned;
+  const checkDocument = () => pinned.checkDocument(attempt.signal);
   let transport: LibraryReviewTransport | undefined;
   let session: Session | undefined;
   let attempt = new AbortController();
@@ -85,20 +54,6 @@ async function receiveVerifiedNotes<T extends Evidence>(
     if (transport) transport.suspensionChanged(paused);
     else if (!paused && session) void prepare(session);
   }
-
-  // A slow reader must neither extend a pause nor close a newer attempt.
-  const checkDocument = async () => {
-    const active = AbortSignal.any([signal, attempt.signal]);
-    if (active.aborted || !current() || !host.current()) return false;
-    const timeout = AbortSignal.timeout(8_000);
-    timeout.addEventListener("abort", stop, { signal: active });
-    try {
-      const match = await evidence.check(AbortSignal.any([active, timeout]));
-      return !active.aborted && !timeout.aborted && match === true && current() && !!host.current();
-    } finally {
-      timeout.removeEventListener("abort", stop);
-    }
-  };
 
   const prepare = async ({ review, access, bindSave }: Session) => {
     const active = AbortSignal.any([access, signal, attempt.signal]);
@@ -132,7 +87,6 @@ async function receiveVerifiedNotes<T extends Evidence>(
     }
   };
 
-  const pinnedHost = { ...host, signal, current: () => current() ? host.current() : null };
   try {
     await receive(pinnedHost, (review, access, bindSave) => {
       access.addEventListener("abort", stop, { once: true });

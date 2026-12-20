@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isPlacementKey } from "./library-pin-resolution";
-import { isLibraryReviewEventId, isLibraryReviewProse, normalizeLibraryReviewSelection } from "./review-note";
+import { isLibraryReviewEventId, isLibraryReviewProse, savedLibraryReviewSelection } from "./review-note";
 
 const eventId = z.string().refine(isLibraryReviewEventId);
 const recordedAt = z.string().datetime({ precision: 3 });
@@ -31,12 +31,8 @@ export type RecentReviewNotes = z.infer<typeof recentReviewNotes>;
 // The capture normalizer accepts raw pointer positions. History must already
 // contain the saved thousandths. Never silently move a pin while reading it.
 const selection = z.unknown().transform((input, ctx) => {
-  const saved = normalizeLibraryReviewSelection(input);
-  if (saved && saved.kind !== "element") return saved;
-  if (saved) {
-    const { x, y } = (input as typeof saved).placement.position;
-    if (Object.is(saved.placement.position.x, x) && Object.is(saved.placement.position.y, y)) return saved;
-  }
+  const saved = savedLibraryReviewSelection(input);
+  if (saved) return saved;
   ctx.addIssue({ code: "custom", message: "Invalid saved selection" });
   return z.NEVER;
 });
