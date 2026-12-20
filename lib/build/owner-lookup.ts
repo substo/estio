@@ -23,7 +23,7 @@ async function authority(actor: BuildAdmin) {
   return rows[0];
 }
 
-export async function pinOwnerLookup(request: Request, issue: () => Promise<BuildAdmin | null>) {
+export async function pinOwnerLookup(request: Request, issue: () => Promise<BuildAdmin | null>, expectedSessionId?: string) {
   const h = request.headers, host = h.get("host"), origin = getHostOrigin(host);
   const original = JSON.stringify([...h]);
   if (!origin || resolveHostBrand(host, getHostBrandConfig()) !== "estio" ||
@@ -32,6 +32,7 @@ export async function pinOwnerLookup(request: Request, issue: () => Promise<Buil
       (h.has("origin") && h.get("origin") !== origin) ||
       (request.method === "POST" && (!sameOrigin(request) || request.bodyUsed))) throw new BuildForbidden();
   const initial = await activeOwnerSession();
+  if (expectedSessionId !== undefined && initial.sessionId !== expectedSessionId) throw new BuildForbidden();
   const actor = await issue();
   if (!actor || actor.clerkUserId !== initial.userId) throw new BuildForbidden();
 

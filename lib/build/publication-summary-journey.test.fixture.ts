@@ -7,7 +7,7 @@ import { publicationSummaryFor, type PublicationEdition, type PublicationSummary
 import type { Publication } from "./release-publication";
 
 export async function publicationHistory(t: TestContext, bin: string) {
-  const { admin, db, sql, session, blocked, run, now, publish, setup, close } = await publicationFixture(t, bin);
+  const { admin, db, sql, session, request, ambient, blocked, run, now, publish, setup, close } = await publicationFixture(t, bin);
   const { retainPublicationMap, loadPublicationMap, summarizePublicationMaps } = await import("./publication-map");
   const { confirmProductIdentity } = await import("./product-identity-store");
   const { activeOwnerSession } = await import("./review-note-history");
@@ -127,5 +127,7 @@ export async function publicationHistory(t: TestContext, bin: string) {
     };
   }
 
-  return { connect, checkPublic, state, session, blocked, run, times: [first.observedAt, second.observedAt, rollback.observedAt] };
+  const history = { pairs, keyId: keys.active.id, key: bytes.toString("hex") };
+  return { connect, checkPublic, state, session, blocked, run, request, ambient, history,
+    times: [first.observedAt, second.observedAt, rollback.observedAt] };
 }

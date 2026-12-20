@@ -8,8 +8,9 @@ import { ownerOverview, ownerOverviewRequest } from "@/lib/build/product-overvie
 import { ownerRequestActor, readOwnerRequest } from "@/lib/build/owner-request";
 import { readPendingDecisions } from "@/lib/build/pending-decisions";
 import { pendingDecisions, pendingDecisionsRequest } from "@/lib/build/pending-decisions-api";
-import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
+import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, publicationOwnerRequest, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
+import { pinPublicationOwner } from "@/lib/build/publication-owner";
 import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail } from "@/lib/build/review-history-api";
 import { readLibraryNoteFeatures } from "@/lib/build/review-note-features";
 import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/review-note-features-api";
@@ -30,7 +31,7 @@ const headers = { "Cache-Control": "private, no-store" };
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
   recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest, routingPreviewRequest,
-  featureCommentsRequest,
+  featureCommentsRequest, publicationOwnerRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
   z.object({ action: z.literal("write"), target: ownerMemoryTarget,
@@ -87,10 +88,15 @@ export async function POST(request: Request) {
         current.sessionId !== initial.sessionId) throw new BuildForbidden();
     if (process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1") return failure(404, "Product memory disabled");
 
+    const entry = { request, actor, sessionId: initial.sessionId };
+    const comparison = await pinPublicationOwner(entry);
     let input: OwnerMemoryRequest;
     try { input = await readOwnerRequest(request, ownerMemoryRequest); }
     catch { return failure(400, "Invalid product memory request"); }
-    const entry = { request, actor, sessionId: initial.sessionId };
+    if (input.action === "publication-summary") {
+      const summary = await comparison?.(input.edition);
+      return summary ? Response.json(summary, { headers }) : failure(503, "Product memory unavailable");
+    }
     if (input.action === "feature-comments") {
       const result = await readFeatureComments(input.target, entry, input.after);
       if (result === "conflict") return failure(409, "Product memory conflict");

@@ -5,6 +5,7 @@ import type { FeatureCommentsRequest } from "./feature-comments-api";
 import type { PendingDecisionsRequest } from "./pending-decisions-api";
 import type { OwnerDiscussionsRequest } from "./subject-discussions-api";
 import type { OwnerOverviewRequest } from "./product-overview-api";
+import { publicationEdition } from "./publication-summary-api";
 import type { ReviewHistoryRequest } from "./review-history-api";
 import type { ReviewNoteFeaturesRequest } from "./review-note-features-api";
 import type { RoutingPreviewRequest } from "./routing-owner-preview-api";
@@ -19,7 +20,11 @@ export const ownerMemoryTarget = z.discriminatedUnion("kind", [
   scope.extend({ kind: z.literal("process"), subjectId: processId }),
 ]);
 export type OwnerMemoryTarget = z.infer<typeof ownerMemoryTarget>;
+export const publicationOwnerRequest = z.object({
+  action: z.literal("publication-summary"), edition: publicationEdition,
+}).strict();
 export type OwnerMemoryRequest =
+  | z.infer<typeof publicationOwnerRequest>
   | OwnerBriefingPreviewRequest
   | FeatureCommentsRequest
   | OwnerOverviewRequest
