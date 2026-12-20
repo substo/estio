@@ -21,3 +21,21 @@ node --require ./offline.cjs --import tsx --test --test-timeout=90000 --test-con
 ```
 
 The check uses simulated sign-in, synthetic data and one browser engine. Live sign-in, physical touch, assistive technology and deployment are outside this run.
+
+## Combined verification
+
+Local candidate `1ae1f791` includes the view from `26d58dff` and the [owner guidance journey](guidance-owner-journey.md). The combined run passed 92 tests with zero skips. Strict TypeScript passed across 401 matching inputs. The checks overlap the earlier view tests.
+
+- Returning from guidance required a fresh delivery check. A filing correction discarded the earlier advice. The refreshed view showed the evidence from the same response as the advice.
+- Closing the preview discarded obsolete replies. Access denial still cleared the private view. The keyboard checks covered drafts and focus at 390 and 1440 pixels.
+- The owner journeys used actual handlers, simulated sign-in, offline Chrome and disposable PostgreSQL. Separate tests exercised the briefing reader and the content-free discussion inspection. No live discussion was inspected.
+
+Use the same archive procedure with a private home and the legacy and current clients. The existing Prisma `SetNull` warning remains. Select the following files for the combined run.
+
+```zsh
+suites=(
+  'app/(main)/dearbuild/'{review-note-filing,guidance,saved-comments,guidance-owner-journey,compare-owner-journey,filing-owner-journey,filed-comments-owner-journey}.browser.test.ts
+  lib/build/{routing-owner-status.db,routing-owner-preview-api,routing-owner-status-api,routing-inspection.db,review-guidance-http.db,agent-briefing.db}.test.ts
+)
+node --require ./offline.cjs --import tsx --test --test-timeout=150000 --test-concurrency=1 "${suites[@]}"
+```

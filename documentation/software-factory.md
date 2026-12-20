@@ -208,7 +208,9 @@ The test used a browser report for the selection. The server verified the sessio
 
 To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. Use [Older comments and Newer comments](2026-12-20-dearbuild/feature-comments-paging-view.md) to browse up to 20 references per page. An empty page can still have older entries. A warning identifies missing evidence. Choose **Refresh filed comments** to return to the newest page. A changed filing requires a new selection.
 
-Select **Check delivery** in **Saved comments** to see the last checked assignment and any earlier delivery evidence. After a filing change, select **Refresh delivery**. A confirmation for an earlier assignment stays with that change. The check sends no message and starts no work.
+In the offline pilot, open **Saved comments** and select an original comment. Choose **Check delivery**, then [**Preview routing**](2026-12-20-dearbuild/routing-owner-preview-view.md). **Routing advice** explains what needs attention. **Delivery evidence** shows any earlier attempt or receipt. The preview sends no message and starts no work.
+
+For example, a comment can move from **Import video** to **Search sources** while a reply is missing. The earlier attempt still concerns **Import video**. Choose **Refresh delivery** after a correction. Choose **Preview routing** again to check the new filing. Closing the check preserves the filing draft and recovery details.
 
 In the [offline owner view](2026-12-20-dearbuild/guidance-view.md), open **Saved comments → Project guidance**. Choose **Write project submission**. The four fields start empty. The project can read the feedback, proposed rule and both reasons after sharing. Keep private details out of those fields and the review reason.
 
