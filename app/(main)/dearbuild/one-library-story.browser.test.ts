@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createSecretKey, randomBytes } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { guidancePath, sharePath } from "@/lib/auth/host-routing-policy";
-import { ownerBriefingPreview } from "@/lib/build/briefing-preview-api";
+import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
+import { pinFirstPrompt, pinPolicy } from "@/lib/build/pin-first-prompt.test.fixture";
 import { ownerIdentityReceipt } from "@/lib/build/product-identity-api";
 import { ownerMemoryPage } from "@/lib/build/product-memory-api";
 import { ownerOverview } from "@/lib/build/product-overview-api";
@@ -31,6 +32,8 @@ const reason = "Private filing reason", outcome = "Private filing outcome";
 async function prepare(t: TestContext) {
   const web = await webFixture(t);
   const fixture = await reviewFixture(t, bin!, true);
+  // Bootstrap a paused, synthetic review profile before the initial inventory scan.
+  await fixture.db.buildControl.create({ data: { projectId: fixture.admin.project.projectId, ...pinPolicy } });
   const capture = await captureReopen(t, fixture, "both");
   const { release, feature, db } = capture;
   const sharing = await sharingEvidence(t, fixture);
@@ -130,6 +133,9 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
   const rule = { kind: "decision", text: decision.text, reason: approval };
   const guidance = { ...rule, citation: { ...scope, ...accepted }, feedbackCitation: { ...scope, ...original } };
   const { readAgentBriefing } = await import("@/lib/build/agent-briefing");
+  const hidden = ["Private observation", "Add source duplicated", "Private goal", "Café", reason, outcome, eventId,
+    reviewed.consentId, reviewRef, reviewed.feedback.submissionId, reviewed.feedback.eventId, proposal.draftEventId,
+    reviewEventId, feedback.text, feedback.reason, decision.reason];
   async function checkBriefing(approved: boolean) {
     for (const app of ["estio", "substo"] as const) {
       const result = await readAgentBriefing({ app, question, selection: { ...target, app } });
@@ -145,9 +151,7 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
       const line = promptBlock.match(/\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/);
       assert.ok(line);
       assert.deepEqual(JSON.parse(line[1]), data);
-      for (const value of ["Private observation", "Private goal", reason, outcome, eventId, reviewed.consentId, reviewRef,
-        reviewed.feedback.submissionId, reviewed.feedback.eventId, proposal.draftEventId, reviewEventId,
-        feedback.text, feedback.reason, decision.reason, ...(visible ? [] : [decision.text, approval, original.recordId, accepted.recordId])])
+      for (const value of [...hidden, ...(visible ? [] : [decision.text, approval, original.recordId, accepted.recordId])])
         assert.ok(!promptBlock.includes(value), "Private or inactive evidence in briefing");
     }
   }
@@ -169,7 +173,7 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
   assert.partialDeepStrictEqual(consents[0], { eventId, consentId: reviewed.consentId, classificationRevision: 1,
     classification: { eventId, revision: 1, featureId: target.id, featureRevision: target.revision, reason, outcome },
     feedbackEventId: reviewed.feedback.eventId, draftEventId: reviewed.decision.eventId, review: { eventId: reviewEventId } });
-  return { original, accepted, guidance, reviewEventId, feedbackEventId: reviewed.feedback.eventId, draftEventId: proposal.draftEventId };
+  return { original, accepted, guidance, hidden, reviewEventId, feedbackEventId: reviewed.feedback.eventId, draftEventId: proposal.draftEventId };
 }
 
 async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<typeof fileOriginal>>,
@@ -209,6 +213,7 @@ async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<t
   }
   await edition.selectOption("estio");
   await selectLibraryAlias(visit, target);
+  let chosen: OwnerBriefingPreviewRequest | undefined;
   for (const app of ["estio", "substo"] as const) {
     if (app === "substo") await edition.selectOption(app);
     const selection = { ...target, app };
@@ -237,6 +242,7 @@ async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<t
         assert.ok(!visible.includes(value));
       continue;
     }
+    chosen = ownerBriefingPreviewRequest.parse(call.input);
     await panel.getByText(decision.text, { exact: true }).waitFor();
     await panel.locator("summary").filter({ hasText: "Reason and citations" }).press("Enter");
     await panel.getByText(approval, { exact: true }).waitFor();
@@ -266,9 +272,12 @@ async function lookup(t: TestContext, owner: Owner, target: Awaited<ReturnType<t
   }
   assert.equal(await noMoreCalls(), 10);
   assert.deepEqual(ownerRecords(owner.fixture.sql), before);
+  assert.ok(chosen?.selection);
+  await page.close();
+  return { question: chosen.question, selection: chosen.selection };
 }
 
-test("one Add source pin becomes separately approved Estio guidance in lookup-only Workspace", {
+test("one Add source pin reaches lookup-only Workspace and a separately authorized first prompt", {
   skip: !bin, timeout: 90_000,
 }, async t => {
   const owner = await storyOwner(t);
@@ -284,5 +293,30 @@ test("one Add source pin becomes separately approved Estio guidance in lookup-on
   await noWork();
   const published = await publish(owner, target);
   await noWork();
-  await lookup(t, owner, target, published);
+  const choice = await lookup(t, owner, target, published);
+  await noWork();
+
+  // End the interactive trial. No browser actor, cookies or lookup permission
+  // authorize the separate offline run. Leave every write switch off.
+  delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
+  owner.session.userId = "";
+  owner.session.isAuthenticated = false;
+  const before = ownerRecords(owner.fixture.sql);
+  const { internalUserId, clerkUserId } = owner.admin;
+  const { projectId, releaseRevision } = saved;
+  const { promptBlock, ...data } = await pinFirstPrompt(t, { internalUserId, clerkUserId, projectId },
+    releaseRevision, control[0].revision, choice.question, choice.selection);
+  const { guidance, hidden } = published;
+  assert.deepEqual(data, {
+    status: "found", reason: null, match: "explicit", incomplete: true,
+    subject: { ...target, app: "estio", name: "Import video", kind: "feature", scope: "both" },
+    scopes: [{ app: "estio", omitted: 0, accepted: [{ ...guidance, citation: { ...guidance.citation, projectId },
+      feedbackCitation: { ...guidance.feedbackCitation, projectId } }] }, { app: "both", omitted: 0, accepted: [] }],
+    openWork: { status: "unknown", reason: null, items: [] }, release: { status: "unknown" },
+  });
+  assert.deepEqual(JSON.parse(promptBlock.split("\n").at(-2)!), data);
+  assert.doesNotMatch(promptBlock, /private-|clerk|threadId|grantId|questionId|Add source|substo/i);
+  for (const value of [...hidden, question]) assert.ok(!promptBlock.includes(value), "Unexpected disclosure in first prompt");
+  assert.deepEqual(ownerRecords(owner.fixture.sql), before);
+  await noWork();
 });
