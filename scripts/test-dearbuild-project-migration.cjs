@@ -26,6 +26,7 @@ const consent = migration("20261220020000_dearbuild_review_guidance_consent");
 const guidanceGuard = migration("20261220030000_dearbuild_guidance_storage_guard");
 const guidanceReview = migration("20261220040000_dearbuild_guidance_review");
 const admission = migration("20261220050000_dearbuild_publication_admission");
+const guidanceAdmission = migration("20261220060000_dearbuild_guidance_admission");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -429,6 +430,14 @@ function checkClosedAdmission(db) {
     FROM review_admission.gate`), "t");
 }
 
+function checkGuidanceAdmission(db) {
+  assert.equal(sql(db, `SELECT prosecdef AND provolatile = 'v'
+    AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp', 'row_security=off']
+    AND NOT EXISTS (SELECT FROM aclexplode(proacl) WHERE grantee <> proowner)
+    AND NOT has_function_privilege('legacy',oid,'EXECUTE')
+    FROM pg_proc WHERE oid='review_admission.sample_guidance()'::regprocedure`), "t");
+}
+
 function installAdmission(db, all) {
   const before = snapshot(db, all, false);
   const source = fs.readFileSync(admission, "utf8");
@@ -436,6 +445,18 @@ function installAdmission(db, all) {
   assert.equal(sql(db, "SELECT to_regnamespace('review_admission') IS NULL"), "t");
   apply(db, admission);
   rejected(db, source, "already exists");
+  const previous = `SELECT oid, pg_get_functiondef(oid), proacl FROM pg_proc
+    WHERE pronamespace = 'review_admission'::regnamespace AND proname <> 'sample_guidance' ORDER BY oid`;
+  const functions = sql(db, previous);
+  const gate = sql(db, "SELECT xmin, * FROM review_admission.gate");
+  const addition = fs.readFileSync(guidanceAdmission, "utf8");
+  rejected(db, addition.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, "SELECT to_regprocedure('review_admission.sample_guidance()') IS NULL"), "t");
+  apply(db, guidanceAdmission);
+  rejected(db, addition, "already exists");
+  assert.equal(sql(db, previous), functions);
+  assert.equal(sql(db, "SELECT xmin, * FROM review_admission.gate"), gate);
+  checkGuidanceAdmission(db);
   checkClosedAdmission(db);
   assert.deepEqual(snapshot(db, all, false), before);
 }
@@ -618,6 +639,7 @@ async function main() {
       assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
       checkGuidanceReview("after_restore");
       checkClosedAdmission("after_restore");
+      checkGuidanceAdmission("after_restore");
       checkOwnership("after_restore");
       checkConstraints("after_restore");
       await preLaunchClient("after_restore", PreLaunch);

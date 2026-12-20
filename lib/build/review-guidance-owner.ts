@@ -7,7 +7,8 @@ import { z } from "zod";
 import { readOwnerRequest } from "./owner-request";
 import { BuildForbidden } from "./project-access";
 import { publication, type Publication } from "./release-publication";
-import { consentRow, currentComparison, guidanceAdmission, guidanceCopy, verifyPair, type GuidanceDependencies } from "./review-guidance";
+import { consentRow, currentComparison, guidanceAdmission, guidanceCopy, verifyPair } from "./review-guidance";
+import { readGuidanceAdmission } from "./review-guidance-admission";
 import { isLibraryReviewEventId, isLibraryReviewProse } from "./review-note";
 import type { AssociationScope } from "./review-note-association-storage";
 import { pinLibraryOwner, type SavedNote } from "./review-note-history";
@@ -31,7 +32,8 @@ export type OriginalGuidance = {
 };
 
 type Proof = Readonly<{ issued: string; fresh: string; claimed: boolean }>;
-export type OwnerReviewDependencies = GuidanceDependencies & Readonly<{
+export type OwnerReviewDependencies = Readonly<{
+  key: KeyObject;
   client: PrismaClient;
   // Identify the running artifact independently of deployment admission.
   readRelease(): Promise<Publication | null>;
@@ -220,13 +222,14 @@ async function decide(tx: Tx, owner: Owner, note: SavedNote, input: Input, admis
 /** Internal only. The association envelope supplies authentication, never dispatch. */
 export async function libraryGuidanceOwnerReview(request: Request, deps: OwnerReviewDependencies) {
   try {
-    const { client, key, readAdmission } = deps;
+    const { client, key } = deps;
     requireEvidence(key instanceof KeyObject && key.type === "secret" && key.symmetricKeySize === 32);
     const owner = await pinLibraryOwner(request, client);
-    const initial = guidanceAdmission.parse(await readAdmission());
+    const initial = await readGuidanceAdmission({ client });
+    requireEvidence(initial);
     const checkAdmission = async (tx?: Tx) => {
       await reviewer(tx ?? client);
-      requireEvidence(same(initial, guidanceAdmission.parse(await readAdmission(tx))));
+      requireEvidence(same(initial, await readGuidanceAdmission(tx ? { tx } : { client })));
       requireEvidence(same(initial.serving, publication.parse(await deps.readRelease())));
     };
     const check = async (tx?: Tx) => {

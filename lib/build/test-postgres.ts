@@ -47,6 +47,10 @@ export async function buildTestDatabase(t: TestContext, bin: string, restrictedO
   ]) {
     sql(...owner, "-f", `prisma/migrations/${migration}/migration.sql`);
   }
+  const installAdmission = () =>
+    sql(...owner, "-f", "prisma/migrations/20261220050000_dearbuild_publication_admission/migration.sql");
+  const installGuidanceAdmission = () =>
+    sql(...owner, "-f", "prisma/migrations/20261220060000_dearbuild_guidance_admission/migration.sql");
   if (restrictedOwner === "admission") {
     sql("-c", `CREATE ROLE estio_review_app LOGIN NOINHERIT;
       CREATE ROLE estio_review_operator LOGIN NOINHERIT;
@@ -58,7 +62,7 @@ export async function buildTestDatabase(t: TestContext, bin: string, restrictedO
       GRANT INSERT ON "BuildReviewNote" TO estio_review_app;
       ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT ALL ON TABLES TO estio_review_app;
       ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT EXECUTE ON FUNCTIONS TO serving`);
-    sql(...owner, "-f", "prisma/migrations/20261220050000_dearbuild_publication_admission/migration.sql");
+    installAdmission();
   }
   const login = restrictedOwner === "admission" ? "estio_review_app" : "fixture";
   const url = `postgresql://${login}@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
@@ -66,7 +70,7 @@ export async function buildTestDatabase(t: TestContext, bin: string, restrictedO
   process.env.BUILD_RELEASE_MANIFEST = dir + "/absent";
   const { default: db } = await import("../db");
   disconnect = () => db.$disconnect();
-  return { db, sql, url, dir, pg, socket };
+  return { db, sql, url, dir, pg, socket, installAdmission, installGuidanceAdmission };
 }
 
 // Simulate only framework request context. Use the real gate, account query,

@@ -1,71 +1,28 @@
 import assert from "node:assert/strict";
 import { createSecretKey, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { PrismaClient, type BuildReviewGuidanceReview } from "@prisma/client";
+import type { BuildReviewGuidanceReview } from "@prisma/client";
 import { associationUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
 import type { OriginalGuidance, OwnerReviewDependencies } from "./review-guidance-owner";
 import { guidanceReviewFixture } from "./review-guidance.test.fixture";
+import { approvalGate, grant, role } from "./review-guidance-admission.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const conflict = { status: "conflict" }, invalid = { status: "invalid" };
-const role = "estio_guidance_review";
-const grant = `GRANT EXECUTE ON FUNCTION public.build_review_guidance(jsonb) TO ${role}`;
-
-// Disposable cluster only. Owner-defined reads take the exact locks without
-// granting UPDATE on identity or project tables. No receipt policy or bypass.
-const permissions = `
-  CREATE ROLE ${role} LOGIN NOINHERIT;
-  ${grant};
-  GRANT SELECT (id,"authRealm","clerkId","platformRole",xmin) ON "User" TO ${role};
-  GRANT SELECT ("projectId","userId",role,"revokedAt","reviewVersion") ON "BuildProjectMember" TO ${role};
-  GRANT SELECT ("projectId",origin,"editionKey",environment,xmin) ON "BuildOrigin" TO ${role};
-  GRANT SELECT ("projectId",key,xmin) ON "BuildEdition" TO ${role};
-  GRANT SELECT (id,"projectId",revision,spec) ON "BuildNode" TO ${role};
-  GRANT SELECT (id,"projectId","fromId","toId",kind,evidence) ON "BuildEdge" TO ${role};
-  GRANT SELECT (id,"projectId",worker) ON "BuildControl" TO ${role};
-  GRANT SELECT ON "BuildReviewNote","BuildReviewNoteAssociation","BuildReviewGuidanceConsent","BuildMemoryEvent" TO ${role};
-  CREATE FUNCTION fixture_project() RETURNS SETOF int LANGUAGE sql SECURITY DEFINER
-    SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
-    SELECT 1 FROM public."BuildProject" WHERE id='estio-pilot' FOR UPDATE $$;
-  CREATE FUNCTION fixture_owner_lock(text) RETURNS SETOF int LANGUAGE sql SECURITY DEFINER
-    SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
-    SELECT 1 FROM public."BuildProjectMember" m JOIN public."User" u ON u.id=m."userId"
-      JOIN public."BuildOrigin" o USING ("projectId") JOIN public."BuildEdition" e USING ("projectId")
-      WHERE m."projectId"='estio-pilot' AND u.id=$1 AND o.origin='https://estio.co'
-        AND o.environment='production' AND e.key=o."editionKey" AND e.key='estio' FOR SHARE $$;
-  CREATE FUNCTION fixture_receipt(uuid) RETURNS SETOF public."BuildReviewGuidanceReview" LANGUAGE sql SECURITY DEFINER
-    SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
-    SELECT * FROM public."BuildReviewGuidanceReview" WHERE "projectId"='estio-pilot' AND "consentId"=$1 $$;
-  ALTER FUNCTION fixture_project() OWNER TO fixture_owner;
-  ALTER FUNCTION fixture_owner_lock(text) OWNER TO fixture_owner;
-  ALTER FUNCTION fixture_receipt(uuid) OWNER TO fixture_owner;
-  REVOKE ALL ON FUNCTION fixture_project(),fixture_owner_lock(text),fixture_receipt(uuid) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION fixture_project(),fixture_owner_lock(text),fixture_receipt(uuid) TO ${role};
-  CREATE TABLE admission (id int PRIMARY KEY);
-  INSERT INTO admission VALUES (1);
-  CREATE FUNCTION fixture_admission() RETURNS SETOF int LANGUAGE sql SECURITY DEFINER
-    SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
-    SELECT id FROM public.admission WHERE id=1 FOR SHARE $$;
-  ALTER TABLE admission OWNER TO fixture_owner;
-  ALTER FUNCTION fixture_admission() OWNER TO fixture_owner;
-  REVOKE ALL ON FUNCTION fixture_admission() FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION fixture_admission() TO ${role};`;
 
 test("separate Library owner confirmation uses the restricted login throughout", { skip: !bin }, async t => {
-  const { db, sql, admin, request, session, blocked, url, original, fileUnder, make, rename, send, readAgentBriefing,
-    writeOwnerMemory, eventId, projectId, add, search, feedback, decision, release, ledger, headers, pageId } =
-    await guidanceReviewFixture(t, bin!);
+  const fixture = await guidanceReviewFixture(t, bin!);
+  const { db, sql, admin, request, session, blocked, original, fileUnder, make, rename, send, readAgentBriefing,
+    writeOwnerMemory, eventId, projectId, add, search, feedback, decision, release, ledger, headers, pageId } = fixture;
   const { libraryGuidanceOwnerReview } = await import("./review-guidance-owner");
   const { libraryAssociationSnapshot } = await import("./review-note-features");
   const { readLibraryReviewNote } = await import("./review-note-history");
   const authorId = admin.internalUserId;
-  sql("-c", permissions);
-  const client = new PrismaClient({ datasourceUrl: url.replace("fixture@", role + "@") });
-  t.after(() => client.$disconnect());
+  const { client, operator, app, close, open, reopen, generation, setup, waitForLock, restart, restore,
+    sampleGrant, revokeSample, install } = await approvalGate(t, fixture);
   const originals = new Map<string, OriginalGuidance>();
   const proofs = new Map<string, Parameters<OwnerReviewDependencies["issue"]>[1]>();
-  const admission = { open: true as const, generation: "e".repeat(32), serving: { ...release, at: String(release.at) } };
   const deps: OwnerReviewDependencies = {
     client, key: createSecretKey(randomBytes(32)),
     async readRelease() { return release; },
@@ -79,15 +36,6 @@ test("separate Library owner confirmation uses the restricted login throughout",
       const rows = await tx.$queryRaw<BuildReviewGuidanceReview[]>`SELECT * FROM public.fixture_receipt(${id}::uuid)`;
       assert.ok(rows.length <= 1);
       return rows[0] ?? null;
-    },
-    async readAdmission(tx) {
-      if (tx) {
-        const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM public.fixture_admission()
-          WHERE current_setting('transaction_isolation')='read committed'
-            AND current_user=session_user AND session_user='estio_guidance_review'`;
-        assert.equal(rows.length, 1);
-      }
-      return admission;
     },
     async readOriginal(scope, id) {
       assert.deepEqual(scope, { projectId, authorId, eventId, editionKey: "estio" });
@@ -140,13 +88,61 @@ test("separate Library owner confirmation uses the restricted login throughout",
   }
   const recover = ({ reviewed }: Awaited<ReturnType<typeof prepare>>) => ({ action: "recover", reviewed });
 
+  const { readGuidanceAdmission } = await import("./review-guidance-admission");
+  await t.test("only the approval login can sample, with no switch, table or impersonation rights", async () => {
+    await deny(run(intent()));
+    await install();
+    assert.equal(await readGuidanceAdmission({ tx: client }), null);
+    assert.equal(await client.$transaction(tx => readGuidanceAdmission({ tx }), { isolationLevel: "RepeatableRead" }), null);
+    for (const caller of [client, app]) {
+      await assert.rejects(close(caller), /permission denied/);
+      await assert.rejects(open(randomUUID(), release, caller), /permission denied/);
+      for (const statement of ["SELECT * FROM review_admission.gate", "UPDATE review_admission.gate SET generation=NULL",
+        "DELETE FROM review_admission.gate", "INSERT INTO review_admission.gate DEFAULT VALUES",
+        "TRUNCATE review_admission.gate"]) await assert.rejects(caller.$executeRawUnsafe(statement), /permission denied/);
+      const [row] = await caller.$queryRaw<{ isolated: boolean }[]>`
+        SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname IN
+          ('estio_review_operator','estio_review_app','estio_guidance_review','fixture_owner')
+          AND rolname <> session_user AND pg_has_role(session_user,oid,'SET')) AS isolated`;
+      assert.ok(row.isolated);
+    }
+    await assert.rejects(app.$queryRaw`SELECT review_admission.sample_guidance()`, /permission denied/);
+    await assert.rejects(operator.$queryRaw`SELECT review_admission.sample_guidance()`, /permission denied/);
+    await assert.rejects(app.$queryRaw`SELECT public.build_review_guidance('{}')`, /permission denied/);
+    await assert.rejects(client.$queryRaw`SELECT review_admission.sample(true)`, /permission denied/);
+    const original = await generation();
+    for (const [give, take] of [
+      ["EXECUTE ON FUNCTION review_admission.sample_guidance()", "PUBLIC"],
+      ["EXECUTE ON FUNCTION review_admission.sample_guidance()", "estio_review_app"],
+      ["EXECUTE ON FUNCTION public.build_review_guidance(jsonb)", "serving"],
+      ["EXECUTE ON FUNCTION review_admission.sample(boolean)", role],
+      ["EXECUTE ON FUNCTION review_admission.close_gate()", role],
+      ["UPDATE (challenge) ON review_admission.gate", "serving"],
+      ["USAGE ON SCHEMA review_admission", "PUBLIC"],
+      [role, "estio_review_app"], ["estio_review_app", role],
+    ]) {
+      setup(`GRANT ${give} TO ${take}`);
+      await deny(run(intent()));
+      if (give.includes("close_gate")) await assert.rejects(close(client), /Admission unavailable/);
+      if (give.includes("sample_guidance")) {
+        await assert.rejects(app.$queryRaw`SELECT review_admission.sample_guidance()`, /Admission unavailable/);
+      }
+      setup(`REVOKE ${give} FROM ${take}`);
+      assert.equal(await generation(), original);
+    }
+    setup(sampleGrant + " WITH GRANT OPTION");
+    await deny(run(intent()));
+    setup(revokeSample + "; " + sampleGrant);
+    assert.equal(await generation(), original);
+  });
+
   await t.test("authorize before body and evidence, reject impersonation and a privileged connection", async () => {
     const unread = async (req: Request, overrides: Partial<OwnerReviewDependencies> = {}) => {
       await deny(libraryGuidanceOwnerReview(req, { ...deps, ...overrides }));
       assert.equal(req.bodyUsed, false);
     };
     await unread(make(intent()), { client: db });
-    await unread(make(intent()), { readAdmission: async () => null });
+    await unread(make(intent()), { client: app });
     await unread(make(intent()), { readRelease: async () => null });
     await unread(make(intent()), { readRelease: async () => ({ ...release, slot: "green" }) });
     await unread(make(intent(), associationUrl + "?edition=estio"));
@@ -229,13 +225,13 @@ test("separate Library owner confirmation uses the restricted login throughout",
     session.sessionId = "private-session";
     await deny(blocked(ledger, () => run(cmd), async () => { session.sessionId = "replacement"; }));
     session.sessionId = "private-session";
-    await deny(blocked(ledger, () => run(cmd), async () => { admission.generation = "f".repeat(32); }));
+    await deny(blocked(ledger, () => run(cmd), reopen));
     assert.deepEqual(await run(cmd), conflict);
-    admission.generation = "e".repeat(32);
-    admission.serving.at = "2026-12-19T13:00:00.123457+00:00";
+    const later = { ...release, at: "2026-12-19T13:00:00.123457+00:00" };
+    await open(await close(), later);
     await deny(run(cmd));
-    assert.deepEqual(await run(cmd, { readRelease: async () => admission.serving }), conflict);
-    admission.serving.at = release.at;
+    assert.deepEqual(await run(cmd, { readRelease: async () => later }), conflict);
+    await reopen();
     await deny(blocked(ledger, () => run(cmd), async tx => {
       await tx.$executeRawUnsafe(`REVOKE EXECUTE ON FUNCTION public.build_review_guidance(jsonb) FROM ${role}`);
     }));
@@ -249,11 +245,50 @@ test("separate Library owner confirmation uses the restricted login throughout",
     sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=NULL');
     assert.deepEqual(await run(cmd), conflict);
     const next = await prepare();
-    await deny(blocked('SELECT * FROM admission FOR UPDATE', () => run(next), async tx => {
+    await deny(blocked('SELECT * FROM review_admission.gate FOR UPDATE', () => run(next), async tx => {
       await tx.$executeRaw`UPDATE "User" SET "platformRole"='STANDARD' WHERE id=${authorId}`;
     }));
     sql("-c", `UPDATE "User" SET "platformRole"='PLATFORM_ADMIN' WHERE id='private-admin'`);
     assert.deepEqual(await counts(), [6, 0, 0]);
+  });
+
+  await t.test("close wins after preflight and blocks the exact transaction until commit", async () => {
+    const cmd = await prepare(), before = await generation();
+    let pending!: Promise<void>;
+    const token = await operator.$transaction(async operatorTx => {
+      let ticket: string | undefined, backend: number | undefined;
+      pending = deny(run(cmd, { async lockProject(tx) {
+        const result = await deps.lockProject(tx);
+        const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        backend = row.pid;
+        ticket = await close(operatorTx);
+        return result;
+      } }));
+      const wait = await waitForLock(role, "estio_review_operator");
+      assert.equal(wait.waiter, backend);
+      assert.ok(ticket);
+      assert.deepEqual(await counts(), [6, 0, 0]);
+      return ticket;
+    });
+    await pending;
+    await deny(run(intent()));
+    await assert.rejects(operator.$transaction(async tx => {
+      await open(token, release, tx);
+      throw new Error("interrupted");
+    }), /interrupted/);
+    await deny(run(cmd));
+    await open(token);
+    assert.notEqual(await generation(), before);
+    assert.deepEqual(await run(cmd), conflict);
+    assert.deepEqual(await counts(), [6, 0, 0]);
+  });
+
+  await t.test("privilege loss during a gate wait blocks the locked read", async () => {
+    await deny(blocked('SELECT * FROM review_admission.gate FOR UPDATE', () => run(intent()), async tx => {
+      await tx.$executeRawUnsafe(revokeSample);
+    }));
+    setup(sampleGrant);
+    await generation();
   });
 
   await t.test("full comparison includes unselected links, page, inventory and invisible confirmation changes", async () => {
@@ -293,41 +328,46 @@ test("separate Library owner confirmation uses the restricted login throughout",
             sawWrite = true;
             if (failure === "receipt") return null;
             if (failure === "session") session.sessionId = "late";
-            if (failure === "admission") admission.generation = "d".repeat(32);
+            if (failure === "admission") sql("-c", revokeSample);
           }
           return receipt;
         },
       }));
       assert.ok(sawWrite);
       session.sessionId = "private-session";
-      admission.generation = "e".repeat(32);
+      sql("-c", sampleGrant);
       assert.deepEqual(await run(recover(cmd)), conflict);
       assert.deepEqual(await run(cmd), conflict);
       assert.deepEqual(await counts(), [6, 0, 0]);
     }
   });
 
-  const accept = await prepare(), dismiss = await prepare(d, "dismiss"), other = await prepare(d);
+  const accept = await prepare();
   const reviewEventId = accept.reviewed.reviewEventId;
   await t.test("admission stays locked through commit, delivery denial requires an exact authorized retry", async () => {
-    let written = false, held = false;
-    await deny(run(accept, {
-      async lockOwner(tx, id) {
-        await assert.rejects(db.$executeRaw`SELECT id FROM admission FOR UPDATE NOWAIT`, /55P03/);
-        held = true;
-        return deps.lockOwner(tx, id);
-      },
-      async readReceipt(tx, id) {
-        const receipt = await deps.readReceipt(tx, id);
-        if (receipt) written = true;
-        return receipt;
-      },
-      async readAdmission(tx) {
-        if (!tx && written) session.sessionId = "after-commit";
-        return deps.readAdmission(tx);
-      },
+    const before = await generation();
+    setup(`CREATE FUNCTION hold_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN PERFORM pg_advisory_xact_lock(9017); RETURN NEW; END $$;
+      CREATE CONSTRAINT TRIGGER hold_receipt AFTER INSERT ON "BuildReviewGuidanceReview"
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_receipt()`);
+    let closing: Promise<string> | undefined, backend: number | undefined;
+    const save = () => run(accept, { async lockOwner(tx, id) {
+      const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      backend = row.pid;
+      return deps.lockOwner(tx, id);
+    } });
+    await deny(blocked("SELECT pg_advisory_xact_lock(9017)", save, async () => {
+      closing = close();
+      const wait = await waitForLock("estio_review_operator", role);
+      assert.equal(wait.blocker, backend);
+      assert.deepEqual(await counts(), [6, 0, 0]);
     }));
-    assert.ok(written && held);
+    assert.ok(closing);
+    const ticket = await closing;
+    setup('DROP TRIGGER hold_receipt ON "BuildReviewGuidanceReview"; DROP FUNCTION hold_receipt()');
+    await deny(run(recover(accept)));
+    await open(ticket);
+    assert.notEqual(await generation(), before);
     assert.deepEqual(await counts(), [7, 1, 0]);
     await client.$disconnect();
     const saved = await db.buildMemoryEvent.findFirstOrThrow({ where: { eventId: reviewEventId } });
@@ -335,7 +375,13 @@ test("separate Library owner confirmation uses the restricted login throughout",
     session.userId = "second";
     assert.equal(await run(recover(accept)), null);
     session.userId = "clerk";
-    assert.deepEqual(await run(recover(accept)), receipt);
+    session.sessionId = "fresh-session";
+    const locked = { async lockOwner(tx, id) {
+      await assert.rejects(db.$executeRaw`SELECT singleton FROM review_admission.gate FOR UPDATE NOWAIT`, /55P03/);
+      return deps.lockOwner(tx, id);
+    } } satisfies Partial<OwnerReviewDependencies>;
+    assert.equal((await run(intent(pending), locked))?.status, "preview");
+    assert.deepEqual(await run(recover(accept), locked), receipt);
     assert.deepEqual(await run(accept), receipt);
     assert.deepEqual(await run({ ...recover(accept), reviewed: { ...accept.reviewed, reason: "Changed" } }), conflict);
     assert.deepEqual(await run(recover(accept), { lookup: async () => null }), conflict);
@@ -344,6 +390,7 @@ test("separate Library owner confirmation uses the restricted login throughout",
     session.sessionId = "private-session";
   });
 
+  const dismiss = await prepare(d, "dismiss"), other = await prepare(d);
   await t.test("concurrent dismissal retries agree, competing approval and supersession fail", async () => {
     const results = await Promise.all([run(dismiss), run(dismiss)]);
     assert.equal(results[0]?.status, "saved");
@@ -377,24 +424,56 @@ test("separate Library owner confirmation uses the restricted login throughout",
   await t.test("real briefing preserves both original citations, excludes dismissal and isolates Substo", () => briefing(2));
 
   await t.test("a membership revocation after commit withholds even an exact receipt", async () => {
-    let checked = false, revoked = false;
+    let checked = false, revoked = false, finalRead = false;
     await deny(run(recover(accept), {
       async lockOwner(tx, id) {
         checked = await deps.lockOwner(tx, id);
         return checked;
       },
-      async readAdmission(tx) {
-        if (checked && !tx) {
+      async readRelease() {
+        if (finalRead) {
           await db.buildProjectMember.updateMany({ where: { userId: authorId }, data: { revokedAt: new Date() } });
           revoked = true;
         }
-        return deps.readAdmission(tx);
+        finalRead = checked;
+        return release;
       },
     }));
     assert.ok(revoked);
     sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=NULL');
     assert.equal((await run(recover(accept)))?.status, "saved");
     assert.deepEqual(await counts(), [8, 2, 0]);
+  });
+
+  await t.test("restart and filtered restore require fresh admission and preserve both receipts", async () => {
+    const preview = await prepare(pending);
+    const saved = await run(recover(accept)), rejected = await run(recover(dismiss));
+    assert.equal(saved?.status, "saved");
+    assert.equal(rejected?.status, "saved");
+    const denied = async () => {
+      assert.equal(await readGuidanceAdmission({ client }), null);
+      await deny(run(intent(pending)));
+      await deny(run(preview));
+      await deny(run(recover(accept)));
+    };
+    const verify = async (before: string) => {
+      assert.notEqual(await generation(), before);
+      assert.deepEqual(await run(preview), conflict);
+      assert.deepEqual(await run(recover(accept)), saved);
+      assert.deepEqual(await run(recover(dismiss)), rejected);
+      assert.deepEqual(await counts(), [8, 2, 0]);
+      await briefing(2);
+    };
+    const initial = await generation();
+    await restart();
+    await denied();
+    await reopen();
+    await verify(initial);
+    const next = await generation();
+    const pendingAtRestore = await prepare(pending);
+    await restore(denied);
+    assert.deepEqual(await run(pendingAtRestore), conflict);
+    await verify(next);
   });
 
   await t.test("bad later journal entries and missing review evidence block receipts and new reviews", async () => {
@@ -422,7 +501,7 @@ test("separate Library owner confirmation uses the restricted login throughout",
     assert.deepEqual(await run(yes), conflict);
     assert.deepEqual(await run(no), conflict);
     await rename(add, 2, "Import a source");
-    admission.generation = "9".repeat(32);
+    await reopen();
     assert.deepEqual(await run(recover(accept)), saved);
     assert.equal((await run(dismiss))?.status, "saved");
     await briefing(3);
