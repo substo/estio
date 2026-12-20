@@ -1,13 +1,14 @@
 import "server-only";
 import { createHash, createHmac, KeyObject, randomUUID, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { Prisma, type BuildReviewNoteAssociation } from "@prisma/client";
+import { Prisma, type PrismaClient, type BuildReviewNoteAssociation } from "@prisma/client";
 import { z } from "zod";
 import { featureId } from "./contract";
 import { readOwnerRequest } from "./owner-request";
 import { appendOwnerDecisionPair, isOwnerMemoryConflict, ownerFeedbackSourceId, verifyOwnerJournal } from "./product-memory-store";
 import { BuildForbidden } from "./project-access";
 import { publication } from "./release-publication";
+import { evidenceLogin, matches, seal, verificationKey, type EvidenceKeys } from "./review-guidance-evidence";
 import { isLibraryReviewEventId, isLibraryReviewProse } from "./review-note";
 import { associationEvidenceDigest, type AssociationScope } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
@@ -21,6 +22,8 @@ const admission = z.object({
 // FOR SHARE on the supplied transaction through commit. No production adapter.
 export type GuidanceDependencies = Readonly<{
   key: KeyObject;
+  originals: EvidenceKeys;
+  client: PrismaClient;
   readAdmission: (tx?: Tx) => Promise<z.infer<typeof admission> | null>;
 }>;
 
@@ -100,8 +103,58 @@ async function verifyPair(tx: Tx, scope: AssociationScope, reviewed: Copy) {
   return { rows, original, draft };
 }
 
-// Internal verification primitives for the separate original-owner review.
-export { admission as guidanceAdmission, copy as guidanceCopy, consentRow, currentComparison, verifyPair };
+async function originalFiling(tx: Tx, scope: AssociationScope, revision: number) {
+  const { projectId, eventId, authorId, editionKey } = scope;
+  const capture = await tx.buildReviewNote.findUnique({ where: {
+    projectId_eventId: { projectId, eventId }, reviewerId: authorId, editionKey,
+  } });
+  const filings = await tx.buildReviewNoteAssociation.findMany({
+    where: { projectId, eventId, revision: { lte: revision } }, orderBy: { revision: "asc" },
+  });
+  const filing = filings.at(-1);
+  if (!capture || !filing || filings.length !== revision || filings.some((r, i) =>
+    r.expectedRevision !== i || r.revision !== i + 1 || r.authorId !== authorId || r.editionKey !== editionKey))
+    throw new BuildForbidden();
+  return { capture, filings, filing };
+}
+
+type PrivateOriginal = { submission: string; name: string; purpose: string; app: string;
+  comparison: string; key_id: string; seal: string };
+
+// Only the independent seal can authenticate the immutable rows. Never sign on
+// lookup, backfill from the current graph or use a client-supplied snapshot.
+export async function verifiedOriginal(tx: Tx, keys: EvidenceKeys, scope: AssociationScope, clerk: string,
+  draftEventId: string, classificationRevision: number) {
+  const { projectId, eventId, authorId, editionKey } = scope;
+  const record = await tx.buildReviewGuidanceConsent.findUnique({
+    where: { projectId_draftEventId: { projectId, draftEventId }, eventId, authorId, editionKey, classificationRevision },
+    include: { feedback: true, draft: true },
+  });
+  if (!record) return null;
+  const { feedback, draft, ...consent } = record;
+  const [stored] = await tx.$queryRaw<PrivateOriginal[]>`
+    SELECT submission, name, purpose, app, comparison, key_id, seal FROM guidance_evidence.original
+    WHERE project = ${projectId} AND consent = ${consent.consentId}::uuid`;
+  if (!stored) throw new BuildForbidden();
+  const key = verificationKey(keys, stored.key_id);
+  const history = await originalFiling(tx, scope, classificationRevision);
+  const message = ({ eventId, recordId, text, reason }: typeof draft) => ({ eventId, recordId, text, reason });
+  const reviewed = copy.parse({ eventId, classificationRevision, consentId: consent.consentId,
+    policyVersion: consent.policyVersion, edition: editionKey, audience: consent.audience,
+    feature: { id: consent.featureId, revision: consent.featureRevision, name: stored.name, purpose: stored.purpose, app: stored.app },
+    feedback: { ...message(feedback), submissionId: stored.submission }, decision: message(draft) });
+  if (!key || !matches(seal(key, "original", scope, clerk, reviewed, history.capture, history.filings,
+    stored.comparison, consent, feedback, draft), stored.seal) ||
+    !isDeepStrictEqual(consent, { ...consentRow(scope, reviewed), recordedAt: consent.recordedAt }) ||
+    history.filing.disposition !== "request" || history.filing.featureId !== reviewed.feature.id ||
+    history.filing.featureRevision !== reviewed.feature.revision) throw new BuildForbidden();
+  const pair = await verifyPair(tx, scope, reviewed);
+  if (!isDeepStrictEqual(feedback, pair.original) || !isDeepStrictEqual(draft, pair.draft)) throw new BuildForbidden();
+  return { copy: reviewed, capture: history.capture, filing: history.filing, consent, feedback, draft, rows: pair.rows,
+    seal: stored.seal, matchesIdentity: (identity: unknown[]) => matches(seal(key, "comparison", identity), stored.comparison) };
+}
+
+export { admission as guidanceAdmission, copy as guidanceCopy, currentComparison };
 
 function receipt(consentId: string, recordedAt: Date) {
   return { status: "saved", consentId, recordedAt: recordedAt.toISOString() } as const;
@@ -111,11 +164,14 @@ function receipt(consentId: string, recordedAt: Date) {
  * No handler accepts these actions. A review never constitutes confirmation. */
 export async function libraryGuidance(request: Request, dependencies: GuidanceDependencies) {
   try {
-    const run = await pinLibraryAssociationOwner(request);
-    const { key, readAdmission } = dependencies;
+    const { key, readAdmission, originals, client } = dependencies;
+    await evidenceLogin(client, "estio_guidance_share");
+    const run = await pinLibraryAssociationOwner(request, client);
+    verificationKey(originals, originals.active.id);
     if (!(key instanceof KeyObject) || key.type !== "secret" || key.symmetricKeySize !== 32) throw new BuildForbidden();
     const initial = admission.parse(await readAdmission());
     const recheck = async (tx?: Tx) => {
+      await evidenceLogin(tx ?? client, "estio_guidance_share");
       if (!isDeepStrictEqual(initial, admission.parse(await readAdmission(tx)))) throw new BuildForbidden();
     };
     let input: Input;
@@ -127,17 +183,18 @@ export async function libraryGuidance(request: Request, dependencies: GuidanceDe
     const { eventId, classificationRevision } = input.action === "review" ? input : input.reviewed;
     const attempt = (retryOnly: boolean) => run(eventId, true, async (tx, note, authorId, projectId, authority, actor) => {
       const scope = { projectId, eventId, authorId, editionKey: note.edition };
-      const row = await tx.buildReviewNoteAssociation.findUnique({
+      const selected = await tx.buildReviewNoteAssociation.findUnique({
         where: { projectId_eventId_revision: { projectId, eventId, revision: classificationRevision },
           authorId, editionKey: note.edition },
-        include: { note: { select: { captureBinding: true, requestFingerprint: true, sourceFingerprint: true } } },
       });
+      if (!selected) return conflict;
+      const { capture, filings, filing: row } = await originalFiling(tx, scope, classificationRevision);
       if (!row || row.disposition !== "request" || !row.featureId || !row.featureRevision ||
           row.expectedRevision !== classificationRevision - 1) return conflict;
 
       // Issuance authenticates immutable inputs even after the session changes.
       // Only a new append must ALSO reproduce the original freshness proof.
-      const issued = (reviewed: Copy, fresh: string) => mac(key, "issued", scope, note, row, reviewed, fresh);
+      const issued = (reviewed: Copy, fresh: string) => mac(key, "issued", scope, actor.clerkUserId, capture, filings, reviewed, fresh);
       if (input.action === "confirm") {
         const { reviewed, reviewRef } = input;
         const expected = issued(reviewed, reviewRef.slice(0, 64));
@@ -149,7 +206,9 @@ export async function libraryGuidance(request: Request, dependencies: GuidanceDe
         if (prior) {
           const { recordedAt, ...saved } = prior;
           if (!isDeepStrictEqual(saved, consentRow(scope, reviewed))) return conflict;
-          await verifyPair(tx, scope, reviewed);
+          const original = await verifiedOriginal(tx, originals, scope, actor.clerkUserId,
+            reviewed.decision.eventId, classificationRevision);
+          if (!original || !isDeepStrictEqual(original.copy, reviewed)) throw new BuildForbidden();
           return receipt(consentId, recordedAt);
         }
         if (retryOnly) return conflict;
@@ -176,7 +235,19 @@ export async function libraryGuidance(request: Request, dependencies: GuidanceDe
       // From the first append onward any failure must escape the transaction.
       await appendOwnerDecisionPair(tx, actor, current.feature, reviewed.feedback, reviewed.decision);
       const saved = await tx.buildReviewGuidanceConsent.create({ data: consentRow(scope, reviewed) });
-      await verifyPair(tx, scope, reviewed);
+      const { original, draft } = await verifyPair(tx, scope, reviewed);
+      const signing = originals.active;
+      const comparison = seal(signing, "comparison", current.identity);
+      const digest = seal(signing, "original", scope, actor.clerkUserId, reviewed, capture, filings,
+        comparison, saved, original, draft);
+      const { name, purpose, app } = reviewed.feature;
+      const inserted = await tx.$executeRaw`
+        INSERT INTO guidance_evidence.original (project, consent, submission, name, purpose, app, comparison, key_id, seal)
+        VALUES (${projectId}, ${saved.consentId}::uuid, ${reviewed.feedback.submissionId}::uuid,
+          ${name}, ${purpose}, ${app}, ${comparison}, ${signing.id}, ${digest})`;
+      const retained = await verifiedOriginal(tx, originals, scope, actor.clerkUserId,
+        reviewed.decision.eventId, classificationRevision);
+      if (inserted !== 1 || !retained || !matches(digest, retained.seal)) throw new BuildForbidden();
       return receipt(saved.consentId, saved.recordedAt);
     }, recheck);
     try { return await attempt(false); }

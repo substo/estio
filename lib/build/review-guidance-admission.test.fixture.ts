@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
-import { PrismaClient, type Prisma } from "@prisma/client";
+import { PrismaClient, type Prisma, type BuildReviewGuidanceReview } from "@prisma/client";
+import type { OwnerReviewDependencies } from "./review-guidance-owner";
 import type { guidanceReviewFixture } from "./review-guidance.test.fixture";
 
 export const role = "estio_guidance_review";
@@ -45,11 +46,35 @@ const sampleGrant = `GRANT EXECUTE ON FUNCTION review_admission.sample_guidance(
 const revokeSample = `REVOKE EXECUTE ON FUNCTION review_admission.sample_guidance() FROM ${role}`;
 const approvalGrants = `GRANT USAGE ON SCHEMA review_admission TO ${role}; ${sampleGrant}`;
 
+const evidenceGrants = `
+  GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_review, estio_guidance_proof;
+  GRANT SELECT ON guidance_evidence.original TO estio_guidance_review;
+  GRANT SELECT, INSERT ON guidance_evidence.issuance, guidance_evidence.claim TO estio_guidance_proof`;
+
+export const reviewReads: Pick<OwnerReviewDependencies, "lockProject" | "lockOwner" | "readReceipt"> = {
+  async lockProject(tx) {
+    return (await tx.$queryRaw<unknown[]>`SELECT * FROM public.fixture_project()`).length === 1;
+  },
+  async lockOwner(tx, id) {
+    return (await tx.$queryRaw<unknown[]>`SELECT * FROM public.fixture_owner_lock(${id})`).length === 1;
+  },
+  async readReceipt(tx, id) {
+    const rows = await tx.$queryRaw<BuildReviewGuidanceReview[]>`SELECT * FROM public.fixture_receipt(${id}::uuid)`;
+    assert.ok(rows.length <= 1);
+    return rows[0] ?? null;
+  },
+};
+
 export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<typeof guidanceReviewFixture>>) {
   const { db, sql, url, release, installAdmission, installGuidanceAdmission, pg, socket, dir } = fixture;
   const { readGuidanceAdmission } = await import("./review-guidance-admission");
   const setup = (query: string) => sql("-qAtc", query).toString().trim();
   setup(`CREATE ROLE ${role} LOGIN NOINHERIT;
+    CREATE ROLE estio_guidance_proof LOGIN NOINHERIT;
+    ${evidenceGrants};
+    CREATE POLICY review ON guidance_evidence.original FOR SELECT TO estio_guidance_review USING (true);
+    CREATE POLICY issue ON guidance_evidence.issuance TO estio_guidance_proof USING (true);
+    CREATE POLICY claim ON guidance_evidence.claim TO estio_guidance_proof USING (true);
     CREATE ROLE estio_review_app LOGIN NOINHERIT;
     CREATE ROLE estio_review_operator LOGIN NOINHERIT;
     GRANT CREATE ON DATABASE postgres TO fixture_owner;
@@ -59,6 +84,7 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
     t.after(() => connection.$disconnect());
     return connection;
   };
+  const proofClient = login("estio_guidance_proof");
   const client = login(role), operator = login("estio_review_operator"), app = login("estio_review_app");
   const close = async (tx: Prisma.TransactionClient = operator) =>
     (await tx.$queryRaw<{ token: string }[]>`SELECT review_admission.close_gate()::text AS token`)[0].token;
@@ -104,13 +130,13 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
     await generation();
   }
 
-  const disconnect = () => Promise.all([db, client, app, operator].map(connection => connection.$disconnect()));
+  const disconnect = () => Promise.all([db, client, app, operator, proofClient, fixture.sharing.client].map(connection => connection.$disconnect()));
   async function restart() {
     await disconnect();
     pg("pg_ctl", "-D", dir + "/db", "-l", dir + "/log", "-m", "fast", "-w", "restart");
   }
 
-  async function restore(denied: () => Promise<void>) {
+  async function restore(denied: () => Promise<void>, missingEvidence: () => Promise<void>) {
     const dump = dir + "/approval.dump";
     pg("pg_dump", ...socket, "-Fc", "-f", dump, "postgres");
     await disconnect();
@@ -138,8 +164,17 @@ export async function approvalGate(t: TestContext, fixture: Awaited<ReturnType<t
     setup("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC");
     await denied();
     await reopen();
+    assert.equal(setup("SELECT to_regnamespace('guidance_evidence') IS NULL"), "t");
+    await missingEvidence();
+    await close();
+    setup("CREATE SCHEMA guidance_evidence AUTHORIZATION fixture_owner");
+    pg("pg_restore", ...socket, "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl",
+      "--schema=guidance_evidence", "--role=fixture_owner", "-d", "postgres", dump);
+    setup(evidenceGrants);
+    await denied();
+    await reopen();
   }
 
-  return { client, operator, app, setup, close, open, reopen, generation, waitForLock, restart, restore,
+  return { client, proofClient, operator, app, setup, close, open, reopen, generation, waitForLock, restart, restore,
     sampleGrant, revokeSample, install };
 }

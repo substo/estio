@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { createSecretKey, randomBytes, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
-import type { BuildReviewGuidanceReview } from "@prisma/client";
 import { associationUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
-import type { OriginalGuidance, OwnerReviewDependencies } from "./review-guidance-owner";
-import { guidanceReviewFixture } from "./review-guidance.test.fixture";
-import { approvalGate, grant, role } from "./review-guidance-admission.test.fixture";
+import type { OwnerReviewDependencies } from "./review-guidance-owner";
+import { fixtureKeys, guidanceReviewFixture } from "./review-guidance.test.fixture";
+import { approvalGate, grant, reviewReads, role } from "./review-guidance-admission.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const conflict = { status: "conflict" }, invalid = { status: "invalid" };
@@ -16,66 +16,44 @@ test("separate Library owner confirmation uses the restricted login throughout",
   const { db, sql, admin, request, session, blocked, original, fileUnder, make, rename, send, readAgentBriefing,
     writeOwnerMemory, eventId, projectId, add, search, feedback, decision, release, ledger, headers, pageId } = fixture;
   const { libraryGuidanceOwnerReview } = await import("./review-guidance-owner");
-  const { libraryAssociationSnapshot } = await import("./review-note-features");
-  const { readLibraryReviewNote } = await import("./review-note-history");
   const authorId = admin.internalUserId;
-  const { client, operator, app, close, open, reopen, generation, setup, waitForLock, restart, restore,
+  const { client, proofClient, operator, app, close, open, reopen, generation, setup, waitForLock, restart, restore,
     sampleGrant, revokeSample, install } = await approvalGate(t, fixture);
-  const originals = new Map<string, OriginalGuidance>();
-  const proofs = new Map<string, Parameters<OwnerReviewDependencies["issue"]>[1]>();
   const deps: OwnerReviewDependencies = {
-    client, key: createSecretKey(randomBytes(32)),
+    ...reviewReads, client, proofClient, originals: fixture.sharing.originals, proofs: fixtureKeys("proof-1"),
     async readRelease() { return release; },
-    async lockProject(tx) {
-      return (await tx.$queryRaw<unknown[]>`SELECT * FROM public.fixture_project()`).length === 1;
-    },
-    async lockOwner(tx, id) {
-      return (await tx.$queryRaw<unknown[]>`SELECT * FROM public.fixture_owner_lock(${id})`).length === 1;
-    },
-    async readReceipt(tx, id) {
-      const rows = await tx.$queryRaw<BuildReviewGuidanceReview[]>`SELECT * FROM public.fixture_receipt(${id}::uuid)`;
-      assert.ok(rows.length <= 1);
-      return rows[0] ?? null;
-    },
-    async readOriginal(scope, id) {
-      assert.deepEqual(scope, { projectId, authorId, eventId, editionKey: "estio" });
-      return originals.get(id) ?? null;
-    },
-    async issue(id, proof) {
-      if (proofs.has(id)) return false;
-      proofs.set(id, proof);
-      return true;
-    },
-    async lookup(id) { return proofs.get(id) ?? null; },
-    async claim(id, issued) {
-      const proof = proofs.get(id);
-      if (!proof || proof.issued !== issued || proof.claimed) return false;
-      proofs.set(id, { ...proof, claimed: true });
-      return true;
-    },
   };
   const run = (body: object, overrides: Partial<OwnerReviewDependencies> = {}) =>
     libraryGuidanceOwnerReview(make(body), { ...deps, ...overrides });
+  async function freshProcess(body: object, discard = false, sessionId = "private-session") {
+    const child = spawn(process.execPath, ["--import", "tsx", "lib/build/review-guidance-process.test.fixture.ts"],
+      { stdio: ["pipe", "pipe", "ignore"] });
+    const output: Buffer[] = [];
+    child.stdout.on("data", chunk => output.push(chunk));
+    const done = new Promise<void>((resolve, reject) => {
+      child.on("error", reject);
+      child.on("close", code => code === 0 ? resolve() : reject(new Error("Fixture process failed")));
+    });
+    child.stdin.end(JSON.stringify({ body, discard, sessionId, release, dir: fixture.dir,
+      original: deps.originals.active.key.export().toString("hex"), proof: deps.proofs.active.key.export().toString("hex") }));
+    await done;
+    const bytes = Buffer.concat(output).toString();
+    if (discard) { assert.equal(bytes, ""); return null; }
+    return JSON.parse(bytes) as Awaited<ReturnType<typeof run>>;
+  }
   const deny = (task: Promise<unknown>) => assert.rejects(task, BuildForbidden);
   const counts = () => Promise.all([db.buildMemoryEvent.count(), db.buildReviewGuidanceReview.count(), db.buildGuidancePermit.count()]);
   await fileUnder(search);
   const classificationRevision = await fileUnder(add);
-  const note = await readLibraryReviewNote(eventId);
-  assert.ok(note);
-  const { identity } = await libraryAssociationSnapshot(db, projectId, note);
-  assert.ok(identity);
   const filings = await db.buildReviewNoteAssociation.findMany({ where: { eventId }, orderBy: { revision: "asc" } });
-  async function submit(text: string): Promise<OriginalGuidance> {
+  async function submit(text: string) {
     const prepared = await send({ action: "review", eventId, classificationRevision, feedback, decision: { ...decision, text } });
     assert.ok(prepared?.status === "review");
     const { reviewed, reviewRef } = prepared;
     assert.equal((await send({ action: "confirm", consent: "share-with-project", reviewed, reviewRef }))?.status, "saved");
     const { feedback: f, draft, ...consent } = await db.buildReviewGuidanceConsent.findFirstOrThrow({
       where: { consentId: reviewed.consentId }, include: { feedback: true, draft: true } });
-    const retained = { copy: reviewed, capture: original, filings, identity: identity!, clerkUserId: admin.clerkUserId,
-      consent, feedback: f, draft };
-    originals.set(draft.eventId, retained);
-    return retained;
+    return { copy: reviewed, consent, feedback: f, draft };
   }
   const a = await submit(decision.text), d = await submit("Discard the annotations."), pending = await submit("Keep both.");
   const reason = '  Keep "Café", Cafe\u0301 and 📝.\r\n';
@@ -136,6 +114,51 @@ test("separate Library owner confirmation uses the restricted login throughout",
     assert.equal(await generation(), original);
   });
 
+  await t.test("originals and one-use records have separate restricted logins and no private prose", async () => {
+    const share = fixture.sharing.client;
+    for (const other of [share, client, app, operator]) {
+      await assert.rejects(other.$queryRaw`SELECT * FROM guidance_evidence.issuance`, /permission denied/);
+      await assert.rejects(other.$queryRaw`SELECT * FROM guidance_evidence.claim`, /permission denied/);
+    }
+    for (const other of [app, operator, proofClient]) {
+      await assert.rejects(other.$queryRaw`SELECT * FROM guidance_evidence.original`, /permission denied/);
+    }
+    await assert.rejects(proofClient.buildMemoryEvent.findMany(), /permission denied/);
+    await assert.rejects(proofClient.buildReviewNote.findMany(), /permission denied/);
+    await assert.rejects(client.$executeRaw`INSERT INTO guidance_evidence.original DEFAULT VALUES`, /permission denied/);
+    await assert.rejects(share.$queryRaw`SELECT public.build_review_guidance('{}')`, /permission denied/);
+    setup("GRANT SELECT ON guidance_evidence.claim TO estio_guidance_review");
+    try { await deny(run(intent())); }
+    finally { setup("REVOKE SELECT ON guidance_evidence.claim FROM estio_guidance_review"); }
+    setup("GRANT estio_guidance_proof TO serving");
+    try { await deny(run(intent())); }
+    finally { setup("REVOKE estio_guidance_proof FROM serving"); }
+    assert.equal(setup("SELECT count(*) FROM guidance_evidence.original"), "3");
+    assert.equal(setup("SELECT has_table_privilege('serving','guidance_evidence.original','SELECT')"), "f");
+    const privateRows = setup("SELECT row_to_json(o) FROM guidance_evidence.original o");
+    for (const marker of [original.comment, original.goal!, "Private-reason", "Private-outcome", feedback.text,
+      decision.text, admin.clerkUserId, admin.internalUserId, session.sessionId]) assert.ok(!privateRows.includes(marker));
+    for (const table of ["original", "issuance", "claim"]) {
+      await assert.rejects(db.$executeRawUnsafe("DELETE FROM guidance_evidence." + table), /append only/);
+    }
+  });
+
+  await t.test("signed original rejects missing or altered evidence without minting a replacement", async () => {
+    const id = a.consent.consentId;
+    const patch = (change: string) => setup(`SET LOCAL session_replication_role=replica;
+      UPDATE guidance_evidence.original SET ${change} WHERE consent='${id}'`);
+    for (const column of ["comparison", "seal", "submission", "name", "purpose", "app", "key_id"]) {
+      const was = setup(`SELECT quote_literal(${column}) FROM guidance_evidence.original WHERE consent='${id}'`);
+      const replacement = column === "submission" ? "gen_random_uuid()" : column === "app" ? "'estio'" :
+        ["comparison","seal"].includes(column) ? "repeat('a',64)" : "'changed'";
+      patch(column + "=" + replacement);
+      try { await deny(run(intent())); } finally { patch(column + "=" + was); }
+    }
+    setup(`ALTER POLICY review ON guidance_evidence.original USING (false)`);
+    try { await deny(run(intent())); } finally { setup("ALTER POLICY review ON guidance_evidence.original USING (true)"); }
+    assert.equal(setup("SELECT count(*) FROM guidance_evidence.issuance"), "0");
+  });
+
   await t.test("authorize before body and evidence, reject impersonation and a privileged connection", async () => {
     const unread = async (req: Request, overrides: Partial<OwnerReviewDependencies> = {}) => {
       await deny(libraryGuidanceOwnerReview(req, { ...deps, ...overrides }));
@@ -164,7 +187,8 @@ test("separate Library owner confirmation uses the restricted login throughout",
   });
 
   await t.test("a replacement session during body reading cannot select the original evidence", async () => {
-    let reads = 0;
+    const issued = () => setup("SELECT count(*) FROM guidance_evidence.issuance");
+    const before = issued();
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         session.sessionId = "replaced-during-body";
@@ -173,9 +197,9 @@ test("separate Library owner confirmation uses the restricted login throughout",
       },
     }, { highWaterMark: 0 });
     const req = request({ url: associationUrl, headers, body });
-    await deny(libraryGuidanceOwnerReview(req, { ...deps, async readOriginal() { reads++; return a; } }));
+    await deny(libraryGuidanceOwnerReview(req, deps));
     assert.equal(req.bodyUsed, true);
-    assert.equal(reads, 0);
+    assert.equal(issued(), before);
     session.sessionId = "private-session";
   });
 
@@ -209,12 +233,10 @@ test("separate Library owner confirmation uses the restricted login throughout",
       assert.deepEqual(await run({ ...cmd, reviewed: { ...r, ...patch } }), conflict);
     }
     assert.deepEqual(await run(recover(cmd)), conflict);
-    assert.deepEqual(await run(cmd, { key: createSecretKey(randomBytes(32)) }), conflict);
-    assert.deepEqual(await run(cmd, { readOriginal: async () => null }), conflict);
-    for (const patch of [{ capture: { ...original, requestFingerprint: "a".repeat(64) } }, { filings: filings.slice(1) },
-      { copy: { ...a.copy, feedback: { ...f, submissionId: randomUUID() } } }, { draft: d.draft }]) {
-      await deny(run(intent(), { readOriginal: async () => ({ ...a, ...patch }) }));
-    }
+    assert.deepEqual(await run(cmd, { proofs: fixtureKeys("proof-1") }), conflict);
+    await deny(run(intent(), { originals: fixtureKeys("original-1") }));
+    await deny(run(intent(), { proofClient: client }));
+    await deny(run(intent(), { proofClient: db }));
     assert.deepEqual(await counts(), [6, 0, 0]);
   });
 
@@ -317,6 +339,44 @@ test("separate Library owner confirmation uses the restricted login throughout",
     assert.deepEqual(await counts(), [6, 0, 0]);
   });
 
+  await t.test("parallel previews issue independent IDs, expiry and rotation prevent new claims", async () => {
+    const [first, second] = await Promise.all([prepare(), prepare()]);
+    assert.notEqual(first.reviewed.reviewEventId, second.reviewed.reviewEventId);
+    const rotated = { active: fixtureKeys("proof-2").active, verifyOnly: [deps.proofs.active] };
+    assert.deepEqual(await run(first, { proofs: rotated }), conflict);
+    const id = second.reviewed.reviewEventId;
+    setup(`SET LOCAL session_replication_role=replica;
+      UPDATE guidance_evidence.issuance SET issued_at=issued_at+interval '1 second' WHERE event='${id}'`);
+    assert.deepEqual(await run(second), conflict);
+
+    // Advance only the age of a valid signed issuance. The real claim query
+    // still uses PostgreSQL wall time and the stored, authenticated timestamp.
+    const older = proofClient.$extends({ query: {
+      async $queryRaw({ args, query }) {
+        const rows = await query(args);
+        if (Array.isArray(rows) && rows[0]?.now instanceof Date) rows[0].now = new Date(Date.now() - 601000);
+        return rows;
+      },
+    } });
+    const preview = await run(intent(), { proofClient: older as typeof proofClient });
+    assert.ok(preview?.status === "preview");
+    assert.deepEqual(await run({ ...first, reviewed: preview.reviewed }), conflict);
+    assert.equal(setup("SELECT count(*) FROM guidance_evidence.claim"), "0");
+    assert.deepEqual(await counts(), [6, 0, 0]);
+  });
+
+  await t.test("issuance and claim each have one winner without a project lock", async () => {
+    const { reviewAttempt } = await import("./review-guidance-evidence");
+    const attempt = { event: randomUUID(), original: "f".repeat(64), display: { fixture: true }, command: {},
+      authority: "synthetic", admission: {} };
+    const issue = () => reviewAttempt(proofClient, deps.proofs, attempt, "issue");
+    const results = await Promise.allSettled([issue(), issue()]);
+    assert.equal(results.filter(r => r.status === "fulfilled" && r.value).length, 1);
+    const claim = () => reviewAttempt(proofClient, deps.proofs, attempt, "claim");
+    assert.deepEqual((await Promise.all([claim(), claim()])).sort(), [false, true]);
+    assert.deepEqual(await counts(), [6, 0, 0]);
+  });
+
   await t.test("post-write verification and final authority failures roll back, recovery never appends", async () => {
     for (const failure of ["receipt", "session", "admission"]) {
       const cmd = await prepare();
@@ -334,6 +394,8 @@ test("separate Library owner confirmation uses the restricted login throughout",
         },
       }));
       assert.ok(sawWrite);
+      assert.equal(setup(`SELECT count(*) FROM guidance_evidence.claim WHERE event='${cmd.reviewed.reviewEventId}'`), "1");
+      if (failure === "receipt") assert.deepEqual(await freshProcess(cmd), conflict);
       session.sessionId = "private-session";
       sql("-c", sampleGrant);
       assert.deepEqual(await run(recover(cmd)), conflict);
@@ -342,7 +404,9 @@ test("separate Library owner confirmation uses the restricted login throughout",
     }
   });
 
-  const accept = await prepare();
+  const reopened = await freshProcess(intent());
+  assert.ok(reopened?.status === "preview");
+  const accept = { action: "confirm", reviewed: reopened.reviewed, consent: "publish-review-reason" };
   const reviewEventId = accept.reviewed.reviewEventId;
   await t.test("admission stays locked through commit, delivery denial requires an exact authorized retry", async () => {
     const before = await generation();
@@ -381,10 +445,20 @@ test("separate Library owner confirmation uses the restricted login throughout",
       return deps.lockOwner(tx, id);
     } } satisfies Partial<OwnerReviewDependencies>;
     assert.equal((await run(intent(pending), locked))?.status, "preview");
+    assert.deepEqual(await freshProcess(recover(accept), false, "renewed-session"), receipt);
     assert.deepEqual(await run(recover(accept), locked), receipt);
+    assert.deepEqual(await run(recover(accept), {
+      originals: { active: fixtureKeys("original-2").active, verifyOnly: [deps.originals.active] },
+      proofs: { active: fixtureKeys("proof-2").active, verifyOnly: [deps.proofs.active] },
+    }), receipt);
     assert.deepEqual(await run(accept), receipt);
     assert.deepEqual(await run({ ...recover(accept), reviewed: { ...accept.reviewed, reason: "Changed" } }), conflict);
-    assert.deepEqual(await run(recover(accept), { lookup: async () => null }), conflict);
+    assert.deepEqual(await run(recover(accept), { proofs: fixtureKeys("unknown") }), conflict);
+    setup("ALTER POLICY claim ON guidance_evidence.claim USING (false)");
+    try {
+      assert.deepEqual(await run(recover(accept)), conflict);
+      assert.deepEqual(await run(accept), conflict);
+    } finally { setup("ALTER POLICY claim ON guidance_evidence.claim USING (true)"); }
     assert.deepEqual(await run(intent()), conflict);
     assert.deepEqual(await counts(), [7, 1, 0]);
     session.sessionId = "private-session";
@@ -392,9 +466,11 @@ test("separate Library owner confirmation uses the restricted login throughout",
 
   const dismiss = await prepare(d, "dismiss"), other = await prepare(d);
   await t.test("concurrent dismissal retries agree, competing approval and supersession fail", async () => {
-    const results = await Promise.all([run(dismiss), run(dismiss)]);
-    assert.equal(results[0]?.status, "saved");
-    assert.deepEqual(...results);
+    const [lost, saved] = await Promise.all([freshProcess(dismiss, true), freshProcess(dismiss)]);
+    assert.equal(lost, null);
+    assert.equal(saved?.status, "saved");
+    assert.deepEqual(await freshProcess(recover(dismiss), false, "replacement"), saved);
+    assert.equal(setup(`SELECT count(*) FROM guidance_evidence.claim WHERE event='${dismiss.reviewed.reviewEventId}'`), "1");
     assert.deepEqual(await run(other), conflict);
     assert.deepEqual(await run(recover(other)), conflict);
     const target = { subjectId: add, nodeRevision: 2, kind: "feature", app: "estio" } as const;
@@ -471,7 +547,10 @@ test("separate Library owner confirmation uses the restricted login throughout",
     await verify(initial);
     const next = await generation();
     const pendingAtRestore = await prepare(pending);
-    await restore(denied);
+    await restore(denied, async () => {
+      await deny(run(intent(pending)));
+      await deny(run(recover(accept)));
+    });
     assert.deepEqual(await run(pendingAtRestore), conflict);
     await verify(next);
   });
@@ -505,10 +584,28 @@ test("separate Library owner confirmation uses the restricted login throughout",
     assert.deepEqual(await run(recover(accept)), saved);
     assert.equal((await run(dismiss))?.status, "saved");
     await briefing(3);
+    const alter = (query: string) => setup("SET LOCAL session_replication_role=replica; " + query);
+    for (const [table, column, filter] of [
+      ['"BuildReviewNote"', 'comment', `"eventId"='${eventId}'`],
+      ['"BuildReviewNoteAssociation"', 'reason', 'revision=1'],
+      ['"BuildReviewGuidanceConsent"', '"consentDigest"', `"consentId"='${a.consent.consentId}'`],
+      ['guidance_evidence.claim', 'seal', `event='${reviewEventId}'`],
+      ['guidance_evidence.issuance', 'fresh', `event='${reviewEventId}'`],
+    ]) {
+      const was = setup(`SELECT quote_literal(${column}) FROM ${table} WHERE ${filter}`);
+      const value = column === '"consentDigest"' ? "'guidance-v1:'||repeat('f',64)" : "repeat('f',64)";
+      alter(`UPDATE ${table} SET ${column}=${value} WHERE ${filter}`);
+      try {
+        if (table.startsWith("guidance_evidence")) assert.deepEqual(await run(recover(accept)), conflict);
+        else await deny(run(recover(accept)));
+      } finally { alter(`UPDATE ${table} SET ${column}=${was} WHERE ${filter}`); }
+      assert.deepEqual(await run(recover(accept)), saved);
+    }
     assert.deepEqual(await counts(), [8, 2, 0]);
-    sql("-c", `ALTER TABLE "BuildReviewGuidanceConsent" DISABLE TRIGGER build_guidance_consent_immutable;
+    sql("-c", `SET LOCAL session_replication_role = replica;
+      ALTER TABLE "BuildReviewGuidanceConsent" DISABLE TRIGGER build_guidance_consent_immutable;
       DELETE FROM "BuildReviewGuidanceConsent" WHERE "consentId"='${pending.consent.consentId}';
       ALTER TABLE "BuildReviewGuidanceConsent" ENABLE TRIGGER build_guidance_consent_immutable`);
-    await deny(run(yes));
+    assert.deepEqual(await run(yes), conflict);
   });
 });

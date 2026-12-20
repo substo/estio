@@ -222,14 +222,14 @@ export async function pinLibraryOwner(request: Request, reader: Tx) {
     authority: JSON.stringify([actor.clerkUserId, entry.sessionId, versions]) };
 }
 
-export async function pinLibraryAssociationOwner(request: Request) {
-  const { session, authorize, projectId, actor, authority, readNote } = await pinLibraryOwner(request, db);
+export async function pinLibraryAssociationOwner(request: Request, client = db) {
+  const { session, authorize, projectId, actor, authority, readNote } = await pinLibraryOwner(request, client);
   return async function run<T>(eventId: string | null, write: boolean, operation: (
     tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string, actor: BuildAdmin,
   ) => Promise<T>, checkAdmission?: (tx?: Tx) => Promise<void>) {
     await session();
     await ownerRequestActor(request, actor);
-    const result = await db.$transaction(async tx => {
+    const result = await client.$transaction(async tx => {
       if (write) {
         await lockBuildLedger(tx);
         // Every node, edge, control and association mutation takes KEY SHARE

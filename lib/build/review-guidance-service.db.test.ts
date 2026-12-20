@@ -4,6 +4,7 @@ import test from "node:test";
 import { associationUrl } from "../auth/association-request";
 import { BuildForbidden } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
+import { sharingEvidence } from "./review-guidance.test.fixture";
 import type { GuidanceDependencies } from "./review-guidance";
 import { scanSources, sourceFileId } from "./scanner";
 
@@ -20,7 +21,9 @@ const decision = { text: "Reuse the existing source.", reason: "Keep annotations
 const conflict = { status: "conflict" }, invalid = { status: "invalid" };
 
 test("original Library owner shares a pending decision on private PostgreSQL", { skip: !bin }, async t => {
-  const { db, sql, admin, request, select, blocked, session } = await reviewFixture(t, bin!);
+  const fixture = await reviewFixture(t, bin!, true);
+  const { db, sql, admin, request, select, blocked, session } = fixture;
+  const sharing = await sharingEvidence(t, fixture);
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network access"));
   select();
@@ -38,7 +41,7 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
   const make = (body: object, url = associationUrl) => request({ url, headers, body: JSON.stringify(body) });
   const serving = { ...release, at: String(release.at) };
   const admission = { open: true as const, generation: "c".repeat(32), serving };
-  const deps: GuidanceDependencies = { key: createSecretKey(randomBytes(32)), readAdmission: async tx => {
+  const deps: GuidanceDependencies = { ...sharing, key: createSecretKey(randomBytes(32)), readAdmission: async tx => {
     if (tx) {
       const [row] = await tx.$queryRaw<{ isolation: string }[]>`
         SELECT current_setting('transaction_isolation') AS isolation FROM effects WHERE id=1 FOR SHARE`;
@@ -211,22 +214,24 @@ test("original Library owner shares a pending decision on private PostgreSQL", {
     assert.deepEqual(await count(), [0, 0]);
   });
 
-  await t.test("failure after each of the three inserts leaves no partial history", async () => {
+  await t.test("failure after each of the four inserts leaves no partial history", async () => {
     const cmd = await prepare(rev);
     // A sequence survives rollback and proves the precise failure point was reached.
     sql("-c", `CREATE SEQUENCE writes;
-      CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
       BEGIN IF nextval('writes') = TG_ARGV[0]::int THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$`);
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2, 3, 4]) {
       sql("-c", `ALTER SEQUENCE writes RESTART;
+        CREATE TRIGGER fail_write AFTER INSERT ON guidance_evidence.original FOR EACH ROW EXECUTE FUNCTION fail_write('${n}');
         CREATE TRIGGER fail_write AFTER INSERT ON "BuildMemoryEvent" FOR EACH ROW EXECUTE FUNCTION fail_write('${n}');
         CREATE TRIGGER fail_write AFTER INSERT ON "BuildReviewGuidanceConsent" FOR EACH ROW EXECUTE FUNCTION fail_write('${n}')`);
       try {
         await deny(send(cmd));
+        assert.equal(sql("-Atc", "SELECT count(*) FROM guidance_evidence.original").toString().trim(), "0");
         assert.equal(sql("-Atc", "SELECT last_value FROM writes").toString().trim(), String(n));
         assert.deepEqual(await count(), [0, 0]);
       } finally {
-        sql("-c", 'DROP TRIGGER fail_write ON "BuildMemoryEvent"; DROP TRIGGER fail_write ON "BuildReviewGuidanceConsent"');
+        sql("-c", 'DROP TRIGGER fail_write ON guidance_evidence.original; DROP TRIGGER fail_write ON "BuildMemoryEvent"; DROP TRIGGER fail_write ON "BuildReviewGuidanceConsent"');
       }
     }
     let checks = 0;

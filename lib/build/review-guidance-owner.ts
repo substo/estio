@@ -1,13 +1,13 @@
 import "server-only";
-import { createHash, createHmac, KeyObject, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual as same } from "node:util";
-import type { BuildMemoryEvent, BuildReviewGuidanceConsent, BuildReviewGuidanceReview, BuildReviewNote,
-  BuildReviewNoteAssociation, Prisma, PrismaClient } from "@prisma/client";
+import type { BuildReviewGuidanceReview, Prisma, PrismaClient } from "@prisma/client";
+import { evidenceLogin, reviewAttempt, type EvidenceKeys } from "./review-guidance-evidence";
 import { z } from "zod";
 import { readOwnerRequest } from "./owner-request";
 import { BuildForbidden } from "./project-access";
 import { publication, type Publication } from "./release-publication";
-import { consentRow, currentComparison, guidanceAdmission, guidanceCopy, verifyPair } from "./review-guidance";
+import { currentComparison, guidanceAdmission, guidanceCopy, verifiedOriginal } from "./review-guidance";
 import { readGuidanceAdmission } from "./review-guidance-admission";
 import { isLibraryReviewEventId, isLibraryReviewProse } from "./review-note";
 import type { AssociationScope } from "./review-note-association-storage";
@@ -18,22 +18,10 @@ type Tx = Prisma.TransactionClient;
 type Owner = Awaited<ReturnType<typeof pinLibraryOwner>>;
 type Admission = z.infer<typeof guidanceAdmission>;
 
-// Independently retained at submission. Never reconstruct this from the database
-// being checked, or accept it from the request. No production source exists.
-export type OriginalGuidance = {
-  clerkUserId: string;
-  copy: z.infer<typeof guidanceCopy>;
-  capture: BuildReviewNote;
-  filings: BuildReviewNoteAssociation[];
-  identity: unknown[];
-  consent: BuildReviewGuidanceConsent;
-  feedback: BuildMemoryEvent;
-  draft: BuildMemoryEvent;
-};
-
-type Proof = Readonly<{ issued: string; fresh: string; claimed: boolean }>;
 export type OwnerReviewDependencies = Readonly<{
-  key: KeyObject;
+  originals: EvidenceKeys;
+  proofs: EvidenceKeys;
+  proofClient: PrismaClient;
   client: PrismaClient;
   // Identify the running artifact independently of deployment admission.
   readRelease(): Promise<Publication | null>;
@@ -42,12 +30,6 @@ export type OwnerReviewDependencies = Readonly<{
   lockProject(tx: Tx): Promise<boolean>;
   lockOwner(tx: Tx, authorId: string): Promise<boolean>;
   readReceipt(tx: Tx, consentId: string): Promise<BuildReviewGuidanceReview | null>;
-  readOriginal(scope: AssociationScope, draftEventId: string): Promise<OriginalGuidance | null>;
-  // Insert only. Atomically claim once, outside database rollback. Keep claimed
-  // proofs for authorized receipt recovery. No proof crosses the owner boundary.
-  issue(eventId: string, proof: Proof): Promise<boolean>;
-  lookup(eventId: string): Promise<Proof | null>;
-  claim(eventId: string, issued: string): Promise<boolean>;
 }>;
 
 const uuid = z.string().refine(isLibraryReviewEventId);
@@ -78,6 +60,7 @@ function requireEvidence(ok: unknown): asserts ok {
 // Check the actual login, including on preview and delivery. The database
 // function independently checks its complete ACL after the project wait.
 async function reviewer(tx: Tx) {
+  await evidenceLogin(tx, "estio_guidance_review");
   const rows = await tx.$queryRaw<unknown[]>`
     SELECT 1 WHERE session_user = 'estio_guidance_review' AND current_user = session_user
       AND has_function_privilege(current_user, 'public.build_review_guidance(jsonb)', 'EXECUTE')
@@ -90,28 +73,11 @@ async function reviewer(tx: Tx) {
   requireEvidence(rows.length === 1);
 }
 
-async function history(tx: Tx, scope: AssociationScope, prior: OriginalGuidance, deps: OwnerReviewDependencies) {
-  const { projectId, eventId, authorId, editionKey } = scope;
-  const copy = guidanceCopy.parse(prior.copy);
-  const { classificationRevision, consentId } = copy;
-  const capture = await tx.buildReviewNote.findUnique({ where: { projectId_eventId: { projectId, eventId },
-    reviewerId: authorId, editionKey } });
-  requireEvidence(capture && same(capture, prior.capture));
-  const filings = await tx.buildReviewNoteAssociation.findMany({
-    where: { projectId, eventId, revision: { lte: classificationRevision } }, orderBy: { revision: "asc" },
-  });
-  const filing = filings.at(-1);
-  requireEvidence(filing && same(filings, prior.filings) && filings.length === classificationRevision &&
-    filings.every((r, i) => r.expectedRevision === i && r.revision === i + 1 &&
-      r.authorId === authorId && r.editionKey === editionKey) && filing.disposition === "request" &&
-    filing.featureId === copy.feature.id && filing.featureRevision === copy.feature.revision);
-  const consent = await tx.buildReviewGuidanceConsent.findUnique({
-    where: { projectId_consentId: { projectId, consentId }, eventId, authorId, editionKey },
-  });
-  requireEvidence(consent && same(consent, prior.consent) &&
-    same(consent, { ...consentRow(scope, copy), recordedAt: consent.recordedAt }));
-  const { rows, original: feedback, draft } = await verifyPair(tx, scope, copy);
-  requireEvidence(same(feedback, prior.feedback) && same(draft, prior.draft));
+type Original = NonNullable<Awaited<ReturnType<typeof verifiedOriginal>>>;
+async function history(tx: Tx, scope: AssociationScope, prior: Original, deps: OwnerReviewDependencies) {
+  const { projectId, authorId } = scope;
+  const { copy, capture, filing, consent, feedback, draft, rows } = prior;
+  const { consentId } = consent;
   const receipt = await deps.readReceipt(tx, consentId);
   // An older acceptance without private evidence is neither pending nor recoverable.
   const ids = [feedback.recordId, draft.recordId];
@@ -160,70 +126,62 @@ function command(h: History, reviewed: Display) {
   };
 }
 
-function matches(a: string, b: string) {
-  return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
-}
-
 async function decide(tx: Tx, owner: Owner, note: SavedNote, input: Input, admission: Admission,
   deps: OwnerReviewDependencies, recheck: () => Promise<void>) {
   const selection = input.action === "preview" ? input : input.reviewed;
   const { eventId, classificationRevision, draftEventId } = selection;
   const scope = Object.freeze({ projectId: owner.projectId, eventId, authorId: owner.actor.internalUserId, editionKey: note.edition });
-  const prior = structuredClone(await deps.readOriginal(scope, draftEventId));
-  if (!prior || prior.clerkUserId !== owner.actor.clerkUserId || prior.copy.eventId !== eventId ||
-      prior.copy.classificationRevision !== classificationRevision || prior.copy.decision.eventId !== draftEventId) return conflict;
+  const read = () => verifiedOriginal(tx, deps.originals, scope, owner.actor.clerkUserId, draftEventId, classificationRevision);
+  const prior = await read();
+  if (!prior) return conflict;
   const before = await history(tx, scope, prior, deps);
   const id = input.action === "preview" ? randomUUID() : input.reviewed.reviewEventId;
   const reviewed = shown(before, selection, id);
   const cmd = command(before, reviewed);
-  const mac = (...parts: unknown[]) => createHmac("sha256", deps.key)
-    .update(JSON.stringify(["library-owner-review-v1", ...parts])).digest("hex");
-  const issued = mac("issued", owner.actor.clerkUserId, reviewed, cmd, before.capture, prior.filings,
-    before.consent, before.feedback.position.toString(), before.draft.position.toString(), prior.identity);
-  const fresh = mac("fresh", issued, owner.authority, admission);
-  const proof = input.action === "preview" ? null : await deps.lookup(id);
-  if (input.action !== "preview" && (!proof || !same(input.reviewed, reviewed) || !matches(issued, proof.issued))) return conflict;
+  if (input.action !== "preview" && !same(input.reviewed, reviewed)) return conflict;
+  const proof = (action: "issue" | "claim" | "recover") => reviewAttempt(deps.proofClient, deps.proofs, {
+    event: id, original: prior.seal, display: reviewed, command: cmd, authority: owner.authority, admission,
+  }, action);
 
   const current = async () => {
     const comparison = await currentComparison(tx, scope, note, before.filing);
-    return comparison && same(comparison.identity, prior.identity) && same(comparison.feature, before.copy.feature);
+    return comparison && prior.matchesIdentity(comparison.identity) && same(comparison.feature, before.copy.feature);
   };
 
   if (before.review) {
-    if (!proof?.claimed || before.review.eventId !== id || before.review.action !== reviewed.outcome ||
-        before.review.reason !== reviewed.reason) return conflict;
-  } else {
-    if (input.action === "recover" || proof?.claimed || (proof && !matches(fresh, proof.fresh))) return conflict;
-    if (!await current()) return conflict;
-    if (input.action === "preview") {
-      const body = JSON.stringify({ action: "confirm", consent: "publish-review-reason", reviewed });
-      if (Buffer.byteLength(body) > 65536) return invalid;
-      requireEvidence(await deps.issue(id, { issued, fresh, claimed: false }));
-      return { status: "preview", reviewed } as const;
-    }
-    if (!await deps.claim(id, issued)) return conflict;
+    if (input.action === "preview" || before.review.eventId !== id || before.review.action !== reviewed.outcome ||
+        before.review.reason !== reviewed.reason || !await proof("recover")) return conflict;
+    // Receipt recovery is read only, including after correction or key rotation.
+    return { status: "saved", reviewEventId: id, recordedAt: before.review.at.toISOString() } as const;
   }
+  if (input.action === "recover" || !await current()) return conflict;
+  if (input.action === "preview") {
+    const body = JSON.stringify({ action: "confirm", consent: "publish-review-reason", reviewed });
+    if (Buffer.byteLength(body) > 65536) return invalid;
+    requireEvidence(await proof("issue"));
+    return { status: "preview", reviewed } as const;
+  }
+  if (!await proof("claim")) return conflict;
 
-  // A retry can reach the function only with an exact committed event AND
-  // receipt under the project fence. Never convert recovery into a new write.
   await recheck();
   const result = await tx.$queryRaw<{ at: Date }[]>`
     SELECT public.build_review_guidance(${JSON.stringify(cmd)}::jsonb) AS at`;
   await recheck();
-  const after = await history(tx, scope, prior, deps);
-  if (!before.review) requireEvidence(await current());
+  const retained = await read();
+  requireEvidence(retained && retained.seal === prior.seal);
+  const after = await history(tx, scope, retained, deps);
+  requireEvidence(await current() && await proof("recover"));
   const e = after.review;
   requireEvidence(e && e.eventId === id && e.action === reviewed.outcome && e.reason === reviewed.reason &&
     result.length === 1 && same(result[0].at, e.at) &&
-    same(after.rows, before.review ? before.rows : [...before.rows, e]));
+    same(after.rows, [...before.rows, e]));
   return { status: "saved", reviewEventId: id, recordedAt: e.at.toISOString() } as const;
 }
 
 /** Internal only. The association envelope supplies authentication, never dispatch. */
 export async function libraryGuidanceOwnerReview(request: Request, deps: OwnerReviewDependencies) {
   try {
-    const { client, key } = deps;
-    requireEvidence(key instanceof KeyObject && key.type === "secret" && key.symmetricKeySize === 32);
+    const { client } = deps;
     const owner = await pinLibraryOwner(request, client);
     const initial = await readGuidanceAdmission({ client });
     requireEvidence(initial);

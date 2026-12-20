@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createSecretKey, randomBytes, randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
 import type { TestContext } from "node:test";
 import { associationUrl } from "../auth/association-request";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
@@ -15,6 +16,35 @@ const headers = { "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co
 const ledger = "SELECT pg_advisory_xact_lock(741903211)";
 const feedback = { text: '  Duplicate "URL" 📝\r\n', reason: "  Café and Cafe\u0301. " };
 const decision = { text: "Reuse the existing source.", reason: "Keep annotations.\tDo not replace them." };
+
+export function fixtureKeys(id: string) {
+  return { active: { id, key: createSecretKey(randomBytes(32)) }, verifyOnly: [] };
+}
+
+export async function sharingEvidence(t: TestContext, fixture: Awaited<ReturnType<typeof reviewFixture>>) {
+  const { sql, url } = fixture;
+  sql("-c", `GRANT CREATE ON DATABASE postgres TO fixture_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT ALL ON TABLES TO serving`,
+    "-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/20261220070000_dearbuild_guidance_evidence/migration.sql");
+  sql("-c", `ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner REVOKE ALL ON TABLES FROM serving;
+    CREATE ROLE estio_guidance_share LOGIN NOINHERIT;
+    GRANT USAGE ON SCHEMA guidance_evidence TO estio_guidance_share;
+    GRANT SELECT, INSERT ON guidance_evidence.original TO estio_guidance_share;
+    CREATE POLICY submit ON guidance_evidence.original TO estio_guidance_share USING (true);
+    GRANT SELECT ON "BuildProject","BuildProjectMember","BuildOrigin","BuildEdition","BuildNode","BuildEdge",
+      "BuildControl","BuildReviewNote","BuildReviewNoteAssociation",effects TO estio_guidance_share;
+    GRANT SELECT (id,"authRealm","clerkId","platformRole",xmin) ON "User" TO estio_guidance_share;
+    GRANT SELECT, INSERT ON "BuildReviewGuidanceConsent","BuildMemoryEvent" TO estio_guidance_share`);
+  // PostgreSQL row locks require an updatable column. The disposable fixture
+  // grants only an inert column, never a project, identity or authority field.
+  for (const table of ["User", "BuildProject", "BuildProjectMember", "BuildOrigin", "BuildEdition", "BuildNode", "effects"]) {
+    sql("-c", `ALTER TABLE "${table}" ADD COLUMN fixture_lock boolean;
+      GRANT UPDATE (fixture_lock) ON "${table}" TO estio_guidance_share`);
+  }
+  const client = new PrismaClient({ datasourceUrl: url.replace("fixture@", "estio_guidance_share@") });
+  t.after(() => client.$disconnect());
+  return { client, originals: fixtureKeys("original-1") };
+}
 
 export async function guidanceReviewFixture(t: TestContext, bin: string) {
   const fixture = await reviewFixture(t, bin, true);
@@ -34,7 +64,8 @@ export async function guidanceReviewFixture(t: TestContext, bin: string) {
   const { reconcile } = await import("./store");
   const make = (body: object, url = associationUrl) => request({ url, headers, body: JSON.stringify(body) });
   const serving = { ...release, at: String(release.at) };
-  const deps: GuidanceDependencies = { key: createSecretKey(randomBytes(32)), readAdmission: async () => ({
+  const sharing = await sharingEvidence(t, fixture);
+  const deps: GuidanceDependencies = { ...sharing, key: createSecretKey(randomBytes(32)), readAdmission: async () => ({
     open: true, generation: "c".repeat(32), serving,
   }) };
   const send = (body: object) => libraryGuidance(make(body), deps);
@@ -77,6 +108,6 @@ export async function guidanceReviewFixture(t: TestContext, bin: string) {
     return saved.revision;
   }
 
-  return { ...fixture, original, fileUnder, make, rename, send, readAgentBriefing, readOwnerMemory, writeOwnerMemory,
+  return { ...fixture, sharing, original, fileUnder, make, rename, send, readAgentBriefing, readOwnerMemory, writeOwnerMemory,
     eventId, projectId, add, search, feedback, decision, release, ledger, headers, pageId };
 }

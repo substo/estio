@@ -27,6 +27,7 @@ const guidanceGuard = migration("20261220030000_dearbuild_guidance_storage_guard
 const guidanceReview = migration("20261220040000_dearbuild_guidance_review");
 const admission = migration("20261220050000_dearbuild_publication_admission");
 const guidanceAdmission = migration("20261220060000_dearbuild_guidance_admission");
+const guidanceEvidence = migration("20261220070000_dearbuild_guidance_evidence");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -141,12 +142,23 @@ function checkConstraints(db) {
   rejected(db, second, "BuildProject_pilot_only");
 }
 
-async function clients(db, Old, Current, populated) {
+async function clients(db, Old, Current, populated, PreConsent) {
   const old = new Old({ datasourceUrl: url(db, "legacy") });
   const current = new Current({ datasourceUrl: url(db) });
   try {
     assert.equal(await current.buildProject.count(), 1);
+    if (PreConsent) {
+      const prior = new PreConsent({ datasourceUrl: url(db, "legacy") });
+      try {
+        assert.equal(await prior.buildNode.count(), populated ? 2 : 0);
+        await assert.rejects(prior.$queryRawUnsafe("SELECT * FROM guidance_evidence.original"), /permission denied/);
+        await assert.rejects(prior.$queryRawUnsafe("SELECT * FROM guidance_evidence.claim"), /permission denied/);
+      } finally { await prior.$disconnect(); }
+    }
     assert.equal(await current.buildReviewGuidanceConsent.count(), 0);
+    for (const table of ["original", "issuance", "claim"]) {
+      await assert.rejects(old.$queryRawUnsafe("SELECT * FROM guidance_evidence." + table), /permission denied/);
+    }
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewGuidanceConsent"'), /permission denied/);
     assert.equal(await current.buildReviewLaunch.count(), 0);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewLaunch"'), /permission denied/);
@@ -461,6 +473,31 @@ function installAdmission(db, all) {
   assert.deepEqual(snapshot(db, all, false), before);
 }
 
+function checkEvidence(db) {
+  assert.equal(sql(db, `SELECT count(*) FROM pg_class t WHERE relnamespace = 'guidance_evidence'::regnamespace
+    AND relname IN ('original','issuance','claim') AND relrowsecurity
+    AND NOT EXISTS (SELECT FROM aclexplode(relacl) WHERE grantee <> relowner)
+    AND NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = t.oid)
+    AND EXISTS (SELECT FROM pg_trigger WHERE tgrelid = t.oid AND tgname = 'immutable' AND tgenabled = 'O')
+    AND NOT has_schema_privilege('legacy','guidance_evidence','USAGE')`), "3");
+  assert.equal(sql(db, `SELECT NOT EXISTS (SELECT FROM guidance_evidence.original)
+    AND NOT EXISTS (SELECT FROM guidance_evidence.issuance) AND NOT EXISTS (SELECT FROM guidance_evidence.claim)`), "t");
+}
+
+function installEvidence(db, all) {
+  const before = snapshot(db, all, false);
+  const source = fs.readFileSync(guidanceEvidence, "utf8");
+  sql(db, "ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO legacy");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, "SELECT to_regnamespace('guidance_evidence') IS NULL"), "t");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, guidanceEvidence);
+  sql(db, "ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM legacy");
+  rejected(db, source, "already exists");
+  checkEvidence(db);
+  assert.deepEqual(snapshot(db, all, false), before);
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -470,7 +507,7 @@ async function main() {
   sql("postgres", "CREATE ROLE legacy LOGIN");
   env.DATABASE_URL = env.DIRECT_URL = url("postgres");
   const schema = fs.readFileSync(path.join(repo, "prisma/schema.prisma"), "utf8");
-  let Old, Current, Previous, PreDocument, PreAssociation, PreInbox, PreLaunch, cli = "node_modules/prisma/build/index.js";
+  let Old, Current, Previous, PreDocument, PreAssociation, PreInbox, PreLaunch, PreConsent, cli = "node_modules/prisma/build/index.js";
   if (process.argv.includes("--prepared-clients")) {
     // combined-checks.md already generated both clients in a private archive.
     const legacy = path.join(repo, "legacy-client");
@@ -507,6 +544,12 @@ async function main() {
       assert.equal(process.env.DEARBUILD_TEST_PRE_LAUNCH_CLIENT, prior);
       assert.equal(fs.realpathSync(prior), prior);
       PreLaunch = require(prior).PrismaClient;
+    }
+    if (process.env.DEARBUILD_TEST_PRE_CONSENT_CLIENT) {
+      const prior = path.join(repo, "pre-consent-client");
+      assert.equal(process.env.DEARBUILD_TEST_PRE_CONSENT_CLIENT, prior);
+      assert.equal(fs.realpathSync(prior), prior);
+      PreConsent = require(prior).PrismaClient;
     }
     Current = require("@prisma/client").PrismaClient;
     cli = path.join(repo, cli);
@@ -616,6 +659,7 @@ async function main() {
     }
     all.push("BuildGuidancePermit", "BuildReviewGuidanceReview");
     installAdmission(db, all);
+    installEvidence(db, all);
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
@@ -640,12 +684,20 @@ async function main() {
       checkGuidanceReview("after_restore");
       checkClosedAdmission("after_restore");
       checkGuidanceAdmission("after_restore");
+      checkEvidence("after_restore");
+      run("createdb", "filtered");
+      run("pg_restore", "-e", "--no-acl", "--schema=public", "--schema=studio", "-d", "filtered", "after.dump");
+      assert.equal(sql("filtered", "SELECT to_regnamespace('guidance_evidence') IS NULL"), "t");
+      assert.deepEqual(snapshot("filtered", all, false), snapshot(db, all, false));
+      sql("filtered", "CREATE SCHEMA guidance_evidence");
+      run("pg_restore", "-e", "--no-acl", "--schema=guidance_evidence", "-d", "filtered", "after.dump");
+      checkEvidence("filtered");
       checkOwnership("after_restore");
       checkConstraints("after_restore");
       await preLaunchClient("after_restore", PreLaunch);
-      await clients("after_restore", Old, Current, true);
+      await clients("after_restore", Old, Current, true, PreConsent);
     }
-    await clients(db, Old, Current, populated);
+    await clients(db, Old, Current, populated, PreConsent);
     console.log(db, counts, "unchanged, project constraints and client checks passed");
   }
 }
