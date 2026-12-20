@@ -22,3 +22,15 @@ node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-timeout
 ```
 
 These fixtures cover view behavior with simulated account and API replies. Live sign-in, database access and deployment are outside this check.
+
+## Combined storage and browser check
+
+At `34b65700`, offline Chrome opened a stored Library control through the real owner handlers in both views. The [Saved comments journey](<../../app/(main)/dearbuild/compare-owner-journey.browser.test.ts>) checked the original, goal, release and two feature choices. The [Filed comments journey](<../../app/(main)/dearbuild/filed-comments-owner-journey.browser.test.ts>) also checked the same target after a rename and on page three. The first run verified that older originals had no source label. The second showed **Reviewer-reported** and its explanation. Both runs preserved the original text.
+
+For this check, use a temporary index at the stated commit and the private client setup in [the runtime runner](../../tests/dearbuild-review-runtime/run.py). Use its library story setup, offline Chrome flags, private home and PostgreSQL socket. Make the following changes only in the temporary archive.
+
+1. Run the two journeys with the original fixture. Check that the exact source label has zero matches after opening each original. Include the reported selection, history API and note history database suites. All 26 checks passed.
+2. In [the shared fixture](<../../app/(main)/dearbuild/compare-owner-journey.test.fixture.ts>), seed the original through `reportedReviewNoteColumns` in place of `reviewNoteColumns`. Leave the other notes unchanged. Expect `selectionSource: "reviewer-reported"` only on the exact detail. Check for the label and explanation in each dialog. Both journeys passed again.
+3. Run focused strict TypeScript for each version, including Workspace and the Product memory route. Both passed. Neither test run skipped a case.
+
+The browser used simulated sign-in and intercepted HTTP with disposable PostgreSQL. These checks start with stored samples. They do not prove that the Library browser can submit a report. The temporary archive and client were removed. The existing Prisma `SetNull` warning remains.
