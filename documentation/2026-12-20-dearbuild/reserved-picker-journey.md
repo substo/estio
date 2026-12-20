@@ -49,3 +49,11 @@ The staged code and test tree was `e6d981a62bd9086b05c79d5cc6d120d1c4db6318` bef
 - With Review disabled, a fresh owner session read the original note through the Product memory route. One note retained the comment, goal, placement and release. No job, conversation, memory event, filing, consent, routing inbox entry, attempt or receipt appeared.
 - The ordinary GET loaded no handshake or picker. Wrong render and stale document checks stopped without fallback. Replacing the opener at the same URL during Save blocked Note. A render change and reversal also stopped the editor. Cancel during suspension sent no End.
 - The handler denied a mismatched capture, a one-microsecond publication change, a new generation, revoked membership and a launch-only server. None inserted a note. The reserved session-only fixture also checks that its callback receives exactly two arguments.
+
+## Combined verification · 20 December 2026
+
+Local candidate `02507cda` includes the receiver from `75dda542`, the [owner paging controls](feature-comments-paging-view.md) and the [ordinary write guard](guidance-write-guard.md). The combined run passed **351 tests with zero skips** and focused strict TypeScript. Use the reproduction steps above. Include `lib/build/product-memory-api.db.test.ts` and `lib/build/feature-comments.db.test.ts` in the compiler and test inputs. Use a 150-second per-test timeout.
+
+The first Save made one JavaScript request. The handler received two identical copies after the simulated connection loss. The explicit retry sent one more copy. All three returned the original receipt at the handler. PostgreSQL kept one note with the original placement, comment, goal and timestamp. The fresh owner request read it through the API after End. No work started.
+
+An ordinary Library visit did not load the picker. A different opener, revoked membership or changed publication blocked saving in the fixture. The [proxy checks](review-runtime.md#combined-https-run) used a separate client. A combined browser run through both proxy slots remains open.

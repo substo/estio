@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing, correction and removal. The [owner](2026-12-20-dearbuild/feature-comments-paging-view.md) opened an original on the third page of a feature. The [sharing service](2026-12-20-dearbuild/guidance-service.md) saved project feedback, a pending proposal and private consent together in tests. | Protect every review path before connecting sharing. Verify launch, capture and saving through the browser and proxy. Verify live sign-in and release changes. |
+| 3. Review | The [browser test](2026-12-20-dearbuild/reserved-picker-journey.md) saved one comment on **Add source** despite a lost reply. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing, correction and removal. The [owner](2026-12-20-dearbuild/feature-comments-paging-view.md) opened an original on the third page of a feature. The [sharing service](2026-12-20-dearbuild/guidance-service.md) saved project feedback, a pending proposal and private consent together in tests. | Reopen the saved pin in a new Review. Verify browser saves through Caddy, real sign-in and release changes. Protect linked approvals before connecting sharing. |
 | 4. Routing and releases | [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) separates the latest filing from earlier [inbox attempts](2026-12-20-dearbuild/inbox-and-launch.md), even after removal. The [simulated handoff](2026-12-20-dearbuild/routing-conditional-handoff.md) accepted one request from two competing consumers. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Test recovery across a real process restart before connecting a harness. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -98,15 +98,27 @@ The [proxy test](2026-12-20-dearbuild/review-runtime.md#combined-https-run) veri
 
 The [reserved note HTTP test](2026-12-20-dearbuild/reserved-note-http.md) follows one request from launch to owner history. An interrupted reply left one original note. An exact retry recovered the original receipt. Ending the session blocked another retry. The owner could still read the note in DearBuild. No task, conversation, assignment, decision or delivery appeared. The test supplied the capture and release evidence. Production supplies neither.
 
+The [reserved picker journey](2026-12-20-dearbuild/reserved-picker-journey.md) connected the browser to the Review handler in isolation. The owner selected **Add source** and entered a comment and goal. The browser lost the first save reply. **Try again** recovered the same receipt. After **Done**, a fresh owner session read the original through the Product memory API. The database held one note. No assignment, proposal or work started. The fixture supplied sign-in, document and release evidence. The test used a local TLS fixture separate from Caddy.
+
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
 | 3.2j1b | A | Apply the verified port rule to the two exact POST targets. Test the actual template on both slots. Preserve ordinary Studio navigation and reject conflicting forwarding. |
-| 3.2j2a | A | Connect the reserved Library tab to the picker, editor and save handler in isolation. Lose one reply. Retry explicitly and verify one original note in owner history. |
 | 3.2j2b | A | Repeat through the proxy and stock Next.js on each web slot. Verify ordinary Library visits receive no Review code or proof. Check redirects, denial, active sessions and asset isolation. |
 | 3.2k | A | Check the original request, serving artifact and active generation independently. Serialize saves with release switches and rollback. Drain old tickets before changing protocols. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
 A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol. HTTP alone cannot prove that the reviewer still saw the page when the database committed the note.
+
+### Return to a saved pin
+
+The first acceptance case starts in **Saved comments**. The owner opens a saved note, locates its control in a new Library Review and returns to the original. The comment and goal stay in DearBuild. The Library needs only the validated placement.
+
+| Step | Model | Acceptance |
+| --- | --- | --- |
+| 3.5d1 | S | Locate one saved control in isolation. Follow movement and a label change. Withhold an ambiguous pin. Distinguish page and region observations from controls. Restore focus on exit. |
+| 3.5d2 | A | Recheck the original owner and exact saved selection before sending placement to one verified Library tab. Require new authorization after reload. Stop on revocation or replacement. Never put private data in URLs or browser storage. |
+| 3.5d3 | S | Add **Locate in Library** to the opened comment. Show when the current control cannot be verified. Preserve drafts and focus on return. |
+| 3.5d4 | A | Verify one saved observation from capture through a new Review. Test a renamed control, a missing control and a second tab. Require explicit reattachment and preserve the original placement in history. |
 
 The two comment views answer different questions. [Saved comments](2026-12-20-dearbuild/association-owner-view.md) shows recent Library observations and lets the owner correct an assignment. [Filed comments](2026-12-20-dearbuild/feature-comments-view.md) starts at one confirmed feature. The owner can open an older observation even when 25 newer comments exist elsewhere. A rename keeps the link and identifies the earlier feature revision. A correction removes the observation from its former feature. Removing a filing preserves the original and the delivery history. The [shared revision check](2026-12-20-dearbuild/feature-comments-view.md#shared-revision-verification) prevents a delayed response in either view from restoring an older assignment.
 
