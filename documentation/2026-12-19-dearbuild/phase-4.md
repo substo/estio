@@ -223,3 +223,30 @@ The reader distinguishes three cases.
 - Missing or inconsistent evidence leaves the affected result unavailable. It gives no reason for review by itself. Independent results remain visible.
 
 Candidate `ba62bae0` passed 82 checks with zero skips, focused strict TypeScript and Git whitespace checks. The combined run covered the Studio importer and route, local observation, browser data contract, owner lookup, briefings, search and historical summaries. The import and observation file revisions matched the documented example. The fixtures supplied reviewed criteria and local evidence. No live result, decision change or execution followed.
+
+## 4.5d4 — Read a specific pair of observations
+
+The [private comparison action](../2026-12-20-dearbuild/publication-owner-read.md) takes only the action name and edition. The server selects both observations. The owner cannot ask the browser to change the pair. A comparison can show that a source change could affect a feature. It supplies no evidence that the feature ran in production.
+
+At `e6c4cbd0`, 137 checks passed with zero skips. Focused strict TypeScript passed. The combined run used the [isolated procedure](combined-checks.md), simulated sign-in, offline Chrome and disposable PostgreSQL. It included the following checks.
+
+- The [handler tests](../../lib/build/publication-owner.db.test.ts) retrieved the original pair after rollback. The lookup-only trial refused the action. Account, membership or session changes during a read prevented disclosure. Missing or damaged observations supplied no comparison.
+- The [Product test](../2026-12-20-dearbuild/publication-summary-journey.md) used the existing test reader. The two temporary denial checks from 4.5d3 passed again. Neither late reply restored the private names.
+- The run repeated the owner lookup, comparison contracts, local importer and retained map tests. The browser and handler checks ran separately. The normal Workspace still needed a connection to this action at this revision.
+
+The server needs one dedicated verification key for both observations. A comparison across different keys remains unavailable. Keep the normal memory switch off for the read-only trial. Enabling it also permits ordinary administrator writes.
+
+### Workspace connection and acceptance
+
+1. Advertise the comparison on a normal Workspace read only when the server has valid configuration and verifies the current owner. Omit the field for everyone else. The field only controls visibility.
+2. On **Read comparison**, authorize the owner again through the private action. A missing comparison must clear the earlier result. A denial must close private views even if the request finishes late.
+3. Remove the action and displayed results when a Workspace refresh fails or loses availability. Reject earlier replies after access returns. A browser can delay refresh. A server check cannot remove information already displayed in a disconnected tab.
+4. Repeat the rollback journey through the normal Workspace and both real handlers. Verify that the read-only trial never requests a comparison. Check that selecting an edition makes no change to decisions or work.
+
+## 4.5e3 — Show the preference and the observation together
+
+The [Product dialog](../2026-12-20-dearbuild/behavior-comparison-view.md) compares a repeated import, the original human notes and a retry. The caller must bind the reader to the confirmed Studio feature. A second feature with the same name cannot use that reader. A supported conflict lets the owner inspect the evidence. This review changes no guidance and starts no work.
+
+At `aae950cd`, 66 checks passed with zero skips. Focused strict TypeScript passed. The run covered both Product dialogs, the rollback journey, the owner lookup journey, both server readers and their data contracts. It repeated the two temporary Workspace denial checks from 4.5d3. Some checks overlapped with the earlier run.
+
+The [local importer](../2026-12-20-dearbuild/library-import-observation.md) and [Product screen](../../app/(main)/dearbuild/behavior-comparison.browser.test.ts) ran separately. The screen received synthetic responses. The next check must supply the measured result to the screen through the comparison reader. Identify the sample decision and original feedback by revision. Verify that a missing measurement or a replaced decision removes any unsupported conflict. The production Workspace has no behavior reader.
