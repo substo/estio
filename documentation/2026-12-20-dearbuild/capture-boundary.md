@@ -18,7 +18,7 @@ Keep the selection label separate from the verified release and any later owner 
 
 ## Implementation boundary
 
-The [current contract](reserved-note.md#independent-proof) requires an independent observer. HTTP provides none. Do not populate `readCapture` from client data. Select a separate version on the server for an entire reserved launch. Refuse missing, mixed and unknown versions without fallback. Drain old sessions before changing modes.
+The [observer protocol](reserved-note.md#independent-proof) requires an independent observer. The [reviewer report protocol](reported-selection-server.md) accepts a selection from the reviewer. HTTP cannot prove what was visible. Do not populate `readCapture` from client data. Select a separate version on the server for an entire reserved launch. Refuse missing, mixed and unknown versions without fallback. Drain old sessions before changing modes.
 
 - **Browser report.** The [test client](../../tests/dearbuild-capture/client.fixture.tsx) pins the original opener, Library document, render, saved sources and selection. It checks visibility and access at selection, explicit Save and dispatch. The editor freezes the event ID, placement, comment and optional goal. Before Check, the client computes SHA-256 over UTF-8 `library-save-v1:`, the Exchange selector, `:` and the exact prepared JSON. It sends `X-DearBuild-Review-Report` with `library-save-v1:` and the lowercase hex digest alongside the unchanged Note. No draft upload precedes Save.
 - **Server checks.** Compare the report with the actual selector and bounded bytes for consistency only. An authorized script can choose both. A copy of all original credentials and bytes can look like a retry. Keep the receiver proof, protected cookie, session ticket, account, Location, permission and opening digest checks. Independently sample the responding release and lock admission through commit. Match the opening generation and exact publication again after waits. A fresh Check cannot grant a write. Exclude report headers, credentials and prose from logs.
@@ -26,9 +26,11 @@ The [current contract](reserved-note.md#independent-proof) requires an independe
 
 ## Test boundary
 
-The [experiment](../../tests/dearbuild-capture/report.fixture.ts) compiles an isolated in-memory variant of the Note service. It changes the reader input and binding call only. The current handler rejects the report. The [fixture](../../tests/dearbuild-capture/server.fixture.ts) uses the existing reserved launch, release reader, PostgreSQL admission functions and owner history API. It simulates Clerk, framework context, host signals, ingress and the responding process. TLS terminates on loopback. The server receives a complete buffered request without a tab-close notification.
+At revision `713d6f4d`, the experiment compiled a separate Note service in memory. It changed only the reader input and binding call. The normal handler rejected the report. That experiment ran outside the strict compiler. The checks below describe that revision.
 
-This experiment tested the design before approval. Its dynamic substitution ran outside the strict compiler. The application Review route rejected this header. The [implementation plan](../dearbuild-implementation-plan.md#what-a-saved-comment-means) requires a compiled handler, separate modes, raw header checks, saved provenance and release checks through commit. Never infer independent evidence for existing records.
+At revision `3a2efc17`, the [server fixture](../../tests/dearbuild-capture/server.fixture.ts) uses the compiled handler with explicit reporting dependencies. The [server verification record](reported-selection-server.md) describes the checks for this revision. The application still supplies no reporting dependencies. Both revisions use simulated sign-in, host signals, ingress and release evidence.
+
+Closing a browser tab and disconnecting a server request are separate events. The offline server received a complete buffered request. Its transaction could finish after the tab closed. A transport interruption or failed authority check can prevent completion. Use the original receipt or saved history to resolve an uncertain result.
 
 ## Offline verification
 
@@ -50,6 +52,6 @@ node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --test-timeout
 
 ## Combined verification
 
-Local candidate `713d6f4d` includes the experiment from `4c8a7cb4` with the [listener checks](serving-review-runtime.md) and [private evidence records](guidance-evidence.md). All 118 focused tests passed with zero skips. The repeat added the saved pin and capture and reopen browser journeys, publication admission, the note transaction and launch tests. Strict TypeScript covered the test sources and imported contracts. The dynamically compiled test variant still runs outside the compiler. Both isolated Prisma clients retained the existing `SetNull` warning.
+Local candidate `713d6f4d` includes the experiment from `4c8a7cb4` with the [listener checks](serving-review-runtime.md) and [private evidence records](guidance-evidence.md). All 118 focused tests passed with zero skips. The repeat added the saved pin and capture and reopen browser journeys, publication admission, the note transaction and launch tests. Strict TypeScript covered the test sources and imported contracts. The dynamically compiled test variant ran outside the compiler. Both isolated Prisma clients retained the existing `SetNull` warning.
 
-The current handler rejected the experimental report. Only the isolated variant accepted it. This result grants no permission to change what the live service treats as evidence.
+At this revision the normal handler rejected the experimental report. Only the isolated variant accepted it. This result grants no permission to change what the live service treats as evidence.

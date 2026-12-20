@@ -42,3 +42,15 @@ Pinned code tree `4010d05bd93b06ac35f2535f6e32a89bdd618a39` passed strict focuse
 - In the offline Chrome fixture, a complete Save committed after tab exit while a release switch waited. Closing admission first prevented the Save, including after rollback. An explicit retry after reply loss returned the original receipt. Each browser database held one labelled original and no downstream actions.
 
 The first strict runs exposed an overly broad launch type and an inferred optional field in test data. The final run includes both corrections. No live sign-in, shared database, full application build, activation or deployment ran.
+
+## Combined check with the original Chrome headers
+
+The integration check used committed revision `3a2efc17` and the private archive procedure above. In the temporary archive, the [loopback listener](../../tests/dearbuild-ingress/delivery/loopback.fixture.ts) passed a frozen copy of Node's `req.rawHeaders` to the [server fixture](../../tests/dearbuild-capture/server.fixture.ts). For actual Note requests the fixture supplied this array plus the simulated forwarded host and protocol to the report reader. Synthetic replay cases retained their own inputs. No application or handler code changed for this check.
+
+The first run passed focused strict TypeScript and 90 tests. One Chrome test process ended with SIGKILL after the two release lock cases. The cause was undetermined. The repeat ran only the exit and retry suites. It used the same private database for the unsent draft and the two lock cases. All eight checks passed with zero skips. Focused strict TypeScript passed again.
+
+- Closing two filled editors before Save sent no Note and left no note, job or conversation.
+- Closing admission first prevented storage, even after rollback. When Save acquired admission first, the owner recovered one labelled original after the tab closed.
+- The explicit retry recovered one receipt with the same bytes. An opener or Library change during the final check stopped dispatch.
+
+The checks used a test browser adapter, simulated forwarding and a fully buffered request. They did not exercise the application entry, a live proxy or the final browser transport. The private archive and test clients were removed.
