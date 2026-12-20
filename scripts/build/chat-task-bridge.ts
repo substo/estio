@@ -1,0 +1,98 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { z } from "zod";
+import { report, revision, routeIds, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
+import { localGit } from "../../lib/build/worker-diagnostics";
+import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
+import type { Assignment } from "../../lib/build/owner-chat-protocol";
+import type { Connection } from "./owner-chat-bridge";
+
+type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
+const remote = z.string().regex(/^[^\s\x00-\x1f]{1,500}$/);
+const base = "origin/release/studio-go-live";
+function check(ok: unknown): asserts ok {
+  if (!ok) throw Error("Unverified DearBuild task");
+}
+export async function allowedRoutes(models: string[], call: Call) {
+  const caps = z.object({ providers: z.array(z.object({ providerInstanceId: z.string(),
+    models: z.array(z.object({ id: z.string(), options: z.array(z.object({ id: z.string(), values: z.array(z.unknown()) })).optional() }))
+  })) }).parse(await call("orchestrator_capabilities", {}));
+  const options = caps.providers.find(p => p.providerInstanceId === "codex")?.models;
+  return routeIds.filter(id => {
+    const [model, effort] = routes[id];
+    return models.includes(model) && options?.find(m => m.id === model)?.options?.find(o => o.id === "reasoningEffort")?.values.includes(effort);
+  });
+}
+
+function selection(id: Route) {
+  const [model, reasoningEffort] = routes[id];
+  return { instanceId: "codex", model, options: { reasoningEffort } };
+}
+export async function verifySelection(call: Call, threadId: string, id: Route, change = false) {
+  const expected = selection(id);
+  const request = change ? { threadId, modelSelection: expected } : { threadId };
+  const response = z.object({ threadId: remote, interactionMode: z.literal("default"), runtimeMode: z.literal("approval-required"),
+    modelSelection: z.object({ instanceId: z.literal("codex"), model: z.string(),
+      options: z.union([z.array(z.object({ id: z.string(), value: z.unknown() })), z.object({ reasoningEffort: z.string() })]) })
+  }).parse(await call("t3_thread_configure", request));
+  const { model, options } = response.modelSelection;
+  const effort = Array.isArray(options) ? options.find(o => o.id === "reasoningEffort")?.value : options.reasoningEffort;
+  check(response.threadId === threadId && model === expected.model && effort === expected.options.reasoningEffort);
+}
+const saved = z.object({ checkout: z.string(), binding: z.string(), thread: remote, run: remote, model: z.string(), count: z.number().int().positive() });
+
+export async function prepareTask(config: Connection, call: Call, task: Assignment) {
+  const w = task.workflow;
+  check(config.tasks && w && task.model === routes[w.route][0]);
+  const branch = taskBranch(task.conversation);
+  const file = path.join(config.directory, task.conversation + ".json");
+  if (task.prior) {
+    const receipt = saved.parse(readPrivateJson(file));
+    check(w.stage !== "plan" && receipt.thread === task.prior.thread && receipt.run === task.prior.run && receipt.checkout !== config.checkout);
+    return { ...receipt, branch };
+  }
+  check(w.stage === "plan");
+  // Run the trusted project's budget check before asking T3 for a new checkout.
+  execFileSync("python3", ["scripts/worktree-budget.py", "1"], {
+    cwd: config.root, timeout: 10000, stdio: "ignore", env: { NODE_ENV: "production", PATH: process.env.PATH, HOME: process.env.HOME }
+  });
+  writePrivateJson(file, { reserved: task.id }, "create");
+  const launch = z.object({ threadId: remote, projectId: remote, runId: z.null() }).parse(await call("t3_thread_launch", {
+    clientRequestId: "dearbuild-open-" + task.conversation, title: "DearBuild task · " + task.conversation.slice(0, 8),
+    projectId: config.projectId, modelSelection: selection(w.route), interactionMode: "default", runtimeMode: "approval-required",
+    workspaceStrategy: { type: "worktree", branch, baseRef: base, startFromOrigin: true },
+  }));
+  check(launch.projectId === config.projectId);
+  const { thread } = z.object({ thread: z.object({
+    threadId: remote, projectId: remote, branch: z.string(), worktreePath: z.string(), status: z.literal("idle"),
+    runCount: z.literal(0), itemCount: z.literal(0), activeRunId: z.null(), latestRunId: z.null(),
+  }) }).parse(await call("t3_thread_read", { threadId: launch.threadId, limit: 1, maxCharsPerItem: 1, runLimit: 1 }));
+  const checkout = thread.worktreePath;
+  check(thread.threadId === launch.threadId && thread.projectId === config.projectId && thread.branch === branch &&
+    path.isAbsolute(checkout) && checkout !== config.checkout && checkout !== config.root);
+  const start = localGit(config.root, "rev-parse", base + "^{commit}").trim();
+  return { checkout, thread: launch.threadId, run: null, model: task.model, count: 0, branch, start };
+}
+
+export function verifyRemote(checkout: string, branch: string, head: string) {
+  // Read only the one task ref at the fixed Estio origin. Never push from the relay.
+  const ref = "refs/heads/" + branch;
+  const output = execFileSync("git", ["ls-remote", "--refs", "https://github.com/substo/estio.git", ref], {
+    cwd: checkout, timeout: 15000, encoding: "utf8", stdio: ["ignore","pipe","ignore"],
+    env: { NODE_ENV: "production", PATH: process.env.PATH, HOME: process.env.HOME, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "https" }
+  });
+  check(output.trim() === head + "\t" + ref);
+}
+
+export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
+  const result = report.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
+  const head = revision.parse(after);
+  if (w.stage === "implement" && result.ok) {
+    check(head !== before);
+    localGit(checkout, "merge-base", "--is-ancestor", before, head);
+    localGit(checkout, "diff", "--check", before, head);
+    check(localGit(checkout, "diff", "--name-only", before, head).trim());
+  } else check(head === before);
+  if (w.stage === "push" && result.ok) verifyRemote(checkout, branch, head);
+  return { head, result };
+}

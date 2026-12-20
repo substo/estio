@@ -2,6 +2,8 @@
 
 The one place to read before working on Estio's software factory. It explains what it is, how it works, what the system decides, and where it is heading. DearBuild shows a short version under Settings › How DearBuild works, from `lib/build/factory-guide.ts`; keep the two in step. Operational setup, safety fences and test evidence are in [Build workspace](build-workspace.md). Current release state is in [current status](current-status.md).
 
+The private pilot uses [Ask AI tasks](2026-12-20-dearbuild/ask-ai-tasks.md) for new owner-authorized tasks. The task setting defaults to off. Original Ask only chats stay in plan mode. This workflow has its own isolated checkout and never enqueues a duplicate Build job.
+
 ## Agreed execution direction — 2026-11-07
 
 Owner correction: **all work goes through the same linked T3 conversation**, from questionnaire/research and planning through implementation, questions, requested changes, merge/conflict resolution and deployment. Dashboard actions are contextual instructions to that thread, not independent Git/deploy dispatchers. This applies to clean merges as well as conflicts. The thread must receive the approved action, execute with the existing context, and report evidence and the next state back to its task card. No duplicate execution/conflict thread by default. A necessary model handoff must preserve context and remain visible.

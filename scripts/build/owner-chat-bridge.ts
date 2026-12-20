@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -6,9 +7,12 @@ import { chatAssignment, chatPrompt, type Assignment, type RelayRequest } from "
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
+import { allowedRoutes, prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
+import { reportText } from "../../lib/build/chat-task";
+
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
-export type Connection = { directory: string; projectId: string; root: string; checkout: string; models: string[] };
+export type Connection = { directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
@@ -23,14 +27,14 @@ function identity(dir: string) {
 }
 
 // Bind a dedicated existing checkout. Never put prompts in the shared or deployment checkout.
-export function checkoutBinding(config: Connection) {
+export function checkoutBinding(config: Connection, taskBranch?: string) {
   const { root, checkout, projectId } = config;
   verify(root !== checkout && !checkout.startsWith(root + path.sep) && isPilotRepository(root) && isPilotRepository(checkout));
   const common = (dir: string) => localGit(dir, "rev-parse", "--path-format=absolute", "--git-common-dir").trim();
   verify(common(root) === common(checkout));
   verify(localGit(checkout, "rev-parse", "--show-toplevel").trim() === checkout);
   const branch = localGit(checkout, "symbolic-ref", "--short", "HEAD").trim();
-  verify(branch !== "release/studio-go-live" && branch.startsWith("build/ask-"));
+  verify(branch !== "release/studio-go-live" && (taskBranch ? branch === taskBranch : branch.startsWith("build/ask-")));
   const head = localGit(checkout, "rev-parse", "HEAD^{commit}").trim();
   verify(/^[a-f0-9]{40}$/.test(head));
   verify(!localGit(checkout, "status", "--porcelain", "--untracked-files=normal"));
@@ -77,7 +81,7 @@ export async function approvedModels(config: Connection, call: Call) {
 
 const summary = z.object({
   projectId: key, threadId: key, providerInstanceId: z.literal(provider), model: chatModel,
-  runtimeMode: z.literal(modes.runtimeMode), interactionMode: z.literal(modes.interactionMode),
+  runtimeMode: z.literal(modes.runtimeMode), interactionMode: z.enum(["plan","default"]),
   parentThreadId: z.null(), settled: z.literal(false), snoozed: z.literal(false),
   waitingForInput: z.literal(false).nullish(), readOnly: z.never().nullish(),
   latestRunId: key.nullable(), status: z.enum(["idle", "completed"]), itemCount: z.number().int().nonnegative(),
@@ -87,17 +91,18 @@ const detail = summary.extend({
   worktreePath: z.string(), branch: z.string(), runCount: z.number().int(),
 });
 const list = z.object({ threads: z.array(z.object({ threadId: key }).passthrough()), nextCursor: z.number().nullable() });
-type Destination = { thread: string; run: string | null; count: number; model: string; branch: string };
+type Destination = { task?: boolean; priorModel?: string; thread: string; run: string | null; count: number; model: string; branch: string };
 
 // Check scoped metadata first. Never use thread show or import arbitrary history.
 async function inspect(config: Connection, call: Call, dest: Destination, answer = false) {
+  const interaction = dest.task ? "default" : "plan";
   let cursor: number | null = 0, matched = false;
   for (let page = 0; page < 20 && cursor !== null; page++) {
     const result: z.infer<typeof list> = list.parse(await call("t3_thread_list", { projectId: config.projectId, limit: 100, cursor }));
     const found = result.threads.find(t => t.threadId === dest.thread);
     if (found) {
       const row = summary.parse(found);
-      verify(row.projectId === config.projectId && row.latestRunId === dest.run && row.model === dest.model &&
+      verify(row.interactionMode === interaction && row.projectId === config.projectId && row.latestRunId === dest.run && row.model === dest.model &&
         (dest.run ? row.status === "completed" : row.itemCount === 0 && row.status === "idle"));
       matched = true;
       break;
@@ -108,7 +113,7 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
   const result = z.object({ thread: detail, items: z.array(z.unknown()), recentRuns: z.array(z.unknown()) }).parse(
     await call("t3_thread_read", { threadId: dest.thread, view: "messages", limit: answer ? 12 : 1, runLimit: 1, maxCharsPerItem: answer ? 20000 : 1 }));
   const t = result.thread;
-  verify(t.projectId === config.projectId && t.threadId === dest.thread && t.latestRunId === dest.run &&
+  verify(t.interactionMode === interaction && t.projectId === config.projectId && t.threadId === dest.thread && t.latestRunId === dest.run &&
     t.branch === dest.branch && t.worktreePath === config.checkout && t.model === dest.model && t.runCount === dest.count &&
     (dest.run ? t.status === "completed" : t.status === "idle" && t.itemCount === 0));
   if (!dest.run) return;
@@ -116,7 +121,8 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
     runId: key, model: chatModel, providerInstanceId: z.literal(provider),
     executedModel: z.string().nullish(), status: z.literal("completed")
   }).parse(result.recentRuns[0]);
-  verify(last.runId === dest.run && last.model === dest.model && (!last.executedModel || last.executedModel === dest.model));
+  const expected = dest.priorModel ?? dest.model;
+  verify(last.runId === dest.run && last.model === expected && (!last.executedModel || last.executedModel === expected));
   if (!answer) return;
   const messages = z.array(z.object({
     type: z.string(), runId: z.string().nullable(), position: z.number(), sourceThreadId: key,
@@ -155,18 +161,40 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
   const models = await approvedModels(config, call);
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models }));
+  const choices = config.tasks ? await allowedRoutes(models.filter(m => !config.taskModels || config.taskModels.includes(m)), call) : undefined;
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
   try {
     verify(models.includes(task.model));
-    const dest = await destination(config, call, task, binding);
-    await inspect(config, call, dest);
+    const w = task.workflow;
+    if (w) verify(choices?.includes(w.route));
+    const prepared = w ? await prepareTask(config, call, task) : undefined;
+    const project = prepared ? { ...config, checkout: prepared.checkout } : config;
+    const expectedBranch = prepared?.branch;
+    const start = prepared ? checkoutBinding(project, expectedBranch) : binding;
+    let dest: Destination;
+    if (prepared && w) {
+      verify("binding" in prepared ? prepared.binding === JSON.stringify(start) && start.head === w.head : start.head === prepared.start);
+      dest = { thread: prepared.thread, branch: prepared.branch, run: prepared.run, count: prepared.count,
+        model: prepared.model, task: true };
+      await inspect(project, call, dest);
+      if (w.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
+    } else dest = await destination(config, call, task, binding);
+    await inspect(project, call, dest);
     const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread }));
-    verify((await approvedModels(config, call)).includes(dest.model));
+    const current = await approvedModels(config, call);
+    verify(current.includes(task.model));
     await inspectProject(config, call);
-    await inspect(config, call, dest);
-    verify(JSON.stringify(checkoutBinding(config)) === JSON.stringify(binding));
+    await inspect(project, call, dest);
+    if (w) {
+      verify((await allowedRoutes(current, call)).includes(w.route));
+      await verifySelection(call, dest.thread, w.route, !!dest.run);
+      dest = { ...dest, priorModel: dest.model, model: task.model };
+      await inspect(project, call, dest);
+      await verifySelection(call, dest.thread, w.route);
+    }
+    verify(JSON.stringify(checkoutBinding(project, expectedBranch)) === JSON.stringify(start));
     const receipt = path.join(config.directory, "turn-" + task.id + ".json");
     writePrivateJson(receipt, { thread: dest.thread, turn: task.id }, "create");
     const sent = z.object({ threadId: key, runId: key, delivery: z.literal("started") }).parse(await call("t3_thread_send", {
@@ -174,20 +202,33 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
     }));
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
     writePrivateJson(receipt, sent, "replace");
-    const deadline = Date.now() + 12 * 60_000;
+    const deadline = Date.now() + (w ? 90 : 12) * 60_000;
     while (true) {
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
-        await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000 }));
-      if (result.timedOut) continue;
+        await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
+          ...(w?.options.execution === "agents" ? { untilDelegatedWorkSettled: true } : {}) }));
+      if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
+        if (w) await relay({ action: "heartbeat", ...ticket });
+        if (!result.timedOut) await sleep(10000);
+        continue;
+      }
       verify(result.runId === sent.runId && result.status === "completed");
       break;
     }
-    const completed = { ...dest, run: sent.runId, count: dest.count + 1 };
-    const answer = await inspect(config, call, completed, true);
-    verify(answer && JSON.stringify(checkoutBinding(config)) === JSON.stringify(binding));
-    writePrivateJson(path.join(config.directory, task.conversation + ".json"), { ...completed, binding: JSON.stringify(binding) }, "replace");
-    const finish = { action: "finish", ...ticket, thread: dest.thread, run: completed.run, answer } as const;
+    const completed = { ...dest, priorModel: undefined, run: sent.runId, count: dest.count + 1 };
+    const text = await inspect(project, call, completed, true);
+    const end = checkoutBinding(project, expectedBranch);
+    verify(text && JSON.stringify({ ...end, head: start.head }) === JSON.stringify(start));
+    if (w) await verifySelection(call, dest.thread, w.route);
+    else verify(end.head === start.head);
+    const completion = w ? taskResult(w, project.checkout, dest.branch, start.head, end.head, text) : undefined;
+    const answer = completion ? reportText(completion.result) : text;
+    writePrivateJson(path.join(config.directory, task.conversation + ".json"), {
+      ...completed, binding: JSON.stringify(end), ...(w ? { checkout: project.checkout } : {})
+    }, "replace");
+    const finish = { action: "finish", ...ticket, thread: dest.thread, run: completed.run, answer,
+      ...(completion ? { completion } : {}) } as const;
     // Only the exact result acknowledgement can be retried, never the T3 send.
     await relay(finish).catch(() => relay(finish));
     return true;

@@ -19,7 +19,8 @@ export function isOngoing(turn?: ChatTurn) {
 }
 
 function sameQuestion(first: Send, second: Send) {
-  return first.previous === second.previous && first.question === second.question && first.app === second.app &&
+  return (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
+    first.previous === second.previous && first.question === second.question && first.app === second.app &&
     first.model === second.model && first.product?.id === second.product?.id && first.product?.revision === second.product?.revision;
 }
 
@@ -134,7 +135,7 @@ export function useOwnerChatSession() {
   }, [snapshot, refresh]);
 
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
-    if (isOngoing(thread?.turns.at(-1))) setWatch({ id, until: Date.now() + pollWindow });
+    if (isOngoing(thread?.turns.at(-1))) setWatch({ id, until: Date.now() + (thread?.turns.at(-1)?.workflow ? 90 * 60_000 : pollWindow) });
     else setWatch(current => current?.id === id ? undefined : current);
   }
 

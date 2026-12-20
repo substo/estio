@@ -9,6 +9,8 @@ import { readAgentBriefing } from "./agent-briefing";
 import { confirmedProductSubject } from "./product-identity-store";
 import { chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
+import { advance, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
 export class ChatConflict extends Error { }
@@ -23,7 +25,10 @@ export function chatPolicy() {
     !validBuildCredential(key) || !models.success || new Set(models.data).size !== models.data.length ||
     [process.env.BUILD_WORKER_SECRET, process.env.BUILD_WORKER_HTTP_SECRET, process.env.BUILD_EXTERNAL_SECRET].includes(key)) return null;
   const policy = createHash("sha256").update(JSON.stringify(["chat-v1", key, models.data])).digest("hex");
-  return { policy, models: models.data, key };
+  // Keep the legacy conversation policy stable when task-only models are enabled.
+  const allowed = z.array(chatModel).min(1).max(16).safeParse(process.env.DEARBUILD_CHAT_TASK_MODELS?.split(",") ?? models.data);
+  const taskModels = process.env.DEARBUILD_CHAT_TASKS_ENABLED === "1" && allowed.success ? allowed.data : [];
+  return { policy, models: models.data, key, tasks: taskModels.length > 0, taskModels };
 }
 type Policy = NonNullable<ReturnType<typeof chatPolicy>>;
 export function relayAllowed(req: Request, config: Policy) {
@@ -48,6 +53,7 @@ async function owner(tx: Tx, project: string, user: string, clerk?: string) {
   return identity;
 }
 type Turn = Identity & {
+  workflow: Workflow | null;
   id: string; threadId: string; ordinal: number; app: "estio" | "substo"; model: string;
   productId: string | null; revision: number | null; question: string; evidence: string; policy: string;
   status: string; created: Date; updated: Date; answer: string | null; claim: string | null;
@@ -66,27 +72,50 @@ function scope(o: Identity) {
   return Prisma.sql`"projectId" = ${o.projectId} AND "userId" = ${o.userId} AND "ownerVersion" = ${o.ownerVersion}::uuid`;
 }
 async function available(tx: Tx, project: string, config: Policy) {
-  const [current] = await tx.$queryRaw<{ models: string[] }[]>`
-    SELECT models FROM "BuildChatRelay" WHERE "projectId" = ${project} AND policy = ${config.policy}
+  const [current] = await tx.$queryRaw<{ models: string[]; routes: Route[] }[]>`
+    SELECT models,routes FROM "BuildChatRelay" WHERE "projectId" = ${project} AND policy = ${config.policy}
     AND "seenAt" > clock_timestamp() - interval '45 seconds'`;
-  return config.models.filter(m => current?.models.includes(m));
+  const models = config.models.filter(m => current?.models.includes(m));
+  return { models, choices: config.tasks ? current?.routes.filter(r => routes[r] && config.taskModels.includes(routes[r][0])) ?? [] : [] };
+}
+function transition(input: Send, previous: Turn | undefined, choices: Route[], automatic: boolean) {
+  if (!input.task) {
+    requireCurrent(!previous?.workflow);
+    return null;
+  }
+  requireCurrent(!previous || previous.workflow);
+  let w: Workflow;
+  try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic); }
+  catch { throw new ChatConflict(); }
+  requireCurrent(choices.includes(w.route) && routes[w.route][0] === input.model);
+  if (w.stage === "plan") requireCurrent(Object.values(w.options.models).every(r => choices.includes(r)));
+  else requireCurrent(input.question === taskText(w) && !input.product);
+  return w;
 }
 
 type Send = Extract<ChatRequest, { action: "send" }>;
-async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string) {
+async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false) {
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
   if (last?.id === input.turnId) {
-    const [parent] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BuildChatTurn"
+    const [parent] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND ordinal=${last.ordinal - 1}`;
     requireCurrent((parent?.id ?? null) === input.previous);
+    const intent = transition(input, parent, choices, automatic);
+    if (intent) {
+      requireCurrent(last.workflow);
+      const stored = workflow.parse(last.workflow);
+      requireCurrent(stored.stage === intent.stage && stored.route === intent.route && stored.automatic === automatic &&
+        JSON.stringify(stored.options) === JSON.stringify(intent.options));
+    } else requireCurrent(!last.workflow);
     requireCurrent(last.question === input.question && last.model === input.model && last.app === input.app &&
       (!input.product ? input.previous !== null || !last.productId :
         input.product.id === last.productId && input.product.revision === last.revision));
     return;
   }
   requireCurrent(input.previous === (last?.id ?? null));
-  if (last) requireCurrent(last.status === "answered" && last.ordinal < 50 && last.model === input.model &&
+  const task = transition(input, last, choices, automatic);
+  if (last) requireCurrent(last.status === "answered" && last.ordinal < 50 && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
     (!input.product || (last.productId === input.product.id && last.revision === input.product.revision)));
   const productId = last?.productId ?? input.product?.id ?? null;
@@ -94,10 +123,10 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   requireCurrent(await productCurrent(tx, { projectId: o.projectId, productId, revision, app: input.app }));
   await tx.$executeRaw`
     INSERT INTO "BuildChatTurn" (id, "projectId","userId","ownerVersion","accountVersion","threadId",ordinal,
-      app,model,policy,"productId",revision,question,evidence)
+      app,model,policy,"productId",revision,question,evidence,workflow)
     VALUES (${input.turnId}::uuid,${o.projectId},${o.userId},${o.ownerVersion}::uuid,${o.accountVersion},
       ${input.threadId}::uuid,${(last?.ordinal ?? 0) + 1},${input.app},${input.model},${config.policy},
-      ${productId},${revision},${input.question},${evidence})`;
+      ${productId},${revision},${input.question},${evidence},${task ? JSON.stringify(task) : null}::jsonb)`;
 }
 
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy) {
@@ -127,10 +156,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   return db.$transaction(async tx => {
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
-    const models = await available(tx, project, config);
+    const {models, choices} = await available(tx, project, config);
     if (input.action === "send") {
-      requireCurrent(models.includes(input.model));
-      await enqueue(tx, o, config, input, evidence);
+      requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
+      await enqueue(tx, o, config, input, evidence, choices);
     }
     const selected = input.action !== "list" ? input.threadId : null;
     const threads = await tx.$queryRaw<{ id: string; title: string; app: string; model: string; productId: string | null; updated: Date }[]>`
@@ -138,19 +167,23 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last
         FROM "BuildChatTurn" WHERE ${scope(o)}
       ) visible WHERE ordinal=1 ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 50`;
-    const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created">[]>`
-      SELECT id,question,answer,created,CASE
+    const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow">[]>`
+      SELECT id,question,answer,created,workflow,CASE
         WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
         WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
         ELSE status END AS status FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${selected}::uuid ORDER BY ordinal LIMIT 50`;
     requireCurrent(!selected || turns.length);
+    const recent = config.tasks ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
+      SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
+        AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
+        ORDER BY updated DESC LIMIT 96`) : undefined;
     await check();
-    requireCurrent(chatPolicy()?.policy === config.policy);
+    requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
-      online: !!models.length, models,
+      online: !!models.length, models, ...(config.tasks ? { routes: choices, changes: recent } : {}),
       threads: threads.map(t => ({ ...t, updated: t.updated.toISOString() })),
-      thread: selected ? { id: selected, turns: turns.map(t => ({ ...t, created: t.created.toISOString() })) } : null
+      thread: selected ? { id: selected, turns: turns.map(t => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString() })) } : null
     });
   }, { timeout: 8000 }).catch(error => {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === "23505") throw new ChatConflict();
@@ -160,8 +193,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
 
 async function authorized(tx: Tx, turn: Turn, config: Policy) {
   const who = await owner(tx, turn.projectId, turn.userId);
-  return who && who.ownerVersion === turn.ownerVersion && who.accountVersion === turn.accountVersion &&
-    config.policy === turn.policy && config.models.includes(turn.model) && await productCurrent(tx, turn);
+  return (!turn.workflow || config.tasks && chatPolicy()?.tasks) && who && who.ownerVersion === turn.ownerVersion && who.accountVersion === turn.accountVersion &&
+    config.policy === turn.policy && (turn.workflow ? config.taskModels : config.models).includes(turn.model) && await productCurrent(tx, turn);
 }
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
@@ -169,18 +202,19 @@ async function authorized(tx: Tx, turn: Turn, config: Policy) {
 export async function relayChat(input: RelayRequest, config: Policy) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
-    requireCurrent(chatPolicy()?.policy === config.policy);
+    requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     if (input.action === "poll") {
       const models = config.models.filter(m => input.models.includes(m));
       requireCurrent(models.length);
-      await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,"seenAt")
-        VALUES (${project},${config.policy},${models}::text[],clock_timestamp())
-        ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,"seenAt"=EXCLUDED."seenAt"`;
+      const choices = config.tasks ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+      await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
+        VALUES (${project},${config.policy},${models}::text[],${choices}::text[],clock_timestamp())
+        ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE "projectId"=${project} AND status='queued' AND created > clock_timestamp()-interval '2 minutes'
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!turn) return null;
-      if (!models.includes(turn.model) || !await authorized(tx, turn, config)) {
+      if ((turn.workflow ? !choices.includes(turn.workflow.route) : !models.includes(turn.model)) || !await authorized(tx, turn, config)) {
         await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='blocked' WHERE id=${turn.id}::uuid`;
         return null;
       }
@@ -191,13 +225,15 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       requireCurrent(!!prior === (turn.ordinal > 1));
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='sending',claim=${claim}::uuid,updated=clock_timestamp()
         WHERE id=${turn.id}::uuid`;
-      return chatAssignment.parse({ id: turn.id, claim, conversation: turn.threadId, model: turn.model, prior: prior ?? null });
+      return chatAssignment.parse({ id: turn.id, claim, workflow: turn.workflow ?? undefined, conversation: turn.threadId, model: turn.model, prior: prior ?? null });
     }
     const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn" WHERE "projectId"=${project}
       AND id=${input.id}::uuid AND claim=${input.claim}::uuid AND policy=${config.policy} FOR UPDATE`;
     requireCurrent(turn);
     if (input.action === "finish" && turn.status === "answered") {
       requireCurrent(input.thread === turn.t3Thread && input.run === turn.t3Run && input.answer === turn.answer);
+      requireCurrent(turn.workflow ? input.completion && input.completion.head === turn.workflow.head &&
+        JSON.stringify(input.completion.result) === JSON.stringify(workflow.parse(turn.workflow).result) : !input.completion);
       return { ok: true };
     }
     requireCurrent(turn.status === "sending");
@@ -207,6 +243,11 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       return { ok: true };
     }
     requireCurrent(await authorized(tx, turn, config));
+    if (input.action === "heartbeat") {
+      requireCurrent(turn.t3Thread && turn.workflow);
+      await tx.$executeRaw`UPDATE "BuildChatTurn" SET updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
+      return { ok: true };
+    }
     if (input.action === "release") {
       requireCurrent(!turn.t3Thread);
       if (turn.ordinal > 1) {
@@ -221,7 +262,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       requireCurrent(count === 1);
       return {
         prompt: [
-          "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
+          turn.workflow ? taskPrompt(workflow.parse(turn.workflow), turn.threadId) : "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
           "Answer in plain language. Keep private customer data and credentials out of the reply.",
           "Studio navigation preference: " + studioNavigationPreference,
           "Edition: " + turn.app, turn.evidence, "--- Owner message ---", turn.question,
@@ -229,8 +270,31 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       };
     }
     requireCurrent(turn.t3Thread === input.thread);
-    await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', answer=${input.answer},
+    let completed: Workflow | undefined;
+    if (turn.workflow) {
+      const w = workflow.parse(turn.workflow);
+      requireCurrent(input.completion && reportText(input.completion.result) === input.answer);
+      const { result, head } = input.completion;
+      requireCurrent(w.stage === "plan" ? !result.ok || result.steps.length > 0 &&
+        (w.options.execution !== "single" || result.steps.length === 1) : !result.steps.length);
+      if (w.stage !== "plan") requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
+      completed = { ...w, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
+    } else requireCurrent(!input.completion);
+    await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', answer=${input.answer},workflow=${completed ? JSON.stringify(completed) : null}::jsonb,
       "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
+    if (completed?.options.mode === "auto") {
+      const command = nextCommand(completed);
+      if (command && command.stage !== "ship" && (command.stage !== "push" || completed.options.push)) {
+        const child = advance(command, completed, true);
+        const [device] = await tx.$queryRaw<{ routes: Route[] }[]>`SELECT routes FROM "BuildChatRelay"
+          WHERE "projectId"=${project} AND policy=${config.policy}`;
+        if (device?.routes.includes(child.route) && config.taskModels.includes(routes[child.route][0])) {
+          await enqueue(tx, turn, config, { action: "send", threadId: turn.threadId, previous: turn.id, turnId: randomUUID(),
+            question: taskText(child), model: routes[child.route][0], app: turn.app, product: null, task: command },
+            turn.evidence, device.routes, true);
+        }
+      }
+    }
     return { ok: true };
   });
 }

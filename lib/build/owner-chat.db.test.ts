@@ -11,6 +11,7 @@ const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fixture", { skip: !bin }, async t => {
   const { request, sql, db } = await reviewFixture(t, bin!);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
+  sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   const model = "test-model", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {

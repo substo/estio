@@ -20,6 +20,7 @@ const tools = new Set([
   "t3_thread_launch",
   "t3_thread_read",
   "t3_thread_send",
+  "t3_thread_configure",
   "t3_thread_wait",
   "orchestrator_capabilities",
 ]);

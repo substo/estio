@@ -1,5 +1,7 @@
 # DearBuild owner dashboard and Ask AI
 
+See [Ask AI tasks](ask-ai-tasks.md) for the separate task workflow and its activation requirements. The sections below describe the original Ask only connection.
+
 ## Owner controls
 
 Home groups the current catalog by area. Choose Estio or Substo to filter it. Open Product for the full map, accepted guidance, citations and original feedback. Use **Ask AI about this** to take the exact feature and current question to Home. Removing the feature chip makes the next question independent. **Preview guidance** stays local to the application and never starts a T3 run.

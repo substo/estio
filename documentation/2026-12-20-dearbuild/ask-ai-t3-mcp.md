@@ -12,7 +12,7 @@ Call `connectT3` from the explicit `--connect` command path. Call `openT3` durin
 
 The MCP client initializes a Streamable HTTP session and accepts JSON or server-sent events. It returns only `structuredContent` from successful tool results. Close the connection in a `finally` block. Normal tool calls have a 10-second deadline. `t3_thread_wait` has a 55-second deadline. When a call times out, check the operation's status before retrying. [MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
-The allowlist contains `t3_project_list`, `t3_thread_list`, `t3_thread_launch`, `t3_thread_read`, `t3_thread_send`, `t3_thread_wait`, and `orchestrator_capabilities`. The caller verifies the project and thread for each operation. Authorization for the connection alone grants no permission to send a specific message.
+The allowlist contains `t3_project_list`, `t3_thread_list`, `t3_thread_launch`, `t3_thread_read`, `t3_thread_configure`, `t3_thread_send`, `t3_thread_wait`, and `orchestrator_capabilities`. The caller verifies the project and thread for each operation. Authorization for the connection alone grants no permission to send a specific message. Only new [owner tasks](ask-ai-tasks.md) use configuration to select a model and reasoning effort. T3 preserves the existing permission mode.
 
 ## Verification
 

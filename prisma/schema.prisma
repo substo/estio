@@ -4767,6 +4767,7 @@ model BuildTalk {
 }
 
 model BuildChatRelay {
+  routes    String[] @default([])
   projectId String   @id
   policy    String
   models    String[]
@@ -4775,6 +4776,7 @@ model BuildChatRelay {
 }
 
 model BuildChatTurn {
+  workflow       Json?
   id             String   @id @db.Uuid
   projectId      String
   userId         String

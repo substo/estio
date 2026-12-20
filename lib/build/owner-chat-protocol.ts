@@ -1,18 +1,20 @@
 import { z } from "zod";
+import { route, workflow, revision, report } from "./chat-task";
 import { chatAnswer, chatModel } from "./owner-chat-api";
 
 const uuid = z.string().uuid();
 const remote = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const ticket = { id: uuid, claim: uuid };
 export const chatRelayRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("poll"), models: z.array(chatModel).min(1).max(16) }).strict(),
+  z.object({ action: z.literal("poll"), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({ action: z.literal("release"), ...ticket, thread: remote }).strict(),
-  z.object({ action: z.literal("finish"), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
+  z.object({ action: z.literal("finish"), completion: z.object({ head: revision, result: report }).strict().optional(), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
+  z.object({ action: z.literal("heartbeat"), ...ticket }).strict(),
   z.object({ action: z.literal("stop"), ...ticket }).strict(),
 ]);
 export type RelayRequest = z.infer<typeof chatRelayRequest>;
 export const chatAssignment = z.object({
-  ...ticket, conversation: uuid, model: chatModel,
+  ...ticket, workflow: workflow.optional(), conversation: uuid, model: chatModel,
   prior: z.object({ thread: remote, run: remote }).strict().nullable(),
 }).strict();
 export type Assignment = z.infer<typeof chatAssignment>;

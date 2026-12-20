@@ -5,6 +5,7 @@ import { z } from "zod";
 import { chatModel } from "../../lib/build/owner-chat-api";
 import type { RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { privateDirectory, workerStorage } from "../../lib/build/worker-storage";
+import { allowedRoutes } from "./chat-task-bridge";
 import { approvedModels, checkoutBinding, inspectProject, runChatPoll } from "./owner-chat-bridge";
 import { connectT3, openT3, T3ConsentError } from "./t3-mcp";
 
@@ -20,12 +21,15 @@ async function main() {
     console.log("T3 Code approved this Mac connection. No question was sent.");
     return;
   }
+  const tasks = process.env.DEARBUILD_CHAT_TASKS_ENABLED === "1";
+  const allowed = process.env.DEARBUILD_CHAT_MODELS?.split(",") ?? [];
+  const taskModels = tasks ? process.env.DEARBUILD_CHAT_TASK_MODELS?.split(",") ?? allowed : [];
   const config = z.object({
     projectId: z.string().min(1), directory: z.string(), root: z.string().min(1), checkout: z.string().min(1),
     models: z.array(chatModel).min(1).max(16),
   }).parse({
     projectId: process.env.DEARBUILD_T3_PROJECT, root: process.env.DEARBUILD_T3_ROOT,
-    directory, checkout: process.env.DEARBUILD_CHAT_CHECKOUT, models: process.env.DEARBUILD_CHAT_MODELS?.split(",")
+    directory, checkout: process.env.DEARBUILD_CHAT_CHECKOUT, models: [...new Set([...allowed, ...taskModels])]
   });
   checkoutBinding(config);
   const local = await openT3(directory);
@@ -34,6 +38,7 @@ async function main() {
     const models = await approvedModels(config, local.call);
     if (mode === "--check") {
       console.log("T3 Code verified the project. Allowed models:", models.join(", "));
+      if (tasks) console.log("Task routes:", (await allowedRoutes(models.filter(m => taskModels.includes(m)), local.call)).join(", "));
       return;
     }
     const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);
@@ -48,7 +53,7 @@ async function main() {
       return data;
     };
     do {
-      const handled = await runChatPoll(config, local.call, relay);
+      const handled = await runChatPoll({ ...config, tasks, taskModels }, local.call, relay);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);

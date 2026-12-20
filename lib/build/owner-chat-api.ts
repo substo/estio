@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskCommand, route, workflow, revision } from "./chat-task";
 import { id } from "./contract";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
@@ -12,13 +13,13 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
   z.object({
-    action: z.literal("send"), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
+    action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
     question, app: edition, product: chatProduct.nullable(), model: chatModel,
   }).strict(),
 ]);
 export type ChatRequest = z.infer<typeof chatRequest>;
 const turn = z.object({
-  id: uuid, question, answer: chatAnswer.nullable(), created: z.string().datetime(),
+  id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null));
 const summary = z.object({
@@ -26,6 +27,8 @@ const summary = z.object({
   model: chatModel, updated: z.string().datetime(),
 }).strict();
 export const chatSnapshot = z.object({
+  routes: z.array(route).max(6).optional(),
+  changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both"]), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),
   online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({ id: uuid, turns: z.array(turn).min(1).max(50) }).strict().nullable(),
 }).strict();

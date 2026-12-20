@@ -277,7 +277,8 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   t.after(() => mcp.close());
   await assert.rejects(mcp.call("t3_thread_organize", {}), /allowlist/);
   assert.deepEqual(calls, []);
-  for (const name of ["t3_project_list", "t3_thread_list", "t3_thread_launch", "t3_thread_wait", "orchestrator_capabilities"]) {
+  const allowed = ["t3_project_list", "t3_thread_list", "t3_thread_launch", "t3_thread_wait", "t3_thread_configure", "orchestrator_capabilities"];
+  for (const name of allowed) {
     assert.deepEqual(await mcp.call(name, { sample: true }), { received: name });
     assert.deepEqual(calls.at(-1), { name, arguments: { sample: true } });
   }
@@ -291,7 +292,7 @@ test("MCP initializes, returns structured JSON or SSE results, and closes the se
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => timeout(milliseconds === 55_000 ? 50 : milliseconds));
   authStatus = 408;
   await assert.rejects(mcp.call("t3_thread_wait", {}), /timed out during t3_thread_wait/);
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, allowed.length + 5);
   await Promise.all([mcp.close(), mcp.close()]);
   assert.equal(deletes, 1);
   await assert.rejects(mcp.call("t3_project_list", {}), /closed/);

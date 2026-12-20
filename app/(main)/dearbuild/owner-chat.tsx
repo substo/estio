@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { chatRequest } from "@/lib/build/owner-chat-api";
+import { advance, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences, type TaskOptions } from "@/lib/build/chat-task";
+import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
 import { useCommittedCallback } from "./use-committed-callback";
@@ -12,7 +14,7 @@ type Edition = ChatSummary["app"];
 type OwnerChatProps = {
   contextRequest?: number;
   navigate?: (view: "chats" | "settings") => void;
-  view: "home" | "chats" | "settings";
+  view: "home" | "chats" | "settings" | "work";
   app?: Edition;
   product?: LookupProduct;
   draft: string;
@@ -37,6 +39,12 @@ function canSubmit(question: string) {
 
 export function OwnerChat({ contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const session = useOwnerChatSession();
+  const [mode, setMode] = useState<"ask" | "review" | "auto">("ask");
+  const [savedModels, saveModels] = useState<Preferences>(defaults);
+  const [options, setOptions] = useState<TaskOptions>({ mode: "review", execution: "single", models: defaults, push: false });
+  const choices = session.snapshot?.routes ?? [];
+  const task = mode !== "ask";
+  const validRoutes = Object.values(options.models).every(r => choices.includes(r));
   const [chosenModel, setChosenModel] = useState("");
   const [localEdition, setLocalEdition] = useState<Edition>();
   const [removedProduct, setRemovedProduct] = useState("");
@@ -49,6 +57,10 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const focusDetail = useRef(false);
 
   useEffect(() => {
+    try {
+      const parsed = preferences.safeParse(JSON.parse(localStorage.getItem("dearbuild.reasoning") ?? "null"));
+      if (parsed.success) { saveModels(parsed.data); setOptions(o => ({...o, models: parsed.data})); }
+    } catch { /* No durable storage. */ }
     try { setChosenModel(window.localStorage.getItem(modelKey) ?? ""); } catch { /* The preference can stay in this tab. */ }
   }, []);
 
@@ -58,7 +70,8 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const edition = app ?? localEdition;
   const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
   const context = product && productKey !== removedProduct ? product : undefined;
-  const currentModel = session.snapshot?.models.includes(chosenModel) ? chosenModel : "";
+  const chatModel = session.snapshot?.models.includes(chosenModel) ? chosenModel : "";
+  const currentModel = task ? (validRoutes ? routes[options.models.plan][0] : "") : chatModel;
   const models = session.snapshot?.models ?? [];
   const online = session.availability === "ready" && session.snapshot?.online === true;
   const canSend = online && !session.busy && !session.recovery;
@@ -90,6 +103,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   function start() {
     if (!canSend || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
+      ...(mode === "ask" ? {} : { task: { stage: "plan", options: { ...options, mode } } }),
       action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question: draft,
       app: edition, product: context ? { id: context.id, revision: context.revision } : null, model: currentModel,
     });
@@ -97,7 +111,17 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     void session.send(input.data, threadId => {
       setHomeThread(threadId);
       clearHomeDraft(draft);
+      setMode("ask");
+      setOptions({ mode: "review", execution: "single", models: savedModels, push: false });
     });
+  }
+
+  function proceed(command: Command) {
+    if (!canSend || !summary || !latest?.workflow || !canReply) return;
+    const w = advance(command, latest.workflow);
+    if (!choices.includes(w.route)) return;
+    void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
+      app: summary.app, model: routes[w.route][0], task: command, question: taskText(w), product: null }, () => {});
   }
 
   function reply() {
@@ -124,6 +148,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     : !online && session.watching ? "Waiting for the current answer."
     : !online ? "Check the Mac connection in Settings."
     : !models.length ? "No pilot models are available. See Settings."
+    : task && !validRoutes ? "Select available models for every phase in Model plan."
     : !currentModel ? "Choose a model for this conversation."
     : !edition ? "Choose an edition."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
@@ -137,6 +162,21 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
   </>;
 
+  if (view === "work") return session.snapshot?.changes ? <RecentChanges
+    changes={session.snapshot.changes.filter(c => !app || c.app === "both" || c.app === app)}
+    open={id => {
+      const chat = session.snapshot?.threads.find(t => t.id === id);
+      if (chat) { focusDetail.current = true; setSelection(chat); navigate?.("chats"); void session.read(id); }
+      else {
+        const change = session.snapshot?.changes?.find(c => c.thread === id);
+        if (!change || change.app === "both") return;
+        focusDetail.current = true;
+        setSelection({ id, title: change.what, app: change.app, model: "", productId: null, updated: change.at });
+        navigate?.("chats");
+        void session.read(id);
+      }
+    }} /> : null;
+
   if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
     <div className="flex items-start gap-2.5 sm:gap-3">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-tile-blue text-form-accent sm:size-10 sm:rounded-xl">
@@ -144,7 +184,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       </span>
       <div>
         <h2 className={heading}>Ask AI</h2>
-        <p className="text-sm text-form-muted">Explore product decisions and plans in a read-only chat.</p>
+        <p className="text-sm text-form-muted">{choices.length || task ? "Ask a question or start a supervised T3 task." : "Explore product decisions and plans in a read-only chat."}</p>
       </div>
       {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
         aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
@@ -152,7 +192,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         T3 Code
       </button>}
     </div>
-    <Composer label="Question" placeholder="What would you like to understand or plan?" value={draft} setValue={setDraft}
+    <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder="What would you like to understand or plan?" value={draft} setValue={setDraft}
       ready={canSend && !!currentModel && !!edition && (!context || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
@@ -167,7 +207,16 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
             <option value="substo">Substo</option>
           </select>
         </label>}
-      {models.length > 0 && <select aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
+      {(choices.length > 0 || task) && <select aria-label="Task mode" className="fm-field max-w-full !w-auto" value={mode}
+        onChange={event => {
+          const selected = event.target.value as typeof mode;
+          setMode(selected);
+          setOptions({ mode: selected === "auto" ? "auto" : "review", execution: "single", models: savedModels, push: false });
+        }}>
+        <option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option>
+      </select>}
+      {task && <TaskSettings options={options} set={setOptions} choices={choices} />}
+      {!task && models.length > 0 && <select aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
         <option value="">Choose model</option>
         {models.map(m => <option key={m} value={m}>{m}</option>)}
@@ -193,6 +242,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       <div role="log" aria-label="Latest question and reply" className="max-h-80 space-y-3 overflow-auto p-0.5">
         <Turn turn={homeLatest} />
       </div>
+      {homeLatest.workflow && homeLatest.status === "answered" && <p className="text-sm text-form-muted">Open Chats to review this task and its next action.</p>}
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
       {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
@@ -213,7 +263,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         </p>
         <p className="text-sm text-form-muted">{session.availability === "disabled"
           ? "To launch Ask AI, enable pilot owner chat, set the allowed models, and start the chat relay on the pilot Mac. Then check the connection."
-          : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
+          : choices.length ? "New tasks use an isolated checkout. T3 can ask for approval on the Mac." : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
         <FormButton size="sm" className="justify-self-start" icon={<RefreshCw aria-hidden="true" />}
           disabled={!!session.busy} onClick={() => void session.refresh()}>Check connection</FormButton>
       </div>
@@ -221,15 +271,23 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         <h3 className="flex items-center gap-2 font-semibold"><Cpu className="size-4 shrink-0" aria-hidden="true" /> Model</h3>
         <label className="fm-label">
           <span>Model for new chats</span>
-          <select className="fm-field !w-full" value={currentModel} disabled={!models.length}
+          <select className="fm-field !w-full" value={chatModel} disabled={!models.length}
             onChange={event => chooseModel(event.target.value)}>
             <option value="">{models.length ? "Choose a model" : "No models available"}</option>
             {models.map(model => <option key={model} value={model}>{model}</option>)}
           </select>
         </label>
-        <p className="text-sm text-form-muted">This browser remembers your choice. Each existing chat keeps its original model.</p>
+        <p className="text-sm text-form-muted">This browser remembers your choice. Ask only conversations keep their original model.</p>
       </div>
     </div>
+    {session.snapshot?.routes && <section className="fm-panel">
+      <h3 className="font-semibold">Reasoning preferences</h3>
+      <p className="text-sm text-form-muted">This browser saves model choices for new tasks. Every new question starts in Ask only.</p>
+      <ModelGrid choices={choices} models={savedModels} set={models => {
+        saveModels(models);
+        try { localStorage.setItem("dearbuild.reasoning", JSON.stringify(models)); } catch { /* This session only. */ }
+      }} />
+    </section>}
     {notices}
   </section>;
 
@@ -248,7 +306,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={`${heading} [overflow-wrap:anywhere]`}>{summary.title}</h2>
         <p className="mt-1 text-sm text-form-muted [overflow-wrap:anywhere]">
-          {editionName[summary.app]} · {summary.model}{summary.productId && ` · ${product?.id === summary.productId ? product.name : "Product context"}`}
+          {editionName[summary.app]} · {latest?.workflow ? routeLabel(latest.workflow.route) : summary.model}{summary.productId && ` · ${product?.id === summary.productId ? product.name : "Product context"}`}
         </p>
       </div>
       {notices}
@@ -261,10 +319,13 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         </div>
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
-        <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
+        {latest?.workflow ? <>
+          {latest.status === "answered" && <TaskAction key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend} submit={proceed} />}
+          <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
+        </> : <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
           ready={canSend && canReply && replyModelAvailable}
-          busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />
+          busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />}
       </>}
     </section>;
   }
@@ -290,8 +351,8 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   </section>;
 }
 
-function Composer({ label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
-  label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
+function Composer({ actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {
+  actionName?: string; label: string; placeholder: string; value: string; setValue: (value: string) => void; ready: boolean;
   busy: boolean; submit: () => void; hint?: string; children?: ReactNode;
 }) {
   const id = useId();
@@ -310,7 +371,7 @@ function Composer({ label, placeholder, value, setValue, ready, busy, submit, hi
           {value.length} / {questionLimit}
         </span>
         <FormButton type="submit" variant="primary" icon={<ArrowUp aria-hidden="true" />}
-          disabled={!ready || !canSubmit(value)} loading={busy}>{label === "Reply" ? "Send reply" : "Send question"}</FormButton>
+          disabled={!ready || !canSubmit(value)} loading={busy}>{actionName ?? (label === "Reply" ? "Send reply" : "Send question")}</FormButton>
       </div>
     </div>
     <p id={`${id}-hint`} className="text-sm text-form-muted" hidden={!hint && !invalid}>
@@ -330,7 +391,7 @@ const turnStatus: Record<ChatTurn["status"], string> = {
 function Turn({ turn }: { turn: ChatTurn }) {
   return <article className="space-y-3 [overflow-wrap:anywhere]">
     <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
-      <p className="text-xs font-medium text-form-muted">You</p>
+      <p className="text-xs font-medium text-form-muted">{turn.workflow?.automatic ? "Automatic step" : "You"}</p>
       <p className="whitespace-pre-wrap text-sm text-form-ink">{turn.question}</p>
     </div>
     <div className="flex items-start gap-2.5">
@@ -339,8 +400,13 @@ function Turn({ turn }: { turn: ChatTurn }) {
       </span>
       <div className="min-w-0 space-y-1">
         <p className="text-xs font-medium text-form-muted">Ask AI</p>
-        {turn.answer === null ? <p className="text-sm text-form-muted">{turnStatus[turn.status]}</p>
-          : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
+        {turn.answer === null ? <div className="space-y-1 text-sm text-form-muted">
+          {turn.workflow && <p className="font-medium">{labels[turn.workflow.stage]} · {routeLabel(turn.workflow.route)}</p>}
+          <p>{turnStatus[turn.status]}</p>
+          {turn.workflow && turn.status === "sending" && <p>Check T3 on the Mac for any permission requests.</p>}
+          {turn.workflow && turn.status === "uncertain" && <p>Check the original T3 task before starting any further work.</p>}
+        </div>
+          : turn.workflow ? <TaskReport w={turn.workflow} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
       </div>
     </div>
   </article>;

@@ -52,7 +52,7 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
   const [previewVersion, setPreviewVersion] = useState(0);
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
-  const [chatView, setChatView] = useState<"home" | "chats" | "settings">("home");
+  const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
   const [invalidLink, setInvalidLink] = useState(false);
   const [product, setProduct] = useState<LookupProduct>();
@@ -98,7 +98,7 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
   const products = catalog.products;
   const selectionEdition = product && (product.app === "both" ? app : product.app);
   const mapVisible = view === "home" || view === "product";
-  const chatVisible = view === "home" || view === "chats" || view === "settings";
+  const chatVisible = view === "work" || view === "home" || view === "chats" || view === "settings";
   const mapReady = !reload || reload === "done";
   const query = lookupQuery(input);
   const name = query && "alias" in query ? nameText(query.alias) : "";
@@ -115,7 +115,7 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
 
   function navigate(next: OwnerView) {
     setView(next);
-    if (next === "home" || next === "chats" || next === "settings") setChatView(next);
+    if (next === "work" || next === "home" || next === "chats" || next === "settings") setChatView(next);
     if (next !== "home" && next !== "product" && result?.status === "loading") clear();
   }
 
