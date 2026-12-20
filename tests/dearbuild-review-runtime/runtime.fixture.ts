@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -14,16 +14,24 @@ export type Variant = "original" | "review-only" | "candidate";
 export type Slot = 3001 | 3002;
 
 export function build(t: TestContext, browser = false) {
-  const cwd = mkdtempSync("/tmp/dearbuild-review-");
-  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const rootDir = realpathSync(mkdtempSync("/tmp/dearbuild-review-"));
+  let cwd = join(rootDir, "estio-app-blue");
+  mkdirSync(cwd);
+  t.after(() => rmSync(rootDir, { force: true, recursive: true }));
   const write = (file: string, value: string | Buffer) => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     writeFileSync(join(cwd, file), value, { mode: 0o600 });
   };
   symlinkSync(realpathSync("node_modules"), join(cwd, "node_modules"));
   cpSync("lib", join(cwd, "lib"), { recursive: true });
+  // Redirect only the fixed root in the private source copy. All process,
+  // cwd, link, file and timestamp checks still run inside stock Next.
+  const reader = "lib/build/release-evidence.ts";
+  const source = readFileSync(reader, "utf8");
+  assert.equal(source.match(/const root = "\/home\/martin";/g)?.length, 1);
+  write(reader, source.replace('const root = "/home/martin";', 'const root = ' + JSON.stringify(rootDir) + ';'));
   copyFileSync("middleware.ts", join(cwd, "middleware.ts"));
-  for (const file of ["ingress.fixture.ts", "evidence.fixture.ts", "library.fixture.ts", "offline.cjs"]) {
+  for (const file of ["artifact.fixture.ts", "ingress.fixture.ts", "evidence.fixture.ts", "library.fixture.ts", "offline.cjs"]) {
     copyFileSync(join(root, file), join(cwd, file));
   }
   let clerk = readFileSync("tests/dearbuild-association/clerk.fixture.ts", "utf8");
@@ -67,15 +75,21 @@ export function build(t: TestContext, browser = false) {
   }`);
   write("base.json", readFileSync("tsconfig.json"));
   write("tsconfig.json", JSON.stringify({ extends: "./base.json", include: ["middleware.ts", "instrumentation.ts", "app/**/*.ts"] }));
-  const env = {
+  const environment = () => ({
     HOME: cwd, TMPDIR: cwd, PATH: dirname(process.execPath) + ":/usr/bin:/bin",
     DATABASE_URL: "postgresql://127.0.0.1:1/dearbuild_fixture", NODE_ENV: "production" as const,
     NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
     NODE_OPTIONS: "--dns-result-order=ipv4first --require " + join(cwd, "offline.cjs"),
-  };
-  execFileSync(process.execPath, [cli, "build", "--no-lint"], { cwd, env, timeout: 90000, stdio: "inherit" });
+  });
+  execFileSync(process.execPath, [cli, "build", "--no-lint"], { cwd, env: environment(), timeout: 90000, stdio: "inherit" });
   write("launch.key", randomBytes(32));
-  return { cwd, env, write, browser };
+  write("assets.json", "{}");
+  function selectSlot(port: Slot) {
+    const target = join(rootDir, port === 3001 ? "estio-app-blue" : "estio-app-green");
+    if (target !== cwd) renameSync(cwd, target);
+    cwd = target;
+  }
+  return { get cwd() { return cwd; }, get env() { return environment(); }, write, browser, selectSlot };
 }
 type Fixture = ReturnType<typeof build>;
 
@@ -101,8 +115,11 @@ async function start(t: TestContext, command: string, args: string[], cwd: strin
   });
 }
 
+export const publishedAt = "2026-12-20T13:00:00.123456+00:00";
+
 export async function next(t: TestContext, fixture: Fixture, port: Slot, url: string, mode: "disabled" | "null" | "reserved") {
   const env = { ...fixture.env, DATABASE_URL: url, DIRECT_URL: url, PROCESS_ROLE: "web", REVIEW_FIXTURE: mode,
+    ESTIO_WEB_REVISION: process.env.REVIEW_TREE, PORT: String(port), REVIEW_AT: publishedAt,
     ...(fixture.browser && { DEARBUILD_OWNER_MEMORY_ENABLED: "1", REVIEW_BROWSER: "1" }),
     STUDIO_MERGE_STATE_FILE: join(fixture.cwd, "studio.json"),
     ...(mode !== "disabled" && { DEARBUILD_REVIEW_ENABLED: "1", DEARBUILD_REVIEW_ENVIRONMENT: "production" }) };

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { template } from "./artifact.fixture";
 import { POST as library } from "./library.fixture";
 import { POST as post } from "./review.fixture";
 
@@ -19,13 +20,7 @@ export function opener() {
     <script type="module" src="/studio/assets/opener.js"></script>`);
 }
 
-function page(render = "") {
-  return reply(`<!doctype html><meta name="viewport" content="width=device-width">
-    <link rel="stylesheet" href="/studio/assets/page.css"><body ${render ? 'data-render="' + render + '"' : ""}>
-    <div data-app-shell></div><script type="module" src="/studio/assets/main.js"></script>`);
-}
-
-export function ordinary() { return page(); }
+export function ordinary() { return reply(template.replace("{{render}}", "")); }
 
 // Chrome can substitute its own error document or discard an empty response.
 // Verify denials at the handler, before the browser handles them.
@@ -37,10 +32,7 @@ function denial(response: Response) {
 
 export async function render(request: Request) {
   const response = await library(request);
-  if (!response.ok) return denial(response);
-  const id = await response.text();
-  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error("Missing public render ID");
-  return page(id);
+  return response.ok ? response : denial(response);
 }
 
 export async function review(request: Request) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, unlinkSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Page, Response } from "playwright";
@@ -8,6 +8,7 @@ import { cookiePrefix, launchHeader } from "../../lib/auth/dearbuild-review-http
 import { endpoint, locationId, origin } from "../../lib/build/review-authority.test.fixture";
 import { reviewNoteDetail } from "../../lib/build/review-history-api";
 import { bundleFiles, pageStyles } from "../dearbuild-picker/review-page-bundle";
+import { template } from "./artifact.fixture";
 import { setup } from "./database.fixture";
 import { next } from "./runtime.fixture";
 import { launch } from "./tunnel.fixture";
@@ -21,7 +22,7 @@ const picker = /Select a highlighted control|Could not prepare the comment|funct
 const handshake = /dearbuild\.library\.v1|receiveReservedNotes|prepareReservedLibraryReview|x-dearbuild-review-proof/i;
 
 test("offline keyboard Review through Chrome, Caddy and production Next", async t => {
-  const { fixture, url, db, ready, buildId } = await setup(t, true);
+  const { fixture, url, db, ready, prepare } = await setup(t, true);
   const { captureCorrelation, launchProof } = await import("../../lib/build/review-document-evidence");
   const folder = "tests/dearbuild-ingress/delivery/";
   const files = await bundleFiles(false, { main: folder + "reserved-library.fixture.tsx", opener: folder + "reserved.fixture.ts" });
@@ -33,13 +34,11 @@ test("offline keyboard Review through Chrome, Caddy and production Next", async 
   const slot = Number(process.env.REVIEW_BROWSER_SLOT);
   assert.ok(slot === 3001 || slot === 3002);
   await t.test("slot " + slot, async t => {
-    const generation = randomBytes(16).toString("hex");
-    const publication = { revision: "a".repeat(40), buildId, fingerprint: "b".repeat(64),
-      slot: slot === 3001 ? "blue" : "green", at: "2026-12-20T13:00:00.123456+00:00" };
-    fixture.write("rendered.json", JSON.stringify(publication));
-    await db.$executeRaw`INSERT INTO fixture_admission VALUES (${generation}, ${JSON.stringify(publication)}::jsonb, true)`;
+    const { publication, ticket, open, close } = await prepare(slot);
+    const { buildId } = publication;
     await next(t, fixture, slot, url, "reserved");
     const { browser, dropped } = await launch(t, fixture, slot);
+    let generation = await open(ticket);
     const controls = await db.buildControl.findMany();
     const wire = () => readFileSync(join(fixture.cwd, "wire"), "utf8").trim().split("\n");
     assert.equal(await db.buildReviewNote.count(), 0);
@@ -107,7 +106,11 @@ test("offline keyboard Review through Chrome, Caddy and production Next", async 
         assert.ok(!/[a-f0-9]{64}|Café|Keep both sources/.test(text + JSON.stringify(fields)));
         assert.ok(!selector || !text.includes(selector));
         if (request.resourceType() === "document") {
-          if (ordinary) assert.ok(!/data-render=/.test(text));
+          if (response.url() === library) {
+            const id = text.match(/data-render="([a-f0-9]{32})"/)?.[1];
+            assert.equal(!!id, !ordinary);
+            assert.ok(text === template.replace("{{render}}", id ? 'data-render="' + id + '"' : ""));
+          }
           continue;
         }
         const file = new URL(response.url()).pathname.split("/").pop()!;
@@ -173,10 +176,26 @@ test("offline keyboard Review through Chrome, Caddy and production Next", async 
       assert.equal(await db.buildReviewLaunch.count(), 0);
     });
 
+    await t.test("concurrent Begin requests cannot exchange responder identities", async t => {
+      const { opener } = await visit(t);
+      await opener.goto(workspace);
+      fixture.write("cross", "");
+      t.after(() => unlinkSync(join(fixture.cwd, "cross")));
+      const statuses = await opener.evaluate(tenant => Promise.all(["a", "b"].map(async digit => {
+        const res = await fetch("/api/build/review", { method: "POST", mode: "same-origin", redirect: "error",
+          headers: { "x-dearbuild-review-action": "begin", "x-studio-tenant": tenant },
+          body: "library-v1:" + digit.repeat(64) });
+        return [res.status, await res.text()];
+      })), locationId);
+      assert.deepEqual(statuses, [[403, ""], [403, ""]]);
+      assert.equal(readFileSync(join(fixture.cwd, "cross"), "utf8"), "swapped\nswapped\n");
+      assert.equal(await db.buildReviewLaunch.count(), 0);
+    });
+
     await t.test("stale render supplies no receiver or fallback", async t => {
       const { opener, actions, scripts, calls } = await visit(t);
-      fixture.write("rendered.json", JSON.stringify({ ...publication, at: "2026-12-20T13:00:00.123457+00:00" }));
-      t.after(() => fixture.write("rendered.json", JSON.stringify(publication)));
+      fixture.write("rendered.json", JSON.stringify({ ...publication, template, at: "2026-12-20T13:00:00.123457+00:00" }));
+      t.after(() => fixture.write("rendered.json", JSON.stringify({ ...publication, template })));
       await opener.goto(workspace);
       const [tab, form] = await Promise.all([opener.waitForEvent("popup"),
         opener.context().waitForEvent("response", res => res.url() === library), button(opener, "Open").press("Enter")]);
@@ -254,6 +273,9 @@ test("offline keyboard Review through Chrome, Caddy and production Next", async 
       await again.waitFor();
       const saved = await db.buildReviewNote.findFirstOrThrow({ where: { eventId: expected.eventId } });
       assert.equal(saved.requestFingerprint, requestFingerprint);
+      assert.equal(saved.sourceFingerprint, publication.fingerprint);
+      assert.equal(saved.buildId, publication.buildId);
+      assert.equal(saved.releaseRevision, publication.revision);
       assert.equal(await db.buildReviewNote.count(), 1);
       const first = notes().length;
       assert.ok(first > 0 && dropped() === first);
@@ -303,16 +325,28 @@ test("offline keyboard Review through Chrome, Caddy and production Next", async 
         edition: "estio", environment: "production", release: { revision: publication.revision, buildId } });
     });
     assert.equal(await db.buildReviewNote.count(), 1);
-    for (const reason of ["generation", "different goal", "revocation"]) {
+    for (const reason of ["closed gate", "same-build rollback", "wrong fingerprint", "different goal", "revocation"]) {
       await t.test(reason + " prevents a second note without fallback", async t => {
         const { tab, actions, goal, calls, responses } = await edit(t);
         const revoked = reason === "revocation";
         if (revoked) {
           await db.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt" = now()`;
           t.after(async () => { await db.$executeRaw`UPDATE "BuildProjectMember" SET "revokedAt" = NULL`; });
-        } else if (reason === "generation") {
-          await db.$executeRaw`UPDATE fixture_admission SET generation = ${randomBytes(16).toString("hex")}`;
-          t.after(async () => { await db.$executeRaw`UPDATE fixture_admission SET generation = ${generation}`; });
+        } else if (reason === "closed gate") {
+          const challenge = await close();
+          t.after(async () => { generation = await open(challenge); });
+        } else if (reason === "same-build rollback") {
+          const previous = generation;
+          const challenge = await close();
+          // Withdraw the active link and restore the identical artifact.
+          const link = join(fixture.cwd, "../estio-app");
+          unlinkSync(link);
+          symlinkSync(fixture.cwd, link);
+          generation = await open(challenge);
+          assert.notEqual(generation, previous);
+        } else if (reason === "wrong fingerprint") {
+          fixture.write(".next/estio-source.sha256", "0".repeat(64) + "\n");
+          t.after(() => fixture.write(".next/estio-source.sha256", publication.fingerprint + "\n"));
         } else await goal.fill("A different goal");
         await button(tab, "Save comment").press("Enter");
         await tab.getByText("Stopped").waitFor();
@@ -325,6 +359,7 @@ test("offline keyboard Review through Chrome, Caddy and production Next", async 
         assert.equal(await db.buildReviewNote.count(), 1);
       });
     }
+    await close();
     assert.deepEqual(await db.buildControl.findMany(), controls);
     assert.deepEqual(await Promise.all([db.buildNode.count(), db.buildEdge.count(), db.buildJob.count(), db.buildTalk.count(), db.buildMemoryEvent.count(),
       db.buildReviewNoteAssociation.count(), db.buildReviewGuidanceConsent.count(), db.buildRoutingInbox.count(),

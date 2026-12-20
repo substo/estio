@@ -8,6 +8,7 @@ import { body, origin } from "../../lib/build/review-authority.test.fixture";
 import { prepareLibraryReviewNote } from "../../lib/build/review-note";
 import { client, credential, direct } from "./client.fixture";
 import { checkProxy } from "./proxy.fixture";
+import { template } from "./artifact.fixture";
 import { setup } from "./database.fixture";
 import { next, proxyConfig } from "./runtime.fixture";
 
@@ -38,17 +39,12 @@ test("Caddy runs the checked-in matcher with original and Review-only controls o
 });
 
 test(direct ? "direct Next listener controls" : "local TLS Caddy and production Next", async t => {
-  const { fixture, db, sql, url, ready, buildId } = await setup(t);
+  const { fixture, db, sql, url, ready, prepare } = await setup(t);
   const count = () => db.buildReviewLaunch.count();
   for (const port of [3001, 3002] as const) {
     const slot = port === 3001 ? "blue" : "green";
     if (!direct) await t.test(slot + " TLS authority, exact targets and ordinary Studio traffic", t => checkProxy(t, fixture, port));
-    let generation = random(16);
-    const publication = { revision: "a".repeat(40), buildId, fingerprint: "b".repeat(64), slot,
-      at: "2026-12-20T13:00:00.123456+00:00" };
-    fixture.write("rendered.json", JSON.stringify(publication));
-    await db.$executeRaw`DELETE FROM fixture_admission`;
-    await db.$executeRaw`INSERT INTO fixture_admission VALUES (${generation}, ${JSON.stringify(publication)}::jsonb, true)`;
+    const { publication, ticket, open, close } = await prepare(port);
     const initial = await count();
     const notes = await db.buildReviewNote.count();
     const first = attempt();
@@ -83,6 +79,7 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
     });
     await t.test(slot + " injected handler and reservation service", async t => {
       await next(t, fixture, port, url, "reserved");
+      let generation = await open(ticket);
       const original = await client(t, fixture, port, "original");
       const review = await client(t, fixture, port, "review-only");
       const send = await client(t, fixture, port, "candidate");
@@ -114,17 +111,30 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
         await send("begin", 404, launch.begin, { origin: [origin, origin] });
         await send("begin", 403, launch.begin, { "user-agent": "anonymous" });
         await send("begin", 403, launch.begin, { "user-agent": "acting" });
-        await db.$executeRaw`UPDATE fixture_admission SET opened = false`;
+        const challenge = await close();
         await send("begin", 403, launch.begin);
-        generation = random(16);
-        await db.$executeRaw`UPDATE fixture_admission SET opened = true, generation = ${generation}`;
+        generation = await open(challenge);
+        assert.equal(await count(), initial + 1);
+      });
+
+      await t.test("the destination port and publication must match the route", async () => {
+        fixture.write("unbound", "");
+        await send("begin", 403, launch.begin);
+        assert.equal(readFileSync(join(fixture.cwd, "unbound"), "utf8"), "listener\n");
+        rmSync(join(fixture.cwd, "unbound"));
+        await send("begin", 403, launch.begin, { "x-extra": "untrusted" });
+        for (const patch of [{ slot: port === 3001 ? "green" : "blue" }, { buildId: "another" }]) {
+          fixture.write("route.json", JSON.stringify({ ...publication, ...patch }));
+          await send("begin", 403, launch.begin);
+        }
+        fixture.write("route.json", JSON.stringify(publication));
         assert.equal(await count(), initial + 1);
       });
 
       await send("begin", 204, launch.begin);
-      fixture.write("rendered.json", JSON.stringify({ ...publication, at: "2026-12-20T13:00:00.123457+00:00" }));
+      fixture.write("rendered.json", JSON.stringify({ ...publication, template, at: "2026-12-20T13:00:00.123457+00:00" }));
       await send("render", 403, launch.form);
-      fixture.write("rendered.json", JSON.stringify(publication));
+      fixture.write("rendered.json", JSON.stringify({ ...publication, template }));
       await send("render", 403, attempt().form);
       await send("render", 403, launch.form, { "x_forwarded_port": "443" });
       await send("render", 403, launch.form, { "next-action": "example" });
@@ -176,6 +186,7 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
       await send("note", 403, draft.body, verified);
       assert.equal(await db.buildReviewTicket.count({ where: { kind: "session" } }), 0);
       assert.equal(await db.buildReviewNote.count(), notes + 1);
+      await close();
       assert.deepEqual(await Promise.all([db.buildJob.count(), db.buildTalk.count(), db.buildMemoryEvent.count(),
         db.buildReviewNoteAssociation.count(), db.buildReviewGuidanceConsent.count(), db.buildRoutingInbox.count(),
         db.buildRoutingAttempt.count(), db.buildRoutingReceipt.count()]), Array(8).fill(0));

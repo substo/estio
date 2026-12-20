@@ -1,4 +1,6 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { readLocalReleaseEvidence } from "./release-evidence";
@@ -33,11 +35,76 @@ const responder = z.union([
   response.extend({ action: z.literal("render"), initialDocument: z.literal(true) }),
 ]);
 
+// Only a trusted, isolated Node listener may supply this pre-Next observation.
+// Instrumentation and route handlers are separate bundles in the same process.
+type Listener = { request?: Request; matches: (input: z.infer<typeof ingress>) => boolean };
+const key = Symbol.for("estio.review.serving.listener.v1");
+const shared = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<Listener | null> };
+const listener = shared[key] ??= new AsyncLocalStorage<Listener | null>();
+const actionHeader = "x-dearbuild-review-action";
+const fields = new Set([
+  "host", "origin", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-fetch-user", "referer", "cookie",
+  "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-for", "via", "connection",
+  "accept", "accept-language", "accept-encoding", "content-type", "content-length", "upgrade-insecure-requests",
+  "user-agent", "cache-control", "pragma", "priority", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",
+  "x-studio-tenant", actionHeader, "x-dearbuild-review-launch", "x-dearbuild-review-proof", "x-dearbuild-review-document",
+]);
+
+function publicAuthority(h: Headers) {
+  return h.get("host") === "estio.co" && h.get("origin") === "https://estio.co" &&
+    h.get("x-forwarded-host") === "estio.co" && h.get("x-forwarded-proto") === "https" &&
+    h.get("x-forwarded-port") === "443" && h.get("sec-fetch-site") === "same-origin" &&
+    !h.has("forwarded") && !h.has("authorization") && !h.has("proxy-authorization");
+}
+
+export function observeReviewListener(req: IncomingMessage, res: ServerResponse) {
+  listener.enterWith(null);
+  try {
+    const { socket, url: target } = req;
+    const port = socket.localPort;
+    if (req.method !== "POST" || (target !== "/api/build/review" && target !== "/studio/library") ||
+        socket.remoteAddress !== "127.0.0.1" || socket.localAddress !== "127.0.0.1" ||
+        (port !== 3001 && port !== 3002) || res.req !== req) return;
+    const raw = new Headers();
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const name = req.rawHeaders[i].toLowerCase();
+      if (!fields.has(name) || raw.has(name)) return;
+      raw.set(name, req.rawHeaders[i + 1]);
+    }
+    if (!publicAuthority(raw)) return;
+    const action = raw.get(actionHeader);
+    // Node assigns res.socket after the request-start event. Require the exact
+    // pairing when the handler samples, including after each lock wait.
+    // Node's stream cleanup can null IncomingMessage.socket after Next reads
+    // the body. Only accept that completed case with the original client alias
+    // and the live response still attached to this very same socket.
+    const connected = () => req.socket === socket ||
+      (req.socket === null && req.complete && req.readableEnded && "client" in req && req.client === socket);
+    const binding: Listener = {
+      matches: ({ request, activePort, originalTarget }) =>
+        binding.request === request && !req.aborted && connected() && res.req === req && res.socket === socket &&
+        !socket.destroyed && !res.destroyed && !res.writableEnded && socket.localPort === port &&
+        port === activePort && target === originalTarget && request.url === "https://localhost:" + port + target &&
+        publicAuthority(request.headers) && action === request.headers.get(actionHeader),
+    };
+    res.once("close", () => { binding.request = undefined; });
+    listener.enterWith(binding);
+  } catch { /* Invalid raw input must not throw into a diagnostics subscriber. */ }
+}
+
+// Call exactly once at the trusted route entry, before any asynchronous work.
+// A later service call cannot attach another Request to the same observation.
+export function bindReviewListener(request: Request) {
+  const binding = listener.getStore();
+  if (binding && !binding.request) binding.request = request;
+}
+
 // Both readers must independently identify the current request from trusted
 // server context. Never pass them the expected request, scope or publication.
 // No app source exists yet. Capture remains a separate required Note reader.
 export function servingReviewEvidence(request: Request, readIngress: () => z.infer<typeof ingress> | null,
   readResponder: () => z.infer<typeof responder> | null) {
+  const binding = listener.getStore();
   async function sample(...[scope, tx]: Parameters<ReadLaunchAdmission>) {
     try {
       const gate = await readReviewPublication(async () => {
@@ -51,8 +118,9 @@ export function servingReviewEvidence(request: Request, readIngress: () => z.inf
       const input = ingress.parse(readIngress());
       const output = responder.parse(readResponder());
       if (request !== input.request || request !== output.request || request.signal.aborted ||
-          request.method !== input.method || request.url !== input.origin + input.originalTarget ||
-          request.headers.get("x-dearbuild-review-action") !== (input.action === "render" ? null : input.action) ||
+          request.method !== input.method || listener.getStore() !== binding ||
+          !(binding === undefined ? request.url === input.origin + input.originalTarget : binding?.matches(input)) ||
+          request.headers.get(actionHeader) !== (input.action === "render" ? null : input.action) ||
           input.action !== output.action || !Object.isFrozen(scope) || !isDeepStrictEqual(output.scope, scope) ||
           input.generation !== gate.generation || output.generation !== gate.generation ||
           input.activePort !== (gate.serving.slot === "blue" ? 3001 : 3002) ||

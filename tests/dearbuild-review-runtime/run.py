@@ -13,9 +13,11 @@ deps = (Path.home() / "Projects/Estio-release/node_modules").resolve(strict=True
 caddy = os.environ.get("CADDY_BIN", "")
 listener = sys.argv[1:] == ["--listener-only"]
 browser = sys.argv[1:] == ["--browser"]
-if sys.argv[1:] and not (listener or browser):
-    sys.exit("Use --listener-only, --browser, or no arguments")
-if not node or (not listener and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
+regressions = sys.argv[1:] == ["--regressions"]
+combined = sys.argv[1:] == ["--all"]
+if sys.argv[1:] and not (listener or browser or regressions or combined):
+    sys.exit("Use --listener-only, --browser, --regressions, --all, or no arguments")
+if not node or (not listener and not regressions and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 
 with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as directory:
@@ -25,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     archive = subprocess.check_output(["git", "archive", tree, "--", suite, "tests/dearbuild-association/clerk.fixture.ts",
                                        "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
                                        "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
-                                       "tsconfig.json", "package.json", "Caddyfile"])
+                                       "tsconfig.json", "package.json", "Caddyfile", "scripts/deploy-server-guard.py"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
     mods = root / "node_modules"
@@ -40,7 +42,8 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     (root / "home").mkdir()
     url = "postgresql://127.0.0.1:1/dearbuild_fixture"
     env = dict(PATH=str(Path(node).parent) + ":/usr/bin:/bin", HOME=str(root / "home"), TMPDIR=str(root),
-               NODE_ENV="test", DATABASE_URL=url, DIRECT_URL=url, DEARBUILD_TEST_PG_BIN="/opt/homebrew/opt/postgresql@17/bin",
+               NODE_ENV="test", REVIEW_TREE=tree, NODE_OPTIONS="--require " + str(root / suite / "offline.cjs"),
+               DATABASE_URL=url, DIRECT_URL=url, DEARBUILD_TEST_PG_BIN="/opt/homebrew/opt/postgresql@17/bin",
                PRISMA_GENERATE_SKIP_AUTOINSTALL="1", CHECKPOINT_DISABLE="1", NPM_CONFIG_OFFLINE="true",
                NEXT_TELEMETRY_DISABLED="1", CADDY_BIN=caddy, REVIEW_TRANSPORT="listener" if listener else "caddy")
 
@@ -62,17 +65,25 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
 
     Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
+      "lib/build/serving-review-evidence.db.test.ts","lib/build/review-publication-admission.db.test.ts",
       "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts",
       "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
     run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
-    entry = "/browser.test.ts" if browser else "/runtime.test.ts"
-    def check():
-        run("--require", "./" + suite + "/offline.cjs", "--import", "tsx", "--test", "--test-reporter=tap", suite + entry)
+    def check(entry):
+        run("--import", "tsx", "--test", "--test-reporter=tap", suite + entry)
 
-    if browser:
+    if not (regressions or browser):
+        check("/runtime.test.ts")
+    if browser or combined:
         # A fresh process, build, database and browser profile for each slot.
         for slot in ("3001", "3002"):
             env["REVIEW_BROWSER_SLOT"] = slot
-            check()
-    else:
-        check()
+            check("/browser.test.ts")
+        del env["REVIEW_BROWSER_SLOT"]
+    if regressions or combined:
+        tests = ["serving-review-evidence.db", "review-publication-admission.db", "review-reserved-note.db",
+                 "review-launch.db", "review-launch-http.db", "review-document-binding.db", "review-grant.db",
+                 "review-authority.db", "review-host-gate.db", "review-note-transaction.db", "review-note-storage.db",
+                 "release-evidence"]
+        run("--import", "tsx", "--test", "--test-concurrency=1", "--test-timeout=90000", "--test-reporter=tap",
+            *(f"lib/build/{name}.test.ts" for name in tests))
