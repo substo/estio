@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
-import { ownerOverview, ownerOverviewRequest, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
+import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { ProductDiscussions } from "./product-discussions";
 import { memoryKey, memoryTarget } from "./memory-page";
@@ -194,28 +194,7 @@ export function OverviewSections({ overview, node, openJob, level = 5 }: {
   return <div className="space-y-3">
     <div className={section}>
       <Heading className="font-semibold">Current</Heading>
-      <Subheading className="font-medium">Accepted guidance</Subheading>
-      {overview.status === "review" && overview.reason === "shared-overlap" &&
-        <p>Shared and edition guidance can conflict. Review both scopes. Neither takes priority here.</p>}
-      {overview.status === "unknown" ?
-        <p className={muted}>No accepted guidance was found in the selected scopes. Other constraints can still apply.</p> :
-        overview.scopes.map(scope => <div key={scope.app} className="space-y-1">
-        <p className="text-xs font-medium text-muted-foreground">{scopeName[scope.app]} scope</p>
-        {scope.accepted.length > 0 ? <ul className="space-y-2">{scope.accepted.map(unit =>
-          <li key={unit.citation.recordId} className="space-y-1 rounded-md bg-form-soft p-2">
-            <p className="text-xs font-medium text-muted-foreground">{unit.kind === "decision" ? "Decision" : "Goal"}</p>
-            <p className={prose}>{unit.text}</p>
-            <details>
-              <summary className={detail}>Reason and citations</summary>
-              <div className="space-y-1 pt-1">
-                <p className={prose}>{unit.reason}</p>
-                <Citation label="Accepted revision" citation={unit.citation} />
-                <Citation label="Original feedback" citation={unit.feedbackCitation} />
-              </div>
-            </details>
-          </li>)}</ul> : !scope.omitted && <p className={muted}>No accepted guidance found in this scope.</p>}
-        {scope.omitted > 0 && <p>{scope.omitted} accepted {scope.omitted === 1 ? "item is" : "items are"} omitted from this overview.</p>}
-      </div>)}
+      <OverviewGuidance overview={overview} heading={Subheading} />
       <div className="space-y-1">
         {node && <Subheading className="font-medium">Implementation evidence</Subheading>}
         {evidence && <details>
@@ -248,6 +227,35 @@ export function OverviewSections({ overview, node, openJob, level = 5 }: {
       </> : <p className={muted}>{openWork.status === "unknown" ? "Job proposals are unknown." : "No verified proposal appears in this result."}</p>}
     </div>
   </div>;
+}
+
+export function OverviewGuidance({ overview, heading: Heading, openCitation }: {
+  overview: OwnerOverview; heading: "h3" | "h4" | "h5" | "h6"; openCitation?: (citation: OverviewCitation) => void;
+}) {
+  return <>
+    <Heading className="font-medium">Accepted guidance</Heading>
+    {overview.status === "review" && overview.reason === "shared-overlap" &&
+      <p>Shared and edition guidance can conflict. Review both scopes. Neither takes priority here.</p>}
+    {overview.status === "unknown" ?
+      <p className={muted}>No accepted guidance was found in the selected scopes. Other constraints can still apply.</p> :
+      overview.scopes.map(scope => <div key={scope.app} className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">{scopeName[scope.app]} scope</p>
+        {scope.accepted.length > 0 ? <ul className="space-y-2">{scope.accepted.map(unit =>
+          <li key={unit.citation.recordId} className="space-y-1 rounded-md bg-form-soft p-2">
+            <p className="text-xs font-medium text-muted-foreground">{unit.kind === "decision" ? "Decision" : "Goal"}</p>
+            <p className={prose}>{unit.text}</p>
+            <details>
+              <summary className={detail}>Reason and citations</summary>
+              <div className="space-y-1 pt-1">
+                <p className={prose}>{unit.reason}</p>
+                <Citation label="Accepted revision" citation={unit.citation} open={openCitation} />
+                <Citation label="Original feedback" citation={unit.feedbackCitation} open={openCitation} />
+              </div>
+            </details>
+          </li>)}</ul> : !scope.omitted && <p className={muted}>No accepted guidance found in this scope.</p>}
+        {scope.omitted > 0 && <p>{scope.omitted} accepted {scope.omitted === 1 ? "item is" : "items are"} omitted from this overview.</p>}
+      </div>)}
+  </>;
 }
 
 function Jobs({ jobs, openJob }: { jobs: Job[]; openJob?: (id: string) => void }) {

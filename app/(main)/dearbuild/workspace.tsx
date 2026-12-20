@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { DearBuildNavigation } from "./navigation";
 import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import type { OwnerLookup } from "@/lib/build/owner-lookup-api";
 import { difficulty, type Profile } from "@/lib/build/contract";
 import { modelGuidance, unknownGuidance } from "@/lib/build/model-guidance";
 import { loop } from "@/lib/build/factory-guide";
@@ -26,7 +27,9 @@ import type { PlaybookEdits } from "@/lib/build/playbook";
 import type { MemoryEntry } from "@/lib/build/memory";
 import type { Usage } from "@/lib/build/contract";
 import { deriveWorkspaceStatus, heartbeatMaxAge, inventoryMaxAge, pendingBlockers, type WorkspaceStatus } from "./status";
-import { DearBuildAccess, useBuildRequests } from "./access-boundary";
+import { DearBuildAccess, UnexpectedBuildStatus, useBuildRequests } from "./access-boundary";
+import { OwnerLookupView } from "./owner-lookup";
+import { parseLookup } from "./owner-lookup-read";
 import { isSubjectConflict, reviewSubjectText, type TalkSelection } from "./talk-selection";
 
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
@@ -53,12 +56,71 @@ const queueLabels = {
 type WorkspaceProps = { children?: ReactNode; guidance?: GuidanceCapability };
 
 export default function BuildWorkspace(props: WorkspaceProps) {
-  return <DearBuildAccess current="Workspace"><Workspace {...props} /></DearBuildAccess>;
+  const [normal, setNormal] = useState(false);
+  return <DearBuildAccess current="Workspace" showNavigation={normal}>
+    <WorkspaceEntry {...props} confirmNormal={setNormal} />
+  </DearBuildAccess>;
 }
 
-function Workspace({ children, guidance }: WorkspaceProps) {
-  const { read, command, isDenied } = useBuildRequests();
-  const [snapshot, setSnapshot] = useState<{ version: number; data: Data | null; receivedAt: number | null; failed: boolean }>({ version: 0, data: null, receivedAt: null, failed: false });
+function isNormalSnapshot(value: unknown): value is Data {
+  if (!value || typeof value !== "object" || "mode" in value || "products" in value) return false;
+  const data = value as Partial<Data>;
+  return Array.isArray(data.jobs) && Array.isArray(data.nodes) && Array.isArray(data.edges);
+}
+
+function WorkspaceEntry({ confirmNormal, ...props }: WorkspaceProps & { confirmNormal: (normal: boolean) => void }) {
+  const { readWorkspace, invalidateWorkspace, isDenied } = useBuildRequests();
+  const [entry, setEntry] = useState<{ normal: Data } | { lookup: OwnerLookup }>();
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const load = useCallback(async () => {
+    if (pending.current || isDenied()) return;
+    pending.current = true;
+    setFailed(false);
+    try {
+      const value = await readWorkspace();
+      if (isDenied()) return;
+      if (isNormalSnapshot(value)) {
+        confirmNormal(true);
+        setEntry({ normal: value });
+      } else {
+        const lookup = parseLookup(value);
+        if (lookup) setEntry({ lookup });
+        else invalidateWorkspace();
+      }
+    } catch (error) {
+      if (isDenied()) return;
+      if (error instanceof SyntaxError || error instanceof UnexpectedBuildStatus) invalidateWorkspace();
+      else setFailed(true);
+    } finally {
+      pending.current = false;
+    }
+  }, [confirmNormal, invalidateWorkspace, isDenied, readWorkspace]);
+  useEffect(() => { void load(); }, [load]);
+
+  if (entry && "normal" in entry) return <Workspace {...props} initial={entry.normal} />;
+  if (entry) return <OwnerLookupView initial={entry.lookup} />;
+  return <FormScope frame className="min-h-dvh">
+    <FormPage width="page" frame={false} className="grid-cols-1">
+      <h1 className="fm-title fm-title--compact">DearBuild</h1>
+      <p role="status">{failed ? "Couldn’t load DearBuild." : "Loading DearBuild…"}</p>
+      {failed && <FormButton size="sm" onClick={() => void load()}>Retry refresh</FormButton>}
+    </FormPage>
+  </FormScope>;
+}
+
+function talksNeedingReview(data: Data) {
+  const revisions = new Map(data.nodes.map(node => [node.id, node.revision]));
+  // The server can read the map and the conversation at different times.
+  return [...(data.talks ?? []), ...(data.pastTalks ?? [])].filter(t => {
+    const subject = t.plan?.subject;
+    return t.plan?.subjectReview || (subject && (revisions.get(subject.id) ?? 0) > subject.revision);
+  }).map(t => t.id);
+}
+
+function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: Data }) {
+  const { readWorkspace, invalidateWorkspace, command, isDenied } = useBuildRequests();
+  const [snapshot, setSnapshot] = useState(() => ({ version: 1, data: initial, receivedAt: Date.now(), failed: false }));
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false), [talkView, setTalkViewState] = useState<TalkView>(null);
   const currentTalkView = useRef<TalkView>(null);
@@ -68,13 +130,13 @@ function Workspace({ children, guidance }: WorkspaceProps) {
   }, []);
   const isCurrentTalkView = useCallback((view: TalkView) => currentTalkView.current === view, []);
   const [reviewDraft, setReviewDraft] = useState<TalkDraft | null>(null);
-  const [subjectReviews, setSubjectReviews] = useState<ReadonlySet<string>>(() => new Set());
+  const [subjectReviews, setSubjectReviews] = useState<ReadonlySet<string>>(() => new Set(talksNeedingReview(initial)));
   const requireSubjectReview = useCallback((ids: string[]) => {
     setSubjectReviews(previous => ids.every(id => previous.has(id)) ? previous : new Set([...previous, ...ids]));
   }, []);
   const [queueChanging, setQueueChanging] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
-  const requests = useRef({ started: 0, applied: 0, data: null as Data | null });
+  const requests = useRef({ started: 1, applied: 1, data: initial });
   const currentSnapshot = () => requests.current.data;
   const currentProductNode = (id: string) => currentSnapshot()?.nodes.find(node => node.id === id);
   const load = useCallback(async (review?: IdentityRefresh) => {
@@ -82,28 +144,31 @@ function Workspace({ children, guidance }: WorkspaceProps) {
     // The regular poll, Talk and a command refresh can overlap. An older response cannot replace a newer result.
     const request = ++requests.current.started;
     try {
-      const data = await read<Data>("", AbortSignal.timeout(10_000));
-      if (!data || !Array.isArray(data.jobs) || !Array.isArray(data.nodes) || !Array.isArray(data.edges))
-        throw new Error("Invalid DearBuild snapshot");
-      if (isDenied() || request <= requests.current.applied || (review && !review.current())) return;
+      const data = await readWorkspace();
+      if (isDenied()) return;
+      if (!isNormalSnapshot(data)) {
+        invalidateWorkspace();
+        return;
+      }
+      if (request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
       requests.current.data = data;
       setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false });
-      const revisions = new Map(data.nodes.map(node => [node.id, node.revision]));
-      // The server can read the map and the conversation at different times.
-      requireSubjectReview([...(data.talks ?? []), ...(data.pastTalks ?? [])].filter(t => {
-        const subject = t.plan?.subject;
-        return t.plan?.subjectReview || (subject && (revisions.get(subject.id) ?? 0) > subject.revision);
-      }).map(t => t.id));
+      requireSubjectReview(talksNeedingReview(data));
       review?.receive(data);
       return data.nodes;
-    } catch {
-      if (isDenied() || request <= requests.current.applied || (review && !review.current())) return;
+    } catch (error) {
+      if (isDenied()) return;
+      if (error instanceof SyntaxError || error instanceof UnexpectedBuildStatus) {
+        invalidateWorkspace();
+        return;
+      }
+      if (request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
       setSnapshot(previous => ({ ...previous, version: request, failed: true }));
     }
-  }, [isDenied, read, requireSubjectReview]);
-  useEffect(() => { void load(); const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
+  }, [invalidateWorkspace, isDenied, readWorkspace, requireSubjectReview]);
+  useEffect(() => { const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
   const send: Send = async input => {
     if (isDenied()) return false;
     const operation = input as { action?: string; id?: string };

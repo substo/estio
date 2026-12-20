@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreview } from "@/lib/build/briefing-preview-api";
 import { briefingLimits } from "@/lib/build/briefing-query";
+import type { OverviewCitation } from "@/lib/build/product-overview-api";
 import { Citation, scopeName } from "./memory-citation";
 import { memoryError, type ProductMemorySession } from "./product-memory";
 import { editionName, type TalkSelection } from "./talk-selection";
@@ -201,8 +202,9 @@ const stages = {
   blocked: "Blocked", "awaiting-review": "Awaiting review",
 };
 
-function PreviewEvidence({ preview, app, shortQuestion, review }: {
-  preview: OwnerBriefingPreview; app: Edition; shortQuestion?: string; review: (id: string) => void;
+export function PreviewEvidence({ preview, app, shortQuestion, review, openCitation }: {
+  preview: OwnerBriefingPreview; app: Edition; shortQuestion?: string;
+  review?: (id: string) => void; openCitation?: (citation: OverviewCitation) => void;
 }) {
   const { openWork } = preview;
   const subject = "subject" in preview ? preview.subject : undefined;
@@ -214,7 +216,7 @@ function PreviewEvidence({ preview, app, shortQuestion, review }: {
     </div>}
     {subject && <div className="space-y-1">
       <p className="font-medium">{preview.match === "advisory" ? "Suggested subject" : "Reviewed subject"} · {subject.name}</p>
-      {preview.match === "advisory" && <>
+      {preview.match === "advisory" && review && <>
         <p>Review this suggestion in Product to attach a subject to your draft.</p>
         <button type="button" className={btn} onClick={() => review(subject.id)}>Review suggestion in Product</button>
       </>}
@@ -237,8 +239,8 @@ function PreviewEvidence({ preview, app, shortQuestion, review }: {
             <details>
               <summary className={detail}>Reason and citations</summary>
               <p className={prose}>{unit.reason}</p>
-              <Citation label="Accepted revision" citation={unit.citation} />
-              <Citation label="Original feedback" citation={unit.feedbackCitation} />
+              <Citation label="Accepted revision" citation={unit.citation} open={openCitation} />
+              <Citation label="Original feedback" citation={unit.feedbackCitation} open={openCitation} />
             </details>
           </li>)}</ul> : <p>No approved guidance appears in this scope.</p>}
         {scope.omitted > 0 && <p>{scope.omitted} accepted {scope.omitted === 1 ? "item omitted" : "items omitted"}.</p>}

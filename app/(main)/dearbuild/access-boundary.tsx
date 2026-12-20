@@ -12,6 +12,8 @@ import { DearBuildNavigation } from "./navigation";
 
 type BuildRequests = {
   read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
+  readWorkspace: () => Promise<unknown>;
+  invalidateWorkspace: () => void;
   readDiscussion: (id: string) => Promise<unknown>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
@@ -33,26 +35,35 @@ export class BuildRequestError extends Error {
   }
 }
 
+export class UnexpectedBuildStatus extends Error {}
+
 export function useBuildRequests() {
   const requests = useContext(Requests);
   if (!requests) throw new Error("DearBuild requests require an access boundary.");
   return requests;
 }
 
-export function DearBuildAccess({ current, children }: { current: "Workspace" | "Design"; children: ReactNode }) {
-  const [denied, setDenied] = useState(false);
+export function DearBuildAccess({ current, children, showNavigation = true }: {
+  current: "Workspace" | "Design"; children: ReactNode; showNavigation?: boolean;
+}) {
+  const [closed, setClosed] = useState<"denied" | "changed">();
   const [controller] = useState(() => new AbortController());
   const [filedComments] = useState(filedCommentObservations);
   const isDenied = useCallback(() => controller.signal.aborted, [controller]);
+  const invalidateWorkspace = useCallback(() => {
+    controller.abort();
+    setClosed("changed");
+  }, [controller]);
   const request = useCallback(async <T,>(query: string, options: RequestInit, exactStatus = false): Promise<T> => {
     const access = controller.signal;
     access.throwIfAborted();
     const signal = options.signal ? AbortSignal.any([access, options.signal]) : access;
     const response = await fetch(`/api/build${query}`, { ...options, signal });
+    access.throwIfAborted();
     if (response.status === 401 || response.status === 403) {
       // Latch before React renders. Concurrent responses and callbacks can finish in the meantime.
       controller.abort();
-      setDenied(true);
+      setClosed("denied");
     }
     access.throwIfAborted();
     if (!response.ok) {
@@ -82,19 +93,22 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     }
     if (query === "/product-identity" && response.status !== 200) throw new Error("Unexpected product identity response");
     if (query === "/product-memory" && response.status !== 200) throw new Error("Unexpected product memory response");
-    if (exactStatus && response.status !== 200) throw new Error("Unexpected response status");
+    if (exactStatus && response.status !== 200) throw new UnexpectedBuildStatus("Unexpected response status");
     const data: T = await response.json();
     access.throwIfAborted();
     return data;
   }, [controller]);
   const read = useCallback(<T,>(query = "", timeout?: AbortSignal) =>
     request<T>(query, { cache: "no-store", signal: timeout }), [request]);
+  const readWorkspace = useCallback(() => request<unknown>("", {
+    cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10_000),
+  }, true), [request]);
   // Keep obsolete reads under the session signal. Even a late denial must reach the boundary.
   const readDiscussion = useCallback((id: string) =>
     request<unknown>("?talk=" + encodeURIComponent(id), { cache: "no-store", mode: "same-origin", redirect: "error" }, true), [request]);
   const readProductLink = useCallback((query: ProductLinkQuery) =>
-    request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin",
-      headers: { "content-type": "application/json" }, body: JSON.stringify(query) }), [request]);
+    request<unknown>("/product-link", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(query) }, true), [request]);
   const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
@@ -131,21 +145,25 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, exactStatus), [request]);
 
   // Unmount the whole view, including portaled sheets and state held by their children.
-  if (denied) return <AccessDenied current={current} />;
-  return <Requests.Provider value={{ read, readDiscussion, readProductLink, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  if (closed) return <AccessClosed current={current} showNavigation={showNavigation && closed === "denied"} reason={closed} />;
+  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, readDiscussion, readProductLink, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
-function AccessDenied({ current }: { current: "Workspace" | "Design" }) {
+function AccessClosed({ current, showNavigation, reason }: {
+  current: "Workspace" | "Design"; showNavigation: boolean; reason: "denied" | "changed";
+}) {
   const reload = useRef<HTMLButtonElement>(null);
   useEffect(() => { reload.current?.focus(); }, []);
-  const Heading = current === "Workspace" ? "h2" : "h1";
+  const Heading = current === "Workspace" || !showNavigation ? "h2" : "h1";
   return <FormScope frame className="min-h-dvh">
     <FormPage width="page" frame={false} className="grid-cols-1">
-      <DearBuildNavigation current={current} />
+      {showNavigation ? <DearBuildNavigation current={current} /> : <h1 className="fm-title fm-title--compact">DearBuild</h1>}
       <section className="space-y-2 rounded-lg bg-form-soft p-3">
         <div role="alert">
-          <Heading className="font-medium">DearBuild access denied</Heading>
-          <p id="dearbuild-access-recovery" className="text-sm text-muted-foreground">Sign in with an authorized Estio account, then reload DearBuild.</p>
+          <Heading className="font-medium">{reason === "denied" ? "DearBuild access denied" : "DearBuild response changed"}</Heading>
+          <p id="dearbuild-access-recovery" className="text-sm text-muted-foreground">{reason === "denied"
+            ? "Sign in with an authorized Estio account, then reload DearBuild."
+            : "Reload DearBuild to check what is available."}</p>
         </div>
         <FormButton ref={reload} size="sm" aria-describedby="dearbuild-access-recovery" onClick={() => window.location.reload()}>Reload DearBuild</FormButton>
       </section>

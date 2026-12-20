@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, type TestContext } from "node:test";
 import { build } from "esbuild";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page, type Route } from "playwright";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
@@ -24,6 +24,7 @@ let browser: Browser, js: string, css: string;
 before(async () => {
   const bundle = await build({
     stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+      import { useEffect } from "react";
       import { createRoot } from "react-dom/client";
       import Workspace from "./app/(main)/dearbuild/workspace";
       import Design from "./app/(main)/dearbuild/design/design-page";
@@ -37,17 +38,26 @@ before(async () => {
         disconnect(index) { pending[index].reject(new TypeError("Mock network failure")); },
       };
       // The fixture can finish a response after abort to exercise the client response guard.
+      const fetchFromBrowser = window.fetch.bind(window);
       window.fetch = (url, options) => {
         if (!url.startsWith("/api/build")) throw new Error("Unexpected fetch " + url);
         fixture.calls.push({ url, method: options.method ?? "GET",
           body: options.body, headers: Object.fromEntries(new Headers(options.headers)),
           input: options.body ? JSON.parse(options.body) : null, signal: options.signal,
           mode: options.mode, cache: options.cache, redirect: options.redirect });
-        return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+        return window.useBrowserBuildRequests
+          ? fetchFromBrowser(url, options)
+          : new Promise((resolve, reject) => pending.push({ resolve, reject }));
       };
+      function ReviewFixture() {
+        useEffect(() => { void fetch("/api/build?review-fixture", {}); }, []);
+        return <button>Review</button>;
+      }
       createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
         ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture />
-        : <Workspace guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined} />);
+        : <Workspace guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined}>
+            {new URLSearchParams(location.search).has("review-fixture") && <ReviewFixture />}
+          </Workspace>);
     ` },
     bundle: true, write: false, jsx: "automatic", platform: "browser", format: "esm",
     define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
@@ -72,7 +82,13 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-export async function open(t: TestContext, { width = 1440, design = false, hash = "", locate = false, guidance = false } = {}) {
+export async function open(t: TestContext, {
+  width = 1440, design = false, hash = "", locate = false, guidance = false, search = "",
+  network,
+}: {
+  width?: number; design?: boolean; hash?: string; locate?: boolean; guidance?: boolean; search?: string;
+  network?: (route: Route) => Promise<void>;
+} = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const errors: string[] = [];
   t.after(async () => {
@@ -80,12 +96,14 @@ export async function open(t: TestContext, { width = 1440, design = false, hash 
     assert.deepEqual(errors, []);
   });
   const page = await context.newPage();
+  if (network) await page.addInitScript("window.useBrowserBuildRequests = true");
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
   let documents = 0;
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin === origin) {
+      if (network && url.pathname.startsWith("/api/build")) return network(route);
       if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: js });
       if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
       if (["/dearbuild", "/dearbuild/design"].includes(url.pathname)) {
@@ -100,7 +118,7 @@ export async function open(t: TestContext, { width = 1440, design = false, hash 
     return route.abort();
   });
   await page.clock.install();
-  const query = locate ? "?locate-fixture" : guidance ? "?guidance-fixture" : "";
+  const query = locate ? "?locate-fixture" : guidance ? "?guidance-fixture" : search;
   await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + query + hash);
   assert.deepEqual(errors, []);
   return { page, documents: () => documents };

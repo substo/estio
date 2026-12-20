@@ -1,0 +1,83 @@
+"use client";
+
+import { useCallback, useEffect } from "react";
+import { FormButton } from "@/components/form";
+import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreview } from "@/lib/build/briefing-preview-api";
+import { briefingLimits } from "@/lib/build/briefing-query";
+import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview } from "@/lib/build/product-overview-api";
+import { useBuildRequests } from "./access-boundary";
+import { matchesProduct, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
+import { OverviewGuidance } from "./product-overview";
+import { PreviewEvidence } from "./talk-preview";
+import { editionName } from "./talk-selection";
+
+export function LookupOverview({ product, app, refresh, openCitation }: {
+  product: LookupProduct; app: LookupEdition; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
+}) {
+  const { productMemory } = useBuildRequests();
+  const { result, run } = useLookupRead<OwnerOverview>(refresh);
+  const load = useCallback(() => run(async () => {
+    const request = ownerOverviewRequest.parse({ action: "overview", target: { id: product.id, revision: product.revision, app } });
+    const overview = ownerOverview.parse(await productMemory(request));
+    if (!matchesProduct(overview.subject, product, app)) throw new Error("Unusable Product overview");
+    return overview;
+  }), [app, product, productMemory, run]);
+  useEffect(() => { void load(); }, [load]);
+
+  return <section aria-label="Product overview" className="space-y-2">
+    <h4 className="font-semibold">Product overview · {editionName[app]}</h4>
+    {result?.status === "loading" && <p role="status">Loading product overview…</p>}
+    {result?.status === "error" && <>
+      <p role="alert">Couldn’t load the product overview.</p>
+      <FormButton size="sm" onClick={() => void load()}>Retry overview</FormButton>
+    </>}
+    {result?.status === "ready" && <OverviewGuidance overview={result.value} heading="h5" openCitation={openCitation} />}
+  </section>;
+}
+
+export function LookupPreview({ app, product, products, draft, setDraft, refresh, openCitation }: {
+  app: LookupEdition | undefined; product?: LookupProduct; products: LookupProduct[];
+  draft: string; setDraft: (draft: string) => void; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
+}) {
+  const { productMemory } = useBuildRequests();
+  const { result, run, clear } = useLookupRead<OwnerBriefingPreview>(refresh);
+  const request = ownerBriefingPreviewRequest.safeParse({
+    action: "preview", app, question: draft,
+    ...(product && { selection: { id: product.id, revision: product.revision, app } }),
+  });
+
+  function preview() {
+    if (!app || !request.success) return;
+    void run(async () => {
+      const evidence = ownerBriefingPreview.parse(await productMemory(request.data));
+      if (evidence.match === "none") {
+        if (product && evidence.status !== "unavailable") throw new Error("Unusable guidance preview");
+      } else {
+        const subject = product ?? products.find(item => item.id === evidence.subject.id);
+        if (!subject || evidence.match !== (product ? "explicit" : "advisory") || !matchesProduct(evidence.subject, subject, app))
+          throw new Error("Unusable guidance preview");
+      }
+      return evidence;
+    });
+  }
+
+  return <section aria-labelledby="lookup-question-title" className="space-y-2 rounded-lg border border-form-line p-4 text-sm">
+    <h2 id="lookup-question-title" className="text-base font-semibold">Ask a question</h2>
+    <label className="block space-y-1">
+      <span className="font-medium">Question</span>
+      <textarea className="fm-field block w-full" rows={3} value={draft} aria-describedby="lookup-question-edition"
+        onChange={event => { clear(); setDraft(event.target.value); }} />
+    </label>
+    <p id="lookup-question-edition" className="text-muted-foreground">
+      {app ? `Preview for ${editionName[app]}${product ? ` · ${product.name}` : ""}` : "Choose Estio or Substo to preview guidance."}
+    </p>
+    {draft.length > briefingLimits.questionCodeUnits && <p role="status">
+      Shorten the question to {briefingLimits.questionCodeUnits} characters to preview guidance.
+    </p>}
+    <FormButton size="sm" aria-disabled={!request.success || result?.status === "loading"}
+      onClick={preview}>Preview guidance</FormButton>
+    {result?.status === "loading" && <p role="status">Checking guidance…</p>}
+    {result?.status === "error" && <p role="alert">Couldn’t load the guidance preview. Try again.</p>}
+    {app && result?.status === "ready" && <PreviewEvidence preview={result.value} app={app} openCitation={openCitation} />}
+  </section>;
+}
