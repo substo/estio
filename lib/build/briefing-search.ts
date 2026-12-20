@@ -1,0 +1,206 @@
+import "server-only";
+import type { BuildMemoryEvent, Prisma } from "@prisma/client";
+import type { z } from "zod";
+import { briefingQuery as query } from "./briefing-query";
+import type { BuildAdmin } from "./project-access";
+import { edgeSpec, nodeSpec } from "./contract";
+import { resolveProductIdentity, type ProductSubject } from "./product-identity";
+import { confirmedProductSubject } from "./product-identity-store";
+import { verifyOwnerJournal } from "./product-memory-store";
+import { type DirectBriefing, maxCandidates, maxEvents, withBriefingSnapshot } from "./subject-briefing";
+
+export type BriefingSearchQuery = z.input<typeof query>;
+type Tx = Prisma.TransactionClient;
+type Edition = BriefingSearchQuery["app"];
+type Candidate = { subject: ProductSubject; revision: number };
+type Document = { id: string; kind: "label" | "guidance" | "link"; body: string };
+const eventBudget = 1024;
+const linkBudget = 256;
+const review = { status: "review", reason: "identity" } as const;
+const unknown = { status: "unknown", reason: "no-match" } as const;
+
+// One batch for the exact authorized scopes. Never score a raw event, a
+// truncated journal, the original feedback or a proposal awaiting review.
+async function guidance(tx: Tx, projectId: string, app: Edition, candidates: Map<string, Candidate>, docs: Document[]) {
+  const ids = [...candidates.keys()];
+  const shared = ids.filter(id => candidates.get(id)!.subject.app === "both");
+  // Use the journal's (project, subject, app, position) index. Apply both
+  // limits before sorting the batch. Only a complete batch can be replayed.
+  const rows = await tx.$queryRaw<BuildMemoryEvent[]>`
+    WITH targets AS (
+      SELECT unnest(${ids}::text[]) AS id, ${app}::text AS app
+      UNION ALL SELECT unnest(${shared}::text[]), 'both'
+    ), batch AS (
+      SELECT journal.* FROM targets t CROSS JOIN LATERAL (
+        SELECT e.* FROM "BuildMemoryEvent" e
+        WHERE e."projectId" = ${projectId} AND e."subjectId" = t.id AND e.app = t.app
+        ORDER BY e.position LIMIT ${maxEvents + 1}
+      ) journal LIMIT ${eventBudget + 1}
+    )
+    SELECT * FROM batch ORDER BY position`;
+  if (rows.length > eventBudget) return false;
+  const journals = new Map<string, BuildMemoryEvent[]>();
+  for (const row of rows) {
+    const key = row.app + "/" + row.subjectId;
+    const journal = journals.get(key) ?? [];
+    journal.push(row);
+    if (journal.length > maxEvents) return false;
+    journals.set(key, journal);
+  }
+  for (const journal of journals.values()) {
+    const { subjectId, app: scope } = journal[0];
+    const { subject } = candidates.get(subjectId)!;
+    if (scope !== app && !(scope === "both" && subject.app === "both")) throw new Error("Invalid scope");
+    const { current } = verifyOwnerJournal({ projectId, app: scope, subjectId, subjects: [subject] }, journal);
+    for (const unit of current) docs.push({ id: subjectId, kind: "guidance", body: unit.text });
+  }
+  return true;
+}
+
+// Deliberately narrower than identity lookup. Only corroborate with the
+// approved name of a directly linked, verified, explicitly scoped node.
+async function links(tx: Tx, projectId: string, app: Edition, candidates: Map<string, Candidate>, docs: Document[]) {
+  const rows = await tx.$queryRaw<{
+    subjectId: string; id: string; spec: unknown; fromId: string; toId: string; kind: string; evidence: unknown;
+  }[]>`
+    SELECT s.id AS "subjectId", n.id, n.spec, e."fromId", e."toId", e.kind, e.evidence
+    FROM "BuildEdge" e
+    JOIN "BuildNode" s ON s."projectId" = e."projectId"
+      AND s.id = CASE WHEN e.kind = 'contains' THEN e."toId" ELSE e."fromId" END
+    JOIN "BuildNode" n ON n."projectId" = e."projectId"
+      AND n.id = CASE WHEN e.kind = 'contains' THEN e."fromId" ELSE e."toId" END
+    WHERE e."projectId" = ${projectId} AND s.id = ANY(${[...candidates.keys()]}::text[])
+      AND s.spec->>'app' IN (${app}, 'both') AND n.spec->>'app' IN (${app}, 'both')
+      AND n.spec->>'naming' = 'owner' AND n.spec->>'coverage' = 'confirmed'
+      AND ((e.kind = 'contains' AND n.spec->>'kind' = 'page')
+        OR (e.kind IN ('uses','reads','writes') AND n.spec->>'kind' = 'resource')
+        OR (e.kind = 'governed-by' AND n.spec->>'kind' = 'rule'))
+    LIMIT ${linkBudget + 1}`;
+  if (rows.length > linkBudget) return false;
+  for (const { subjectId, id, spec: raw, ...edge } of rows) {
+    const spec = nodeSpec.parse(raw);
+    const { kind } = spec;
+    if (kind !== "page" && kind !== "resource" && kind !== "rule") continue;
+    if (spec.draft || spec.watch || spec.observed.startsWith("Drafted by review ") ||
+        (spec.app === "both" && id.startsWith("file-"))) continue;
+    const parsed = edgeSpec.parse(edge);
+    const link = { projectId, app: spec.app, id, relation: parsed.kind, evidence: parsed.evidence, spec: { ...spec, kind } };
+    const { subject } = candidates.get(subjectId)!;
+    const result = resolveProductIdentity({ projectId, app }, [{ ...subject, links: [link] }], { id: subjectId });
+    if (result.status === "matched" && result.links[0]?.state === "verified")
+      docs.push({ id: subjectId, kind: "link", body: spec.name });
+  }
+  return true;
+}
+
+const filler = new Set(["improve", "improving", "please", "better", "change", "fix", "help", "make", "want", "need"]);
+const condition = /^(?:please )?what (?:happens|(?:should|would|will|could|might|can) happen) (?:if|when) (.+)$/;
+function words(text: string) {
+  const tokens = text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  // Snowball can shorten a doubled consonant even when it belongs to
+  // the root (e.g. "egging" → "eg"). Preserve these short verb roots.
+  return tokens.map(token => token.replace(/^([aeiou]([bcdfghjklmnpqrstvwxyz])\2)(?:ing|ed)$/, "$1"));
+}
+
+// Stem and deduplicate in PostgreSQL. Combine the current name and approved
+// aliases, then test ONE supporting document at a time. Never pool terms
+// across journals, decisions or links. A link cannot introduce a subject.
+async function rank(tx: Tx, question: string, docs: Document[]) {
+  const tokens = words(question);
+  // Keep the entire condition. Request words such as "change" can be the
+  // action after "if" or "when". Keep "happen" outside this opening.
+  const text = tokens.join(" ").match(condition)?.[1] ?? tokens.filter(word => !filler.has(word)).join(" ");
+  const documents = JSON.stringify(docs.map(d => ({ ...d, body: words(d.body).join(" ") })));
+  if (Buffer.byteLength(documents) > 2 * 1024 * 1024)
+    return { status: "unavailable", reason: "search-limit" } as const;
+  const rows = await tx.$queryRaw<{ id: string; covered: number; labels: number; support: number; total: number }[]>`
+    WITH q AS (
+      SELECT tsvector_to_array(to_tsvector('english', ${text})) AS terms
+    ), hits AS MATERIALIZED (
+      SELECT id, kind, ARRAY(
+        SELECT unnest(terms) INTERSECT SELECT unnest(tsvector_to_array(to_tsvector('english', body)))
+      ) AS matched
+      FROM q, jsonb_to_recordset(${documents}::jsonb) d(id text, kind text, body text)
+    ), names AS (
+      SELECT id, array_agg(DISTINCT term) AS terms
+      FROM hits CROSS JOIN LATERAL unnest(matched) term WHERE kind = 'label' GROUP BY id
+    ), scores AS (
+      SELECT h.id, cardinality(ARRAY(SELECT unnest(n.terms) UNION SELECT unnest(h.matched))) AS covered,
+        coalesce(cardinality(n.terms), 0) AS labels,
+        CASE WHEN kind = 'guidance' AND NOT (matched <@ coalesce(n.terms, '{}')) THEN 1 ELSE 0 END AS support
+      FROM hits h LEFT JOIN names n USING (id)
+      WHERE cardinality(matched) > 0 AND (kind <> 'link' OR n.id IS NOT NULL)
+    ), best AS (
+      SELECT DISTINCT ON (id) * FROM scores ORDER BY id, covered DESC, support DESC
+    )
+    SELECT best.*, cardinality(q.terms) AS total FROM best, q
+    ORDER BY covered DESC, labels DESC, support DESC, id COLLATE "C" LIMIT 2`;
+  const [first, second] = rows;
+  if (!first) return unknown;
+  if (second && first.covered === second.covered && first.labels === second.labels && first.support === second.support)
+    return { status: "review", reason: "ambiguous" } as const;
+  if (first.covered < 2 || first.covered * 3 < first.total * 2)
+    return { status: "review", reason: "weak" } as const;
+  return { status: "match", id: first.id } as const;
+}
+
+function search(input: BriefingSearchQuery) {
+  return async (tx: Tx, projectId: string, direct: DirectBriefing) => {
+    const parsed = query.safeParse(input);
+    if (!parsed.success) return review;
+    const { app, selection, question } = parsed.data;
+    if (selection) return selection.app === app ? direct(selection) : review;
+
+    const rows = await tx.$queryRaw<{ id: string; spec: unknown; revision: number }[]>`
+      SELECT id, spec, revision FROM "BuildNode"
+      WHERE "projectId" = ${projectId} AND spec->>'app' IN (${app}, 'both') AND spec ? 'productIdentity'
+      LIMIT ${maxCandidates + 1}`;
+    if (rows.length > maxCandidates) return { status: "unavailable", reason: "identity-limit" } as const;
+    if (!rows.length) return unknown;
+    const candidates = new Map<string, Candidate>();
+    const docs: Document[] = [];
+    for (const row of rows) {
+      if (candidates.has(row.id)) return review;
+      const subject = confirmedProductSubject(projectId, row);
+      candidates.set(row.id, { subject, revision: row.revision });
+      for (const body of [subject.name, ...(subject.confirmedAliases ?? [])])
+        docs.push({ id: row.id, kind: "label", body });
+    }
+    if (!await guidance(tx, projectId, app, candidates, docs))
+      return { status: "unavailable", reason: "history-limit" } as const;
+    if (!await links(tx, projectId, app, candidates, docs))
+      return { status: "unavailable", reason: "link-limit" } as const;
+    const match = await rank(tx, question, docs);
+    if (match.status !== "match") return match;
+    // Lock and project just the winner via 2.5a, retaining its conflict and
+    // omission rules. No second request gate, page reads or fresh snapshot.
+    const { id } = match;
+    const { subject, revision } = candidates.get(id)!;
+    const result = await direct({ id, app, revision });
+    if (result.status !== "found") return result;
+    return { ...result, status: "advisory", subject: { ...result.subject, primaryArea: subject.primaryArea } } as const;
+  };
+}
+
+/** Internal composition only. Finish all reads before the original account recheck. */
+export function withBriefingSearch<T>(input: BriefingSearchQuery, compose: (
+  tx: Tx, projectId: string, result: Awaited<ReturnType<ReturnType<typeof search>>>,
+) => Promise<T>, issued?: BuildAdmin) {
+  return withBriefingSnapshot(async (tx, projectId, direct) =>
+    compose(tx, projectId, await search(input)(tx, projectId, direct)), issued);
+}
+
+/** Advisory evidence only. A question never selects a Talk subject or authorizes work. */
+export function searchBriefing(input: BriefingSearchQuery) {
+  return withBriefingSnapshot(search(input));
+}
+
+/** Keep ranking private. Only run it under the separate first-question gate. */
+export async function searchNewConversation(
+  verifier: import("./new-conversation-briefing").NewConversationVerifier,
+  direct: (tx: Tx, projectId: string, input: Parameters<DirectBriefing>[0]) => ReturnType<DirectBriefing>,
+) {
+  const { readVerifiedQuestion } = await import("./new-conversation-briefing");
+  return readVerifiedQuestion(verifier, (tx, projectId, input) =>
+    search(input)(tx, projectId, target => direct(tx, projectId, target)));
+}

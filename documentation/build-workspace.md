@@ -6,15 +6,68 @@ Live 2026-11-03, build `zSXjwCjdSkQWjl0bMBVP0` (blue/3001). `/admin/platform/bui
 
 Build owns **new `estio-build` assignments only** in four additive PostgreSQL tables. It never reads or claims Atlas delivery work. Atlas intake registration failed because its saved repository identity is stale; this work is not claimed as Atlas-registered. Migrating Atlas records requires a future explicit ownership transfer and stopping its dispatcher first. The long approved rationale is in `project-coordinator-prompts.md`.
 
+See the [owner lookup contract, checks and rollback](2026-12-20-dearbuild/owner-lookup.md) for the disabled server trial. Keep workers stopped independently.
+
 ## Setup
 
 1. Review/apply only `prisma/migrations/20261103120000_build_workspace/migration.sql` to a disposable database for testing, then generate Prisma. Production migrations belong to the owned deployment workflow; the owned migrate-only workflow applied the Build migration on 2026-11-03.
-2. Provision `BUILD_WORKER_SECRET` with at least 32 random bytes separately in the hosted server and Mac environments. Never put it in browser code, URLs, logs or the repository. Rotate it to revoke worker access. No inbound Mac listener exists.
+2. Follow [worker identity and reporting](2026-12-19-dearbuild/worker-identity.md) for the pilot server binding and two independent credentials. Replace the old shared credential before any contact. No inbound Mac listener exists.
 3. Start Estio normally with its required local services. Sign in on Estio as a non-impersonated PLATFORM_ADMIN. Open Platform → Build. Queue defaults paused and profiles default empty.
-4. Configure Mac `BUILD_ORIGIN` (HTTPS; HTTP only for localhost/127.0.0.1), `BUILD_CHECKOUT` (trusted local repository), optional `BUILD_WORKER_ID` and `BUILD_CHECKPOINT_DIR` (defaults `~/.estio-build`). Run `npx tsx scripts/build-worker.ts --once` to inspect connectivity while paused. Remove `--once` for a 15-second polling loop. On this Mac it is installed as login LaunchAgent `co.estio.build-worker`, currently running with the queue paused. Its plist is `~/Library/LaunchAgents/co.estio.build-worker.plist`; logs are under `~/Library/Logs/Estio/`. No separate scheduler is installed.
-5. Resume the queue to import tracked `app`, `components`, and `lib` TypeScript/CSS source and static import dependencies. Inspect is deterministic and makes no model call. A first full scan was verified by the parent against disposable PostgreSQL: 1,518 nodes / 4,974 edges, then unchanged reconciliation returned zero changes. Initial inserts are now batched.
+4. Configure a trusted persistent Mac checkout and the private worker environment. Run the local checks below before considering activation. The Mac defaults to `mac-build`. The server requires an explicit matching `BUILD_WORKER_ID`. The checkpoint base defaults to `~/.estio-build`. Override it with `BUILD_CHECKPOINT_DIR`. The worker now adds a project and repository directory below each base. Follow [local file recovery](2026-12-19-dearbuild/worker-storage.md) before using a checkout with older receipts.
+5. Check the inventory with the queue in its current state. No model approval or queue change is necessary for inventory.
 6. **Approve models** in Model profiles. No names, IDs or JSON are typed. The Mac worker reports T3's current model catalog on every poll: current models of enabled T3 provider instances, read from `~/.t3/userdata/model-manifest.json` and `settings.json` with no model call. New releases and newly enabled providers therefore appear automatically as "Not allowed". For each model the owner picks Not allowed / Routine / Hard and whether it may write code; guidance notes (`lib/build/model-guidance.ts`, researched 2026-11-03) suggest a level but never approve anything. The server rejects any enabled model not in the reported catalog. Profile ID is `<provider>.<model>`, quota bucket is the provider subscription, and effort is T3's default (the T3 CLI cannot set it).
 7. Create a feature linked to a source/page, curate its approved intent, then propose a bounded assignment. **The owner never picks difficulty or a model.** On propose/revise the server runs `assessDifficulty` (zero-token, deterministic). An implementation is Hard when it has more than 4 files, touches a sensitive area (`prisma/`, `lib/auth`, `app/api/`, middleware, `lib/build/`, `scripts/`, deploy, `.sql`), has more than 20 dependent product-map links, or has more than 5 acceptance criteria. A review is Hard above 10 files or 5 criteria; everything else is Routine. The reason is stored as `spec.routing` and shown on the card. Routing prefers an approved model at that level, then any other approved model. A capacity fallback needs a stopped writer and a different provider bucket. No unapproved model ever runs. The base defaults to the last scanned Git HEAD. Approval binds scope, base, profile policy and affected row revisions. Endpoint is local review only; no commit, push, integration or deployment authority exists.
+
+## Mac worker recovery
+
+The last reported `co.estio.build-worker` configuration pointed to a deleted temporary checkout. Follow the [recovery procedure and disposable rehearsal](2026-12-19-dearbuild/worker-recovery.md) before any restart. No live repair or activation is recorded here.
+
+1. Review the release revision, worker code, private settings and existing service ownership. Run `scripts/build_worker_recovery.py` in its default dry run. Use `prepare` for a private backup and disabled diagnostic candidate.
+2. Obtain the full read-only ledger counts with `scripts/build-worker-readiness.sql`. Check the Mac and linked T3 threads independently. Preserve approvals, queues, checkpoints and locks. An expired lease can still have a live writer.
+3. Use local preflight first. Separate permission is required for authenticated contact and again for a pinned map update. Read back the map revision. Neither check establishes service presence.
+4. With explicit local authorization, use `install-disabled` or `restore` only for an already disabled and unloaded service. The helper never starts a service. Execution remains blocked pending a separate admission check for all worker loops.
+
+The workspace shows at most 200 jobs. Conversation lists are bounded and reading the workspace can archive completed conversations. Never infer an empty ledger from those lists. A plain worker `poll` writes presence and can change expired jobs. A pause and both CLI opt-outs still allow other worker activity.
+
+The [scheduled scan](2026-12-19-dearbuild/inventory-source.md) and `--once` require an independently reviewed revision in the process environment as `REVIEWED_HEAD`. The process reads it once at startup. A new revision requires a new review. The disabled recovery configuration runs only preflight. Keep the revision outside the private settings file. Neither the revision nor preflight authorizes execution. The separate conversation, usage and release loops still require their own controls.
+
+## Local preflight and one-shot inventory
+
+Every HTTP inventory replacement requires [independent server evidence](2026-12-19-dearbuild/inventory-provenance.md), including scheduled scans and explicit apply. Missing or mismatched `BUILD_INVENTORY_EVIDENCE` blocks replacement. Keep this setting on the server only. Local diagnostics need no server evidence.
+
+**Do not use `--once` to test connectivity.** It runs a full cycle and can claim and execute work. With no arguments the worker also starts conversation, usage and release action loops. A paused queue does not stop these loops. Keep activation separate. Check pending jobs, conversations, approvals and expired leases before starting any service.
+
+Run these commands from the trusted checkout with the installed dependencies and an explicit `BUILD_CHECKOUT`. Use the real absolute checkout root. Do not copy the worker into a temporary directory. For a credential-free local scan, set only the checkout.
+
+```sh
+BUILD_CHECKOUT="$(pwd -P)" node --import tsx scripts/build-worker.ts --inventory
+```
+
+- `--inventory` defaults to `--dry-run`. It prints the full local HEAD and counts of source files, page files, resolved imports and files with uncertain dependencies. It sends nothing. The count of page files can include duplicate routes.
+- Use a persistent, clean checkout of `github.com/substo/estio` with that repository as Git origin. Use the tracked worker script from the same commit. Temporary paths and task checkouts under the user's T3 and Codex worktree directories fail validation. Staged, modified, untracked or hidden index changes block the scan. Ignored local files are outside the inventory.
+- The scanner checks tracked TypeScript and CSS files in `app`, `components` and `lib` against their committed Git blobs. It skips tests. It rejects links, submodules, blank sources, missing or changed files, sparse checkouts, a moved HEAD, an inventory without pages and an oversized request. This check uses local Git only. It cannot establish remote or deployed revision freshness.
+
+For a full configuration check, use the private environment prepared for that Mac. Keep the secret out of command arguments and logs.
+
+```sh
+node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --preflight
+```
+
+Preflight prints one JSON report. Check each boolean under `checks`. Use `https://estio.co` for `BUILD_ORIGIN` or a bare HTTP(S) origin on `localhost` or `127.0.0.1` for a disposable server. Set the Mac’s `BUILD_WORKER_SECRET` to the new worker value (32 random bytes as 64 lowercase hex characters). Local preflight alone still accepts shorter printable values. Set `BUILD_EXECUTOR` to `t3` or `cli` if specified. Leave `BUILD_CLI_REVIEW` and `BUILD_CLI_IMPLEMENTATION` unset or use `0` or `1`. Use absolute paths for `BUILD_CHECKPOINT_DIR` and `BUILD_DELIVERY_ROOT` if specified.
+
+Use matching server and worker versions for [reference checks](2026-12-19-dearbuild/watch-receipts.md). A poll supplies a separate single-use receipt for each due reference. Discard results after five minutes or a newer compatible poll. Repeat only checks requested by the next poll. Older workers receive no references.
+
+Preflight checks the worker ID and local T3 files. Use an executable `BUILD_T3_CLI` (default `~/.t3/bin/t3`). Check that `userdata/model-manifest.json` and `userdata/settings.json` are readable under `T3CODE_HOME` (default `~/.t3`). Use absolute paths for both overrides. Preflight does not read T3 file contents, run T3, verify logins or contact the server. A pass cannot confirm an active service.
+
+**Apply only with separate authorization to update the map.** Confirm the intended server and the reviewed full 40-character commit from the dry run. Supply that exact commit as `REVIEWED_HEAD`. Never substitute an automatically refreshed HEAD.
+
+```sh
+node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --inventory --apply "$REVIEWED_HEAD"
+```
+
+Apply checks the source, target, credential format and configuration again. It sends one authenticated `reconcile` request with paths, hashes and import metadata. A changed map or revision refreshes the saved time. An identical scan keeps it. Reconciliation can mark affected records stale and leaves worker presence unchanged. T3 availability does not gate inventory. Neither diagnostic command polls, claims jobs, creates checkpoints, relays conversations, runs models or performs release actions.
+
+Exit code 0 means the selected operation succeeded. A local scan can succeed with failed credential, target or T3 checks. Exit code 1 means a failed check or operation. Exit code 2 means invalid arguments. For `reconcile-unconfirmed`, check the map and recorded scan revision before any retry. The server may have applied the request.
 
 ## Worker and adapter boundary
 
@@ -47,7 +100,7 @@ The owner can enable a standing daily read-only review with an enabled standard-
 
 Claims attach affected briefs, direct incoming/outgoing links with evidence, linked record summaries and shared rule records. Each carries exact record/source/evidence revisions. Context limits are 100 direct links, 50 linked records and 10 shared rules, with explicit omission counts and bounded text. Prompts cap mapped context at 32KB and mark truncation. This context is evidence, never extra task authority; the adapter still inspects actual source.
 
-Parent prepared private ignored `.env.build-worker.local` and matching server configuration separately. Values are not documentation artifacts. After deployment, connectivity check: `node --env-file=.env.build-worker.local --import tsx scripts/build-worker.ts --once`. Remove `--once` for the loop. Queue pause and empty profiles still gate execution; do not start unattended merely to test connectivity against an enabled queue.
+Use the [local preflight and inventory procedure](#local-preflight-and-one-shot-inventory) for checks. Keep the private worker environment outside version control.
 
 Verification: nine focused tests pass, targeted strict compiler passes, and a manual tracked-repository fixture passed deleted-file/symlink/import behavior. Parent additionally verified actual PostgreSQL JSONB retry idempotency, expired-writer revoke denial, policy-heartbeat stop and qualified cross-provider fallback using synthetic completion events (no provider requests). Build and signed browser acceptance are reported separately in the parent handoff.
 
@@ -57,9 +110,9 @@ Profiles do not enforce a monetary ceiling; provider usage/reset telemetry and r
 
 Final frozen-source Next production build passed (exit 0), with all three Build routes present. Targeted strict compilation exited 0; all nine focused tests and diff whitespace checks passed. Whole-project type errors remain baseline; Next skips type validation. Production migration and release subsequently passed the owned workflow; see current-status.md. Real provider acceptance and signed-in mobile acceptance remain unverified.
 
-## Current connection
+## Connection history
 
-The private `.env.build-worker.local` is configured and git-ignored. Authenticated poll and a one-time source import passed against production. The product map has 1,518 tracked source records and 4,974 import links. Queue is paused, profiles empty and daily review off; approve profiles and choose routine/queue settings in the phone-accessible Build page. Pause and wait for running work to acknowledge stop before unloading the worker; unexpected worker loss retains its lease fence for recovery. No real provider task has been run.
+On 2026-11-03 an authenticated poll and initial import reported 1,518 source records and 4,974 links. This is historical evidence. Use the [Mac worker recovery procedure](#mac-worker-recovery) for the later missing script. Unexpected worker loss retains its lease fence for recovery.
 
 ## T3 bridge acceptance (2026-11-03)
 
@@ -76,7 +129,7 @@ Merge and deploy stay owner-gated.
 
 ## Experience map (2026-11-03)
 
-`lib/build/experience.ts` derives screens from `app/**/page.tsx` routes: section (CRM, Studio, Public website, Platform admin, Account & onboarding) › area › screen name plus URL route. Layouts and other files are resources (evidence). Derivation applies to records the owner has not renamed (`naming` is `derived`, or the name still equals the path). An owner rename sets `naming: "owner"` on the server. Unchanged files get a naming-only refresh with no freshness change or dependency invalidation. The worker now reconciles while the queue is paused (read-only, zero-token) and skips reconcile when the scan digest is unchanged. The UI groups rows by section › area and hides code files unless "Also show code files" is ticked. Focused test: `lib/build/experience.test.ts`.
+`lib/build/experience.ts` derives screens from `app/**/page.tsx` routes: section (CRM, Studio, Public website, Platform admin, Account & onboarding) › area › screen name plus URL route. Layouts and other files are resources (evidence). Derivation applies to records the owner has not renamed (`naming` is `derived`, or the name still equals the path). An owner rename sets `naming: "owner"` on the server. Unchanged files get a naming-only refresh with no freshness change or dependency invalidation. The worker reconciles the map while the queue is paused (no model call) and skips reconcile when the scan digest is unchanged. The UI groups rows by section › area and hides code files unless "Also show code files" is ticked. Focused test: `lib/build/experience.test.ts`.
 
 ## Watch list (2026-11-03)
 
@@ -106,7 +159,7 @@ Client-only view (`ForYou` in `workspace.tsx`) and Build's default tab. Order: b
 
 The owner rejected the six-tab, form-based page as over-engineered (see the decision log in [software factory](software-factory.md)). Build is now one page: Talk, Needs you, The app, Progress, Playbook; Settings behind one button. The For you queue, How it works tab, proposal form, product map table, watch list tab and model profiles tab are gone; their actions live inline in Needs you, The app and Settings.
 
-- **Talk:** `BuildTalk` table (migration `20261104120000_build_talk`). Owner actions `talk`, `talk-start`, `talk-archive` (`lib/build/talk.ts`); worker actions `talk-poll`, `talk-sent`, `talk-sync`, handled outside the global Build lock so a long reconcile never delays chat. The worker runs a separate loop every 3 seconds next to the 15-second queue cycle; each conversation has at most one turn in flight. A conversation thread starts with `t3 thread start --worktree <head> --branch build/talk-…` and the talk playbook plus plan format, followed by the owner's message after a fixed delimiter that the page strips. Its model is an allowed model at Hard level, falling back to any allowed model. Start validates paths, ties tasks to mapped file records, approves with `approveJob` and unpauses the queue.
+- **Talk:** `BuildTalk` table (migration `20261104120000_build_talk`). Owner actions `talk`, `talk-start`, `talk-archive` (`lib/build/talk.ts`); worker action `talk-poll` reads without the Build lock. Delivery (`talk-sent`) and synchronization (`talk-sync`) take the Build lock before locking the conversation. These writes can wait for inventory updates. The worker runs a separate loop every 3 seconds next to the 15-second queue cycle; each conversation has at most one turn in flight. A conversation thread starts with `t3 thread start --worktree <head> --branch build/talk-…` and the talk playbook plus plan format, followed by the owner's message after a fixed delimiter that the page strips. Its model is an allowed model at Hard level, falling back to any allowed model. Start checks the saved plan and approves unchanged proposals with `approveJob`. A fresh approval resumes the queue. Repeating Start cannot undo a later pause.
 - **Playbook:** operator action `playbook` (`name`, `text` or `reset`), stored at `BuildControl.worker.playbook` with the previous text. Claims return `playbook.task` / `playbook.review` and the worker builds prompts from them; the proposal format stays fixed. Guidance docs: worker action `docs` sends `AGENTS.md`, the Build docs, `video-editor/AGENTS.md` and `.agents/skills/*/SKILL.md` when their digest changes (60 KB each, 20 files). The snapshot lists them; `GET /api/build?doc=<path>` returns one.
 - `jobSpec.nodeIds` may be empty: a task that only creates new files has no map record yet.
 - Verified locally: 26 focused tests (including a fake-T3 conversation turn and plan extraction), type-check, and a headless render of the page with sample data at iPad width.
@@ -144,7 +197,7 @@ The first real task showed the owner couldn't judge a result from the page: the 
 The owner found opened Progress cards unreadable on the iPad: an external-work record showed its raw report, commit hashes, build IDs and URLs. Now:
 - `lib/build/story.ts`: `storyInput` / `storySpec` (zod, bounded, plain text), `storyOf` (parses a report's "Story:" section, stopping at "Decisions:"), `keepStory` (a rewritten checkpoint keeps its story), `richParts` / `shortUrl` (links shown as short labels). `decisionsOf` now stops at a following "Story:" section.
 - Stored at `checkpoint.story`. Kept by the server on heartbeat, completion, capacity fallback, claim-time blocking and every external report. Completion replaces it only when the report has a valid Story section. `summarizeCheckpoint` passes it to the page.
-- Owner action `story` (`/api/build`), worker-credential `{"action":"story"}` on `/api/build/external` (`storyCommand`, `setStory` in `external.ts`); neither bumps the revision. `externalCommand` accepts optional `story` and `key`.
+- Owner action `story` (`/api/build`), reporting-credential `{"action":"story"}` on `/api/build/external` (`storyCommand`, `setStory` in `external.ts`); neither bumps the revision. `externalCommand` accepts optional `story` and `key`.
 - Worker: reports over 12,000 characters keep the first 7,000 and last 5,000, so "Story:" and "Decisions:" survive (restart the LaunchAgent after deploy to pick this up).
 - Page: Progress moved to `app/(main)/admin/platform/build/progress.tsx`. Each card is a toggle button (details sit outside it, so links and `<details>` are valid HTML) showing the area (or screen) and a plain status; merge SHAs moved into Technical details. Columns stack below 1024px, so iPad portrait gets full-width stories.
 - Seed: `node --env-file=.env.prod --import tsx scripts/build/seed-stories.ts` (dry run), `--apply` after deploy. Dry run against production on 2026-11-06 found the Library record and Build's first business-data task; it would register three external records under the orchestrating T3 thread (`business-data`, `business-onboarding`, `build-factory`) and write five stories. Not applied.
@@ -155,7 +208,7 @@ The owner found opened Progress cards unreadable on the iPad: an external-work r
 
 The owner found the Next · Now · Done board unreadable and unable to scale. The page now shows **Product**: one list organised by what the product is (features, pages with work, background processes, technologies), each once, with a status dot (Ideas grey, Doing now amber, Done green; Done hidden until Show done), and filters for search, app, kind, technology, status and area. A row opens to its story, its work (each item opens to its own story, merge state and technical details), related features, pages, processes and files. **The app** became a section › page › features list with no addresses in names. How entries, status and technologies are derived: [software factory](software-factory.md#the-product-list).
 
-- Code: `lib/build/features.ts` (model, client-safe, ~60 entries from the live data in about 30 ms), `lib/build/release.ts` (live release and merge wording), `app/(main)/admin/platform/build/product.tsx` (Product, The app, Watching), `progress.tsx` (shared work item, story view, helpers). `snapshot()` adds `release` from the deploy manifest when readable. The external-work API and `scripts/build-external.ts` are unchanged; their `#<record id>` links open the entry holding the record.
+- Code: `lib/build/features.ts` (model, client-safe, ~60 entries from the live data in about 30 ms), `lib/build/release.ts` (live release and merge wording), `app/(main)/admin/platform/build/product.tsx` (Product, The app, Watching), `progress.tsx` (shared work item, story view, helpers). `snapshot()` adds `release` from the deploy manifest when readable. The external-work API and `scripts/build-external.ts` use the separate reporting credential. Their `#<record id>` links open the entry holding the record.
 - Verified: `npx tsx --test lib/build/*.test.ts` (51 tests, including `features.test.ts`), no type errors in touched files, and headless Chrome screenshots of the real page components against a read-only snapshot of production Build data at 1180 and 820 wide, light and dark (list, opened feature, filters, Show done, The app, empty filter result).
 
 ## Talk out of the way, linked to Product (2026-11-07)
@@ -166,6 +219,8 @@ The owner found the open transcript at the top confusing: it didn't go away and 
 - Verified: 54 `lib/build` tests (including `conversations.test.ts`), no type errors in touched files, and headless screenshots against a read-only production snapshot at 1180 and 820, light and dark.
 
 ## T3 sync, actionable plans and task conversations (2026-11-07)
+
+The [19 December local change](2026-12-19-dearbuild/external-history.md) supersedes the external viewer behavior below. Outside reports remain visible without granting access to thread history.
 
 Open idle/waiting conversations now receive bounded fair background reads, so direct replies in T3 appear in Build. Concrete plans create stable proposed jobs linked to their subject feature; Product shows Ready to start and Start. Start from either entry point updates the saved plan and resumes the queue. Only a fresh provenance-bearing exact Start after the already saved concrete plan can approve it; historical commands and history expansion cannot backdate approval. Archived conversations remain untouched.
 
@@ -182,6 +237,8 @@ Recovery/release completed with explicit owner approval: exact task `cmw6bt6e808
 ## Conversation-owned actions (2026-11-07)
 
 Start adopts the planning conversation worktree before sending its approved assignment. The conversation model must remain approved; CLI model changes do not silently cause another thread. Subsequent plans use the thread's reported Git base; a shared checkout behind canonical is preserved. Merge/Deploy use `checkpoint.workflow`, a serialized once-only claim and the existing thread. Direct background merge polling is disabled. The thread uses the private receipt and `build-thread-merge.ts prepare/finish` helper; verification precedes push. Deployment is exact-revision, separate owner approval, foreground owned migrate-only script in the clean canonical checkout; public health/version and serving manifest confirm it. Interrupted actions have a read-only status check and explicit feedback/retry, with stopped-writer fencing. Native T3 questions remain answered through T3. Existing older split tasks retain their execution conversation; history is not silently migrated.
+
+**Action protocol update, 2026-12-19, local candidate.** Upgrade the server and worker together before permitting action traffic. Each claim requires `action-attempt-v1`. The action ID still identifies the private receipt. A separate attempt ID binds one dispatch and its outcome to the current claim. Keep the receipt and worktree if a request is interrupted. Use **Check conversation status** for an interrupted or pre-upgrade claim. The check sends no instruction. Confirm the previous writer stopped before authorizing **Send and retry**. Never restore an older relay to clear a pending action. See [attempt checks and recovery](2026-12-19-dearbuild/action-attempts.md).
 
 Verification: 63 focused Build tests and targeted strict compilation passed. A fake CLI proves same-thread send and no new-thread launch; disposable Git remotes verify guarded merge completion and rejection of changed task content or out-of-scope conflict edits before push. Disposable PostgreSQL exercises action claim serialization, disabled legacy dispatch, stopped-writer fencing, read-only reconciliation and exact revision approval. No real provider, production merge, deployment or data repair ran as acceptance. Signed-in mobile and live subscription execution remain unverified.
 

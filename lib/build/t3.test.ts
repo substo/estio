@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { readFile, rm } from "node:fs/promises";
+import { fake } from "./t3.test.fixture";
 import path from "node:path";
 import test from "node:test";
 import { runT3Attempt, t3Branch, talkTurn, type TalkSync } from "./t3";
@@ -8,21 +8,6 @@ import type { Profile } from "./contract";
 
 const profile: Profile = { id: "p", enabled: true, provider: "claudeAgent", account: "default", billing: "subscription", model: "claude-sonnet-5-5", options: {}, quotaBucket: "claude", taskTypes: ["implementation"], tools: ["git-read", "code-write"], dataScope: "estio-repository", quality: 2, concurrency: 1, maxAttempts: 1, fallbacks: [] };
 
-// Fake t3: start records argv/stdin; show replays a scripted sequence of states. No provider is called.
-async function fake(states: object[]) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "t3-fake-"));
-  await writeFile(path.join(dir, "states.json"), JSON.stringify(states));
-  const script = path.join(dir, "t3");
-  await writeFile(script, `#!/usr/bin/env node
-const fs = require("fs"), d = ${JSON.stringify(dir)};
-const a = process.argv.slice(2);
-if (a[1] === "start" || a[1] === "send") { fs.writeFileSync(d + "/start.json", JSON.stringify({ a, stdin: fs.readFileSync(0, "utf8") })); console.log(JSON.stringify({ threadId: "mcp:t1" })); }
-else { const s = JSON.parse(fs.readFileSync(d + "/states.json")); const n = Number(fs.existsSync(d + "/n") ? fs.readFileSync(d + "/n", "utf8") : 0);
-  fs.writeFileSync(d + "/n", String(n + 1)); console.log(JSON.stringify(s[Math.min(n, s.length - 1)])); }
-`);
-  await chmod(script, 0o755);
-  return { dir, script };
-}
 const thread = (status: string, extra: object = {}) => ({ thread: { threadId: "mcp:t1", status, activeRunId: status === "running" ? "r1" : null, pendingRequestCount: 0, worktreePath: "/tmp/wt", branch: "build/x-12345678", ...extra }, messages: [{ role: "assistant", text: "done" }] });
 
 test("branch names are stable, bounded slugs", () => {
@@ -91,5 +76,25 @@ test("a conversation turn starts a read-only thread with the playbook, then repo
     const start = JSON.parse(await readFile(path.join(dir, "start.json"), "utf8"));
     assert.equal(start.stdin, "PLAYBOOK\n--\nhi"); assert(start.a.includes("--worktree")); assert.deepEqual(sent, ["o1"]);
     assert.equal(reports.at(-1)!.running, false); assert.equal(reports.at(-1)!.messages.at(-1)!.text, "What part?");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("mirror history stays literal and bounded across Unicode cuts and the byte limit", async () => {
+  const text = "a".repeat(19999) + "🧭";
+  const messages = [...Array(160).fill({ role: "assistant", runId: "a", text }),
+    { role: "user", text: "literal\n--\nStart", runId: "b" }];
+  const { dir, script } = await fake([{ thread: { threadId: "mcp:t1" }, messages }]);
+  try {
+    const reports: TalkSync[] = [];
+    await talkTurn({ command: script, checkout: dir, branch: "build/mirror",
+      talk: { title: "", threadId: "mcp:t1", execution: true, base: null, profile: null,
+        playbook: "", delimiter: "\n--\n", unsent: [], messageLimit: 1000 },
+      sent: async () => assert.fail("read-only"), report: async report => { reports.push(report); } });
+    const [report] = reports;
+    assert.equal(report.historyMore, true);
+    assert.equal(report.historyShortened, true);
+    assert.ok(Buffer.byteLength(JSON.stringify(report.messages)) <= 3 * 1024 * 1024);
+    assert.equal(report.messages[0].text, "a".repeat(19999));
+    assert.deepEqual(report.messages.at(-1), messages.at(-1));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync, lstatSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
@@ -20,25 +18,29 @@ export function reverseAffected(changed: string[], edges: { fromId: string; toId
   for (let i = 0; i < queue.length; i++) for (const consumer of consumers.get(queue[i]) ?? []) if (!affected.has(consumer)) { affected.add(consumer); queue.push(consumer); }
   return affected;
 }
-/** No shell from browser: fixed read-only Git commands against the worker's configured checkout. */
-export function scanRepository(cwd: string): Scan {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  const head = git("rev-parse", "HEAD").trim();
-  const paths = git("ls-files", "-z", "--", "app", "components", "lib").split("\0").filter(p => /\.(tsx?|css)$/.test(p) && !/\.test\./.test(p)).filter(p => { try { return lstatSync(path.join(cwd, p)).isFile() && !lstatSync(path.join(cwd, p)).isSymbolicLink(); } catch { return false; } });
+export function isScanSource(p: string) {
+  return /\.(tsx?|css)$/.test(p) && !/\.test\./.test(p);
+}
+
+export function sourceFileId(p: string) {
+  return `file-${createHash("sha256").update(p).digest("hex").slice(0, 24)}`;
+}
+
+/** The live worker and pinned inventory share identifiers, resolution rules and wire validation. */
+export function scanSources(head: string, paths: string[], readSource: (file: string) => string): Scan {
   if (paths.length > 5000) throw new Error("Inventory exceeds 5000 files; narrow scan explicitly before continuing");
-  const key = (p: string) => `file-${createHash("sha256").update(p).digest("hex").slice(0, 24)}`;
   const available = new Set(paths);
   const files = paths.map(p => {
-    const source = readFileSync(path.join(cwd, p), "utf8");
+    const source = readSource(p);
     const imports: string[] = []; let uncertain = /\b(import\s*\(|require\s*\()/.test(source);
     for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*|@import\s*)["']([^"']+)["']/g)) {
       const ref = match[1];
       if (!ref.startsWith(".") && !ref.startsWith("@/")) continue;
       const base = ref.startsWith("@/") ? ref.slice(2) : path.posix.normalize(path.posix.join(path.posix.dirname(p), ref));
       const resolved = [base, `${base}.ts`, `${base}.tsx`, `${base}.css`, `${base}/index.ts`, `${base}/index.tsx`].find(v => available.has(v));
-      if (resolved) imports.push(key(resolved)); else uncertain = true;
+      if (resolved) imports.push(sourceFileId(resolved)); else uncertain = true;
     }
-    return { id: key(p), path: p, hash: createHash("sha256").update(source).digest("hex"), imports: [...new Set(imports)], uncertain };
+    return { id: sourceFileId(p), path: p, hash: createHash("sha256").update(source).digest("hex"), imports: [...new Set(imports)], uncertain };
   });
   return scanSpec.parse({ head, files });
 }

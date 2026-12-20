@@ -1,7 +1,7 @@
 /**
  * Form design system components. Styles: components/form/tokens.css (values) and form.css (components), loaded by
  * app/(main)/layout.tsx. Wrap a page in <FormScope> to give it Form, including the shadcn theme inside it.
- * Guide: documentation/design-system.md. Specimens: /admin/platform/build/design.
+ * Guide: documentation/design-system.md. Specimens: /dearbuild/design.
  */
 export { FormScope, useFormScopeClass, useFormBridgeClass, type FormTheme } from "./scope";
 export { FormButton, FormButtonLink, Kbd, formButtonClass, type FormButtonVariant, type FormButtonSize, type ForcedState } from "./button";

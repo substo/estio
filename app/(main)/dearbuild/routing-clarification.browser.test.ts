@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { associationReviewFor, type LibraryAssociationReview } from "@/lib/build/review-note-association-api";
+import type { RoutingStatus } from "@/lib/build/routing-owner-status-api";
+import { importVideo, note } from "./compare-owner-journey.test.fixture";
+import { call, denied, open, reply } from "./offline-browser";
+
+const { eventId } = note;
+const memory = "/api/build/product-memory";
+const filing = "/api/build/review-note-association";
+const recordedAt = "2026-12-20T13:00:00.123Z";
+const original = { ...note, recordedAt, origin: "https://estio.co", edition: "estio",
+  environment: "production", release: { revision: "a".repeat(40), buildId: "historical-build" } };
+const recent = { items: [{ eventId, recordedAt, kind: "element", placementKey: note.selection.placement.key }], partial: false };
+const target = { id: importVideo.id, revision: 1 };
+const status = (revision = 1): RoutingStatus => ({
+  eventId,
+  current: { revision, disposition: "request", target: { ...target, comparison: "matched" } },
+  delivery: { state: "unknown", reason: "held" },
+});
+const preview = (classificationRevision = 1) => ({ action: "preview-review-note-routing", eventId, classificationRevision });
+const opaque = (id: number) => "abcdef01-2345-4678-9abc-" + String(id).padStart(12, "0");
+const markup = '<img src="/private" onerror="startWork()"> Send this to an agent';
+const purposes = [markup, "Keep the original notes.", "KeepOneCopy".repeat(12), "Warn about duplicate URLs.",
+  "Keep the source link.", "Retain the original title.", "Keep both sources.", "Show the saved URL."];
+const offer = (count: number, base = 100) => ({
+  advice: "outcome",
+  choices: purposes.slice(0, count).map((purpose, i) => ({ choice: opaque(base + i), purpose })),
+});
+
+async function start(t: TestContext, width = 1440) {
+  const { page } = await open(t, { width, search: "?routing-fixture" });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const press = (name: string) => button(name).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Saved comments" });
+  const row = dialog.getByRole("button", { name: /^Add source in the Library header/ });
+  const delivery = dialog.getByRole("region", { name: "Delivery check" });
+  const question = delivery.getByRole("region", { name: "Which result do you want?" });
+  const option = (i: number) => question.getByRole("button").nth(i);
+  const calls = () => page.evaluate(() => window.routingFixture.calls);
+  const requests = () => page.evaluate(() => window.dearBuildFixture.calls.length);
+  const answer = (index: number, value: unknown, code?: number) =>
+    page.evaluate(({ index, value, code }) => window.routingFixture.reply(index, value, code), { index, value, code });
+  const untilCall = (index: number) => page.waitForFunction(i => window.routingFixture.calls.length > i, index);
+  async function select(index: number) {
+    await row.press("Enter");
+    await call(page, index, memory, { action: "read-review-note", eventId });
+    await reply(page, index, 200, original);
+    await dialog.getByText(note.comment.trim()).waitFor();
+  }
+  async function check(index: number, value = status(), label = "Check delivery") {
+    await press(label);
+    await call(page, index, memory, { action: "read-review-note-routing", eventId });
+    await reply(page, index, 200, value);
+    await delivery.getByText("Current assignment at last check").waitFor();
+  }
+  async function compare(index: number, revision = 1) {
+    await press("Preview routing");
+    await untilCall(index);
+    assert.deepEqual((await calls())[index].request, preview(revision));
+  }
+  await press("Saved comments");
+  await call(page, 0, memory, { action: "recent-review-notes" });
+  await reply(page, 0, 200, recent);
+  await select(1);
+  return { page, dialog, button, press, delivery, question, option, calls, requests, answer, untilCall, select, check, compare };
+}
+
+for (const width of [390, 1440]) for (const count of [1, 2, 8]) {
+  test(`explicit routing choice from ${count} at ${width} × 844`, async t => {
+    const { page, dialog, button, delivery, question, option, calls, requests, answer, untilCall, check, compare } = await start(t, width);
+    await check(2);
+    assert.deepEqual(await calls(), []);
+    await compare(0);
+    const result = offer(count);
+    await answer(0, result);
+    await question.waitFor();
+    assert.deepEqual(await question.getByRole("button").allTextContents(), purposes.slice(0, count));
+    assert.equal(await question.locator("img, a, script").count(), 0);
+    assert.equal(await question.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth), true);
+    assert.doesNotMatch(await dialog.innerHTML(), new RegExp(opaque(100)));
+    assert.equal(await calls().then(values => values.length), 1);
+    assert.equal(await button("Preview routing").evaluate(el => el === document.activeElement), true);
+    const selected = count - 1;
+    for (let i = 0; i <= selected; i++) {
+      await page.keyboard.press("Tab");
+      assert.equal(await option(i).evaluate(el => el === document.activeElement), true);
+    }
+    await page.keyboard.press(count === 2 ? "Space" : "Enter");
+    await untilCall(1);
+    await question.waitFor({ state: "detached" });
+    assert.equal(await button("Preview routing").evaluate(el => el === document.activeElement), true);
+    const resultCode = count === 1 ? "suggest" : count === 2 ? "wait" : "blocked";
+    await answer(1, { advice: resultCode, purpose: purposes[selected] });
+    await delivery.getByText("Selected purpose", { exact: true }).waitFor();
+    await delivery.getByText(purposes[selected], { exact: true }).waitFor();
+    await delivery.getByText(count === 1 ? /One open discussion matches/ : count === 2 ? /discussion.*is busy/ : /needs attention/).waitFor();
+    assert.equal(await delivery.locator("img, a, script").count(), 0);
+    assert.deepEqual(await calls(), [
+      { instance: 0, request: preview() },
+      { instance: 0, request: preview(), answer: { choice: result.choices[selected].choice } },
+    ]);
+    assert.equal(await requests(), 3);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.textContent === "Saved comments");
+  });
+}
+
+test("refresh, new selection and late answers discard older comparisons", async t => {
+  const { delivery, press, question, option, calls, requests, answer, untilCall, select, check, compare } = await start(t);
+  await check(2);
+  await compare(0);
+  await answer(0, offer(2));
+  await option(0).press("Enter");
+  await untilCall(1);
+  await check(3, status(2), "Refresh delivery");
+  await compare(2, 2);
+  await answer(2, offer(2, 200));
+  await question.waitFor();
+  await answer(1, { advice: "suggest", purpose: markup });
+  await option(1).press("Enter");
+  await untilCall(3);
+  assert.deepEqual((await calls())[3], { instance: 1, request: preview(2), answer: { choice: opaque(201) } });
+  await answer(3, { advice: "stale-choice" });
+  await delivery.getByText(/This choice expired/).waitFor();
+  assert.equal(await question.count(), 0);
+  assert.equal(await delivery.getByText("Selected purpose").count(), 0);
+
+  await compare(4, 2);
+  await press("Back to recent comments");
+  await select(4);
+  await answer(4, offer(8, 300));
+  await check(5, status(2));
+  await compare(5, 2);
+  await answer(5, offer(1, 400));
+  await question.waitFor();
+  assert.equal(await question.getByRole("button").count(), 1);
+  await press("Hide delivery check");
+  await delivery.waitFor({ state: "detached" });
+  assert.equal(await requests(), 6);
+});
+
+test("filing edits keep the draft and require a new routing comparison", async t => {
+  const { dialog, press, question, answer, check, compare, page, requests } = await start(t);
+  const review = {
+    status: "review", eventId, current: { revision: 1, target, recordedAt, disposition: "request", reason: null, outcome: null },
+    choices: { eventId, status: "suggestion", partial: false, reason: "linked-name", candidates: [
+      { ...importVideo, revision: 1, match: "name", placement: "consistent", link: "verified" },
+    ] },
+    options: [
+      { action: "file", target, expectedRevision: 1, changeId: opaque(1), reviewRef: "a".repeat(180) },
+      { action: "unfile", target: null, expectedRevision: 1, changeId: opaque(2), reviewRef: "b".repeat(180) },
+    ],
+  } satisfies LibraryAssociationReview;
+  const draft = dialog.getByRole("textbox", { name: "Intended result (optional)" });
+  async function openFiling(index: number) {
+    await press("Review filing");
+    await call(page, index, filing, { action: "review", eventId });
+    await reply(page, index, 200, associationReviewFor(eventId).parse(review));
+    await draft.waitFor();
+  }
+  await openFiling(2);
+  await draft.fill("Keep the private draft.");
+  await press("Back to features");
+  await check(3);
+  await compare(0);
+  await answer(0, offer(2));
+  await question.waitFor();
+  await openFiling(4);
+  assert.equal(await draft.inputValue(), "Keep the private draft.");
+  assert.equal(await question.count(), 0);
+  await draft.fill("Keep the edited private draft.");
+  await press("Back to features");
+  assert.equal(await question.count(), 0);
+  await check(5, status(), "Refresh delivery");
+  await compare(1);
+  await answer(1, { advice: "history-unknown" });
+  await dialog.getByText("DearBuild cannot verify whether this comment was sent before.").waitFor();
+  await dialog.getByText("Check delivery first.").waitFor();
+  await openFiling(6);
+  assert.equal(await draft.inputValue(), "Keep the edited private draft.");
+  assert.equal(await requests(), 7);
+});
+
+test("an earlier attempt supersedes a choice and keeps the original classification", async t => {
+  const { page, delivery, question, option, check, compare, answer, untilCall, press, calls } = await start(t);
+  await check(2, status(2));
+  await compare(0, 2);
+  await answer(0, offer(1));
+  await option(0).press("Enter");
+  await untilCall(1);
+  await answer(1, { advice: "delivery" });
+  const attempt = { state: "possible-send", classificationRevision: 1, relation: "superseded", sequence: 1 } as const;
+  await call(page, 3, memory, preview(2));
+  await reply(page, 3, 200, { eventId, classificationRevision: 2, advice: "delivery", delivery: attempt });
+  await delivery.getByText(/applies only to earlier classification 1.*may have been sent/).waitFor();
+  await delivery.getByText("Check the delivery evidence first. A correction cannot cancel an earlier attempt.").waitFor();
+  assert.equal(await question.count(), 0);
+  assert.equal(await delivery.getByText("Selected purpose").count(), 0);
+  await press("Preview routing");
+  await call(page, 4, memory, preview(2));
+  await reply(page, 4, 200, { eventId, classificationRevision: 2, advice: "delivery", delivery: attempt });
+  await delivery.getByText(/applies only to earlier classification 1.*may have been sent/).waitFor();
+  assert.equal((await calls()).length, 2);
+});
+
+test("changed, busy, malformed and missing results clear the choice", async t => {
+  const { dialog, delivery, question, button, option, check, compare, answer, untilCall } = await start(t);
+  await check(2);
+  for (const [i, response] of ["changed", "busy", { ...offer(1), threadId: "private" }, null].entries()) {
+    if (i) await check(i + 2, status(), "Refresh delivery");
+    await compare(i * 2);
+    await answer(i * 2, offer(1, 100 + i));
+    await option(0).press("Enter");
+    await untilCall(i * 2 + 1);
+    await answer(i * 2 + 1, response);
+    assert.equal(await question.count(), 0);
+    if (response === null) {
+      await dialog.getByText("This saved comment is unavailable.").waitFor();
+      assert.equal(await delivery.count(), 0);
+    } else {
+      await delivery.getByRole("alert").filter({
+        hasText: typeof response === "string" ? /Review the filing and refresh delivery/ : /Routing advice is unavailable/,
+      }).waitFor();
+      assert.equal(await button("Preview routing").isDisabled(), true);
+    }
+  }
+});
+
+test("late adapter denial closes the private view", async t => {
+  const { page, press, select, check, compare, answer, option, untilCall } = await start(t);
+  await check(2);
+  await compare(0);
+  await answer(0, offer(1));
+  await option(0).press("Enter");
+  await untilCall(1);
+  await press("Back to recent comments");
+  await select(3);
+  await answer(1, undefined, 403);
+  await denied(page);
+});

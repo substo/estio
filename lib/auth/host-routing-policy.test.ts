@@ -76,13 +76,13 @@ test("Estio retains its prior static and health middleware behavior", () => {
   assert.equal(skipsLegacyEstioMiddleware("/trpc/procedure.js"), false);
 });
 
-test("signed-out Estio Studio pages redirect to login while tenant /studio remains public content", () => {
+test("signed-out Estio Studio and DearBuild pages redirect to login while tenant /studio remains public content", () => {
   const script = `
     import assert from "node:assert/strict";
     import { NextRequest } from "next/server";
     const loaded = await import("./middleware.ts");
     const middleware = loaded.default.default ?? loaded.default;
-    for (const pathname of ["/studio", "/studio/workspace/11111111-1111-4111-8111-111111111111/library", "/studio/workspace/11111111-1111-4111-8111-111111111111/content"]) {
+    for (const pathname of ["/dearbuild", "/dearbuild/design", "/admin/platform/build", "/admin/platform/build/design", "/studio", "/studio/workspace/11111111-1111-4111-8111-111111111111/library", "/studio/workspace/11111111-1111-4111-8111-111111111111/content"]) {
       const response = await middleware(new NextRequest("https://estio.co" + pathname, { headers: { host: "estio.co", accept: "text/html" } }), undefined);
       assert.equal(response.status, 307);
       assert.equal(new URL(response.headers.get("location")).pathname, "/sign-in");
@@ -368,4 +368,31 @@ test("website rules redirect only public GET and HEAD and preserve the configure
     assert.ok(lastLookup instanceof URL);
     assert.equal(lastLookup.searchParams.has("path"), false);
   } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
+});
+
+test("DearBuild rejects other hosts before public site lookup, Clerk, or redirects", async t => {
+  const previous = process.env.SUBSTO_APP_HOSTS;
+  process.env.SUBSTO_APP_HOSTS = "substo.com";
+  const lookup = t.mock.method(globalThis, "fetch", async () => Response.json({ published: true, realm: "estio" }));
+  try {
+    for (const host of ["substo.com", "customer.example", "estio.co.example"]) {
+      for (const path of ["/dearbuild", "/dearbuild/design", "/admin/platform/build", "/admin/platform/build/design",
+        "/api/build", "/api/build/external", "/api/build/worker"]) {
+        for (const method of ["GET", "HEAD", "POST"]) {
+          const result = await middleware(new NextRequest(`https://${host}${path}`, { method, headers: { host } }), undefined);
+          assert.equal(result?.status, 404, `${method} ${host}${path}`);
+          assert.equal(result?.headers.get("location"), null);
+          assert.equal(result?.headers.get("x-middleware-rewrite"), null);
+        }
+      }
+    }
+    for (const path of ["/DearBuild", "/%64earbuild", "/dearbuild%2Fdesign", "/dearbuild/demo", "/dearbuild/file.js"]) {
+      const result = await middleware(new NextRequest(`https://estio.co${path}`, { headers: { host: "estio.co" } }), undefined);
+      assert.equal(result?.status, 404, path);
+    }
+    assert.equal(lookup.mock.callCount(), 0);
+  } finally {
+    if (previous === undefined) delete process.env.SUBSTO_APP_HOSTS;
+    else process.env.SUBSTO_APP_HOSTS = previous;
+  }
 });

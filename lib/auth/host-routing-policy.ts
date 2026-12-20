@@ -4,8 +4,27 @@ import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
 import { isSubstoSettingsPage } from "./settings-route-policy";
 import type { HostBrand } from "./host-brand";
 
+export const associationPath = "/api/build/review-note-association";
+export const sharePath = "/api/build/review-guidance-share";
+export const guidancePath = "/api/build/review-guidance";
+export type OwnerPostPath = typeof associationPath | typeof sharePath | typeof guidancePath;
+export function isOwnerPost(path: string): path is OwnerPostPath {
+  return path === associationPath || path === sharePath || path === guidancePath;
+}
+export const reviewPath = "/api/build/review";
+
 function isPathOrNested(pathname: string, root: string): boolean {
   return pathname === root || pathname.startsWith(`${root}/`);
+}
+
+/** Only the named first-party entries can serve this namespace. Never fall through to a builder site. */
+export function dearBuildRoute(pathname: string): "page" | "api" | "blocked" | null {
+  if (pathname === reviewPath || isOwnerPost(pathname)) return "api";
+  if (/^\/(?:dearbuild|admin\/platform\/build)(?:\/design)?\/?$/.test(pathname)) return "page";
+  if (/^\/api\/build(?:\/(?:worker|external|product-link|product-memory|product-identity))?\/?$/.test(pathname)) return "api";
+  let path = pathname;
+  try { path = decodeURIComponent(pathname); } catch { /* Still guard a literal root with a malformed suffix. */ }
+  return /^\/+(?:dearbuild|admin\/platform\/build|api\/build)(?:\/|$)/i.test(path) ? "blocked" : null;
 }
 
 export function isLegacyWebsitePath(pathname: string): boolean {

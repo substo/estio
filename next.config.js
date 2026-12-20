@@ -95,7 +95,9 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  webpack: (config) => {
+  webpack: (config, { dev } = {}) => {
+    // Opt in for a constrained release build. Avoid writing multi-GiB compiler packs.
+    if (dev === false && process.env.ESTIO_SKIP_WEBPACK_CACHE === '1') config.cache = false;
     config.resolve.alias = {
       ...config.resolve.alias,
       '@tiptap/pm/history': 'prosemirror-history',

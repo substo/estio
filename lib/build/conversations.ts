@@ -8,6 +8,25 @@ export type TalkArchive = { at: string; by: "owner" | "auto"; reason: string };
 export type PlanLike = { runId: string; items: unknown[]; started: string[]; at: string; archived?: TalkArchive; reopened?: string };
 type JobLike = { id: string; key: string; state: string; checkpoint: unknown };
 
+export const threadIdPattern = /^[a-zA-Z0-9:._-]{1,120}$/;
+
+/** External reports also write t3.threadId. Neither copy authorizes history or actions.
+ * Check every marker independently so partial legacy records stay closed.
+ * This does not affect a task's separate link to a planning conversation. */
+export function executionThreadOfJob(job: JobLike) {
+  const checkpoint = job.checkpoint as { t3?: { threadId?: unknown } } | null;
+  if (!checkpoint || Object.hasOwn(checkpoint, "external") || job.state.startsWith("external-") ||
+      job.id.startsWith("external-t3:") || job.key.startsWith("external-t3:")) return;
+  const threadId = checkpoint.t3?.threadId;
+  return typeof threadId === "string" && threadIdPattern.test(threadId) ? threadId : undefined;
+}
+
+/** Only returned internal work can supply a conversation action, including a status check.
+ * This is a source check only. The worker must still validate approval and delivery. */
+export function hasActionSource(job: JobLike) {
+  return (job.state === "review" || job.state === "done") && !!executionThreadOfJob(job);
+}
+
 const keyPattern = /^talk-(.+)-[0-9a-f]{8}-\d+$/;
 /** The conversation a task came from, or null. */
 export function talkIdOfJob(job: Pick<JobLike, "key" | "checkpoint">): string | null {

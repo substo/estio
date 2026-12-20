@@ -3,6 +3,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
+import { z } from "zod";
 import { isSubstoCrmAction } from "@/lib/auth/substo-crm-actions";
 import { editorUrlChange, normalizeEditorSlug } from "@/lib/website-redirects/editor-path";
 import { RedirectValidationError } from "@/lib/website-redirects/policy";
@@ -305,6 +306,12 @@ test("page and post actions lock before reading or writing and honor explicit co
             })) form.set(key, value);
             await assert.rejects(save({}, form), /Navigate after save/);
             assert.deepEqual(events.splice(0), ["lock", "read", "update"]);
+            if (kind === "page") {
+                form.set("slug", "DearBuild");
+                assert.match((await save({}, form)).message, /reserved/);
+                assert.deepEqual(events, []);
+                form.set("slug", "New page");
+            }
             form.set("websiteRedirectConsent", editorUrlChange(kind, realm, previous, next)!.consent);
             role = "MEMBER";
             assert.match((await save({}, form)).message, /admin access/);
@@ -314,4 +321,17 @@ test("page and post actions lock before reading or writing and honor explicit co
             assert.deepEqual(events.splice(0), ["lock", "read", "update", "redirect"]);
         }
     }
+});
+
+test("the public snapshot preview cannot reserve the DearBuild entry", async () => {
+    const actions = load("app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/publication/actions.ts", {
+        zod: { z },
+        "@/lib/studio/knowledge-website": { knowledgeWebsiteContext: async () => ({}) },
+        "@/lib/studio/studio-db": { studioDb: { call: () => assert.fail("unexpected publication") } },
+    });
+    const id = "40daa93b-b2be-47de-a7ca-f1d92c55323f";
+    const result = await actions.knowledgeWebsiteAction("active", id, {
+        action: "preview", slug: "dearbuild", title: "Test", selection: [{ statementId: id, evidenceId: id, revision: 1 }],
+    });
+    assert.match(result.error, /reserved/);
 });

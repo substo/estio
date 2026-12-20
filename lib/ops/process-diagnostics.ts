@@ -2,6 +2,7 @@ import { getHeapStatistics } from "node:v8";
 import { monitorEventLoopDelay, PerformanceObserver } from "node:perf_hooks";
 import { channel } from "node:diagnostics_channel";
 import type { Worker } from "bullmq";
+import { observeAssociation } from "../auth/association-ingress";
 import { createForwardingGuard } from "./action-forwarding";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -45,6 +46,7 @@ export function installProcessDiagnostics(intervalMs = 60_000) {
   if (process.env.PROCESS_ROLE === "web") {
     channel("http.server.request.start").subscribe(message => {
       const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
+      observeAssociation(request, response);
       const path = request.url ?? "";
       const name = forwarding.observe(request, response) ? "forward" : path.startsWith("/api/cron/") ? "cron" : path.startsWith("/api/") ? "api" : "page";
       response.once("close", start(name));

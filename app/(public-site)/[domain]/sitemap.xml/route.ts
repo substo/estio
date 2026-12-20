@@ -39,7 +39,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ doma
         });
         const urls = [
             { url: baseUrl, lastModified: now },
-            ...pages.map((page) => ({ url: `${baseUrl}/${encodeURIComponent(page.slug)}`, lastModified: page.updatedAt })),
+            ...pages.filter(page => page.slug.toLowerCase() !== "dearbuild").map((page) => ({ url: `${baseUrl}/${encodeURIComponent(page.slug)}`, lastModified: page.updatedAt })),
         ].map(({ url, lastModified }) => `<url><loc>${escapeXml(url)}</loc><lastmod>${lastModified.toISOString()}</lastmod></url>`).join("");
         return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, {
             headers: { ...cacheHeaders, "Content-Type": "application/xml; charset=utf-8" },
@@ -63,7 +63,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ doma
             changeFrequency: "weekly" as const,
             priority: 0.9,
         })),
-        ...knowledgePages.map((page) => ({
+        ...knowledgePages.filter(page => page.slug.toLowerCase() !== "dearbuild").map((page) => ({
             url: `${baseUrl}/${encodeURIComponent(page.slug)}`,
             lastModified: page.updatedAt,
         })),

@@ -7,16 +7,34 @@ import { readNativeUsage } from "../lib/studio/companion/native-usage";
 import { describeChanges } from "../lib/build/review";
 import { execFileSync } from "node:child_process";
 import { checkGithub } from "../lib/build/watch";
+import { watchObservation, watchProtocol, watchRequests } from "../lib/build/watch-receipts";
 import { extractProposals, extractScreen, proposalInstruction } from "../lib/build/contract";
 import { guidanceFiles, playbookDefaults, skillsDir } from "../lib/build/playbook";
-import { scanRepository } from "../lib/build/scanner";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { diagnoseWorker, workerInventory, workerMode } from "../lib/build/worker-diagnostics";
+import { jobStorage, privateDirectory, workerStorage, writePrivateJson } from "../lib/build/worker-storage";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
 /** Only these stop the worker: a writer may still be running, so nothing may be retried until the owner reconciles. */
 class FatalWorkerError extends Error {}
 async function main() {
+  const command = workerMode(process.argv.slice(2));
+  if (!command) {
+    console.error("Invalid Build worker arguments. Use --preflight or --inventory [--dry-run | --apply FULL_COMMIT].");
+    process.exitCode = 2;
+    return;
+  }
+  if (command.mode === "preflight" || command.mode === "inventory") {
+    const report = await diagnoseWorker(command, process.env, process.argv[1]);
+    console.log(JSON.stringify(report));
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
+  await runWorker(command.mode === "once");
+}
+
+async function runWorker(once: boolean) {
   const origin = new URL(process.env.BUILD_ORIGIN ?? "http://localhost:3000");
   if (origin.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(origin.hostname)) throw new Error("Use HTTPS except loopback");
   if (origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) throw new Error("BUILD_ORIGIN must be a bare origin");
@@ -24,9 +42,8 @@ async function main() {
   if (!secret || Buffer.byteLength(secret) < 32) throw new Error("Configure BUILD_WORKER_SECRET (at least 32 bytes)");
   const checkout = path.resolve(process.env.BUILD_CHECKOUT ?? process.cwd());
   const workerId = process.env.BUILD_WORKER_ID ?? "mac-build";
-  const checkpointDir = path.resolve(process.env.BUILD_CHECKPOINT_DIR ?? path.join(process.env.HOME ?? checkout, ".estio-build"));
-  const deliveryRoot = process.env.BUILD_DELIVERY_ROOT ?? path.join(checkpointDir, "delivery");
-  mkdirSync(checkpointDir, { recursive: true, mode: 0o700 });
+  const storage = workerStorage(process.env);
+  const { deliveryRoot, approvalRoot } = storage;
   // T3 threads are the default executor; BUILD_EXECUTOR=cli keeps the headless subscription CLI path.
   const executor = process.env.BUILD_EXECUTOR === "cli" ? "cli" : "t3";
   const t3Command = path.resolve(process.env.BUILD_T3_CLI ?? path.join(process.env.HOME ?? checkout, ".t3", "bin", "t3"));
@@ -43,30 +60,44 @@ async function main() {
     const skills = existsSync(path.join(checkout, skillsDir)) ? readdirSync(path.join(checkout, skillsDir), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => `${skillsDir}/${d.name}/SKILL.md`) : [];
     return [...guidanceFiles, ...skills].filter(f => existsSync(path.join(checkout, f))).slice(0, 20).map(f => ({ path: f, text: readFileSync(path.join(checkout, f), "utf8").slice(0, 60000) }));
   };
-  let lastScan = "", lastDocs = "";
+  const beginInventory = workerInventory(process.env, process.argv[1]);
+  let lastDocs = "";
   const cycle = async () => {
-    const status = await call({ action: "poll", workerId, catalog: catalog() });
-    if (status.watch?.length) {
-      const results = [];
-      for (const ref of status.watch as { id: string; url: string }[]) results.push({ id: ref.id, ...(await checkGithub(ref.url)) });
-      await call({ action: "watch-report", workerId, results });
+    const refreshInventory = beginInventory();
+    const status = await call({ action: "poll", workerId, catalog: catalog(), watchProtocol })
+      .catch(() => { throw new Error("Build poll failed"); });
+    const watch = watchRequests.safeParse(status.watch);
+    if (!watch.success) throw new Error("Invalid watch poll");
+    if (watch.data.length) {
+      try {
+        const results = [];
+        for (const ref of watch.data) {
+          const observation = watchObservation.safeParse(await checkGithub(ref.url));
+          // Invalid remote text counts as a failed check. It cannot block every later cycle.
+          results.push({ ...ref, ...(observation.success ? observation.data : { summary: "Invalid watch observation" }) });
+        }
+        const ack = await call({ action: "watch-report", workerId, results });
+        if (ack?.ok !== true) throw new Error("Unconfirmed watch report");
+      } catch {
+        // Never log a private receipt or retry a report under another poll.
+        throw new Error("Watch check or report failed");
+      }
     }
     const files = docs(), docsDigest = createHash("sha256").update(JSON.stringify(files)).digest("hex");
     if (docsDigest !== lastDocs) { await call({ action: "docs", workerId, files }); lastDocs = docsDigest; }
     // Scanning is read-only and zero-token, so the experience map stays current even while the queue is paused.
-    const scan = scanRepository(checkout);
-    const digest = createHash("sha256").update(JSON.stringify(scan)).digest("hex");
-    const result = digest === lastScan ? { changed: 0, skipped: "unchanged since last reconcile" } : await call({ action: "reconcile", scan });
-    lastScan = digest;
-    if (status.paused) { console.log("Build paused; map reconciled, no claim", result); return; }
-    console.log("Build scan", result);
+    const { scan, changed } = await refreshInventory();
+    if (status.paused) { console.log("Build paused; map reconciled, no claim", { changed }); return; }
+    console.log("Build scan", { changed });
     const { job, playbook } = await call({ action: "claim", workerId, review: process.env.BUILD_CLI_REVIEW === "1", implementation: process.env.BUILD_CLI_IMPLEMENTATION === "1" });
     if (!job) return;
     const lease = { workerId, id: job.id, token: job.leaseToken };
-    const file = path.join(checkpointDir, `${createHash("sha256").update(job.id).digest("hex")}.json`);
+    const priorDelivery = job.checkpoint?.delivery || job.checkpoint?.evidence?.deliveryId || job.checkpoint?.t3?.worktreePath;
+    const { checkpoint: file, result: resultFile } = jobStorage(storage, job.id, !!priorDelivery);
+    privateDirectory(storage.checkpointDir);
     let checkpoint: Record<string, any> = { ...job.checkpoint, checkout, baseRevision: job.spec.baseRevision, observedHead: scan.head, fileCount: scan.files.length,
       nextStep: "Owner reviews local result; no integration or deployment performed" };
-    const save = () => writeFileSync(file, JSON.stringify({ jobId: job.id, ...checkpoint }, null, 2), { mode: 0o600 });
+    const save = () => writePrivateJson(file, { ...checkpoint, jobId: job.id }, "replace");
     const controller = new AbortController();
     let heartbeatBusy = false, stopped = true, missed = 0;
     // A brief outage (a deploy, the network) must not stop running work: stop only when the 60-second lease is at risk.
@@ -141,7 +172,7 @@ async function main() {
           result = await runCliAttempt({ profile: job.attempt.profile, cwd: delivery.cwd, sandbox: writing ? "workspace-write" : "read-only", signal: controller.signal, prompt: `${prompt}${feedbackText ? `\n${feedbackText}` : ""}`,
             onEvent: event => { checkpoint.lastEvent = event; save(); } });
         }
-        writeFileSync(`${file}.result.json`, JSON.stringify(result, null, 2), { mode: 0o600 });
+        writePrivateJson(resultFile, result, "replace");
         // Parsed from the full text before compaction; the server validates again and creates unapproved cards.
         if (!writing && result.status === "completed") { const drafts = extractProposals(result.text); checkpoint.proposals = drafts.proposals; checkpoint.proposalsDropped = drafts.dropped; const screen = extractScreen(result.text); if (screen) checkpoint.screenDraft = screen; }
         stopped = result.stopped; checkpoint.result = compact(result); save();
@@ -167,19 +198,24 @@ async function main() {
   // Conversations run beside the queue: a long task never delays a reply. Each conversation is handled by one turn at a time.
   const inflight = new Set<string>();
   const talkLoop = async () => {
+    let cursor: string | undefined;
     for (;;) {
       try {
-        const { talks } = await call({ action: "talk-poll", workerId });
-        for (const talk of talks as { id: string; title: string; threadId: string | null; base: string | null; profile: { provider?: string; model?: string } | null; playbook: string; delimiter: string; unsent: { id: string; text: string }[] }[]) {
+        const { talks, cursor: next } = await call({ action: "talk-poll", workerId, cursor });
+        cursor = typeof next === "string" && next.length <= 1024 ? next : undefined;
+        for (const talk of talks as (Parameters<typeof talkTurn>[0]["talk"] & { id: string })[]) {
           if (inflight.has(talk.id)) continue;
           inflight.add(talk.id);
           void talkTurn({ command: t3Command, checkout, branch: t3Branch(`talk:${talk.id}`, `talk ${talk.title}`), talk,
-            sent: (threadId, messageIds) => call({ action: "talk-sent", workerId, id: talk.id, threadId, messageIds }),
+            sent: (threadId, messageIds, dispatch) => call({ action: "talk-sent", workerId, id: talk.id, threadId, messageIds, dispatch }),
             report: sync => call({ action: "talk-sync", workerId, id: talk.id, ...sync }) })
             .catch(error => call({ action: "talk-sync", workerId, id: talk.id, messages: [], running: false, needsAnswer: false, error: (error instanceof Error ? error.message : "Conversation relay failed").slice(0, 500) }).catch(() => undefined))
             .finally(() => inflight.delete(talk.id));
         }
-      } catch (error) { console.error("Build talk poll failed", error instanceof Error ? error.message : ""); }
+      } catch {
+        cursor = undefined; // An older server can reject the optional field after rollback.
+        console.error("Build talk poll failed");
+      }
       await new Promise(resolve => setTimeout(resolve, 3000));
     }
   };
@@ -192,34 +228,55 @@ async function main() {
   };
   // The worker relays approvals and verifies evidence; the conversation executes every command.
   const mergeLoop = async () => {
+    const protocol = "action-attempt-v1";
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     for (;;) {
       try {
         const sha = execFileSync("git", ["ls-remote", "--exit-code", "origin", "refs/heads/release/studio-go-live"], { cwd: checkout, encoding: "utf8", timeout: 30000 }).split(/\s/)[0];
         await call({ action: "release-candidate", workerId, sha });
-        const { job } = await call({ action: "thread-action-claim", workerId });
+        const { job, attempt } = await call({ action: "thread-action-claim", workerId, protocol });
         if (job) {
           const c = job.checkpoint, action = c.workflow;
+          // Keep the private attempt outside the workflow passed to the thread and receipt helper.
+          const matches = (value: Record<string, unknown> | undefined) => value?.protocol === protocol && value.workerId === workerId
+            && value.id === job.id && value.actionId === action.id && value.attemptId === attempt.attemptId;
+          if (typeof job.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/.test(job.id)
+            || typeof action.id !== "string" || !uuid.test(action.id)
+            || action.state !== "queued" || !["merge", "deploy"].includes(action.kind)
+            || [action.reconcile, action.resume, action.dispatched].some(flag => flag !== undefined && typeof flag !== "boolean")
+            || action.stopped || (!action.reconcile && !!action.resume !== !!action.dispatched)
+            || action.claim !== undefined || action.attemptId !== undefined
+            || typeof attempt?.attemptId !== "string" || !uuid.test(attempt.attemptId) || attempt.attemptId === action.id
+            || !matches(attempt)) throw new Error("Missing or invalid conversation claim");
+          const identity = { workerId, id: job.id, actionId: action.id, attemptId: attempt.attemptId };
+          const dispatched = async () => {
+            if (action.reconcile) throw new Error("Cannot dispatch a status check");
+            const ack = await call({ action: "thread-action-dispatched", ...identity }).catch(() => null);
+            if (ack?.dispatched !== true || !matches(ack.attempt)) throw new Error("Dispatch unconfirmed. Check the conversation before retrying.");
+          };
+          let result;
           try {
             if (process.env.BUILD_CLI_IMPLEMENTATION !== "1") throw new Error("Conversation execution is not enabled on this Mac");
             if (action.kind === "merge" && !action.reconcile && !action.resume) {
-              const evidence = await verifyDelivery({ checkout, root: deliveryRoot, jobId: job.id, spec: job.spec, worktree: { cwd: c.t3.worktreePath, branch: c.t3.branch }, cwd: c.t3.worktreePath });
+              const evidence = await verifyDelivery({ checkout, root: jobStorage(storage, job.id, true).deliveryRoot, jobId: job.id, spec: job.spec, worktree: { cwd: c.t3.worktreePath, branch: c.t3.branch }, cwd: c.t3.worktreePath });
               if (!evidence.ok || evidence.diffDigest !== c.evidence.diffDigest) throw new Error("Reviewed files changed; review them again before merging");
             }
             if (action.kind === "deploy") execFileSync("git", ["merge-base", "--is-ancestor", c.merge.sha, action.revision], { cwd: checkout });
-            const result = await runThreadAction({ action, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
-              worktree: c.t3.worktreePath, threadId: c.t3.threadId, branch: c.t3.branch, title: job.spec.title, base: job.spec.baseRevision, files: c.evidence.files, profile: job.profile, dispatched: async () => { await call({ action: "thread-action-dispatched", workerId, id: job.id, actionId: action.id }); } });
-            await call({ action: "thread-action-complete", workerId, id: job.id, actionId: action.id, ok: true, stopped: true, ...result });
+            result = await runThreadAction({ action, approvalRoot, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
+              worktree: c.t3.worktreePath, threadId: c.t3.threadId, branch: c.t3.branch, title: job.spec.title, base: job.spec.baseRevision, files: c.evidence.files, profile: job.profile, dispatched });
           } catch (error) {
             const state = await showThread(t3Command, checkout, c.t3.threadId).catch(() => null);
             const stopped = !!state?.thread && !state.thread.activeRunId && !state.thread.pendingRequestCount && ["completed", "failed", "interrupted", "cancelled", "idle"].includes(state.thread.status ?? "");
-            await call({ action: "thread-action-complete", workerId, id: job.id, actionId: action.id, ok: false, stopped, text: (error instanceof Error ? error.message : "Conversation action failed").slice(0, 6000) });
+            await call({ action: "thread-action-complete", ...identity, ok: false, stopped, text: (error instanceof Error ? error.message : "Conversation action failed").slice(0, 6000) });
           }
+          // A lost completion response is ambiguous. Never follow it with a contradictory failure.
+          if (result) await call({ action: "thread-action-complete", ...identity, ok: true, stopped: true, sha: result.sha, text: result.text });
         }
-      } catch (error) { console.error("Build conversation action failed", error instanceof Error ? error.message : ""); }
+      } catch { console.error("Build conversation action failed. Check the action status and worker protocol."); }
       await new Promise(resolve => setTimeout(resolve, 10000));
     }
   };
-  if (process.argv.includes("--once")) { await cycle(); return; }
+  if (once) { await cycle(); return; }
   void talkLoop(); void usageLoop(); void mergeLoop();
   // A failed cycle (server restarting during a deploy, network) is retried; a held lease simply expires and is
   // reported as blocked, never retried automatically. Only a possibly-running writer stops the worker.

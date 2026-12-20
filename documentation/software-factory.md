@@ -1,6 +1,6 @@
-# Software factory (Build)
+# DearBuild software factory
 
-The one place to read before working on Estio's software factory. It explains what it is, how it works, what the system decides, and where it is heading. Build shows a short version under Settings › How Build works, from `lib/build/factory-guide.ts`; keep the two in step. Operational setup, safety fences and test evidence are in [Build workspace](build-workspace.md). Current release state is in [current status](current-status.md).
+The one place to read before working on Estio's software factory. It explains what it is, how it works, what the system decides, and where it is heading. DearBuild shows a short version under Settings › How DearBuild works, from `lib/build/factory-guide.ts`; keep the two in step. Operational setup, safety fences and test evidence are in [Build workspace](build-workspace.md). Current release state is in [current status](current-status.md).
 
 ## Agreed execution direction — 2026-11-07
 
@@ -12,10 +12,24 @@ Implemented in the conversation workflow change: Start continues the planning th
 
 A way for the owner to move Estio/Substo forward with as little effort and attention as possible. The system notices what could be better, proposes it, does the approved work, and shows the result. The owner gives feedback and keeps a few gates. The long-term goal is an autonomous loop.
 
-- **Build** (`/admin/platform/build`, platform admin only) is one page, top to bottom: **Talk** (one "Talk to Build" line; conversations open in a side sheet), **Needs you** (only what waits on the owner, with the decision inline), **Product** (one list of what the product is: features, pages with work, background processes and technologies, each once, with a status of Ideas, Doing now or Done; see The product list), **The app** (section › page › features, names only), and **Playbook** (collapsed: the agents' instructions, editable, plus the repository's guidance and skills, read-only). Models, autopilot and the daily review sit behind **Settings**.
+Use **Open DearBuild** on the Estio Platform overview or open `/dearbuild` directly. **Workspace** and **Design** (`/dearbuild/design`) use their own Form navigation. **Platform** returns to `/admin/platform` for Locations, health, backups and other operations. DearBuild needs no active Location.
+
+The pilot requires an Estio application host and a signed-in Estio `PLATFORM_ADMIN`. Impersonation, Location roles, tenant websites and Substo cannot grant access. Both pages, both old links and the operator API check access independently. The operator API keeps its same-origin write check. The worker and external endpoints keep their separate bearer authentication.
+
+The old `/admin/platform/build` and `/admin/platform/build/design` URLs redirect after authorization. They keep the query and browser fragment. A record link such as `/dearbuild#external-t3:…` opens the same work in Product, including hidden Done items. Design section links work the same way. The Build tables, worker identity, T3 thread names and `/api/build` contracts stay in place.
+
+- **DearBuild Workspace** (`/dearbuild`) is one page, top to bottom: **Talk** (one "Talk to DearBuild" line; conversations open in a side sheet), **Needs you** (only what waits on the owner, with the decision inline), **Product** (one list of what the product is: features, pages with work, background processes and technologies, each once, with a status of Ideas, Doing now or Done; see The product list), **The app** (section › page › features, names only), and **Playbook** (collapsed: the agents' instructions, editable, plus the repository's guidance and skills, read-only). Models, autopilot and the daily review sit behind **Settings**.
 - **The Mac worker** (`scripts/build-worker.ts`, LaunchAgent `co.estio.build-worker`) connects outbound to Build, scans the repository and runs approved work.
 - **T3 Code is the executor.** An assignment continues its linked planning conversation and `build/…` worktree, so research, execution and feedback stay together. An assignment without a prior conversation starts one. Starting a thread is a local `t3` command, not a model turn. This plays the role Archon plays in Cole Medin's factory.
 - **The fence** (`lib/build/delivery.ts`) checks every result: only the approved files changed, no commits, no symlinks or secrets.
+
+## Execution queue and worker status
+
+The Workspace header shows **Execution queue enabled** or **Execution queue paused**. Pausing blocks new claims. The server requests a stop at the next task heartbeat. Check the linked T3 thread to confirm it stopped. Conversations and approved merge or deploy actions can continue. Resume allows the worker to claim eligible approved work.
+
+**Settings** shows the Mac worker heartbeat and repository inventory as separate readings. The heartbeat uses `lastSeenAt`. Contact in the last two minutes only confirms a recent request to DearBuild. T3 readiness and task progress require separate evidence. Inventory shows the last saved update time (`scannedAt`) and revision (`head`). A new revision or a changed map refreshes the time. Unchanged scans keep the saved time. DearBuild marks the saved update as old at 24 hours. Inventory reads source and updates the app map. Work needs its own approval.
+
+An unsuccessful refresh leaves the previous workspace data visible and marks the queue and worker readings unconfirmed. DearBuild reads the queue state again after a pause or resume request. **Needs you** calls out a paused queue or missing worker contact when it affects pending work. Before restarting the Mac worker, review pending work, approvals and expired leases using the worker recovery procedure.
 
 ## Principles
 
@@ -27,13 +41,13 @@ A way for the owner to move Estio/Substo forward with as little effort and atten
 
 ## Talk
 
-The owner says what they want on the Build page (or in T3). The Mac worker relays each message to one T3 thread per conversation, titled "Talk: …", in its own worktree at the latest scanned code. The thread plans until it receives an explicit scoped approval; implementation then continues in that thread. The worker syncs the thread's messages back every few seconds while it runs, so the conversation can continue in T3 and still show on the page. A reply takes a few seconds longer than in T3 because the Mac relays it.
+The owner says what they want on the DearBuild page (or in T3). The Mac worker relays each message to one T3 thread per conversation, titled "Talk: …", in its own worktree at the latest scanned code. The thread plans until it receives an explicit scoped approval; implementation then continues in that thread. The worker syncs the thread's messages back every few seconds while it runs, so the conversation can continue in T3 and still show on the page. A reply takes a few seconds longer than in T3 because the Mac relays it.
 
-The agent brainstorms, asks at most three short questions at a time and reads the code. When the owner agrees, it ends a message with a `{"plan":[…]}` block. The page shows it as task cards with one **Start**. Start approves every task (server-decided difficulty and model, tied to mapped files where they exist), and resumes a paused queue. The approved task continues in this same T3 thread and worktree, with the fence and results under Needs you. Work is serial, not parallel within a conversation. "Ask or change something here" on a screen, and "Ask for a change to this file" on a guidance document, open a new conversation with that context. Code: `lib/build/talk.ts` (server), `talkTurn` in `lib/build/t3.ts` (worker), `app/(main)/admin/platform/build/talk.tsx` (page). Conversations are stored in `BuildTalk`.
+The agent brainstorms, asks at most three short questions at a time and reads the code. When the owner agrees, it ends a message with a `{"plan":[…]}` block. The page shows it as task cards with one **Start**. Start approves every task (server-decided difficulty and model, tied to mapped files where they exist), and resumes a paused queue. The approved task continues in this same T3 thread and worktree, with the fence and results under Needs you. Work is serial, not parallel within a conversation. "Ask or change something here" on a screen, and "Ask for a change to this file" on a guidance document, open a new conversation with that context. Code: `lib/build/talk.ts` (server), `talkTurn` in `lib/build/t3.ts` (worker), `app/(main)/dearbuild/talk.tsx` (page). Conversations are stored in `BuildTalk`.
 
 
-**On the page (2026-11-07).** Talk stays out of the way: one "Talk to Build" line, the open conversations as small chips under it, and **Past conversations** beside it. A conversation opens in a side sheet over the page (Close, Escape, or tap outside), so the Product list never moves. **Done with this conversation** archives it; archived ones are listed under Past conversations, readable and reopenable. A conversation **archives itself** when its whole plan was started and every task it started is finished (done, that is accepted or merged, or dropped; at least one done; no merge in flight), not while the agent is replying or asking, and not again after the owner reopens it until a new plan is started. It is checked whenever the Build page loads. When and why is recorded on the conversation's plan JSON (`plan.archived`: at, by owner or auto, reason; no new column). **Linked both ways:** the plan in a conversation lists each started task with its live status and **Open in Product**, which closes the sheet and opens that work item in its feature; a work item that came from a conversation says **From conversation: …** and opens it. The link is the task key (`talk-<conversation>-…`) or `checkpoint.talkId` (`lib/build/conversations.ts`). Needs you shows a conversation with a plan to start or a question waiting in T3. "Ask or change something" anywhere opens a new conversation with the subject filled in. Conversations continued in T3 can still be opened and archived here.
-**Execution conversations from work cards.** Open a piece of Work inside a feature, then **Open conversation** to read its execution thread on mobile, with its current task status, **Back to task**, **Planning conversation** and **Open in T3**. External T3 work uses the same viewer. Before execution opens a thread, the planning conversation stays available. The Mac relays messages without starting a model turn. A read-only mirror reuses BuildTalk (`state: execution`, `plan.executionJobId`); execution output never creates proposals, changes memory or approves work. Mirrors stay out of the open planning chips and archive list. Returned results (review/failed) allow a reply, explicitly queued as a fresh approval of the same scope through the existing Redo action; running and completed tasks remain readable with an Open in T3 link. The relay fetches 60 recent messages first; **Load earlier messages** expands in batches to 1,000. Responses are capped at 3 MB and 20,000 characters per message; older or shortened content is clearly identified and available in T3. This is the user/assistant conversation, not a copy of tool logs or internal reasoning. Archived planning conversations must be reopened to fetch older history.
+**On the page (2026-11-07).** Talk stays out of the way: one "Talk to DearBuild" line, the open conversations as small chips under it, and **Past conversations** beside it. A conversation opens in a side sheet over the page (Close, Escape, or tap outside), so the Product list never moves. **Done with this conversation** archives it; archived ones are listed under Past conversations, readable and reopenable. A conversation **archives itself** when its whole plan was started and every task it started is finished (done, that is accepted or merged, or dropped; at least one done; no merge in flight), not while the agent is replying or asking, and not again after the owner reopens it until a new plan is started. It is checked whenever the Build page loads. When and why is recorded on the conversation's plan JSON (`plan.archived`: at, by owner or auto, reason; no new column). **Linked both ways:** the plan in a conversation lists each started task with its live status and **Open in Product**, which closes the sheet and opens that work item in its feature; a work item that came from a conversation says **From conversation: …** and opens it. The link is the task key (`talk-<conversation>-…`) or `checkpoint.talkId` (`lib/build/conversations.ts`). Needs you shows a conversation with a plan to start or a question waiting in T3. "Ask or change something" anywhere opens a new conversation with the subject filled in. Conversations continued in T3 can still be opened and archived here.
+**Execution conversations from work cards.** Open a piece of Work inside a feature, then **Open conversation** to read its execution thread on mobile, with its current task status, **Back to task**, **Planning conversation** and **Open in T3**. The [local E1 change](2026-12-19-dearbuild/external-history.md) keeps outside reports visible and withholds their execution history. Before execution opens a thread, the planning conversation stays available. The Mac relays messages without starting a model turn. A read-only mirror reuses BuildTalk (`state: execution`, `plan.executionJobId`); execution output never creates proposals, changes memory or approves work. Mirrors stay out of the open planning chips and archive list. Returned results (review/failed) allow a reply, explicitly queued as a fresh approval of the same scope through the existing Redo action; running and completed tasks remain readable with an Open in T3 link. The relay fetches 60 recent messages first; **Load earlier messages** expands in batches to 1,000. Responses are capped at 3 MB and 20,000 characters per message; older or shortened content is clearly identified and available in T3. This is the user/assistant conversation, not a copy of tool logs or internal reasoning. Archived planning conversations must be reopened to fetch older history.
 
 ## Playbook
 
@@ -45,20 +59,20 @@ The owner reads Build on an iPad, so each piece of work reads as a short story i
 
 - **Where it lives:** `checkpoint.story` on the BuildJob (`lib/build/story.ts`, zod-validated: area up to 60 characters, concept up to 600, at most 12 achieved, 12 how-it-works and 8 next bullets of up to 280 characters; backticks and commit hashes are stripped). Not the spec: the spec is the approved, immutable scope, and a story is description that changes as work moves on. No new table. Setting a story never bumps the record's revision, so approvals and external revisions stay valid. The server keeps the story whenever the worker or an external report rewrites the checkpoint.
 - **From tasks:** the "Doing a task" playbook asks every report to end with a "Story:" section (Area, Concept, Achieved, How it works, Next) before "Decisions:". On completion the server parses it (`storyOf`) into the record, keeping the previous area if the report gives none. Long reports keep their start and end, so the story survives truncation.
-- **From anywhere else:** the owner action `{"action":"story","id","story"}` on `/api/build`, and the same command on `/api/build/external` with the worker credential (client: `scripts/build-external.ts`, also with `--database`). External reports can carry `story` too, and an optional `key` so one T3 thread can report several pieces of work (`external-t3:<thread>:<key>`).
+- **From anywhere else:** the owner action `{"action":"story","id","story"}` on `/api/build`, and the same command on `/api/build/external` with the separate reporting credential (client: `scripts/build-external.ts`, also with `--database`). External reports can carry `story` too, and an optional `key` so one T3 thread can report several pieces of work (`external-t3:<thread>:<key>`).
 - **Seeding:** `scripts/build/seed-stories.ts` (dry run by default, `--apply` to write) writes the stories for Business data consolidation, Business onboarding, Studio Library and Build, registering the missing ones as external work.
 
 ## The product list
 
 One list, organised by what the product is rather than by work state, so it stays readable with hundreds of entries. It is derived on every load from the existing tables (`lib/build/features.ts`, no model call, no new table, no stored mapping) and shows each thing once:
 
-- **Entries.** Feature records (BuildNode `kind: "feature"`: concepts such as `concept-continuous-research`, and features confirmed from a screen description); story areas of work records that match no record (for example Studio Library, Onboarding, Business data, Build); pages that have work but no area; background processes (each `app/api/cron/*/route.ts` and `lib/queue/*.ts` worker, one entry per name); and technologies.
-- **Work belongs to exactly one entry**, in this order: a feature record it names in `nodeIds`; an entry whose name equals its story area (so a record with area "WhatsApp" lands on the WhatsApp technology); its story area as a feature of its own; the page it names, or the page importing a file it names; otherwise itself, under its title. Dropped work is left out.
-- **Status.** Doing now (amber) when any attached work is approved, running, in review, failed, stuck or merging; Done (green) when there is finished work and nothing open; Ideas (grey) when there are only suggestions, or a concept nobody has started. Processes, technologies and features confirmed from a screen exist, so with no work they are Done. Done is hidden until **Show done**.
+- **Entries.** Product shows stored features, assigned processes, pages with work, inferred processes and technologies. **Work by story** groups jobs by story area when the work has no established feature or process link.
+- **Work belongs to one entry.** A single feature or assigned process in `nodeIds` takes precedence. Missing IDs or conflicting subjects leave the job on its own. Otherwise, a story can match one inferred process or technology by name and file evidence. Other stories keep a separate group. Without a story area, Product uses the named page, an importing page or the job title. Product omits dropped work.
+- **Status.** Open work takes precedence over finished work, then ideas. A confirmed feature or assigned process without work in the current snapshot starts in **Ideas**. Ordinary inventory keeps its existing defaults. A story group shows the status of its jobs. Its name cannot confirm a feature, approve work or prove delivery. **Show done** reveals finished entries.
 - **Technologies** are recognised from file paths only (`technologies` in `features.ts`: AI, WhatsApp, Google, Microsoft, Puppeteer, Web scraping, Old CRM, GoHighLevel, SMS, Mac companion, Clerk, Cloudflare). An entry uses a technology when one of its files matches: scope files for work, linked files for feature records, a page or process and what it imports two steps deep. Add a technology by adding a line there.
-- **Area and app** come from the entry's pages and files: Studio → Substo; CRM and the public website → Estio (Substo sites → Substo); Platform (Build, onboarding, business data, accounts) → both. Filters: search, app, kind, technology, status and area.
+- **Area and app** are separate. Estio and Substo both offer CRM and Studio. Explicit edition scope takes priority. Otherwise the Product list uses host route policy and direct work evidence. Shared entries appear under either edition. Unknown entries remain searchable with no edition selected. Filtering preserves names and work links. These labels do not grant Location access.
 - **Opened**, an entry shows its story (from the record covering the most of it), the technologies it uses (tap to filter), and collapsible **Work**, related features, pages, background processes, what uses it (for a process or technology) and files. Addresses, file paths and record IDs appear only there. `#<record id>` links (returned by the external-work API) open the entry holding that record.
-- **Merged work** says "Merged and deployed" or "Merged, not deployed yet" only when the server can read the live release manifest written by the owned deploy (`current-release.json`: the live revision and when it was published; `BUILD_RELEASE_MANIFEST` overrides the path). Merged work is deployed when the live revision is its merge commit or was published after the merge, because every deploy ships the then-current release branch. Without the manifest it just says "Merged".
+- **Merged work** shows **Commit matches the recorded release** only when the full commit ID matches the revision in the release record. The server reads `current-release.json` or the path in `BUILD_RELEASE_MANIFEST`. Other revisions and missing records show **Release inclusion unknown**. Publication time cannot prove inclusion. **Deploy action completed** describes an earlier action. An unknown result creates no deployment reminder. See the [rollback checks](2026-12-19-dearbuild/phase-4.md#repeat-after-the-fix).
 
 ## Usage, merge and memory
 
@@ -85,11 +99,22 @@ notice ──► propose ──► approve ──► implement ──► review 
 
 ## Capabilities
 
+The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scopes external reports, readable stories and Design. Existing callers send no project selector.
+
 | Capability | Status | What the system decides | What you decide | On the page |
 |---|---|---|---|---|
-| Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to Build (side sheet) |
-| Needs you | Live | Collects what waits on you: results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates, setup gaps and Build worker recovery | The decision shown inline | Needs you |
+| [Owner lookup](2026-12-20-dearbuild/owner-lookup.md) | Local, off | Checks active pilot ownership and limits reads to confirmed Product records and guidance | [Choose a matching name](2026-12-20-dearbuild/owner-name-search.md) and check the decision and feedback for each edition | [Product and Preview guidance](2026-12-20-dearbuild/owner-lookup-ui.md) |
+| Private workspace and Design | Local candidate | Checks host, account and role before access | Open a record or inspect Form | DearBuild navigation |
+| [Assigned task guidance](2026-12-19-dearbuild/briefing-pull.md) | Offline test only | Checks the current assignment and approved guidance at startup and before an edit | Keep edit approval separate | No live caller |
+| [First question](2026-12-19-dearbuild/new-conversation-briefing.md) | Offline test only | Checks the enrolled run and the owner's permission before any task exists | Confirm the subject, edition and destination | No live caller |
+| [Library routing evidence](2026-12-20-dearbuild/association-routing.md) | Offline test only | Checks the latest saved feature choice against discussions and linked work | Keep delivery and work approval separate | No live caller |
+| [Discussion purposes](2026-12-20-dearbuild/routing-outcome-choice.md) | Offline test only | Compares two verified purposes for the same feature | Clarify which result you want when both fit | No live caller |
+| [Discussion inspection](2026-12-20-dearbuild/routing-inspection.md) | Offline test only | Checks one filed request and the assigned planning discussion without reading messages | Hold on a question or missing proof | No live caller |
+| Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to DearBuild (side sheet) |
+| External progress | Local candidate | Keeps reports and existing planning links visible. Blocks reported threads as history sources. | Review the report | Product → Work |
+| Needs you | Live | Collects results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates and queue or worker blockers for pending work | The decision shown inline | Needs you |
 | Experience map | Live | Screens from routes; stale marking on code changes | Nothing; ask in Talk to change a screen | The app |
+| [Publication map](2026-12-20-dearbuild/publication-map.md) | Offline test only | Traces a source change through two independently observed Product maps | Verify behavior separately | No application caller |
 | Daily review | Live (opt-in) | Which screen; its model; up to three suggestions | Turn it on | Settings |
 | Findings become suggestions | Live | Validation, difficulty, model; closes the daily review | Start or Not now | Needs you |
 | Difficulty and model choice | Live | Everything | Nothing | Technical details of each work item |
@@ -102,10 +127,18 @@ notice ──► propose ──► approve ──► implement ──► review 
 | Screen descriptions | Live | Drafts purpose, journey and up to 5 features in the daily review's own run; undescribed screens go first | Yes or No | Needs you |
 | Playbook | Live | Appends the formats it parses | Edit the instructions; read guidance and skills | Playbook |
 | Product list | Live | One entry per feature, page with work, background process and technology; attaches every work record to exactly one entry; derives status (Ideas / Doing now / Done) and technologies; hides Done until asked | Filter by area, app, kind, technology, status, or search | Product |
+| [Work by story](2026-12-20-dearbuild/story-grouping.md) | Local candidate | Keeps jobs without explicit feature links separate through confirmation and rename | Check the work under its story name | Product |
 | Work stories | Live | Reads the "Story:" section of every task report into the record; keeps it when the record is updated | Nothing; sessions outside Build set stories through the API | Product |
 | Usage gauges and usage-aware routing | Live | Reads allowance every 5 minutes; routes to the subscription with most left; holds background work when low | Nothing | Header |
 | Merge assist | Live | Verifies, commits, merges and pushes; an agent resolves conflicts, checked before push | Press Merge | Needs you, Product |
 | Product memory | Live | Records accepted, merged, redone and decided work; gives it to new conversations and tasks | Add, pin or remove notes | Playbook |
+| [Saved Studio Library comments](2026-12-19-dearbuild/review-history-view.md) | Local candidate | Checks current owner access and returns recent comment references | Open Saved comments, then select one original | Workspace header |
+| [Open a reserved Library tab](2026-12-20-dearbuild/reserved-browser.md) | Offline test only | Verifies the tab and the original Library document before starting a session | Use the keyboard or pointer in the fixture | No application caller |
+| [Save a reserved Library comment](2026-12-20-dearbuild/reserved-picker-journey.md) | Offline browser test only | Checks the tab, session, publication and selection before saving | Select **Add source**. Enter a comment and optional goal. Choose **Save comment**. | Test Library only |
+| [Comments filed under a feature](2026-12-20-dearbuild/feature-comments-view.md) | Local candidate, disabled by default | Checks the original author, filing and feature revision | Open a confirmed Studio feature. For shared features, choose Estio in the App filter. | Product → Filed comments |
+| [Library feature corrections](2026-12-20-dearbuild/association-owner-view.md) | Local candidate, disabled by default | Checks the original owner and current features. Keeps each change. | Select a feature or remove its assignment. Classify the comment and confirm. | Saved comments → Review filing |
+| [Comment delivery](2026-12-20-dearbuild/owner-delivery-view.md) | Local candidate, disabled by default | Shows the latest assignment and identifies the change that the reported delivery concerns | Select a comment and check delivery. Refresh after a correction. | Saved comments → Check delivery |
+| [Library proposal consent](2026-12-20-dearbuild/guidance-service.md) | Offline service only | Saves project feedback, a pending proposal and private consent together | Separate approval is required | No connected action |
 | Deploy | Stays with you | Never deploys | Deploy | `deploy-local-build.sh` |
 
 Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`. They bind the same revisions as an owner approval and show "Approved by policy". The policy is `autoApprovable` and `autoApprovePolicy` in `lib/build/contract.ts`. It is evaluated on every new proposal (owner or review) by `autoDecide` in `lib/build/store.ts`. Widen it only after Watching shows good judgement.
@@ -114,7 +147,7 @@ Auto-approved cards carry `approval.actor = "policy"` and `approval.auto = true`
 
 The product as users see it, not as files: **section › area › screen › feature**.
 
-- **Sections:** CRM (`/admin`), Studio (`/studio`), Public website (`/[domain]`, `/sites`, `/widget`), Platform admin (`/admin/platform`), Account & onboarding (everything else). Both apps (Estio and Substo, chosen by domain) share every screen.
+- **Sections:** CRM (`/admin`), Studio (`/studio`), Public website (`/[domain]`, `/sites`, `/widget`), Platform admin (`/admin/platform`), DearBuild (`/dearbuild`), Account & onboarding (everything else). Platform admin and DearBuild are private to Estio.
 - **Screens** are derived from every Next.js `page.tsx` route by `lib/build/experience.ts`, with no model call. For example `/admin/conversations/[id]` becomes "CRM › Conversations › Detail". On 2026-11-03 this produced 142 screens in 61 areas.
 - **Features and journeys** sit under screens. The daily review drafts them as it reviews each screen, in the same run with no extra model turn, and screens with no description go first. A draft is kept separately (`draft`) and is never approved intent. **Confirm** makes it the screen's description and approved intent and adds its features as feature records (`contains` links). **Discard** removes it. The owner can still add or edit features by hand.
 - **Code files** stay attached as evidence and are not shown. Import links let a change to shared code mark every screen that uses it stale.
@@ -129,7 +162,7 @@ The product as users see it, not as files: **section › area › screen › fea
 
 ## How to work on the factory
 
-- **Propose a change** in Talk on the Build page, or in conversation. Say what friction it removes and whether the system could decide it instead of the owner.
+- **Propose a change** in Talk on the DearBuild page, or in conversation. Say what friction it removes and whether the system could decide it instead of the owner.
 - **Agree before building.** The owner approves direction (see the roadmap). Record each decision in the decision log below and, where relevant, in `how-the-app-works.md`.
 - **Keep it small and reusable.** Reuse Build's tables (BuildNode, BuildEdge, BuildJob, BuildControl) before adding new ones. Keep one name per concept.
 - **Keep the page simple.** No new tabs or forms; anything the owner should understand goes here, and the page stays conversation-first. Every factory change updates this page (Capabilities, roadmap, decision log) and, if the loop changes, `lib/build/factory-guide.ts`.
@@ -137,9 +170,85 @@ The product as users see it, not as files: **section › area › screen › fea
 
 ## Roadmap
 
+The [release history rehearsal](2026-12-20-dearbuild/publication-map-storage.md) preserved the earlier feature name, later rename and missing links across a database restart. A restore of only the public and Studio schemas omits this history. Restore the private schema from the same backup before relying on earlier comparisons. Keep the original verification keys available separately. No live capture runs yet.
+
+Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
+
+In the local trial, choose an edition and ask a question without selecting a feature. [Read the suggested decision and its original feedback](2026-12-20-dearbuild/owner-advisory-choice.md). To use that feature, choose **Select suggested product**. Choose **Preview guidance** again to check the answer for that feature.
+
+The [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) passed a [restored Library check](2026-12-20-dearbuild/owner-lookup-journey.md) through the actual handlers. The [local proxy checks](2026-12-20-dearbuild/owner-lookup-runtime.md) ran separately. Both used simulated sign-in. Verify live authentication, worker shutdown and the intended rollback build before any shared trial.
+
+Task 2.6c1 tested a read for one assigned task. A local adapter still needs independent authentication of the calling harness and its current run.
+
+Task 2.6c3a separates the first question from task approval. Live use still requires verified enrollment and revocable owner permission for each disclosure.
+
+In the local pilot, open **Saved comments** and select a Library comment. Compare the features and their Product overviews. Use [Review filing](2026-12-20-dearbuild/association-owner-view.md) to record an idea, request or undecided comment. The [filing API](2026-12-20-dearbuild/association-owner-api.md) checks the original owner and the full comparison again. A rename can require a new selection. The owner can review earlier changes or remove the assignment without deleting the original comment.
+
+If the reply is lost, **Retry same change** resubmits the original request. A successful retry can return a receipt for an earlier change. Check **Current filing** for the latest choice. Keep the workspace open during recovery. Reloading clears unsent drafts and pending requests.
+
+Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for filing and Product memory. The [candidate proxy rule](2026-12-20-dearbuild/review-proxy-rules.md) also covers the exact Review and Library POSTs. It leaves Library GETs unchanged. The forwarded port cannot authorize a reviewer. Live forwarding and signed-in acceptance remain open.
+
+The [sharing service](2026-12-20-dearbuild/guidance-service.md) links the new feedback and proposal to the original filing in a [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md). A failed transaction leaves no partial submission. The [ordinary writer](2026-12-20-dearbuild/guidance-write-guard.md) blocks linked approvals, edits and reuse of linked feedback. The [database guard](2026-12-20-dearbuild/guidance-storage-guard.md) also blocks older writers on the migrated test database. It leaves previously accepted decisions unchanged.
+
+The [offline owner review](2026-12-20-dearbuild/guidance-owner-review.md) previews one pending rule and the feedback it cites. The original owner separately confirms acceptance or dismissal with a project-visible reason. The [database operation](2026-12-20-dearbuild/guidance-review-storage.md) checks the original owner and current filing. Only acceptance adds guidance to Estio briefings. A later filing correction preserves that decision. No application endpoint offers this review yet.
+
+The [approval test](2026-12-20-dearbuild/guidance-admission.md) holds a release lock until the decision commits. After a release change, start a fresh preview for a pending decision. If the reply was lost, check for the original receipt first. The approval account cannot switch releases.
+
+Before enabling sharing, check linked approvals against trusted owner records. Repeat this check after a restore. Verify the actual application and rollback privileges. Keep sharing disabled until the private owner review path passes these checks.
+
+The [Library launch service](2026-12-20-dearbuild/launch-reservation.md) preserves used and canceled reservations in PostgreSQL. The [Review handler](2026-12-20-dearbuild/launch-http.md) can issue and collect a reservation in tests. It requires independent server evidence. The application supplies none. Drain old grants and sessions before any protocol change.
+
+The [reserved browser client](2026-12-20-dearbuild/reserved-browser.md) starts and ends a session in the local test. An interrupted launch can leave a reservation until cancellation or expiry. The browser can repeat the request even when the application sends it once. Reject duplicates and require a new user action after a failed launch.
+
+In the [offline Library test](2026-12-20-dearbuild/reserved-picker-journey.md), a lost reply left the comment and goal in the editor. **Try again** sent the same submission after access checks. **Done** ended Review and restored the Library controls. The original owner could still read the comment. Saving alone created no task, decision or delivery.
+
+The [two-slot browser test](2026-12-20-dearbuild/browser-proxy-journey.md) verified that repeated Save requests produced one original note per database. Normal Library visits received no Review code or proof in this test. The separate [pin view](2026-12-20-dearbuild/reopen-placement.md) can locate a visible control after a label change. It withholds the marker when placement is uncertain.
+
+The [reopening test](2026-12-20-dearbuild/capture-reopen.md) followed one new comment from **Add source** to the same control after a rename. The production workspace still hides **Locate in Library**.
+
+In the [authorized test view](2026-12-20-dearbuild/locate-saved-view.md), open **Saved comments** and select an original. Choose **Locate in Library**. Check the new tab for the marker. A successful transfer does not confirm that the control is visible. The [Library tab](2026-12-20-dearbuild/locate-saved-pin.md) receives only the placement. The comment, goal and unsent filing edits stay in DearBuild.
+
+A page comment applies to the whole page. A region describes the area at capture time. A missing or ambiguous control requires reattachment. The original stays available in DearBuild. Close the Library view to return to the draft.
+
+The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
+
+In the [two-slot release test](2026-12-20-dearbuild/serving-review-runtime.md), each local web slot verified the serving files and held the [release lock](2026-12-20-dearbuild/publication-admission.md) during Save. A rollback invalidated earlier tabs, even when the files matched again. The live application and deployment script do not use this check yet.
+
+The [offline Save test](2026-12-20-dearbuild/capture-boundary.md) showed that closing a Library tab can leave a submitted comment in **Saved comments**. Closing the tab does not cancel a request already sent. In the same active editor, use **Try again** to recover a missing receipt. After exit or a release change, check **Saved comments** for the original before entering the comment again.
+
+The test used a browser report for the selection. The server verified the session and release. It could not verify what was visible on screen. The current Review handler rejects this report. Live saves remain disabled.
+
+To find a comment by feature, open **Product → Filed comments** for a confirmed Estio Studio feature. Choose a row to read the original comment and goal. Open **Delivery evidence** to check which filing a receipt concerns. Choose **Back to filed comments** to return to the same row. Use [Older comments and Newer comments](2026-12-20-dearbuild/feature-comments-paging-view.md) to browse up to 20 references per page. An empty page can still have older entries. A warning identifies missing evidence. Choose **Refresh filed comments** to return to the newest page. A changed filing requires a new selection.
+
+In the offline pilot, open **Saved comments** and select an original comment. Choose **Check delivery**, then [**Preview routing**](2026-12-20-dearbuild/routing-owner-preview-view.md). **Routing advice** explains what needs attention. **Delivery evidence** shows any earlier attempt or receipt. The preview sends no message and starts no work.
+
+The [comparison test](2026-12-20-dearbuild/routing-outcome-choice.md) distinguishes keeping notes from warning about duplicate imports. The [clarification test](2026-12-20-dearbuild/routing-owner-clarification.md) checks a choice against the complete set of confirmed purposes. If the chosen discussion is busy, the owner must wait. A different discussion cannot take its place. The current harness cannot independently verify the destination without reading messages. These choices remain offline.
+
+In the [offline choice screen](2026-12-20-dearbuild/routing-owner-clarification-view.md), choose **Check delivery**, then **Preview routing**. Read the confirmed purposes. Choose the result you want or leave the question unanswered. The choice requests advice only. A change to the filing requires a new comparison. The normal Workspace still uses the existing preview.
+
+For example, a comment can move from **Import video** to **Search sources** while a reply is missing. The earlier attempt still concerns **Import video**. Choose **Refresh delivery** after a correction. Choose **Preview routing** again to check the new filing. Closing the check preserves the filing draft and recovery details.
+
+In the [offline owner view](2026-12-20-dearbuild/guidance-view.md), open **Saved comments → Project guidance**. Choose **Write project submission**. The four fields start empty. The project can read the feedback, proposed rule and both reasons after sharing. Keep private details out of those fields and the review reason.
+
+Choose **Preview submission** to check the audience, feature and wording. Choose **Share with project** to create a proposal. Review it separately before acceptance or dismissal. Only accepted guidance enters the [briefing](2026-12-20-dearbuild/review-guidance.md). If a reply is missing, choose **Check receipt** before reloading. A reload clears the local draft and recovery request. The application page keeps this feature hidden.
+
+The [single-comment test](2026-12-20-dearbuild/one-library-story.md) followed one **Add source** pin through a rename to **Import video**. Before approval, the question about duplicate URLs had no accepted answer. After approval, the Estio briefing recommended reusing the source and keeping human notes. The owner could open the original project feedback from its citation. The agent briefing contained the citation and omitted the feedback text, private comment and goal. This example used a disposable database.
+
+The [private guidance API](2026-12-20-dearbuild/guidance-entry.md) separates sharing from approval. Both actions remain disabled in the application. In the [owner review test](2026-12-20-dearbuild/guidance-evidence.md), the owner had ten minutes to confirm a decision. After a lost reply, a receipt check recovered the original decision without submitting it again. A failed decision required a fresh preview.
+
+The [guidance proxy checks](2026-12-20-dearbuild/guidance-proxy.md) cover both local web slots. The disabled routes returned a private 404 to an authorized owner before reading the submission. A 500 during a Clerk rewrite needs investigation. Check the Next listener name and the original request evidence. Keep the public host and origin checks in place.
+
+Follow the [operator rehearsal](2026-12-20-dearbuild/publication-rehearsal.md) before any release integration. A filtered restore can omit private evidence and reopen restricted functions to other database users. Keep access closed until the records, permissions and release checks agree.
+
+The [restart test](2026-12-20-dearbuild/routing-restart.md) stopped the delivery process before dispatch, after dispatch and after acceptance. Recovery sent nothing. An unresolved attempt stays on hold until the original destination can confirm the outcome. A correction does not authorize another send.
+
+For example, the owner moved a request from **Import video** to **Search sources** after the simulated destination accepted it. The [delivery status](2026-12-20-dearbuild/routing-owner-status.md) linked the late confirmation to the earlier filing. **Search sources** remained the current filing. A delivery receipt confirms that the destination accepted a reference. It does not show whether an agent read it or started work. Live delivery remains disabled.
+
+The [4.2b inspection](2026-12-20-dearbuild/routing-inspection.md) supplies one destination status for the read-only preview. The current CLI cannot provide the required metadata without gaps or message access.
+
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 
-The planned roadmap is complete. Candidates for next, none agreed yet:
+The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 separates queue, heartbeat and inventory status in the workspace. Task 2.1b1 covers the first project-scoped operations. Task 2.6b3 still needs independent verification of thread ownership, worker destination and delivery receipts. The remaining reads, claims and worker paths still need isolation. Earlier ideas follow.
 
 1. **Learning from feedback** ("prompts over settings", from DeepSeek): recurring redo and accept notes become standing guidance added to future prompts, which the owner can review.
 2. **Widen auto-approval** once Record only has shown good calls, for example to small reviews or a larger daily budget.
@@ -164,6 +273,34 @@ External references and what we take from them. **Live in Build → The app › 
 
 ## Decision log
 
+- 2026-12-20. Keep the time of each Product observation separate from publication time. A later map cannot establish earlier links.
+- 2026-12-20. Use current names to sort the visible Product list. Let the owner choose between matching records. Resolve only approved aliases and permanent links automatically.
+- 2026-12-20. Use explicit job references for stored subjects before and after confirmation. A matching story name alone cannot assign work.
+- 2026-12-20. Require active pilot ownership for the optional lookup trial. Suppress operator writes and automatic archiving, even with conflicting switches. Select the view from the server response. Require a reload if the response mode changes.
+
+- 2026-12-20. Compare the requested result with the purpose of each discussion. A common page or title cannot decide where a comment belongs.
+- 2026-12-20. Keep discussion inspection separate from history and delivery. A verified idle discussion grants no permission to send.
+
+- 2026-12-20. Require the generation from the original reserved Library opening for both saves and retries. A rollback must start a fresh generation.
+
+- 2026-12-20. Keep Library provenance private. Bind consent to the exact owner-written project messages and reasons. Require separate approval for a decision.
+
+- 2026-12-20. Keep the original Library observation and each owner correction. An unfiled note remains valid. A request starts no work. A recovered receipt cannot replace a later correction.
+
+- 2026-12-19. Show original Library observations through one workspace action. Keep the saved placement and release separate from current Product status.
+
+- 2026-12-19. Keep a new conversation unassigned after search. Require separate owner confirmation before returning guidance for the enrolled destination.
+
+- 2026-12-19. Keep the assigned task read disabled without independent caller and assignment checks. Keep browser authority and worker credentials separate.
+
+- 2026-12-19. Keep reported thread IDs out of Talk history. Preserve older mirrors for recovery. A second copy of the report supplies no independent evidence.
+
+- 2026-12-19. Bind worker HTTP access to the pilot repository and configured worker ID. Use a separate reporting credential. Keep startup admission and owner authority separate.
+
+- 2026-12-19. Keep the pilot pinned to `estio-pilot` after existing authority checks. Do not infer membership or select a project from a request.
+
+- 2026-12-19. Give DearBuild a separate entry and navigation. Keep the existing ledger and the Estio administrator gate. Preserve old bookmarks with authenticated HTTP redirects. See [local checks](2026-12-19/dearbuild-1-2.md).
+
 - 2026-11-03: Build is the ledger and dashboard; T3 Code threads execute the work.
 - 2026-11-03: No independent second reviewer (low-token mode).
 - 2026-11-03: The owner approves models from T3's live catalog; no typing; only approved models run.
@@ -181,7 +318,7 @@ External references and what we take from them. **Live in Build → The app › 
 - 2026-11-04: No file-count limit on tasks: scope lists files or folders and the fence enforces it; size only affects difficulty and autopilot. Plans contain independent tasks only; dependent steps are planned after a merge.
 - 2026-11-06: Progress cards read as stories (concept, achieved, how it works, next, area), with technical evidence collapsed. Stored on the record's checkpoint, not the spec or a new table; parsed from a "Story:" section in every task report; settable by owner or worker for any record, including external work. Cards show area and status; difficulty and model moved into Technical details. No grouping by area beyond the area label, to keep the page simple.
 - 2026-11-07: The Progress board (Next · Now · Done) is replaced by one Product list organised by what the product is: features, pages with work, background processes and technologies, each shown once with a status (Ideas grey, Doing now amber, Done green, hidden by default). Derived from existing records with no new table or stored mapping; work attaches to exactly one entry; technologies come from file paths. The app lists section › page › features without addresses. Merged work only says "not deployed" when the live release manifest shows it. The header drops the autopilot and model-count pills (both live in Settings) and Playbook is collapsed.
-- 2026-11-07: Talk moves out of the way: a single "Talk to Build" line, conversations in a side sheet with Close and "Done with this conversation", archived ones under Past conversations (reopenable). Conversations archive themselves when every task they started is finished, recorded on the plan JSON. Conversations and Product work link both ways.
+- 2026-11-07: Talk moves out of the way: a single "Talk to DearBuild" line, conversations in a side sheet with Close and "Done with this conversation", archived ones under Past conversations (reopenable). Conversations archive themselves when every task they started is finished, recorded on the plan JSON. Conversations and Product work link both ways.
 - 2026-11-04: Results show the agent's own decisions ("check before merging") and every changed file, readable on the page. Agreed architecture decisions are kept as pinned product memory.
 
 
@@ -191,7 +328,7 @@ External references and what we take from them. **Live in Build → The app › 
 
 Owner-authorized work already running in T3 can be recorded without dispatching another implementation. `lib/build/external.ts` writes the existing BuildJob ledger under `external-t3:<thread UUID>` (or `external-t3:<thread UUID>:<key>` when one thread reports several pieces of work), with immutable scope, revision-checked updates and bounded status/evidence history. External states never enter the worker claim/lease lifecycle, auto-approval or merge flow. The Product list shows these as reported external work; reports are not independent verification or release evidence. Stale reports retain their timestamp rather than pretending a live heartbeat.
 
-An operator posts JSON to `/api/build/external`, authenticated with the existing private worker bearer credential. `node --env-file=.env.build-worker.local --import tsx scripts/build-external.ts < command.json` is the client. For registration before the endpoint is deployed, an operator with existing database authority can use `node --env-file=.env.prod --import tsx scripts/build-external.ts --database < command.json`. Never copy credentials into commands or reports. Neither path queues work or authorizes merge/deploy.
+An operator posts JSON to `/api/build/external`, with a private [reporting credential](2026-12-19-dearbuild/worker-identity.md). Keep this credential outside the worker environment. `node --env-file=.env.build-external.local --import tsx scripts/build-external.ts < command.json` is the client. For registration before the endpoint is deployed, an operator with existing database authority can use `node --env-file=.env.prod --import tsx scripts/build-external.ts --database < command.json`. Never copy credentials into commands or reports. Neither path queues work or authorizes merge/deploy.
 
 Registration requires `threadId`, `spec` (the existing jobSpec), `status` and `note`, and may add `key` and a plain-language `story` (see Work stories). Updates require `threadId`, the last returned `revision`, `status`, `note`, and optionally `evidence` (required for `review` or `done`); omit `spec`. Status is working / blocked / review / done / failed. The returned ID and dashboard fragment are stable. External done means the executor reports completion, not owner acceptance, merge or deployment.
 
@@ -214,5 +351,7 @@ A completed T3 turn can still be blocked by delivery verification. This is a ver
 Ignored untracked `.next/` output and `tsconfig.tsbuildinfo` are compiler artifacts, not delivery source. Tracked changes, non-ignored files and other ignored files remain fenced. `scripts/build-recheck.ts JOB_ID` previews re-verifying a failed preserved completed T3 result without another model turn. After exact repair approval, `--apply` changes only that unchanged task to review, retains prior failure evidence, and attaches a fresh diff and readable files. It does not approve a merge or deploy. Failed/active/question-waiting T3 turns cannot use this recovery.
 
 ### Conversation action implementation evidence
+
+The [2.1b5b2 candidate](2026-12-19-dearbuild/action-attempts.md) keeps the action ID across checks and owner retries. Each claim gets a private attempt ID. An earlier report cannot advance a later claim, even on the same Mac. Upgrade both ends of the relay before use. Check an interrupted action through **Check conversation status**. Only an explicit retry permits another send.
 
 Code: `lib/build/thread-action.ts`, `thread-merge.ts`, `scripts/build-thread-merge.ts`, worker action relay and the existing store/UI. Actions are claimed once under the Build lock and fence implementation dispatch. Interrupted running actions stay visible for explicit read-only reconciliation. Old `merge-poll` returns no work. No real provider, merge or deployment is exercised by verification; Git fixtures use disposable local remotes, and queue tests use disposable PostgreSQL. This is not a per-command security sandbox: T3 retains its configured permissions, while prompts, private receipts, pre-push verification and release guards constrain the supported workflow.

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, chmod, readFile, realpath, writeFile } from "node:fs/promises";
+import { privateDirectory, readPrivateJson, writePrivateJson } from "./worker-storage";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -63,13 +64,6 @@ async function safeFile(root: string, file: string) {
       throw new Error(`Delivery path is not a regular file: ${file}`);
   }
 }
-async function privateDirectory(dir: string) {
-  if (!path.isAbsolute(dir)) throw new Error("Delivery root must be an absolute configured path");
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  if (await realpath(dir) !== path.resolve(dir) || !(await lstat(dir)).isDirectory()) throw new Error("Delivery root must not contain symlinks");
-  if (process.getuid && (await lstat(dir)).uid !== process.getuid()) throw new Error("Delivery root must be owned by this worker");
-  await chmod(dir, 0o700);
-}
 async function context(input: Input) {
   const { spec } = input;
   if (!/^[a-f0-9]{40}$/.test(spec.baseRevision) || !input.jobId || !Array.isArray(spec.scope) || !spec.scope.length || spec.scope.length > 200) throw new Error("Invalid delivery specification");
@@ -80,9 +74,9 @@ async function context(input: Input) {
   if ((await git(checkout, "rev-parse", `${spec.baseRevision}^{commit}`)).trim() !== spec.baseRevision) throw new Error("Delivery base is not an exact commit");
   const root = path.resolve(input.root);
   if (!path.isAbsolute(input.root) || root === checkout || root.startsWith(checkout + path.sep)) throw new Error("Delivery root must be configured outside the checkout");
-  await privateDirectory(root);
-  await privateDirectory(path.join(root, "worktrees"));
-  await privateDirectory(path.join(root, "receipts"));
+  privateDirectory(root);
+  privateDirectory(path.join(root, "worktrees"));
+  privateDirectory(path.join(root, "receipts"));
   const deliveryId = hash(input.jobId), specFingerprint = hash(canonical(spec));
   let checkpoint: DeliveryCheckpoint = { cwd: path.join(root, "worktrees", deliveryId), baseRevision: spec.baseRevision, specFingerprint, deliveryId };
   if (input.worktree) {
@@ -91,12 +85,10 @@ async function context(input: Input) {
     if (!path.isAbsolute(cwd) || path.resolve(cwd) !== cwd || cwd === checkout || cwd.startsWith(checkout + path.sep)) throw new Error("Adopted worktree must be an absolute path outside the checkout");
     checkpoint = { ...checkpoint, cwd, branch };
   }
-  return { checkout, common, checkpoint, receipt: path.join(root, "receipts", `${deliveryId}.json`), owner: { ...checkpoint, common, checkout, jobId: input.jobId } };
+  return { checkout, common, checkpoint, receipt: path.join(root, "receipts", `${deliveryId}.json`), owner: { ...checkpoint, common, checkout, root, jobId: input.jobId } };
 }
 async function ownership(c: Awaited<ReturnType<typeof context>>) {
-  const receipt = await exists(c.receipt);
-  if (!receipt?.isFile() || receipt.isSymbolicLink() || (receipt.mode & 0o077) || (process.getuid && receipt.uid !== process.getuid())) throw new Error("Missing or unsafe delivery receipt; preserved workspace requires operator recovery");
-  if (canonical(JSON.parse(await readFile(c.receipt, "utf8"))) !== canonical(c.owner)) throw new Error("Delivery ownership/specification mismatch");
+  if (canonical(readPrivateJson(c.receipt)) !== canonical(c.owner)) throw new Error("Delivery ownership/specification mismatch");
   const cwd = c.checkpoint.cwd;
   if ((await exists(cwd))?.isSymbolicLink() || await realpath(cwd) !== cwd || !(await lstat(path.join(cwd, ".git"))).isFile()) throw new Error("Delivery is not a linked worktree");
   const records = (await git(c.checkout, "worktree", "list", "--porcelain", "-z")).split("\0\0");
@@ -132,7 +124,7 @@ export async function prepareDelivery(input: Input & { checkpoint?: Partial<Deli
     // An interrupted creation is preserved for explicit operator recovery, never replaced.
     throw new Error("Delivery receipt exists without its worktree; operator recovery required");
   }
-  await writeFile(c.receipt, JSON.stringify(c.owner), { mode: 0o600, flag: "wx" });
+  writePrivateJson(c.receipt, c.owner, "create");
   await git(c.checkout, "worktree", "add", "--detach", c.checkpoint.cwd, input.spec.baseRevision);
   await ownership(c);
   return c.checkpoint;
@@ -140,7 +132,7 @@ export async function prepareDelivery(input: Input & { checkpoint?: Partial<Deli
 /** Takes ownership of a T3-created worktree (still at the approved base, no commits) before its writer edits anything. */
 export async function adoptDelivery(input: Input & { worktree: AdoptedWorktree }): Promise<DeliveryCheckpoint> {
   const c = await precheck(input);
-  if (!(await exists(c.receipt))) await writeFile(c.receipt, JSON.stringify(c.owner), { mode: 0o600, flag: "wx" });
+  if (!(await exists(c.receipt))) writePrivateJson(c.receipt, c.owner, "create");
   await ownership(c);
   return c.checkpoint;
 }

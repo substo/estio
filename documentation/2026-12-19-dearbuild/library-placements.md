@@ -1,0 +1,34 @@
+# DearBuild 3.3a — Studio Library placements
+
+This local candidate adds static attributes to three buttons in the saved-source Library. The task branch fast-forwarded to `50b208ad745d1a6872790dacc45df876ccd5cfc1` before edits. Review remains disabled in the application. The pilot decision uses the first-party picker and requires an authorized Studio session. [Phase 3](phase-3.md) · [Picker prototype](picker-prototype.md) · [Review grant](review-grant.md)
+
+## Declaration
+
+`data-dearbuild-placement` gives the button a stable key. `data-dearbuild-placement-version="1"` declares its current meaning. The attribute holds a string and the picker anchor uses the integer `1`. The route template is `/studio/library`.
+
+| Key | Actual button | Purpose and presence |
+| --- | --- | --- |
+| `studio.library.add-source` | Header **Add source** | Opens the shared import dialog. Appears in empty and populated Imported and Watched channels views, including active search. |
+| `studio.library.add-source-empty` | Empty-state **Add your first source** | Opens the same dialog from the empty collection. Appears when the current browse mode has no rows, including filtered and paginated empty views. Active search replaces this empty state with its results or no-match message. |
+| `studio.library.search` | **Search** icon submit button | Submits a Library query. The same button serves desktop and phone widths, browse and search results. The search field and the responsive filter controls carry no keys. |
+
+The empty-state copy varies by view. “First” can mean the first row in the current view. Both add buttons open a dialog that accepts a video, post, channel or handle. Watched channels uses the same dialog. The two keys distinguish the entry points for the same action. Product can confirm a shared feature by purpose. These declarations contain no Product feature record IDs. [Library browse](../../app/(main)/studio/_components/library-browse.tsx) · [Add dialog](../../app/(main)/studio/_components/library-add-dialog.tsx) · [Search toolbar](../../app/(main)/studio/_components/library-toolbar.tsx) · [Feature confirmation](distinct-features-ui.md)
+
+The Library route renders Trends through a separate branch, including shared Trends views. That branch bypasses these Library controls. Studio overview reuses the add dialog without a placement prop, so its actions emit no placement attributes. Source cards, result rows and controls inside dialogs carry no placement attributes from this change. Estio and Substo render the same declarations through shared Studio code. Pilot access remains specific to the authorized edition. [Library route](../../app/(main)/studio/(tenant)/library/page.tsx) · [Studio overview](../../app/(main)/studio/(tenant)/page.tsx)
+
+## Resolution and privacy
+
+Keep the key and version through label, layout and node changes that preserve the placement and purpose. Increment the version if the meaning changes at the same placement. Give a genuinely different placement its own key. If the empty-state button disappears, require explicit reattachment before a pin can move to the header.
+
+The future reader belongs in the authorized reviewer client. Verify the review session, concrete edition, serving release and active Library view before it reads the attributes. Within that view, require one live, visible button with the expected key and supported version. Resolve the saved point from its current bounds. Withhold the pin when a declaration is missing, duplicated, changed, or ambiguous. Keep the comment and goal available for explicit reattachment. Labels can describe a choice. Use the declaration to resolve identity. [Phase 3](phase-3.md) · [Offline comparison](picker-comparison.md)
+
+The attributes contain public UI names and a semantic version. They carry no customer data or access authority. Keep automatic capture to the approved anchor fields. Exclude DOM text, field values, full addresses, customer and record IDs, images, and credentials. Verify any Product feature association against the edition and current evidence. The attributes add no reader, hooks, event changes, network calls or review bundle to ordinary Studio. [Implementation plan](../dearbuild-implementation-plan.md#phase-3--comment-on-the-running-app)
+
+## Local checks
+
+- The disposable Chrome fixture mounted the real `LibraryBrowse`, `LibraryToolbar`, `LibraryAddDialog`, and the import form with Form styles. It used synthetic data, replaced Next navigation and server-action boundaries, and left the erasure control out. Chrome ran offline with service workers blocked, a restrictive content security policy, and intercepted fixture assets. The fixture recorded zero page errors and zero requests outside the fixture.
+- At 1280 × 844 and 390 × 844, it checked empty and populated Imported and Watched channels views, filtered and paginated empty views, search with and without results, and both unmarked overview trigger variants. Marked buttons remained within the viewport. The fixture compared keyboard operation against the base: both add buttons opened the same dialog, focus entered its field, and Escape returned focus. Search submitted the same route through the router stub, and filters opened and closed on both widths. The fixture left the browser address unchanged.
+- With the offline picker, keyboard selection captured the empty-state key. Populating the Library withheld the pin, and explicit reattachment to the header preserved the original comment and goal. The pin followed the replacement header button after a rename and resize. Removing the search declaration, duplicating it or advancing its version withheld the search pin and preserved the original note. No Library action ran during selection.
+- All eight disposable browser cases and 20 repository tests passed with zero skips. The repository run covered the first-party picker, Library search policy and auto-enrichment. Strict targeted TypeScript 5.9.3 covered the three changed components and the picker test files through the repository configuration, with `incremental: false` and `noEmit: true`. Git whitespace checks passed. The run used Node 26.6.0 and Chrome 159.0.8154.108. Prisma generation was unnecessary. [Picker tests](../../tests/dearbuild-picker/picker.browser.test.ts) · [Search policy tests](../../lib/studio/library-search-policy.test.ts) · [Enrichment tests](../../app/(main)/studio/_components/library-auto-enrich.test.ts)
+
+The browser evidence covers components with synthetic inputs. Route branching and overview call sites were inspected in source. Signed-in navigation, grant exchange, persistence, the delivered production bundle, physical phones and screen readers remain outside this check. The disposable fixture was removed. The registered checkout is retained for unpublished integration.

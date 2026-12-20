@@ -1,0 +1,16 @@
+import { z } from "zod";
+import { featureId, primaryArea, processId, productName } from "./contract";
+
+// Check this discriminator before interpreting a response as a full workspace.
+const product = z.object({
+  revision: z.number().int().positive().max(2147483647), name: productName,
+  app: z.enum(["estio", "substo", "both"]), primaryArea,
+}).strict();
+export const ownerLookup = z.object({
+  mode: z.literal("lookup-only"),
+  products: z.array(z.discriminatedUnion("kind", [
+    product.extend({ kind: z.literal("feature"), id: featureId }),
+    product.extend({ kind: z.literal("process"), id: processId }),
+  ])),
+}).strict();
+export type OwnerLookup = z.infer<typeof ownerLookup>;

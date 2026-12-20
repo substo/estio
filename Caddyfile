@@ -24,6 +24,21 @@ estio.co {
 	}
 	# IDX_VIEWING_RELAY_END
 
+	# Strip caller ports before Next can normalize a Review, guidance or Library POST.
+	# Only the exact origin-form targets below can receive a new port.
+	@owner_posts {
+		method POST
+		expression `{http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory"]
+		|| path("/api/build/review", "/studio/library", "/api/build/review/", "/studio/library/")
+		|| path("/api/build/review-guidance", "/api/build/review-guidance-share", "/api/build/review-guidance/", "/api/build/review-guidance-share/")`
+	}
+	route @owner_posts {
+		request_header -X-Forwarded-Port
+		@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}
+		&& {http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory", "/api/build/review", "/studio/library", "/api/build/review-guidance", "/api/build/review-guidance-share"]`
+		request_header @canonical X-Forwarded-Port 443
+	}
+
 	reverse_proxy localhost:3002
 }
 

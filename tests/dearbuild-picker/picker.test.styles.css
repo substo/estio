@@ -1,0 +1,32 @@
+.review-status:empty { display: none; }
+.review-note label { display: grid; gap: 4px; margin-block: 8px; }
+.review-note textarea { min-height: 72px; }
+.review-result {
+  border-inline-start: 2px solid #2563eb;
+  padding-inline-start: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-targets button {
+  position: fixed;
+  z-index: 1;
+  border: 2px dashed #2563eb;
+  background: transparent;
+  padding: 0;
+  cursor: crosshair;
+}
+.review-targets button:hover { background: rgb(37 99 235 / 12%); }
+.review-targets button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+.review-pin {
+  position: fixed;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #2563eb;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}

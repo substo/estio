@@ -1,0 +1,16 @@
+import { z } from "zod";
+
+// The guard uses UTC with either six fractional digits or none.
+// Check the calendar without rounding the captured string to JS milliseconds.
+export const publication = z.object({
+  revision: z.string().regex(/^[0-9a-f]{40}$/),
+  buildId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  slot: z.enum(["blue", "green"]),
+  at: z.string().regex(/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{6})?\+00:00$/).refine(at => {
+    const date = new Date(at);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === at.slice(0, 19);
+  }),
+}).strict();
+
+export type Publication = Readonly<z.infer<typeof publication>>;

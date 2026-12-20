@@ -31,6 +31,7 @@ export async function knowledgeWebsiteAction(locationId: string, subjectId: stri
       return state ? { state } : { error: "This subject is unavailable." };
     }
     if (input.action === "preview") {
+      if (input.slug.toLowerCase() === "dearbuild") return { error: "This website address is reserved. Choose another page slug." };
       const preview = await studioDb.call<PublicationPreview>("studio_preview_knowledge_website", {
         ...context, p_slug: input.slug, p_title: input.title, p_selection: input.selection,
       });

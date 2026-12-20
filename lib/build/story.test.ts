@@ -1,3 +1,4 @@
+import { projectForDatabaseOperator } from "./project-access";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { keepStory, makeStory, plain, richParts, shortUrl, storyInput, storyLimits, storyOf } from "./story";
@@ -71,21 +72,23 @@ test("the task playbook asks for a Story before Decisions", () => {
   assert.ok(t.indexOf("Story:") > 0 && t.indexOf("Story:") < t.lastIndexOf("Decisions:"));
 });
 test("external reports keep the story; several records per thread; story command on any record", async () => {
+  const project = projectForDatabaseOperator();
   const threadId = "d9a3da99-00a7-473c-93c5-3053312d0661";
   const story = makeStory({ concept: "Kept", achieved: [], howItWorks: [], next: [] }, "worker");
   let written: any;
-  const tx: any = { buildJob: {
-    findUnique: async ({ where }: any) => ({ id: where.id, revision: 2, state: "external-working", checkpoint: { story } }),
-    update: async (v: any) => { written = v; return { ...v.data, revision: 3 }; },
-  } };
+  const tx: any = {
+    $queryRaw: async (_: unknown, projectId: string, key: string) => [{ key, revision: 2, state: "external-working", checkpoint: { story } }],
+    buildJob: { update: async (v: any) => { written = v; return { ...v.data, revision: 3 }; } },
+  };
   const update = externalCommand.parse({ threadId, key: "business-data", revision: 2, status: "working", note: "Still going" });
-  const result = await trackExternal(tx, update);
+  const result = await trackExternal(tx, project, update);
   assert.equal(result.id, `external-t3:${threadId}:business-data`);
   assert.equal(written.data.checkpoint.story.concept, "Kept");
   assert.ok(!externalCommand.safeParse({ threadId, key: "Bad Key", revision: 2, status: "working", note: "x" }).success);
   const cmd = storyCommand.parse({ action: "story", id: "cmw2e0j33000na4cuvm5tqege", story: { concept: "Plain words" } });
-  const set = await setStory(tx, cmd.id, cmd.story, "owner");
+  const set = await setStory(tx, project, cmd.id, cmd.story, "owner");
   assert.equal(set.story.by, "owner");
+  assert.deepEqual(written.where, { projectId: "estio-pilot", id: cmd.id });
   assert.equal(written.data.checkpoint.story.concept, "Plain words");
   assert.ok(!("revision" in written.data));
 });

@@ -22,11 +22,17 @@ export function pageRoute(file: string) {
 export function experienceFor(file: string): Experience | null {
   const route = pageRoute(file);
   if (route === null) return null;
+  if (route === "/dearbuild" || route === "/dearbuild/design") {
+    return { route, section: "DearBuild", area: "DearBuild", product: "shared", name: route === "/dearbuild" ? "Workspace" : "Design" };
+  }
   const parts = route.split("/").filter(Boolean);
   const named = (rest: string[], fallback: string) => rest.length ? rest.map(label).join(" › ") : fallback;
   let section: string, product: Experience["product"], rest: string[];
   if (parts[0] === "admin" && parts[1] === "platform") { section = "Platform admin"; product = "shared"; rest = parts.slice(2); }
   else if (parts[0] === "admin") { section = "CRM"; product = "crm"; rest = parts.slice(1); }
+  else if (parts[0] === "settings" && parts[1] === "integrations" && parts[2] === "whatsapp") {
+    section = "CRM"; product = "crm"; rest = parts;
+  }
   else if (parts[0] === "studio") { section = "Studio"; product = "studio"; rest = parts.slice(1); }
   else if (["[domain]", "sites", "widget"].includes(parts[0] ?? "")) { section = "Public website"; product = "crm"; rest = parts[0] === "widget" ? parts : parts.slice(parts[0] === "sites" ? 2 : 1); }
   else { section = "Account & onboarding"; product = "shared"; rest = parts; }
