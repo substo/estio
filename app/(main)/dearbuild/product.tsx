@@ -14,6 +14,8 @@ import { ProductMemory, type ProductMemorySession } from "./product-memory";
 import { ProductOverview } from "./product-overview";
 import { FiledComments } from "./filed-comments";
 import { PublicationSummaryView, type PublicationSummaryReader } from "./publication-summary";
+import { BehaviorComparisonAction } from "./behavior-comparison";
+import { useBehaviorComparisonReader, type BehaviorComparisonReader, type BehaviorComparisonSession } from "./behavior-comparison-reader";
 import { btn, solid, field, label } from "./ui";
 import { selectTalkSubject, type TalkSelection } from "./talk-selection";
 
@@ -46,8 +48,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 type TalkLink = { talkOf: (job: Job) => { id: string; title: string } | null; jobNeedsSubjectReview: (job: Job) => boolean; openTalk: (id: string) => void };
 type Ask = (text: string, selection?: TalkSelection) => void;
-export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, memory, talkOf, jobNeedsSubjectReview, openTalk, readPublicationSummary }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; memory: ProductMemorySession; readPublicationSummary?: PublicationSummaryReader } & TalkLink) {
+export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, memory, talkOf, jobNeedsSubjectReview, openTalk, readPublicationSummary, behaviorComparisonReader }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; memory: ProductMemorySession; readPublicationSummary?: PublicationSummaryReader; behaviorComparisonReader?: BehaviorComparisonReader } & TalkLink) {
   const { filters, changeFilters, chooseApp, target, followEntry, cancel, findName, retry } = navigation;
+  const comparison = useBehaviorComparisonReader(behaviorComparisonReader);
   const identity = useIdentity();
   const noticeText = identity.disabled ? "Product naming is unavailable." : identity.message;
   const notice = useRef<HTMLParagraphElement>(null);
@@ -109,10 +112,10 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
   return <section aria-labelledby="product-heading" className="space-y-3" onClickCapture={event => {
     // Product's read-only dialogs preserve any open identity draft.
     if (event.target instanceof Element && event.currentTarget.contains(event.target) &&
-        !event.target.closest("[data-filed-comments], [data-publication-summary]")) identity.leaveEditor(event);
+        !event.target.closest("[data-filed-comments], [data-publication-summary], [data-behavior-comparison]")) identity.leaveEditor(event);
   }}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 id="product-heading" className={label}>Product</h2>
+      <h2 id="product-heading" tabIndex={-1} className={label}>Product</h2>
       <IdentityAction />
     </div>
     {noticeText && <p ref={notice} tabIndex={-1} role="alert" className="text-sm">{noticeText}</p>}
@@ -193,6 +196,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
             </p>}
           <Detail f={f} map={map} jobById={jobById} nodeById={nodeById} release={release} profiles={profiles} busy={busy} send={send} ask={ask} edition={filters.app} memory={memory} commentsNavigation={commentsNavigation} talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={openTalk} openJob={selected?.entry.id === f.id ? selected.jobId : undefined}
           reveal={followEntry} openVerifiedJob={id => navigation.follow({ kind: "job", id })}
+          comparison={comparison?.subjectId === f.id ? comparison : undefined}
           byTech={t => { changeFilters({ ...defaultFilters, app: filters.app, tech: t }); document.getElementById("product-heading")?.scrollIntoView({ behavior: "smooth" }); }} /></div>}
       </li>)}</ul>}
     {!!shown.length && doneHidden && counts.done > 0 && <button className="text-sm text-muted-foreground underline underline-offset-2" onClick={() => set({ statuses: [...filters.statuses, "done"] })}>Show done · {counts.done}</button>}
@@ -213,7 +217,7 @@ function Links({ items, reveal }: { items: Feature[]; reveal: (entry: Feature) =
 }
 
 /** An opened entry: its story, then its work, pages, processes, related features and technologies; files last. */
-function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, commentsNavigation, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob, openVerifiedJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; commentsNavigation: symbol; reveal: (entry: Feature) => void; byTech: (t: string) => void; openVerifiedJob: (id: string) => void } & TalkLink & { openJob?: string }) {
+function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask, edition, memory, commentsNavigation, comparison, reveal, byTech, talkOf, jobNeedsSubjectReview, openTalk, openJob, openVerifiedJob }: { f: Feature; map: ProductMap; jobById: Map<string, Job>; nodeById: Map<string, MapNode>; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; edition: Filters["app"]; memory: ProductMemorySession; commentsNavigation: symbol; comparison?: BehaviorComparisonSession; reveal: (entry: Feature) => void; byTech: (t: string) => void; openVerifiedJob: (id: string) => void } & TalkLink & { openJob?: string }) {
   const node = f.nodeId ? nodeById.get(f.nodeId) : undefined;
   const work = f.jobIds.map(id => jobById.get(id)).filter((j): j is Job => !!j && j.state !== "revoked");
   const pages = f.pageIds.map(id => nodeById.get(id)).filter((n): n is MapNode => !!n);
@@ -227,7 +231,10 @@ function Detail({ f, map, jobById, nodeById, release, profiles, busy, send, ask,
       <div className="space-y-2">
         <ProductOverview node={node} app={edition} session={memory} openJob={openVerifiedJob} />
         {node.spec.kind === "feature" && node.spec.primaryArea === "Studio" &&
-          <FiledComments node={node} app={edition} session={memory} navigation={commentsNavigation} />}
+          <>
+            <FiledComments node={node} app={edition} session={memory} navigation={commentsNavigation} />
+            {comparison && <BehaviorComparisonAction node={node} app={edition} session={comparison} navigation={commentsNavigation} />}
+          </>}
       </div>}
     {f.tech.length > 0 && f.kind !== "technology" && <div className="flex flex-wrap items-center gap-1.5 text-sm"><span className="text-xs text-muted-foreground">Uses</span>
       {f.tech.map(t => <button key={t} onClick={() => byTech(t)} className="rounded-full bg-muted px-2.5 py-0.5 text-xs hover:bg-muted/70" title={`Show everything that uses ${t}`}>{t}</button>)}</div>}
