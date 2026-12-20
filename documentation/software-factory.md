@@ -189,9 +189,13 @@ The [reserved browser client](2026-12-20-dearbuild/reserved-browser.md) starts a
 
 In the [offline Library test](2026-12-20-dearbuild/reserved-picker-journey.md), a lost reply left the comment and goal in the editor. **Try again** sent the same submission after access checks. **Done** ended Review and restored the Library controls. The original owner could still read the comment. Saving alone created no task, decision or delivery.
 
-The [two-slot browser test](2026-12-20-dearbuild/browser-proxy-journey.md) verified that repeated Save requests produced one original note per database. Normal Library visits received no Review code or proof in this test. The separate [pin view](2026-12-20-dearbuild/reopen-placement.md) can locate a visible control after a label change. It withholds the marker when placement is uncertain. Opening that view from a saved comment remains pending.
+The [two-slot browser test](2026-12-20-dearbuild/browser-proxy-journey.md) verified that repeated Save requests produced one original note per database. Normal Library visits received no Review code or proof in this test. The separate [pin view](2026-12-20-dearbuild/reopen-placement.md) can locate a visible control after a label change. It withholds the marker when placement is uncertain.
 
-In the [saved pin test](2026-12-20-dearbuild/locate-saved-pin.md), the Library tab received the placement once. The owner kept the comment and goal in DearBuild. Closing the tab ended the view. A missing or ambiguous control required reattachment. The test did not change the original or start work. The workspace action remains unavailable.
+The [reopening test](2026-12-20-dearbuild/capture-reopen.md) followed one new comment from **Add source** to the same control after a rename. The production workspace still hides **Locate in Library**.
+
+In the [authorized test view](2026-12-20-dearbuild/locate-saved-view.md), open **Saved comments** and select an original. Choose **Locate in Library**. Check the new tab for the marker. A successful transfer does not confirm that the control is visible. The [Library tab](2026-12-20-dearbuild/locate-saved-pin.md) receives only the placement. The comment, goal and unsent filing edits stay in DearBuild.
+
+A page comment applies to the whole page. A region describes the area at capture time. A missing or ambiguous control requires reattachment. The original stays available in DearBuild. Close the Library view to return to the draft.
 
 The [reserved note handler](2026-12-20-dearbuild/reserved-note-http.md) accepts an exact retry while the original session and capture remain valid. A receipt confirms storage only. The owner can read the original after ending Review. Keep live saves disabled until the server can verify capture evidence and hold the deployment lock through commit.
 

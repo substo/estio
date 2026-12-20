@@ -35,3 +35,13 @@ The [offline Chrome suite](../../app/(main)/dearbuild/locate-saved-comment.brows
 All 47 tests passed with zero failures and zero skips. They include seven Locate cases. The run used Chrome 159.0.8154.108 at 1440 × 844 and 390 × 844 with Node 26.6.0. Strict targeted TypeScript 5.9.3 passed for 52 files. Git whitespace checks passed. The checked tree before this results entry was `c63423cb84611cb604341f165c16d0fc16fd36da`.
 
 The fixture uses synthetic originals and a controlled transfer result. This run covers the owner UI and leaves live authorization, Library display, physical touch, assistive technology and other browser engines open. The scratch copy was removed. Dependencies were read in place.
+
+## Combined verification
+
+Local candidate `6e1da60f` includes the owner view from `76764028`. All 115 combined tests passed. The [capture and reopen journey](capture-reopen.md) joined the candidate at `a18ba048` from `e0bf1768`.
+
+The shared generated client lacked 16 candidate models. The combined check used a private archive and validated and generated both Prisma clients there. The existing `SetNull` warning remains. No shared dependencies changed. Strict TypeScript found six errors in the unchanged design test. Its fixtures inferred a narrower type than the worker state. Commit `cb8e77f6` supplied the helper's input type and checked the returned memory in the test. Application behavior stayed unchanged.
+
+At `cb8e77f6`, strict TypeScript passed across 382 DearBuild and Form inputs with a 3 GiB heap limit for the compiler process. All 120 tests passed with zero skips. The run covered the four owner suites above, the filing, comparison and filed comment journeys, and the three browser journeys for capture, reserved picking and saved pins. It also checked the design system, history API, note history, note contract and serving evidence.
+
+In the reserved picker test, one browser request reached the handler twice after the reply was lost. Explicit retry recovered the original receipt. The separate capture and reopen test recorded one Save and recovered the marker after a rename. Both used disposable PostgreSQL and simulated authorization. The production workspace supplies no Locate session.
