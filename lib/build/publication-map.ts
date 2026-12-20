@@ -8,6 +8,8 @@ import { inventoryRepository } from "./inventory-evidence";
 import { removedObservation } from "./pages";
 import { adminProject, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import { observationId, validatePublicationRecord, type PublicationRecord } from "./publication-map-evidence";
+import { publicationEdition, publicationName, publicationSummaryFor, type ObservedFeature,
+  type PublicationEdition, type PublicationGap, type PublicationSummary } from "./publication-summary-api";
 import { matches, verificationKey, type EvidenceKeys } from "./review-guidance-evidence";
 import { readLocalReleaseEvidence } from "./release-evidence";
 import { freezeImpactEvidence, instant, inspectImpactRow, projectImpactRow, type ImpactAssociations } from "./release-impact-associations";
@@ -23,6 +25,7 @@ type Capture = {
   projectId: string;
   generation: string;
   previous: Publication;
+  names: ReadonlyMap<string, Pick<ObservedFeature, "name" | "revision">>;
   snapshot: ReleaseImpactInput["current"];
 };
 
@@ -117,7 +120,11 @@ function issue(data: PublicationRecord): Observation {
   const { projectId, generation, previous, current, observedAt, scan, evidence, nodes, edges } = data;
   const product = { publication: current, nodes: nodes.map(projectImpactRow), edges };
   const handle = freezeImpactEvidence({ observedAt, publication: current });
-  captures.set(handle, freezeImpactEvidence({ projectId, generation, previous,
+  const names = new Map<string, Pick<ObservedFeature, "name" | "revision">>();
+  for (const { id, revision, spec } of nodes) {
+    if (spec.productIdentity) names.set(id, { revision, name: spec.productIdentity.name });
+  }
+  captures.set(handle, freezeImpactEvidence({ projectId, generation, previous, names,
     snapshot: { publication: current, scan, evidence, product } }));
   return handle;
 }
@@ -279,4 +286,71 @@ export async function previewPublicationMaps(actor: BuildAdmin, previous: Observ
   } catch {
     return unknown;
   }
+}
+
+type Comparison = Extract<Awaited<ReturnType<typeof previewPublicationMaps>>, { status: "source-comparison" }>;
+
+function observedFeatures(edition: PublicationEdition, side: Comparison["previous"], capture: Capture) {
+  const features = new Map<string, ObservedFeature>();
+  const gaps = new Set<PublicationGap>();
+  // The preview aggregates link gaps across editions. Rebuild those solely
+  // from this edition's findings. Source traversal limits apply to both.
+  for (const gap of side.gaps) {
+    switch (gap) {
+      case "ambiguous": case "association-limit": case "association-unknown": break;
+      case "change-limit": case "import-limit": case "path-limit": case "depth-limit": case "work-limit":
+        gaps.add("trace-limit"); break;
+      default: gaps.add(gap);
+    }
+  }
+  for (const { app, pageId, state, subjects } of side.findings) {
+    if (app !== edition) continue;
+    if (state !== "linked") {
+      gaps.add(state === "limit" ? "link-limit" : state === "ambiguous" ? "ambiguous" : "link-unknown");
+      continue;
+    }
+    const [subject] = subjects;
+    const label = subjects.length === 1 && capture.names.get(subject.id);
+    if (!label || label.revision !== subject.revision || !publicationName.safeParse(label.name).success) {
+      gaps.add("link-unknown");
+      continue;
+    }
+    const feature: ObservedFeature = features.get(subject.id) ?? { name: label.name, revision: label.revision, evidence: [] };
+    for (const path of side.pagePaths) {
+      if (path.at(-1) !== pageId) continue;
+      const source = path.length === 1 ? "page" : "dependency";
+      const link = subject.basis;
+      if (!feature.evidence.some(item => item.source === source && item.link === link))
+        feature.evidence.push({ source, link });
+    }
+    if (feature.evidence.length) features.set(subject.id, feature);
+    else gaps.add("no-page-path");
+  }
+  return { features, observedAt: side.observedAt, gaps: [...gaps] };
+}
+
+/** Read-only historical projection. Never send the handles or the private preview to a browser. */
+export async function summarizePublicationMaps(actor: BuildAdmin, previous: Observation | null, current: Observation | null,
+  edition: PublicationEdition): Promise<PublicationSummary | null> {
+  if (!publicationEdition.safeParse(edition).success) return null;
+  const scope = { edition, deployment: "unknown", behavior: "unknown", linksAtPublication: "unknown",
+    ownerIntent: "unassessed" } as const;
+  const comparison = await previewPublicationMaps(actor, previous, current);
+  if (comparison.status === "unknown" || !previous || !current) return { ...scope, status: "missing-comparison" };
+
+  const before = observedFeatures(edition, comparison.previous, captures.get(previous)!);
+  const after = observedFeatures(edition, comparison.current, captures.get(current)!);
+  const ids = new Set([...before.features.keys(), ...after.features.keys()]);
+  const features = [...ids].map(id => ({
+    earlier: before.features.get(id) ?? null, later: after.features.get(id) ?? null,
+  }));
+  if (comparison.total && !features.length && !before.gaps.length && !after.gaps.length) {
+    before.gaps.push("no-edition-link");
+    after.gaps.push("no-edition-link");
+  }
+  const status = !comparison.total ? "no-source-change"
+    : before.gaps.length || after.gaps.length ? "incomplete" : "possible-impact";
+  return publicationSummaryFor(edition).parse({ ...scope, status, features,
+    earlier: { observedAt: before.observedAt, gaps: before.gaps },
+    later: { observedAt: after.observedAt, gaps: after.gaps } });
 }
