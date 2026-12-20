@@ -18,6 +18,7 @@ import { AppMap, ProductList } from "./product";
 import { PendingDecisions } from "./pending-decisions";
 import { PendingReview, useProductMemory, type ProductMemorySession } from "./product-memory";
 import { SavedComments } from "./saved-comments";
+import type { GuidanceCapability } from "./review-note-guidance";
 import { useProductNavigation } from "./product-navigation";
 import { productMap } from "@/lib/build/features";
 import type { Release } from "@/lib/build/release";
@@ -49,11 +50,13 @@ const queueLabels = {
 };
 
 /** DearBuild: talk, what needs you, the product with its status, and the app by section. Settings sit behind one button. */
-export default function BuildWorkspace({ children }: { children?: ReactNode }) {
-  return <DearBuildAccess current="Workspace"><Workspace>{children}</Workspace></DearBuildAccess>;
+type WorkspaceProps = { children?: ReactNode; guidance?: GuidanceCapability };
+
+export default function BuildWorkspace(props: WorkspaceProps) {
+  return <DearBuildAccess current="Workspace"><Workspace {...props} /></DearBuildAccess>;
 }
 
-function Workspace({ children }: { children?: ReactNode }) {
+function Workspace({ children, guidance }: WorkspaceProps) {
   const { read, command, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<{ version: number; data: Data | null; receivedAt: number | null; failed: boolean }>({ version: 0, data: null, receivedAt: null, failed: false });
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -189,7 +192,7 @@ function Workspace({ children }: { children?: ReactNode }) {
           </FormButton>}
         </div>
         {children}
-        <SavedComments session={memory} />
+        <SavedComments session={memory} guidance={guidance} />
         <FormButton ref={settingsButton} size="sm" className="ml-auto" onClick={() => setSettings(!settings)} aria-expanded={settings}
           aria-controls={settings ? "dearbuild-settings" : undefined} icon={<Settings2 aria-hidden className="h-4 w-4" />}>Settings</FormButton>
       </header>

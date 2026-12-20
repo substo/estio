@@ -5,9 +5,12 @@ export function filedCommentObservations() {
   const listeners = new Set<() => void>();
   let version = 0;
   let pending = 0;
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
   const changed = () => {
     version++;
-    for (const listener of listeners) listener();
+    notify();
   };
   const minimum = (eventId: string) => minimums.get(eventId) ?? 0;
   return {
@@ -16,6 +19,7 @@ export function filedCommentObservations() {
       if (revision <= minimum(eventId)) return;
       minimums.set(eventId, revision);
       if (invalidate) changed();
+      else notify();
     },
     version: () => version,
     pending: () => pending > 0,

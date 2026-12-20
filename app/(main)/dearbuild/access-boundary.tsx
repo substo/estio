@@ -6,6 +6,7 @@ import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
+import { guidanceErrors, guidanceFailure, reviewRequest, shareRequest, type ReviewRequest, type ShareRequest } from "@/lib/build/review-guidance-api";
 import { filedCommentObservations } from "./filed-comment-observations";
 import { DearBuildNavigation } from "./navigation";
 
@@ -16,10 +17,13 @@ type BuildRequests = {
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
   association: (input: LibraryAssociationRequest) => Promise<unknown>;
+  guidance: (input: GuidanceRequest) => Promise<unknown>;
   filedComments: ReturnType<typeof filedCommentObservations>;
   command: <T>(input: unknown, exactStatus?: boolean) => Promise<T>;
   isDenied: () => boolean;
 };
+
+export type GuidanceRequest = { kind: "review"; input: ReviewRequest } | { kind: "share"; input: ShareRequest };
 
 const Requests = createContext<BuildRequests | null>(null);
 
@@ -53,6 +57,14 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
     access.throwIfAborted();
     if (!response.ok) {
       const error = await response.json().catch(() => null);
+      access.throwIfAborted();
+      if (query === "/review-guidance" || query === "/review-guidance-share") {
+        const status = response.status as keyof typeof guidanceErrors;
+        if (Object.hasOwn(guidanceErrors, status) && guidanceFailure(status).safeParse(error).success) {
+          throw new BuildRequestError(status, guidanceErrors[status]);
+        }
+        throw new Error("Unexpected guidance response");
+      }
       if (query === "/review-note-association") {
         // Only a matching status and strict body can change the recovery action.
         const message = response.status === 404 && associationDisabled.safeParse(error).success
@@ -108,12 +120,19 @@ export function DearBuildAccess({ current, children }: { current: "Workspace" | 
       if (change) filedComments.endChange();
     }
   }, [request, filedComments]);
+  const guidance = useCallback(({ kind, input }: GuidanceRequest) => {
+    const body = kind === "share" ? shareRequest.parse(input) : reviewRequest.parse(input);
+    return request<unknown>(kind === "share" ? "/review-guidance-share" : "/review-guidance", {
+      method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }, true);
+  }, [request]);
   const command = useCallback(<T,>(input: unknown, exactStatus = false) =>
     request<T>("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }, exactStatus), [request]);
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (denied) return <AccessDenied current={current} />;
-  return <Requests.Provider value={{ read, readDiscussion, readProductLink, productIdentity, productMemory, association, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readDiscussion, readProductLink, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessDenied({ current }: { current: "Workspace" | "Design" }) {

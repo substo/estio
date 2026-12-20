@@ -8,7 +8,7 @@ import tailwindcss from "tailwindcss";
 
 export const origin = "https://dearbuild.fixture.invalid";
 type Call = { url: string; method: string; input: unknown; signal: AbortSignal;
-  body?: string; headers: Record<string, string> };
+  body?: string; headers: Record<string, string>; mode?: RequestMode; cache?: RequestCache; redirect?: RequestRedirect };
 declare global {
   interface Window {
     dearBuildFixture: {
@@ -41,11 +41,13 @@ before(async () => {
         if (!url.startsWith("/api/build")) throw new Error("Unexpected fetch " + url);
         fixture.calls.push({ url, method: options.method ?? "GET",
           body: options.body, headers: Object.fromEntries(new Headers(options.headers)),
-          input: options.body ? JSON.parse(options.body) : null, signal: options.signal });
+          input: options.body ? JSON.parse(options.body) : null, signal: options.signal,
+          mode: options.mode, cache: options.cache, redirect: options.redirect });
         return new Promise((resolve, reject) => pending.push({ resolve, reject }));
       };
       createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
-        ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture /> : <Workspace />);
+        ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture />
+        : <Workspace guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined} />);
     ` },
     bundle: true, write: false, jsx: "automatic", platform: "browser", format: "esm",
     define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
@@ -70,7 +72,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-export async function open(t: TestContext, { width = 1440, design = false, hash = "", locate = false } = {}) {
+export async function open(t: TestContext, { width = 1440, design = false, hash = "", locate = false, guidance = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const errors: string[] = [];
   t.after(async () => {
@@ -98,7 +100,8 @@ export async function open(t: TestContext, { width = 1440, design = false, hash 
     return route.abort();
   });
   await page.clock.install();
-  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + (locate ? "?locate-fixture" : "") + hash);
+  const query = locate ? "?locate-fixture" : guidance ? "?guidance-fixture" : "";
+  await page.goto(origin + (design ? "/dearbuild/design" : "/dearbuild") + query + hash);
   assert.deepEqual(errors, []);
   return { page, documents: () => documents };
 }
