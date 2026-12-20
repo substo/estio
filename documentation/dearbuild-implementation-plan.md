@@ -32,6 +32,12 @@ The [restored owner journey](2026-12-20-dearbuild/owner-lookup-journey.md) passe
 
 These revision numbers identify the test records. Real records have their own citations. A missing decision needs a separate setup step. The trial cannot create one.
 
+### Try a decision of your own
+
+Use the [offline decision trial](2026-12-20-dearbuild/local-decision-trial.md) to start with one filed sample comment. Write a separate project rule. Confirm sharing, then approve the rule in a second step. Switch to lookup only and ask the same question. The answer should cite the approved rule and the project feedback. The private comment stays private. Closing this trial discards the sample database.
+
+The two trials start independently. A decision in this sample cannot change the read-only example above.
+
 ## Complete Library journey
 
 Test these steps separately from the lookup-only trial. Steps 2 and 3 require write access in an isolated rehearsal.
@@ -194,7 +200,8 @@ The [3.4b2d3 experiment](2026-12-20-dearbuild/capture-boundary.md) generated the
 | --- | --- | --- |
 | 3.4b2d4a | A | Store the origin of the selection with the original note. Keep older records unchanged. Verify exact retries, owner history, rollback and restore. |
 | 3.4b2d4b | A | Bind the server-selected reporting mode to one launch through Save. Validate the original report and exact request. Keep independent observation separate. Verify current authority, session, opening and release under the existing transaction lock. Reject mixed modes. |
-| 3.4b2d4c | S | Show **Reviewer-reported** beside the selected area and in saved detail. Explain that Save can finish after the tab closes. Preserve drafts before submission. Direct uncertain reviewers to **Saved comments**. Keep the label separate from the release. |
+| 3.4b2d4c1 | S | Show **Reviewer-reported** beside the selected area. Explain that Save can finish after the tab closes. Preserve drafts before submission. Direct uncertain reviewers to **Saved comments**. |
+| 3.4b2d4c2 | S | Show the selection source in **Saved comments** and **Filed comments** only when the original contains it. Keep the label separate from release evidence. Leave older notes unlabelled. |
 | 3.4b2d4d | A | Exercise the compiled handler and browser with disposable data. Verify exit before Save, exit after submission, revoked access, release changes, lost replies and one exact retry. Reopen the original through Saved comments and Product. Confirm one note and no sharing, approval or work. |
 
 A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol.
@@ -247,7 +254,7 @@ Restore private evidence and public histories from the same backup. A restore li
 | 3.5f5 | S | [Project guidance](2026-12-20-dearbuild/guidance-view.md) passed offline interface checks. The owner writes new project text, previews it and shares it. A separate review accepts or dismisses the proposal. The application page still omits this action. |
 | 3.5f6 | A | The [owner journey](2026-12-20-dearbuild/guidance-owner-journey.md) recovered two lost replies. The Estio briefing cited one approved decision and its original project feedback. The private note and other proposals stayed out. Verify live sign-in and rollback readers separately. |
 | 3.5f7 | A | [One Library comment](2026-12-20-dearbuild/one-library-story.md) reached a separate sharing step and an explicit review. After acceptance, the Estio briefing cited decision 2 and feedback 1. Substo received no rule. Private text stayed out of the briefing. |
-| 3.5f8 | A | Give the owner a separate offline trial with one filed sample comment. Let them write project feedback, share a proposal and approve it separately. Ask about it in the same disposable database. Check both citations, privacy and edition scope. Discard all changes on exit. Keep the existing read-only trial separate. |
+| 3.5f8 | A | The [decision trial](2026-12-20-dearbuild/local-decision-trial.md) starts with one filed sample. The Estio answer cites decision 2 and feedback 1 only after separate sharing and acceptance. The private comment stays out of the answer. Substo receives no rule. |
 
 **Exit checks.** Pin the Add source control, resize, reload and rename it. Recover the pin or request reattachment. Retry the submission and expect one record. Verify keyboard, mobile, grant expiry, cross-project and cross-origin rejection and a normal customer session without the overlay. A successful save starts no implementation.
 
@@ -303,7 +310,7 @@ The test used two discussions about **Import video**. One preserves notes when r
 | 4.5d4 | A | The [owner read](2026-12-20-dearbuild/publication-owner-read.md) checks the original administrator, session and pilot membership before and after the comparison. The server selects the observation pair. The lookup-only trial refuses this action. |
 | 4.5d5a | A | The [Workspace check](2026-12-20-dearbuild/publication-availability.md) adds one availability flag for a verified pilot owner with server configuration. It reads no historical observations. The private comparison checks access again. |
 | 4.5d5b | S | In [Product](2026-12-20-dearbuild/publication-workspace.md), **Compare source changes** loads observations only on request. A failed refresh or loss of availability removes the comparison. The owner keeps unsent edits. A late denial closes the private Workspace. |
-| 4.5d6 | A | Exercise the Workspace and both handlers with restored observations. Check a rename, rollback, edition changes and lost membership. Verify that only the requested comparison loads. Repeat with the lookup trial and no server setup. |
+| 4.5d6 | A | The [Workspace journey](2026-12-20-dearbuild/publication-workspace-journey.md) verified both handlers after a private history restore. Only an explicit read requested a comparison. The next Workspace response removed it after membership loss. A delayed 403 cleared private data. |
 | 4.5e1 | A | The [Studio importer check](2026-12-20-dearbuild/library-import-observation.md) found one source with intact notes in each of three test Locations. A new request updated the record. A retry left its version unchanged. The two sample preferences differ. |
 | 4.5e2 | A | The [behavior comparison](2026-12-20-dearbuild/behavior-comparison.md) found agreement on source reuse and note retention in the Estio sample. Only the Substo request for separate sources conflicted with the test. The reader kept missing evidence separate from unspecified preferences. |
 | 4.5e3 | S | The [Product dialog](2026-12-20-dearbuild/behavior-comparison-view.md) compares each approved sample preference with the local test. Only a supported conflict offers **Review difference**. The test supplies the reader for one confirmed feature. |

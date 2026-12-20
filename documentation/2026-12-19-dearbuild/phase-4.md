@@ -285,7 +285,7 @@ A successful refresh with uninterrupted availability keeps the open result. It d
 
 At `737bb479`, all 90 tests passed with zero skips. Focused strict TypeScript and Git whitespace checks passed. The [isolated checks](combined-checks.md) included availability, both private handlers, access and account changes, rollback, restored owner lookup, comparison contracts and both browser views.
 
-The server tests used disposable PostgreSQL and simulated sign-in. The Workspace browser tests intercepted HTTP. The separate rollback browser test used its fixture reader. Step 4.5d6 must join the normal Workspace and both handlers in one browser test. No production settings, keys or permissions changed.
+The server tests used disposable PostgreSQL and simulated sign-in. The Workspace browser tests intercepted HTTP. The separate rollback browser test used its fixture reader. Step 4.5d6 below covers the normal Workspace and both handlers together. No production settings, keys or permissions changed.
 
 ## 4.5e5 — Verify the comparison again on each review
 
@@ -296,3 +296,11 @@ The result describes the last completed check. If another conflict remains after
 The combined run at `61844f94` passed 117 checks with zero skips and focused strict TypeScript. It included both Product comparisons, authorization, the Workspace, restored lookup and the measured Studio import. The earlier stale diagnostic is now a required assertion.
 
 A temporary phone test also changed editions during a review at the same Product revision. The delayed Substo result could not replace Estio or open review. The permanent test simulated the browser visibility event and passed. Two additional headless Chrome attempts to freeze and resume the page produced no hidden event, including with focus emulation disabled. They could not verify an actual tab transition. Check this in a visible browser before relying on tab lifecycle behavior.
+
+## 4.5d6 — Compare restored observations from the normal Workspace
+
+The [six new browser cases](../2026-12-20-dearbuild/publication-workspace-journey.md) joined the normal Workspace, its GET handler and the Product memory POST. The test restored the private history schema in the same disposable PostgreSQL cluster. It used simulated Clerk sessions and proxy headers. The test kept the current Product records in place.
+
+Only an explicit request retrieved a comparison. Estio showed **Add source** and **Import video** for the same feature. Substo retained **Browse library**. The rollback comparison showed two uncertain links. The lookup-only trial exposed no comparison action. The checks found no changes to Product, work, guidance or saved observations.
+
+Membership loss alone does not clear an idle result. The next Workspace response removes comparison access. A delayed 403 clears the private Workspace even if the owner closed the dialog first. The focused run passed 45 tests with zero skips, including the six browser cases. This result does not verify live identity or proxy behavior.
