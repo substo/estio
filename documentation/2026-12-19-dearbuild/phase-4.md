@@ -196,3 +196,18 @@ A new request for the same URL advanced the record from version 2 to version 3. 
 The [sample decisions](../2026-12-20-dearbuild/owner-question-first-journey.md) intentionally differ. The result agrees with the Estio example. The Substo example asks for separate sources and has no rule about notes. Neither example specifies retry behavior. Keep the sample conflict separate from Studio requirements. A real decision needs a verified scope, a current citation and explicit criteria before comparison.
 
 All 65 tests passed with zero skips. Focused strict TypeScript and Git whitespace checks passed. The run covered the observation, Studio import and route tests, search, subject and agent briefings and historical summaries. Only the observation exercised the Studio database path described above. Authentication, remote metadata and summary scheduling remained simulated. Production behavior remains unknown.
+
+## 4.5d3 — Compare saved history after a rollback
+
+The [rollback journey](../2026-12-20-dearbuild/publication-summary-journey.md) reloaded stored observations after removing access to the current map. In Estio, one row retained **Add source** and **Import video**. In Substo, the row retained **Browse library**. An earlier Estio reply could not replace Substo. When the rollback evidence was incomplete, Product showed the gaps. The test did not reconstruct a link from current data.
+
+The combined run at `acc45a95` passed 104 tests with zero skips and focused strict TypeScript. It included 102 existing checks and two temporary checks. The suites covered Workspace denial, the Product comparison, rollback, private observation storage and summary contracts. Authentication and publication evidence remained synthetic.
+
+For the two additional checks, a scratch copy of the Product fixture exposed the existing [Workspace read](../../app/(main)/dearbuild/access-boundary.tsx) inside the same access boundary as the comparison. The app code stayed unchanged. Repeat with a 401 at 390 px and a 403 at 1440 px.
+
+1. Hold a Substo result and display the later Estio result.
+2. Trigger the independent Workspace read and return the denial.
+3. Check that the dialog closes and **Reload DearBuild** receives focus.
+4. Release the Substo success. Check that the private labels and comparison action stay absent.
+
+Both checks passed. The [normal Workspace](../../app/(main)/dearbuild/workspace.tsx) schedules a read every 15 seconds. The browser can delay that read. A successful general read does not prove continued access to a separately restricted comparison. The lookup-only trial does not run this poll or expose the comparison. Check owner membership and the original session independently on each comparison request.
