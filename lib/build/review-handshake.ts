@@ -6,7 +6,7 @@ import {
 } from "./review-note";
 import {
   cancelReservation, collect, documentHeader, endpoint, launchHeader, library, privateResponse, proofFormat,
-  requireValid, reserveBlank, reservedResponse, reservedSelector, send,
+  requireValid, reserveBlank, reservedResponse, reservedSelector, send, verifyReservedHeaders,
 } from "./review-reservation";
 
 type Identity = Readonly<{ account: string; session: string; location: string }>;
@@ -234,10 +234,11 @@ async function acceptPost(pending: Promise<Response>, issue: boolean, signal: Ab
 
 // Bound the decoded stream even when Content-Length is missing or describes compressed bytes.
 // Match the handler's small Response.json wire format, including duplicate-key rejection.
-async function receipt(response: Response, eventId: string, verify: () => void): Promise<Receipt> {
+async function receipt(response: Response, eventId: string, reserved: boolean, verify: () => void): Promise<Receipt> {
   const reader = response.body?.getReader();
   requireValid(reader);
   try {
+    if (reserved) verifyReservedHeaders(response.headers, false);
     const media = response.headers.get("content-type");
     requireValid(response.status === 200 && response.url === endpoint && !response.redirected &&
       !response.headers.has(launchHeader) && !response.headers.has("set-cookie") && privateResponse(response) &&
@@ -274,7 +275,7 @@ function preparedBody(note: PreparedLibraryReviewNote, selection: string) {
   return { body, eventId: parsed.eventId };
 }
 
-function bindEditor(active: ReturnType<typeof lifetime>, check: (caller: AbortSignal) => Promise<boolean>,
+function bindEditor(active: ReturnType<typeof lifetime>, reserved: boolean, check: (caller: AbortSignal) => Promise<boolean>,
   send: (body: string, signal: AbortSignal) => Promise<Response>): BindLibraryReviewSave {
   return (capture, current) => {
     const snapshot = normalizeLibraryReviewSelection(capture.selection);
@@ -317,7 +318,7 @@ function bindEditor(active: ReturnType<typeof lifetime>, check: (caller: AbortSi
         const response = await send(body, signal);
         if ([401, 403, 404].includes(response.status)) active.stop();
         verify();
-        const result = await receipt(response, eventId, verify);
+        const result = await receipt(response, eventId, reserved, verify);
         verify();
         closed = true;
         return result;
@@ -487,10 +488,17 @@ export function receiveLibraryReview(host: ReviewHost,
 export function receiveReservedLibraryReview(host: ReviewHost, renderId: string,
   ready: Ready,
   suspensionChanged?: (suspended: boolean) => void): Promise<void> {
-  return receive(host, { mode: "reserved", ready, renderId }, suspensionChanged);
+  return receive(host, { mode: "reserved", notes: false, ready, renderId }, suspensionChanged);
 }
 
 type NotesReady = (review: LibraryReview, signal: AbortSignal, bindSave: BindLibraryReviewSave) => void;
+
+/** Opt in only on the original verified reserved render. Collect owns the reference.
+ * The save binding belongs to this receiver and expires with its access signal. */
+export function receiveReservedLibraryReviewWithNotes(host: ReviewHost, renderId: string,
+  ready: NotesReady, suspensionChanged?: (suspended: boolean) => void): Promise<void> {
+  return receive(host, { mode: "reserved", notes: true, ready, renderId }, suspensionChanged);
+}
 
 /** Transfer the original document reference once and discard the caller's copy immediately.
  * A missing reference disables reception. Bind once per editor and withdraw stale captures permanently. */
@@ -500,11 +508,12 @@ export function receiveLibraryReviewWithNotes(host: ReviewHost, ready: NotesRead
 }
 
 type Reception = { mode: "session"; ready: Ready } | { mode: "document"; ready: NotesReady } |
-  { mode: "reserved"; ready: Ready; renderId: string };
+  { mode: "reserved"; notes: false; ready: Ready; renderId: string } |
+  { mode: "reserved"; notes: true; ready: NotesReady; renderId: string };
 
 async function receive(host: ReviewHost, reception: Reception,
   suspensionChanged?: (suspended: boolean) => void, reference?: string): Promise<void> {
-  const { mode, ready } = reception;
+  const { mode } = reception;
   const reserved = mode === "reserved";
   const doc: Waiting = document;
   let life: ReturnType<typeof lifetime> | undefined;
@@ -609,11 +618,11 @@ async function receive(host: ReviewHost, reception: Reception,
         } catch { active.stop(); return false; }
       },
     });
-    if (mode === "document") {
-      ready(review, active.signal, bindEditor(active, check,
+    if (mode === "document" || (mode === "reserved" && reception.notes)) {
+      reception.ready(review, active.signal, bindEditor(active, reserved, check,
         (body, signal) => request("note", expected.location, proof, signal, selector, body)));
     } else {
-      ready(review, active.signal);
+      reception.ready(review, active.signal);
     }
   } catch {
     life?.stop();

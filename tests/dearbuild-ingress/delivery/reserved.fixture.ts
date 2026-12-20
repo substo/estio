@@ -1,22 +1,11 @@
 import { prepareReservedLibraryReview, receiveReservedLibraryReview, type LibraryReview } from "../../../lib/build/review-handshake";
+import { host } from "./reserved-host.fixture";
 
 declare global {
   interface Window {
     session?: LibraryReview;
-    revalidate(pending: boolean): void;
-    revoke(): void;
   }
 }
-
-const controller = new AbortController();
-const changes = new EventTarget();
-let pending = false;
-window.revalidate = value => { pending = value; changes.dispatchEvent(new Event("change")); };
-window.revoke = () => controller.abort();
-const host = {
-  current: () => ({ account: "clerk", session: "private-session", location: "private-location" }),
-  signal: controller.signal, revalidation: { changes, pending: () => pending },
-};
 
 if (location.pathname === "/dearbuild") {
   const button = document.querySelector("button")!;
@@ -30,7 +19,8 @@ if (location.pathname === "/dearbuild") {
   });
 } else {
   const id = document.querySelector("main")!.dataset.render!;
-  void receiveReservedLibraryReview(host, id, (review, signal) => {
+  void receiveReservedLibraryReview(host, id, function (review, signal) {
+    if (arguments.length !== 2) throw new Error("Unexpected session capability");
     window.session = review;
     document.title = "Checked";
     signal.addEventListener("abort", () => { document.title = "Stopped"; });

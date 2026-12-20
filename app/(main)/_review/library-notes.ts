@@ -1,5 +1,7 @@
 import type { LibraryReviewTransport } from "@/components/dearbuild/library-review-transport";
-import type { BindLibraryReviewSave, LibraryReview, receiveLibraryReviewWithNotes, ReviewHost } from "@/lib/build/review-handshake";
+import type {
+  BindLibraryReviewSave, LibraryReview, receiveLibraryReviewWithNotes, receiveReservedLibraryReviewWithNotes, ReviewHost,
+} from "@/lib/build/review-handshake";
 import type { LibraryDocumentSource } from "./library-evidence";
 import { initialOwner } from "./library-owner";
 
@@ -11,12 +13,31 @@ export type Picker = {
 
 type Receive = typeof receiveLibraryReviewWithNotes;
 type Session = { review: LibraryReview; access: AbortSignal; bindSave: BindLibraryReviewSave };
+type Evidence = Omit<NonNullable<ReturnType<LibraryDocumentSource>>, "takeReference">;
+type ReceiverArgs = [host: ReviewHost, owner: Document, status: HTMLElement,
+  ready: (review: LibraryReview, access: AbortSignal) => void, mount: (picker: Picker) => void];
+
+export function receiveNotes(receive: Receive, source: LibraryDocumentSource, ...args: ReceiverArgs) {
+  return receiveVerifiedNotes(source, (host, ready, pause, evidence) =>
+    receive(host, ready, pause, evidence.takeReference()), ...args);
+}
+
+/** The original POST host must verify and pin the render independently. It
+ * supplies no reference and cannot substitute the document or session path. */
+export function receiveReservedNotes(
+  receive: typeof receiveReservedLibraryReviewWithNotes, renderId: string,
+  source: (original: Document, renderId: string, lifetime: AbortSignal) => Evidence | null, ...args: ReceiverArgs
+) {
+  return receiveVerifiedNotes((original, lifetime) => source(original, renderId, lifetime),
+    (host, ready, pause) => receive(host, renderId, ready, pause), ...args);
+}
 
 /** Own one attempt across host renders. Neither the root nor the shell is
  * evidence of permission. They can only disqualify an authorized document. */
-export async function receiveNotes(
-  receive: Receive, source: LibraryDocumentSource, host: ReviewHost, owner: Document,
-  status: HTMLElement, ready: (review: LibraryReview, access: AbortSignal) => void, mount: (picker: Picker) => void,
+async function receiveVerifiedNotes<T extends Evidence>(
+  source: (original: Document, lifetime: AbortSignal) => T | null,
+  receive: (host: ReviewHost, ready: Parameters<Receive>[1], pause: (value: boolean) => void, evidence: T) => Promise<void>,
+  ...[host, owner, status, ready, mount]: ReceiverArgs
 ) {
   const root = status.closest("main");
   const application = root?.closest<HTMLElement>("[data-app-shell]");
@@ -119,7 +140,7 @@ export async function receiveNotes(
       session = { review, access, bindSave };
       ready(review, access);
       void prepare(session);
-    }, suspensionChanged, evidence.takeReference());
+    }, suspensionChanged, evidence);
   } finally {
     if (!session) stop();
   }

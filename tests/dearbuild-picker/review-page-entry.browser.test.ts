@@ -1,57 +1,20 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { basename, resolve } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
-import { build } from "esbuild";
 import { chromium, type Browser, type Page, type Route } from "playwright";
-import postcss from "postcss";
-import tailwindcss from "tailwindcss";
-import loadConfig from "tailwindcss/loadConfig";
+import { bundleFiles, pageStyles } from "./review-page-bundle";
 import type {} from "./review-page-entry.test.fixture";
 import type {} from "./review-page-picker.test.fixture";
 
 const origin = "https://estio.co";
 const workspace = origin + "/dearbuild", library = origin + "/studio/library";
-const mock: Record<string, string> = {
-  "@clerk/nextjs": "export const useAuth = () => window.auth, useClerk = () => window.clerk;",
-  "next/link": `import { createElement, forwardRef } from "react";
-    export default forwardRef(({ href, prefetch, ...props }, ref) => createElement("a", { ...props, href, ref }));`,
-  "next/navigation": "export const useRouter = () => ({});",
-  "../(tenant)/library/item-actions": `const deny = () => { throw new Error("Unexpected item action"); };
-    export { deny as archiveLibraryItemAction, deny as deleteLibraryItemAction, deny as previewLibraryDeleteAction };`,
-  "./video-destination-actions": "export function findVideoDestinations() { throw new Error('Unexpected lookup'); }",
-  "./knowledge-erasure-control": "export function KnowledgeErasureControl() { return null; }",
-};
 let browser: Browser, css: string;
 const pickerCode = /Select a highlighted control|Could not prepare the comment|function createLibraryReviewTransport/;
 let plain: Map<string, string>, authorized: Map<string, string>;
-async function bundleFiles(withSource: boolean) {
-  const files = new Map<string, string>();
-  const bundle = await build({
-    entryPoints: { main: "tests/dearbuild-picker/review-page-entry.test.fixture.tsx" },
-    format: "esm", splitting: true, outdir: "out", bundle: true, write: false, platform: "browser", jsx: "automatic",
-    define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' },
-    plugins: [{
-      name: "offline",
-      setup(plugin) {
-        if (withSource) plugin.onResolve({ filter: /^\.\/library-evidence$/ }, () =>
-          ({ path: resolve("tests/dearbuild-picker/review-page-picker.test.fixture.ts") }));
-        plugin.onResolve({ filter: /.*/ }, ({ path }) => Object.hasOwn(mock, path) ? { path, namespace: "offline" } : undefined);
-        plugin.onLoad({ filter: /.*/, namespace: "offline" }, ({ path }) => ({ contents: mock[path], resolveDir: process.cwd() }));
-      },
-    }],
-  });
-  for (const file of bundle.outputFiles) files.set(origin + "/" + basename(file.path), file.text);
-  return files;
-}
 before(async () => {
   plain = await bundleFiles(false);
   authorized = await bundleFiles(true);
-  const config = loadConfig(resolve("tailwind.config.ts"));
-  config.content = ["app/(main)/{_review,dearbuild}/*.tsx", "app/(main)/studio/_components/library-*.tsx", "components/form/*.tsx", "components/dearbuild/*.tsx"];
-  const globals = await postcss([tailwindcss(config)]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
-  css = globals.css + await readFile("components/form/tokens.css", "utf8") + await readFile("components/form/form.css", "utf8");
+  css = await pageStyles();
   browser = await chromium.launch({ channel: "chrome", args: [
     "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-proxy-server",
   ] });

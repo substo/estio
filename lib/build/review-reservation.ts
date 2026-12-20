@@ -28,6 +28,15 @@ function plain(action: "begin" | "cancel" | "collect", tenant: string, body: str
   }), body, signal, action === "cancel");
 }
 
+export function verifyReservedHeaders(h: Headers, issue: boolean) {
+  for (const name of h.keys()) {
+    if (/^x(?:dearbuild|studiotenant)/.test(name.replace(/[^a-z0-9]/g, ""))) {
+      requireValid(issue && name === launchHeader.toLowerCase());
+    }
+  }
+  requireValid(h.get("referrer-policy") === "no-referrer" && !h.has("location") && !h.has("set-cookie"));
+}
+
 // Chrome can expose an empty stream on 204. Bound decoded bytes even without Content-Length.
 export async function reservedResponse(response: Response, kind: "empty" | "issue" | "collect", verify: () => void) {
   const reader = response.body?.getReader();
@@ -37,13 +46,8 @@ export async function reservedResponse(response: Response, kind: "empty" | "issu
     verify();
     const h = response.headers;
     const selector = h.get(launchHeader);
-    for (const name of h.keys()) {
-      if (/^x(?:dearbuild|studiotenant)/.test(name.replace(/[^a-z0-9]/g, ""))) {
-        requireValid(kind === "issue" && name === launchHeader.toLowerCase());
-      }
-    }
+    verifyReservedHeaders(h, kind === "issue");
     requireValid(response.url === endpoint && !response.redirected && privateResponse(response) &&
-      h.get("referrer-policy") === "no-referrer" && !h.has("location") && !h.has("set-cookie") &&
       (!h.has("content-length") || h.get("content-length") === String(length)) &&
       (kind === "issue" ? selector && reservedSelector.test(selector) : selector === null) &&
       (kind === "collect" ? response.status === 200 && h.get("content-type") === "text/plain"
