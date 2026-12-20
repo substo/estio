@@ -149,3 +149,7 @@ The deploy script excludes slot markers from the upload. It records `.next/estio
 Notifications and conversations use the same handoff in both editions. Viewing sessions and prospecting keep their existing access rules. The event routes share a five-second check while subscribed. The browser reconnects on the same origin after a staggered delay. It passes the last event ID through the usual authentication and replay checks. Replay is bounded. An offline client can miss events. Refresh the relevant view if its state is uncertain. File transfers, jobs, finite write streams and the separate audio relay must finish normally.
 
 During adoption, a process started from older code cannot observe the signal. Save any edits before refreshing older tabs. Never force-close sockets to advance acceptance. If a drain persists, inspect sanitized connection counts, slot identities and worker acknowledgments with the guarded procedure. Check the publication and retirement records. Do not edit them or log URLs, tokens or payloads. For the next ordinary release, verify a tab opened on the first supporting build reconnects and offers the update. Do not deploy twice solely to test it.
+
+## Mac disk pressure
+
+Use [Mac disk pressure](mac-disk-pressure.md) before allocating task checkouts and at release preflight. Start diagnosis immediately on a shortage. Keep the existing retirement safeguards.

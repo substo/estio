@@ -74,3 +74,8 @@ After a verified deploy, wait for the lease to release. Then run [automatic disk
 ## Mandatory server guards
 
 The owned script acquires the server lease before mutation and supervises every remote operation. Never delete a lock, bypass identity/ancestry checks, bootstrap automatically, or hand-switch traffic. The server forced-command gate rejects old raw deployment scripts. Inspect the serving manifest after soak; it records actual revision/build/fingerprint and previous identity. A guard checksum mismatch needs a reviewed installation, not a bypass. Preserve failure output and diagnose before any reviewed retry.
+
+## Mac disk alerts
+
+Follow [Mac disk pressure](../../../documentation/mac-disk-pressure.md) before prebuild and lease acquisition. On a shortage, give the disk thread the measured free bytes, target, pending artifact and protected paths. Check the local ship skill's DISK.md for routing. Recheck the volume before proceeding.
+Run `python3 scripts/deploy-local-space.py --reclaim-cache` from the canonical checkout before standalone prebuilds. Review eligible task caches at handoff.

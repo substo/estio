@@ -52,3 +52,7 @@ Down-Town-Cyprus-Website-Redesign
 SIMRelay/simrelay-android/release.properties
 SIMRelay/simrelay-android/keystores/
 SIMRelay/simrelay-android/app/release/
+
+# Local Android build products and Gradle project cache
+/SIMRelay/simrelay-android/app/build/
+/SIMRelay/simrelay-android/.gradle/
