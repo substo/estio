@@ -32,3 +32,7 @@ The run used Node 26.6.0, Chrome 159.0.8154.108, PostgreSQL 17.10 and TypeScript
 Keep live Review disabled. The [browser visibility decision](capture-boundary.md) remains open. The capture fixture fixes the keyboard placement, editor UUID and prose before launch. Its independent synthetic reader uses the expected digest and successful Exchange. This cannot prove what a live reviewer saw.
 
 Chrome uses a loopback proxy for capture and intercepted Workspace requests for lookup. The intermediate steps use middleware and authorized handlers in process. Clerk, host, Location, launch and release evidence are synthetic. Sharing, approval, proof and operator access use separate database logins. This excludes live sign-in, Caddy, agents, providers, delivery, a full build and deployment.
+
+## Combined verification
+
+Local candidate `9f60260d` passed the same nine tests with zero skips. Focused strict TypeScript and Git checks passed. The run included the current-name search and explicit product selection changes. The single-comment test used an approved alias to select the feature. It did not test a question without a selection or send a prompt to a live agent.

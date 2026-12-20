@@ -412,3 +412,9 @@ All five completed task checkouts are registered, clean and retained for unpubli
 ## 3.5c1 — Preserve the original and the owner’s corrections
 
 The [20 December integration check](../2026-12-20-dearbuild/association-checks.md) covers an idea, a correction, removal and a fresh selection after restore. The storage layer has no application caller. The next step verifies the original owner and current choices before a change can commit.
+
+## 3.5f7 — From a private pin to the next answer
+
+The [single-comment rehearsal](../2026-12-20-dearbuild/one-library-story.md) used the same saved event throughout. Filing connected the original to **Import video**. Sharing created project feedback and a proposal. A separate acceptance made the rule available to the Estio briefing. The owner could open both cited revisions in a fresh lookup session.
+
+The cue for the next question was the approved alias **Add source**. This test did not require the system to infer the feature. It checked the prepared prompt without contacting an agent. The browser, handlers and database used simulated sign-in and release evidence. The [capture decision](../2026-12-20-dearbuild/capture-boundary.md) still applies before any live save.

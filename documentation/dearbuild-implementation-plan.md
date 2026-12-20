@@ -39,7 +39,9 @@ Test these steps separately from the lookup-only trial. Steps 2 and 3 require wr
 4. **Ask again.** Preview the same question in Talk. Verify the new rule, reason and both citations. Check that the private comment, goal and earlier drafts stay out of the briefing.
 5. **Check the destination.** Compare a request to reuse the source with a request to warn about duplicates. Explain the match or the missing evidence. Require a choice when both discussions fit. Verify that preview sends nothing.
 
-Run the steps independently as each becomes available. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Use a synthetic filed comment for steps 3–5 until then. Test the actual harness separately before claiming automatic delivery.
+The [single-comment rehearsal](2026-12-20-dearbuild/one-library-story.md) connects capture to the next question in one disposable database. It starts with no decision. The owner selects the feature through its approved alias. The lookup-only Workspace shows the approved Estio rule and both citations. Substo has no decision in this example. The separate restored example above starts with decisions in both editions.
+
+Chrome covered capture and lookup. The intermediate steps used the real handlers in process. Verify automatic discovery without a feature selection separately. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
 
 ## Pilot readiness
 
@@ -54,6 +56,7 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | 2.7e3a | A | The [restore test](2026-12-20-dearbuild/owner-reader-restore.md) preserved both editions and exact citations. The older reader at `6c601eb0` rejected the confirmed feature and assigned process. No fallback binary has passed yet. |
 | 2.7e3b | A | The [restored browser test](2026-12-20-dearbuild/owner-lookup-journey.md) opened both original citations at phone and desktop widths. The question survived an edition change. Delayed responses could not replace the new answer or restore denied access. All compared rows stayed unchanged during lookup. |
 | 2.7e3c | A | The [two-slot API test](2026-12-20-dearbuild/owner-lookup-runtime.md) passed through TLS Caddy and production-mode Next.js. The same feature returned separate Estio and Substo answers. Role loss, sign-out and impersonation blocked reads. Neither slot wrote or archived records. Sign-in was simulated. |
+| 2.7e4 | S | In a restored Workspace, ask the duplicate URL question with only Estio selected. Check whether DearBuild finds the feature. Open both citations without selecting it. Keep the question intact and verify that no work starts. |
 | 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
 **First usable milestone.** Start with the private Product list, existing decisions and **Preview guidance** for an unsent question. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
@@ -224,7 +227,7 @@ Restore private evidence and public histories from the same backup. A restore li
 | 3.5f4e | A | [Both guidance routes](2026-12-20-dearbuild/guidance-proxy.md) passed local TLS checks on both slots. Verify the actual Next listener, Clerk rewrite and first proxy before activation. Both routes remain disabled. |
 | 3.5f5 | S | [Project guidance](2026-12-20-dearbuild/guidance-view.md) passed offline interface checks. The owner writes new project text, previews it and shares it. A separate review accepts or dismisses the proposal. The application page still omits this action. |
 | 3.5f6 | A | The [owner journey](2026-12-20-dearbuild/guidance-owner-journey.md) recovered two lost replies. The Estio briefing cited one approved decision and its original project feedback. The private note and other proposals stayed out. Verify live sign-in and rollback readers separately. |
-| 3.5f7 | A | Capture one private comment and follow that same record through filing, separate sharing, approval and the next question. Verify both citations in the owner view. Exclude the private comment, goal and filing from the briefing. Check that the other edition receives no new rule. |
+| 3.5f7 | A | [One Library comment](2026-12-20-dearbuild/one-library-story.md) reached a separate sharing step and an explicit review. After acceptance, the Estio briefing cited decision 2 and feedback 1. Substo received no rule. Private text stayed out of the briefing. |
 
 **Exit checks.** Pin the Add source control, resize, reload and rename it. Recover the pin or request reattachment. Retry the submission and expect one record. Verify keyboard, mobile, grant expiry, cross-project and cross-origin rejection and a normal customer session without the overlay. A successful save starts no implementation.
 
