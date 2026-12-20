@@ -58,7 +58,7 @@ function build(t: TestContext) {
   `);
   const env = {
     HOME: cwd, TMPDIR: cwd, PATH: dirname(process.execPath) + ":/usr/bin:/bin",
-    NODE_ENV: "production", NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
+    NODE_ENV: "production" as const, NPM_CONFIG_OFFLINE: "true", NEXT_TELEMETRY_DISABLED: "1",
     NODE_OPTIONS: "--dns-result-order=ipv4first --require " + join(cwd, "offline.cjs"),
   };
   execFileSync(process.execPath, [cli, "build", "--no-lint"], { cwd, env, timeout: 90000, stdio: "inherit" });
