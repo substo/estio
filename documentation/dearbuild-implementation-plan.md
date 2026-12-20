@@ -22,10 +22,11 @@ Start with a question about Studio Library. **What should happen if I add the sa
 
 The [restored owner journey](2026-12-20-dearbuild/owner-lookup-journey.md) passed with synthetic records in the [lookup-only trial](2026-12-20-dearbuild/owner-lookup.md). The same question returned two different approved answers. Estio reuses the source. Substo creates a separate source for each import. These are sample decisions. Release status and actual behavior remain unknown. Live access remains disabled.
 
-1. Find **Import video** by its earlier name, **Add source**. Verify that both names identify one feature.
-2. Select Estio. Preview the question without sending it. Check decision 4 and its original feedback at revision 1. The pending edit at revision 5 must stay out of the answer.
-3. Switch to Substo. Check its separate decision 2 and its own feedback at revision 1. Keep the question intact.
-4. Verify that the visit creates no discussion, task or approval. Check that the server leaves completed conversations unarchived. Revoke access and verify that the interface clears private results.
+1. Select **Estio**. Leave the feature blank. Enter the question and choose **Preview guidance**. Check the suggestion for **Import video**.
+2. Open decision 4 and its original feedback at revision 1. Check that the feature stays unselected. The pending edit at revision 5 must stay out of the answer.
+3. Switch to **Substo**. Preview the same question. Check decision 2 and its own feedback at revision 1.
+4. Return to **Estio**. Select the suggested product explicitly. Verify that **Add source** also opens **Import video**. Confirm that the original question stays intact.
+5. Verify that the visit creates no discussion, task or approval. Check that the server leaves completed conversations unarchived. Revoke access and verify that the interface clears private results.
 
 These revision numbers identify the test records. Real records have their own citations. A missing decision needs a separate setup step. The trial cannot create one.
 
@@ -39,9 +40,9 @@ Test these steps separately from the lookup-only trial. Steps 2 and 3 require wr
 4. **Ask again.** Preview the same question in Talk. Verify the new rule, reason and both citations. Check that the private comment, goal and earlier drafts stay out of the briefing.
 5. **Check the destination.** Compare a request to reuse the source with a request to warn about duplicates. Explain the match or the missing evidence. Require a choice when both discussions fit. Verify that preview sends nothing.
 
-The [single-comment rehearsal](2026-12-20-dearbuild/one-library-story.md) connects capture to the next question in one disposable database. It starts with no decision. The owner selects the feature through its approved alias. The lookup-only Workspace shows the approved Estio rule and both citations. Substo has no decision in this example. The separate restored example above starts with decisions in both editions.
+The [single-comment rehearsal](2026-12-20-dearbuild/one-library-story.md) connects capture to the next question in one disposable database. It starts with no decision. The question alone finds the approved Estio rule. The owner can also select the feature through its approved alias and inspect both citations. Substo has no decision in this example. The separate restored example above starts with decisions in both editions.
 
-Chrome covered capture and lookup. The intermediate steps used the real handlers in process. Verify automatic discovery without a feature selection separately. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
+Chrome covered capture and lookup. The intermediate steps used the real handlers in process. Before acceptance, the same question gave no approved answer. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
 
 ## Pilot readiness
 
@@ -56,8 +57,9 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | 2.7e3a | A | The [restore test](2026-12-20-dearbuild/owner-reader-restore.md) preserved both editions and exact citations. The older reader at `6c601eb0` rejected the confirmed feature and assigned process. No fallback binary has passed yet. |
 | 2.7e3b | A | The [restored browser test](2026-12-20-dearbuild/owner-lookup-journey.md) opened both original citations at phone and desktop widths. The question survived an edition change. Delayed responses could not replace the new answer or restore denied access. All compared rows stayed unchanged during lookup. |
 | 2.7e3c | A | The [two-slot API test](2026-12-20-dearbuild/owner-lookup-runtime.md) passed through TLS Caddy and production-mode Next.js. The same feature returned separate Estio and Substo answers. Role loss, sign-out and impersonation blocked reads. Neither slot wrote or archived records. Sign-in was simulated. |
-| 2.7e4 | S | In the [question-first test](2026-12-20-dearbuild/owner-question-first-journey.md), the duplicate URL question missed the rule. A shorter question suggested **Import video**. Both citations opened without selecting the product. No records changed. |
-| 2.5b2 | A | Find the approved rule from the original question without naming a feature. Check both editions, a competing feature and an unrelated request. Keep uncertain results open for review. Exclude private evidence and drafts. |
+| 2.7e4 | S | The [question-first test](2026-12-20-dearbuild/owner-question-first-journey.md) exposed a missed match. It now finds **Import video** in both editions. Opening either citation keeps the question intact and the feature unselected. |
+| 2.5b2 | A | [Search](2026-12-19-dearbuild/briefing-search.md) ignores common English openings such as “What should happen if”. The duplicate URL question matches three of four terms. The two-thirds threshold stays unchanged. Deletion and modification questions still require clarification. |
+| 2.7f | A | Follow the newly accepted rule from a Library comment into a fresh, simulated coding conversation. Keep advisory matches private until the owner selects a feature and authorizes disclosure. Verify both citations and the exact original question in the first prompt. |
 | 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
 **First usable milestone.** Start with the private Product list, existing decisions and **Preview guidance** for an unsent question. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.

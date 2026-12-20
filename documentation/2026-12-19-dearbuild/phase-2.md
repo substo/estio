@@ -1034,3 +1034,16 @@ Local candidate `4101838f` passed 33 tests with zero skips. The run covered the 
 This run reproduced a search miss. Without a selected product, “What should happen if I add the same video URL twice?” returned a weak match. The terms “add”, “video” and “URL” matched. “Happen” and “twice” did not. The shorter question “Improve how we add videos.” suggested **Import video** and gave access to both citations.
 
 Keep the original question as an acceptance case. Test the result with a competing feature and with no applicable decision. Keep private feedback and inactive drafts out of search.
+
+## 2.5b2 — Find the rule from the original question
+
+Local candidate `e67f4722` integrates `c70fcd48`. The [question-first test](../2026-12-20-dearbuild/owner-question-first-journey.md) now suggests **Import video** for “What should happen if I add the same video URL twice?” The ranking step removes the English opening. It keeps “twice” and the requested action. Three of four terms match. The minimum score stays at two thirds. Questions about deleting or changing the URL require clarification.
+
+The restored example returned decision 4 for Estio and decision 2 for Substo. Each answer cited its own original feedback at revision 1. In the [single-comment example](../2026-12-20-dearbuild/one-library-story.md), only Estio had an approved rule. Substo received no Estio guidance. The test also checked the question before acceptance.
+
+Tree `6b00e979` passed 128 tests with zero skips and focused strict TypeScript. The combined run used the private archive procedure, offline Chrome and disposable PostgreSQL. It included these suites.
+
+- Browser tests for owner lookup, the restored owner journey, the single-comment story and the guidance owner journey.
+- Database tests for owner lookup, search, subject briefings, open work, agent briefings, assignment, new conversation briefings and the first-question bridge.
+
+The bridge and single-comment checks used separate fixtures. The next check follows the same decision into a new simulated run. No live harness received the question.
