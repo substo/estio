@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { after, before, type TestContext } from "node:test";
+import { after, type TestContext } from "node:test";
 import { build } from "esbuild";
-import { chromium, type Browser, type Page, type Route } from "playwright";
+import { chromium, type LaunchOptions, type Page, type Route } from "playwright";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
@@ -20,10 +20,14 @@ declare global {
   }
 }
 
-let browser: Browser, js: string, css: string;
-before(async () => {
+// Start the scripted fixture on its first visit. The standalone trial shares
+// the bundler and Chrome launch without installing the request history.
+let scripted: ReturnType<typeof prepareWorkspace> | undefined;
+after(async () => { await (await scripted)?.browser.close(); });
+
+export async function prepareWorkspace(standalone?: { contents: string; launch: LaunchOptions }) {
   const bundle = await build({
-    stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+    stdin: { resolveDir: process.cwd(), loader: "tsx", contents: standalone?.contents ?? `
       import { useEffect } from "react";
       import { createRoot } from "react-dom/client";
       import Workspace from "./app/(main)/dearbuild/workspace";
@@ -73,16 +77,16 @@ before(async () => {
       },
     }],
   });
-  js = bundle.outputFiles[0].text;
+  const js = bundle.outputFiles[0].text;
   const globals = await postcss([tailwindcss]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
-  css = [
+  const css = [
     globals.css,
     ...await Promise.all(["components/form/tokens.css", "components/form/form.css", "app/(main)/dearbuild/design/design-page.css"]
       .map(path => readFile(path, "utf8"))),
   ].join("\n");
-  browser = await chromium.launch({ channel: "chrome", args: ["--disable-background-networking"] });
-});
-after(async () => { await browser?.close(); });
+  const browser = await chromium.launch(standalone?.launch ?? { channel: "chrome", args: ["--disable-background-networking"] });
+  return { browser, js, css };
+}
 
 export async function open(t: TestContext, {
   width = 1440, design = false, hash = "", locate = false, guidance = false, search = "",
@@ -91,6 +95,7 @@ export async function open(t: TestContext, {
   width?: number; design?: boolean; hash?: string; locate?: boolean; guidance?: boolean; search?: string;
   network?: (route: Route) => Promise<void>;
 } = {}) {
+  const { browser, js, css } = await (scripted ??= prepareWorkspace());
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width === 390, serviceWorkers: "block" });
   const errors: string[] = [];
   t.after(async () => {
