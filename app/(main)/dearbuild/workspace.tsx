@@ -31,9 +31,11 @@ import { DearBuildAccess, UnexpectedBuildStatus, useBuildRequests } from "./acce
 import { OwnerLookupView } from "./owner-lookup";
 import { parseLookup } from "./owner-lookup-read";
 import { isSubjectConflict, reviewSubjectText, type TalkSelection } from "./talk-selection";
+import { publicationSummaryFor } from "@/lib/build/publication-summary-api";
+import type { PublicationSummaryReader } from "./publication-summary";
 
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
-type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { id?: string; fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[] };
+type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { id?: string; fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[]; publicationComparison?: true };
 type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
 type Tier = "off" | "routine" | "hard";
@@ -119,8 +121,11 @@ function talksNeedingReview(data: Data) {
 }
 
 function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: Data }) {
-  const { readWorkspace, invalidateWorkspace, command, isDenied } = useBuildRequests();
-  const [snapshot, setSnapshot] = useState(() => ({ version: 1, data: initial, receivedAt: Date.now(), failed: false }));
+  const { readWorkspace, invalidateWorkspace, command, isDenied, productMemory } = useBuildRequests();
+  const [snapshot, setSnapshot] = useState(() => ({
+    version: 1, data: initial, receivedAt: Date.now(), failed: false,
+    publicationGrant: initial.publicationComparison === true ? 1 : undefined,
+  }));
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false), [talkView, setTalkViewState] = useState<TalkView>(null);
   const currentTalkView = useRef<TalkView>(null);
@@ -136,7 +141,7 @@ function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: 
   }, []);
   const [queueChanging, setQueueChanging] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
-  const requests = useRef({ started: 1, applied: 1, data: initial });
+  const requests = useRef({ started: 1, applied: 1, data: initial, publicationGrant: snapshot.publicationGrant });
   const currentSnapshot = () => requests.current.data;
   const currentProductNode = (id: string) => currentSnapshot()?.nodes.find(node => node.id === id);
   const load = useCallback(async (review?: IdentityRefresh) => {
@@ -153,7 +158,10 @@ function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: 
       if (request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
       requests.current.data = data;
-      setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false });
+      // Keep one grant through continuous availability. Record withdrawal before React renders the snapshot.
+      const publicationGrant = data.publicationComparison === true ? requests.current.publicationGrant ?? request : undefined;
+      requests.current.publicationGrant = publicationGrant;
+      setSnapshot({ version: request, data, receivedAt: Date.now(), failed: false, publicationGrant });
       requireSubjectReview(talksNeedingReview(data));
       review?.receive(data);
       return data.nodes;
@@ -165,7 +173,8 @@ function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: 
       }
       if (request <= requests.current.applied || (review && !review.current())) return;
       requests.current.applied = request;
-      setSnapshot(previous => ({ ...previous, version: request, failed: true }));
+      requests.current.publicationGrant = undefined;
+      setSnapshot(previous => ({ ...previous, version: request, failed: true, publicationGrant: undefined }));
     }
   }, [invalidateWorkspace, isDenied, readWorkspace, requireSubjectReview]);
   useEffect(() => { const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer); }, [load]);
@@ -191,7 +200,26 @@ function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: 
       if (!isDenied()) setBusy(false);
     }
   };
-  const { data, receivedAt, failed } = snapshot;
+  const { data, receivedAt, failed, publicationGrant } = snapshot;
+  const readPublicationSummary = useCallback<PublicationSummaryReader>(async (edition, signal) => {
+    const ensureCurrent = () => {
+      signal.throwIfAborted();
+      if (publicationGrant === undefined || publicationGrant !== requests.current.publicationGrant) {
+        throw new Error("Publication comparison is unavailable");
+      }
+    };
+    if (isDenied()) return { kind: "denied" };
+    ensureCurrent();
+    try {
+      // Keep late denials under the Workspace boundary after the dialog closes or loses its grant.
+      const value = await productMemory({ action: "publication-summary", edition });
+      ensureCurrent();
+      return { kind: "summary", value: publicationSummaryFor(edition).parse(value) };
+    } catch (error) {
+      if (isDenied()) return { kind: "denied" };
+      throw error;
+    }
+  }, [isDenied, productMemory, publicationGrant]);
   const w = data?.control?.worker;
   const [clock, setClock] = useState(0);
   const status = deriveWorkspaceStatus(data?.control ?? null, failed ? { state: "failed" }
@@ -281,6 +309,7 @@ function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: 
       {data && product && <IdentityProvider data={data} map={product.map} navigation={navigation} failed={failed}
         talking={!!talkView} refresh={load} currentSnapshot={currentSnapshot} currentNode={currentProductNode} draft={reviewDraft}>
         <ProductList {...product} release={data.release ?? null} profiles={data.control?.profiles ?? []} busy={busy} send={send} ask={ask} navigation={navigation} memory={memory}
+          readPublicationSummary={publicationGrant === undefined ? undefined : readPublicationSummary}
           talkOf={talkOf} jobNeedsSubjectReview={jobNeedsSubjectReview} openTalk={id => setTalkView({ mode: "talk", id })} />
         <AppMap map={product.map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={navigation.followEntry} />
       </IdentityProvider>}
