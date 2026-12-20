@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCommittedCallback } from "./use-committed-callback";
 import { z } from "zod";
 import { threadIdPattern } from "@/lib/build/conversations";
 import { planningId } from "@/lib/build/subject-discussions-api";
@@ -88,7 +89,7 @@ export function useDiscussion(view: DiscussionView | undefined, talks: Talk[], p
     return () => { visit.current = null; };
   }, [view]);
 
-  const checkSnapshot = useEffectEvent(() => {
+  const checkSnapshot = useCommittedCallback(() => {
     const active = current();
     if (!active) return;
     const id = active.view.item.talkId;
@@ -103,9 +104,9 @@ export function useDiscussion(view: DiscussionView | undefined, talks: Talk[], p
     active.thread = listed.threadId ?? undefined;
     if (active.talk && active.talk.updatedAt < active.floor) setBehind(true);
   });
-  useLayoutEffect(() => { checkSnapshot(); }, [talks, past]);
+  useLayoutEffect(() => { checkSnapshot(); }, [talks, past, checkSnapshot]);
 
-  const refresh = useEffectEvent(async (opening: boolean) => {
+  const refresh = useCommittedCallback(async (opening: boolean) => {
     const active = current();
     if (!active || active.writing || (!opening && !active.talk)) return;
     const id = active.view.item.talkId;
@@ -127,7 +128,7 @@ export function useDiscussion(view: DiscussionView | undefined, talks: Talk[], p
     void refresh(true);
     const timer = setInterval(() => void refresh(false), 4000);
     return () => clearInterval(timer);
-  }, [view]);
+  }, [view, refresh]);
 
   const talk = view && loaded?.view === view ? loaded.talk : undefined;
   function beginWrite() {
