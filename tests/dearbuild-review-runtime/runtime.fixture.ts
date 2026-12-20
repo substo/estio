@@ -13,7 +13,7 @@ const host = "127.0.0.1";
 export type Variant = "original" | "review-only" | "candidate";
 export type Slot = 3001 | 3002;
 
-export function build(t: TestContext) {
+export function build(t: TestContext, browser = false) {
   const cwd = mkdtempSync("/tmp/dearbuild-review-");
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const write = (file: string, value: string | Buffer) => {
@@ -26,13 +26,30 @@ export function build(t: TestContext) {
   for (const file of ["ingress.fixture.ts", "evidence.fixture.ts", "library.fixture.ts", "offline.cjs"]) {
     copyFileSync(join(root, file), join(cwd, file));
   }
-  write("clerk.ts", readFileSync("tests/dearbuild-association/clerk.fixture.ts", "utf8") +
+  let clerk = readFileSync("tests/dearbuild-association/clerk.fixture.ts", "utf8");
+  if (browser) {
+    // The original two-route probe never visits the protected launcher page.
+    clerk = clerk.replace("callback({}, req)", 'callback({ protect() { if (req.headers.get("user-agent") === "anonymous") throw new Error("Denied"); } }, req)')
+      .replace('case "redirect":', 'case "redirect": if (req.method === "GET") return NextResponse.next({ request: { headers } });')
+      .replace('sessionId: "fixture"', 'sessionId: mode === "owner" ? "fresh-owner" : "private-session"');
+  }
+  write("clerk.ts", clerk +
     '\nexport async function clerkClient(): Promise<never> { throw new Error("Offline Clerk"); }');
   copyFileSync("app/api/build/review/route.ts", join(cwd, "production.ts"));
   write("review.fixture.ts", readFileSync(join(root, "review.fixture.ts"), "utf8")
     .replace("@/app/api/build/review/route", "./production"));
-  write("app/api/build/review/route.ts", 'export { POST } from "@/review.fixture";');
-  write("app/studio/library/route.ts", 'export { POST } from "@/library.fixture";');
+  if (browser) {
+    copyFileSync(join(root, "browser-routes.fixture.ts"), join(cwd, "browser-routes.fixture.ts"));
+    write("app/dearbuild/route.ts", 'export { opener as GET } from "@/browser-routes.fixture";');
+    write("app/studio/assets/[file]/route.ts", 'export { asset as GET } from "@/browser-routes.fixture";');
+    write("app/studio/library/route.ts", 'export { ordinary as GET, render as POST } from "@/browser-routes.fixture";');
+    write("app/api/build/review/route.ts", 'export { review as POST } from "@/browser-routes.fixture";');
+    const history = "app/api/build/product-memory/route.ts";
+    write(history, readFileSync(history));
+  } else {
+    write("app/api/build/review/route.ts", 'export { POST } from "@/review.fixture";');
+    write("app/studio/library/route.ts", 'export { POST } from "@/library.fixture";');
+  }
   write("instrumentation.ts", `export async function register() {
     if (process.env.NEXT_RUNTIME === "nodejs") {
       (await import("./lib/ops/process-diagnostics")).installProcessDiagnostics();
@@ -58,7 +75,7 @@ export function build(t: TestContext) {
   };
   execFileSync(process.execPath, [cli, "build", "--no-lint"], { cwd, env, timeout: 90000, stdio: "inherit" });
   write("launch.key", randomBytes(32));
-  return { cwd, env, write };
+  return { cwd, env, write, browser };
 }
 type Fixture = ReturnType<typeof build>;
 
@@ -86,6 +103,7 @@ async function start(t: TestContext, command: string, args: string[], cwd: strin
 
 export async function next(t: TestContext, fixture: Fixture, port: Slot, url: string, mode: "disabled" | "null" | "reserved") {
   const env = { ...fixture.env, DATABASE_URL: url, DIRECT_URL: url, PROCESS_ROLE: "web", REVIEW_FIXTURE: mode,
+    ...(fixture.browser && { DEARBUILD_OWNER_MEMORY_ENABLED: "1", REVIEW_BROWSER: "1" }),
     STUDIO_MERGE_STATE_FILE: join(fixture.cwd, "studio.json"),
     ...(mode !== "disabled" && { DEARBUILD_REVIEW_ENABLED: "1", DEARBUILD_REVIEW_ENVIRONMENT: "production" }) };
   // Explicit port, no auto-retry. Wait for this child's readiness before sending any traffic.
@@ -122,7 +140,7 @@ export function proxyConfig(port: number, slot: Slot, name: string, variant: Var
   persist_config off
   servers {
     # Caddy 2.10.2 loses the TLS server name in the h1-only fixture.
-    # Offer both protocols as on the application host. The test client uses HTTP/1.1.
+    # Offer both protocols as on the application host. The Node client uses HTTP/1.1.
     protocols h1 h2
   }
 }

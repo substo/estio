@@ -12,6 +12,9 @@ node = shutil.which("node")
 deps = (Path.home() / "Projects/Estio-release/node_modules").resolve(strict=True)
 caddy = os.environ.get("CADDY_BIN", "")
 listener = sys.argv[1:] == ["--listener-only"]
+browser = sys.argv[1:] == ["--browser"]
+if sys.argv[1:] and not (listener or browser):
+    sys.exit("Use --listener-only, --browser, or no arguments")
 if not node or (not listener and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 
@@ -20,7 +23,8 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     tree = subprocess.check_output(["git", "write-tree"], text=True).strip()
     print("Source tree", tree, flush=True)
     archive = subprocess.check_output(["git", "archive", tree, "--", suite, "tests/dearbuild-association/clerk.fixture.ts",
-                                       "lib", "prisma", "middleware.ts", "app/api/build/review/route.ts",
+                                       "lib", "prisma", "middleware.ts", "app", "components", "tailwind.config.ts",
+                                       "tests/dearbuild-ingress/delivery", "tests/dearbuild-picker/review-page-bundle.ts",
                                        "tsconfig.json", "package.json", "Caddyfile"])
     subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
     os.chdir(root)
@@ -48,16 +52,27 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     for command in ("validate", "generate"):
         if root.parent != Path("/tmp").resolve() or root != Path.cwd() or not root.name.startswith("dearbuild-suite."):
             sys.exit("Unsafe directory")
-        for path in (schema, cli, mods / "@prisma/client", mods / ".prisma/client"):
+        for path in (schema, cli, mods / "@prisma/client/generator-build/index.js", mods / "@prisma/client", mods / ".prisma/client"):
             if path.resolve() != path or path.is_symlink():
                 sys.exit("Linked Prisma input or output")
         if re.findall(r'\bgenerator\s+\w+\s*\{[^}]*\}', schema.read_text()) != [
-                'generator client {\n  provider = "prisma-client-js"\n}'] or schema.read_text().count("generator ") != 1:
+                'generator client {\n  provider = "prisma-client-js"\n}'] or len(re.findall(r"\bgenerator\b", schema.read_text())) != 1:
             sys.exit("Require the sole default client generator")
         run(str(cli), command, "--schema", str(schema))
 
     Path("focused.json").write_text('''{"extends":"./tsconfig.json","compilerOptions":{"strict":true,
       "incremental":false,"noEmit":true},"include":["tests/dearbuild-review-runtime/*.ts",
-      "middleware.ts","app/api/build/review/route.ts","lib/ops/process-diagnostics.ts"]}''')
+      "middleware.ts","app/api/build/review/route.ts","app/api/build/product-memory/route.ts",
+      "tests/dearbuild-ingress/delivery/reserved*.fixture.ts*","lib/ops/process-diagnostics.ts"]}''')
     run("node_modules/typescript/bin/tsc", "-p", "focused.json", "--pretty", "false")
-    run("--require", "./" + suite + "/offline.cjs", "--import", "tsx", "--test", "--test-reporter=tap", suite + "/runtime.test.ts")
+    entry = "/browser.test.ts" if browser else "/runtime.test.ts"
+    def check():
+        run("--require", "./" + suite + "/offline.cjs", "--import", "tsx", "--test", "--test-reporter=tap", suite + entry)
+
+    if browser:
+        # A fresh process, build, database and browser profile for each slot.
+        for slot in ("3001", "3002"):
+            env["REVIEW_BROWSER_SLOT"] = slot
+            check()
+    else:
+        check()

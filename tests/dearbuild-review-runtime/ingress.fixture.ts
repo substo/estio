@@ -26,6 +26,12 @@ export function observe() {
       mark("done");
     });
     const h = req.headers;
+    if (process.env.REVIEW_BROWSER && req.method === "POST") {
+      const field = h["x-dearbuild-review-action"];
+      const known = typeof field === "string" && /^(begin|cancel|collect|issue|exchange|check|note|end)$/.test(field);
+      const kind = req.url === "/studio/library" ? "form" : req.url === "/api/build/review" && known ? field : "other";
+      appendFileSync("wire", kind + "\n");
+    }
     if (req.method !== "POST" || !req.url || req.socket.remoteAddress !== "127.0.0.1" ||
         h.host !== "estio.co" || h["x-forwarded-host"] !== h.host || h["x-forwarded-proto"] !== "https" ||
         port !== "443" || new Set(req.rawHeaders.filter((_, i) => i % 2 === 0).map(k => k.toLowerCase())).size * 2 !== req.rawHeaders.length) return;
