@@ -15,6 +15,8 @@ type Capture = Readonly<{ selection: LibraryReviewSelection }>;
 type EditorProps = {
   /** Keep one object for the original capture. Replace it or pass null when that capture becomes stale. */
   capture: Capture | null;
+  /** Trusted caller mode for the original selection. A change invalidates this binding. */
+  selectionSource?: "reviewer-reported";
   /** Abort on access loss. Mount a new editor for a new authorization. */
   access: AbortSignal;
   /** A host check pauses editing and interrupts a pending save without discarding its bytes. */
@@ -161,12 +163,15 @@ type Submission =
   | { kind: "draft" | "saved" }
   | { kind: "saving" | "uncertain"; note: PreparedLibraryReviewNote };
 
-function OpenEditor({ capture, originalCapture, access, suspended, canAct, isCurrent, initialDraft, returnFocus, save, onSaved, onExit, onReattach }:
+function OpenEditor({ capture, originalCapture, selectionSource, access, suspended, canAct, isCurrent, initialDraft, returnFocus, save, onSaved, onExit, onReattach }:
   EditorProps & { originalCapture: Capture }) {
-  // The host can replace or withdraw the capture. Keep the initial selection for this editor.
-  const [selection] = useState(() => normalizeLibraryReviewSelection(originalCapture.selection));
+  const [{ selection, source }] = useState(() => ({
+    selection: normalizeLibraryReviewSelection(originalCapture.selection),
+    source: selectionSource,
+  }));
+  const reviewerReported = source === "reviewer-reported";
   const [detached, setDetached] = useState(!selection);
-  if (!detached && capture !== originalCapture) setDetached(true);
+  if (!detached && (capture !== originalCapture || selectionSource !== source)) setDetached(true);
 
   const [draft, setDraft] = useState<Draft>(() => initialDraft ? { ...initialDraft } : emptyDraft);
   const [submission, setSubmission] = useState<Submission>({ kind: "draft" });
@@ -179,6 +184,8 @@ function OpenEditor({ capture, originalCapture, access, suspended, canAct, isCur
   const comment = useRef<HTMLTextAreaElement>(null);
   const goal = useRef<HTMLTextAreaElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
+  const guidanceId = useId();
+  const statusId = guidanceId + "-status";
   const { kind } = submission;
 
   function show(next: Submission) {
@@ -290,6 +297,7 @@ function OpenEditor({ capture, originalCapture, access, suspended, canAct, isCur
 
   if (exited) return null;
   const readOnly = !!suspended || kind !== "draft";
+  const showSaveGuidance = reviewerReported && !detached && !suspended && (kind === "draft" || kind === "saving");
   function edit(field: keyof Draft, value: string) {
     if (!readOnly && (!canAct || canAct())) setDraft(current => ({ ...current, [field]: value }));
   }
@@ -297,13 +305,17 @@ function OpenEditor({ capture, originalCapture, access, suspended, canAct, isCur
   if (kind === "saved") message = "Comment saved.";
   else if (suspended) message = "Checking review access…";
   else if (detached) message = readOnly
-    ? "The selection changed. The save could not be confirmed here."
+    ? "The selection changed. The save could not be confirmed here." + (reviewerReported ? " Check Saved comments." : "")
     : "The selection changed. Choose where to attach your comment.";
   else if (kind === "saving") message = "Saving comment…";
-  else if (kind === "uncertain") message = "Could not confirm the save. Try again to check the same comment.";
+  else if (kind === "uncertain") message = reviewerReported
+    ? "Could not confirm the save. Check Saved comments before you try again."
+    : "Could not confirm the save. Try again to check the same comment.";
 
   return <FormDialog open onOpenChange={open => { if (!open) exit(); }} title="Library comment"
-    description={selection ? targetLabel(selection) : "Selection unavailable"} initialFocus={comment}
+    description={selection
+      ? <>{targetLabel(selection)}{reviewerReported && <> · <span>Reviewer-reported</span></>}</>
+      : "Selection unavailable"} initialFocus={comment}
     onCloseAutoFocus={event => {
       event.preventDefault();
       if (!access.aborted && leaving.current === "exit") returnFocus.current?.focus();
@@ -317,15 +329,20 @@ function OpenEditor({ capture, originalCapture, access, suspended, canAct, isCur
           error={checked || draft.goal.length > libraryReviewProseLimit ? goalError : undefined}
           onChange={value => edit("goal", value)} />
       </>}
-      <p className="fm-meta" role="status" ref={status} tabIndex={-1} hidden={!message}>{message}</p>
+      <p className="fm-meta" id={reviewerReported ? statusId : undefined}
+        role="status" ref={status} tabIndex={-1} hidden={!message}>{message}</p>
       {preparationFailed && <p className="fm-note" role="alert">Could not prepare the comment. Check your selection and try again.</p>}
+      {showSaveGuidance && <p id={guidanceId} className="fm-meta">
+        This selection comes from you. If you close the tab after you press Save, your comment may still be saved.
+      </p>}
       <div className="fm-dialog-actions">
         <FormButton onClick={() => exit()} disabled={kind === "saving" && !detached}>
           {kind === "saved" ? "Done" : "Cancel"}
         </FormButton>
         {!suspended && kind !== "saved" && (detached
           ? kind === "draft" && <FormButton variant="primary" onClick={() => exit(true)}>Choose a target</FormButton>
-          : <FormButton type="submit" variant="primary" loading={kind === "saving"}>
+          : <FormButton type="submit" variant="primary" loading={kind === "saving"}
+              aria-describedby={reviewerReported ? (kind === "uncertain" ? statusId : guidanceId) : undefined}>
               {kind === "uncertain" ? "Try again" : "Save comment"}
             </FormButton>)}
       </div>

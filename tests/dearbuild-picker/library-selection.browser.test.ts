@@ -10,12 +10,15 @@ const empty = "Add first source in the empty Library";
 const search = "Submit Library search";
 const comment = "  Keep the original\nCafe\u0301 ☕  ";
 const goal = " Preserve\nmy notes.  ";
+const reportedLabel = "Reviewer-reported";
+const saveGuidance = "This selection comes from you. If you close the tab after you press Save, your comment may still be saved.";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const text = (page: Page) => page.getByRole("textbox", { name: "Comment", exact: true });
 const purpose = (page: Page) => page.getByRole("textbox", { name: "Goal (optional)", exact: true });
 const marker = (page: Page) => page.locator("[data-review-marker]");
 const state = (page: Page) => page.evaluate(() => window.selectionFixture.state());
 const pause = (page: Page, value: boolean) => page.evaluate(value => window.selectionFixture.pause(value), value);
+const setReported = (page: Page, value: boolean) => page.evaluate(value => window.selectionFixture.reported(value), value);
 const start = async (page: Page) => {
   await button(page, "Review").press("Enter");
   await button(page, header).waitFor();
@@ -34,6 +37,144 @@ const idle = async (page: Page) => {
 const focus = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent);
 const render = (page: Page, value: Parameters<Window["selectionFixture"]["render"]>[0]) =>
   page.evaluate(value => window.selectionFixture.render(value), value);
+
+async function checkSelectionSource(page: Page, label: string, reported: boolean) {
+  const dialog = page.getByRole("dialog", { name: "Library comment" });
+  const description = await dialog.evaluate(element =>
+    document.getElementById(element.getAttribute("aria-describedby")!)?.textContent);
+  assert.equal(description, reported ? `${label} · ${reportedLabel}` : label);
+  assert.equal(await dialog.getByText(reportedLabel, { exact: true }).count(), Number(reported));
+  const save = button(page, "Save comment");
+  assert.equal(await save.evaluate(element =>
+    document.getElementById(element.getAttribute("aria-describedby") ?? "")?.textContent),
+  reported ? saveGuidance : undefined);
+  assert.equal(await dialog.getByText(saveGuidance, { exact: true }).isVisible(), reported);
+}
+
+for (const reported of [false, true]) {
+  const mode = reported ? "reviewer-reported" : "legacy";
+  test(`${mode} keyboard flow cancels a draft and retries a lost reply only with the original submission`, async t => {
+    const { page } = await open(t);
+    if (reported) await setReported(page, true);
+    await start(page);
+    assert.equal(await focus(page), header);
+    await page.keyboard.press("Enter");
+    await checkSelectionSource(page, header, reported);
+    await text(page).fill(comment);
+    await purpose(page).fill(goal);
+    await page.keyboard.press("Escape");
+    await page.locator("#review button:focus").waitFor();
+    assert.equal((await state(page)).attempts.length, 0);
+
+    await start(page);
+    await page.keyboard.press("Space");
+    assert.equal(await text(page).inputValue(), "");
+    await text(page).fill(comment);
+    await purpose(page).fill(goal);
+    await pause(page, true);
+    assert.equal(await text(page).isEditable(), false);
+    await text(page).evaluate((element: HTMLTextAreaElement) => element.form!.requestSubmit());
+    assert.equal((await state(page)).attempts.length, 0);
+    await pause(page, false);
+    await button(page, "Save comment").press("Enter");
+    const { attempts: [original] } = await state(page);
+    assert.equal(original.body, JSON.stringify({
+      eventId: original.eventId, comment, goal,
+      selection: { kind: "element", placement: { key: "studio.library.add-source", version: 1,
+        routeTemplate: "/studio/library", viewportClass: "wide", position: { x: 0.5, y: 0.5 } } },
+    }));
+
+    await page.evaluate(() => window.selectionFixture.loseReply(0));
+    const retry = button(page, "Try again");
+    await retry.waitFor();
+    const status = page.getByRole("dialog", { name: "Library comment" }).getByRole("status");
+    assert.equal(await status.textContent(), reported
+      ? "Could not confirm the save. Check Saved comments before you try again."
+      : "Could not confirm the save. Try again to check the same comment.");
+    await pause(page, true);
+    assert.equal(await retry.count(), 0);
+    await text(page).evaluate((element: HTMLTextAreaElement) => element.form!.requestSubmit());
+    await pause(page, false);
+    await retry.waitFor();
+    const uncertain = await state(page);
+    assert.equal(uncertain.attempts.length, 1);
+    assert.deepEqual(uncertain.receipts, []);
+
+    await retry.press("Enter");
+    const { attempts, originalReused } = await state(page);
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[1].eventId, original.eventId);
+    assert.deepEqual(Buffer.from(attempts[1].body), Buffer.from(original.body));
+    assert.equal(originalReused, true);
+    await page.evaluate(() => window.selectionFixture.answer(1));
+    await button(page, "Done").press("Enter");
+    await idle(page);
+  });
+
+  test(`${mode} mobile editor describes the selected page and region`, async t => {
+    const { page } = await open(t, 390);
+    if (reported) await setReported(page, true);
+    await start(page);
+    await button(page, "Select area").tap();
+    await button(page, "Select area corners").waitFor();
+    for (const key of ["Enter", "Shift+ArrowRight", "Shift+ArrowDown", "Enter"]) await page.keyboard.press(key);
+    await checkSelectionSource(page, "Selected area in the Library", reported);
+    await text(page).fill(comment);
+    await button(page, "Cancel").tap();
+    assert.equal((await state(page)).attempts.length, 0);
+
+    await start(page);
+    await button(page, "Whole page").tap();
+    await checkSelectionSource(page, "Library page", reported);
+    const bounds = await page.getByRole("dialog", { name: "Library comment" }).boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 844);
+    await text(page).fill(comment);
+    await button(page, "Save comment").tap();
+    const { attempts: [original] } = await state(page);
+    assert.equal(original.body, JSON.stringify({
+      eventId: original.eventId, comment,
+      selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "narrow" },
+    }));
+    await page.evaluate(() => window.selectionFixture.answer(0));
+    await button(page, "Done").tap();
+    await idle(page);
+  });
+}
+
+test("a caller mode change invalidates both an unsent selection and an uncertain retry", async t => {
+  const { page } = await open(t);
+  await start(page);
+  await button(page, header).press("Enter");
+  await text(page).fill(comment);
+  await setReported(page, true);
+  await button(page, "Choose a target").waitFor();
+  await text(page).evaluate((element: HTMLTextAreaElement) => element.form!.requestSubmit());
+  assert.equal(await page.getByText(reportedLabel, { exact: true }).count(), 0);
+  assert.equal((await state(page)).attempts.length, 0);
+
+  await button(page, "Choose a target").press("Enter");
+  await button(page, header).press("Enter");
+  await checkSelectionSource(page, header, true);
+  assert.equal(await text(page).inputValue(), comment);
+  await button(page, "Save comment").press("Enter");
+  await pause(page, true);
+  await page.evaluate(() => window.selectionFixture.answer(0));
+  await pause(page, false);
+  await button(page, "Try again").waitFor();
+  await setReported(page, false);
+  await setReported(page, true);
+  await page.getByText("The selection changed. The save could not be confirmed here. Check Saved comments.").waitFor();
+  await text(page).evaluate((element: HTMLTextAreaElement) => element.form!.requestSubmit());
+  assert.equal(await page.getByText(reportedLabel, { exact: true }).count(), 1);
+  assert.equal(await button(page, "Try again").count(), 0);
+  assert.equal(await button(page, "Choose a target").count(), 0);
+  const result = await state(page);
+  assert.equal(result.attempts.length, 1);
+  assert.equal(result.attempts[0].aborted, true);
+  assert.deepEqual(result.receipts, []);
+  await button(page, "Cancel").press("Enter");
+  await idle(page);
+});
 
 test("keyboard selection survives remount, rename and resize, with only declared metadata", async t => {
   const { page } = await open(t);

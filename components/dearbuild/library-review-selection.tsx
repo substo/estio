@@ -13,7 +13,7 @@ import {
 } from "./library-selection-geometry";
 
 type Editor = ComponentProps<typeof LibraryReviewEditor>;
-type Common = Pick<Editor, "onSaved" | "onExit" | "returnFocus"> & {
+type Common = Pick<Editor, "onSaved" | "onExit" | "returnFocus" | "selectionSource"> & {
   /** Stable shell containing the entire application, including the live Library root. */
   application: HTMLElement;
 };
@@ -90,7 +90,7 @@ function Area({ frame, choose }: { frame: Box; choose: (a: Point, b: Point) => v
   </button>;
 }
 
-function Picker({ application, readContext, access, suspended, save, transport, returnFocus, onSaved, onExit }: PickerProps) {
+function Picker({ application, readContext, access, suspended, save, transport, returnFocus, onSaved, onExit, selectionSource }: PickerProps) {
   const scope = useFormScopeClass();
   const shield = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Editor["initialDraft"]>();
@@ -256,7 +256,8 @@ function Picker({ application, readContext, access, suspended, save, transport, 
             : { outlineOffset: -2 }) }} />}
       </div>
       <LibraryReviewEditor access={access} suspended={suspended} capture={detached ? null : capture}
-        initialDraft={draft} returnFocus={returnFocus} canAct={canAct} isCurrent={() => current.current(capture)}
+        selectionSource={selectionSource} initialDraft={draft} returnFocus={returnFocus} canAct={canAct}
+        isCurrent={() => current.current(capture)}
         save={save ?? (async (note, signal) => {
           const bound = binding.current;
           if (bound?.capture === capture && current.current(capture)) return bound.save(note, signal);
@@ -331,6 +332,6 @@ export function LibraryReviewSelection(props: Props) {
   const onExit = () => { setClosed(true); props.onExit(); };
   if ("transport" in props) return <Picker application={props.application} transport={props.transport}
     access={access} suspended={suspended} readContext={props.transport.readContext}
-    returnFocus={props.returnFocus} onSaved={props.onSaved} onExit={onExit} />;
+    selectionSource={props.selectionSource} returnFocus={props.returnFocus} onSaved={props.onSaved} onExit={onExit} />;
   return <Picker {...props} onExit={onExit} />;
 }

@@ -12,10 +12,16 @@ document.body.append(application);
 application.append(document.getElementById("review")!, document.getElementById("library")!);
 window.libraryPinNavigation = [];
 const library = mountLibrary(document.getElementById("library")!);
-const attempts: { note: PreparedLibraryReviewNote; signal: AbortSignal; resolve: (value: unknown) => void }[] = [];
+const attempts: {
+  note: PreparedLibraryReviewNote;
+  signal: AbortSignal;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+}[] = [];
 const receipts: unknown[] = [];
 const access = new AbortController();
 let suspend: (value: boolean) => void;
+let setReported: (value: boolean) => void;
 let unsupported = false;
 const readContext = () => unsupported ? { ...library.context(), view: "trends" } : library.context();
 
@@ -23,13 +29,16 @@ function Fixture() {
   const button = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [reported, updateReported] = useState(false);
   suspend = setPaused;
+  setReported = updateReported;
   return <FormScope theme={innerWidth === 390 ? "dark" : "light"} reduceMotion>
     <FormButton ref={button} onClick={() => setActive(true)}>Review</FormButton>
     {active && <LibraryReviewSelection access={access.signal} application={application}
+      {...(reported ? { selectionSource: "reviewer-reported" as const } : {})}
       suspended={paused} readContext={readContext} returnFocus={button}
       onSaved={receipt => receipts.push(receipt)} onExit={() => setActive(false)}
-      save={(note, signal) => new Promise(resolve => attempts.push({ note, signal, resolve }))} />}
+      save={(note, signal) => new Promise((resolve, reject) => attempts.push({ note, signal, resolve, reject }))} />}
   </FormScope>;
 }
 
@@ -38,15 +47,18 @@ flushSync(() => root.render(<Fixture />));
 const fixture = {
   ...library,
   pause: (value: boolean) => flushSync(() => suspend(value)),
+  reported: (value: boolean) => flushSync(() => setReported(value)),
   deny: () => flushSync(() => access.abort()),
   trends: (value: boolean) => { unsupported = value; window.dispatchEvent(new Event("popstate")); },
   answer(index: number) {
     const { note, resolve } = attempts[index];
     resolve({ eventId: note.eventId, recordedAt: "2026-12-19T13:00:00.001Z" });
   },
+  loseReply: (index: number) => attempts[index].reject(new Error("Fixture lost the reply")),
   state: () => ({
     events: library.actions, navigation: window.libraryPinNavigation, receipts,
     attempts: attempts.map(({ note, signal }) => ({ ...note, aborted: signal.aborted })),
+    originalReused: attempts.every(({ note }) => note === attempts[0].note),
   }),
 };
 declare global { interface Window { selectionFixture: typeof fixture } }
