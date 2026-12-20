@@ -60,3 +60,9 @@ An additional temporary check used the full adapted routes on IPv4 loopback, wit
 ## Limits
 
 These tests establish only what local Caddy and Next received. They cannot establish the browser's original request before edge normalization. The [first-hop evidence](../2026-12-19-dearbuild/review-ingress.md#minimal-operator-requirement), live Clerk and Studio access, actual saved-source render, independent capture and [deployment lock](review-delivery-path.md) remain unverified. No live infrastructure, shared database, provider, full application build, activation, deployment or live rollback was used.
+
+## Combined verification · 20 December 2026
+
+Local candidate `f84bccb7` includes the forwarding change from `c559679b`, the [reserved picker](reserved-picker-journey.md) and the [database guard](guidance-storage-guard.md). Source tree `6d1e90a218f3b2ace906c796b25e5ad90dded012` passed **14 TLS tests, five Caddy contracts, seven slot tests and eleven deployment guard tests**. Focused strict TypeScript and Git whitespace checks passed. The private Prisma client retained the existing `SetNull` warning.
+
+Use the commands above with the TLS runner under the local build gate. The fixture built only its disposable Next.js routes. Both slots checked the actual candidate matcher, normalized variants, ordinary Studio request classification and the disabled and missing-evidence cases. Both completed the injected save, exact retry and End. The tests used a Node HTTPS client. The combined browser test through Caddy remains separate. These checks do not establish live Studio sign-in or production routing.

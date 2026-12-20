@@ -173,7 +173,7 @@ In the local pilot, open **Saved comments** and select a Library comment. Compar
 
 If the reply is lost, **Retry same change** resubmits the original request. A successful retry can return a receipt for an earlier change. Check **Current filing** for the latest choice. Keep the workspace open during recovery. Reloading clears unsent drafts and pending requests.
 
-Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for both filing and Product memory. Live forwarding and signed-in acceptance remain open.
+Filing stays disabled without a separate server key. The [local proxy checks](2026-12-20-dearbuild/saved-comments-proxy.md) verified the public port for filing and Product memory. The [candidate proxy rule](2026-12-20-dearbuild/review-proxy-rules.md) also covers the exact Review and Library POSTs. It leaves Library GETs unchanged. The forwarded port cannot authorize a reviewer. Live forwarding and signed-in acceptance remain open.
 
 The [sharing service](2026-12-20-dearbuild/guidance-service.md) links the new feedback and proposal to the original filing in a [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md). A failed transaction leaves no partial submission. The [ordinary writer](2026-12-20-dearbuild/guidance-write-guard.md) blocks linked approvals, edits and reuse of linked feedback. The [database guard](2026-12-20-dearbuild/guidance-storage-guard.md) also blocks older writers on the migrated test database. It leaves previously accepted decisions unchanged.
 

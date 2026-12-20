@@ -94,7 +94,7 @@ The [launch prototype](2026-12-20-dearbuild/review-accessible-launch.md) complet
 
 The [reserved browser test](2026-12-20-dearbuild/reserved-browser.md) opens a new Library tab and ends a verified session using the private handler and disposable PostgreSQL. A separate Next.js fixture verified 24 keyboard and pointer launches. Chrome can repeat a POST after a lost reply. Count requests at the browser and server separately. Require one accepted reservation and reject every duplicate. Never retry under a different launch protocol.
 
-The [proxy test](2026-12-20-dearbuild/review-runtime.md#combined-https-run) verified both local web slots with Caddy and Next.js. Forwarding the public port for Review alone let the reservation start. The Library render still failed. The test needed verified forwarding for both exact POST targets. The current application denies access without independent evidence.
+The [original proxy test](2026-12-20-dearbuild/review-runtime.md#combined-https-run) showed that forwarding the public port to Review alone allowed Begin but blocked the Library render. The [candidate Caddy rule](2026-12-20-dearbuild/review-proxy-rules.md) now checks the two exact POST targets on both local web slots. It strips caller ports from matching Review and Library variants before Next.js can normalize them. The application still refuses a reservation without independent evidence.
 
 The [reserved note HTTP test](2026-12-20-dearbuild/reserved-note-http.md) follows one request from launch to owner history. An interrupted reply left one original note. An exact retry recovered the original receipt. Ending the session blocked another retry. The owner could still read the note in DearBuild. No task, conversation, assignment, decision or delivery appeared. The test supplied the capture and release evidence. Production supplies neither.
 
@@ -102,8 +102,7 @@ The [reserved picker journey](2026-12-20-dearbuild/reserved-picker-journey.md) c
 
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
-| 3.2j1b | A | Apply the verified port rule to the two exact POST targets. Test the actual template on both slots. Preserve ordinary Studio navigation and reject conflicting forwarding. |
-| 3.2j2b | A | Repeat through the proxy and stock Next.js on each web slot. Verify ordinary Library visits receive no Review code or proof. Check redirects, denial, active sessions and asset isolation. |
+| 3.2j2b | A | Use Chrome through Caddy and stock Next.js on each web slot. Save one comment and goal. Check recovery after a lost reply. Verify ordinary Library visits receive no Review client or proof. |
 | 3.2k | A | Check the original request, serving artifact and active generation independently. Serialize saves with release switches and rollback. Drain old tickets before changing protocols. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
