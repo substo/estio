@@ -89,6 +89,11 @@ export async function buildTestAdmin(t: TestContext, fixture: Awaited<ReturnType
     ALTER TABLE "User" ADD COLUMN "authRealm" "AuthRealm", ADD COLUMN "platformRole" "PlatformRole", ADD COLUMN "clerkId" text;
     CREATE UNIQUE INDEX realm_clerk ON "User" ("authRealm", "clerkId")`);
   await fixture.db.$executeRaw`INSERT INTO "User" VALUES (${id},'estio','PLATFORM_ADMIN','clerk')`;
+  return signInTestAdmin(t);
+}
+
+// A fresh test process can sign in to the same disposable database without reseeding the account.
+export async function signInTestAdmin(t: TestContext) {
   const session = { host: "estio.co", userId: "clerk", actor: null as object | null,
     isAuthenticated: true, sessionStatus: "active", tokenType: "session_token", sessionId: "fixture-session" };
   function mockModule(name: string, exports: object) {

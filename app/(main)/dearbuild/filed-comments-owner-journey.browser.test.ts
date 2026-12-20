@@ -175,6 +175,7 @@ test("the owner rechecks a historical filing and reads a third-page original thr
   await read({ action: "read-review-note-routing", eventId });
   await exact("Original comment", note.comment);
   await exact("Original goal", note.goal);
+  assert.doesNotMatch(await dialog.innerText(), /Reviewer-reported|This selection comes from the reviewer/);
   await dialog.getByText("Historical revision · Review required", { exact: true }).waitFor();
   await close(importVideo.id);
   assert.deepEqual(await state(), afterRename);

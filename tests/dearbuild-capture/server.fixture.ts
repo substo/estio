@@ -31,7 +31,7 @@ export async function serverFixture(t: TestContext, client: "reported" | "observ
   assert.ok(bin && process.env.NODE_ENV === "test");
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("Offline only"));
   t.after(() => assert.equal(network.mock.callCount(), 0));
-  const { db, sql, url, request, authority, select, session } = await reviewFixture(t, bin, "admission");
+  const { db, sql, url, dir, request, authority, select, session } = await reviewFixture(t, bin, "admission");
   const web = await webFixture(t);
   const { servingReviewEvidence } = await import("../../lib/build/serving-review-evidence");
   const { handleReviewPost } = await import("../../lib/build/review-post");
@@ -197,5 +197,5 @@ export async function serverFixture(t: TestContext, client: "reported" | "observ
     assert.equal(selectionSource, "reviewer-reported");
     return original; // The existing browser assertion compares the original fields separately.
   }
-  return { server, db, session, wire, checks, exchanges, responses, hooks, original, proposed, publish, waiting, history };
+  return { server, db, dir, session, wire, checks, exchanges, responses, hooks, original, proposed, publish, waiting, history };
 }

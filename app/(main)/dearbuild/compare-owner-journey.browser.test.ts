@@ -35,6 +35,7 @@ test("the Library owner compares a persisted comment and inspects exact Estio Pr
     await exactText("Original goal", note.goal);
     await dialog.getByText("Add source in the Library header · Narrow view").waitFor();
     await dialog.getByText(release.buildId, { exact: true }).waitFor();
+    assert.doesNotMatch(await dialog.innerText(), /Reviewer-reported|This selection comes from the reviewer/);
     await dialog.getByText(release.revision, { exact: true }).waitFor();
   }
   async function read(input: OwnerMemoryRequest, status = 200) {
