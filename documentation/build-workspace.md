@@ -6,6 +6,8 @@ Live 2026-11-03, build `zSXjwCjdSkQWjl0bMBVP0` (blue/3001). `/admin/platform/bui
 
 Build owns **new `estio-build` assignments only** in four additive PostgreSQL tables. It never reads or claims Atlas delivery work. Atlas intake registration failed because its saved repository identity is stale; this work is not claimed as Atlas-registered. Migrating Atlas records requires a future explicit ownership transfer and stopping its dispatcher first. The long approved rationale is in `project-coordinator-prompts.md`.
 
+See the [owner lookup contract, checks and rollback](2026-12-20-dearbuild/owner-lookup.md) for the disabled server trial. Keep workers stopped independently.
+
 ## Setup
 
 1. Review/apply only `prisma/migrations/20261103120000_build_workspace/migration.sql` to a disposable database for testing, then generate Prisma. Production migrations belong to the owned deployment workflow; the owned migrate-only workflow applied the Build migration on 2026-11-03.

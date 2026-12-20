@@ -1,5 +1,5 @@
 import type { BuildTalk } from "@prisma/client";
-import { getAdminProject } from "@/lib/build/project-access";
+import { getAdminProject, ownerMode, withOwnerLookup } from "@/lib/build/project-access";
 import { body, failure, requestParams, response } from "@/lib/build/http";
 import { guidanceDoc, jobFile, operator, operatorCommand, snapshot } from "@/lib/build/store";
 import { pastTalks, talk, talkOwner, talkOwnerCommand, talks } from "@/lib/build/talk";
@@ -16,6 +16,15 @@ function browserTalk(row: Pick<BuildTalk, "messages">) {
 }
 
 export async function GET(request: Request) {
+  if (ownerMode() !== "normal") {
+    try {
+      return await withOwnerLookup(request, "GET", async actor => {
+        if (requestParams(request).size) return response({ error: "Invalid Product lookup" }, 400);
+        const { lookupProducts } = await import("@/lib/build/owner-lookup");
+        return response(await lookupProducts(actor));
+      });
+    } catch (error) { return failure(error); }
+  }
   const actor = await getAdminProject();
   if (!actor) return response({ error: "Forbidden" }, 403);
   try {

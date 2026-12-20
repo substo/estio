@@ -18,28 +18,65 @@ export function controlKey(project: BuildProjectContext) {
   return { projectId_id: { projectId: projectIdOf(project), id: "build" } };
 }
 
+// Only an exact server opt-in may open trial reads. A typo must not
+// fall back to the unrestricted workspace, even with writing flags set.
+export function ownerMode() {
+  const setting = process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
+  if (setting === undefined || setting === "0") return "normal";
+  return setting === "1" ? "lookup" : "closed";
+}
+
 // Only the request gate can issue an actor. A read may run workspace housekeeping,
 // but cannot authorize a command. Copies (even with a genuine project) fail closed.
 export class BuildForbidden extends Error {
   constructor() { super("Operator required"); }
 }
 export type BuildAdmin = Readonly<{ project: BuildProjectContext; internalUserId: string; clerkUserId: string }>;
-const issued = new WeakMap<BuildAdmin, "read" | "write">();
+const issued = new WeakMap<BuildAdmin, "read" | "write" | "lookup">();
 
 export function adminProject(actor: BuildAdmin, access: "read" | "write") {
   const grant = issued.get(actor);
-  if (!grant || (access === "write" && grant !== "write")) throw new BuildForbidden();
+  if (!grant || (access === "write" && grant !== "write") ||
+      ownerMode() !== (grant === "lookup" ? "lookup" : "normal")) throw new BuildForbidden();
   return actor.project;
 }
 
 /** Load Next/Clerk only for interactive requests. CLI and worker code share this module. */
-export async function getAdminProject(writeRequest?: Request) {
+async function issueAdmin(grant: "read" | "write" | "lookup", writeRequest?: Request) {
   const { getDearBuildAdminContext } = await import("./access");
   const actor = await getDearBuildAdminContext();
   if (!actor || (writeRequest && (writeRequest.method !== "POST" || !sameOrigin(writeRequest)))) return null;
   const admin = Object.freeze({ ...actor, project: pilot });
-  issued.set(admin, writeRequest ? "write" : "read");
+  issued.set(admin, grant);
   return admin;
+}
+
+export async function getAdminProject(writeRequest?: Request) {
+  if (ownerMode() !== "normal") return null;
+  return issueAdmin(writeRequest ? "write" : "read", writeRequest);
+}
+
+// Recheck only an already issued lookup. No other reader gets a trial grant.
+export async function refreshReadAdmin(actor: BuildAdmin) {
+  adminProject(actor, "read");
+  if (issued.get(actor) !== "lookup") return getAdminProject();
+  const { getDearBuildAdminContext } = await import("./access");
+  const fresh = await getDearBuildAdminContext();
+  if (!fresh || fresh.internalUserId !== actor.internalUserId || fresh.clerkUserId !== actor.clerkUserId)
+    throw new BuildForbidden();
+  return actor;
+}
+
+export async function withOwnerLookup<T>(request: Request, method: "GET" | "POST",
+  read: (actor: BuildAdmin, check: () => Promise<void>) => Promise<T>) {
+  if (request.method !== method || ownerMode() !== "lookup") throw new BuildForbidden();
+  const { pinOwnerLookup } = await import("./owner-lookup");
+  const { actor, check } = await pinOwnerLookup(request, () => issueAdmin("lookup"));
+  try {
+    return await read(actor, check);
+  } finally {
+    await check();
+  }
 }
 
 /** Provision 32 independent random bytes per role, encoded as lowercase hex. */

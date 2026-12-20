@@ -1,4 +1,5 @@
 import "server-only";
+import { ownerMode } from "./project-access";
 import { KeyObject, randomBytes } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
@@ -96,7 +97,7 @@ function empty() {
 }
 
 export async function handleReviewPost(request: Request, evidence: Evidence) {
-  if (!reviewEnabled()) return deny(404);
+  if (ownerMode() !== "normal" || !reviewEnabled()) return deny(404);
   try {
     const ambient = await headers();
     const input = reviewPostInput(request);

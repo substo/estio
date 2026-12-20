@@ -2,7 +2,7 @@ import { getHostOrigin } from "@/lib/auth/host-brand";
 import { sameOrigin } from "@/lib/build/contract";
 import { requestParams } from "@/lib/build/http";
 import { InvalidProductLink, readProductLink } from "@/lib/build/product-links.server";
-import { BuildForbidden, getAdminProject } from "@/lib/build/project-access";
+import { BuildForbidden, getAdminProject, ownerMode, withOwnerLookup } from "@/lib/build/project-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +34,15 @@ async function readQuery(request: Request): Promise<unknown> {
 
 export async function POST(request: Request) {
   try {
+    if (ownerMode() !== "normal") {
+      return await withOwnerLookup(request, "POST", async (actor, check) => {
+        let input: unknown;
+        try { input = await readQuery(request); }
+        catch { throw new InvalidProductLink(); }
+        await check();
+        return Response.json(await readProductLink(actor, input), { headers });
+      });
+    }
     // POST protects the selector from URL logs. Issue only read authority.
     const actor = await getAdminProject();
     const origin = getHostOrigin(request.headers.get("host"));

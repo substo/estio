@@ -7,7 +7,7 @@ import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/hos
 import db from "../db";
 import { featureId, id, nodeSpec, processId } from "./contract";
 import { requestParams } from "./http";
-import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, projectIdOf, refreshReadAdmin, type BuildAdmin } from "./project-access";
 import { BuildConflict, checkOperator, finishAsOperator, mutateAsOperator, requireCondition } from "./store";
 import {
   readProductMemory, reviseProductMemory, type ProductMemoryCommand, type ProductMemoryEvent,
@@ -209,7 +209,7 @@ export { command as ownerMemoryCommand };
 // A streamed request must retain its entry actor. Direct calls still run the
 // normal gate. A fresh gate can veto an issued actor, never replace it.
 export async function ownerMemoryActor(request?: Request, issued?: BuildAdmin) {
-  const fresh = await getAdminProject(request);
+  const fresh = issued && !request ? await refreshReadAdmin(issued) : await getAdminProject(request);
   if (!fresh) throw new BuildForbidden();
   if (!issued) return fresh;
   if (adminProject(issued, request ? "write" : "read") !== fresh.project ||

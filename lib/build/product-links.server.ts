@@ -5,7 +5,7 @@ import { id, jobSpec } from "./contract";
 import { productMap } from "./features";
 import { withProductIdentityRead } from "./product-identity-store";
 import type { ProductResolution } from "./product-identity";
-import { BuildForbidden, getAdminProject, type BuildAdmin } from "./project-access";
+import { BuildForbidden, getAdminProject, ownerMode, type BuildAdmin } from "./project-access";
 import { linkedJobSummary } from "./store";
 import { displayKey, productDisplayKey, productLinkQuery, productLinkResult, type ProductLinkQuery, type ProductLinkResult } from "./product-links";
 import { workspaceNode } from "./workspace-view";
@@ -64,6 +64,10 @@ export async function readProductLink(actor: BuildAdmin, input: unknown): Promis
     const parsed = productLinkQuery.safeParse(input);
     if (!parsed.success) throw new InvalidProductLink();
     const query = parsed.data;
+
+    // Trial links never inspect the job ledger or generated display keys.
+    if (ownerMode() !== "normal" && "hash" in query && query.hash.kind !== "subject")
+      throw new InvalidProductLink();
 
     // Check the whole ledger once, before interpreting ANY raw prefix. Job keys
     // and job IDs are different. An invalid job must not fall through to Product.

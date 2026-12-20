@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { adminProject, controlKey, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
+import { adminProject, controlKey, ownerMode, projectIdOf, type BuildAdmin, type BuildProjectContext } from "./project-access";
 import { backgroundTalkWhere, freshStarts, startDigest, planKey } from "./talk-policy";
 import db from "@/lib/db";
 import { Prisma, type BuildTalk } from "@prisma/client";
@@ -296,7 +296,7 @@ export async function talks(admin: BuildAdmin) {
   const hidden = new Set<string>();
   // One decision for the entire GET. Take only eligible rows in a stable order
   // across overlapping reads. A new message or plan still wins the comparison.
-  if (candidates.length) await talkTransaction(admin, async tx => {
+  if (candidates.length && ownerMode() === "normal") await talkTransaction(admin, async tx => {
     const ids = candidates.map(({ talk }) => talk.id);
     await tx.$queryRaw`SELECT id FROM "BuildTalk" WHERE "projectId" = ${projectId}
       AND id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;

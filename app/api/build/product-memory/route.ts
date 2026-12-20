@@ -20,7 +20,7 @@ import { readRoutingStatus } from "@/lib/build/routing-owner-status";
 import { routingStatusFor, routingStatusRequest } from "@/lib/build/routing-owner-status-api";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
 import { ownerDiscussions, ownerDiscussionsRequest } from "@/lib/build/subject-discussions-api";
-import { BuildForbidden } from "@/lib/build/project-access";
+import { BuildForbidden, ownerMode, withOwnerLookup, type BuildAdmin } from "@/lib/build/project-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,8 +42,42 @@ function failure(status: number, error: string) {
   return Response.json({ error }, { status, headers });
 }
 
+type LookupRequest = Extract<OwnerMemoryRequest, { action: "read" | "overview" | "preview" }>;
+
+async function lookup(input: LookupRequest, actor: BuildAdmin) {
+  if (input.action === "preview") {
+    const { app, question, selection } = input;
+    if (selection && selection.app !== app) return failure(400, "Invalid product memory request");
+    const result = await readBriefingPreview({ app, question, selection }, actor);
+    if (result.status === "denied") throw new BuildForbidden();
+    if (result.status === "unavailable" && result.reason === "read-failed") return failure(503, "Product memory unavailable");
+    if (selection && result.reason === "identity") return failure(409, "Product memory conflict");
+    return Response.json(result, { headers });
+  }
+  if (input.action === "overview") {
+    const overview = await readProductOverview(input.target, actor);
+    if (overview.status === "denied") throw new BuildForbidden();
+    if (overview.status === "unavailable") return failure(503, "Product memory unavailable");
+    if (!("openWork" in overview)) return failure(409, "Product memory conflict");
+    return Response.json(ownerOverview.parse(overview), { headers });
+  }
+  const page = await readOwnerMemory({ ...input.target, afterPosition: input.afterPosition }, actor);
+  return Response.json(ownerMemoryPage.parse(page), { headers });
+}
+
 export async function POST(request: Request) {
   try {
+    if (ownerMode() !== "normal") {
+      return await withOwnerLookup(request, "POST", async (actor, check) => {
+        let input: OwnerMemoryRequest;
+        try { input = await readOwnerRequest(request, ownerMemoryRequest); }
+        catch { return failure(400, "Invalid product memory request"); }
+        await check();
+        if (input.action !== "read" && input.action !== "overview" && input.action !== "preview")
+          throw new BuildForbidden();
+        return lookup(input, actor);
+      });
+    }
     // The action is still unknown. Pin the Clerk session across the account
     // lookup and the body stream. Never take an identity from the payload.
     const initial = await activeOwnerSession();
@@ -90,15 +124,6 @@ export async function POST(request: Request) {
       if (result.status === "unavailable") return failure(503, "Product memory unavailable");
       return Response.json(pendingDecisions.parse(result), { headers });
     }
-    if (input.action === "preview") {
-      const { app, question, selection } = input;
-      if (selection && selection.app !== app) return failure(400, "Invalid product memory request");
-      const result = await readBriefingPreview({ app, question, selection }, actor);
-      if (result.status === "denied") throw new BuildForbidden();
-      if (result.status === "unavailable" && result.reason === "read-failed") return failure(503, "Product memory unavailable");
-      if (selection && result.reason === "identity") return failure(409, "Product memory conflict");
-      return Response.json(result, { headers });
-    }
     if (input.action === "discussions") {
       const result = await readSubjectDiscussions(input.target, actor);
       if (result.status === "denied") throw new BuildForbidden();
@@ -106,17 +131,9 @@ export async function POST(request: Request) {
       if (!("items" in result)) return failure(409, "Product memory conflict");
       return Response.json(ownerDiscussions.parse(result), { headers });
     }
-    if (input.action === "overview") {
-      const overview = await readProductOverview(input.target, actor);
-      if (overview.status === "denied") throw new BuildForbidden();
-      if (overview.status === "unavailable") return failure(503, "Product memory unavailable");
-      if (!("openWork" in overview)) return failure(409, "Product memory conflict");
-      return Response.json(ownerOverview.parse(overview), { headers });
-    }
-    const result = input.action === "read"
-      ? ownerMemoryPage.parse(await readOwnerMemory({ ...input.target, afterPosition: input.afterPosition }, actor))
-      : ownerMemoryReceipt.parse(await writeOwnerMemory(request, { target: input.target, command: input.command }, actor));
-    return Response.json(result, { headers });
+    if (input.action !== "write") return await lookup(input, actor);
+    const result = await writeOwnerMemory(request, { target: input.target, command: input.command }, actor);
+    return Response.json(ownerMemoryReceipt.parse(result), { headers });
   } catch (error) {
     if (error instanceof BuildForbidden) return failure(403, "Forbidden");
     if (isOwnerMemoryConflict(error)) return failure(409, "Product memory conflict");
