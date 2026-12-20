@@ -177,7 +177,7 @@ Filing stays disabled without a separate server key. The [local proxy checks](20
 
 The [sharing service](2026-12-20-dearbuild/guidance-service.md) links the new feedback and proposal to the original filing in a [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md). A failed transaction leaves no partial submission. The [ordinary writer](2026-12-20-dearbuild/guidance-write-guard.md) blocks linked approvals, edits and reuse of linked feedback. The [database guard](2026-12-20-dearbuild/guidance-storage-guard.md) also blocks older writers on the migrated test database. It leaves previously accepted decisions unchanged.
 
-The [private database operation](2026-12-20-dearbuild/guidance-review-storage.md) supports one acceptance or dismissal of the original proposal in tests. It checks the original owner and current filing. No application endpoint can use it yet. The signed-in owner must review the exact project text separately before approval.
+The [offline owner review](2026-12-20-dearbuild/guidance-owner-review.md) previews one pending rule and the feedback it cites. The original owner separately confirms acceptance or dismissal with a project-visible reason. The [database operation](2026-12-20-dearbuild/guidance-review-storage.md) checks the original owner and current filing. Only acceptance adds guidance to Estio briefings. A later filing correction preserves that decision. No application endpoint offers this review yet.
 
 Before enabling sharing, check linked approvals against trusted owner records. Repeat this check after a restore. Verify the actual application and rollback privileges. Keep sharing disabled until the private owner review path passes these checks.
 

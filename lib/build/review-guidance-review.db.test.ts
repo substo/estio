@@ -1,83 +1,15 @@
 import assert from "node:assert/strict";
-import { createHash, createSecretKey, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import test from "node:test";
-import { associationUrl } from "../auth/association-request";
-import { origin, reviewFixture } from "./review-authority.test.fixture";
-import type { GuidanceDependencies } from "./review-guidance";
-import { scanSources, sourceFileId } from "./scanner";
+import { guidanceReviewFixture } from "./review-guidance.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
-const projectId = "estio-pilot", eventId = randomUUID(), add = "feature-import", search = "feature-search";
-const file = "app/(main)/studio/(tenant)/library/page.tsx", pageId = sourceFileId(file);
-const release = { revision: "a".repeat(40), buildId: "private_build", fingerprint: "b".repeat(64),
-  at: "2026-12-19T13:00:00.123456+00:00", slot: "blue" } as const;
-const headers = { "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
-  "x-studio-tenant": null };
-const ledger = "SELECT pg_advisory_xact_lock(741903211)";
-const feedback = { text: '  Duplicate "URL" 📝\r\n', reason: "  Café and Cafe\u0301. " };
-const decision = { text: "Reuse the existing source.", reason: "Keep annotations.\tDo not replace them." };
 
 test("guarded original-owner review of a consented decision", { skip: !bin }, async t => {
-  const { db, sql, admin, request, select, blocked, url, pg, socket, dir } = await reviewFixture(t, bin!, true);
-  assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
-  t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network access"));
-  select();
-  const env = process.env;
-  process.env = { ...env, DEARBUILD_OWNER_MEMORY_ENABLED: "1", DEARBUILD_ASSOCIATION_REVIEW_KEY: randomBytes(32).toString("hex") };
-  t.after(() => { process.env = env; });
-  const { libraryGuidance } = await import("./review-guidance");
-  const { libraryNoteAssociation } = await import("./review-note-association");
-  const { reviewNoteColumns } = await import("./review-note-storage");
-  const { confirmProductIdentity } = await import("./product-identity-store");
-  const { readOwnerMemory, writeOwnerMemory } = await import("./product-memory-store");
-  const { readAgentBriefing } = await import("./agent-briefing");
-  const { reconcile } = await import("./store");
-  const make = (body: object, url = associationUrl) => request({ url, headers, body: JSON.stringify(body) });
-  const serving = { ...release, at: String(release.at) };
-  const deps: GuidanceDependencies = { key: createSecretKey(randomBytes(32)), readAdmission: async () => ({
-    open: true, generation: "c".repeat(32), serving,
-  }) };
-  const send = (body: object) => libraryGuidance(make(body), deps);
-  const capture = async (id: string) => {
-    const data = reviewNoteColumns(Buffer.from(JSON.stringify({ eventId: id, comment: "Private-comment", goal: "Private-goal",
-      selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "wide" } })), {
-      projectId, reviewerId: admin.internalUserId, editionKey: "estio",
-      origin, environment: "production", sessionVerifier: "d".repeat(64), release,
-    });
-    assert.ok(data);
-    return db.buildReviewNote.create({ data });
-  };
-  sql("-c", `INSERT INTO "User" VALUES ('other','estio','PLATFORM_ADMIN','second');
-      INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER'), ('estio-pilot','other','OWNER')`);
-  const original = await capture(eventId);
-  await reconcile(admin.project, scanSources(release.revision, [file], () => "fixture"));
-  const page = await db.buildNode.findUniqueOrThrow({ where: { id: pageId } });
-  const source = (page.spec as { sourceRevision: string }).sourceRevision;
-  const rename = (id: string, revision: number, name: string) => confirmProductIdentity(make({}), {
-    action: "confirm-feature", id, revision, name, app: "both", primaryArea: "Studio", aliases: [], priorKeys: [],
-  }, admin);
-  for (const id of [add, search]) {
-    const name = id === add ? "Add source" : "Search sources";
-    await db.buildNode.create({ data: { projectId, id, spec: { name, kind: "feature", app: "both", product: "studio",
-      purpose: name, intent: name, journey: name, observed: "fixture", sourceRefs: [], sourceRevision: "unobserved",
-      freshness: "unknown", checks: [], coverage: "inferred" } } });
-    await rename(id, 1, name);
-    await db.buildEdge.create({ data: { projectId, id: "contains-" + id, fromId: pageId, toId: id,
-      kind: "contains", evidence: { coverage: "confirmed", source: "Owner described feature",
-        revision: [pageId, page.revision, source].join(":") } } });
-  }
-  async function fileUnder(id: string | null, disposition = "request") {
-    const result = await libraryNoteAssociation(make({ action: "review", eventId }));
-    assert.ok(result?.status === "review");
-    const option = result.options.find(o => (o.target?.id ?? null) === id);
-    assert.ok(option);
-    const saved = await libraryNoteAssociation(make({ ...option, eventId, disposition,
-      reason: "Private-reason", outcome: "Private-outcome" }));
-    assert.ok(saved?.status === "saved");
-    return saved.revision;
-  }
-
+  const { db, sql, admin, blocked, url, pg, socket, dir, original, fileUnder, make, send, readAgentBriefing,
+    readOwnerMemory, writeOwnerMemory, eventId, projectId, add, search, feedback, decision, ledger } =
+    await guidanceReviewFixture(t, bin!);
   const classificationRevision = await fileUnder(add);
   const a = await db.buildReviewNoteAssociation.findFirstOrThrow({ where: { eventId } });
   const submit = async (text: string, action: "accept" | "dismiss") => {

@@ -97,7 +97,11 @@ async function verifyPair(tx: Tx, scope: AssociationScope, reviewed: Copy) {
       draft.text !== decision.text || draft.reason !== decision.reason || draft.evidenceRecordId !== original.recordId ||
       draft.evidenceRevision !== 1 || original.revision !== 1 || draft.revision !== 1 ||
       draft.position !== original.position + BigInt(1)) throw new BuildForbidden();
+  return { rows, original, draft };
 }
+
+// Internal verification primitives for the separate original-owner review.
+export { admission as guidanceAdmission, copy as guidanceCopy, consentRow, currentComparison, verifyPair };
 
 function receipt(consentId: string, recordedAt: Date) {
   return { status: "saved", consentId, recordedAt: recordedAt.toISOString() } as const;

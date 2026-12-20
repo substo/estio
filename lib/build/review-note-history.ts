@@ -184,7 +184,7 @@ export function withLibraryReviewIndex<T>(entry: ReviewHistoryEntry, read: (
 
 // Private association operations need the same history gate *before* the body,
 // including a baseline for a delete/reinsert under the same membership key.
-export async function pinLibraryAssociationOwner(request: Request) {
+export async function pinLibraryOwner(request: Request, reader: Tx) {
   const original = JSON.stringify([...request.headers]);
   const initial = await activeOwnerSession();
   const actor = await ownerRequestActor(request);
@@ -201,8 +201,8 @@ export async function pinLibraryAssociationOwner(request: Request) {
     if (JSON.stringify([...request.headers]) !== original) throw new BuildForbidden();
   }
   await session();
-  const versions = await ownerVersions(db, scope, false);
-  await checkOperator(db, actor, "before");
+  const versions = await ownerVersions(reader, scope, false);
+  await checkOperator(reader, actor, "before");
   await session();
 
   async function authorize(tx: Tx, lock: boolean) {
@@ -212,6 +212,18 @@ export async function pinLibraryAssociationOwner(request: Request) {
     await session();
   }
 
+  // Keep the original account scope private to these checks and reads.
+  async function readNote(tx: Tx, eventId: string | null) {
+    await authorize(tx, false);
+    return eventId ? savedNote(tx, scope, eventId) : null;
+  }
+
+  return { session, authorize, projectId, actor, readNote,
+    authority: JSON.stringify([actor.clerkUserId, entry.sessionId, versions]) };
+}
+
+export async function pinLibraryAssociationOwner(request: Request) {
+  const { session, authorize, projectId, actor, authority, readNote } = await pinLibraryOwner(request, db);
   return async function run<T>(eventId: string | null, write: boolean, operation: (
     tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string, actor: BuildAdmin,
   ) => Promise<T>, checkAdmission?: (tx?: Tx) => Promise<void>) {
@@ -228,10 +240,8 @@ export async function pinLibraryAssociationOwner(request: Request) {
         if (projects.length !== 1) throw new BuildForbidden();
       }
       if (checkAdmission) await checkAdmission(tx);
-      await authorize(tx, false);
-      const note = eventId && await savedNote(tx, scope, eventId);
-      const value = note ? await operation(tx, note, actor.internalUserId, projectId,
-        JSON.stringify([actor.clerkUserId, entry.sessionId, versions]), actor) : null;
+      const note = await readNote(tx, eventId);
+      const value = note ? await operation(tx, note, actor.internalUserId, projectId, authority, actor) : null;
       // Conflicts are values. They pass exactly the same final checks as receipts.
       if (checkAdmission) await checkAdmission(tx);
       await authorize(tx, true);
