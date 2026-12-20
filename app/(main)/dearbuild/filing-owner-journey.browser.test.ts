@@ -118,8 +118,8 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   await filing.getByRole("listitem").last().getByText(reason.trim()).waitFor();
   assert.equal(await filing.getByRole("listitem").count(), 6);
   for (const text of [note.comment, note.goal]) assert.equal(await dialog.getByText(text.trim()).textContent(), text);
-  delete process.env[key];
   const routing = { action: "read-review-note-routing", eventId };
+  const preview = (classificationRevision: number) => ({ action: "preview-review-note-routing", eventId, classificationRevision });
   await press("Back to features");
   await press("Check delivery");
   const checked = await next(memory);
@@ -129,13 +129,36 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   const delivery = dialog.getByRole("region", { name: "Delivery check" });
   await delivery.getByText("Unfiled · Assignment removed").waitFor();
   await delivery.getByText("No routing record is available. Delivery is unknown.").waitFor();
+  await press("Preview routing");
+  assert.deepEqual((await next(memory)).input, preview(6));
+  await delivery.getByText(/You removed the filing/).waitFor();
+  await delivery.getByText("No routing record is available. Delivery is unknown.").waitFor();
   const [saved, changes, ...rest] = await state();
   assert.deepEqual(saved, original);
   assert.equal(changes.length, 6);
   assert.deepEqual(rest, other);
-  await revokeOwner();
+
+  // Correct the filing between the browser's delivery check and preview request.
+  const snapshot = associationReviewFor(eventId, 6).parse(await post(route, read));
+  assert.ok(snapshot);
+  const option = snapshot.options.find(option => option.target?.id === importVideo.id);
+  const change = associationCommandFor(snapshot).parse({ ...option, eventId, disposition: "idea" });
+  assert.equal(associationReceiptFor(change).parse(await post(route, change))?.revision, 7);
+  await press("Preview routing");
+  assert.deepEqual((await next(memory, { status: 409 })).input, preview(6));
+  await delivery.getByRole("alert").filter({ hasText: "Refresh delivery" }).waitFor();
+  assert.equal(await delivery.getByText(/You removed the filing/).count(), 0);
   await press("Refresh delivery");
-  assert.deepEqual((await next(memory, { status: 403 })).input, routing);
+  assert.deepEqual((await next(memory)).input, routing);
+  await delivery.getByText("Change 7 · Idea").waitFor();
+  const beforePreview = await state();
+  await press("Preview routing");
+  assert.deepEqual((await next(memory)).input, preview(7));
+  await delivery.getByText("You filed this as an idea. It requests no work.").waitFor();
+  assert.deepEqual(await state(), beforePreview);
+  await revokeOwner();
+  await press("Preview routing");
+  assert.deepEqual((await next(memory, { status: 403 })).input, preview(7));
   await denied(page);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
 });

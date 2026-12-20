@@ -120,11 +120,12 @@ export function SavedComments({ session, savedPin, guidance }: {
       back.current?.focus();
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
-    const original = <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={session} disable={disable} filing={filing} missing={missing}>
+    const original = (visible: boolean) => <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={session}
+      disable={disable} filing={filing} missing={missing} visible={visible}>
       <OriginalComment note={note} />
       {savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />}
     </ReviewNoteFeaturesView>;
-    if (guidance?.authority !== "owner") return original;
+    if (guidance?.authority !== "owner") return original(true);
     return <ReviewNoteGuidance key={eventId} eventId={eventId} session={guidanceSession}
       missing={missing} restoreFocus={() => back.current?.focus()} authorize={async () => {
         const value = await session.request({ action: "read-review-note", eventId });

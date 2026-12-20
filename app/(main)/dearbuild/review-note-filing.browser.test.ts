@@ -14,6 +14,7 @@ const target = { id: importVideo.id, revision: 1 };
 const read = { action: "review", eventId };
 const history = { action: "history", eventId };
 const routing = { action: "read-review-note-routing", eventId };
+const preview = (classificationRevision: number) => ({ action: "preview-review-note-routing", eventId, classificationRevision });
 const choices: LibraryAssociationReview["choices"] = {
   status: "choose", eventId, partial: false, reason: "multiple-features", candidates: [
     { ...importVideo, revision: 1, match: "name", placement: "consistent", link: "verified" },
@@ -97,7 +98,24 @@ for (const width of [390, 1440]) test(`checks delivery by keyboard with filing d
   assert.equal(await delivery.evaluate(el => el.scrollWidth <= el.clientWidth), true);
   assert.equal(await button("Hide delivery check").getAttribute("aria-expanded"), "true");
   await page.keyboard.press("Tab");
+  assert.equal(await button("Preview routing").evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press("Enter");
+  await call(page, 5, memory, preview(0));
+  assert.deepEqual(await page.evaluate(() => {
+    const { headers, cache, mode, redirect } = window.dearBuildFixture.calls[5];
+    return { headers, cache, mode, redirect };
+  }), { headers: { "content-type": "application/json" }, cache: "no-store", mode: "same-origin", redirect: "error" });
+  assert.equal(await button("Preview routing").isDisabled(), true);
+  await page.keyboard.press("Enter");
+  await delivery.getByText("Checking routing advice…").waitFor();
+  await reply(page, 5, 200, { eventId, classificationRevision: 0, advice: "unfiled", delivery: unknownDelivery });
+  await delivery.getByText("Which feature does this comment concern?").waitFor();
+  assert.equal(await button("Preview routing").evaluate(el => el === document.activeElement), true);
+  assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await delivery.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  await page.keyboard.press("Tab");
   assert.equal(await button("Refresh delivery").evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Space");
   await delivery.waitFor({ state: "detached" });
@@ -106,7 +124,7 @@ for (const width of [390, 1440]) test(`checks delivery by keyboard with filing d
   await dialog.waitFor({ state: "detached" });
   await page.clock.runFor(50);
   assert.equal(await button("Saved comments").evaluate(el => el === document.activeElement), true);
-  assert.equal(await count(), 5);
+  assert.equal(await count(), 6);
 });
 
 test("delivery scopes names, drops older checks at the same revision and rejects invalid evidence", async t => {
@@ -210,21 +228,149 @@ test("filing conflicts and late receipts require a fresh delivery check without 
     delivery: { ...possibleSend, relation: "superseded", state: "confirmed" } });
   await delivery.getByText("Unfiled · Assignment removed").waitFor();
   await delivery.getByText(/applies only to earlier classification 1.*Delivery was confirmed/).waitFor();
+  await press("Preview routing");
+  await call(page, 10, memory, preview(2));
+  await reply(page, 10, 200, { eventId, classificationRevision: 2, advice: "delivery",
+    delivery: { ...possibleSend, relation: "superseded", state: "confirmed" } });
+  await delivery.getByText(/Check the delivery evidence first/).waitFor();
   assert.equal(await delivery.getByRole("link").count(), 0);
   for (const text of [note.comment, note.goal]) assert.equal(await dialog.getByText(text.trim()).textContent(), text);
 
-  await review(10, snapshot(2));
+  await review(11, snapshot(2));
+  assert.equal(await dialog.getByText("Routing advice", { exact: true }).count(), 0);
   await press("Retry same change");
-  await call(page, 11, url, command);
-  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls[7].body === window.dearBuildFixture.calls[11].body), true);
-  await reply(page, 11, 200, receipt);
-  await call(page, 12, url, read);
-  await reply(page, 12, 200, snapshot(2));
+  await call(page, 12, url, command);
+  assert.equal(await page.evaluate(() => window.dearBuildFixture.calls[7].body === window.dearBuildFixture.calls[12].body), true);
+  await reply(page, 12, 200, receipt);
+  await call(page, 13, url, read);
+  await reply(page, 13, 200, snapshot(2));
   await panel.getByText(/Assignment removed/).waitFor();
   await press("Back to features");
   await delivery.getByText(/Refresh delivery to check the latest assignment/).waitFor();
   assert.equal(await delivery.getByText(/Delivery was confirmed/).count(), 0);
-  assert.equal(await count(), 13);
+  assert.equal(await count(), 14);
+});
+
+test("routing advice uses the response’s own delivery evidence and requires a fresh check after a correction", async t => {
+  const { page, press, dialog, button, review, why, count } = await start(t, 390);
+  const delivery = dialog.getByRole("region", { name: "Delivery check" });
+  const idea = { ...currentRequest, disposition: "idea" };
+  const result = (classificationRevision: number, advice: string) =>
+    ({ eventId, classificationRevision, advice, delivery: unknownDelivery });
+  await review(3, snapshot(1));
+  await why.fill("Unsent reason");
+  await press("Back to features");
+  await press("Check delivery");
+  await call(page, 4, memory, routing);
+  await reply(page, 4, 200, { eventId, current: idea, delivery: unknownDelivery });
+  await delivery.getByText("Change 1 · Idea").waitFor();
+  await press("Preview routing");
+  await call(page, 5, memory, preview(1));
+  await reply(page, 5, 200, result(1, "idea"));
+  await delivery.getByText("You filed this as an idea. It requests no work.").waitFor();
+  await press("Preview routing");
+  await call(page, 6, memory, preview(1));
+  await delivery.getByText("Checking routing advice…").waitFor();
+  assert.equal(await delivery.getByText(/You filed this as an idea/).count(), 0);
+  await reply(page, 6, 409, { error: "Product memory conflict" });
+  await delivery.getByRole("alert").filter({ hasText: /Refresh delivery/ }).waitFor();
+  assert.equal(await button("Preview routing").isDisabled(), true);
+  await button("Preview routing").press("Enter");
+  assert.equal(await count(), 7);
+  await press("Refresh delivery");
+  await call(page, 7, memory, routing);
+  await reply(page, 7, 200, { eventId, current: { ...currentRequest, revision: 2 }, delivery: unknownDelivery });
+  await delivery.getByText("Change 2 · Request").waitFor();
+  await press("Preview routing");
+  await call(page, 8, memory, preview(2));
+  await reply(page, 8, 200, result(2, "incomplete"));
+  await delivery.getByText(/cannot verify all open work/).waitFor();
+
+  await press("Preview routing");
+  await call(page, 9, memory, preview(2));
+  await reply(page, 9, 200, { ...result(2, "delivery"), delivery: { ...possibleSend, relation: "superseded", state: "confirmed" } });
+  await delivery.getByText(/Check the delivery evidence first/).waitFor();
+  await delivery.getByText(/earlier classification 1.*Delivery was confirmed/).waitFor();
+  assert.deepEqual(await delivery.locator("dt").allTextContents(),
+    ["Current assignment at last check", "Routing advice", "Delivery evidence"]);
+  assert.equal(await delivery.getByText(/Routing is on hold/).count(), 0);
+  assert.equal(await delivery.getByRole("link").count(), 0);
+  assert.deepEqual(await delivery.getByRole("button").allTextContents(), ["Refresh delivery"]);
+  await review(10, snapshot(2));
+  assert.equal(await why.inputValue(), "Unsent reason");
+  await press("Refresh filing");
+  await call(page, 11, url, read);
+  await press("Back to features");
+  await delivery.getByText(/Refresh delivery to check the latest assignment/).waitFor();
+  assert.equal(await button("Refresh delivery").isDisabled(), true);
+  assert.equal(await button("Preview routing").isDisabled(), true);
+  assert.equal(await delivery.getByText(/Routing advice|Delivery was confirmed/).count(), 0);
+  await reply(page, 11, 200, snapshot(2));
+  await page.waitForFunction(() => [...document.querySelectorAll("button")]
+    .some(el => el.textContent === "Refresh delivery" && el.getAttribute("aria-disabled") === "false"));
+  assert.equal(await count(), 12);
+});
+
+test("routing preview requires a matching strict reply and drops obsolete advice after close", async t => {
+  const { page, press, dialog, button, count } = await start(t);
+  const delivery = dialog.getByRole("region", { name: "Delivery check" });
+  const data = { eventId, classificationRevision: 1, advice: "incomplete", delivery: unknownDelivery };
+  async function check(index: number, opener = "Refresh delivery") {
+    await press(opener);
+    await call(page, index, memory, routing);
+    await reply(page, index, 200, { eventId, current: currentRequest, delivery: unknownDelivery });
+    await delivery.getByText("Change 1 · Request").waitFor();
+    await press("Preview routing");
+    await call(page, index + 1, memory, preview(1));
+  }
+  await check(3, "Check delivery");
+  await press("Hide delivery check");
+  await reply(page, 4, 200, data);
+  await delivery.waitFor({ state: "detached" });
+  assert.equal(await button("Preview routing").count(), 0);
+  let index = 5;
+  for (const [status, response] of [
+    [200, { ...data, classificationRevision: 2 }],
+    [200, { ...data, eventId: otherEvent }],
+    [200, { ...data, advice: "suggest" }],
+    [200, { ...data, destination: "Private internal link" }],
+    [400, { error: "Private invalid input" }],
+    [503, { error: "Private unavailable" }],
+  ] as const) {
+    await check(index, index === 5 ? "Check delivery" : "Refresh delivery");
+    await reply(page, index + 1, status, response);
+    await delivery.getByRole("alert").filter({ hasText: /Refresh delivery before trying again/ }).waitFor();
+    assert.equal(await button("Preview routing").isDisabled(), true);
+    assert.equal(await delivery.getByText(/cannot verify|Private|Delivery evidence/).count(), 0);
+    index += 2;
+  }
+  await check(index);
+  await reply(page, index + 1, 200, null);
+  await dialog.getByText("This saved comment is unavailable.").waitFor();
+  assert.equal(await dialog.getByText(note.comment.trim()).count(), 0);
+  assert.equal(await button("Back to recent comments").evaluate(el => el === document.activeElement), true);
+  assert.equal(await count(), index + 2);
+});
+
+for (const status of [403, 404]) test(`late routing preview status ${status} clears the private view`, async t => {
+  const { page, press, dialog, button } = await start(t);
+  await press("Check delivery");
+  await call(page, 3, memory, routing);
+  await reply(page, 3, 200, { eventId, current: currentRequest, delivery: unknownDelivery });
+  await dialog.getByText("Change 1 · Request").waitFor();
+  await press("Preview routing");
+  await call(page, 4, memory, preview(1));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await reply(page, 4, status, "Private late response", true);
+  if (status === 403) {
+    await denied(page);
+    await pollingStopped(page, 5);
+  } else {
+    await page.getByText("Saved comments are unavailable.").waitFor();
+    assert.equal(await button("Saved comments").isDisabled(), true);
+  }
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
 });
 
 test("close and selection changes drop old delivery data, and null clears the selected note", async t => {

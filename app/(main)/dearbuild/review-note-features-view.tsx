@@ -42,12 +42,13 @@ const placements = {
   unknown: "The saved target gives no clear match.",
 } satisfies Record<ReviewFeature["placement"], string>;
 
-export function ReviewNoteFeaturesView({ eventId, session, disable, filing, missing, children }: {
+export function ReviewNoteFeaturesView({ eventId, session, disable, filing, missing, visible, children }: {
   eventId: string;
   session: ProductMemorySession;
   disable: () => void;
   filing: FilingSession;
   missing: () => void;
+  visible: boolean;
   children: ReactNode;
 }) {
   const [comparison, setComparison] = useState<Comparison>();
@@ -58,7 +59,7 @@ export function ReviewNoteFeaturesView({ eventId, session, disable, filing, miss
   const heading = useId();
   const inspecting = !!overview;
   const delivery = useCommentDelivery({
-    eventId, session, filing, disable, missing, comparisonPending: comparison?.status === "loading",
+    eventId, session, filing, disable, missing, visible, comparisonPending: comparison?.status === "loading",
     conflict: () => setComparison(previous => previous && { status: "changed" }),
   });
   const changed = overview && (overview.status === "loading" || overview.status === "ready") &&

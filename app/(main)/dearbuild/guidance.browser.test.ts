@@ -302,6 +302,28 @@ test("refresh, another original and a higher filing revision discard stale work"
   await ui.noCalls();
 });
 
+test("returning from guidance requires a fresh delivery check before previewing routing", async t => {
+  const ui = await start(t);
+  const { page, dialog, button, press, receive } = ui;
+  const delivery = { state: "unknown", reason: "held" };
+  await press("Check delivery");
+  await receive(memory, { action: "read-review-note-routing", eventId }, {
+    eventId, current: { revision: current.revision, disposition: current.disposition, target: { ...current.target, comparison: "matched" } },
+    delivery,
+  });
+  await dialog.getByText("Change 4 · Request").waitFor();
+  await press("Preview routing");
+  const check = await receive(memory, { action: "preview-review-note-routing", eventId, classificationRevision: current.revision });
+  await ui.show(pending());
+  await reply(page, check, 200, { eventId, classificationRevision: current.revision, advice: "incomplete", delivery });
+  await press("Back to original comment");
+  await focus(page, "Project guidance");
+  await dialog.getByText(/Refresh delivery to check the latest assignment/).waitFor();
+  assert.equal(await dialog.getByText(/cannot verify all open work/).count(), 0);
+  assert.equal(await button("Preview routing").isDisabled(), true);
+  await ui.noCalls();
+});
+
 test("recovers a lost share receipt after removal and keeps the original lookup separate", async t => {
   const ui = await start(t);
   const { page, dialog, button, press, receive } = ui;

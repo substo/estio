@@ -21,7 +21,7 @@ export function ReviewNoteGuidance({ eventId, session, authorize, missing, resto
   authorize: () => Promise<boolean>;
   missing: () => void;
   restoreFocus: () => void;
-  children: ReactNode;
+  children: (visible: boolean) => ReactNode;
 }) {
   const editor = useCommentGuidance({ eventId, session, authorize, missing });
   const { open, step, busy } = editor;
@@ -66,7 +66,7 @@ export function ReviewNoteGuidance({ eventId, session, authorize, missing, resto
 
   return <>
     <div hidden={open} className="space-y-3">
-      {children}
+      {children(!open)}
       {(!lookupUnavailable || (pending && !editor.disabled.has(pending.confirmation.kind))) &&
         <FormButton ref={trigger} size="sm" onClick={editor.show}>Project guidance</FormButton>}
     </div>

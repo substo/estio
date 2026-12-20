@@ -17,13 +17,13 @@ const empty = { reason: "", outcome: "" };
 export function useFilingSession(unavailable: boolean) {
   const { association, isDenied, filedComments } = useBuildRequests();
   const [records] = useState(() => new Map<string, Recovery>());
-  const [writes, setWrites] = useState(() => new Map<string, number>());
+  const [requests, setRequests] = useState(() => new Map<string, number>());
   const [disabled, setDisabled] = useState(false);
   const stopped = useRef(false);
   const memoryAvailable = useRef(!unavailable);
   useLayoutEffect(() => {
     memoryAvailable.current = !unavailable;
-    if (unavailable) setWrites(new Map());
+    if (unavailable) setRequests(new Map());
     return () => { memoryAvailable.current = false; };
   }, [unavailable]);
   useLayoutEffect(() => {
@@ -34,6 +34,7 @@ export function useFilingSession(unavailable: boolean) {
 
   async function send(input: LibraryAssociationRequest) {
     if (stopped.current) throw new Error("Filing unavailable");
+    countRequest(input.eventId, 1);
     try {
       return await association(input);
     } catch (error) {
@@ -44,11 +45,13 @@ export function useFilingSession(unavailable: boolean) {
         setDisabled(true);
       }
       throw error;
+    } finally {
+      countRequest(input.eventId, -1);
     }
   }
-  function countWrite(eventId: string, delta: number) {
+  function countRequest(eventId: string, delta: number) {
     if (!memoryAvailable.current || isDenied()) return;
-    setWrites(previous => {
+    setRequests(previous => {
       const next = new Map(previous);
       const count = (next.get(eventId) ?? 0) + delta;
       if (count > 0) next.set(eventId, count);
@@ -57,17 +60,11 @@ export function useFilingSession(unavailable: boolean) {
     });
   }
   async function submit(command: LibraryAssociationCommand) {
-    const { eventId } = command;
-    countWrite(eventId, 1);
-    try {
-      // The transport records validated receipts even after this editor closes.
-      return associationReceiptFor(command).parse(await send(command));
-    } finally {
-      countWrite(eventId, -1);
-    }
+    // The transport records validated receipts even after this editor closes.
+    return associationReceiptFor(command).parse(await send(command));
   }
   return { records, disabled, send, submit, available: () => !stopped.current, minimumRevision: filedComments.minimum,
-    writing: (eventId: string) => writes.has(eventId) };
+    pending: (eventId: string) => requests.has(eventId) };
 }
 export type FilingSession = ReturnType<typeof useFilingSession>;
 

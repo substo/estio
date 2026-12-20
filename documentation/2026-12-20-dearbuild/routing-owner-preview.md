@@ -1,6 +1,6 @@
 # DearBuild 4.3a — Preview routing for one saved Estio Library comment
 
-Base `db2b362a`. The [Product memory POST](../../app/api/build/product-memory/route.ts) keeps its existing default-off switch. The preview has no UI, storage, inspection or delivery operation.
+Base `db2b362a`. The [Product memory POST](../../app/api/build/product-memory/route.ts) keeps its existing default-off switch. The [Saved comments preview](routing-owner-preview-view.md) uses this read-only action.
 
 ## UI handoff for Sol
 
