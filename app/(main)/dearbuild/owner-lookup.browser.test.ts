@@ -626,6 +626,8 @@ for (const value of [
 test("an empty Product list has no creation actions, including with a forged URL selection", async t => {
   const page = await start(t, 390, "#raw-link", { ...lookup, products: [] });
   await page.getByText("No confirmed products yet.").waitFor();
+  await page.getByText("Private pilot · Read-only").waitFor();
+  await page.getByText(/This view cannot create or approve records/).waitFor();
   assert.equal(await button(page, "Find product").count(), 0);
   assert.equal(await draft(page).count(), 0);
   await noControls(page);

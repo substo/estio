@@ -71,6 +71,7 @@ export function OwnerLookupView({ initial }: { initial: OwnerLookup }) {
     <FormPage width="page" frame={false} className="min-w-0 grid-cols-1 [overflow-wrap:anywhere]">
       <header className="fm-page-head">
         <h1 className="fm-title fm-title--compact">DearBuild</h1>
+        <p className="text-sm text-muted-foreground">Private pilot · Read-only</p>
       </header>
       <section aria-labelledby="lookup-products-title" className="min-w-0 space-y-3">
         <h2 id="lookup-products-title" ref={heading} tabIndex={-1} className="text-lg font-semibold">Product</h2>
@@ -257,6 +258,10 @@ function LookupProducts({ products, refresh, followInitialLink, app, setApp, dra
         </FormButton>
       </li>)}
     </ul> : <p>{products.length ? "No confirmed products in this edition." : "No confirmed products yet."}</p>}
+
+    {!products.length && <p className="text-sm text-muted-foreground">
+      Search and guidance are available after the first feature or process is confirmed. This view cannot create or approve records.
+    </p>}
 
     {product && <section id="lookup-product-details" aria-labelledby="lookup-selection-title" className="space-y-3 rounded-lg border border-form-line p-4 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">

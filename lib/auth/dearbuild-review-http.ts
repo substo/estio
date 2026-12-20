@@ -18,7 +18,9 @@ const maxCookieBytes = 8192;
 const newCookieBytes = "; ".length + cookiePrefix.length + 32 + "=g.".length + 64;
 
 export function reviewEnabled() {
-  return process.env.DEARBUILD_REVIEW_ENABLED === "1" && process.env.DEARBUILD_REVIEW_ENVIRONMENT === "production";
+  const trial = process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
+  return (trial === undefined || trial === "0") &&
+    process.env.DEARBUILD_REVIEW_ENABLED === "1" && process.env.DEARBUILD_REVIEW_ENVIRONMENT === "production";
 }
 
 // Next's cookie map can silently keep only the last copy. Inspect the wire

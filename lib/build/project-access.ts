@@ -85,6 +85,7 @@ export function validBuildCredential(value: string | undefined): value is string
 }
 
 function bearerMatches(request: Request, role: "worker" | "external") {
+  if (ownerMode() !== "normal") return false;
   if (resolveHostBrand(request.headers.get("host"), getHostBrandConfig()) !== "estio") return false;
   const worker = process.env.BUILD_WORKER_HTTP_SECRET;
   const external = process.env.BUILD_EXTERNAL_SECRET;

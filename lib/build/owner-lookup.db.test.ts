@@ -6,7 +6,7 @@ import { jobSpec, proposalDraft } from "./contract";
 import { autoArchive } from "./conversations";
 import { ownerMemoryPage } from "./product-memory-api";
 import { ownerOverview } from "./product-overview-api";
-import { adminProject, BuildForbidden, getAdminProject } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, getWorkerBinding, getExternalProject } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { planKey } from "./talk-policy";
 
@@ -29,7 +29,8 @@ const feedback = (app: string) => ({ action: "feedback", submissionId: "private-
   eventId: "capture-" + app, expectedRevision: 0, text: "Original words for " + app, reason: "Original reason" });
 
 test("owner lookup trial through the actual handlers on private PostgreSQL", { skip: !bin }, async t => {
-  for (const key of [trial, identity, memory, "DEARBUILD_ASSOCIATION_REVIEW_KEY", "DEARBUILD_REVIEW_ENABLED"]) {
+  for (const key of [trial, identity, memory, "DEARBUILD_ASSOCIATION_REVIEW_KEY", "DEARBUILD_REVIEW_ENABLED",
+    "DEARBUILD_REVIEW_ENVIRONMENT", "BUILD_WORKER_HTTP_SECRET", "BUILD_EXTERNAL_SECRET", "BUILD_WORKER_ID"]) {
     const saved = process.env[key];
     delete process.env[key];
     t.after(() => { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; });
@@ -67,6 +68,51 @@ test("owner lookup trial through the actual handlers on private PostgreSQL", { s
   });
 
   const member = `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`;
+  await t.test("one-time enrollment requires a single linked Estio administrator and no previous membership", async () => {
+    const enroll = () => sql("-f", "prisma/migrations/20261220110000_dearbuild_lookup_owner/migration.sql");
+    const count = () => db.buildProjectMember.count();
+    process.env[trial] = "1";
+    sql("-c", `INSERT INTO "User" (id, "authRealm", "platformRole", "clerkId")
+      VALUES ('second','estio','PLATFORM_ADMIN',NULL), ('foreign','substo','PLATFORM_ADMIN','foreign')`);
+    enroll();
+    assert.equal(await count(), 0);
+    sql("-c", `UPDATE "User" SET "platformRole" = 'STANDARD' WHERE id = 'private-admin'`);
+    enroll();
+    assert.equal(await count(), 0);
+    sql("-c", `DELETE FROM "User" WHERE id = 'second'`);
+    enroll();
+    assert.equal(await count(), 0);
+    sql("-c", `UPDATE "User" SET "platformRole" = 'PLATFORM_ADMIN' WHERE id = 'private-admin'`);
+    enroll();
+    assert.equal(await count(), 1);
+    assert.deepEqual(await expect(get()), { mode: "lookup-only", products: [] });
+    sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt" = now()');
+    enroll();
+    await expect(get(), 403);
+    assert.equal(await count(), 1);
+    sql("-c", `DELETE FROM "BuildProjectMember"; DELETE FROM "User" WHERE id = 'foreign'`);
+    delete process.env[trial];
+  });
+
+  await t.test("lookup closes worker, external reports and Review even with valid settings", async () => {
+    const { reviewEnabled } = await import("../auth/dearbuild-review-http");
+    const worker = process.env.BUILD_WORKER_HTTP_SECRET = randomBytes(32).toString("hex");
+    const external = process.env.BUILD_EXTERNAL_SECRET = randomBytes(32).toString("hex");
+    process.env.BUILD_WORKER_ID = "test-worker";
+    process.env.DEARBUILD_REVIEW_ENABLED = "1";
+    process.env.DEARBUILD_REVIEW_ENVIRONMENT = "production";
+    const bearer = (secret: string) => new Request(url, { headers: { host: "estio.co", authorization: "Bearer " + secret } });
+    assert.ok(getWorkerBinding(bearer(worker)) && getExternalProject(bearer(external)) && reviewEnabled());
+    for (const setting of ["1", "invalid"]) {
+      process.env[trial] = setting;
+      assert.equal(getWorkerBinding(bearer(worker)), null);
+      assert.equal(getExternalProject(bearer(external)), null);
+      assert.equal(reviewEnabled(), false);
+    }
+    for (const key of [trial, "BUILD_WORKER_HTTP_SECRET", "BUILD_EXTERNAL_SECRET", "BUILD_WORKER_ID",
+      "DEARBUILD_REVIEW_ENABLED", "DEARBUILD_REVIEW_ENVIRONMENT"]) delete process.env[key];
+  });
+
   await t.test("an empty trial does not bootstrap the workspace", async () => {
     process.env[trial] = "1";
     sql("-c", member);
