@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
 import db from "../db";
@@ -6,8 +7,10 @@ import { pageRoute } from "./experience";
 import { inventoryRepository } from "./inventory-evidence";
 import { removedObservation } from "./pages";
 import { adminProject, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { observationId, validatePublicationRecord, type PublicationRecord } from "./publication-map-evidence";
+import { matches, verificationKey, type EvidenceKeys } from "./review-guidance-evidence";
 import { readLocalReleaseEvidence } from "./release-evidence";
-import { freezeImpactEvidence, instant, projectImpactRow, type ImpactAssociations } from "./release-impact-associations";
+import { freezeImpactEvidence, instant, inspectImpactRow, projectImpactRow, type ImpactAssociations } from "./release-impact-associations";
 import { previewReleaseImpact, verifyImpactInventory, type ReleaseImpactInput } from "./release-impact-preview";
 import { publication, type Publication } from "./release-publication";
 import { readReviewPublication } from "./review-publication-admission";
@@ -23,7 +26,7 @@ type Capture = {
   snapshot: ReleaseImpactInput["current"];
 };
 
-// No caller-supplied Product data, as-of time or deserialization path.
+// Only this module can issue a handle. Never persist one or accept a caller-supplied map.
 const captures = new WeakMap<Observation, Capture>();
 
 async function authorize(actor: BuildAdmin) {
@@ -56,12 +59,12 @@ async function opening(expected: Publication, tx?: Tx) {
   return { generation: gate.generation, previous };
 }
 
-type MapRead = Pick<ImpactAssociations, "nodes" | "edges"> & { observedAt: string; scannedAt: string };
+type MapRead = Pick<ImpactAssociations, "nodes" | "edges"> & Pick<PublicationRecord, "observedAt" | "scannedAt" | "complete">;
 
 // Admission requires READ COMMITTED. Take the entire map and its observation
 // time in ONE statement. Include even reversed and unconfirmed siblings.
 // An overflow must never turn a partial selection into a unique association.
-async function readMap(tx: Tx, projectId: string, scan: Scan, current: Publication) {
+async function readMap(tx: Tx, projectId: string, scan: Scan) {
   const pageIds = scan.files.filter(file => pageRoute(file.path)).map(file => file.id);
   const [row] = await tx.$queryRaw<MapRead[]>`
     WITH expected AS (
@@ -89,6 +92,8 @@ async function readMap(tx: Tx, projectId: string, scan: Scan, current: Publicati
     )
     SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "observedAt",
       worker->>'scannedAt' AS "scannedAt",
+      jsonb_build_object('pages', cardinality(${pageIds}::text[]),
+        'nodes', (SELECT count(*) FROM subjects), 'edges', (SELECT count(*) FROM links)) AS complete,
       (SELECT jsonb_agg(s ORDER BY id) FROM subjects s) AS nodes,
       COALESCE((SELECT jsonb_agg(l ORDER BY id) FROM links l), '[]') AS edges
     FROM "BuildControl" WHERE "projectId" = ${projectId} AND id = 'build' AND worker->>'head' = ${scan.head}
@@ -104,19 +109,77 @@ async function readMap(tx: Tx, projectId: string, scan: Scan, current: Publicati
         SELECT FROM imports i FULL JOIN uses u USING (src, dst)
         WHERE u.src IS NULL OR (i.src IS NULL AND u.basis = 'build-static-import')
       )`;
-  if (!row || row.nodes.length > 5000 || row.edges.length > 5000 ||
-      instant(row.observedAt) < instant(current.at) || instant(row.scannedAt) > instant(row.observedAt)) throw new Error();
-  const ids = new Set(row.nodes.map(node => node.id));
-  if (row.nodes.some(node => node.projectId !== projectId) ||
-      row.edges.some(edge => edge.projectId !== projectId || !ids.has(edge.fromId) || !ids.has(edge.toId))) throw new Error();
-  const product = { publication: current, nodes: row.nodes.map(projectImpactRow), edges: row.edges };
-  return { observedAt: row.observedAt, product };
+  if (!row || row.nodes.length > 5000 || row.edges.length > 5000) throw new Error();
+  return { ...row, nodes: row.nodes.map(inspectImpactRow) };
 }
 
-/** Disconnected reader. Only the currently admitted publication can be observed. */
-export async function observePublicationMap(actor: BuildAdmin, expected: Publication, input: Scan): Promise<Observation | null> {
+function issue(data: PublicationRecord): Observation {
+  const { projectId, generation, previous, current, observedAt, scan, evidence, nodes, edges } = data;
+  const product = { publication: current, nodes: nodes.map(projectImpactRow), edges };
+  const handle = freezeImpactEvidence({ observedAt, publication: current });
+  captures.set(handle, freezeImpactEvidence({ projectId, generation, previous,
+    snapshot: { publication: current, scan, evidence, product } }));
+  return handle;
+}
+
+type Retention = { id: string; keys: EvidenceKeys };
+type Stored = { key_id: string; body: string; seal: string };
+
+function signature(key: EvidenceKeys["active"], projectId: string, id: string, body: string) {
+  return createHmac("sha256", key.key)
+    .update(JSON.stringify(["publication-map-v1", key.id, projectId, id])).update(body).digest("hex");
+}
+
+async function storageAccess(tx: Tx) {
+  const rows = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM pg_catalog.pg_roles r, pg_catalog.pg_class t
+    WHERE session_user = 'estio_review_app' AND current_user = session_user AND r.rolname = session_user
+      AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolbypassrls OR r.rolinherit OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication)
+      AND NOT EXISTS (SELECT FROM pg_catalog.pg_auth_members m WHERE r.oid IN (m.roleid, m.member))
+      AND NOT has_schema_privilege(r.oid, 'publication_history', 'CREATE')
+      AND t.oid = 'publication_history.observation'::regclass AND t.relowner <> r.oid AND t.relrowsecurity
+      AND EXISTS (SELECT FROM pg_catalog.pg_trigger g WHERE g.tgrelid = t.oid AND g.tgenabled IN ('O','A')
+        AND g.tgname = 'immutable' AND g.tgfoid = 'public.build_reject_review_note_mutation()'::regprocedure)
+      AND NOT EXISTS (SELECT FROM aclexplode(t.relacl) a WHERE a.grantee <> t.relowner
+        AND (a.grantee <> r.oid OR a.is_grantable OR a.privilege_type NOT IN ('SELECT','INSERT')))
+      AND NOT EXISTS (SELECT FROM pg_catalog.pg_attribute c WHERE c.attrelid = t.oid AND c.attacl IS NOT NULL)`;
+  if (rows.length !== 1) throw new Error();
+}
+
+async function stored(tx: Tx, projectId: string, { id, keys }: Retention) {
+  const rows = await tx.$queryRaw<Stored[]>`
+    SELECT key_id, body, seal FROM publication_history.observation
+    WHERE project = ${projectId} AND observation_id = ${id}::uuid`;
+  if (!rows.length) return null;
+  const [{ key_id, body, seal }] = rows;
+  const key = verificationKey(keys, key_id);
+  if (rows.length !== 1 || !key || Buffer.byteLength(body) > 16 * 1024 * 1024 ||
+      !matches(signature(key, projectId, id, body), seal)) throw new Error();
+  return validatePublicationRecord(projectId, JSON.parse(body));
+}
+
+async function append(tx: Tx, retention: Retention, data: PublicationRecord) {
+  const { id, keys } = retention;
+  const { projectId } = data;
+  const key = keys.active;
+  verificationKey(keys, key.id);
+  const body = JSON.stringify(data);
+  if (Buffer.byteLength(body) > 16 * 1024 * 1024) throw new Error();
+  const seal = signature(key, projectId, id, body);
+  const inserted = await tx.$executeRaw`
+    INSERT INTO publication_history.observation (project, observation_id, key_id, body, seal)
+    VALUES (${projectId}, ${id}::uuid, ${key.id}, ${body}, ${seal})
+    ON CONFLICT (project, observation_id) DO NOTHING`;
+  // A concurrent winner may only become visible in the next statement.
+  const winner = await stored(tx, projectId, retention);
+  if (!winner || (inserted && !isDeepStrictEqual(winner, data))) throw new Error();
+  return winner;
+}
+
+async function capture(actor: BuildAdmin, expected: Publication, input: Scan, retention?: Retention): Promise<Observation | null> {
   try {
-    const projectId = projectIdOf(adminProject(actor, "read"));
+    const projectId = projectIdOf(adminProject(actor, retention ? "write" : "read"));
+    if (retention) observationId.parse(retention.id);
     const evidence = process.env.BUILD_INVENTORY_EVIDENCE;
     if (!evidence) return null;
     const { scan, identity } = verifyImpactInventory(projectId,
@@ -127,20 +190,66 @@ export async function observePublicationMap(actor: BuildAdmin, expected: Publica
       if (!isDeepStrictEqual(start, await opening(identity, tx)) ||
           process.env.BUILD_INVENTORY_EVIDENCE !== evidence) throw new Error();
     };
-    const { observedAt, product } = await db.$transaction(async tx => {
+    const data = await db.$transaction(async tx => {
       await checkOperator(tx, actor, "before");
       await registration(tx, projectId);
       await recheck(tx);
-      const map = await readMap(tx, projectId, scan, identity);
+      if (retention) await storageAccess(tx);
+      let map = retention && await stored(tx, projectId, retention);
+      if (!map) {
+        map = validatePublicationRecord(projectId, {
+          version: 1, scanner: "dearbuild-v1", validation: 1, environment: "production",
+          projectId, repository: inventoryRepository, ...start, current: identity, scan, evidence,
+          ...await readMap(tx, projectId, scan),
+        });
+        if (retention) map = await append(tx, retention, map);
+      }
+      if (map.generation !== start.generation || !isDeepStrictEqual(map.previous, start.previous) ||
+          !isDeepStrictEqual(map.current, identity) || !isDeepStrictEqual(map.scan, scan) ||
+          map.evidence !== evidence) throw new Error();
+      if (retention) {
+        await storageAccess(tx);
+        await authorize(actor);
+        adminProject(actor, "write");
+      }
       await checkOperator(tx, actor, "lock");
       await recheck(tx);
       return map;
     }, { isolationLevel: "ReadCommitted" });
     await recheck();
     await authorize(actor);
-    const handle = freezeImpactEvidence({ observedAt, publication: identity });
-    captures.set(handle, freezeImpactEvidence({ projectId, ...start, snapshot: { publication: identity, scan, evidence, product } }));
-    return handle;
+    return issue(data);
+  } catch {
+    return null;
+  }
+}
+
+/** Disconnected reader. Only the currently admitted publication can be observed. */
+export function observePublicationMap(actor: BuildAdmin, expected: Publication, input: Scan) {
+  return capture(actor, expected, input);
+}
+
+/** Supply a new server UUID per intended observation. Reuse it only for an exact retry. */
+export function retainPublicationMap(actor: BuildAdmin, keys: EvidenceKeys, id: string, expected: Publication, input: Scan) {
+  return capture(actor, expected, input, { id, keys });
+}
+
+/** Read history by ID, even after a switch. Never consult today's Product, pin or gate. */
+export async function loadPublicationMap(actor: BuildAdmin, keys: EvidenceKeys, id: string): Promise<Observation | null> {
+  try {
+    const projectId = await authorize(actor);
+    observationId.parse(id);
+    const data = await db.$transaction(async tx => {
+      await checkOperator(tx, actor, "before");
+      await registration(tx, projectId);
+      await storageAccess(tx);
+      const record = await stored(tx, projectId, { id, keys });
+      await checkOperator(tx, actor, "lock");
+      await storageAccess(tx);
+      return record;
+    }, { isolationLevel: "ReadCommitted" });
+    await authorize(actor);
+    return data && issue(data);
   } catch {
     return null;
   }

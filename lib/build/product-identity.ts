@@ -9,8 +9,8 @@ type Edge = ReturnType<typeof edgeSpec.parse>;
 /** A scoped, joined BuildEdge and the related node. Operations use existing resources. */
 type ProductLink = Scope & {
   id: string;
-  spec: Pick<NodeSpec, "observed" | "route" | "freshness" | "sourceRevision" | "evidenceRevision" | "checks"> &
-    { kind: "page" | "resource" | "rule" };
+  spec: Pick<NodeSpec, "observed" | "route" | "freshness" | "sourceRevision" | "evidenceRevision"> &
+    { checks: Pick<NodeSpec["checks"], "length">; kind: "page" | "resource" | "rule" };
   relation: Edge["kind"];
   evidence: Edge["evidence"];
 };

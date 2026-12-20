@@ -29,6 +29,7 @@ const admission = migration("20261220050000_dearbuild_publication_admission");
 const guidanceAdmission = migration("20261220060000_dearbuild_guidance_admission");
 const guidanceShare = migration("20261220080000_dearbuild_guidance_share");
 const guidanceEvidence = migration("20261220070000_dearbuild_guidance_evidence");
+const publicationMap = migration("20261220090000_dearbuild_publication_map");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -509,6 +510,28 @@ function installEvidence(db, all) {
   assert.deepEqual(snapshot(db, all, false), before);
 }
 
+function checkPublicationMap(db) {
+  assert.equal(sql(db, `SELECT relrowsecurity AND NOT EXISTS (SELECT FROM publication_history.observation)
+    AND NOT EXISTS (SELECT FROM aclexplode(relacl) WHERE grantee <> relowner)
+    AND NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = t.oid)
+    AND EXISTS (SELECT FROM pg_trigger WHERE tgrelid = t.oid AND tgname = 'immutable' AND tgenabled = 'O')
+    AND NOT has_schema_privilege('legacy','publication_history','USAGE')
+    FROM pg_class t WHERE t.oid = 'publication_history.observation'::regclass`), "t");
+}
+
+function installPublicationMap(db, all) {
+  const before = snapshot(db, all, false);
+  const source = fs.readFileSync(publicationMap, "utf8");
+  sql(db, "ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO legacy");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, "SELECT to_regnamespace('publication_history') IS NULL"), "t");
+  apply(db, publicationMap);
+  sql(db, "ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM legacy");
+  rejected(db, source, "already exists");
+  checkPublicationMap(db);
+  assert.deepEqual(snapshot(db, all, false), before);
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -671,6 +694,7 @@ async function main() {
     all.push("BuildGuidancePermit", "BuildReviewGuidanceReview");
     installAdmission(db, all);
     installEvidence(db, all);
+    installPublicationMap(db, all);
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
@@ -696,11 +720,16 @@ async function main() {
       checkClosedAdmission("after_restore");
       checkGuidanceAdmission("after_restore");
       checkEvidence("after_restore");
+      checkPublicationMap("after_restore");
       checkGuidanceAdmission("after_restore", "guidance_evidence.sample_share()");
       run("createdb", "filtered");
       run("pg_restore", "-e", "--no-acl", "--schema=public", "--schema=studio", "-d", "filtered", "after.dump");
       assert.equal(sql("filtered", "SELECT to_regnamespace('guidance_evidence') IS NULL"), "t");
       assert.deepEqual(snapshot("filtered", all, false), snapshot(db, all, false));
+      assert.equal(sql("filtered", "SELECT to_regnamespace('publication_history') IS NULL"), "t");
+      sql("filtered", "CREATE SCHEMA publication_history");
+      run("pg_restore", "-e", "--no-acl", "--schema=publication_history", "-d", "filtered", "after.dump");
+      checkPublicationMap("filtered");
       sql("filtered", "CREATE SCHEMA guidance_evidence");
       run("pg_restore", "-e", "--no-acl", "--schema=guidance_evidence", "-d", "filtered", "after.dump");
       checkEvidence("filtered");

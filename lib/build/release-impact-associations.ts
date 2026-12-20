@@ -1,9 +1,10 @@
+import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { classifySubstoRoute, dearBuildRoute, isLegacyWebsitePath } from "../auth/host-routing-policy";
 import { isEstioAppPath, isEstioWebsiteSessionPath } from "../auth/estio-public-site-policy";
-import { edgeSpec, featureId, id, nodeSpec } from "./contract";
+import { edgeSpec, featureId, id, nodeSpec, primaryArea, productName } from "./contract";
 import { pageRoute } from "./experience";
-import { activePage } from "./pages";
+import { activePage, removedObservation } from "./pages";
 import { resolveProductIdentity } from "./product-identity";
 import { pageFeatureLimit } from "./product-identity-api";
 import type { Publication } from "./release-publication";
@@ -62,38 +63,74 @@ export function freezeImpactEvidence<T>(value: T): T {
   return value;
 }
 
-// Validate the full contract before dropping unrelated Product text, aliases
-// and actor IDs. Only the exact in-memory row can reuse this projection.
+// V1 keeps only the facts used by association checks and the confirmed
+// feature label at this revision. Never retain check text or attribution.
+const revision = z.number().int().positive().max(2147483647);
+const source = z.string().min(1).max(4000);
+export const impactRowEvidence = z.object({
+  projectId: id, id, revision,
+  spec: z.object({
+    kind: z.enum(["page", "feature", "process", "resource", "rule", "reference"]),
+    app: z.enum(["both", "estio", "substo"]),
+    coverage: z.enum(["unknown", "inferred", "confirmed"]), watch: z.boolean(),
+    observed: z.enum(["Tracked source; ", removedObservation, ""]),
+    route: z.string().max(400).nullable(), sourceRefs: z.array(source).max(40), sourceRevision: source,
+    freshness: z.enum(["unknown", "stale", "verified"]), evidenceRevision: source.nullable(),
+    checks: z.object({ length: z.number().int().min(0).max(30) }).strict(),
+    productIdentity: z.object({
+      name: productName, primaryArea,
+      confirmations: z.array(z.object({ at: z.string().datetime(), revision }).strict()).min(1).max(32),
+    }).strict().nullable(),
+  }).strict(),
+}).strict().superRefine(({ spec }, ctx) => {
+  const identity = spec.productIdentity;
+  if ((identity && (spec.kind !== "feature" || spec.coverage !== "confirmed" || spec.watch ||
+      identity.confirmations.some((c, i, all) => i && c.revision <= all[i - 1].revision))) ||
+      (spec.freshness === "verified" && (!spec.checks.length || spec.evidenceRevision !== spec.sourceRevision)))
+    ctx.addIssue({ code: "custom", message: "Invalid association evidence" });
+});
+
 function projectSpec(raw: unknown) {
   const { kind, app, name, coverage, productIdentity, watch, observed, route, sourceRefs,
     sourceRevision, freshness, evidenceRevision, checks } = nodeSpec.parse(raw);
-  return { kind, app, name, coverage, watch: !!watch, observed, route, sourceRefs,
-    sourceRevision, freshness, evidenceRevision, checks: checks.slice(0, 1),
-    productIdentity: productIdentity && {
-      primaryArea: productIdentity.primaryArea,
+  return { kind, app, coverage, watch: !!watch,
+    observed: observed.startsWith("Tracked source; ") ? "Tracked source; " : observed === removedObservation ? removedObservation : "",
+    route: route ?? null, sourceRefs, sourceRevision, freshness, evidenceRevision: evidenceRevision ?? null,
+    checks: { length: checks.length },
+    productIdentity: kind === "feature" && productIdentity ? {
+      name, primaryArea: productIdentity.primaryArea,
       confirmations: productIdentity.confirmations.map(({ at, revision }) => ({ at, revision })),
-    } };
+    } : null };
+}
+
+export function inspectImpactRow({ projectId, id, revision, spec }: Row) {
+  return { projectId, id, revision, spec: projectSpec(spec) };
 }
 
 const projected = new WeakMap<Row, ReturnType<typeof projectSpec>>();
 
-export function projectImpactRow({ projectId, id, revision, spec }: Row): Row {
+// Only verified historical inputs take this path. Raw preview inputs still
+// have to satisfy nodeSpec. Neither row handles nor their WeakMap are stored.
+export function projectImpactRow(input: z.infer<typeof impactRowEvidence>): Row {
+  const { projectId, id, revision, spec } = impactRowEvidence.parse(input);
   const row = Object.freeze({ projectId, id, revision, spec: null });
-  projected.set(row, freezeImpactEvidence(projectSpec(spec)));
+  projected.set(row, freezeImpactEvidence(spec));
   return row;
 }
 
 function node(row: Row | undefined) {
   if (!row || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new Error();
-  return { id: row.id, revision: row.revision, spec: projected.get(row) ?? projectSpec(row.spec) };
+  const spec = projected.get(row) ?? projectSpec(row.spec);
+  return { id: row.id, revision: row.revision,
+    spec: { ...spec, route: spec.route ?? undefined, evidenceRevision: spec.evidenceRevision ?? undefined } };
 }
 
 function association(projectId: string, app: Edition, page: ReturnType<typeof node>, edge: Edge,
   target: ReturnType<typeof node>, at: string): Subject | undefined {
-  const { kind, name, coverage, productIdentity, app: scope } = target.spec;
+  const { kind, coverage, productIdentity, app: scope } = target.spec;
   if (kind !== "feature" || !productIdentity || !featureId.safeParse(target.id).success) throw new Error();
   if (scope !== "both" && scope !== app) return;
-  const { confirmations, primaryArea } = productIdentity;
+  const { confirmations, primaryArea, name } = productIdentity;
   if (confirmations.at(-1)!.revision > target.revision) throw new Error();
   let last = "";
   for (const confirmation of confirmations) {
