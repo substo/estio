@@ -30,6 +30,7 @@ const guidanceAdmission = migration("20261220060000_dearbuild_guidance_admission
 const guidanceShare = migration("20261220080000_dearbuild_guidance_share");
 const guidanceEvidence = migration("20261220070000_dearbuild_guidance_evidence");
 const publicationMap = migration("20261220090000_dearbuild_publication_map");
+const reportedSelection = migration("20261220100000_dearbuild_reported_selection");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -532,6 +533,31 @@ function installPublicationMap(db, all) {
   assert.deepEqual(snapshot(db, all, false), before);
 }
 
+// This database already has a note, filing and Product history. Compare all
+// existing values and exercise an actual older writer after the migration.
+async function installReportedSelection(db, all, Prior) {
+  const before = snapshot(db, all, false);
+  const source = fs.readFileSync(reportedSelection, "utf8");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.deepEqual(snapshot(db, all, false), before);
+  apply(db, reportedSelection);
+  rejected(db, source, "already exists");
+  const notes = before[all.indexOf("BuildReviewNote")];
+  assert.ok(notes.length);
+  for (const note of notes) note.selectionSource = null;
+  assert.deepEqual(snapshot(db, all, false), before);
+  if (!Prior) return;
+  const prior = new Prior({ datasourceUrl: url(db, "pre_association") });
+  try {
+    const { recordedAt, ...original } = await prior.buildReviewNote.findFirstOrThrow();
+    assert.equal("selectionSource" in original, false);
+    const eventId = "abcdef01-2345-4678-9abc-000000000005";
+    await prior.buildReviewNote.create({ data: { ...original, eventId } });
+    assert.equal(sql(db, 'SELECT count("selectionSource") FROM "BuildReviewNote"'), "0");
+    console.log("Prior writer saved an unlabelled original after the selection migration");
+  } finally { await prior.$disconnect(); }
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -695,6 +721,8 @@ async function main() {
     installAdmission(db, all);
     installEvidence(db, all);
     installPublicationMap(db, all);
+    apply(db, reportedSelection);
+    if (db === "populated") await installReportedSelection("pre_association", all, PreAssociation);
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,

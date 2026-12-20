@@ -26,7 +26,7 @@ import {
 import { collectLaunch, consumeLaunch, reserveLaunch } from "./review-launch-storage";
 import type { Publication } from "./release-publication";
 import { bindLibraryCapture, type VerifyLibraryCapture } from "./review-note-capture";
-import { reviewNoteColumns } from "./review-note-storage";
+import { reviewNoteColumns, reviewNoteReceiptWhere } from "./review-note-storage";
 import { checkOperator } from "./store";
 
 const pilot = Object.freeze({
@@ -730,7 +730,7 @@ async function submitNote(request: Request, source: NoteSource) {
           // Match every column, including nulls and both digests, in PostgreSQL.
           // No part of a mismatched winner needs to leave the database.
           row = await tx.buildReviewNote.findUniqueOrThrow({
-            where: { projectId_eventId: { projectId, eventId }, ...data }, select,
+            where: reviewNoteReceiptWhere(projectId, data), select,
           });
         }
         receipt = Object.freeze({ eventId, recordedAt: row.recordedAt.toISOString() });

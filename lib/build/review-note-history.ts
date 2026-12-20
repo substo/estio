@@ -7,7 +7,7 @@ import { associationPath, type OwnerPostPath } from "../auth/host-routing-policy
 import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
-import { recentReviewNoteLimit } from "./review-history-api";
+import { recentReviewNoteLimit, type ReviewNoteDetail } from "./review-history-api";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
 import { checkOperator, lockBuildLedger } from "./store";
@@ -120,7 +120,7 @@ export function recentLibraryReviewNotes(entry?: ReviewHistoryEntry) {
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */
 export function readLibraryReviewNote(eventId: string, entry?: ReviewHistoryEntry) {
-  return withLibraryReviewNote(eventId, async (_tx, _projectId, note) => note, entry);
+  return readAsAuthor(entry, (tx, scope) => savedNote(tx, scope, eventId, "detail"), "RepeatableRead");
 }
 
 export type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"> & {
@@ -138,11 +138,13 @@ export function withLibraryReviewNote<T>(eventId: string, project: (
   }, "RepeatableRead");
 }
 
-async function savedNote(tx: Tx, scope: Scope, eventId: string): Promise<SavedNote | null> {
+// Shared filing, comparison, routing and guidance inputs keep their original keys.
+async function savedNote(tx: Tx, scope: Scope, eventId: string, projection: "shared" | "detail" = "shared"): Promise<ReviewNoteDetail> {
   if (!isLibraryReviewEventId(eventId)) throw new BuildForbidden();
   const row = await tx.buildReviewNote.findUnique({
     where: { projectId_eventId: { projectId: scope.projectId, eventId }, ...scope },
     select: {
+      selectionSource: projection === "detail",
       eventId: true, recordedAt: true, comment: true, goal: true, releaseRevision: true, buildId: true,
       routeTemplate: true, viewportClass: true, kind: true, placementKey: true, placementVersion: true,
       pointX: true, pointY: true, frame: true, regionLeft: true, regionTop: true, regionRight: true, regionBottom: true,
@@ -160,7 +162,10 @@ async function savedNote(tx: Tx, scope: Scope, eventId: string): Promise<SavedNo
   } : { kind, ...page };
   const note = normalizeLibraryReviewNote({ eventId: row.eventId, comment, ...(goal !== null && { goal }), selection });
   if (!note) throw new BuildForbidden();
+  const selectionSource = projection === "detail" ? row.selectionSource : null;
+  if (selectionSource !== null && selectionSource !== "reviewer-reported") throw new BuildForbidden();
   return {
+    ...(selectionSource && { selectionSource }),
     ...note, recordedAt: row.recordedAt.toISOString(), edition: scope.editionKey,
     origin: scope.origin, environment: scope.environment,
     release: { revision: row.releaseRevision, buildId: row.buildId },

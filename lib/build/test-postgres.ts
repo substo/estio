@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import type { TestContext } from "node:test";
+import type { BuildReviewNote } from "@prisma/client";
+
+// Compare every original field with a client generated before selectionSource.
+export function legacyNoteFields({ selectionSource, ...original }: BuildReviewNote) {
+  assert.equal(selectionSource, null);
+  return original;
+}
 
 // Never accept a database URL. Each test process gets its own private Unix socket.
 export async function buildTestDatabase(t: TestContext, bin: string, restrictedOwner: boolean | "admission" = false) {
@@ -64,6 +71,7 @@ export async function buildTestDatabase(t: TestContext, bin: string, restrictedO
       ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT EXECUTE ON FUNCTIONS TO serving`);
     installAdmission();
   }
+  sql(...owner, "-f", "prisma/migrations/20261220100000_dearbuild_reported_selection/migration.sql");
   const login = restrictedOwner === "admission" ? "estio_review_app" : "fixture";
   const url = `postgresql://${login}@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;

@@ -7,6 +7,7 @@ import { ownerMemoryPage, ownerMemoryReceipt, type OwnerMemoryRequest } from "./
 import { BuildForbidden } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { scanSources, sourceFileId } from "./scanner";
+import { legacyNoteFields } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const file = "app/(main)/studio/(tenant)/library/page.tsx", pageId = sourceFileId(file);
@@ -362,7 +363,7 @@ test("Library filing and an independent owner decision on disposable PostgreSQL"
       const rollback = new Prior({ datasourceUrl: url });
       try {
         assert.equal("buildReviewNoteAssociation" in rollback, false);
-        assert.deepEqual(await rollback.buildReviewNote.findMany(), [original]);
+        assert.deepEqual(await rollback.buildReviewNote.findMany(), [legacyNoteFields(original)]);
         const older = await rollback.buildMemoryEvent.findMany({ orderBy: { position: "asc" } });
         assert.deepEqual(older, rows);
         assert.equal(verifyOwnerJournal(scope, older).current[0].revision, 4);

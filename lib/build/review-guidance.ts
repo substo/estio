@@ -94,7 +94,10 @@ async function originalFiling(tx: Tx, scope: AssociationScope, revision: number)
   if (!capture || !filing || filings.length !== revision || filings.some((r, i) =>
     r.expectedRevision !== i || r.revision !== i + 1 || r.authorId !== authorId || r.editionKey !== editionKey))
     throw new BuildForbidden();
-  return { capture, filings, filing };
+  // Issuance and the original seal include the full capture. A new null key
+  // would invalidate every pre-migration reference and signed original.
+  const { selectionSource, ...legacy } = capture;
+  return { capture: selectionSource === null ? legacy : capture, filings, filing };
 }
 
 type PrivateOriginal = { submission: string; name: string; purpose: string; app: string;

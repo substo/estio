@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import type { BuildReviewNote } from "@prisma/client";
+import { publication } from "./release-publication";
 import { normalizeLibraryReviewNote } from "./review-note";
 
 // A storage projection, never proof of authority. The caller must independently
@@ -15,9 +16,28 @@ type Capture = {
   release: { revision: string; buildId: string; fingerprint: string; at: string; slot: "blue" | "green" };
 };
 
+type Columns = Omit<BuildReviewNote, "recordedAt" | "selectionSource"> & { selectionSource?: "reviewer-reported" };
+
+// Preserve the original insert column list, including for column-restricted writers.
+export function reviewNoteColumns(bytes: Uint8Array, capture: Capture) {
+  return columns(bytes, capture, null);
+}
+
+// Only a trusted server caller can choose this projection. No Note field selects it.
+export function reportedReviewNoteColumns(bytes: Uint8Array, capture: Capture) {
+  if (capture.projectId !== "estio-pilot" || capture.editionKey !== "estio" || capture.origin !== "https://estio.co" ||
+      capture.environment !== "production" || !publication.safeParse(capture.release).success) return;
+  return columns(bytes, capture, "reviewer-reported");
+}
+
+// An omitted insert column must still be compared on receipt recovery.
+export function reviewNoteReceiptWhere(projectId: string, data: Columns) {
+  return { projectId_eventId: { projectId, eventId: data.eventId }, ...data, selectionSource: data.selectionSource ?? null };
+}
+
 // Use the exact bounded body from the server reader, before reserialization.
 // Keep only normalized public placement data, original prose and private digests.
-export function reviewNoteColumns(bytes: Uint8Array, capture: Capture): Omit<BuildReviewNote, "recordedAt"> | undefined {
+function columns(bytes: Uint8Array, capture: Capture, selectionSource: "reviewer-reported" | null): Columns | undefined {
   if (bytes.length > 64 * 1024) return;
   const { projectId, reviewerId, editionKey, origin, environment, sessionVerifier, release } = capture;
   if (!/^[0-9a-f]{64}$/.test(sessionVerifier) || !release || !Number.isFinite(Date.parse(release.at)) ||
@@ -47,11 +67,13 @@ export function reviewNoteColumns(bytes: Uint8Array, capture: Capture): Omit<Bui
   // Event-specific binding. Do not copy the ticket verifier or a cross-note
   // session identifier. Preserve publication precision even across a rebuild.
   const captureBinding = createHmac("sha256", Buffer.from(sessionVerifier, "hex")).update(JSON.stringify([
-    "dearbuild.review-note.v1", projectId, eventId, reviewerId, editionKey, origin, environment, routeTemplate,
+    ...(selectionSource ? ["dearbuild.review-note.v2", selectionSource, requestFingerprint] : ["dearbuild.review-note.v1"]),
+    projectId, eventId, reviewerId, editionKey, origin, environment, routeTemplate,
     release.revision, release.buildId, release.fingerprint, release.at, release.slot,
   ])).digest("hex");
   return {
     projectId, eventId, reviewerId, editionKey, origin, environment, requestFingerprint, captureBinding,
+    ...(selectionSource && { selectionSource }),
     releaseRevision: release.revision, buildId: release.buildId, sourceFingerprint: release.fingerprint,
     comment, goal: goal ?? null, routeTemplate, viewportClass, kind: selection.kind,
     placementKey: placement?.key ?? null, placementVersion: placement?.version ?? null,

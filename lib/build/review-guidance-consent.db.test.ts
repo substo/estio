@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import type { BuildMemoryEvent, Prisma, PrismaClient } from "@prisma/client";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
+import { legacyNoteFields } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const previous = process.env.DEARBUILD_TEST_PRE_CONSENT_CLIENT;
@@ -207,7 +208,7 @@ test("private Library consent binds both immutable histories", { skip: !bin }, a
     const prior = new Prior({ datasourceUrl: url.replace("fixture@", "pre_consent@") });
     try {
       assert.equal("buildReviewGuidanceConsent" in prior, false);
-      assert.deepEqual(await prior.buildReviewNote.findMany(), before[0]);
+      assert.deepEqual(await prior.buildReviewNote.findMany(), before[0].map(legacyNoteFields));
       assert.deepEqual(await prior.buildReviewNoteAssociation.findMany({ orderBy: { revision: "asc" } }), before[1]);
       assert.deepEqual(await prior.buildMemoryEvent.findMany({ orderBy: { position: "asc" } }), before[2]);
       await assert.rejects(prior.$queryRawUnsafe('SELECT * FROM "BuildReviewGuidanceConsent"'), /permission denied/);

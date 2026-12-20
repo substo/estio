@@ -4460,6 +4460,7 @@ model BuildReviewNote {
   sourceFingerprint  String
   captureBinding     String
   requestFingerprint String
+  selectionSource    String?
   recordedAt         DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
   comment            String
   goal               String?

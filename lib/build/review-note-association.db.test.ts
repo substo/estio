@@ -5,6 +5,7 @@ import type { PrismaClient } from "@prisma/client";
 import { BuildForbidden } from "./project-access";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 import { scanSources, sourceFileId } from "./scanner";
+import { legacyNoteFields } from "./test-postgres";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const projectId = "estio-pilot", eventId = randomUUID(), otherEvent = randomUUID();
@@ -390,7 +391,7 @@ test("original owner reviews and corrects one Library observation", { skip: !bin
       const rollback = new Prior({ datasourceUrl: url });
       try {
         assert.equal("buildReviewNoteAssociation" in rollback, false);
-        assert.deepEqual(await rollback.buildReviewNote.findMany({ orderBy: { eventId: "asc" } }), original);
+        assert.deepEqual(await rollback.buildReviewNote.findMany({ orderBy: { eventId: "asc" } }), original.map(legacyNoteFields));
         t.diagnostic("Pre-association reader matched the original notes");
       } finally { await rollback.$disconnect(); }
     }

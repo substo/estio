@@ -40,6 +40,7 @@ const selection = z.unknown().transform((input, ctx) => {
 const prose = z.string().refine(isLibraryReviewProse);
 export const reviewNoteDetail = z.object({
   eventId, recordedAt, comment: prose, goal: prose.optional(), selection,
+  selectionSource: z.literal("reviewer-reported").optional(),
   origin: z.literal("https://estio.co"), edition: z.literal("estio"), environment: z.literal("production"),
   release: z.object({ revision: z.string().regex(/^[0-9a-f]{40}$/), buildId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict(),
 }).strict().nullable();

@@ -16,7 +16,7 @@ const element = { kind: "element", placement: {
 } };
 const original = { eventId, comment: ' \t"Keep: Café, Cafe\u0301 📝"\r\n  ', goal: "\n保留我的笔记\t", selection: element };
 const body = JSON.stringify(original);
-type Columns = Omit<BuildReviewNote, "recordedAt">;
+type Columns = Omit<BuildReviewNote, "recordedAt" | "selectionSource">;
 const unique = { code: "P2002" };
 
 test("original Library observations on disposable PostgreSQL", { skip: !bin }, async t => {
@@ -103,7 +103,7 @@ test("original Library observations on disposable PostgreSQL", { skip: !bin }, a
     }), unique);
     const saved = await read();
     assert.deepEqual(saved, winner);
-    assert.deepEqual(saved, { ...first, recordedAt: saved.recordedAt });
+    assert.deepEqual(saved, { ...first, selectionSource: null, recordedAt: saved.recordedAt });
     assert.equal(saved.comment, original.comment);
     assert.equal(saved.goal, original.goal);
     assert.deepEqual([saved.placementKey, saved.placementVersion, saved.pointX, saved.pointY],
