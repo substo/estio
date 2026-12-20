@@ -24,7 +24,7 @@ export type ReleaseImpactInput = {
 
 const limits = { changes: 64, imports: 16, depth: 12, visits: 50_000, paths: 64 };
 
-function inventory(projectId: string, snapshot: Snapshot, expected: Publication) {
+export function verifyImpactInventory(projectId: string, snapshot: Snapshot, expected: Publication) {
   const identity = publication.parse(snapshot.publication);
   if (!isDeepStrictEqual(identity, publication.parse(expected))) throw new Error();
   const scan = scanSpec.parse(snapshot.scan);
@@ -43,10 +43,10 @@ function inventory(projectId: string, snapshot: Snapshot, expected: Publication)
   }
   if (inventoryEvidence(projectId, scan) !== snapshot.evidence) throw new Error();
   for (const ids of consumers.values()) ids.sort();
-  return { head: scan.head, files, consumers, identity, product: snapshot.product };
+  return { scan, head: scan.head, files, consumers, identity, product: snapshot.product };
 }
 
-type Inventory = ReturnType<typeof inventory>;
+type Inventory = ReturnType<typeof verifyImpactInventory>;
 type Change = {
   fileId: string;
   kind: "added" | "removed" | "modified" | "resolution";
@@ -144,8 +144,8 @@ export function previewReleaseImpact(input: ReleaseImpactInput) {
     if (repository.projectId !== projectId || repository.id !== inventoryRepository.id ||
         repository.identity !== inventoryRepository.identity || release.status !== "local-match" ||
         release.environment !== "production") throw new Error();
-    const previous = inventory(projectId, input.previous, release.previous);
-    const current = inventory(projectId, input.current, release.current);
+    const previous = verifyImpactInventory(projectId, input.previous, release.previous);
+    const current = verifyImpactInventory(projectId, input.current, release.current);
     if (previous.identity.slot === current.identity.slot || instant(previous.identity.at) >= instant(current.identity.at) ||
         (previous.head === current.head && input.previous.evidence !== input.current.evidence)) throw new Error();
 

@@ -54,9 +54,38 @@ function editions(path: string, route: string): Edition[] {
   return classifySubstoRoute(route) === "blocked" ? ["estio"] : ["estio", "substo"];
 }
 
+export function freezeImpactEvidence<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeImpactEvidence(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+// Validate the full contract before dropping unrelated Product text, aliases
+// and actor IDs. Only the exact in-memory row can reuse this projection.
+function projectSpec(raw: unknown) {
+  const { kind, app, name, coverage, productIdentity, watch, observed, route, sourceRefs,
+    sourceRevision, freshness, evidenceRevision, checks } = nodeSpec.parse(raw);
+  return { kind, app, name, coverage, watch: !!watch, observed, route, sourceRefs,
+    sourceRevision, freshness, evidenceRevision, checks: checks.slice(0, 1),
+    productIdentity: productIdentity && {
+      primaryArea: productIdentity.primaryArea,
+      confirmations: productIdentity.confirmations.map(({ at, revision }) => ({ at, revision })),
+    } };
+}
+
+const projected = new WeakMap<Row, ReturnType<typeof projectSpec>>();
+
+export function projectImpactRow({ projectId, id, revision, spec }: Row): Row {
+  const row = Object.freeze({ projectId, id, revision, spec: null });
+  projected.set(row, freezeImpactEvidence(projectSpec(spec)));
+  return row;
+}
+
 function node(row: Row | undefined) {
   if (!row || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new Error();
-  return { id: row.id, revision: row.revision, spec: nodeSpec.parse(row.spec) };
+  return { id: row.id, revision: row.revision, spec: projected.get(row) ?? projectSpec(row.spec) };
 }
 
 function association(projectId: string, app: Edition, page: ReturnType<typeof node>, edge: Edge,

@@ -114,6 +114,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | External progress | Local candidate | Keeps reports and existing planning links visible. Blocks reported threads as history sources. | Review the report | Product → Work |
 | Needs you | Live | Collects results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates and queue or worker blockers for pending work | The decision shown inline | Needs you |
 | Experience map | Live | Screens from routes; stale marking on code changes | Nothing; ask in Talk to change a screen | The app |
+| [Publication map](2026-12-20-dearbuild/publication-map.md) | Offline test only | Traces a source change through two independently observed Product maps | Verify behavior separately | No application caller |
 | Daily review | Live (opt-in) | Which screen; its model; up to three suggestions | Turn it on | Settings |
 | Findings become suggestions | Live | Validation, difficulty, model; closes the daily review | Start or Not now | Needs you |
 | Difficulty and model choice | Live | Everything | Nothing | Technical details of each work item |
@@ -168,6 +169,8 @@ The product as users see it, not as files: **section › area › screen › fea
 - **Verify, then deploy.** Run the focused tests (`npx tsx --test lib/build/*.test.ts`). Deploy with the owned workflow from the isolated release checkout (see current status), and update [Build workspace](build-workspace.md) with the evidence.
 
 ## Roadmap
+
+Task 4.5b compared Library links across two publications and a rollback. Private history storage and independent behavior checks remain open.
 
 Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
 When the owner asks without selecting a feature, keep the suggested feature separate from the question. Verify that opening a citation leaves the choice with the owner.
@@ -265,8 +268,8 @@ External references and what we take from them. **Live in Build → The app › 
 
 ## Decision log
 
+- 2026-12-20. Keep the time of each Product observation separate from publication time. A later map cannot establish earlier links.
 - 2026-12-20. Use current names to sort the visible Product list. Let the owner choose between matching records. Resolve only approved aliases and permanent links automatically.
-
 - 2026-12-20. Use explicit job references for stored subjects before and after confirmation. A matching story name alone cannot assign work.
 - 2026-12-20. Require active pilot ownership for the optional lookup trial. Suppress operator writes and automatic archiving, even with conflicting switches. Select the view from the server response. Require a reload if the response mode changes.
 
