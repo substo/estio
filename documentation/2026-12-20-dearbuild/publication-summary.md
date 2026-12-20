@@ -40,3 +40,13 @@ node --require ./offline.cjs --import tsx --test --test-concurrency=1 --test-tim
 ```
 
 All 37 tests passed with zero skips on Node 26.6.0. Strict focused TypeScript and Git whitespace checks passed. Prisma 6.19.2 retained the existing unrelated `SetNull` warning. The four tested TypeScript files matched the candidate byte for byte. Concurrent edits to unrelated browser tests and guides were outside this check. No real sign-in, UI, live service, shared database, full build or deployment ran.
+
+## Combined verification
+
+The combined candidate at `cc276882` passed 67 tests with zero skips and focused strict TypeScript. The run used an isolated copy of the committed tree and a private Prisma client. Add the following suites to the command above to repeat the wider check.
+
+- `lib/build/review-publication-admission.db.test.ts`
+- `lib/build/release-evidence.test.ts`
+- `lib/build/release-ancestry.test.ts`
+
+The tests used local Git repositories and disposable databases. A supported historical link identifies possible impact. It does not show which release served a request or what the feature did.
