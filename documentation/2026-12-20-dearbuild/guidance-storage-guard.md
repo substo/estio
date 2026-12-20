@@ -42,3 +42,15 @@ The baseline consent suite passed all 14 tests on `0091320e`, including the olde
 - Real lock waits exercised each commit order. The losing write failed. The tests also rejected conflicting writes within one transaction, one data-modifying CTE and multi-row statements. Repeatable read and serializable transactions could not use stale data.
 - The old client reproduced the original approval before migration. After migration, SQL could neither supersede it nor accept an alternate record after a citation change. Incomplete history blocked review. Independent acceptance, supersession, Substo writes and authorized receipt recovery still worked.
 - No live privileges, production data, provider, agent, full build, deployment or connected approval entered these checks.
+
+## Combined verification · 20 December 2026
+
+Local candidate `12dcb890` includes the database guard from `dd31b49f`. The combined run passed **233 tests with zero failures and zero skips**. The private PostgreSQL rehearsal passed on empty, populated, repeated and restored databases. Strict focused TypeScript and Git whitespace checks passed. All five Prisma schemas retained the existing `SetNull` warning.
+
+Use the five private clients and the preparation steps above. Include the following suites in the compiler and run them serially with a 90-second test timeout. Include middleware, Workspace, the offline owner fixture, both Product memory and filing handlers, agent briefing, product memory and review guidance in the compiler.
+
+```zsh
+suites=(lib/build/{review-guidance.db,review-guidance-service.db,review-guidance-consent.db,review-note-association.db,review-note-history.db,routing-owner-status.db,product-memory-api.db,product-memory-store.db,product-memory.db,product-memory,product-identity-store.db,subject-briefing.db,operator-recheck.db,review-note-storage.db,review-note-association-storage.db,review-note-association-api.db,routing-inbox.db,briefing-assignment-flow.db,feature-comments.db,review-launch-http.db,review-history-api.db}.test.ts)
+```
+
+The test preserved the synthetic approval that the older writer inserted before migration. The guard blocked further changes to that history, including changes after reuse of an earlier citation. A restore without access controls followed by broad application grants still blocked the tested writes. This result cannot establish actual production permissions. Keep connected approval disabled pending the dedicated owner operation and verification of prior approvals.
