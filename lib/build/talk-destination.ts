@@ -168,7 +168,7 @@ export async function talkDestination(local: TalkAuthority, raw: unknown, transp
 export type InspectionAuthority = TalkAuthority & { admission(): unknown };
 export type InspectionProbe = Pick<TalkTransport, "metadataOnly"> & { capability: "talk-metadata-v1" };
 
-function currentInspection(local: InspectionAuthority, talkId: string) {
+export function currentInspection(local: InspectionAuthority, talkId: string) {
   const a = assigned(local, talkId, "inspect");
   check(a.operation === "inspect" && !/^(?:execution-|job:|external-t3:|thread:)/i.test(a.threadId));
   checkPlanning(a);

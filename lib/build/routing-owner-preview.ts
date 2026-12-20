@@ -4,13 +4,16 @@ import { currentRoutingSelection } from "./routing-association";
 import type { RoutingAdvice, RoutingPreviewRequest } from "./routing-owner-preview-api";
 import type { RoutingStatus } from "./routing-owner-status-api";
 import { withRoutingStatus } from "./routing-owner-status";
-import { previewRouting, type RoutingPreviewInput } from "./routing-preview";
+import { previewRouting, type RoutingPreview, type RoutingPreviewInput } from "./routing-preview";
 import { projectRoutingWork } from "./routing-work-evidence";
 
 // Only independently verified fixtures have complete routing inputs. Never
 // forward a private Talk ID, candidate list, historical destination or prose.
 export function routingAdvice(input: RoutingPreviewInput): RoutingAdvice {
-  const result = previewRouting(input);
+  return adviceForDecision(previewRouting(input));
+}
+
+export function adviceForDecision(result: RoutingPreview): RoutingAdvice {
   switch (result.kind) {
     case "reconcile": return "delivery";
     case "clarify": return result.reason === "subject" ? "review-filing" : result.reason;
@@ -26,8 +29,20 @@ export function routingAdvice(input: RoutingPreviewInput): RoutingAdvice {
 
 type Preview = Pick<RoutingStatus, "eventId" | "delivery"> & { classificationRevision: number; advice: RoutingAdvice };
 
-export function readRoutingPreview({ eventId, classificationRevision }: RoutingPreviewRequest, entry: ReviewHistoryEntry) {
-  return withRoutingStatus<Preview | "changed">(eventId, entry, async (tx, scope, recordedAt, status) => {
+export async function readRoutingPreview(request: RoutingPreviewRequest, entry: ReviewHistoryEntry) {
+  const basis = await readRoutingPreviewBasis(request, entry);
+  if (!basis || typeof basis === "string" || "advice" in basis) return basis;
+  // The POST has no independent issuer. Neither an empty ledger nor a marker proves no send.
+  const { eventId, classificationRevision } = basis.input.snapshot;
+  return { eventId, classificationRevision, delivery: basis.delivery, advice: routingAdvice(basis.input) };
+}
+
+type Observed = Extract<Awaited<ReturnType<typeof projectRoutingWork>>, { status: "observed" }>;
+export type RoutingBasis = Pick<Observed, "bindings"> & { input: RoutingPreviewInput; delivery: RoutingStatus["delivery"] };
+
+// Private to the two server readers. Never serialize the basis or await a probe under these locks.
+export function readRoutingPreviewBasis({ eventId, classificationRevision }: RoutingPreviewRequest, entry: ReviewHistoryEntry) {
+  return withRoutingStatus<Preview | RoutingBasis | "changed">(eventId, entry, async (tx, scope, recordedAt, status) => {
     const { current, delivery } = status;
     if ((current?.revision ?? 0) !== classificationRevision) return "changed";
     const show = (advice: RoutingAdvice) => ({ eventId, classificationRevision, delivery, advice });
@@ -52,13 +67,11 @@ export function readRoutingPreview({ eventId, classificationRevision }: RoutingP
 
     const work = await projectRoutingWork(tx, event, filing.selection);
     if (work.status !== "observed") return show(work.status);
-    // No authenticated inspection, purpose, coverage or independent history
-    // issuer exists here. A local marker or empty ledger cannot prove no send.
-    return show(routingAdvice({
+    return { delivery, bindings: work.bindings, input: {
       receipt: { ...event, recordedAt, status: "accepted" },
       association: { ...filing.selection, disposition: filing.disposition, outcome: "unclear" },
       delivery: { ...event, state: "unknown" },
       snapshot: work.snapshot,
-    }));
+    } };
   });
 }

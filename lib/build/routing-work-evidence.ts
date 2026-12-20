@@ -116,7 +116,16 @@ export async function projectRoutingWork(tx: Tx, event: Event, chosen: z.infer<t
   }
   if (remaining.size) return hold("conflicting");
   if (!conversations.length) return hold("incomplete");
-  return { status: "observed", snapshot: { ...snapshot, conversations } } as const;
+  // Keep the private identities separate from the preview projection. A
+  // replaced discussion or revised card can still have the same work stage.
+  const bindings = eligible.map(({ id: talkId, threadId, updatedAt }) => ({
+    talkId, threadId, updatedAt: updatedAt.toISOString(),
+    jobs: plans.get(talkId)!.keys.flatMap(key => {
+      const job = cards.byKey.get(key);
+      return job ? [{ id: job.id, revision: job.revision, state: job.state }] : [];
+    }),
+  }));
+  return { status: "observed", snapshot: { ...snapshot, conversations }, bindings } as const;
 }
 
 /** Private Library pilot only. Never return the projection directly to a client. */
@@ -129,6 +138,7 @@ export async function readRoutingWorkEvidence(entry: ReviewHistoryEntry, eventId
     const chosen = parsed.data;
     if (event.eventId !== eventId || chosen.projectId !== projectId || chosen.eventId !== eventId ||
         chosen.editionKey !== note.edition || chosen.subject.app !== note.edition) return null;
-    return projectRoutingWork(tx, event, chosen);
+    const { status, snapshot } = await projectRoutingWork(tx, event, chosen);
+    return { status, snapshot };
   }, { ...entry });
 }
