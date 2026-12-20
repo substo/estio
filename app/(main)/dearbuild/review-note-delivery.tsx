@@ -3,29 +3,44 @@
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton } from "@/components/form";
 import type { ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
-import { describeRoutingPreview, routingPreviewFor, routingPreviewRequest, type OwnerRoutingPreview } from "@/lib/build/routing-owner-preview-api";
+import { describeClarification, routingClarification, type RoutingClarification } from "@/lib/build/routing-clarification-api";
+import { describeRoutingPreview, routingPreviewFor, routingPreviewRequest, type OwnerRoutingPreview, type RoutingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
-import { BuildRequestError } from "./access-boundary";
+import { BuildRequestError, useBuildRequests } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
 import type { FilingSession } from "./use-comment-filing";
 
-type Check = { state: "loading" | "changed" | "conflict" | "invalid" | "unavailable" | "preview-invalid" | "preview-unavailable" }
-  | { state: "ready" | "previewing"; data: RoutingStatus; version: number; advice?: OwnerRoutingPreview["advice"] };
+type Check = { state: "loading" | "changed" | "conflict" | "clarification-conflict" | "invalid" | "unavailable" |
+  "preview-invalid" | "preview-unavailable" }
+  | { state: "ready" | "previewing"; data: RoutingStatus; version: number;
+      advice?: OwnerRoutingPreview["advice"]; clarification?: RoutingClarification };
+
+// Offline adapter bound to the private owner entry by the caller. Each comparison
+// opens its own short-lived instance. Denials use BuildRequestError.
+export type RoutingClarificationAdapter = () => {
+  compare: (request: RoutingPreviewRequest) => Promise<unknown>;
+  choose: (request: RoutingPreviewRequest, answer: { choice: string }) => Promise<unknown>;
+};
+
 const disableOn404 = { disableOn404: true };
 
-export function useCommentDelivery({ eventId, session, filing, visible, comparisonPending, disable, missing, conflict }: {
+export function useCommentDelivery({ eventId, session, filing, visible, comparisonPending, clarification, disable, missing, conflict }: {
   eventId: string;
   session: ProductMemorySession;
   filing: FilingSession;
   visible: boolean;
   comparisonPending: boolean;
+  clarification?: RoutingClarificationAdapter;
   disable: () => void;
   missing: () => void;
   conflict: () => void;
 }) {
   const [check, setCheck] = useState<Check>();
   const pending = useRef<symbol | null>(null);
+  const comparison = useRef<{ view: Extract<RoutingClarification, { advice: "outcome" }>;
+    reader: ReturnType<RoutingClarificationAdapter> } | null>(null);
   const filingPending = filing.pending(eventId);
+  const { denyAccess } = useBuildRequests();
   const { filedComments } = session;
   const readMinimum = () => filedComments.minimum(eventId);
   const version = useSyncExternalStore(filedComments.subscribe, filedComments.version, filedComments.version);
@@ -33,47 +48,84 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
   const blocked = !visible || comparisonPending || filingPending || filedComments.pending();
   const stale = check && "data" in check &&
     (check.version !== version || (check.data.current?.revision ?? 0) < minimum);
-  useLayoutEffect(() => () => { pending.current = null; }, []);
+  function discard() {
+    pending.current = null;
+    comparison.current = null;
+  }
+  useLayoutEffect(() => discard, []);
   useLayoutEffect(() => {
     // Let an existing delivery read update the shared filing floor while guidance is open.
-    if (stale || (!visible && check && "data" in check)) {
-      pending.current = null;
+    if (stale || ((!visible || (clarification && blocked)) && check && "data" in check)) {
+      discard();
       setCheck({ state: "changed" });
     }
-  }, [visible, check, stale]);
+  }, [visible, clarification, blocked, check, stale]);
 
   function invalidate() {
-    pending.current = null;
+    discard();
     setCheck(previous => previous && { state: "changed" });
   }
 
   function close() {
-    pending.current = null;
+    discard();
     setCheck(undefined);
   }
 
-  async function run(kind: "delivery" | "preview") {
+  async function run(kind: "delivery" | "preview", choice?: string) {
     if (blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
     if (kind === "preview" && (!previous || pending.current || previous.version !== filedComments.version()
       || (previous.data.current?.revision ?? 0) < readMinimum())) return;
+    const offered = comparison.current;
+    const option = choice !== undefined && offered && offered.view === previous?.clarification
+      ? offered.view.choices.find(row => row.choice === choice) : undefined;
+    if (choice !== undefined && !option) return;
+    comparison.current = null;
     const token = Symbol();
     pending.current = token;
     const started = filedComments.version();
     const active = () => pending.current === token && session.canRequest();
     const changed = () => filedComments.version() !== started || filedComments.pending();
-    setCheck(previous ? { ...previous, advice: undefined, state: "previewing" } : { state: "loading" });
+    setCheck(previous ? { ...previous, advice: undefined, clarification: undefined, state: "previewing" } : { state: "loading" });
+    let offline = false;
     try {
       // Keep obsolete reads under the shared access signal so late denials still apply.
       if (previous) {
         const classificationRevision = previous.data.current?.revision ?? 0;
         const input = routingPreviewRequest.parse({ action: "preview-review-note-routing", eventId, classificationRevision });
+        const obsolete = () => changed() || classificationRevision < readMinimum();
+        let deliveryHold: RoutingClarification | undefined;
+        if (clarification && previous.data.delivery.state === "unknown" && previous.data.delivery.reason !== "inconsistent") {
+          offline = true;
+          const reader = option && offered ? offered.reader : clarification();
+          const response = option ? await reader.choose(input, { choice: option.choice }) : await reader.compare(input);
+          if (!active()) return;
+          if (obsolete()) return setCheck({ state: "changed" });
+          if (response === null) return missing();
+          if (response === "changed" || response === "busy") {
+            conflict();
+            return setCheck({ state: "clarification-conflict" });
+          }
+          const view = routingClarification.parse(response);
+          if ((option && view.advice === "outcome") || ("purpose" in view && view.purpose !== option?.purpose)) {
+            throw new Error("Unexpected routing clarification");
+          }
+          if (view.advice !== "delivery") {
+            if (view.advice === "outcome") comparison.current = { view, reader };
+            setCheck({ ...previous, state: "ready", advice: undefined, clarification: view });
+            return;
+          }
+          // Read the receipt through the existing preview. An earlier attempt
+          // keeps its original classification.
+          deliveryHold = view;
+        }
         const value = await session.request(input, disableOn404);
         if (!active()) return;
-        if (changed() || classificationRevision < readMinimum()) return setCheck({ state: "changed" });
+        if (obsolete()) return setCheck({ state: "changed" });
         const result = routingPreviewFor(eventId, classificationRevision).parse(value);
         if (result === null) return missing();
-        setCheck({ ...previous, state: "ready", advice: result.advice, data: { ...previous.data, delivery: result.delivery } });
+        setCheck({ ...previous, state: "ready", advice: deliveryHold ? undefined : result.advice,
+          clarification: deliveryHold, data: { ...previous.data, delivery: result.delivery } });
         return;
       }
       const input = routingStatusRequest.parse({ action: "read-review-note-routing", eventId });
@@ -86,11 +138,12 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
       if (data === null) return missing();
       setCheck({ state: "ready", data, version: filedComments.version() });
     } catch (error) {
-      if (error instanceof BuildRequestError && error.status === 404) disable();
+      if (error instanceof BuildRequestError && offline && (error.status === 401 || error.status === 403)) denyAccess();
+      else if (error instanceof BuildRequestError && error.status === 404) disable();
       else if (active()) {
         if (error instanceof BuildRequestError && error.status === 409) {
           conflict();
-          setCheck({ state: "conflict" });
+          setCheck({ state: offline ? "clarification-conflict" : "conflict" });
         } else {
           const invalid = error instanceof BuildRequestError && error.status === 400;
           setCheck({ state: kind === "preview" ? (invalid ? "preview-invalid" : "preview-unavailable")
@@ -103,7 +156,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
   }
 
   return { check: stale ? { state: "changed" } as const : check, blocked, filingPending, close, invalidate,
-    refresh: () => void run("delivery"), preview: () => void run("preview") };
+    refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
 
 export function CommentDelivery({ delivery, comparison }: {
@@ -111,14 +164,17 @@ export function CommentDelivery({ delivery, comparison }: {
   comparison?: ReviewNoteFeatures;
 }) {
   const content = useId();
+  const question = useId();
+  const previewButton = useRef<HTMLButtonElement>(null);
   const { check, blocked, refresh, preview, close } = delivery;
+  const clarification = check?.state === "ready" ? check.clarification : undefined;
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
       <FormButton size="sm" aria-expanded={!!check} aria-controls={check ? content : undefined}
         aria-disabled={!check && blocked} onClick={check ? close : refresh}>
         {check ? "Hide delivery check" : "Check delivery"}
       </FormButton>
-      {check && <FormButton size="sm" aria-controls={content} aria-disabled={blocked || check.state !== "ready"}
+      {check && <FormButton ref={previewButton} size="sm" aria-controls={content} aria-disabled={blocked || check.state !== "ready"}
         onClick={preview}>Preview routing</FormButton>}
     </div>
     {delivery.filingPending && <p role="status" className="fm-meta">Waiting for the filing request to finish.</p>}
@@ -129,8 +185,31 @@ export function CommentDelivery({ delivery, comparison }: {
         {check.state === "previewing" && <p>Checking routing advice…</p>}
         {check.state === "changed" && <p>Refresh delivery to check the latest assignment and delivery evidence.</p>}
         {check.state === "ready" && <DeliveryResult status={check.data} comparison={comparison} advice={check.advice} />}
+        {clarification && clarification.advice !== "outcome" && <div>
+          {"purpose" in clarification && <>
+            <p className="font-medium">Selected purpose</p>
+            <p>{clarification.purpose}</p>
+          </>}
+          <p>{describeClarification(clarification)}</p>
+          {clarification.advice === "history-unknown" && <p>Check delivery first.</p>}
+          {(clarification.advice === "purpose-unknown" || clarification.advice === "stale-choice" || clarification.advice === "stale") &&
+            <p>Check the confirmed purposes before you preview routing again.</p>}
+        </div>}
       </div>
+      {clarification?.advice === "outcome" && !blocked && <section aria-labelledby={question} className="space-y-2">
+        <h4 id={question} className="font-medium">{describeClarification(clarification)}</h4>
+        <ul className="space-y-2">
+          {clarification.choices.map(({ choice, purpose }) => <li key={choice}>
+            <FormButton className="w-full text-left"
+              onClick={() => {
+                previewButton.current?.focus();
+                delivery.choose(choice);
+              }}><span className="min-w-0 w-full whitespace-normal [overflow-wrap:anywhere]">{purpose}</span></FormButton>
+          </li>)}
+        </ul>
+      </section>}
       {check.state === "conflict" && <p role="alert">A change was in progress. Refresh delivery to check again.</p>}
+      {check.state === "clarification-conflict" && <p role="alert">Review the filing and refresh delivery before comparing again.</p>}
       {check.state === "invalid" && <p role="alert">DearBuild couldn’t request the delivery check. Reopen this comment to try again.</p>}
       {check.state === "unavailable" && <p role="alert">Couldn’t check delivery. Use Refresh delivery to try again.</p>}
       {check.state === "preview-invalid" && <p role="alert">DearBuild couldn’t request routing advice. Refresh delivery before trying again.</p>}

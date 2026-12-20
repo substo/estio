@@ -29,6 +29,7 @@ before(async () => {
       import Workspace from "./app/(main)/dearbuild/workspace";
       import Design from "./app/(main)/dearbuild/design/design-page";
       import { LocateSavedCommentFixture } from "./app/(main)/dearbuild/locate-saved-comment.test.fixture";
+      import { RoutingClarificationFixture } from "./app/(main)/dearbuild/routing-clarification.test.fixture";
       const pending = [];
       const fixture = window.dearBuildFixture = {
         calls: [], refreshes: 0,
@@ -55,6 +56,7 @@ before(async () => {
       }
       createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
         ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture />
+        : location.search === "?routing-fixture" ? <RoutingClarificationFixture />
         : <Workspace guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined}>
             {new URLSearchParams(location.search).has("review-fixture") && <ReviewFixture />}
           </Workspace>);

@@ -9,6 +9,7 @@ import { BuildRequestError } from "./access-boundary";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import type { ProductMemorySession } from "./product-memory";
 import { useFilingSession } from "./use-comment-filing";
+import type { RoutingClarificationAdapter } from "./review-note-delivery";
 import { ReviewNoteFeaturesView } from "./review-note-features-view";
 import { ReviewNoteGuidance, type GuidanceCapability } from "./review-note-guidance";
 import { useGuidanceSession } from "./use-comment-guidance";
@@ -33,8 +34,9 @@ function targetName(kind: "element" | "region" | "page", placementKey?: string |
   return isPlacementKey(placementKey) ? savedPlacementNames[placementKey] : "Library control";
 }
 
-export function SavedComments({ session, savedPin, guidance }: {
+export function SavedComments({ session, savedPin, guidance, clarification }: {
   session: ProductMemorySession; savedPin?: SavedPinCapability; guidance?: GuidanceCapability;
+  clarification?: RoutingClarificationAdapter;
 }) {
   const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -121,7 +123,7 @@ export function SavedComments({ session, savedPin, guidance }: {
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
     const original = (visible: boolean) => <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={session}
-      disable={disable} filing={filing} missing={missing} visible={visible}>
+      disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
       <OriginalComment note={note} />
       {savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />}
     </ReviewNoteFeaturesView>;

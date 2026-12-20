@@ -14,6 +14,7 @@ type BuildRequests = {
   read: <T>(query?: string, timeout?: AbortSignal) => Promise<T>;
   readWorkspace: () => Promise<unknown>;
   invalidateWorkspace: () => void;
+  denyAccess: () => void;
   readDiscussion: (id: string) => Promise<unknown>;
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
@@ -50,6 +51,10 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const [controller] = useState(() => new AbortController());
   const [filedComments] = useState(filedCommentObservations);
   const isDenied = useCallback(() => controller.signal.aborted, [controller]);
+  const denyAccess = useCallback(() => {
+    controller.abort();
+    setClosed("denied");
+  }, [controller]);
   const invalidateWorkspace = useCallback(() => {
     controller.abort();
     setClosed("changed");
@@ -62,8 +67,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
     access.throwIfAborted();
     if (response.status === 401 || response.status === 403) {
       // Latch before React renders. Concurrent responses and callbacks can finish in the meantime.
-      controller.abort();
-      setClosed("denied");
+      denyAccess();
     }
     access.throwIfAborted();
     if (!response.ok) {
@@ -97,7 +101,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
     const data: T = await response.json();
     access.throwIfAborted();
     return data;
-  }, [controller]);
+  }, [controller, denyAccess]);
   const read = useCallback(<T,>(query = "", timeout?: AbortSignal) =>
     request<T>(query, { cache: "no-store", signal: timeout }), [request]);
   const readWorkspace = useCallback(() => request<unknown>("", {
@@ -146,7 +150,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (closed) return <AccessClosed current={current} showNavigation={showNavigation && closed === "denied"} reason={closed} />;
-  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, readDiscussion, readProductLink, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessClosed({ current, showNavigation, reason }: {
