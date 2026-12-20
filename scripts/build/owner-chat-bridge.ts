@@ -122,7 +122,9 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
     type: z.string(), runId: z.string().nullable(), position: z.number(), sourceThreadId: key,
     status: z.string(), visibility: z.string(), text: z.string().nullable(), textTruncated: z.boolean()
   })).parse(result.items);
-  const final = messages.filter(m => m.type === "assistant_message" && m.runId === dest.run &&
+  // Plan mode can finish with a proposed_plan after an assistant progress message.
+  // Validate the newest result before accepting it. Never fall back to progress if it was truncated.
+  const final = messages.filter(m => (m.type === "assistant_message" || m.type === "proposed_plan") && m.runId === dest.run &&
     m.visibility === "local" && m.sourceThreadId === dest.thread).sort((a, b) => b.position - a.position)[0];
   verify(final && final.status === "completed" && !final.textTruncated);
   return chatAnswer.parse(final.text);

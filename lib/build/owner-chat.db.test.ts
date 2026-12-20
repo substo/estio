@@ -92,8 +92,15 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
       case "t3_thread_read": return {
         thread, recentRuns: run ? [{ runId: run, model, providerInstanceId: "codex", status: "completed" }] : [],
         items: run ? [{
-          type: "assistant_message", runId: run, sourceThreadId: remote, visibility: "local", text: "Answer " + prompts.length,
+          type: prompts.length === 1 ? "proposed_plan" : "assistant_message",
+          runId: run, sourceThreadId: remote, visibility: "local", text: "Answer " + prompts.length,
           status: "completed", textTruncated: false, position: prompts.length * 2
+        }, {
+          type: "assistant_message", runId: run, sourceThreadId: remote, visibility: "local", text: "I’ll investigate.",
+          status: "completed", textTruncated: false, position: prompts.length * 2 - 1
+        }, {
+          type: "proposed_plan", runId: run, sourceThreadId: "another-thread", visibility: "local", text: "Unrelated plan",
+          status: "completed", textTruncated: false, position: prompts.length * 2 + 1
         }] : []
       };
       case "t3_thread_send":
