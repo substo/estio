@@ -48,3 +48,7 @@ nice -n 18 node --v8-pool-size=2 --require ./offline.cjs --import tsx --test --t
 Code tree `c1b74b92330e42ee415a8090c2c05284d67a81ed` passed **113 tests with zero skips**, strict targeted TypeScript 5.9.3 and Git whitespace checks. Only this record changed afterward. Node 26.6.0 used disposable PostgreSQL 17.10 on private Unix sockets and private Prisma 6.19.2. Prisma retained the existing unrelated `SetNull` warning.
 
 The test compared nine tables around advisory reads. Same-title discussions kept separate purposes. Command-like and markup-like text stayed display data. A third option and a new filing under **Search sources** required fresh choices. Revocation, replacement, correction, a changed alternative and a delayed response invalidated old results. An uncertain send took priority even on a replay. Only fixture setup and deliberate fixture changes wrote records. No live calls, shared data, full build or deployment entered verification.
+
+## Combined verification
+
+Local candidate `581c89d2` passed 137 tests with zero skips. The run included the twelve suites above, the filing interface, the filing handler journey and the [single-comment test](one-library-story.md). Focused strict TypeScript and Git whitespace checks passed. The browser cases covered the existing owner flows. The new clarification service ran separately with synthetic evidence.

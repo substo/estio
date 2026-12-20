@@ -222,7 +222,7 @@ To find a comment by feature, open **Product → Filed comments** for a confirme
 
 In the offline pilot, open **Saved comments** and select an original comment. Choose **Check delivery**, then [**Preview routing**](2026-12-20-dearbuild/routing-owner-preview-view.md). **Routing advice** explains what needs attention. **Delivery evidence** shows any earlier attempt or receipt. The preview sends no message and starts no work.
 
-The [separate comparison test](2026-12-20-dearbuild/routing-outcome-choice.md) distinguishes keeping notes from warning about duplicate imports. The test uses two predefined purposes. Saved comments cannot offer those choices yet. The current harness cannot independently verify the destination without reading messages.
+The [comparison test](2026-12-20-dearbuild/routing-outcome-choice.md) distinguishes keeping notes from warning about duplicate imports. The [clarification test](2026-12-20-dearbuild/routing-owner-clarification.md) checks a choice against the complete set of confirmed purposes. If the chosen discussion is busy, the owner must wait. A different discussion cannot take its place. The current harness cannot independently verify the destination without reading messages. These choices remain offline.
 
 For example, a comment can move from **Import video** to **Search sources** while a reply is missing. The earlier attempt still concerns **Import video**. Choose **Refresh delivery** after a correction. Choose **Preview routing** again to check the new filing. Closing the check preserves the filing draft and recovery details.
 

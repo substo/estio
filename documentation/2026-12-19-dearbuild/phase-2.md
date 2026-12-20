@@ -1026,3 +1026,11 @@ Local revision `56cca815` integrates `f7300342`. The [first-question adapter](ne
 The owner reviews a proposed match privately. A separate permission binds one explicit selection and the exact question to one reservation. Changed authority or a different destination prevents release. A missing receipt after release requires reconciliation. Never resend automatically.
 
 **Before live use**, verify the actual process, model, checkout and empty run. The current replay check lasts only for one parent process. Test durable consumption across supervisor restarts and concurrent parents. Keep the assigned-task and pre-edit checks separate. The combined verification appears in [Phase 3](phase-3.md#combined-owner-and-agent-checks).
+
+## 2.7e4 — Ask before choosing a product
+
+Local candidate `4101838f` passed 33 tests with zero skips. The run covered the [question-first journey](../2026-12-20-dearbuild/owner-question-first-journey.md), the [single-comment journey](../2026-12-20-dearbuild/one-library-story.md), search and agent briefings. Focused strict TypeScript and Git checks passed.
+
+This run reproduced a search miss. Without a selected product, “What should happen if I add the same video URL twice?” returned a weak match. The terms “add”, “video” and “URL” matched. “Happen” and “twice” did not. The shorter question “Improve how we add videos.” suggested **Import video** and gave access to both citations.
+
+Keep the original question as an acceptance case. Test the result with a competing feature and with no applicable decision. Keep private feedback and inactive drafts out of search.

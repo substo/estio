@@ -154,3 +154,11 @@ A change to a Library helper can affect a feature even when DearBuild has no tas
 In the rehearsal, the first observation linked Library to **Add source**. A later observation of the same release found no link. After a correction, the next release linked Library to **Search Library**. Comparing the original observations still showed both links. Starting with the later observation left the earlier feature unknown.
 
 Keep the release time and observation time separate. A missing observation cannot establish an earlier link. A rollback requires a fresh observation, even if the source is identical. The comparison leaves delivery and behavior unverified. It cannot change an owner decision or start work.
+
+## 4.3c — Choosing between discussions with the same title
+
+The [owner clarification check](../2026-12-20-dearbuild/routing-owner-clarification.md) compares confirmed purposes. For example, two discussions can both concern **Import video**. One asks to keep notes on a repeated import. The other asks to show a warning first. Ask the owner which result they want.
+
+A choice applies only to the current comparison. If a discussion changes, compare again. If the matching discussion is busy, wait. If a previous message might have arrived, check delivery first. No answer sends a message or creates a task.
+
+The local service uses temporary memory and simulated purpose confirmations. Up to eight discussions can participate. The owner interface still needs an independent source for confirmed purposes and verified discussion status.
