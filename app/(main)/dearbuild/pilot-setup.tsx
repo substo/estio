@@ -16,7 +16,7 @@ function Evidence({ release, reference, children }: { release: string; reference
     href={`https://github.com/substo/estio/blob/${release}/${path}${section ? "#" + encodeURIComponent(section) : ""}`}>{children}</a>;
 }
 
-export function PilotSetup({ onFeaturesConfirmed }: { onFeaturesConfirmed: () => void }) {
+export function PilotSetup({ onFeaturesConfirmed, populated }: { populated?: boolean; onFeaturesConfirmed: () => void }) {
   const { pilotSetup, isDenied } = useBuildRequests();
   const [preview, setPreview] = useState<SetupPreview>();
   const [open, setOpen] = useState(false);
@@ -53,7 +53,7 @@ export function PilotSetup({ onFeaturesConfirmed }: { onFeaturesConfirmed: () =>
       setOpen(true);
       void send({ action: "preview" });
       requestAnimationFrame(() => heading.current?.focus());
-    }}>Set up pilot</FormButton> : <>
+    }}>{populated ? "Review decisions" : "Set up pilot"}</FormButton> : <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="pilot-setup-heading" ref={heading} tabIndex={-1} className="text-lg font-semibold">Set up the Estio and Substo pilot</h2>
         <FormButton size="sm" disabled={busy} onClick={() => {

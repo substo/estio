@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedCallback } from "./use-committed-callback";
-import { ClipboardCheck, Search } from "lucide-react";
+import { ClipboardCheck, Search, Sparkles } from "lucide-react";
 import { FormButton } from "@/components/form";
 import type { OwnerLookup } from "@/lib/build/owner-lookup-api";
 import { parseProductHash, productLinkQuery, productLinkResult, type ProductLinkQuery, type ProductLinkResult } from "@/lib/build/product-links";
@@ -60,6 +60,8 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
     visit: HistoryVisit; product: LookupProduct; fromPreview: boolean; opener: HTMLElement | null; version: number;
   }>();
   const reloading = useRef(false);
+  const [contextRequest, requestContext] = useState(0);
+  const composer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
@@ -206,32 +208,34 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
   const workView = view === "home" || view === "work" || view === "playbook" || view === "settings" ? view : undefined;
   return <OwnerDashboardShell view={view} setView={navigate} app={app} setApp={filter}>
-    <div hidden={!chatVisible} className="min-w-0 empty:hidden">
-      <OwnerChat view={chatView} app={app} product={product} draft={draft} setDraft={value => {
-        if (value === draft) return;
-        clearPreviewHistory();
-        setPreviewVersion(version => version + 1);
-        setDraft(value);
-      }} />
-    </div>
+    <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
+      <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
+        <OwnerChat contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
+          if (value === draft) return;
+          clearPreviewHistory();
+          setPreviewVersion(version => version + 1);
+          setDraft(value);
+        }} />
+      </div>
 
-    <div hidden={!workView} className="min-w-0">
-      <section aria-labelledby={view === "home" ? "owner-needs-you" : undefined}
-        className="space-y-2 rounded-form-block border border-form-line bg-form-surface p-3 sm:space-y-3 sm:p-4">
-        {view === "home" && <div className="flex items-center gap-2.5">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-notice-bg text-form-notice">
-            <ClipboardCheck className="size-4" aria-hidden="true" />
-          </span>
-          <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
-        </div>}
-        {workView && <OwnerPanels view={workView} app={app} />}
-        {pilotSetup && <div hidden={view !== "home" && view !== "settings"}>
-          <div className="rounded-form-field border border-form-line bg-form-soft px-3 py-2 has-[section>button:only-child]:flex has-[section>button:only-child]:flex-wrap has-[section>button:only-child]:items-center has-[section>button:only-child]:justify-between has-[section>button:only-child]:gap-2">
-            <h3 className="text-sm font-medium">{products.length ? "Pilot proposals" : "Pilot setup"}</h3>
-            <PilotSetup onFeaturesConfirmed={() => void refresh()} />
-          </div>
-        </div>}
-      </section>
+      <div hidden={!workView} className="min-w-0">
+        <section aria-labelledby={view === "home" ? "owner-needs-you" : undefined}
+          className="space-y-2 rounded-form-block border border-form-line bg-form-surface p-3 sm:space-y-3 sm:p-4">
+          {view === "home" && <div className="flex items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-notice-bg text-form-notice">
+              <ClipboardCheck className="size-4" aria-hidden="true" />
+            </span>
+            <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
+          </div>}
+          {workView && <OwnerPanels view={workView} app={app} />}
+          {pilotSetup && <div hidden={view !== "home" && view !== "settings"}>
+            <div className="rounded-form-field border border-form-line bg-form-soft px-3 py-2 has-[section>button:only-child]:flex has-[section>button:only-child]:flex-wrap has-[section>button:only-child]:items-center has-[section>button:only-child]:justify-between has-[section>button:only-child]:gap-2">
+              <h3 className="text-sm font-medium">{products.length ? "Pilot proposals" : "Pilot setup"}</h3>
+              <PilotSetup populated={!!products.length} onFeaturesConfirmed={() => void refresh()} />
+            </div>
+          </div>}
+        </section>
+      </div>
     </div>
 
     <div hidden={!mapVisible} className="min-w-0">
@@ -313,6 +317,12 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
                 }}>{editionName[edition]}</FormButton>)}
               </div>}
             <div className="flex flex-wrap gap-2">
+              <FormButton size="sm" icon={<Sparkles aria-hidden="true" />} onClick={() => {
+                requestContext(value => value + 1);
+                if (selectionEdition) setApp(selectionEdition);
+                navigate("home");
+                requestAnimationFrame(() => composer.current?.querySelector("textarea")?.focus());
+              }}>Ask AI about this</FormButton>
               {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
                 Decisions and feedback
               </FormButton>}

@@ -10,6 +10,8 @@ import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
 type OwnerChatProps = {
+  contextRequest?: number;
+  navigate?: (view: "chats" | "settings") => void;
   view: "home" | "chats" | "settings";
   app?: Edition;
   product?: LookupProduct;
@@ -33,7 +35,7 @@ function canSubmit(question: string) {
   return question.length <= questionLimit && !!question.trim() && !/[\0\uD800-\uDFFF]/u.test(question);
 }
 
-export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const session = useOwnerChatSession();
   const [chosenModel, setChosenModel] = useState("");
   const [localEdition, setLocalEdition] = useState<Edition>();
@@ -54,7 +56,7 @@ export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProp
     if (draft === sent) setDraft("");
   });
   const edition = app ?? localEdition;
-  const productKey = product ? `${product.id}:${product.revision}` : "";
+  const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
   const context = product && productKey !== removedProduct ? product : undefined;
   const currentModel = session.snapshot?.models.includes(chosenModel) ? chosenModel : "";
   const models = session.snapshot?.models ?? [];
@@ -120,7 +122,7 @@ export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProp
     : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
     : !online ? "Check the Mac connection in Settings."
     : !models.length ? "No pilot models are available. See Settings."
-    : !currentModel ? "Choose a model in Settings."
+    : !currentModel ? "Choose a model for this conversation."
     : !edition ? "Choose an edition."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
     : `New chat uses ${currentModel}.`;
@@ -133,7 +135,7 @@ export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProp
     {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
   </>;
 
-  if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 sm:space-y-4`}>
+  if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
     <div className="flex items-start gap-2.5 sm:gap-3">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-tile-blue text-form-accent sm:size-10 sm:rounded-xl">
         <Sparkles aria-hidden="true" className="size-4 sm:size-5" />
@@ -142,6 +144,11 @@ export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProp
         <h2 className={heading}>Ask AI</h2>
         <p className="text-sm text-form-muted">Explore product decisions and plans in a read-only chat.</p>
       </div>
+      {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
+        aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
+        <span aria-hidden="true" className={`size-2 rounded-full ${online ? "bg-form-added" : "bg-form-muted"}`} />
+        T3 Code
+      </button>}
     </div>
     <Composer label="Question" placeholder="What would you like to understand or plan?" value={draft} setValue={setDraft}
       ready={canSend && !!currentModel && !!edition && (!context || isInEdition(context, edition))}
@@ -158,12 +165,27 @@ export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProp
             <option value="substo">Substo</option>
           </select>
         </label>}
+      {models.length > 0 && <select aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
+        value={currentModel} onChange={event => chooseModel(event.target.value)}>
+        <option value="">Choose model</option>
+        {models.map(m => <option key={m} value={m}>{m}</option>)}
+      </select>}
       {context && <Chip className="min-w-0 max-w-full" aria-label={`Remove product context: ${context.name}`}
         onClick={() => setRemovedProduct(productKey)}>
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>
     {notices}
+    {navigate && !homeLatest && !!session.snapshot?.threads.length &&
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+        <span className="text-form-muted">Recent chats</span>
+        {session.snapshot.threads.filter(t => !app || t.app === app).slice(0, 3).map(t =>
+          <button key={t.id} type="button" disabled={!!session.busy}
+            className="max-w-56 truncate rounded-full bg-form-soft px-3 py-1.5 text-left hover:underline"
+            onClick={() => { focusDetail.current = true; setSelection(t); navigate("chats"); void session.read(t.id); }}>
+            {t.title}
+          </button>)}
+      </div>}
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
       <h3 className="font-semibold">Latest question</h3>
       <div role="log" aria-label="Latest question and reply" className="max-h-80 space-y-3 overflow-auto p-0.5">
@@ -171,7 +193,11 @@ export function OwnerChat({ view, app, product, draft, setDraft }: OwnerChatProp
       </div>
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
-      <p className="text-sm text-form-muted">Open Chats to continue this conversation.</p>
+      {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
+        const chat = session.snapshot?.threads.find(t => t.id === homeThread);
+        if (chat) { focusDetail.current = true; setSelection(chat); void session.read(chat.id); }
+        navigate("chats");
+      }}>Continue in Chats</FormButton> : <p className="text-sm text-form-muted">Open Chats to continue this conversation.</p>}
     </div>}
   </section>;
 

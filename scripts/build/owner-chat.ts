@@ -1,0 +1,64 @@
+/** Dedicated outbound Mac bridge. No Build worker credentials, operator commands or job polling. */
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { z } from "zod";
+import { chatModel } from "../../lib/build/owner-chat-api";
+import type { RelayRequest } from "../../lib/build/owner-chat-protocol";
+import { privateDirectory, workerStorage } from "../../lib/build/worker-storage";
+import { approvedModels, checkoutBinding, inspectProject, runChatPoll } from "./owner-chat-bridge";
+import { connectT3, openT3, T3ConsentError } from "./t3-mcp";
+
+async function main() {
+  const [mode, ...extra] = process.argv.slice(2);
+  if (extra.length || !["--connect", "--check", "--once", "--run"].includes(mode))
+    throw new Error("Specify --connect, --check, --once or --run.");
+  const directory = path.join(workerStorage(process.env).checkpointDir, "ask-ai");
+  privateDirectory(directory);
+  if (mode === "--connect") {
+    console.log("Review the DearBuild request on this Mac in the next three minutes.");
+    await connectT3(directory);
+    console.log("T3 Code approved this Mac connection. No question was sent.");
+    return;
+  }
+  const config = z.object({
+    projectId: z.string().min(1), directory: z.string(), root: z.string().min(1), checkout: z.string().min(1),
+    models: z.array(chatModel).min(1).max(16),
+  }).parse({
+    projectId: process.env.DEARBUILD_T3_PROJECT, root: process.env.DEARBUILD_T3_ROOT,
+    directory, checkout: process.env.DEARBUILD_CHAT_CHECKOUT, models: process.env.DEARBUILD_CHAT_MODELS?.split(",")
+  });
+  checkoutBinding(config);
+  const local = await openT3(directory);
+  try {
+    await inspectProject(config, local.call);
+    const models = await approvedModels(config, local.call);
+    if (mode === "--check") {
+      console.log("T3 Code verified the project. Allowed models:", models.join(", "));
+      return;
+    }
+    const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);
+    const relay = async (input: RelayRequest) => {
+      const response = await fetch("https://estio.co/api/build/chat-relay", {
+        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
+        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
+      });
+      if (response.status !== 200) throw new Error("Relay rejected the request");
+      const data: unknown = await response.json();
+      if (input.action === "stop" || input.action === "finish") z.object({ ok: z.literal(true) }).strict().parse(data);
+      return data;
+    };
+    do {
+      const handled = await runChatPoll(config, local.call, relay);
+      if (mode === "--once") return;
+      await sleep(handled ? 1000 : 12000);
+    } while (true);
+  } finally { await local.close(); }
+}
+
+main().catch(error => {
+  if (process.argv[2] === "--connect") {
+    if (error instanceof T3ConsentError) console.error(error.message);
+    else console.error("T3 Code did not confirm the connection. Check that T3 Code is running and repeat --connect when ready.");
+  } else console.error("Ask AI stopped. Check local authorization, the dedicated checkout, model access and relay settings. Verify any outstanding turn before sending again.");
+  process.exitCode = 1;
+});

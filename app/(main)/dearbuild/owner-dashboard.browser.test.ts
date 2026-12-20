@@ -116,6 +116,16 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
   await ask.getByRole("button", { name: "Remove product context: Import video" }).waitFor();
   assert.equal(await ask.getByRole("textbox", { name: "Question", exact: true }).inputValue(), question);
   await button(page, "Product").press("Enter");
+  await home.press("Enter");
+  const remove = ask.getByRole("button", { name: "Remove product context: Import video" });
+  await remove.click();
+  assert.equal(await remove.count(), 0);
+  await button(page, "Product").press("Enter");
+  await button(page, "Ask AI about this").press("Enter");
+  await remove.waitFor();
+  await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
+  assert.equal(await ask.getByRole("textbox", { name: "Question", exact: true }).inputValue(), question);
+  await button(page, "Product").press("Enter");
   await button(page, "Close product").press("Enter");
 
   await edition(page).selectOption("estio");
@@ -140,7 +150,7 @@ test("pilot proposals open only on request and return focus when closed", async 
   const needsYou = page.locator('section[aria-labelledby="owner-needs-you"]');
   await needsYou.getByText("Pilot proposals").waitFor();
   assert.equal(calls.filter(call => call.path === "/api/build/pilot-setup").length, 0);
-  const opener = needsYou.getByRole("button", { name: "Set up pilot" });
+  const opener = needsYou.getByRole("button", { name: "Review decisions" });
   await opener.press("Enter");
   const proposals = needsYou.locator("summary").filter({ hasText: "Review 1 proposed decisions" });
   await proposals.press("Enter");
@@ -149,7 +159,7 @@ test("pilot proposals open only on request and return focus when closed", async 
   assert.equal(await button(page, "Approve my decision").count(), 0);
   assert.deepEqual(calls.filter(call => call.path === "/api/build/pilot-setup").map(call => call.input), [{ action: "preview" }]);
   await button(page, "Close setup").press("Enter");
-  await page.waitForFunction(() => document.activeElement?.textContent === "Set up pilot");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Review decisions");
 });
 
 test("an empty dashboard keeps setup available without an empty search form", async t => {

@@ -1,0 +1,50 @@
+# DearBuild owner dashboard and Ask AI
+
+## Owner controls
+
+Home groups the current catalog by area. Choose Estio or Substo to filter it. Open Product for the full map, accepted guidance, citations and original feedback. Use **Ask AI about this** to take the exact feature and current question to Home. Removing the feature chip makes the next question independent. **Preview guidance** stays local to the application and never starts a T3 run.
+
+Choose a model and edition before **Send question**. Chats reopens saved conversations. Each reply keeps the original edition, product revision and model. Settings saves the default model in this browser. Home, Work, Playbook and Settings read saved project data as described in [owner panels](owner-panels.md). Catalog setup and decision approval keep their separate permission checks.
+
+## Deployment and configuration
+
+Ship the reviewed candidate through the canonical Estio release process. The additive migration `20261220120000_dearbuild_owner_chat` creates two tables. It creates no grants, memberships or conversations. Keep the existing owner lookup gate enabled. The chat gate defaults to off. The legacy Build worker and automatic execution are unnecessary.
+
+| Where | Setting | Required value |
+|---|---|---|
+| Web | `DEARBUILD_OWNER_LOOKUP_ONLY` | `1` |
+| Web | `DEARBUILD_OWNER_CHAT_ENABLED` | `1` after provisioning |
+| Web and Mac | `DEARBUILD_CHAT_MODELS` | One to sixteen distinct Codex model IDs separated by commas without spaces |
+| Web and Mac | `DEARBUILD_CHAT_RELAY_SECRET` | The same independent 32 random bytes encoded as 64 lowercase hex characters |
+| Mac | `DEARBUILD_T3_PROJECT` | The exact registered Estio project ID in T3 Code |
+| Mac | `DEARBUILD_T3_ROOT` | Absolute registered Estio repository root |
+| Mac | `DEARBUILD_CHAT_CHECKOUT` | Absolute clean, dedicated worktree outside the project root on a `build/ask-*` branch |
+
+Use the private service environment for the relay secret. Keep it out of Git, browser inputs, prompts, command arguments and logs. Preserve the dedicated checkout, its branch and its revision for follow-up messages. Both checkouts must share the same Git directory and Estio origin.
+
+Run these commands separately from the dashboard checkout on the pilot Mac.
+
+1. Run `npm run dearbuild:chat -- --connect`. Choose **Supervised**. Approve the [local T3 OAuth request](ask-ai-t3-mcp.md) in the Mac browser within three minutes. Keep the callback URL in that browser. The client accepts only the two conversation scopes. T3 can list an authorized grant even when the Mac rejects and discards its credential.
+2. Run `npm run dearbuild:chat -- --check`. This checks the checkout, registered project and available models. It sends no prompt and makes no web relay request.
+3. Run `npm run dearbuild:chat -- --run` for one foreground relay. The alternative `--once` processes at most one waiting question and can send it to T3.
+4. Open Settings in DearBuild. Check the connection and choose a model. After authorization for a live test, send one non-sensitive question. Reopen it from Chats and send one follow-up. Verify a single T3 conversation, two answers and no new Build jobs.
+
+## Delivery and recovery
+
+The browser posts to `/api/build/owner-chat`. Only the enrolled Estio platform administrator with current OWNER membership can use it. Server storage includes the question, selected guidance at submission, answer and delivery identifiers. A selected feature receives a bounded briefing with paired citations when available. Independent questions send no inferred product record. Recheck time-sensitive guidance in Product.
+
+The Mac polls `/api/build/chat-relay` over HTTPS. Polling discloses a reservation without question text. For a first question the bridge creates an empty conversation. It checks the destination before prompt release and again before sending. Existing conversations require matching private local receipts. T3 uses plan mode with approval required. This integration provides no Build job, merge or deployment action. The checks cannot recall a released prompt or make the final remote check and send atomic.
+
+The connection indicator requires a poll in the last 45 seconds. The relay handles one turn at a time. A long reply can interrupt that indicator. Unclaimed questions expire after two minutes. The browser polls for 90 seconds, then offers a manual check. The Mac waits up to 12 minutes. Unconfirmed deliveries display as uncertain after 15 minutes. A chat supports 50 turns. The list shows up to 50 chats.
+
+If delivery is uncertain, check the existing T3 conversation and private receipts first. The bridge retries a lost answer acknowledgement once. It never automatically repeats a T3 send. Preserve the private `ask-ai` directory under the scoped worker checkpoint directory. A checkout change, credential rotation or policy change can prevent continuation. Use a new chat after reconciling outstanding turns.
+
+For shutdown, stop the Mac process and disable the web chat gate. Preserve both tables for recovery. Check outstanding turns before restoring a database or restarting the service. Separate T3 authorization can be revoked in T3 Code.
+
+## Verification
+
+The combined local suite passed 73 tests with no skips. Chrome covered populated and empty views, keyboard use, mobile and desktop layouts, restored guidance, request recovery and denial. A browser journey used actual handlers and disposable PostgreSQL with simulated sign-in. A separate transport fixture exercised thread creation, continuation, lost acknowledgement, destination mismatch and revoked membership. The MCP client tests used local OAuth and transport fixtures. Focused TypeScript and Prisma schema validation passed. Prisma retained the existing SetNull warning.
+
+A separate supervised OAuth check verified the Estio project and the configured Codex model against the installed T3 MCP server.
+
+The suite does not establish signed-in production behavior, live message delivery or deployment.

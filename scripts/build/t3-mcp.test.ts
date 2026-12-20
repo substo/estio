@@ -152,7 +152,12 @@ test("explicit consent registers a public client and binds a private credential 
     callback.searchParams.set("iss", "http://127.0.0.1:1");
     assert.equal((await fetch(callback)).status, 400);
     callback.searchParams.set("iss", origin);
-    assert.equal((await fetch(callback)).status, 200);
+    const reply = await fetch(callback);
+    assert.equal(reply.status, 200);
+    const html = await reply.text();
+    assert.match(html, /history.replaceState/);
+    assert.ok(!html.includes("fixture-code") && !html.includes(state));
+    assert.match(reply.headers.get("content-security-policy")!, /default-src 'none'/);
   });
   await connectT3(directory);
   assert.equal(registered, 1);
@@ -164,7 +169,10 @@ test("explicit consent registers a public client and binds a private credential 
   assert.equal(statSync(credential).mode & 0o777, 0o600);
 });
 
-test("consent denial preserves the credential and prevents code exchange", async t => {
+for (const [error, message] of [
+  ["access_denied", "T3 Code denied access."],
+  ["server_error", "T3 Code could not complete authorization."],
+]) test(`OAuth ${error} preserves the credential and prevents code exchange`, async t => {
   connectFlag(t);
   const { origin, directory, credential } = await fixture(t, (req, res) => {
     if (discovery(req, res, origin)) return;
@@ -177,11 +185,11 @@ test("consent denial preserves the credential and prevents code exchange", async
   mockBrowser(t, async url => {
     const callback = new URL(url.searchParams.get("redirect_uri")!);
     callback.search = new URLSearchParams({
-      state: url.searchParams.get("state")!, error: "access_denied", error_description: "fixture-private-value", iss: origin,
+      state: url.searchParams.get("state")!, error, error_description: "fixture-private-value", iss: origin,
     }).toString();
     assert.equal((await fetch(callback)).status, 200);
   });
-  await assert.rejects(connectT3(directory), { message: "T3 Code consent was declined." });
+  await assert.rejects(connectT3(directory), { message });
   assert.deepEqual(readPrivateJson(credential), prior);
 });
 

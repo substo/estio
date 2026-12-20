@@ -31,6 +31,8 @@ const consentTimeout = 180_000;
 const responseLimit = 16 * 1024 * 1024;
 
 class T3Timeout extends Error {}
+// Only static messages from this class may reach the terminal. Never log response bodies or callback URLs.
+export class T3ConsentError extends Error {}
 
 function installedOrigin() {
   if (process.platform !== "darwin") throw new Error("Run the local T3 Code client on the Mac.");
@@ -105,22 +107,22 @@ async function oauthJson(url: URL, stage: string, init?: RequestInit) {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
     return value as Record<string, unknown>;
   } catch {
-    throw new Error(`T3 Code OAuth ${stage} failed.`);
+    throw new T3ConsentError(`T3 Code OAuth ${stage} failed.`);
   }
 }
 
 function sameOriginEndpoint(value: unknown, origin: string) {
-  if (typeof value !== "string") throw new Error("T3 Code advertised an invalid OAuth endpoint.");
+  if (typeof value !== "string") throw new T3ConsentError("T3 Code advertised an invalid OAuth endpoint.");
   const url = URL.canParse(value) ? new URL(value) : undefined;
   if (!url || url.origin !== origin || url.username || url.password || url.hash)
-    throw new Error("T3 Code advertised an invalid OAuth endpoint.");
+    throw new T3ConsentError("T3 Code advertised an invalid OAuth endpoint.");
   return url;
 }
 
 function openBrowser(url: URL) {
   return new Promise<void>((resolve, reject) => {
     childProcess.execFile("/usr/bin/open", [url.href], { timeout: httpTimeout }, error => {
-      if (error) reject(new Error("Cannot open the T3 Code consent page."));
+      if (error) reject(new T3ConsentError("Cannot open the T3 Code consent page."));
       else resolve();
     });
   });
@@ -131,8 +133,8 @@ async function loopbackGrant(state: string, expectedIssuer: string, requireIssue
   const deadline = AbortSignal.timeout(consentTimeout);
   try {
     return await new Promise<{ code: string; clientId: string; redirectUri: string }>((resolve, reject) => {
-      deadline.addEventListener("abort", () => reject(new Error("T3 Code consent timed out.")), { once: true });
-      server.once("error", () => reject(new Error("Cannot listen for T3 Code consent.")));
+      deadline.addEventListener("abort", () => reject(new T3ConsentError("T3 Code consent timed out.")), { once: true });
+      server.once("error", () => reject(new T3ConsentError("Cannot listen for T3 Code consent.")));
       server.listen(0, host, () => {
         const { port } = server.address() as AddressInfo;
         const callbackOrigin = `http://${host}:${port}`;
@@ -152,8 +154,10 @@ async function loopbackGrant(state: string, expectedIssuer: string, requireIssue
               ((!requireIssuer && issuer.length === 0) || (issuer.length === 1 && issuer[0] === expectedIssuer)) &&
               ((codes.length === 1 && codes[0] && errors.length === 0) ||
                (errors.length === 1 && errors[0] && codes.length === 0));
+            const nonce = randomBytes(18).toString("base64");
             res.writeHead(valid ? 200 : 400, {
-              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Type": "text/html; charset=utf-8",
+              "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
               "Cache-Control": "no-store",
               "Referrer-Policy": "no-referrer",
               Connection: "close",
@@ -163,8 +167,10 @@ async function loopbackGrant(state: string, expectedIssuer: string, requireIssue
               return;
             }
             accepted = true;
-            res.end(errors.length ? "T3 Code access was declined." : "Return to Ask AI to finish connecting.", () => {
-              if (errors.length) deny(new Error("T3 Code consent was declined."));
+            const failure = errors[0] === "access_denied" ? "T3 Code denied access." : "T3 Code could not complete authorization.";
+            const message = errors.length ? failure : "T3 Code answered. Close this tab and return to DearBuild.";
+            res.end(`<!doctype html><title>DearBuild Ask AI</title><script nonce="${nonce}">history.replaceState(null,"","/done")</script><p>${message}</p><p>Keep this page private. No link or code is needed.</p>`, () => {
+              if (errors.length) deny(new T3ConsentError(failure));
               else accept(codes[0]);
             });
           });
@@ -183,7 +189,7 @@ async function loopbackGrant(state: string, expectedIssuer: string, requireIssue
 
 export async function connectT3(directory: string): Promise<void> {
   if (process.platform !== "darwin" || !process.argv.includes("--connect"))
-    throw new Error("Connect to T3 Code with an explicit --connect on the Mac.");
+    throw new T3ConsentError("Connect to T3 Code with an explicit --connect on the Mac.");
   const origin = installedOrigin();
   privateDirectory(directory);
   const resource = origin + "/mcp";
@@ -198,7 +204,7 @@ export async function connectT3(directory: string): Promise<void> {
       !supported(authorizationServer.grant_types_supported, "authorization_code") ||
       !supported(authorizationServer.token_endpoint_auth_methods_supported, "none") ||
       !supported(authorizationServer.code_challenge_methods_supported, "S256"))
-    throw new Error("The installed T3 Code service did not advertise the required OAuth support.");
+    throw new T3ConsentError("The installed T3 Code service did not advertise the required OAuth support.");
 
   const registration = sameOriginEndpoint(authorizationServer.registration_endpoint, origin);
   const authorization = sameOriginEndpoint(authorizationServer.authorization_endpoint, origin);
@@ -219,7 +225,7 @@ export async function connectT3(directory: string): Promise<void> {
       });
       if (typeof client.client_id !== "string" || !client.client_id.trim() || client.client_secret !== undefined ||
           (client.token_endpoint_auth_method !== undefined && client.token_endpoint_auth_method !== "none"))
-        throw new Error("T3 Code did not register a public OAuth client.");
+        throw new T3ConsentError("T3 Code did not register a public OAuth client.");
       const params = {
         response_type: "code", client_id: client.client_id, redirect_uri: redirectUri, resource, scope, state,
         code_challenge: challenge, code_challenge_method: "S256", prompt: "consent",
@@ -239,11 +245,13 @@ export async function connectT3(directory: string): Promise<void> {
     }).toString(),
   });
   const lifetime = token.expires_in;
+  if (token.scope !== undefined && !exactScopes(token.scope))
+    throw new T3ConsentError("Choose Supervised in T3 Code for conversation read and operate access.");
+  if (!bearer(token.access_token)) throw new T3ConsentError("T3 Code returned an unsupported token format.");
   if (typeof token.token_type !== "string" || token.token_type.toLowerCase() !== "bearer" ||
-      !bearer(token.access_token) || (token.scope !== undefined && !exactScopes(token.scope)) ||
       typeof lifetime !== "number" || !Number.isSafeInteger(lifetime) || lifetime <= 0 ||
       !Number.isSafeInteger(requestedAt + lifetime * 1000))
-    throw new Error("T3 Code returned an unusable OAuth credential.");
+    throw new T3ConsentError("T3 Code returned an unusable OAuth credential.");
 
   writePrivateJson(path.join(directory, credentialName), {
     version: 1, origin, scope, accessToken: token.access_token, expiresAt: requestedAt + lifetime * 1000,

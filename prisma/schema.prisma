@@ -4392,6 +4392,7 @@ model BuildProject {
   edges        BuildEdge[]
   jobs         BuildJob[]
   talks        BuildTalk[]
+  chatRelay    BuildChatRelay?
 }
 
 enum BuildMemberRole {
@@ -4405,6 +4406,7 @@ model BuildProjectMember {
   userId    String
   role      BuildMemberRole
   reviewVersion String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chatTurns BuildChatTurn[]
   createdAt DateTime        @default(now())
   revokedAt DateTime?
   project   BuildProject    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4762,4 +4764,42 @@ model BuildTalk {
   @@index([state, updatedAt])
   @@index([projectId, state, updatedAt])
   @@index([projectId, threadId])
+}
+
+model BuildChatRelay {
+  projectId String   @id
+  policy    String
+  models    String[]
+  seenAt    DateTime @db.Timestamptz(3)
+  project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model BuildChatTurn {
+  id             String   @id @db.Uuid
+  projectId      String
+  userId         String
+  ownerVersion   String   @db.Uuid
+  accountVersion String
+  threadId       String   @db.Uuid
+  ordinal        Int
+  app            String
+  model          String
+  policy         String
+  productId      String?
+  revision       Int?
+  question       String
+  evidence       String
+  status         String   @default("queued")
+  claim          String?  @unique @db.Uuid
+  t3Thread       String?
+  t3Run          String?
+  answer         String?
+  created        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  updated        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  owner          BuildProjectMember @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([threadId, ordinal])
+  @@unique([t3Thread, t3Run])
+  @@index([projectId, userId, ownerVersion, updated(sort: Desc)], map: "BuildChatTurn_owner")
+  @@index([projectId, status, created], map: "BuildChatTurn_queue")
 }
