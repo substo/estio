@@ -1,3 +1,4 @@
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import { evidenceUuid } from "@/lib/studio/knowledge-evidence-policy";
 import { subjectCreationCitation } from "@/lib/studio/subject-creation";
 import { notFound } from "next/navigation";
@@ -25,6 +26,7 @@ export default async function KnowledgeEvidencePage({ params, searchParams }: {
     : await subjectCreationCitation(locationId, creation, statementId, number, evidenceId).catch(() => null);
   if (!evidence) notFound();
   return <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6 md:p-8">
+    <StudioBreadcrumb items={[{ label: "Knowledge", href: "/studio/knowledge" }, { label: "Citation" }]} />
     {evidence === "erased" ? <>
       <h1 className="text-2xl font-semibold">Citation erased</h1>
       <p role="status">A privacy erasure removed the saved content for this citation.</p>

@@ -121,6 +121,7 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal((await query(read)).thread?.turns[0].answer, "Answer 1");
   assert.ok(prompts[0].endsWith(question));
   assert.match(prompts[0], /Import video/);
+  assert.match(prompts[0], /one consistent breadcrumb on every Studio page in Estio and Substo/);
   const follow = { ...send, question: "Please explain.", previous: turnId, product: null, turnId: randomUUID() };
   await query(follow);
   assert.equal((await POST(req({ ...follow, previous: null }))).status, 409);

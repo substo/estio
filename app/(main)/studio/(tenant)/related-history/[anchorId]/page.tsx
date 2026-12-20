@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { listRelatedRuns, type RelatedRunView } from "@/lib/studio/related-history";
 import { getStudioAccess } from "@/lib/studio/access";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { StudioTime } from "../../../_components/studio-time";
 
 export const dynamic = "force-dynamic";
@@ -29,11 +30,10 @@ export default async function RelatedHistoryPage({ params }: { params: Promise<{
   const back = history.anchor.kind === "content" ? `/studio/content/${history.anchor.id}` : `/studio/library/${history.anchor.id}`;
   return (
     <FormPage width="form">
-      <header style={{ display: "grid", gap: "0.6rem" }}>
-        <Crumbs items={[{ label: history.anchor.title, href: back }, { label: "How related videos were chosen" }]} />
+      <StudioPageHeader items={[{ label: history.anchor.title, href: back }, { label: "How related videos were chosen" }]}>
         <h1 className="fm-title fm-title--compact">How related videos were chosen</h1>
         <p className="fm-lead">Each search run keeps its queries, the exact prompts, the model that judged relevance, and every video’s score and reason. Newest first.</p>
-      </header>
+      </StudioPageHeader>
       {history.runs.length === 0 ? <EmptyState title="No runs yet">Open the source and let Related YouTube videos run a search. Each run is kept here.</EmptyState> : null}
       {history.runs.map(run => <section key={run.id} aria-labelledby={`run-${run.id}`} className="fm-panel" style={{ gap: "0.9rem", padding: "1.25rem" }}>
         <div className="fm-split">

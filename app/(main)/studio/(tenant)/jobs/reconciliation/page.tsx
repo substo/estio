@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudioAccess } from "@/lib/studio/access";
 import { listStudioTranscriptionReviews } from "@/lib/studio/transcription-reconciliation";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { StudioTime } from "../../../_components/studio-time";
 import { TranscriptionReviewForm } from "./review-form";
 export const dynamic = "force-dynamic";
@@ -19,12 +20,11 @@ export default async function TranscriptionReconciliationPage({ params, searchPa
   if (!result) notFound();
   const timeZone = (await getStudioAccess(locationId))?.timeZone;
   return <FormPage width="form">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Jobs", href: "/studio/jobs" }, { label: "Review AI charges" }]} />
+    <StudioPageHeader items={[{ label: "Jobs", href: "/studio/jobs" }, { label: "Review AI charges" }]}>
       <h1 className="fm-title fm-title--compact">Review AI charges</h1>
       <p className="fm-lead">AI managers can settle uncertain charges with the provider’s own records. Recording a charge does not allow another paid call. Replacement work needs its own authorization.</p>
       <p className="fm-meta">A worker must finish, or lose its lease, before you can review its attempt. If the outcome is still unknown, leave the budget hold in place. Reload the page for the latest state.</p>
-    </header>
+    </StudioPageHeader>
     {result.attempts.map(a => {
       const usage = result.usage.find(u => u.id === a.usage_id);
       const synthesis = a.operation === "knowledge_synthesis";

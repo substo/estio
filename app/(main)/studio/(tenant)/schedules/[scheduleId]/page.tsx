@@ -9,7 +9,8 @@ import { notFound } from "next/navigation";
 import { getStudioScheduleHistory } from "@/lib/studio/schedule-history";
 import { historicalRunStatus, scheduleHistoryPage } from "@/lib/studio/schedule-history-policy";
 import { scheduleFrequency, scheduleOutcomeLabel, schedulePresets } from "@/lib/studio/schedule-policy";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { AutoRefresh } from "../../../_components/auto-refresh";
 import { StudioTime } from "../../../_components/studio-time";
 import { reviewIsWorking, reviewStatusLabel } from "../../content/review-status";
@@ -37,11 +38,10 @@ export default async function ScheduleHistoryPage({ params, searchParams }: {
   const working = !!hosted?.executions.some(run => reviewIsWorking(false, run.job?.status));
   return <FormPage width="form">
     <AutoRefresh active={working} />
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Schedules", href: root }, { label: schedulePresets[result.schedule.preset_id] }]} />
+    <StudioPageHeader items={[{ label: "Schedules", href: root }, { label: schedulePresets[result.schedule.preset_id] }]}>
       <h1 className="fm-title fm-title--compact">{schedulePresets[result.schedule.preset_id]}</h1>
       <p className="fm-meta">{result.access.locationName} · {scheduleFrequency(result.schedule)} · {active ? "On" : "Off"}</p>
-    </header>
+    </StudioPageHeader>
     <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-labelledby="schedule-state">
       <h2 id="schedule-state" className="fm-h3">{active ? "On" : "Off"}</h2>
       <p className="fm-body">{active ? (hosted?.recurring?.next_run_at ? <>Next run <StudioTime value={hosted.recurring.next_run_at} timeZone={timeZone} /></> : "No run is due yet.") : "Nothing runs automatically. Use Run now below. Turn the schedule on when a run works well."}{hosted?.recurring?.last_outcome ? ` Last result: ${scheduleOutcomeLabel(hosted.recurring.last_outcome)}.` : ""}</p>

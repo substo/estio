@@ -8,7 +8,8 @@ import { proposalFocusQuery, readProposalFocus } from "@/lib/studio/citation-nav
 import { agentSessionKey } from "@/lib/studio/agent-policy";
 import { agentRouteScope, getAgentConversation } from "@/lib/studio/agent";
 import { AgentPage } from "../../../_components/agent-page";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 
 export const dynamic = "force-dynamic";
 export default async function CreateWithStudio({ params, searchParams }: {
@@ -29,11 +30,10 @@ export default async function CreateWithStudio({ params, searchParams }: {
   const conversation = data.record ? await getAgentConversation(locationId, data.record.id, focus?.turnId) : { turns: [], plan: [], target: null };
   const unavailable = focus && !conversation.turns.some(turn => turn.id === focus.turnId && turn.result?.proposals[focus.index]);
   return <FormPage width="page">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, ...(draft ? [{ label: "Content record", href: scriptEditorHref(draft) }] : []), { label: "Create with Studio" }]} />
+    <StudioPageHeader items={[{ label: "Content pipeline", href: "/studio/content" }, ...(draft ? [{ label: "Content record", href: scriptEditorHref(draft) }] : []), { label: "Create with Studio" }]}>
       <h1 className="fm-title fm-title--compact">{focus ? "Review proposal" : "Create with Studio"}</h1>
       {unavailable && <p role="status">This proposal is unavailable. You can still open the saved draft.</p>}
-    </header>
+    </StudioPageHeader>
     <AgentPage locationId={locationId} recordId={data.record?.id ?? null} sessionKey={agentSessionKey(data.record?.id, fresh)} newDraftHref={`/studio/content/create?new=${randomUUID().slice(0, 8)}`} record={data.record} turns={conversation.turns} focusProposal={focus} plan={conversation.plan} target={conversation.target} scope={await agentRouteScope(locationId)} />
   </FormPage>;
 }

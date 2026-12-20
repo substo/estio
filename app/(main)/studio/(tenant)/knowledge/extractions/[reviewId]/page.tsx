@@ -1,3 +1,4 @@
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import {notFound,redirect} from "next/navigation";
@@ -15,7 +16,7 @@ export default async function ExtractionDetail({params,searchParams}:{params: Pr
  if(snapshot.mode==="outline")redirect(`/studio/knowledge/extractions/${snapshot.inputId}`);
  const available=review.result?.findings.map((f,index)=>({index,statement:f.statement})).filter(f=>!state.findings.some(a=>a.findingIndex===f.index))??[];
  const url=safeStudioSourceUrl(snapshot.source.url);
- return <main className="mx-auto max-w-4xl space-y-6 p-6 md:p-10"><header className="space-y-2"><Link href={`/studio/knowledge/extractions`} className="text-sm text-primary hover:underline">Knowledge extractions</Link>
+ return <main className="mx-auto max-w-4xl space-y-6 p-6 md:p-10"><header className="space-y-2"><StudioBreadcrumb items={[{ label: "Knowledge extractions", href: "/studio/knowledge/extractions" }, { label: "Review" }]} />
  <h1 className="text-3xl font-semibold">Knowledge from {snapshot.source.title}</h1><p className="text-sm text-muted-foreground">{review.model} · {review.prompt_version} · {new Date(review.created_at).toLocaleString("en-GB",{timeZone:"Asia/Nicosia"})}</p></header>
  <p>Status: {review.result?"Proposals saved":job?.status??"unavailable"}</p>
  {!review.result?<div className="space-y-3">{job?.last_error_message?<p role="alert" className="text-destructive">{job.last_error_message}</p>:null}<RefreshIdeaReview/><Link href={`/studio/jobs`} className="ml-4 text-sm text-primary hover:underline">Jobs and manager reconciliation</Link></div>:null}

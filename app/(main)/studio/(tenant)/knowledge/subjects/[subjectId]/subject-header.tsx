@@ -1,17 +1,17 @@
 "use client";
 
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
 
-/** `Knowledge / <subject>` (and the topic, when one is chosen). The subject is the current page unless a topic is open. */
+/** `Studio / Knowledge / <subject>` (and the topic, when one is chosen). The subject is the current page unless a topic is open. */
 export function SubjectCrumbs({ subjectName, subjectHref, topicName }: { subjectName: string; subjectHref: string; topicName?: string }) {
-  return <nav aria-label="Breadcrumb" className="kf-crumbs">
-    <Link href="/studio/knowledge">Knowledge</Link>
-    <span className="kf-sep" aria-hidden="true">/</span>
-    {topicName ? <><Link href={subjectHref}>{subjectName}</Link><span className="kf-sep" aria-hidden="true">/</span><span aria-current="page">{topicName}</span></>
-      : <span aria-current="page">{subjectName}</span>}
-  </nav>;
+  return <StudioBreadcrumb items={[
+    { label: "Knowledge", href: "/studio/knowledge" },
+    { label: subjectName, href: topicName ? subjectHref : undefined },
+    ...(topicName ? [{ label: topicName }] : []),
+  ]} />;
 }
 
 export type SubjectTab = { key: "review" | "sources" | "history"; label: string; href: string; count?: number; current?: boolean };

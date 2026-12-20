@@ -1,3 +1,4 @@
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
 import { scriptEditorHref } from "@/lib/studio/script-navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
@@ -30,10 +31,10 @@ export default async function StudioContentPage({ params, searchParams }: {
   const create = <Link href="/studio/content/create" className={formButtonClass({ variant: "primary" })}><Plus aria-hidden="true" />Create with Studio</Link>;
   return (
     <FormPage width="page">
-      <header className="fm-page-head">
+      <StudioPageHeader items={[{ label: "Content pipeline" }]}><div className="fm-page-head">
         <h1 className="fm-title fm-title--compact">Content pipeline</h1>
         {create}
-      </header>
+      </div></StudioPageHeader>
       <nav aria-label="Content tools" className="fm-toolbar" style={{ flexWrap: "wrap" }}>
         <Link href={`${root}/content/idea-reviews`} className={formButtonClass({ variant: "surface", size: "sm" })}>Review ideas with AI</Link>
         <Link href={`${root}/content/script-briefs`} className={formButtonClass({ variant: "surface", size: "sm" })}>Script briefs</Link>

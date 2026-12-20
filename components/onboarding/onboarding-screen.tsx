@@ -1,4 +1,5 @@
 "use client";
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import { KnowledgeChatPanel, type AssistantPanelHandle } from "@/app/(main)/studio/_components/knowledge-chat-panel";
 import { PAID_CONNECTION_KINDS } from "@/lib/ai/workflow-capabilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -103,7 +104,8 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
     </form>
   </div>;
 
-  return <main className="fm-page" style={{ width: "min(94%, 84rem)", display: "flex", flexDirection: "column", gap: "0.75rem", paddingBlock: "1.25rem" }}>
+  return <main className="fm-page" style={{ width: "min(94%, 84rem)", display: "flex", flexDirection: "column", gap: "0.75rem", paddingBlock: homeHref === "/studio" ? "0 1.25rem" : "1.25rem" }}>
+    {homeHref === "/studio" && <StudioBreadcrumb items={[{ label: "Business profile" }]} />}
     <KnowledgeChatPanel control={assistant} contextKey={`${view.app}:${locationId}:onboarding`}
       description="Business profile" initiallyOpen={!updateMode && initialView.openMode !== "none"} openOnDesktop chat={chat}
       toolbar={<header className="fm-page-head min-w-0 flex-auto">
@@ -114,7 +116,7 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
         </div>
         <div className="flex gap-2">
           {view.status !== "done" && !updateMode && <FormButton variant="ghost" size="sm" onClick={later}>Later</FormButton>}
-          {(view.status === "done" || updateMode) && <FormButtonLink variant="ghost" size="sm" href={homeHref}>Back</FormButtonLink>}
+          {homeHref !== "/studio" && (view.status === "done" || updateMode) && <FormButtonLink variant="ghost" size="sm" href={homeHref}>Back</FormButtonLink>}
         </div>
       </header>}>
       {error && <p role="alert" className="fm-panel fm-panel--danger fm-body">{error}</p>}

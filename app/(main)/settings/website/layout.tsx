@@ -1,3 +1,4 @@
+import { SettingsBreadcrumb } from "../_components/settings-breadcrumb";
 import type { ReactNode } from "react";
 import { FormPage } from "@/components/form/content";
 import { requireSettingsContext } from "../_components/context";
@@ -7,7 +8,9 @@ export default async function WebsiteSettingsLayout({ children }: { children: Re
   const { access } = await requireSettingsContext();
   if (!access) return null;
   return <FormPage width="form" frame={false}>
-    <h1 className="fm-title fm-title--compact">Website settings</h1>
+    <SettingsBreadcrumb title="Website">
+      <h1 className="fm-title fm-title--compact">Website settings</h1>
+    </SettingsBreadcrumb>
     <WebsiteSettingsNav />
     {children}
   </FormPage>;

@@ -1,4 +1,5 @@
 import "server-only";
+import { studioNavigationPreference } from "./studio-preferences";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -222,6 +223,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
         prompt: [
           "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
           "Answer in plain language. Keep private customer data and credentials out of the reply.",
+          "Studio navigation preference: " + studioNavigationPreference,
           "Edition: " + turn.app, turn.evidence, "--- Owner message ---", turn.question,
         ].join("\n")
       };

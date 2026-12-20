@@ -1,5 +1,6 @@
+import { SettingsBreadcrumb } from "./settings-breadcrumb";
 import type { ReactNode } from "react";
-import { FormPage, Crumbs } from "@/components/form/content";
+import { FormPage } from "@/components/form/content";
 
 /**
  * The one settings layout: a compact head (title, one line of help, actions) and grouped cards.
@@ -14,14 +15,15 @@ export function SettingsPage({ title, lead, actions, crumbs, width = "form", chi
   children?: ReactNode;
 }) {
   return <FormPage width={width}>
-    {crumbs && crumbs.length > 0 ? <Crumbs items={crumbs} /> : null}
-    <header className="fm-page-head">
-      <div style={{ display: "grid", gap: "0.25rem", minWidth: 0 }}>
-        <h1 className="fm-title fm-title--compact">{title}</h1>
-        {lead ? <p className="fm-meta">{lead}</p> : null}
-      </div>
-      {actions ? <div className="fm-set-actions">{actions}</div> : null}
-    </header>
+    <SettingsBreadcrumb title={title} items={crumbs}>
+      <header className="fm-page-head">
+        <div style={{ display: "grid", gap: "0.25rem", minWidth: 0 }}>
+          <h1 className="fm-title fm-title--compact">{title}</h1>
+          {lead ? <p className="fm-meta">{lead}</p> : null}
+        </div>
+        {actions ? <div className="fm-set-actions">{actions}</div> : null}
+      </header>
+    </SettingsBreadcrumb>
     <div className="fm-set">{children}</div>
   </FormPage>;
 }

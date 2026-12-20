@@ -7,7 +7,8 @@ import { notFound } from "next/navigation";
 import { getStudioScriptBrief } from "@/lib/studio/script-brief";
 import { TextRunProvenance } from "../../../../_components/text-run-provenance";
 import { AutoRefresh } from "../../../../_components/auto-refresh";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { RefreshIdeaReview } from "../../idea-reviews/start-form";
 import { reviewIsWorking, reviewStatusLabel } from "../../review-status";
@@ -18,11 +19,10 @@ export default async function ScriptBriefPage({ params }: { params: Promise<{ re
   const { review, job, stale, application } = data; const brief = review.result; const idea = review.snapshot.ideas[0];
   return <FormPage width="form">
     <AutoRefresh active={reviewIsWorking(Boolean(brief), job?.status)} />
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Script briefs", href: "/studio/content/script-briefs" }, { label: idea.title }]} />
+    <StudioPageHeader items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Script briefs", href: "/studio/content/script-briefs" }, { label: idea.title }]}>
       <h1 className="fm-title fm-title--compact">Script brief: {idea.title}</h1>
       <p className="fm-meta">{review.model} · {review.prompt_version} · {<StudioTime value={review.created_at} timeZone={timeZone} />}</p>
-    </header>
+    </StudioPageHeader>
     <p className="fm-body" role="status">Status: {reviewStatusLabel(Boolean(brief), job?.status, "Advisory draft saved")}</p>
     {job?.last_error_message && !brief ? <p role="alert" className="fm-note">{job.last_error_message}</p> : null}
     {!brief ? <div className="fm-decision"><RefreshIdeaReview /><Link href="/studio/jobs" className={formButtonClass({ variant: "ghost", size: "sm" })}>Open jobs to retry</Link></div> : null}

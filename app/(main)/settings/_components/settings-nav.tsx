@@ -1,4 +1,6 @@
 "use client";
+import "@/app/(main)/studio/_components/studio-pages.css";
+import { StudioSettings } from "./settings-breadcrumb";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell/app-shell";
@@ -35,6 +37,8 @@ export function SettingsShell({ shell, sections, tenantHost, children }: {
   const origin = useOrigin(shell.app === "substo" ? "studio" : "crm");
   const product = tenantHost ? "crm" : origin;
   return <AppShell product={product} {...shell} settingsSections={sections}>
-    <div className="min-w-0 p-4 lg:p-6">{children}</div>
+    <StudioSettings.Provider value={product === "studio"}>
+      <div className={product === "studio" ? "studio-pages" : "min-w-0 p-4 lg:p-6"}>{children}</div>
+    </StudioSettings.Provider>
   </AppShell>;
 }

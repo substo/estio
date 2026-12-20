@@ -1,3 +1,4 @@
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import { describeRecordChatRoute } from "@/lib/studio/knowledge-analysis-route";
 import { KnowledgeChatPanel } from "../../../_components/knowledge-chat-panel";
 import { listSourceAssistRuns } from "@/lib/studio/source-assist";
@@ -168,7 +169,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       {view.url ? <a href={view.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex min-h-9 items-center gap-1.5 font-medium text-foreground hover:underline">Open original<ExternalLink aria-hidden="true" className="h-4 w-4" /><span className="sr-only">(new tab)</span></a> : null}
     </div>
   </header>;
-  const breadcrumb = <nav aria-label="Breadcrumb" className="fm-crumbs"><Link href="/studio/library">Research library</Link><span aria-hidden="true">/</span><span className="truncate" aria-current="page">{isSource ? "Source" : "Channel"}</span></nav>;
+  const breadcrumb = <StudioBreadcrumb items={[{ label: "Research library", href: "/studio/library" }, { label: isSource ? "Source" : "Channel" }]} />;
   const footer = <>
     {record.payload.discovery ? <details className={card}><summary className="cursor-pointer font-medium">Recorded discovery provenance</summary><p className="mt-2 text-sm text-muted-foreground">Historical source information, preserved for review.</p><pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-form-field bg-form-soft p-4 text-xs">{JSON.stringify(record.payload.discovery, null, 2)}</pre></details> : null}
     {citedInKnowledge > 0 ? <p className="text-sm text-muted-foreground">Cited in Knowledge · {citedInKnowledge === 1 ? "1 takeaway" : `${citedInKnowledge} takeaways`}</p> : null}
@@ -182,7 +183,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   </>;
 
   if (!isSource) return <main className="mx-auto w-full min-w-0 max-w-4xl space-y-5 p-4 md:p-6">
-    {breadcrumb}{header}
+    <div className="studio-page-head">{breadcrumb}{header}</div>
     <p className="text-sm text-muted-foreground">Saved videos linked to this channel appear below. Watching in Studio does not subscribe on YouTube or enable recurring discovery. Discovery approval remains manager controlled.</p>
     {footer}
   </main>;

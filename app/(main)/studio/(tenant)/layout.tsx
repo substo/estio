@@ -1,3 +1,4 @@
+import "@/app/(main)/studio/_components/studio-pages.css";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
@@ -13,6 +14,6 @@ export default async function StudioLocationLayout({ params, children }: { param
   ]);
   if (!shell || !scope) notFound();
   return <AppShell product="studio" {...shell} key={locationId}><KnowledgeErasureBrowser key={scope.account + scope.epoch} scope={scope} owner={Boolean(owner)}>
-    {children}
+    <div className="studio-pages">{children}</div>
   </KnowledgeErasureBrowser></AppShell>;
 }

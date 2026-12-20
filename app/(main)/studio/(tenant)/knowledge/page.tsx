@@ -1,3 +1,4 @@
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
 import { presentKnowledgeStatement, subjectHref } from "@/lib/studio/knowledge-screens-presenter";
 import { getStudioAccess } from "@/lib/studio/access";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
@@ -31,9 +32,9 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
     const result = await searchKnowledgeHome(locationId, search, page);
     if (!result) notFound();
     return <main className="knowledge-form kf-home studio-visual">
-      <header className="kf-home-head"><h1>Search Knowledge</h1>
+      <StudioPageHeader items={[{ label: "Knowledge", href: "/studio/knowledge" }, { label: "Search" }]}><div className="kf-home-head"><h1>Search Knowledge</h1>
         <Link href="/studio/knowledge" className="studio-action">Back to subjects</Link>
-      </header>
+      </div></StudioPageHeader>
       <KnowledgeSearchForm search={search} />
       {result.matches.length
         ? <ul aria-label="Search results" className="mt-4 space-y-3">
@@ -68,9 +69,9 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
       topicName: change.topicName, when: relativeTime(change.at, now), waiting: change.state === "pending",
     }));
     if (!subjects.length) return <main className="knowledge-form kf-home studio-visual">
-      <header className="kf-home-head"><h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>
+      <StudioPageHeader items={[{ label: "Knowledge" }]}><div className="kf-home-head"><h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>
         <div className="kf-home-actions">{knowledgeSettings}{bin}</div>
-      </header>
+      </div></StudioPageHeader>
       {notice}
       <section className="kf-empty" aria-label="No subjects yet">
         <h2>No subjects yet</h2>
@@ -93,10 +94,10 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
   };
   return (
     <main className={screenClass}>
-      <header className="flex flex-wrap items-center justify-between gap-2">
+      <StudioPageHeader items={[{ label: "Knowledge", href: "/studio/knowledge" }, { label: "All takeaways" }]}><div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Knowledge</h1>
         <Link href={`${root}/knowledge/extractions`} className={`${linkClass} inline-flex min-h-11 items-center text-sm`}>Review hosted extractions</Link>
-      </header>
+      </div></StudioPageHeader>
       <KnowledgeNav current="takeaways" />
       <nav aria-label="Knowledge status" className="flex flex-wrap gap-2">
         {([ ["all", "All findings"], ["pending", "Needs review"], ["approved", "Approved"], ["rejected", "Rejected"] ] as const).map(([value, label]) =>

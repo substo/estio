@@ -7,7 +7,8 @@ import { notFound } from "next/navigation";
 import { listStudioSchedules } from "@/lib/studio/schedules";
 import { knowledgePage } from "@/lib/studio/knowledge-policy";
 import { scheduleFrequency, schedulePresets } from "@/lib/studio/schedule-policy";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { ScheduleForm } from "./schedule-form";
 
 import { crmVocabulary } from "@/lib/branding/crm-vocabulary";
@@ -31,11 +32,10 @@ export default async function SchedulesPage({ params, searchParams }: {
   const pageHref = (next: number) => `${base}?page=${next}${from === "crm" ? "&from=crm" : ""}`;
   const empty = result.schedules.length === 0;
   return <FormPage width="form">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Automation", href: back }, { label: "Schedules" }]} />
+    <StudioPageHeader items={[{ label: "Automation", href: back }, { label: "Schedules" }]}>
       <h1 className="fm-title fm-title--compact">Schedules</h1>
       <p className="fm-lead">Repeat a research or content workflow for {result.access.locationName}. A new schedule starts off. Open it to run it once, then turn it on to repeat.</p>
-    </header>
+    </StudioPageHeader>
     {!result.schedules.length && page > 0 ? <p className="fm-body">There are no more schedules. <Link className="fm-link" href={pageHref(0)}>Back to the first page</Link></p> : null}
     {result.schedules.length ? <ul style={{ display: "grid", gap: "0.75rem", margin: 0, padding: 0, listStyle: "none" }} aria-label="Saved schedules">
       {result.schedules.map(schedule => <li key={`${schedule.id}:${schedule.version}`} className="fm-panel" style={{ gap: "0.75rem", padding: "1.1rem 1.25rem" }}>

@@ -1,3 +1,4 @@
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { proposalFocusQuery } from "@/lib/studio/citation-navigation";
@@ -30,13 +31,15 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
     const revision = knowledgeRevision(query.currentRevision);
     const search = knowledgeSearchQuery(query.q);
     const searchPage = knowledgePage(query.page);
-    const back = <Link href={search ? knowledgeSearchHref(search, searchPage) : "/studio/knowledge"}
-      className={`${linkClass} inline-flex min-h-11 items-center text-sm`}>{search ? "Back to search results" : "Back to Knowledge"}</Link>;
+    const back = <StudioBreadcrumb items={[
+      { label: search ? "Back to search results" : "Knowledge", href: search ? knowledgeSearchHref(search, searchPage) : "/studio/knowledge" },
+      { label: "Statement" },
+    ]} />;
     const result = revision === null ? null : await getCurrentStudioKnowledgeInsight(locationId, insightId, revision, pages.evidence);
     if (!result || revision === null) return <main className={screenClass}>
+      {back}
       <h1 className="text-2xl font-semibold">Search result unavailable</h1>
       <p role="status">This result may have changed. Search again to find current information.</p>
-      {back}
     </main>;
     const statement = result.videoConcept ? result.statement : presentKnowledgeStatement(result.statement);
     const headline = result.headline ? (result.videoConcept ? result.headline : presentKnowledgeStatement(result.headline)) : statement;
@@ -80,7 +83,7 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
     <main className="mx-auto max-w-5xl space-y-8 p-6 md:p-10">
       <EvidenceFocusReturn />
       <header className="space-y-3">
-        <nav className="flex flex-wrap gap-4 text-sm"><Link href={`${root}/knowledge`} className="text-muted-foreground hover:underline">Knowledge</Link><Link href={root} className="text-muted-foreground hover:underline">{result.access.locationName}</Link></nav>
+        <StudioBreadcrumb items={[{ label: "Knowledge", href: "/studio/knowledge" }, { label: "Finding" }]} />
         <div className="flex flex-wrap gap-3 text-sm text-muted-foreground"><span>Current status: {insight.status}</span><span>Revision {insight.version}</span><span>{text(imported.kind)?.replaceAll("_", " ") || "Finding"}</span>{topic ? <span>Topic: {text(topic.payload.name) || topic.id}</span> : text(imported.suggested_topic) ? <span>Suggested topic: {text(imported.suggested_topic)}</span> : null}</div>
         <h1 className="whitespace-pre-wrap text-3xl font-semibold tracking-tight">{insight.payload.origin === "video_concept" ? insight.statement : presentKnowledgeStatement(insight.statement)}</h1>
         <p className="text-sm text-muted-foreground">Read the current Statement and its saved citations.</p>

@@ -125,6 +125,14 @@ export function useOwnerChatSession() {
     };
   }, [refresh]);
 
+  // The Mac processes one turn at a time. A long T3 run can outlast the
+  // heartbeat, and the answer can arrive before the next availability poll.
+  useEffect(() => {
+    if (!snapshot || snapshot.online || snapshot.thread?.turns.at(-1)?.status !== "answered") return;
+    const timer = window.setTimeout(() => { void refresh(); }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [snapshot, refresh]);
+
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
     if (isOngoing(thread?.turns.at(-1))) setWatch({ id, until: Date.now() + pollWindow });
     else setWatch(current => current?.id === id ? undefined : current);

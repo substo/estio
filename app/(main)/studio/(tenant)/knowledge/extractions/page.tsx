@@ -1,3 +1,4 @@
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,7 +14,10 @@ export default async function Extractions({ params, searchParams }: { params: Pr
   const reviews = await listKnowledgeExtractions(locationId, sourceId);
   if (!reviews) notFound();
   return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6 md:p-10">
-    <Link href={sourceId ? `/studio/library/${sourceId}#knowledge` : "/studio/knowledge"} className="text-sm text-primary underline">{sourceId ? "Back to source" : "Knowledge"}</Link>
+    <StudioBreadcrumb items={[
+      sourceId ? { label: "Back to source", href: `/studio/library/${sourceId}#knowledge` } : { label: "Knowledge", href: "/studio/knowledge" },
+      { label: "Extractions" },
+    ]} />
     <h1 className="text-2xl font-semibold sm:text-3xl">{sourceId ? "Extraction history for this source" : "Recent knowledge extractions"}</h1>
     {reviews.length ? <ul className="divide-y rounded-xl border">
       {reviews.map(review => <li key={review.id} className="space-y-1 p-4">

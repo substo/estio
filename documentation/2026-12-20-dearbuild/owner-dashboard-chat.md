@@ -56,3 +56,13 @@ The owner authorized one live T3 conversation on 20 December 2026. The operator 
 Chrome sent one harmless test question from Home. The relay opened one empty T3 conversation, verified it, sent the question once and received the completed reply “DearBuild connected.” Chrome showed the answer again in Chats after reload. The fixture counted zero Build jobs. An independent T3 read confirmed the completed run and its answer.
 
 The browser used simulated Clerk access, the real local request handlers and disposable PostgreSQL. The operator removed the one-use test harness. Automated regression tests continue to use a simulated T3 service. Production still requires the canonical release, migration, dedicated relay secret, web settings and a running Mac relay. The Mac credential expires on 19 January 2027 unless revoked sooner.
+
+## Studio navigation trial, 20 December 2026
+
+The signed-in pilot sent one research request about the Studio breadcrumb and left inset. T3 stored an opening assistant message and a later completed proposed plan. The first relay version returned the opening message. The corrected relay checks the latest local assistant message or proposed plan from the exact verified run and thread. It rejects a truncated result. The original turn remains unchanged.
+
+After a supervised relay restart, one follow-up in the same live chat returned the 1,740-character plan. Reloading DearBuild and opening Chats showed both questions. The saved second answer matched the T3 plan exactly. No Build task or automatic deployment was requested from the chat. The Studio change proceeded separately with owner approval.
+
+To update the relay without invalidating existing conversation bindings, keep the dedicated project checkout pinned. Build the runner from a reviewed commit with esbuild (`scripts/build/owner-chat.ts --bundle --platform=node --format=cjs`). Store the bundle in the private relay directory. Verify the bundle digest in the launcher and keep the original checkout and identity checks. Run the new bundle with `--check` under the service environment before switching an idle relay. Preserve the prior launcher for recovery. The installed relay bundle uses c3540d7e7. Updating the project snapshot remains a separate operation.
+
+At 1280 px the original left edges were 240 px for Library and Content, 264 px for Jobs, Discovery, Schedules and Bin, and 296 px for Knowledge. At 390 px the measured insets were 12 or 16 px. The shared project preference is in Playbook and the Studio navigation section of the UI design principles. The server includes it in Ask AI prompts without adding any Product approval. The browser rechecks availability once when a completed answer beats the Mac's next heartbeat.

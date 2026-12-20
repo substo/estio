@@ -99,11 +99,6 @@
   background: none;
   gap: 0.5rem 1rem;
 }
-.kf-crumbs { display: flex; align-items: center; gap: 0.6rem; min-width: 0; font-size: var(--form-text-body); font-weight: var(--form-weight-control); }
-.kf-crumbs a { color: var(--form-accent); }
-.kf-crumbs a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.kf-crumbs [aria-current="page"] { color: var(--form-muted); overflow-wrap: anywhere; }
-.kf-crumbs .kf-sep { color: var(--form-muted); }
 .kf-subject-actions, .kf-header-end, .kf-tabs {
   display: flex;
   min-width: 0;

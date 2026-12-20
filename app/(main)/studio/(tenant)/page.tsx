@@ -1,3 +1,4 @@
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
 import { getBrandProfile } from "@/lib/brand-profile/service";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { auth } from "@clerk/nextjs/server";
@@ -33,13 +34,12 @@ export default async function StudioWorkspacePage({ params }: { params: Promise<
   const recent = library?.records.slice(0, 6) ?? [];
   return (
     <FormPage width="page">
-      <header className="fm-page-head">
+      <StudioPageHeader><div className="fm-page-head">
         <div style={{ minWidth: 0 }}>
-          <p className="fm-meta">{access.app === "substo" ? "Studio" : "Estio Studio"}</p>
           <h1 className="fm-title fm-title--compact">{access.locationName}</h1>
         </div>
         {recent.length ? <LibraryAddDialog key={locationId} locationId={locationId} /> : null}
-      </header>
+      </div></StudioPageHeader>
       {!profile ? <section className="fm-panel" aria-label="Business profile"><p className="fm-body"><b>Set up your business profile.</b> Ideas and research use it as context.</p><div><Link className="fm-btn fm-btn--sm" href="/studio/onboarding">Fill in your business profile</Link></div></section> : null}
       <nav aria-label="Studio areas" className="fm-chips">{areas.map(area => <Link key={area.href} href={area.href} className="fm-chip" title={area.hint}>{area.label}</Link>)}</nav>
       {library === null ? <p role="status" className="fm-panel fm-body">Recent sources could not load. Reload the page, or open the research library.</p>

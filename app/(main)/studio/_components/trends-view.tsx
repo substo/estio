@@ -1,3 +1,4 @@
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -32,7 +33,7 @@ export async function TrendsView({ locationId, query, coverage }: { locationId: 
   const tenantWord = crmVocabulary(app).tenant;
   const frame = (body: ReactNode) => <div className="fm-frame">
     <main className="fm-page" style={{ width: "min(94%, 72rem)" }}>
-      <header className="fm-page-head"><h1 className="fm-title fm-title--compact">Research library</h1></header>
+      <StudioPageHeader items={[{ label: "Research library" }]}><div className="fm-page-head"><h1 className="fm-title fm-title--compact">Research library</h1></div></StudioPageHeader>
       <LibraryViewTabs active="trends" trendsAvailable={access.available} />
       {body}
     </main>

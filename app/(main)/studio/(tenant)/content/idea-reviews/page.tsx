@@ -4,7 +4,8 @@ import { getStudioAccess } from "@/lib/studio/access";
 import { notFound } from "next/navigation";
 import { listStudioContent } from "@/lib/studio/content";
 import { listStudioIdeaReviews } from "@/lib/studio/idea-review";
-import { Crumbs, EmptyState, FormPage, ListRow } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage, ListRow } from "@/components/form/content";
 import { IdeaReviewStartForm } from "./start-form";
 export const dynamic = "force-dynamic";
 export default async function IdeaReviewsPage({ params }: { params: Promise<{  }> }) {
@@ -13,11 +14,10 @@ export default async function IdeaReviewsPage({ params }: { params: Promise<{  }
   if (!content || !history) notFound();
   const candidates = content.records.filter(r => r.stage === "idea" && !r.archived);
   return <FormPage width="form">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Idea review" }]} />
+    <StudioPageHeader items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Idea review" }]}>
       <h1 className="fm-title fm-title--compact">Idea review</h1>
       <p className="fm-lead">Compare audience relevance, evidence, timeliness, differentiation and production ease. You get one recommendation and its main verification gap. A person decides what happens next.</p>
-    </header>
+    </StudioPageHeader>
     <section aria-labelledby="start-review" style={{ display: "grid", gap: "0.75rem" }}>
       <h2 id="start-review" className="fm-h3">Review ideas</h2>
       <p className="fm-meta">{candidates.length > 50 ? "Choose from the 50 most recently updated ideas. " : ""}Recommendations are advisory. They do not change content or approvals.</p>

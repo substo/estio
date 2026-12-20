@@ -4,7 +4,8 @@ import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 import { listStudioRecordLinks } from "@/lib/studio/record-links";
 import { recordLinkKind, recordLinkPage, type RecordLinkKind } from "@/lib/studio/record-link-policy";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { RecordLinkButton } from "./link-button";
 const kindLabels: Record<string, string> = { reference: "Source", channel: "Channel", content: "Content" };
 export const dynamic = "force-dynamic";
@@ -29,12 +30,11 @@ export default async function RecordLinksPage({ params, searchParams }: {
   </li>;
   const list = { display: "grid", gap: "0.5rem", margin: 0, padding: 0, listStyle: "none" } as const;
   return <FormPage width="form">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: result.record.title, href: recordHref(result.record) }, { label: "Linked records" }]} />
+    <StudioPageHeader items={[{ label: result.record.title, href: recordHref(result.record) }, { label: "Linked records" }]}>
       <h1 className="fm-title fm-title--compact">Linked records</h1>
       <p className="fm-lead">Choose the records that “{result.record.title}” links to. Links go one way. Unlinking keeps both records and their original import history.</p>
       {!canEdit ? <p className="fm-meta">Return to your own account to change links.</p> : null}
-    </header>
+    </StudioPageHeader>
     <section style={{ display: "grid", gap: "0.75rem" }} aria-labelledby="current-links">
       <h2 id="current-links" className="fm-h3">Current links</h2>
       {result.links.length ? <ul style={list}>{result.links.map(link => row(link, canEdit ? <RecordLinkButton key={`${link.id}:${result.record.version}`} locationId={result.access.locationId} sourceId={result.record.id} targetId={link.id} version={result.record.version} operation="remove" title={link.title} /> : null))}</ul>

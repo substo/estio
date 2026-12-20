@@ -1,5 +1,6 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { notFound } from "next/navigation";
 import { listBin } from "@/lib/studio/bin";
 import { BIN_RETENTION_DAYS } from "@/lib/studio/bin-policy";
@@ -23,11 +24,10 @@ export default async function StudioBinPage({ params, searchParams }: { params: 
   const describe = (item: (typeof items)[number]) => item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : item.kind === "knowledge_subject" ? "Knowledge subject" : `Footage from “${item.detail}”`;
   return (
     <FormPage width="form">
-      <header style={{ display: "grid", gap: "0.6rem" }}>
-        <Crumbs items={[{ label: "Studio", href: "/studio" }, { label: "Bin" }]} />
+      <StudioPageHeader items={[{ label: "Bin" }]}>
         <h1 id="studio-bin-title" tabIndex={-1} className="fm-title fm-title--compact">Bin</h1>
         <p className="fm-lead">Restore deleted items within {BIN_RETENTION_DAYS} days. Studio removes expired items automatically.</p>
-      </header>
+      </StudioPageHeader>
       {items.length ? <ul style={{ display: "grid", gap: "0.5rem", margin: 0, padding: 0, listStyle: "none" }} aria-label="Items in the Bin">{items.map(item => (
         <li key={`${item.kind}:${item.id}`} className="fm-panel" style={{ gridAutoFlow: "row", gap: "0.6rem", padding: "0.9rem 1.1rem" }}>
           <div style={{ minWidth: 0 }}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
 import Link from "next/link";
 import { useEffect, useRef, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -48,10 +49,10 @@ export function KnowledgeHome({ subjects, changes, create, extra, removalLocatio
   removalLocationId?: string; notice?: ReactNode;
 }) {
   return <main className="knowledge-form kf-home studio-visual">
-    <header className="kf-home-head">
+    <StudioPageHeader items={[{ label: "Knowledge" }]}><div className="kf-home-head">
       <h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>
       <div className="kf-home-actions">{extra}{create}</div>
-    </header>
+    </div></StudioPageHeader>
     {notice}
     <KnowledgeSearchForm />
     {subjects.length ? <SubjectCards subjects={subjects} removalLocationId={removalLocationId} /> : null}

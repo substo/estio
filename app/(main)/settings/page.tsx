@@ -1,3 +1,4 @@
+import { SettingsBreadcrumb } from "./_components/settings-breadcrumb";
 import { auth } from "@clerk/nextjs/server";
 import { FormPage, ListRow } from "@/components/form/content";
 import { requireSettingsContext } from "./_components/context";
@@ -28,12 +29,14 @@ export default async function SettingsIndexPage() {
   if (other.length > 0) groups.push({ label: "More", items: other });
 
   return <FormPage width="form">
-    <header className="fm-page-head">
-      <div style={{ display: "grid", gap: "0.25rem" }}>
-        <h1 className="fm-title fm-title--compact">Settings</h1>
-        <p className="fm-meta">Settings for {access.locationName}.</p>
-      </div>
-    </header>
+    <SettingsBreadcrumb title="Settings">
+      <header className="fm-page-head">
+        <div style={{ display: "grid", gap: "0.25rem" }}>
+          <h1 className="fm-title fm-title--compact">Settings</h1>
+          <p className="fm-meta">Settings for {access.locationName}.</p>
+        </div>
+      </header>
+    </SettingsBreadcrumb>
     {groups.map(group => <section key={group.label} aria-label={group.label} style={{ display: "grid", gap: "0.5rem" }}>
       <h2 className="fm-eyebrow">{group.label}</h2>
       <div className="fm-list">

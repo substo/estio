@@ -7,6 +7,7 @@ import {
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import { parseOwnerPanel, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
+import { studioNavigationPreference } from "@/lib/build/studio-preferences";
 import { playbookDefaults } from "@/lib/build/playbook";
 import { useBuildRequests } from "./access-boundary";
 import { heartbeatMaxAge, inventoryMaxAge } from "./status";
@@ -238,6 +239,11 @@ function Playbook({ data: { approved, instructions, repositoryGuidance } }: { da
       {approved.status === "truncated" && <p className="mt-3 text-xs text-form-muted">Showing the most recently approved guidance.</p>}
     </Tile>
     <div className="space-y-3">
+      <Tile title="Studio preferences" icon={ListChecks}>
+        <p className="text-sm font-semibold">Page navigation</p>
+        <p className="mt-1 text-xs text-form-muted">Both editions · Project guidance · 20 Dec 2026</p>
+        <p className="mt-2 text-sm text-form-body">{studioNavigationPreference}</p>
+      </Tile>
       <Tile title="Agent instructions" icon={BookOpen}>
         <div className="space-y-2">
           {instructions.map(item => <details key={item.name} className={disclosure}>

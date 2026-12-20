@@ -3,7 +3,8 @@ import { KnowledgeChatPanel, type AssistantPanelHandle } from "../knowledge-chat
 import { WebResearchSources } from "../web-research-sources";
 import Link from "next/link";
 import { FormButton, formButtonClass } from "@/components/form/button";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { startTransition, useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Video } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -142,8 +143,7 @@ export function ContentWorkspace(props: {
   return (
     <FormPage width="page" frame={false} style={{ width: "min(96%, 94rem)" }}>
       <AutoRefresh active={busy || editorPending || props.narration?.status === "running" || props.storyboard?.status === "queued" || props.storyboard?.status === "running"} />
-      <header style={{ display: "grid", gap: "0.75rem" }}>
-        <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: props.title }]} />
+      <StudioPageHeader items={[{ label: "Content pipeline", href: "/studio/content" }, { label: props.title }]}>
         <div className="fm-page-head">
           <div className="min-w-0">
             {mode === "script" ? <p className="fm-meta">Script editor</p> : null}
@@ -159,7 +159,7 @@ export function ContentWorkspace(props: {
         <WebResearchSources sources={props.assembly?.webSources} />
         {openEditorLine(loop?.openEditor ?? null) ? <p role="status" className="fm-meta">{openEditorLine(loop?.openEditor ?? null)}</p> : null}
         {openState.error ? <p role="alert" className="fm-note">{openState.error}</p> : null}
-      </header>
+      </StudioPageHeader>
 
       <KnowledgeChatPanel control={assistant} contextKey={`${locationId}:content:${recordId}`} description={props.title}
         active={mode === "edit" || (Boolean(writingAgent) && mode !== "details")} openOnDesktop

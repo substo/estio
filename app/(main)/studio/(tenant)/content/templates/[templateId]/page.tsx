@@ -6,7 +6,8 @@ import { getStudioAccess } from "@/lib/studio/access";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { proofFirstScriptTemplate } from "@/lib/studio/script-template-policy";
 import { getStudioScriptTemplate } from "@/lib/studio/script-templates";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { ScriptTemplateBeats } from "../../../../_components/script-template-beats";
 import { approveScriptTemplateAction, proposeScriptTemplateAction } from "../actions";
@@ -27,11 +28,10 @@ export default async function StudioScriptTemplatePage({ params, searchParams }:
     const useExample = query.example === "proof-first";
     const action = proposeScriptTemplateAction.bind(null, locationId, randomUUID(), randomUUID(), 0);
     return <FormPage width="narrow">
-      <header style={{ display: "grid", gap: "0.6rem" }}>
-        <Crumbs items={[{ label: "Script templates", href: path }, { label: "New template" }]} />
+      <StudioPageHeader items={[{ label: "Script templates", href: path }, { label: "New template" }]}>
         <h1 className="fm-title fm-title--compact">New script template</h1>
         {!useExample ? <div><Link className={formButtonClass({ variant: "surface", size: "sm" })} href={`${path}/new?example=proof-first`}>Start from the proof-first example</Link></div> : null}
-      </header>
+      </StudioPageHeader>
       <ScriptTemplateForm key={useExample ? "example" : "blank"} action={action} initial={useExample ? proofFirstScriptTemplate : undefined} />
     </FormPage>;
   }
@@ -41,12 +41,11 @@ export default async function StudioScriptTemplatePage({ params, searchParams }:
   const [latest, ...history] = result.versions;
   const sourceReview = result.versions.find(version => version.source_review_id)?.source_review_id;
   return <FormPage width="narrow">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Script templates", href: path }, { label: latest.name }]} />
+    <StudioPageHeader items={[{ label: "Script templates", href: path }, { label: latest.name }]}>
       <h1 className="fm-title fm-title--compact" style={{ overflowWrap: "anywhere" }}>{latest.name}</h1>
       <p className="fm-lead" style={{ overflowWrap: "anywhere" }}>{latest.purpose}</p>
       <div className="fm-item-tags"><span className="fm-tag">{latest.approved_at ? "Approved" : "Draft awaiting approval"}</span><span className="fm-tag">v{latest.version}</span></div>
-    </header>
+    </StudioPageHeader>
     <section className="fm-panel" style={{ padding: "1.25rem" }} aria-label="Beats"><h2 className="fm-h3">Beats</h2><ScriptTemplateBeats beats={latest.beats} /></section>
     {sourceReview ? <div><Link className={formButtonClass({ variant: "surface", size: "sm" })} href={`${path}/from-video/${sourceReview}`}>Review original video extraction and citations</Link></div> : null}
     {result.canApprove && !latest.approved_at ? <ApproveScriptTemplateForm

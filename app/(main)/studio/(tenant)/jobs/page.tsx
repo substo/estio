@@ -9,7 +9,8 @@ import { VideoAllowanceButton } from "../../_components/video-allowance-button";
 import { AutoRefresh } from "../../_components/auto-refresh";
 import { StudioTime } from "../../_components/studio-time";
 import { canAuthorizeKnowledgePaste, knowledgeJobState } from "@/lib/studio/knowledge-job-status";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { automationHref } from "@/lib/studio/automation-policy";
 import { AuthorizePasteBudgetButton, JobActionButton, WorkerCheckButton } from "./job-buttons";
 
@@ -29,14 +30,13 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
   return (
     <FormPage width="form">
       <AutoRefresh active={result.jobs.some(job => job.status === "queued" && !job.videoAllowance || job.status === "running")} />
-      <header style={{ display: "grid", gap: "0.6rem" }}>
-        <Crumbs items={[origin ? { label: "Automation", href: `${automationHref}?${origin}` } : { label: "Studio", href: "/studio" }, { label: "Jobs" }]} />
+      <StudioPageHeader items={[...(origin ? [{ label: "Automation", href: `${automationHref}?${origin}` }] : []), { label: "Jobs" }]}>
         <div className="fm-page-head">
           <h1 className="fm-title fm-title--compact">Jobs</h1>
           {canManageStudioAi(result.access) ? <Link href="/studio/jobs/reconciliation" className="fm-btn fm-btn--sm">Review uncertain AI charges</Link> : null}
         </div>
         <p className="fm-lead">Background work for this workspace. Jobs on your Mac wait for it to be online and never fall back to a paid API. Other jobs run on the server.</p>
-      </header>
+      </StudioPageHeader>
       {!result.workerOnline ? <p role="status" className="fm-panel fm-body">The server worker is offline{result.workerLastSeen && valid(result.workerLastSeen) ? <>. It was last seen <StudioTime value={result.workerLastSeen} timeZone={timeZone} /></> : ". It has not been seen yet"}. Jobs that run on the server wait until it is back.</p> : null}
       <section style={{ display: "grid", gap: "0.75rem" }} aria-label="Jobs">
         {result.jobs.map(job => {

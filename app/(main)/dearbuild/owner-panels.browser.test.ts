@@ -129,6 +129,8 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
     await page.getByText("Loading Work…").waitFor();
     await page.getByRole("button", { name: "Playbook", exact: true }).press("Enter");
     await page.getByText("Keep approved notes.", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Studio preferences" }).waitFor();
+    assert.match(await page.getByRole("region", { name: "Studio preferences" }).innerText(), /one consistent breadcrumb/);
     assert.ok(delayed);
     await delayed.fulfill({ status: width === 390 ? 401 : 403, json: { error: "Private denial detail" } });
     await page.getByRole("alert").getByText("DearBuild access denied").waitFor();

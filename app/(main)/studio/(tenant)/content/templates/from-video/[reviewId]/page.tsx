@@ -5,7 +5,8 @@ import { notFound } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { getVideoTemplateReview } from "@/lib/studio/video-template";
 import { reusableVideoTemplate } from "@/lib/studio/video-template-policy";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { AutoRefresh } from "../../../../../_components/auto-refresh";
 import { saveExtractedScriptTemplateAction } from "../../actions";
@@ -23,15 +24,14 @@ export default async function VideoTemplateReviewPage({ params }: { params: Prom
   const path = "/studio/content/templates";
   return <FormPage width="narrow">
     <AutoRefresh active={working} />
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Script templates", href: path }, { label: "Video template review" }]} />
+    <StudioPageHeader items={[{ label: "Script templates", href: path }, { label: "Video template review" }]}>
       <h1 className="fm-title fm-title--compact">Video template review</h1>
       <p className="fm-lead" style={{ overflowWrap: "anywhere" }}>{source.title}</p>
       <div className="fm-decision">
         <Link href={`/studio/library/${source.id}`} className={formButtonClass({ variant: "surface", size: "sm" })}>Saved video source</Link>
         {review.template_id ? <Link href={`${path}/${review.template_id}`} className={formButtonClass({ variant: "primary", size: "sm" })}>Open saved template</Link> : null}
       </div>
-    </header>
+    </StudioPageHeader>
     {review.stale ? <p role="status" className="fm-panel fm-body">The video source changed after this extraction. Review the historical evidence below, or <Link className="fm-link" href={`/studio/library/${source.id}#script`}>start a new extraction</Link>.</p> : null}
     {review.result ? <>
       <VideoTemplateEvidence result={review.result} snapshot={review.snapshot} />

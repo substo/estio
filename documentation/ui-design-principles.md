@@ -10,6 +10,14 @@ Disclose secondary creation flows on demand through a compact action. Library us
 
 Design populated, genuinely empty and filtered-empty states distinctly. An empty-state action may open the creation flow only after the user activates it. Background automation must not consume the first viewport with idle/no-op telemetry such as “0 sources updated.” Show active progress unobtrusively near the affected content; meaningful results can be transient or presented in context.
 
+## Studio page navigation
+
+The owner confirmed this preference on 20 December 2026 for Estio and Substo. Give every signed-in Studio page one breadcrumb. Start with **Studio** linking directly to `/studio`. On Overview, mark Studio as current. Keep useful parent links, including filtered return paths. Mark the current page once and leave it unlinked.
+
+Use `StudioPageHeader` or `StudioBreadcrumb` inside the existing toolbar. The page frame owns the top and left inset. Use 16 px below 768 px and 24 px from 768 px. Keep 10 px between the trail and the title row. Align narrow forms to the same edge as collections. Keep the Settings origin from the shared shell. CRM-origin Settings, invitations and Location selection keep their own navigation.
+
+DearBuild records this as shared project guidance in Playbook. Ask AI receives the same preference. This rule does not grant execution permission or approve a Product proposal.
+
 ## Accessible disclosure
 
 Use the app’s Dialog and AlertDialog for interaction prompts. Destructive confirmations use AlertDialog and name the action and its consequence. Report failures inline or in the dialog. Avoid native browser prompts (`window.alert`, `window.confirm`, and `window.prompt`).

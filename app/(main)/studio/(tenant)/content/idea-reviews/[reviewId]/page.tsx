@@ -5,7 +5,8 @@ import { TextRunProvenance } from "../../../../_components/text-run-provenance";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudioIdeaReview } from "@/lib/studio/idea-review";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { AutoRefresh } from "../../../../_components/auto-refresh";
 import { RefreshIdeaReview } from "../start-form";
@@ -17,11 +18,10 @@ export default async function IdeaReviewPage({ params }: { params: Promise<{ rev
   const ideaTitle = (id: string) => review.snapshot.ideas.find(i => i.id === id)?.title ?? "Idea no longer available";
   return <FormPage width="form">
     <AutoRefresh active={reviewIsWorking(Boolean(result), job?.status)} />
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Idea reviews", href: "/studio/content/idea-reviews" }, { label: "Result" }]} />
+    <StudioPageHeader items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Idea reviews", href: "/studio/content/idea-reviews" }, { label: "Result" }]}>
       <h1 className="fm-title fm-title--compact">Idea review result</h1>
       <p className="fm-meta">{review.model} · {review.prompt_version} · {<StudioTime value={review.created_at} timeZone={timeZone} />}</p>
-    </header>
+    </StudioPageHeader>
     <p className="fm-body" role="status">Status: {reviewStatusLabel(Boolean(result), job?.status, "Result saved")}</p>
     {job?.last_error_message && !result ? <p role="alert" className="fm-note">{job.last_error_message}</p> : null}
     {!result ? <div className="fm-decision"><RefreshIdeaReview /><Link href="/studio/jobs" className={formButtonClass({ variant: "ghost", size: "sm" })}>Open jobs to retry</Link></div> : null}

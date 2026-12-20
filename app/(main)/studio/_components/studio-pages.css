@@ -1,0 +1,52 @@
+/* The Studio shell owns the inset. A narrower form can limit line length
+   without moving the start of the breadcrumb or heading. */
+.studio-pages {
+  min-width: 0;
+  padding: 1rem 1rem 0;
+}
+@media (min-width: 768px) {
+  .studio-pages { padding: 1.5rem 1.5rem 0; }
+}
+.studio-pages > main,
+.studio-pages > .fm-frame > main {
+  min-width: 0;
+  margin-inline: 0;
+  padding-inline: 0;
+  padding-top: 0;
+}
+.studio-pages .fm-page { grid-template-columns: minmax(0, 1fr); }
+.studio-pages .knowledge-form .knowledge-subject-header {
+  width: 100%;
+  margin-inline: 0;
+  padding-top: 0;
+  align-items: flex-start;
+}
+.studio-page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+.studio-breadcrumb { min-width: 0; max-width: 100%; }
+.studio-breadcrumb .fm-crumbs {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  min-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.studio-breadcrumb .fm-crumbs > span {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 0.75rem;
+}
+.studio-breadcrumb .fm-crumbs a { min-width: 0; }
+.studio-breadcrumb .fm-crumbs a:focus-visible {
+  outline: 2px solid var(--form-focus);
+  outline-offset: 2px;
+}
+/* FormPage uses percentage gutters outside Studio, including inline widths.
+   The Studio frame already provides both gutters on compact screens. */
+@media (max-width: 767px) {
+  .studio-pages .fm-page { width: 100% !important; }
+}

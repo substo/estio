@@ -258,3 +258,25 @@ test("a timed-out send stays blocked until a read confirms the saved question", 
   assert.equal(await question.inputValue(), "");
   assert.equal(count(), 4);
 });
+
+test("a completed plan rechecks an expired heartbeat once without sending another turn", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send(snapshot());
+  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
+  await page.getByRole("combobox", { name: "Ask AI model" }).selectOption(models[0]);
+  await page.getByRole("textbox", { name: "Question" }).fill(firstQuestion);
+  await button("Send question").click();
+  const sent = await next("send");
+  await sent.send(snapshot(sent.input, [turn(sent.input, null)]));
+  await page.getByText("Waiting for the Mac…").waitFor();
+  await page.clock.runFor(3000);
+  const completed = turn(sent.input, "Studio header plan");
+  await (await next("read")).send(snapshot(sent.input, [completed], false));
+  await page.getByText("Studio header plan", { exact: true }).waitFor();
+  await page.clock.runFor(12000);
+  await (await next("list")).send(snapshot(sent.input));
+  await page.getByText("New chat uses " + models[0] + ".", { exact: true }).waitFor();
+  await page.clock.runFor(30000);
+  assert.equal(count(), 4);
+  assert.ok(await page.getByText("Studio header plan", { exact: true }).isVisible());
+});

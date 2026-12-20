@@ -1,3 +1,4 @@
+import { StudioBreadcrumb } from "@/app/(main)/studio/_components/studio-page-header";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -19,7 +20,7 @@ export default async function KnowledgePastePage({ params, searchParams }: {
   const original = await readKnowledgePaste(locationId, subjectId, pasteId, ordinal);
   if (!original) notFound();
   return <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6 md:p-8">
-    <Link className="text-sm text-primary hover:underline" href={`/studio/knowledge/subjects/${subjectId}/settings`}>Subject settings</Link>
+    <StudioBreadcrumb items={[{ label: "Subject settings", href: `/studio/knowledge/subjects/${subjectId}/settings` }, { label: "Original" }]} />
     <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{original.name}</h1>
     <KnowledgeErasureControl locationId={locationId} kind="paste" originalId={pasteId} name={original.name} />
     <p className="whitespace-pre-wrap break-words rounded-lg border bg-card p-4">{original.text}</p>

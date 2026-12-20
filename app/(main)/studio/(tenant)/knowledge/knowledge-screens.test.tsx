@@ -572,7 +572,7 @@ test("Knowledge reads the app-wide Form tokens (light and dark), declares none i
 test("the subject header shows breadcrumb and only the tabs that have something behind them", async () => {
   const { SubjectCrumbs, SubjectTabs } = await import("./subjects/[subjectId]/subject-header");
   const crumbs = renderToStaticMarkup(<SubjectCrumbs subjectName="Estio" subjectHref="/s" />);
-  assert.match(crumbs, /<a[^>]*href="\/studio\/knowledge"[^>]*>Knowledge<\/a>[^]*<span aria-current="page">Estio<\/span>/);
+  assert.match(crumbs, /href="\/studio"[^>]*>Studio<\/a>[^]*href="\/studio\/knowledge"[^>]*>Knowledge<\/a>[^]*<span[^>]*aria-current="page">Estio<\/span>/);
   const topic = renderToStaticMarkup(<SubjectCrumbs subjectName="Estio" subjectHref="/s" topicName="Locations" />);
   assert.match(topic, /<a[^>]*href="\/s"[^>]*>Estio<\/a>[^]*aria-current="page">Locations/);
   const tabs = renderToStaticMarkup(<SubjectTabs tabs={[

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudioYoutubeScheduleRun } from "@/lib/studio/youtube-schedules";
 import { getStudioAccess } from "@/lib/studio/access";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { AutoRefresh } from "../../../../../_components/auto-refresh";
 import { StudioTime } from "../../../../../_components/studio-time";
@@ -17,11 +18,10 @@ export default async function YoutubeDiscoveryRunPage({ params }: { params: Prom
   const status = data.job?.status; const done = Boolean(data.run.result);
   return <FormPage width="form">
     <AutoRefresh active={reviewIsWorking(done, status)} />
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Schedules", href: "/studio/schedules" }, { label: "Schedule", href: `/studio/schedules/${scheduleId}` }, { label: "Discovery run" }]} />
+    <StudioPageHeader items={[{ label: "Schedules", href: "/studio/schedules" }, { label: "Schedule", href: `/studio/schedules/${scheduleId}` }, { label: "Discovery run" }]}>
       <h1 className="fm-title fm-title--compact">YouTube discovery run</h1>
       <p className="fm-meta" role="status">{reviewStatusLabel(done, status, "Results saved")} · queued <StudioTime value={data.run.created_at} timeZone={timeZone} /></p>
-    </header>
+    </StudioPageHeader>
     {data.job?.last_error_message && !done ? <p role="alert" className="fm-note">{data.job.last_error_message}</p> : null}
     {data.run.result ? <section style={{ display: "grid", gap: "0.75rem" }} aria-labelledby="found-links">
       <h2 id="found-links" className="fm-h3">{data.run.result.links.length} {data.run.result.links.length === 1 ? "link" : "links"}</h2>

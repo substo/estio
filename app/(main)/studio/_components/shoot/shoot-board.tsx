@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { FormButton, formButtonClass } from "@/components/form/button";
-import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { EmptyState, FormPage } from "@/components/form/content";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Circle, Loader2, Video } from "lucide-react";
@@ -62,8 +63,7 @@ export function ShootBoard({ locationId, recordId, title, beats, files, soundSta
   return (
     <FormPage width="narrow">
       <AutoRefresh active={busy || Object.values(soundStates).some(s => s.checking)} />
-      <header style={{ display: "grid", gap: "0.75rem" }}>
-        <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: title, href: `/studio/content/${recordId}` }, { label: "Shoot" }]} />
+      <StudioPageHeader items={[{ label: "Content pipeline", href: "/studio/content" }, { label: title, href: `/studio/content/${recordId}` }, { label: "Shoot" }]}>
         <div className="fm-page-head">
           <h1 className="fm-title fm-title--compact">Shoot</h1>
           <MakeVideoDialog locationId={locationId} recordId={recordId} {...makeProps} busy={busy} disabledReason={blocked} />
@@ -75,7 +75,7 @@ export function ShootBoard({ locationId, recordId, title, beats, files, soundSta
         </div>
         {blocked && !archived && beats.length > 0 ? <p className="fm-meta">Make video unlocks after you film or upload one shot.</p> : null}
         {statusLine ? <p role="status" className="fm-meta">{statusLine} <Link className="fm-link" href={`/studio/content/${recordId}?mode=edit`}>{hasVideo ? "Open the video" : "See progress"}</Link></p> : null}
-      </header>
+      </StudioPageHeader>
       {beats.length === 0 ? <EmptyState title="No script to film yet" action={<Link className={formButtonClass({ variant: "primary" })} href={`/studio/content/${recordId}?mode=script`}>Write the script</Link>}>Each line of the script becomes a shot. Write the script, then come back to film it.</EmptyState> : null}
       <ol style={{ display: "grid", gap: "0.75rem", listStyle: "none", padding: 0, margin: 0 }}>
         {beats.map(beat => {

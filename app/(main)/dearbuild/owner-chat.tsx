@@ -117,9 +117,11 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const status = session.availability === "checking" ? "Checking connection…"
     : session.availability === "disabled" ? "Pilot setup required"
     : session.availability === "error" ? "Connection status unavailable"
+    : !online && session.watching ? "Waiting for an answer…"
     : online ? "Mac online" : "Mac offline";
   const guidance = session.availability === "checking" ? "Checking whether Ask AI is ready."
     : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
+    : !online && session.watching ? "Waiting for the current answer."
     : !online ? "Check the Mac connection in Settings."
     : !models.length ? "No pilot models are available. See Settings."
     : !currentModel ? "Choose a model for this conversation."
@@ -233,9 +235,9 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
 
   if (selection && summary && session.availability !== "disabled") {
     const replyDraft = replies[summary.id] ?? "";
-    const replyHint = !online ? "Check the Mac connection in Settings."
+    const replyHint = isOngoing(latest) ? "Wait for the current answer before replying."
+      : !online ? "Check the Mac connection in Settings."
       : !replyModelAvailable ? "This conversation’s model is unavailable."
-      : isOngoing(latest) ? "Wait for the current answer before replying."
       : !canReply ? "Start a new chat on Home to continue planning."
       : undefined;
     return <section aria-label="Conversation" className={`${panel} space-y-4`}>

@@ -2,7 +2,8 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import { notFound } from "next/navigation";
 import { getStudioScheduleRun } from "@/lib/studio/schedule-history";
 import { historicalRunStatus } from "@/lib/studio/schedule-history-policy";
-import { Crumbs, FormPage } from "@/components/form/content";
+import { StudioPageHeader } from "@/app/(main)/studio/_components/studio-page-header";
+import { FormPage } from "@/components/form/content";
 import { StudioTime } from "../../../../../_components/studio-time";
 import { ImportProvenance } from "../../../import-provenance";
 
@@ -19,11 +20,10 @@ export default async function ScheduleRunPage({ params }: {
   const { run } = result;
   const zone = result.access.timeZone;
   return <FormPage width="form">
-    <header style={{ display: "grid", gap: "0.6rem" }}>
-      <Crumbs items={[{ label: "Schedules", href: "/studio/schedules" }, { label: "Schedule", href: `/studio/schedules/${run.schedule_id}` }, { label: "Imported run" }]} />
+    <StudioPageHeader items={[{ label: "Schedules", href: "/studio/schedules" }, { label: "Schedule", href: `/studio/schedules/${run.schedule_id}` }, { label: "Imported run" }]}>
       <h1 className="fm-title fm-title--compact">Imported run</h1>
       <p className="fm-meta">{result.access.locationName} · position {run.source_index + 1} in the imported file</p>
-    </header>
+    </StudioPageHeader>
     <p className="fm-panel fm-body">{historicalRunStatus(text(run.payload.status))}. This is history only. Nothing is running or queued from this entry.</p>
     <p className="fm-body">Workflow: {text(run.payload.presetId) || "unknown"} · started <When value={text(run.payload.startedAt)} zone={zone} /> · finished <When value={text(run.payload.completedAt)} zone={zone} /></p>
     {([ ["output", "Saved output"], ["error", "Saved error"] ] as const).map(([field, label]) => <section key={field} style={{ display: "grid", gap: "0.6rem" }} aria-labelledby={`run-${field}`}>
