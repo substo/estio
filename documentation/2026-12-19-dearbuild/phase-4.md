@@ -178,3 +178,11 @@ The [combined browser journey](../2026-12-20-dearbuild/routing-choice-journey.md
 A filing correction during selection made the earlier answer stale. Removing project access cleared the private view. An earlier attempt without a receipt prompted a delivery check instead of another suggestion. The advisory reads left permissions and records unchanged.
 
 Candidate `7d6896e4` passed 130 tests with zero skips and focused strict TypeScript. The run covered the four browser suites for discussion choice, clarification, filing and Saved comments. The nine server suites covered preview, status, purpose selection, inspection, association and conditional handoff. The tests used simulated authority and destinations. Production still lacks independent discussion verification and confirmation of each purpose.
+
+## 4.5d — What an owner can learn from a source change
+
+The [Product dialog](../2026-12-20-dearbuild/publication-summary-view.md) keeps both names for the same feature together. Equal names on separate features stay separate. A missing link on one side leaves that side unknown. An owner can inspect the observation times, revisions and reasons for each possible connection. The dialog makes no claim about live behavior.
+
+The [private summary](../2026-12-20-dearbuild/publication-summary.md) and dialog passed separate checks in the 53-test run at `6b6859b6`. The app supplies no reader. Production hides the action.
+
+**Access changes.** The server withholds observations for both missing history and failed authorization. The future caller must independently verify the original account and session when a result returns. Report a loss of access explicitly. Never infer permission from a missing comparison. The view clears prior results on refresh, edition change, close or an explicit denial. An idle dialog has no independent way to detect a permission change.
