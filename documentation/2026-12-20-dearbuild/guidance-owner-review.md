@@ -43,3 +43,17 @@ Staged tree `11366beaf3ad67fdb42ae8992590f89c12a2fdb8` passed **223 tests with z
 - The 13 owner review tests covered both outcomes, substitutions, supersession rejection, stale selection and comparison, revocation during waits and before delivery, competing confirmations, lost replies and rollback. Missing original evidence, invalid later history and missing receipts stopped verification.
 - The real Estio briefing retained the accepted reason and both citations after correction, removal and rename. Dismissal added no guidance. Substo received neither decision. Existing submission, independent Product, filing, authority, storage, routing and briefing tests passed.
 - PostgreSQL 17.10 ran on private sockets. Empty, populated, repeated and restored migration checks and the Prisma Build schema comparison passed. All five private Prisma 6.19.2 schemas retained the existing unrelated `SetNull` warning.
+
+## Combined verification
+
+Local candidate `6d44607c` includes the owner service from `871863f7` and the [Library release lock](publication-admission.md). The only integration conflict concerned adjacent guidance in the [operator guide](../software-factory.md). It now describes both the restricted database operation and the original owner's separate confirmation.
+
+All 400 tests passed with zero skips. Focused strict TypeScript, Git whitespace checks and the five-client migration rehearsal passed. All five Prisma schemas retained the existing `SetNull` warning. The repeat used the [combined lock suites](publication-admission.md#combined-verification) with a 150-second timeout. It omitted the reserved picker browser test and added the following suites.
+
+```zsh
+suites+=(
+  lib/build/{review-guidance-owner.db,review-note-features.db,review-note-features-api.db,review-note-association-api,agent-briefing.db}.test.ts
+)
+```
+
+The Estio briefing included the accepted decision, project-visible reason, decision revision 2 and feedback revision 1. It excluded the dismissed draft, private comment, goal, filing details and consent proof. Substo received neither decision. The owner test still used its own admission row and in-memory evidence. The separate Library test exercised the actual release lock. No browser, live authentication, connected agent delivery or shared database entered this repeat.
