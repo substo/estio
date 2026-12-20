@@ -37,7 +37,7 @@ test("the DearBuild API filesystem routes all have middleware coverage", () => {
     .map(file => file.replace(routeFile, ""));
   // Review, filing and guidance have separate exact POST-only middleware fixtures.
   assert.deepEqual(routes.sort(), [...existingPaths, ...productRoutes.map(route => route.path),
-    `${root}/review`, `${root}/review-note-association`, `${root}/review-guidance-share`, `${root}/review-guidance`].sort());
+    `${root}/pilot-setup`, `${root}/review`, `${root}/review-note-association`, `${root}/review-guidance-share`, `${root}/review-guidance`].sort());
 });
 
 test("DearBuild Product API middleware and handler boundaries", async t => {
@@ -48,6 +48,7 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
     SUBSTO_APP_HOSTS: "substo.com",
     DEARBUILD_OWNER_MEMORY_ENABLED: undefined,
     DEARBUILD_OWNER_IDENTITY_ENABLED: undefined,
+    DEARBUILD_OWNER_PILOT_SETUP_ENABLED: undefined,
   })) {
     const saved = process.env[key];
     if (value === undefined) delete process.env[key];
@@ -155,6 +156,17 @@ test("DearBuild Product API middleware and handler boundaries", async t => {
     for (const path of existingPaths) {
       for (const suffix of ["", "/"]) await checkPass(request(path + suffix));
     }
+  });
+
+  await t.test("pilot setup has one Estio path and is off by default", async () => {
+    const path = `${root}/pilot-setup`;
+    for (const host of ["substo.com", "customer.example"]) await checkBlocked(request(path, host));
+    for (const suffix of ["/", "/child", "%2F", ".js"]) await checkBlocked(request(path + suffix));
+    const req = request(path);
+    await checkPass(req);
+    const { POST } = await import("../../app/api/build/pilot-setup/route");
+    assert.equal((await POST(req)).status, 404);
+    assert.equal(req.bodyUsed, false);
   });
 
   for (const { path, load, adminStatus, adminError } of productRoutes) {

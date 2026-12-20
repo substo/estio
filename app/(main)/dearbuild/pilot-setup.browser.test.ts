@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import test from "node:test";
+import { pilotCatalog } from "@/lib/build/pilot/setup-catalog";
+import { setupPreview } from "@/lib/build/pilot/setup-api";
+import { buildTestAdmin, buildTestDatabase } from "@/lib/build/test-postgres";
+import { openOwnerVisit, ownerSession } from "./offline-owner.test.fixture";
+import { ownerRecords } from "./owner-lookup-journey.test.fixture";
+
+const setup = "POST /api/build/pilot-setup";
+const gate = "DEARBUILD_OWNER_PILOT_SETUP_ENABLED";
+const trial = "DEARBUILD_OWNER_LOOKUP_ONLY";
+
+test("the released evidence catalog has valid references and distinct edition lookups", () => {
+  const { release, features, decisions } = pilotCatalog;
+  assert.equal(features.length, 40);
+  assert.equal(decisions.length, 14);
+  assert.equal(new Set(features.map(feature => feature.id)).size, 40);
+  const files = new Set(execFileSync("git", ["ls-tree", "-r", "--name-only", release], { encoding: "utf8" }).split("\n"));
+  const seen = new Set<string>();
+  for (const feature of features) {
+    for (const app of feature.app === "both" ? ["estio", "substo"] : [feature.app]) {
+      for (const name of [feature.name, ...feature.aliases]) {
+        const key = [app, feature.area, name.toLowerCase().replace(/\s+/g, " ")].join("/");
+        assert.ok(!seen.has(key), key);
+        seen.add(key);
+      }
+    }
+  }
+  for (const ref of [...features.flatMap(feature => [feature.source, feature.docs]), ...decisions.map(decision => decision.reference)]) {
+    const [file, section] = ref.split("#");
+    assert.ok(files.has(file), ref);
+    if (!section) continue;
+    const source = execFileSync("git", ["show", release + ":" + file], { encoding: "utf8" });
+    assert.ok(source.split("\n").some(line => /^#{1,6} /.test(line) &&
+      line.replace(/^#+ /, "").toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-") === section), ref);
+  }
+});
+
+test("enrolled owner reviews and records pilot features and their own decision in Chrome", async t => {
+  const bin = process.env.DEARBUILD_TEST_PG_BIN;
+  assert.ok(bin, "Use a private PostgreSQL 17 installation");
+  for (const key of [gate, trial]) {
+    const saved = process.env[key];
+    delete process.env[key];
+    t.after(() => { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; });
+  }
+  const owner = await ownerSession(t, async () => {
+    const fixture = await buildTestDatabase(t, bin);
+    const auth = await buildTestAdmin(t, fixture, "pilot-fixture-owner");
+    fixture.sql("-f", "prisma/migrations/20261220110000_dearbuild_lookup_owner/migration.sql");
+    return { ...fixture, ...auth };
+  });
+  const { db, session, post, fixture } = owner;
+  const records = () => ownerRecords(fixture.sql);
+  process.env[trial] = "1";
+  await post(setup, { action: "preview" }, 404);
+  process.env[gate] = "1";
+  await post("POST /api/build", { action: "open" }, 403);
+  await post("POST /api/build/product-identity", { action: "confirm-feature" }, 403);
+  await post(setup, { action: "preview", projectId: "foreign" }, 400);
+  const original = session.isAuthenticated;
+  session.isAuthenticated = false;
+  await post(setup, { action: "preview" }, 403);
+  session.isAuthenticated = original;
+  await db.buildProjectMember.updateMany({ data: { role: "REVIEWER" } });
+  await post(setup, { action: "preview" }, 403);
+  await db.buildProjectMember.updateMany({ data: { role: "OWNER" } });
+  const before = records();
+
+  const { page, next } = await openOwnerVisit(t, 390, owner, "?pilot-setup-fixture");
+  assert.deepEqual((await next("GET /api/build")).output, { mode: "lookup-only", products: [] });
+  const openButton = page.getByRole("button", { name: "Set up pilot" });
+  await openButton.press("Enter");
+  const proposed = setupPreview.parse((await next(setup)).output);
+  assert.equal(proposed.status, "ready");
+  assert.equal(proposed.features.length, 40);
+  assert.equal(proposed.decisions.length, 14);
+  assert.deepEqual(records(), before);
+  await page.getByRole("heading", { name: "Set up the Estio and Substo pilot" }).waitFor();
+  await page.locator("summary").filter({ hasText: "Review 40 features" }).press("Enter");
+  await page.locator("summary").filter({ hasText: /^Import video$/ }).press("Enter");
+  await page.getByText("Aliases · Add source, Import source", { exact: true }).waitFor();
+  assert.ok((await page.getByRole("link", { name: "Shipped source" }).getAttribute("href"))?.includes(proposed.release));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+
+  const confirm = { action: "confirm-features", digest: proposed.digest };
+  await post(setup, { ...confirm, digest: "0".repeat(64) }, 409);
+  await post(setup, { action: "approve-decision", digest: proposed.digest, decisionId: proposed.decisions[0].id,
+    text: "Premature decision.", reason: "Confirm the subject first." }, 409);
+  await db.buildNode.create({ data: { id: proposed.features[0].id, spec: { purpose: "occupied" } } });
+  await post(setup, confirm, 409);
+  assert.equal(await db.buildNode.count(), 1);
+  await db.buildNode.delete({ where: { id: proposed.features[0].id } });
+  assert.deepEqual(records(), before);
+
+  fixture.sql("-c", `CREATE FUNCTION fail_setup_insert() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'fixture fail after insert' USING ERRCODE = 'XX000'; END $$;
+    CREATE TRIGGER fail_setup_insert AFTER INSERT ON "BuildNode" FOR EACH STATEMENT EXECUTE FUNCTION fail_setup_insert()`);
+  await post(setup, confirm, 503);
+  assert.deepEqual(records(), before);
+  fixture.sql("-c", 'DROP TRIGGER fail_setup_insert ON "BuildNode"; DROP FUNCTION fail_setup_insert()');
+
+  await page.getByRole("button", { name: "Confirm 40 features" }).press("Enter");
+  const confirmed = await next(setup);
+  assert.deepEqual(confirmed.input, confirm);
+  assert.equal(setupPreview.parse(confirmed.output).status, "confirmed");
+  await next("GET /api/build");
+  const stored = await db.buildNode.findMany({ orderBy: { id: "asc" } });
+  assert.equal(stored.length, 40);
+  assert.equal(stored.filter(({ spec }) => (spec as { app: string }).app !== "substo").length, 38);
+  assert.equal(stored.filter(({ spec }) => (spec as { app: string }).app !== "estio").length, 34);
+  assert.equal(await db.buildMemoryEvent.count(), 0);
+  assert.deepEqual(records().filter(row => !row.startsWith("public.BuildNode|")),
+    before.filter(row => !row.startsWith("public.BuildNode|")));
+  await post(setup, confirm);
+  assert.deepEqual(await db.buildNode.findMany({ orderBy: { id: "asc" } }), stored);
+
+  await page.locator("summary").filter({ hasText: "Review 14 proposed decisions" }).press("Enter");
+  await page.locator("summary").filter({ hasText: "Watched channels · Shared" }).press("Enter");
+  const proposal = proposed.decisions.find(decision => decision.subjectId === "pilot-20261220-studio-watch-channel")!;
+  await page.getByText(proposal.text, { exact: true }).waitFor();
+  const decision = { text: "Keep saved channel links within Library.", reason: "Watching cannot grant monitoring access." };
+  const draft = page.getByRole("textbox", { name: "Your decision" });
+  assert.equal(await draft.inputValue(), "");
+  await draft.fill(decision.text);
+  await page.getByRole("textbox", { name: "Your reason" }).fill(decision.reason);
+  await page.getByRole("button", { name: "Review my decision", exact: true }).press("Enter");
+  await page.getByRole("heading", { name: "Review your decision" }).waitFor();
+  assert.equal(await db.buildMemoryEvent.count(), 0);
+  await page.getByRole("button", { name: "Approve my decision", exact: true }).press("Enter");
+  const approval = await next(setup);
+  assert.deepEqual(approval.input, {
+    action: "approve-decision", digest: proposed.digest, decisionId: proposal.id, ...decision,
+  });
+  assert.deepEqual(setupPreview.parse(approval.output).approved, [proposal.id]);
+  const events = await db.buildMemoryEvent.findMany({ orderBy: { position: "asc" } });
+  assert.equal(events.length, 3);
+  assert.deepEqual(events.map(event => [event.action, event.actor, event.actorId, event.app, event.text]),
+    [["record", "owner", owner.admin.internalUserId, "both", decision.text],
+      ["draft", "owner", owner.admin.internalUserId, "both", decision.text],
+      ["accept", "owner", owner.admin.internalUserId, "both", null]]);
+  await post(setup, approval.input);
+  await post(setup, { ...(approval.input as object), text: "A different original" }, 409);
+  assert.deepEqual(await db.buildMemoryEvent.findMany({ orderBy: { position: "asc" } }), events);
+  assert.equal(await db.buildJob.count(), 0);
+  assert.equal(await db.buildControl.count(), 0);
+
+  delete process.env[gate];
+  await post(setup, confirm, 404);
+  const readOnly = await openOwnerVisit(t, 1280, owner);
+  await readOnly.page.reload();
+  const lookup = (await readOnly.next("GET /api/build")).output;
+  assert.ok(lookup && typeof lookup === "object" && "products" in lookup && Array.isArray(lookup.products));
+  assert.equal(lookup.products.length, 40);
+  assert.equal(await readOnly.page.getByRole("button", { name: "Set up pilot" }).count(), 0);
+  await readOnly.page.getByRole("combobox", { name: "Edition" }).selectOption("substo");
+  await readOnly.page.getByRole("button", { name: /^Watched channels/ }).press("Enter");
+  await readOnly.next("POST /api/build/product-memory");
+  await readOnly.page.getByText(decision.text, { exact: true }).waitFor();
+  assert.equal(await readOnly.page.getByRole("button", { name: /^Property listings/ }).count(), 0);
+  await readOnly.page.getByRole("button", { name: /^Substo public Brand addresses/ }).waitFor();
+  assert.deepEqual(records().filter(row => !/^public\.(BuildNode|BuildMemoryEvent)\|/.test(row)),
+    before.filter(row => !/^public\.(BuildNode|BuildMemoryEvent)\|/.test(row)));
+});

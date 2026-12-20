@@ -1,0 +1,530 @@
+[
+  {
+    "id": "crm-contacts",
+    "app": "both",
+    "area": "CRM",
+    "name": "Contacts",
+    "aliases": [
+      "Contact management"
+    ],
+    "purpose": "Manage people and the relationships used by the CRM.",
+    "observed": "The list and contact screens use active Location and contact access rules.",
+    "source": "app/(main)/admin/contacts/page.tsx",
+    "docs": "documentation/substo-crm-route-firewall.md#opened-surface-and-isolation-authority"
+  },
+  {
+    "id": "crm-companies",
+    "app": "both",
+    "area": "CRM",
+    "name": "Companies",
+    "aliases": [
+      "Contact companies"
+    ],
+    "purpose": "Keep customer companies and their contacts together.",
+    "observed": "Company views use the active Location and company access policy.",
+    "source": "app/(main)/admin/companies/page.tsx",
+    "docs": "documentation/substo-crm-route-firewall.md#opened-surface-and-isolation-authority"
+  },
+  {
+    "id": "crm-projects",
+    "app": "both",
+    "area": "CRM",
+    "name": "Projects",
+    "aliases": [
+      "CRM projects"
+    ],
+    "purpose": "Group related records and business work.",
+    "observed": "Project writes check both the active Location and project ownership.",
+    "source": "app/(main)/admin/projects/page.tsx",
+    "docs": "documentation/substo-crm-route-firewall.md#opened-surface-and-isolation-authority"
+  },
+  {
+    "id": "crm-conversations",
+    "app": "both",
+    "area": "CRM",
+    "name": "Conversations",
+    "aliases": [
+      "Inbox"
+    ],
+    "purpose": "Keep conversations and their related work in one place.",
+    "observed": "Conversation visibility follows active Location and assignment access.",
+    "source": "app/(main)/admin/conversations/page.tsx",
+    "docs": "documentation/conversation-management.md"
+  },
+  {
+    "id": "crm-pipeline",
+    "app": "both",
+    "area": "CRM",
+    "name": "Contact pipeline",
+    "aliases": [
+      "Pipeline"
+    ],
+    "purpose": "Review and organize contacts by pipeline stage.",
+    "observed": "The contacts list and pipeline use the same contact access boundary.",
+    "source": "app/(main)/admin/contacts/page.tsx",
+    "docs": "documentation/substo-crm-route-firewall.md#opened-surface-and-isolation-authority"
+  },
+  {
+    "id": "crm-deals",
+    "app": "both",
+    "area": "CRM",
+    "name": "Deals",
+    "aliases": [
+      "Conversation deals"
+    ],
+    "purpose": "Record opportunities in the context of a conversation.",
+    "observed": "Substo exposes deals inside conversations and filters them by assignment.",
+    "source": "lib/auth/substo-crm-policy.ts",
+    "docs": "documentation/substo-crm-route-firewall.md#opened-surface-and-isolation-authority"
+  },
+  {
+    "id": "crm-tasks",
+    "app": "both",
+    "area": "CRM",
+    "name": "Tasks",
+    "aliases": [
+      "Conversation tasks"
+    ],
+    "purpose": "Track follow-up work for a conversation.",
+    "observed": "Substo exposes tasks inside conversations.",
+    "source": "lib/auth/substo-crm-policy.ts",
+    "docs": "documentation/tasks-implementation-reference.md"
+  },
+  {
+    "id": "crm-translation",
+    "app": "both",
+    "area": "CRM",
+    "name": "Message translation",
+    "aliases": [
+      "Conversation translation"
+    ],
+    "purpose": "Help staff read conversation messages in another language.",
+    "observed": "Translation endpoints apply the active Location and conversation or message scope.",
+    "source": "lib/auth/substo-crm-policy.ts",
+    "docs": "documentation/conversation-translation.md"
+  },
+  {
+    "id": "estio-properties",
+    "app": "estio",
+    "area": "CRM",
+    "name": "Property listings",
+    "aliases": [
+      "Properties"
+    ],
+    "purpose": "Manage the agency's real-estate inventory.",
+    "observed": "The property manager lists and opens inventory. Substo blocks the property surface.",
+    "source": "app/(main)/admin/properties/page.tsx",
+    "docs": "documentation/property-management-guide.md"
+  },
+  {
+    "id": "estio-property-import",
+    "app": "estio",
+    "area": "CRM",
+    "name": "Property import",
+    "aliases": [
+      "Listing import"
+    ],
+    "purpose": "Bring external listing details into the agency inventory.",
+    "observed": "The property import page starts the listing import flow in Estio.",
+    "source": "app/(main)/admin/properties/import/page.tsx",
+    "docs": "documentation/property-import-flow.md"
+  },
+  {
+    "id": "estio-property-feeds",
+    "app": "estio",
+    "area": "CRM",
+    "name": "Property feed inbox",
+    "aliases": [
+      "XML feeds"
+    ],
+    "purpose": "Review incoming feed listings before using them in inventory.",
+    "observed": "The feed inbox separates incoming entries from managed listings.",
+    "source": "app/(main)/admin/properties/feed-inbox/page.tsx",
+    "docs": "documentation/xml-feed-integration.md"
+  },
+  {
+    "id": "estio-property-print",
+    "app": "estio",
+    "area": "CRM",
+    "name": "Property print designer",
+    "aliases": [
+      "Listing print designer"
+    ],
+    "purpose": "Prepare print material from managed listing data.",
+    "observed": "The property designer configures printed material and offers a preview.",
+    "source": "app/(main)/admin/properties/_components/property-print-designer-dialog.tsx",
+    "docs": "documentation/property-print-designer.md"
+  },
+  {
+    "id": "estio-viewings",
+    "app": "estio",
+    "area": "CRM",
+    "name": "Viewings",
+    "aliases": [
+      "Live Assist"
+    ],
+    "purpose": "Support real-estate appointments and live viewing sessions.",
+    "observed": "Estio serves participant sessions and viewing-specific live assistance.",
+    "source": "app/(public)/[domain]/viewings/session/[token]/page.tsx",
+    "docs": "documentation/viewing-intelligence-live-copilot-implementation-tracking.md"
+  },
+  {
+    "id": "platform-team",
+    "app": "both",
+    "area": "Platform",
+    "name": "Team management",
+    "aliases": [
+      "Team"
+    ],
+    "purpose": "Manage who has access to a Location or Brand.",
+    "observed": "Team settings use app-specific account and Location authority.",
+    "source": "app/(main)/settings/team/page.tsx",
+    "docs": "documentation/team-management.md"
+  },
+  {
+    "id": "platform-ai-settings",
+    "app": "both",
+    "area": "Platform",
+    "name": "AI connections and preferences",
+    "aliases": [
+      "AI settings"
+    ],
+    "purpose": "Configure allowed connections and preference order for supported AI operations.",
+    "observed": "The saved order applies where the operation uses the workflow routing contract.",
+    "source": "app/(main)/settings/ai/page.tsx",
+    "docs": "documentation/how-the-app-works.md#provider-preference-principle"
+  },
+  {
+    "id": "platform-devices",
+    "app": "both",
+    "area": "Platform",
+    "name": "Paired devices",
+    "aliases": [
+      "Devices",
+      "Mac companion"
+    ],
+    "purpose": "Show paired computers and their readiness for device work.",
+    "observed": "Settings groups paired Macs by connectivity. Estio administrator SIM Relay controls are edition-specific.",
+    "source": "app/(main)/settings/computer/page.tsx",
+    "docs": "documentation/how-the-app-works.md#data-and-hosting"
+  },
+  {
+    "id": "platform-business-profile",
+    "app": "both",
+    "area": "Platform",
+    "name": "Business profile",
+    "aliases": [
+      "Brand profile"
+    ],
+    "purpose": "Share business identity, offer, market and style across CRM and Studio.",
+    "observed": "Business details are Location-owned and the Studio profile reads the shared business context.",
+    "source": "app/(main)/studio/(tenant)/brand-profile/page.tsx",
+    "docs": "documentation/business-data.md"
+  },
+  {
+    "id": "platform-onboarding",
+    "app": "both",
+    "area": "Platform",
+    "name": "Business onboarding",
+    "aliases": [
+      "Studio onboarding"
+    ],
+    "purpose": "Collect the business context that CRM and Studio share.",
+    "observed": "Onboarding can research the business and asks for confirmation before using the profile.",
+    "source": "app/(main)/studio/(tenant)/onboarding/page.tsx",
+    "docs": "documentation/how-the-app-works.md#business-profile-and-onboarding"
+  },
+  {
+    "id": "platform-accounts",
+    "app": "both",
+    "area": "Platform",
+    "name": "Account and Location access",
+    "aliases": [
+      "Brand access",
+      "Location access"
+    ],
+    "purpose": "Keep account and tenant access scoped to the current edition.",
+    "observed": "A Location belongs to one app. The header and both products use the authorized active Location.",
+    "source": "lib/auth/host-routing-policy.ts",
+    "docs": "documentation/how-the-app-works.md#rules"
+  },
+  {
+    "id": "substo-brand-setup",
+    "app": "substo",
+    "area": "Platform",
+    "name": "First sign-in Brand setup",
+    "aliases": [
+      "Create a Brand"
+    ],
+    "purpose": "Give a new Substo account a business context when no invite applies.",
+    "observed": "An invite joins its existing Location. Without a Location or pending invite, first sign-in creates one for Substo.",
+    "source": "app/(main)/admin/onboarding/page.tsx",
+    "docs": "documentation/how-the-app-works.md#rules"
+  },
+  {
+    "id": "website-publication",
+    "app": "both",
+    "area": "Website",
+    "name": "Website publishing",
+    "aliases": [
+      "Publishing"
+    ],
+    "purpose": "Manage the public address and availability of a business website.",
+    "observed": "Customer sites render at a verified canonical address. Platform domains stay fixed.",
+    "source": "lib/auth/host-routing-policy.ts",
+    "docs": "documentation/how-the-app-works.md#data-and-hosting"
+  },
+  {
+    "id": "website-editor",
+    "app": "both",
+    "area": "Website",
+    "name": "Website content",
+    "aliases": [
+      "Homepage editor",
+      "Pages",
+      "Blog"
+    ],
+    "purpose": "Manage homepage content, pages and posts for the business site.",
+    "observed": "Substo uses the shared editor with the active Location and role checks.",
+    "source": "lib/auth/substo-crm-policy.ts",
+    "docs": "documentation/shared-website-parity.md"
+  },
+  {
+    "id": "website-presentation",
+    "app": "both",
+    "area": "Website",
+    "name": "Website appearance and navigation",
+    "aliases": [
+      "Appearance",
+      "Menus"
+    ],
+    "purpose": "Set the website theme and organize navigation links.",
+    "observed": "The shared website controls apply tenant and role checks in both editions.",
+    "source": "lib/auth/substo-crm-policy.ts",
+    "docs": "documentation/shared-website-parity.md"
+  },
+  {
+    "id": "substo-public-address",
+    "app": "substo",
+    "area": "Website",
+    "name": "Substo public Brand addresses",
+    "aliases": [
+      "Brand websites"
+    ],
+    "purpose": "Keep public links on the correct verified customer domain.",
+    "observed": "Old Substo site paths redirect only when a verified destination exists.",
+    "source": "lib/auth/host-routing-policy.ts",
+    "docs": "documentation/substo-public-websites.md#authority-and-public-data"
+  },
+  {
+    "id": "studio-library",
+    "app": "both",
+    "area": "Studio",
+    "name": "Studio Library",
+    "aliases": [
+      "Imported",
+      "Saved sources"
+    ],
+    "purpose": "Browse saved research sources for future content.",
+    "observed": "The Library opens saved source records with collection and platform controls.",
+    "source": "app/(main)/studio/(tenant)/library/page.tsx",
+    "docs": "documentation/studio-library.md#current-source-capabilities"
+  },
+  {
+    "id": "studio-source-import",
+    "app": "both",
+    "area": "Studio",
+    "name": "Import video",
+    "aliases": [
+      "Add source",
+      "Import source"
+    ],
+    "purpose": "Save a video or post for research and reuse.",
+    "observed": "Saved evidence separates the original link, description, transcript, summary and research notes.",
+    "source": "app/(main)/studio/(tenant)/library/[recordId]/page.tsx",
+    "docs": "documentation/studio-library.md#current-source-capabilities"
+  },
+  {
+    "id": "studio-source-search",
+    "app": "both",
+    "area": "Studio",
+    "name": "Library search",
+    "aliases": [
+      "Search sources"
+    ],
+    "purpose": "Find research inside saved sources.",
+    "observed": "Search covers source text and supported passages such as transcripts and slides.",
+    "source": "app/(main)/studio/(tenant)/library/page.tsx",
+    "docs": "documentation/studio-library.md#search"
+  },
+  {
+    "id": "studio-source-lifecycle",
+    "app": "both",
+    "area": "Studio",
+    "name": "Library archive and deletion",
+    "aliases": [
+      "Show archived items",
+      "Library Bin"
+    ],
+    "purpose": "Clear the main collection while preserving the choice to recover records.",
+    "observed": "Archive hides the source. Delete previews dependencies before moving the source to the Bin.",
+    "source": "app/(main)/studio/(tenant)/bin/page.tsx",
+    "docs": "documentation/studio-library.md#archive-and-delete"
+  },
+  {
+    "id": "studio-watch-channel",
+    "app": "both",
+    "area": "Studio",
+    "name": "Watched channels",
+    "aliases": [
+      "Watch channel"
+    ],
+    "purpose": "Keep a creator's saved videos linked to a channel record.",
+    "observed": "Watching creates an internal Library link. Discovery approval remains separate.",
+    "source": "app/(main)/studio/(tenant)/library/[recordId]/page.tsx",
+    "docs": "documentation/studio-library.md#current-source-capabilities"
+  },
+  {
+    "id": "studio-source-summary",
+    "app": "both",
+    "area": "Studio",
+    "name": "Source summaries",
+    "aliases": [
+      "Library summaries"
+    ],
+    "purpose": "Help staff understand which source evidence is available.",
+    "observed": "The summary distinguishes description-only input from a saved transcript and identifies its basis.",
+    "source": "app/(main)/studio/(tenant)/library/[recordId]/page.tsx",
+    "docs": "documentation/studio-library.md#runtime-prerequisites-and-evidence"
+  },
+  {
+    "id": "studio-discovery",
+    "app": "both",
+    "area": "Studio",
+    "name": "YouTube Discovery",
+    "aliases": [
+      "Discovery"
+    ],
+    "purpose": "Find candidate videos and choose which ones to save.",
+    "observed": "The Discovery page keeps selection and save within the active Location workflow.",
+    "source": "app/(main)/studio/(tenant)/youtube/page.tsx",
+    "docs": "documentation/current-status.md"
+  },
+  {
+    "id": "studio-content",
+    "app": "both",
+    "area": "Studio",
+    "name": "Studio Content",
+    "aliases": [
+      "Content workspace"
+    ],
+    "purpose": "Manage content pieces and their production state.",
+    "observed": "Content has a collection and record workspace for individual pieces.",
+    "source": "app/(main)/studio/(tenant)/content/page.tsx",
+    "docs": "documentation/studio-content-workspace.md"
+  },
+  {
+    "id": "studio-content-create",
+    "app": "both",
+    "area": "Studio",
+    "name": "Create content",
+    "aliases": [
+      "New content"
+    ],
+    "purpose": "Start a new Studio content piece.",
+    "observed": "The create route opens the content creation workflow.",
+    "source": "app/(main)/studio/(tenant)/content/create/page.tsx",
+    "docs": "documentation/studio-staged-creation.md"
+  },
+  {
+    "id": "studio-templates",
+    "app": "both",
+    "area": "Studio",
+    "name": "Script templates",
+    "aliases": [
+      "Content templates"
+    ],
+    "purpose": "Reuse script structures across content pieces.",
+    "observed": "Templates have a collection and individual detail pages.",
+    "source": "app/(main)/studio/(tenant)/content/templates/page.tsx",
+    "docs": "documentation/studio-script-templates.md"
+  },
+  {
+    "id": "studio-script-briefs",
+    "app": "both",
+    "area": "Studio",
+    "name": "Script briefs",
+    "aliases": [
+      "Brief review"
+    ],
+    "purpose": "Review the brief used to guide a script.",
+    "observed": "A brief can be opened from the content workflow for review.",
+    "source": "app/(main)/studio/(tenant)/content/script-briefs/page.tsx",
+    "docs": "documentation/studio-staged-creation.md"
+  },
+  {
+    "id": "studio-shoot",
+    "app": "both",
+    "area": "Studio",
+    "name": "Shoot workspace",
+    "aliases": [
+      "Shoot"
+    ],
+    "purpose": "Use the prepared content while recording footage.",
+    "observed": "The content record has a dedicated shoot page.",
+    "source": "app/(main)/studio/(tenant)/content/[recordId]/shoot/page.tsx",
+    "docs": "documentation/studio-content-workspace.md"
+  },
+  {
+    "id": "studio-knowledge",
+    "app": "both",
+    "area": "Studio",
+    "name": "Studio Knowledge",
+    "aliases": [
+      "Knowledge base"
+    ],
+    "purpose": "Save and read reusable knowledge from business and source material.",
+    "observed": "The Knowledge reader provides subject and evidence views beside extraction review.",
+    "source": "app/(main)/studio/(tenant)/knowledge/page.tsx",
+    "docs": "documentation/knowledge-reader.md"
+  },
+  {
+    "id": "studio-knowledge-intake",
+    "app": "both",
+    "area": "Studio",
+    "name": "Knowledge extraction",
+    "aliases": [
+      "Extraction review"
+    ],
+    "purpose": "Inspect candidate knowledge before relying on it.",
+    "observed": "The extraction collection links to individual review pages.",
+    "source": "app/(main)/studio/(tenant)/knowledge/extractions/page.tsx",
+    "docs": "documentation/knowledge-v2-architecture.md"
+  },
+  {
+    "id": "studio-schedules",
+    "app": "both",
+    "area": "Studio",
+    "name": "Studio schedules",
+    "aliases": [
+      "Schedules"
+    ],
+    "purpose": "Manage recurring Studio operations and inspect runs.",
+    "observed": "The schedule collection links to its settings and run history.",
+    "source": "app/(main)/studio/(tenant)/schedules/page.tsx",
+    "docs": "documentation/current-status.md"
+  },
+  {
+    "id": "dearbuild-owner-lookup",
+    "app": "estio",
+    "area": "Platform",
+    "name": "DearBuild Product lookup",
+    "aliases": [
+      "Owner lookup"
+    ],
+    "purpose": "Help the enrolled owner find confirmed product subjects and their guidance.",
+    "observed": "Lookup mode reads existing confirmed records, with edition selection.",
+    "source": "app/(main)/dearbuild/owner-lookup.tsx",
+    "docs": "documentation/2026-12-20-dearbuild/owner-lookup.md"
+  }
+]

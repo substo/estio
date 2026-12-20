@@ -53,6 +53,7 @@ export async function ownerSession<T extends Owner>(t: TestContext, prepare: () 
   const workspace = await import("../../api/build/route");
   const handlers = {
     "GET /api/build": workspace.GET,
+    "POST /api/build/pilot-setup": (await import("../../api/build/pilot-setup/route")).POST,
     "POST /api/build": workspace.POST,
     "POST /api/build/product-link": (await import("../../api/build/product-link/route")).POST,
     "POST /api/build/review-note-association": (await import("../../api/build/review-note-association/route")).POST,
@@ -111,8 +112,8 @@ export async function openOwnerWith<T extends Owner>(t: TestContext, width: numb
 }
 
 export async function openOwnerVisit(t: TestContext, width: number,
-  { dispatch, fixture }: Awaited<ReturnType<typeof ownerSession>>) {
-  const { page, documents } = await open(t, { width, guidance: !!fixture.guidance });
+  { dispatch, fixture }: Awaited<ReturnType<typeof ownerSession>>, search = "") {
+  const { page, documents } = await open(t, { width, search, guidance: !!fixture.guidance });
   // Keep interval polls out of the deliberate request sequence.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let documentNumber = 0, index = 0;
