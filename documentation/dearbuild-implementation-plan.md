@@ -51,14 +51,14 @@ The [owner trial audit](2026-12-20-dearbuild/owner-trial-audit.md) verified edit
 | 2.7e2 | S | Show only the available trial actions. Hide Send, editing, filing, queue and approval controls. Preserve the unsent question. Check desktop, phone, keyboard shortcuts and access loss. |
 | 2.7e3a | A | The [restore test](2026-12-20-dearbuild/owner-reader-restore.md) preserved both editions and exact citations. The older reader at `6c601eb0` rejected the confirmed feature and assigned process. No fallback binary has passed yet. |
 | 2.7e3b | A | Exercise both editions through the trial interface after restore. Compare records before and after each visit. Verify the intended fallback version before considering shared access. |
-| 2.7e3c | A | Verify the Product list, links and memory requests through Caddy and production-mode Next.js on each local web slot. Check forwarded headers, sign-in rewrites and denial paths. |
+| 2.7e3c | A | The [two-slot API test](2026-12-20-dearbuild/owner-lookup-runtime.md) passed through TLS Caddy and production-mode Next.js. The same feature returned separate Estio and Substo answers. Role loss, sign-out and impersonation blocked reads. Neither slot wrote or archived records. Sign-in was simulated. |
 | 2.2d4 | A | [Work by story](2026-12-20-dearbuild/story-grouping.md) keeps earlier jobs separate when only their story name matches. Explicit feature links survive first confirmation, renaming and creation. Verify this with a signed-in owner before enabling setup writes. |
 
 **First usable milestone.** Start with the private Product list, existing decisions and **Preview guidance** for an unsent question. The owner should be able to check the answer without a worker, an approved task or a Library session. Defer the overlay, sharing from private comments and message delivery until their separate checks pass.
 
 | Check | Evidence needed before an owner trial |
 | --- | --- |
-| Access | Test the real sign-in path and the exact Product routes through both web slots. Check direct navigation, sign-out, revoked access, impersonation and a customer account. |
+| Access | Check real Clerk sign-in and edge forwarding for the page and Product routes on both slots. Repeat direct navigation, sign-out, revoked access and impersonation checks. Confirm that a customer account cannot open the trial. |
 | Records | Rehearse the full migration and recovery on disposable data. Verify the current application and the intended rollback version against a renamed feature and its decisions. Older readers reject newer fields. |
 | Permissions | Use only `DEARBUILD_OWNER_LOOKUP_ONLY=1` for the isolated trial. Check who can read direct history, including drafts. Stop workers and delivery separately. Leave writing, sharing and approval switches off. |
 | Owner result | Verify a cited answer for each edition after a rename. Check that the unanswered draft stays unchanged and that no job, delivery or execution approval appears. |

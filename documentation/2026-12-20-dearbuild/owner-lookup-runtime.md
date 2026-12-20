@@ -24,3 +24,19 @@ The fixture builds five API routes and the middleware. It runs `next start` with
 Focused strict TypeScript passed. Staged tree `ed105a79` passed 13 lookup tests. Tree `a4822c59` passed 5 guidance and 16 Review routing tests before the final lookup-only test additions. Counts include parent tests. No failures or skips occurred. Prisma 6.19.2 retained its existing required-field `SetNull` warning.
 
 This check excludes the owner UI, actual Clerk cookies, live forwarding and grants, workers, a full application build and deployment.
+
+## Combined verification
+
+On 20 December, the integrated commit `d6023107` passed the full local fixture runner with `--all`. Focused strict TypeScript passed. All 191 tests passed with zero skips.
+
+| Check | Passed |
+| --- | ---: |
+| Owner lookup on both slots | 13 |
+| Private guidance routes | 5 |
+| Review routing and Caddy rules | 16 |
+| Offline Chrome Library Review on ports 3001 and 3002 | 28 |
+| Release evidence, authorization, launch, admission and note storage | 129 |
+
+The lookup tests used the question “Improve how we add videos.” They checked explicit selection and advisory search. Both returned the approved rule and paired citations for each edition. The fixture lacked complete evidence for open work. Its preview correctly left that status unknown.
+
+Chrome tested the separate Library Review flow. The [first owner trial](../dearbuild-implementation-plan.md#first-owner-trial) still requires a browser check of the lookup interface against the restored records. No shared service or live account took part.
