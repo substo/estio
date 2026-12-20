@@ -173,7 +173,8 @@ The product as users see it, not as files: **section › area › screen › fea
 Task 4.5b compared Library links across two publications and a rollback. Private history storage and independent behavior checks remain open.
 
 Before a shared trial, repeat the [owner checks](2026-12-20-dearbuild/owner-trial-audit.md) with a compatible fallback and verified access. The story grouping rehearsal covers local fixtures only.
-When the owner asks without selecting a feature, keep the suggested feature separate from the question. Verify that opening a citation leaves the choice with the owner.
+
+In the local trial, choose an edition and ask a question without selecting a feature. [Read the suggested decision and its original feedback](2026-12-20-dearbuild/owner-advisory-choice.md). To use that feature, choose **Select suggested product**. Choose **Preview guidance** again to check the answer for that feature.
 
 The [lookup interface](2026-12-20-dearbuild/owner-lookup-ui.md) passed a [restored Library check](2026-12-20-dearbuild/owner-lookup-journey.md) through the actual handlers. The [local proxy checks](2026-12-20-dearbuild/owner-lookup-runtime.md) ran separately. Both used simulated sign-in. Verify live authentication, worker shutdown and the intended rollback build before any shared trial.
 

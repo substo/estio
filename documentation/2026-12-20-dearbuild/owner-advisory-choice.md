@@ -26,3 +26,7 @@ Staged tree `faecacf9` passed focused strict TypeScript and all 52 tests with ze
 Chrome checks use 390 × 844 and 1440 × 844 viewports. They cover keyboard focus, both citation types, edition and shared scopes, and duplicate names. They also cover stale or absent catalog entries, late replies, conflict refresh and access denial. The request trace verifies that opening or closing a citation leaves selection unset. Explicit selection loads one overview and waits for the next preview action.
 
 The runner also repeats the old alias, selected-product and normal workspace journeys. Advisory checks use simulated responses. Existing restored journeys use synthetic sign-in and disposable PostgreSQL. Verification excludes live sign-in, external services, a full build and deployment.
+
+## Combined verification
+
+Local candidate `3df899d6` passed the same 52 tests with zero skips and focused strict TypeScript. The advisory checks confirmed that reading evidence leaves the feature unselected at both widths. Changing the edition or question cleared the citation. A late denial cleared the replacement suggestion. The [restored owner journey](owner-lookup-journey.md) passed separately in the same run with simulated sign-in.
