@@ -21,8 +21,11 @@ export type LibraryReview = Readonly<{ check(): Promise<boolean>; end(): Promise
 
 type Capture = Readonly<{ selection: LibraryReviewSelection }>;
 type Receipt = Readonly<{ eventId: string; recordedAt: string }>;
-export type BindLibraryReviewSave = (capture: Capture, current: () => Capture | null) =>
-  (note: PreparedLibraryReviewNote, signal: AbortSignal) => Promise<Receipt | undefined>;
+export type BindLibraryReviewSave = {
+  readonly selectionSource?: "reviewer-reported";
+  (capture: Capture, current: () => Capture | null):
+    (note: PreparedLibraryReviewNote, signal: AbortSignal, click?: MouseEvent) => Promise<Receipt | undefined>;
+};
 
 const origin = "https://estio.co";
 const launcher = origin + "/dearbuild";
@@ -198,7 +201,7 @@ function message(target: Window | MessagePort, signal: AbortSignal, from?: Windo
 }
 
 function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant: string, proof: string,
-  signal: AbortSignal, launch: string | undefined, body: string, reference?: string) {
+  signal: AbortSignal, launch: string | undefined, body: string, reference?: string, report?: string) {
   const headers = new Headers({
     "Content-Type": "application/json", "X-Studio-Tenant": tenant,
     "X-DearBuild-Review-Action": action, "X-DearBuild-Review-Proof": proof,
@@ -207,6 +210,10 @@ function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant
   if (reference !== undefined) {
     requireValid(action === "exchange" && proofFormat.test(reference));
     headers.set(documentHeader, reference);
+  }
+  if (report !== undefined) {
+    requireValid(action === "note" && launch && reservedSelector.test(launch));
+    headers.set("X-DearBuild-Review-Report", report);
   }
   return send(headers, body, signal);
 }
@@ -284,8 +291,9 @@ function preparedBody(note: PreparedLibraryReviewNote, selection: string) {
 }
 
 function bindEditor(active: ReturnType<typeof lifetime>, reserved: boolean, check: (caller: AbortSignal) => Promise<boolean>,
-  send: (body: string, signal: AbortSignal) => Promise<Response>): BindLibraryReviewSave {
-  return (capture, current) => {
+  send: (body: string, signal: AbortSignal, report?: string) => Promise<Response>,
+  reportFor?: (body: string) => Promise<string>): BindLibraryReviewSave {
+  const bind: BindLibraryReviewSave = (capture, current) => {
     const snapshot = normalizeLibraryReviewSelection(capture.selection);
     requireValid(snapshot);
     const selection = JSON.stringify(snapshot);
@@ -304,7 +312,7 @@ function bindEditor(active: ReturnType<typeof lifetime>, reserved: boolean, chec
     requireValid(active.currentGeneration() !== null);
     attached();
 
-    return async (note, caller) => {
+    return async (note, caller, click) => {
       if (closed || pending || caller.aborted) return;
       pending = true;
       try {
@@ -317,13 +325,22 @@ function bindEditor(active: ReturnType<typeof lifetime>, reserved: boolean, chec
           requireValid(!signal.aborted && active.currentGeneration() === generation);
         }
         verify();
+        if (reportFor) {
+          requireValid(click instanceof MouseEvent && click.isTrusted && click.type === "click" && click.eventPhase !== 0 &&
+            click.target instanceof Element && click.target.ownerDocument === document &&
+            click.target.closest('button[type="submit"]:enabled')?.closest('[role="dialog"]'));
+        }
         requireValid(!original || original.has(note));
         const { body, eventId } = preparedBody(note, selection);
         original ??= new WeakSet([note]);
+        // Hash only the validated, immutable wire string. A pause or target change
+        // during Web Crypto invalidates this attempt before the final Check.
+        const report = reportFor && await reportFor(body);
+        if (reportFor) verify();
         // A fresh Check can refuse the attempt. Only the server transaction can authorize a write.
         requireValid(await check(caller));
         verify();
-        const response = await send(body, signal);
+        const response = await send(body, signal, report);
         if ([401, 403, 404].includes(response.status)) active.stop();
         verify();
         const result = await receipt(response, eventId, reserved, verify);
@@ -338,6 +355,8 @@ function bindEditor(active: ReturnType<typeof lifetime>, reserved: boolean, chec
       }
     };
   };
+  // The trusted picker gets its copy and its save capability from one binding.
+  return reportFor ? Object.freeze(Object.assign(bind, { selectionSource: "reviewer-reported" as const })) : bind;
 }
 
 function freshLibrary(tab: Window, doc: Document, owner: Window) {
@@ -536,7 +555,14 @@ type NotesReady = (review: LibraryReview, signal: AbortSignal, bindSave: BindLib
  * The save binding belongs to this receiver and expires with its access signal. */
 export function receiveReservedLibraryReviewWithNotes(host: ReviewHost, renderId: string,
   ready: NotesReady, suspensionChanged?: (suspended: boolean) => void): Promise<void> {
-  return receive(host, { mode: "reserved", notes: true, ready, renderId }, suspensionChanged);
+  return receive(host, { mode: "reserved", notes: "observer", ready, renderId }, suspensionChanged);
+}
+
+/** Explicit pilot opt-in for the original reserved POST only. The server must
+ * select reporting independently, before Begin. Never retry in another mode. */
+export function receiveReportedLibraryReviewWithNotes(host: ReviewHost, renderId: string,
+  ready: NotesReady, suspensionChanged?: (suspended: boolean) => void): Promise<void> {
+  return receive(host, { mode: "reserved", notes: "reported", ready, renderId }, suspensionChanged);
 }
 
 /** Transfer the original document reference once and discard the caller's copy immediately.
@@ -549,7 +575,7 @@ export function receiveLibraryReviewWithNotes(host: ReviewHost, ready: NotesRead
 type Reception = { mode: "session"; ready: Ready } | { mode: "document"; ready: NotesReady } |
   { mode: "reserved"; checkDocument(): Promise<boolean>; stop(): void; ready: PlacementReady; renderId: string } |
   { mode: "reserved"; notes: false; ready: Ready; renderId: string } |
-  { mode: "reserved"; notes: true; ready: NotesReady; renderId: string };
+  { mode: "reserved"; notes: "observer" | "reported"; ready: NotesReady; renderId: string };
 
 async function receive(host: ReviewHost, reception: Reception,
   suspensionChanged?: (suspended: boolean) => void, reference?: string): Promise<void> {
@@ -568,8 +594,12 @@ async function receive(host: ReviewHost, reception: Reception,
     if (reserved) requireValid(typeof reception.renderId === "string" && selectorFormat.test(reception.renderId));
     if (mode === "document") requireValid(typeof reference === "string" && proofFormat.test(reference));
     const expected = identity(host);
-    const active = lifetime(context(host, library, expected, owner), suspensionChanged);
+    const reported = "notes" in reception && reception.notes === "reported";
+    const local = context(host, library, expected, owner);
+    const active = lifetime(reported ? { ...local, live: () => doc.visibilityState === "visible" && local.live() } : local,
+      suspensionChanged);
     life = active;
+    if (reported) doc.addEventListener("visibilitychange", active.stop, { signal: active.signal });
     active.verify();
     const hello = randomHex();
     let challenge = "";
@@ -683,7 +713,12 @@ async function receive(host: ReviewHost, reception: Reception,
       });
     } else if (mode === "document" || (mode === "reserved" && reception.notes)) {
       reception.ready(review, active.signal, bindEditor(active, reserved, check,
-        (body, signal) => request("note", expected.location, proof, signal, selector, body)));
+        (body, signal, report) => request("note", expected.location, proof, signal, selector, body, undefined, report),
+        reported ? async body => {
+          requireValid(reservedSelector.test(selector));
+          const prefix = "library-save-v1:";
+          return prefix + await digest(prefix + selector + ":" + body);
+        } : undefined));
     } else {
       reception.ready(review, active.signal);
     }

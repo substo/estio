@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { launchHeader } from "../../lib/auth/dearbuild-review-http";
 import { endpoint, origin } from "../../lib/build/review-authority.test.fixture";
@@ -24,7 +24,7 @@ test("first-party report, frozen retry and private owner history", { timeout: 60
       check.release();
       await draft.tab.getByText("Stopped").waitFor();
       delete f.hooks.check;
-      assert.equal(await sends(draft.tab), 0);
+      assert.equal(sends(draft.tab), 0);
       assert.equal(f.wire.length, 0);
     });
   }
@@ -35,12 +35,20 @@ test("first-party report, frozen retry and private owner history", { timeout: 60
   const intercepted = barrier(t);
   f.hooks.before = intercepted.hold;
   f.hooks.drop = true;
+  const before = f.checks.length;
+  const exchange = f.exchanges.at(-1)!;
   await draft.save();
   await intercepted.reached;
+  assert.equal(f.checks.length, before + 1);
   const first = f.wire[0];
   const { headers, bytes } = first;
   const report = headers[reportHeader];
   assert.ok(/^library-save-v1:[0-9a-f]{64}$/.test(report));
+  const exchangeSelector = exchange[launchHeader];
+  assert.ok(headers[launchHeader] === exchangeSelector);
+  assert.ok(headers["x-dearbuild-review-proof"] === exchange["x-dearbuild-review-proof"]);
+  assert.ok(report === "library-save-v1:" + createHash("sha256")
+    .update("library-save-v1:" + exchangeSelector + ":").update(bytes).digest("hex"));
   await t.test("current handler refuses the report and no variant can insert before the original", async () => {
     await denied(f.original(first));
     const without = { ...headers };
@@ -73,16 +81,24 @@ test("first-party report, frozen retry and private owner history", { timeout: 60
   intercepted.release();
   const again = button(tab, "Try again");
   await again.waitFor();
-  assert.equal(await sends(tab), 1);
+  await tab.getByText("Could not confirm the save. Check Saved comments before you try again.").waitFor();
+  assert.equal(await tab.getByText("Comment saved.").count(), 0);
+  assert.equal(sends(tab), 1);
   assert.equal(await tab.getByRole("textbox", { name: "Comment" }).inputValue(), draft.comment);
   assert.equal(await tab.getByRole("textbox", { name: "Goal (optional)" }).inputValue(), draft.goal);
   const saved = await f.db.buildReviewNote.findFirstOrThrow();
   const copies = f.wire.length, checks = f.checks.length;
   assert.equal(await f.db.buildReviewNote.count(), 1);
+  await again.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.form!.requestSubmit(button);
+  });
+  assert.equal(sends(tab), 1);
+  assert.equal(f.checks.length, checks);
   f.hooks.drop = false;
   await again.press("Enter");
   await tab.getByText("Comment saved.").waitFor();
-  assert.equal(await sends(tab), 2);
+  assert.equal(sends(tab), 2);
   assert.equal(f.checks.length, checks + 1);
   assert.equal(f.wire.length, copies + 1);
   assert.ok(f.wire.every(copy => copy.bytes.equals(bytes) && copy.headers[reportHeader] === report));

@@ -18,7 +18,7 @@ type Common = Pick<Editor, "onSaved" | "onExit" | "returnFocus" | "selectionSour
   application: HTMLElement;
 };
 type Props = Common & (
-  | { transport: LibraryReviewTransport }
+  | { transport: LibraryReviewTransport; selectionSource?: never }
   | Pick<Editor, "access" | "save"> & { readContext: () => LibraryPinContext; suspended: boolean }
 );
 type PickerProps = Common & (
@@ -258,9 +258,9 @@ function Picker({ application, readContext, access, suspended, save, transport, 
       <LibraryReviewEditor access={access} suspended={suspended} capture={detached ? null : capture}
         selectionSource={selectionSource} initialDraft={draft} returnFocus={returnFocus} canAct={canAct}
         isCurrent={() => current.current(capture)}
-        save={save ?? (async (note, signal) => {
+        save={save ?? (async (note, signal, click) => {
           const bound = binding.current;
-          if (bound?.capture === capture && current.current(capture)) return bound.save(note, signal);
+          if (bound?.capture === capture && current.current(capture)) return bound.save(note, signal, click);
         })} onSaved={receipt => { setDraft(undefined); onSaved(receipt); }} onExit={onExit}
         onReattach={text => {
           current.current = () => false;
@@ -332,6 +332,6 @@ export function LibraryReviewSelection(props: Props) {
   const onExit = () => { setClosed(true); props.onExit(); };
   if ("transport" in props) return <Picker application={props.application} transport={props.transport}
     access={access} suspended={suspended} readContext={props.transport.readContext}
-    selectionSource={props.selectionSource} returnFocus={props.returnFocus} onSaved={props.onSaved} onExit={onExit} />;
+    selectionSource={props.transport.bindSave.selectionSource} returnFocus={props.returnFocus} onSaved={props.onSaved} onExit={onExit} />;
   return <Picker {...props} onExit={onExit} />;
 }

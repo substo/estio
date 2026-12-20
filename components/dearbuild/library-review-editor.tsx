@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Field, FormButton, FormDialog } from "@/components/form";
 import type { LibraryPinPlacement } from "@/lib/build/library-pin-resolution";
 import {
@@ -27,7 +27,7 @@ type EditorProps = {
   isCurrent?: () => boolean;
   initialDraft?: Draft;
   returnFocus: RefObject<HTMLElement | null>;
-  save: (note: PreparedLibraryReviewNote, signal: AbortSignal) => Promise<unknown>;
+  save: (note: PreparedLibraryReviewNote, signal: AbortSignal, click?: MouseEvent) => Promise<unknown>;
   onSaved: (receipt: Receipt) => void;
   onExit: () => void;
   onReattach: (draft: Draft) => void;
@@ -220,9 +220,7 @@ function OpenEditor({ capture, originalCapture, selectionSource, access, suspend
   const commentError = proseError(draft.comment, "comment");
   const goalError = proseError(draft.goal, "goal");
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    event.stopPropagation();
+  async function submit(click?: MouseEvent) {
     const current = latest.current;
     if (access.aborted || suspended || detached || !selection || leaving.current ||
         current.kind === "saving" || current.kind === "saved" || (canAct && !canAct())) return;
@@ -257,7 +255,7 @@ function OpenEditor({ capture, originalCapture, selectionSource, access, suspend
     show({ kind: "saving", note });
     let receipt: Receipt | undefined;
     try {
-      const result = await save(note, attempt.signal);
+      const result = await save(note, attempt.signal, click);
       if (active.current !== attempt || access.aborted) return;
       receipt = readReceipt(result, note.eventId);
     } catch {
@@ -320,7 +318,12 @@ function OpenEditor({ capture, originalCapture, selectionSource, access, suspend
       event.preventDefault();
       if (!access.aborted && leaving.current === "exit") returnFocus.current?.focus();
     }}>
-    <form className="grid gap-[var(--form-space-3)]" noValidate onSubmit={submit}>
+    <form className="grid gap-[var(--form-space-3)]" noValidate onSubmit={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      // requestSubmit() can fire a trusted submit without a reviewer action.
+      if (!reviewerReported) void submit();
+    }}>
       {kind !== "saved" && <>
         <ReviewField field="comment" value={draft.comment} inputRef={comment} readOnly={readOnly}
           error={checked || draft.comment.length > libraryReviewProseLimit ? commentError : undefined}
@@ -342,6 +345,10 @@ function OpenEditor({ capture, originalCapture, selectionSource, access, suspend
         {!suspended && kind !== "saved" && (detached
           ? kind === "draft" && <FormButton variant="primary" onClick={() => exit(true)}>Choose a target</FormButton>
           : <FormButton type="submit" variant="primary" loading={kind === "saving"}
+              onClick={reviewerReported ? event => {
+                event.preventDefault();
+                if (event.isTrusted) void submit(event.nativeEvent);
+              } : undefined}
               aria-describedby={reviewerReported ? (kind === "uncertain" ? statusId : guidanceId) : undefined}>
               {kind === "uncertain" ? "Try again" : "Save comment"}
             </FormButton>)}

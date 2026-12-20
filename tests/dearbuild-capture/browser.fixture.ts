@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { chromium, type Page } from "playwright";
-import { origin } from "../../lib/build/review-authority.test.fixture";
+import { endpoint, origin } from "../../lib/build/review-authority.test.fixture";
 import { isLibraryReviewEventId } from "../../lib/build/review-note";
-import { serverFixture } from "./server.fixture";
+import { reportHeader, serverFixture } from "./server.fixture";
 
 export const button = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true });
-export const sends = (tab: Page) => tab.evaluate(() => Number(document.body.dataset.sends || 0));
+// Observe logical requests outside the page. Chrome can deliver one fetch
+// more than once over TLS after a dropped reply. Count those copies separately.
+const requests = new WeakMap<Page, number>();
+export const sends = (tab: Page) => requests.get(tab) ?? 0;
 
 export async function denied(response: Promise<Response>) {
   const result = await response;
@@ -25,8 +28,8 @@ export function barrier(t: TestContext) {
   } };
 }
 
-export async function browserFixture(t: TestContext) {
-  const server = await serverFixture(t);
+export async function browserFixture(t: TestContext, client: "reported" | "observer" = "reported") {
+  const server = await serverFixture(t, client);
   const browser = await chromium.launch({ channel: "chrome", proxy: { server: server.server }, args: [
     "--disable-gpu", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
   ] });
@@ -36,6 +39,12 @@ export async function browserFixture(t: TestContext) {
   context.setDefaultTimeout(8000);
   const failures: string[] = [];
   context.on("page", tab => {
+    tab.on("request", request => {
+      const headers = request.headers();
+      if (request.url() === endpoint && headers["x-dearbuild-review-action"] === "note") {
+        requests.set(tab, sends(tab) + 1);
+      } else if (reportHeader in headers) failures.push("report outside Note");
+    });
     tab.on("pageerror", e => failures.push(e.name));
     tab.on("console", msg => { if (/private-|[a-f0-9]{32}|Café/.test(msg.text())) failures.push("private log"); });
   });
@@ -61,7 +70,12 @@ export async function browserFixture(t: TestContext) {
     const goal = " Compare “" + randomUUID() + "” ";
     await tab.getByRole("textbox", { name: "Comment" }).fill(comment);
     await tab.getByRole("textbox", { name: "Goal (optional)" }).fill(goal);
-    assert.equal(await sends(tab), 0);
+    const dialog = tab.getByRole("dialog", { name: "Library comment" });
+    assert.equal(await dialog.getByText("Reviewer-reported", { exact: true }).count(), Number(client === "reported"));
+    assert.equal(await button(tab, "Save comment").evaluate(element =>
+      document.getElementById(element.getAttribute("aria-describedby") ?? "")?.textContent),
+    client === "reported" ? "This selection comes from you. If you close the tab after you press Save, your comment may still be saved." : undefined);
+    assert.equal(sends(tab), 0);
     return { opener, tab, comment, goal, selection, save: () => button(tab, "Save comment").click() };
   }
   async function verify(draft: Awaited<ReturnType<typeof edit>>, buildId: string) {

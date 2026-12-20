@@ -26,7 +26,7 @@ export type Wire = { headers: Record<string, string>; bytes: Buffer };
 type Hook = () => Promise<void>;
 type Action = "begin" | "cancel" | "collect" | "exchange" | "note";
 
-export async function serverFixture(t: TestContext) {
+export async function serverFixture(t: TestContext, client: "reported" | "observer" = "reported") {
   const bin = process.env.DEARBUILD_TEST_PG_BIN;
   assert.ok(bin && process.env.NODE_ENV === "test");
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("Offline only"));
@@ -92,6 +92,7 @@ export async function serverFixture(t: TestContext) {
   }
   const hooks: { check?: Hook; before?: Hook; locked?: Hook; done?: () => void; drop?: boolean } = {};
   const wire: Wire[] = [], checks: Record<string, string>[] = [];
+  const exchanges: Record<string, string>[] = [];
   const responses: Response[] = [];
   function input({ headers, bytes }: Wire, path = "/api/build/review") {
     return request({ url: origin + path, headers: { "x-studio-tenant": null, ...headers,
@@ -121,7 +122,10 @@ export async function serverFixture(t: TestContext) {
     return handleReviewPost(req, { mode: "reported", key, read, note });
   }
 
-  const files = await bundleFiles(false, { main: "tests/dearbuild-capture/client.fixture.tsx",
+  // Choose the trusted browser entry before launch. The server always requires reports.
+  const main = client === "reported" ? "tests/dearbuild-capture/client.fixture.tsx"
+    : "tests/dearbuild-ingress/delivery/reserved-library.fixture.tsx";
+  const files = await bundleFiles(false, { main,
     opener: "tests/dearbuild-ingress/delivery/reserved.fixture.ts" });
   const css = await pageStyles();
   const reply = (type: string, value: string) => ({ status: 200, body: Buffer.from(value),
@@ -156,6 +160,7 @@ export async function serverFixture(t: TestContext) {
         ? observe(req, action as Action).read : async () => null;
       result = await handleReviewPost(req, { mode: "reported", key, read,
         note: { readAdmission: async () => null, readOriginal: originalFields(req, headers) } });
+      if (action === "exchange" && result.status === 204) exchanges.push(headers);
       if (action === "check" && result.status === 204) {
         checks.push(headers);
         await hooks.check?.();
@@ -192,5 +197,5 @@ export async function serverFixture(t: TestContext) {
     assert.equal(selectionSource, "reviewer-reported");
     return original; // The existing browser assertion compares the original fields separately.
   }
-  return { server, db, session, wire, checks, responses, hooks, original, proposed, publish, waiting, history };
+  return { server, db, session, wire, checks, exchanges, responses, hooks, original, proposed, publish, waiting, history };
 }
