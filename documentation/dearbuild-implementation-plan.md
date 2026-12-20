@@ -12,8 +12,8 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [first prompt test](2026-12-20-dearbuild/pin-first-prompt.md) carried one approved Library decision into a new simulated conversation. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Decide how to describe [reviewer reports](2026-12-20-dearbuild/capture-boundary.md). Verify the actual sign-in and permissions for the separate sharing and approval operations. |
-| 4. Routing and releases | The [routing check](2026-12-20-dearbuild/routing-choice-journey.md) distinguished two discussions by purpose and withheld advice after a possible send. The [importer test](2026-12-20-dearbuild/library-import-observation.md) measured duplicate handling in both editions. | Verify discussion status independently before live routing. Recheck the [measured comparison](2026-12-20-dearbuild/behavior-comparison-journey.md) before opening a difference. Keep live behavior unknown until the serving release has its own evidence. |
+| 3. Review | Both [web slots](2026-12-20-dearbuild/serving-review-runtime.md) retained one note after lost replies. The [reopening test](2026-12-20-dearbuild/capture-reopen.md) found the control again after a rename. A [fresh process](2026-12-20-dearbuild/guidance-evidence.md) recovered the owner's decision receipt. | Verify the live release lease and routing before activation. Verify the [Reviewer-reported policy](2026-12-20-dearbuild/capture-boundary.md) through the real handler and history. Verify the actual sign-in and permissions for the separate sharing and approval operations. |
+| 4. Routing and releases | The [routing check](2026-12-20-dearbuild/routing-choice-journey.md) distinguished two discussions by purpose and withheld advice after a possible send. The [importer test](2026-12-20-dearbuild/library-import-observation.md) measured duplicate handling in both editions. | Verify discussion status independently before live routing. Verify the source and scope of real owner criteria before comparing them with a test result. Keep live behavior unknown until the serving release has its own evidence. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
 ## First owner trial
@@ -50,7 +50,7 @@ The [single-comment rehearsal](2026-12-20-dearbuild/one-library-story.md) connec
 
 The [simulated coding harness](2026-12-20-dearbuild/pin-first-prompt.md) used the same saved history. A new run received the rule only after the owner selected the feature and granted separate access. It cited decision 2 and feedback 1. The private comment, goal and draft stayed out. The test ended before any model response.
 
-Chrome covered capture and lookup. The intermediate steps used the real handlers in process. Before acceptance, the same question gave no approved answer. The [capture experiment](2026-12-20-dearbuild/capture-boundary.md) still needs an owner decision. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
+Chrome covered capture and lookup. The intermediate steps used the real handlers in process. Before acceptance, the same question gave no approved answer. The owner approved the [Reviewer-reported design](2026-12-20-dearbuild/capture-boundary.md) on 20 December 2026. Keep live saves and delivery disabled. Check real harness delivery separately from preview.
 
 ## Pilot readiness
 
@@ -188,7 +188,14 @@ The [3.4b2d3 experiment](2026-12-20-dearbuild/capture-boundary.md) generated the
 | Save acquired the lock first and the tab closed before commit | The release change waited. The owner found one original comment under the earlier release. |
 | The reply was lost and the reviewer retried in the same editor | The server returned the original receipt. |
 
-**Pending owner decision.** The recommended pilot stores the selection as reported by the reviewer on a verified Library page. A submitted Save may complete after exit. If independent visual verification is required, keep the draft local. The experiment used a test-only service variant. The current handler rejects its report. After the owner decides, test the selected policy through the actual handler in 3.4b2d4. Keep earlier records unchanged.
+**Owner decision · 20 December 2026.** Label the selection **Reviewer-reported**. Save the original selection, comment and optional goal after the server verifies access, the Library session and release. A submitted Save may finish after the tab closes. The server cannot confirm what appeared on screen. This decision covers the pilot design only. Live saves stay disabled.
+
+| Step | Model | Acceptance |
+| --- | --- | --- |
+| 3.4b2d4a | A | Store the origin of the selection with the original note. Keep older records unchanged. Verify exact retries, owner history, rollback and restore. |
+| 3.4b2d4b | A | Bind the server-selected reporting mode to one launch through Save. Validate the original report and exact request. Keep independent observation separate. Verify current authority, session, opening and release under the existing transaction lock. Reject mixed modes. |
+| 3.4b2d4c | S | Show **Reviewer-reported** beside the selected area and in saved detail. Explain that Save can finish after the tab closes. Preserve drafts before submission. Direct uncertain reviewers to **Saved comments**. Keep the label separate from the release. |
+| 3.4b2d4d | A | Exercise the compiled handler and browser with disposable data. Verify exit before Save, exit after submission, revoked access, release changes, lost replies and one exact retry. Reopen the original through Saved comments and Product. Confirm one note and no sharing, approval or work. |
 
 A database restart can invalidate an open session. Start a fresh Review after that interruption. Never restart a spent launch or retry under another protocol.
 
@@ -300,8 +307,8 @@ The test used two discussions about **Import video**. One preserves notes when r
 | 4.5e1 | A | The [Studio importer check](2026-12-20-dearbuild/library-import-observation.md) found one source with intact notes in each of three test Locations. A new request updated the record. A retry left its version unchanged. The two sample preferences differ. |
 | 4.5e2 | A | The [behavior comparison](2026-12-20-dearbuild/behavior-comparison.md) found agreement on source reuse and note retention in the Estio sample. Only the Substo request for separate sources conflicted with the test. The reader kept missing evidence separate from unspecified preferences. |
 | 4.5e3 | S | The [Product dialog](2026-12-20-dearbuild/behavior-comparison-view.md) compares each approved sample preference with the local test. Only a supported conflict offers **Review difference**. The test supplies the reader for one confirmed feature. |
-| 4.5e4 | A | The [measured comparison](2026-12-20-dearbuild/behavior-comparison-journey.md) showed one difference for Substo. Missing evidence and a replacement decision each removed the difference on a fresh read. An idle dialog could still open the previous review. |
-| 4.5e5 | S | Recheck the comparison when the owner opens **Review difference**. Show details only if the evidence and decision still match. If either changed, display the new result and let the owner decide whether to inspect it. Close details when the tab becomes hidden. Test replacement without a manual refresh. |
+| 4.5e4 | A | The [measured comparison](2026-12-20-dearbuild/behavior-comparison-journey.md) showed one difference for Substo. Missing evidence and a replacement decision each removed the difference on a fresh read. This test exposed the stale review fixed in 4.5e5. |
+| 4.5e5 | S | [Review difference](2026-12-20-dearbuild/behavior-review-refresh.md) checks the selected result again before opening it. A changed rule, citation or outcome keeps old details closed. The owner can inspect a new conflict separately. Hiding the tab closes the details. |
 
 **Exit checks.** Replay a duplicate event, a busy thread, two goals on one page, an uncertain send and an offline Mac. Expect one delivered instruction per confirmed event or a visible reconciliation hold. Replay a release twice and an earlier rollback. The next briefing must cite the serving behavior, preserve the decision and flag missing proof. Include an external change with no Build job. No fixture may merge, push or deploy.
 

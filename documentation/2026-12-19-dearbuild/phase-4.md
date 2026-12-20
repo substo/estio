@@ -286,3 +286,13 @@ A successful refresh with uninterrupted availability keeps the open result. It d
 At `737bb479`, all 90 tests passed with zero skips. Focused strict TypeScript and Git whitespace checks passed. The [isolated checks](combined-checks.md) included availability, both private handlers, access and account changes, rollback, restored owner lookup, comparison contracts and both browser views.
 
 The server tests used disposable PostgreSQL and simulated sign-in. The Workspace browser tests intercepted HTTP. The separate rollback browser test used its fixture reader. Step 4.5d6 must join the normal Workspace and both handlers in one browser test. No production settings, keys or permissions changed.
+
+## 4.5e5 — Verify the comparison again on each review
+
+The [review check](../2026-12-20-dearbuild/behavior-review-refresh.md) fixed the issue recorded in 4.5e4. With the Product revision still at 3, the owner replaced Substo decision 2. Selecting **Review difference** removed the obsolete citation and withheld the old details. A later read with reviewed criteria for decision 4 showed agreement. No manual refresh was needed to reject decision 2.
+
+The result describes the last completed check. If another conflict remains after a citation or outcome changes, the owner must select it again. A hidden tab closes the details. This feature uses a test reader. The production Workspace has no reader for import behavior.
+
+The combined run at `61844f94` passed 117 checks with zero skips and focused strict TypeScript. It included both Product comparisons, authorization, the Workspace, restored lookup and the measured Studio import. The earlier stale diagnostic is now a required assertion.
+
+A temporary phone test also changed editions during a review at the same Product revision. The delayed Substo result could not replace Estio or open review. The permanent test simulated the browser visibility event and passed. Two additional headless Chrome attempts to freeze and resume the page produced no hidden event, including with focus emulation disabled. They could not verify an actual tab transition. Check this in a visible browser before relying on tab lifecycle behavior.

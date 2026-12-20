@@ -28,7 +28,9 @@ A delayed Substo conflict could not replace Estio. A second delayed conflict cam
 
 The simulated owner separately records new feedback, edits the Substo decision and supersedes revision 2. Only those three events enter the journal. Comparisons and inline review leave earlier history, Product records, membership, repository, paused queue, existing proposal, discussion, Studio rows and summary calls unchanged.
 
-**Open issue for separate handling.** The [dialog](../../app/(main)/dearbuild/behavior-comparison.tsx) kept **Review difference** available while idle after the owner changed Substo’s rule. Opening it still showed decision 2. It had no link or command to act on the replacement. **Refresh comparison** cleared the old result and checked the current pair. The journey records this gap as a diagnostic. It verifies freshness on reread and does not establish continuous freshness.
+**Original finding at `96a8377d`.** The [dialog](../../app/(main)/dearbuild/behavior-comparison.tsx) could open details for decision 2 after the owner changed Substo’s rule. A manual refresh cleared the old result. The original test recorded a diagnostic and passed.
+
+**Fixed in [4.5e5](behavior-review-refresh.md).** At `61844f94`, the test requires **Review difference** itself to check the latest rule. After replacement, the old citations disappear and the obsolete details stay closed. The displayed comparison still represents the last check. An idle dialog receives no continuous updates.
 
 ## Local verification
 

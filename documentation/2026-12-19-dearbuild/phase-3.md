@@ -399,7 +399,7 @@ The final test changes retain the visible-text privacy check, require exactly on
 
 Candidate `27174f29` includes the server exchange at `ccfe6b20`, browser exchange at `e85e2c39` and permanent acceptance test at `f6f8db5f`. This replaces the earlier hold on the two document changes. Production still lacks trusted request and publication evidence.
 
-- **3.5a3** — The [Saved comments dialog](review-history-view.md) from `ab297e29` opens from the workspace. It lists recent references and loads the original comment and goal on selection. A historical placement describes what the owner saw at capture.
+- **3.5a3** — The [Saved comments dialog](review-history-view.md) from `ab297e29` opens from the workspace. It lists recent references and loads the original comment and goal on selection. A historical placement describes the recorded selection.
 - **3.5b2** — The [feature choices API](review-note-features-api.md) from `01eb84ad` accepts the event reference only. The original owner can compare current candidates without an active Studio Location. A suggestion creates no association.
 - **Integration check** — A temporary extension of the permanent Chrome test requested feature choices for the recovered note. With no product map, the API returned `review`, `library-unavailable`, a partial indicator and zero candidates. Before owner access and after revocation, the same request returned 403. The original observation remained intact.
 
@@ -418,3 +418,10 @@ The [20 December integration check](../2026-12-20-dearbuild/association-checks.m
 The [single-comment rehearsal](../2026-12-20-dearbuild/one-library-story.md) used the same saved event throughout. Filing connected the original to **Import video**. Sharing created project feedback and a proposal. A separate acceptance made the rule available to the Estio briefing. The owner could open both cited revisions in a fresh lookup session.
 
 The cue for the next question was the approved alias **Add source**. This test did not require the system to infer the feature. It checked the prepared prompt without contacting an agent. The browser, handlers and database used simulated sign-in and release evidence. The [capture decision](../2026-12-20-dearbuild/capture-boundary.md) still applies before any live save.
+
+
+## 3.4b2d4 — Owner decision on Library Save
+
+On 20 December 2026, the owner approved the [Reviewer-reported design](../2026-12-20-dearbuild/capture-boundary.md) for the pilot. The browser reports the selected area. The server checks authorization, the active session, the opening document and the release. These checks do not prove which pixels were visible. A submitted Save can finish after the tab closes. A lost reply leaves the result uncertain until the reviewer checks the receipt or saved history.
+
+Follow the [implementation sequence](../dearbuild-implementation-plan.md#what-a-saved-comment-means). The decision does not activate Review, permit shared writes or authorize agent delivery.

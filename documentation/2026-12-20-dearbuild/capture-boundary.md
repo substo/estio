@@ -1,8 +1,22 @@
 # DearBuild 3.4b2d3 · What Save can establish
 
-**Owner decision pending. Keep live saves disabled.** May DearBuild store a comment as **reported by the reviewer on a verified Library render**? I recommend this description for the pilot. A Save already sent can finish after the tab closes. If you require independent proof of what appeared on screen, keep comments local.
+## Owner decision · 20 December 2026
 
-## Proposed change
+**Approved for the pilot design. Live saves stay off.** Label the selected control, page or region **Reviewer-reported**. The server verifies the reviewer’s access, active Library session, original document and serving release. The selection describes what the reviewer reported. These checks cannot prove what was visible.
+
+**Before Save**, keep the comment, optional goal and selection local. Leaving the tab before submission sends no draft. **After Save**, allow an already submitted request to finish if it still passes all server checks. Closing the tab does not cancel a committed note. A lost connection can still interrupt the request. Never show a success message without a receipt.
+
+Use this guidance near Save in the pilot.
+
+> **Reviewer-reported**
+>
+> This selection comes from you. If you close the tab after you press Save, your comment may still be saved.
+
+If the result is uncertain, check **Saved comments** before submitting again. In the same active editor, an explicit retry must reuse the original event and exact message. Reopening the Library must never submit a draft automatically.
+
+Keep the selection label separate from the verified release and any later owner decision. Preserve older notes unchanged. Do not assign a source to them without evidence. Saving a private comment grants no permission to share it, approve a rule or start work.
+
+## Implementation boundary
 
 The [current contract](reserved-note.md#independent-proof) requires an independent observer. HTTP provides none. Do not populate `readCapture` from client data. Select a separate version on the server for an entire reserved launch. Refuse missing, mixed and unknown versions without fallback. Drain old sessions before changing modes.
 
@@ -14,7 +28,7 @@ The [current contract](reserved-note.md#independent-proof) requires an independe
 
 The [experiment](../../tests/dearbuild-capture/report.fixture.ts) compiles an isolated in-memory variant of the Note service. It changes the reader input and binding call only. The current handler rejects the report. The [fixture](../../tests/dearbuild-capture/server.fixture.ts) uses the existing reserved launch, release reader, PostgreSQL admission functions and owner history API. It simulates Clerk, framework context, host signals, ingress and the responding process. TLS terminates on loopback. The server receives a complete buffered request without a tab-close notification.
 
-This tests a proposed contract only. The dynamic substitution runs outside the strict compiler. The application Review route rejects this header. A production change still needs owner agreement, explicit mode separation, raw header checks, provenance in history and verified deployment fencing. Never infer independent evidence for existing records.
+This experiment tested the design before approval. Its dynamic substitution ran outside the strict compiler. The application Review route rejected this header. The [implementation plan](../dearbuild-implementation-plan.md#what-a-saved-comment-means) requires a compiled handler, separate modes, raw header checks, saved provenance and release checks through commit. Never infer independent evidence for existing records.
 
 ## Offline verification
 
