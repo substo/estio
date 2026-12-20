@@ -10,7 +10,7 @@ Check free bytes on the target volume before starting a batch, adding a worktree
 
 1. Read recent keeper messages, including holds, overrides and pending artifacts. Check the canonical heavy-work gate and free space. Report any threat to an active build. Never start a second deploy.
 2. Compare the monitor samples with Git registrations and checkout creation times. Rank paths by allocated size. Separate recent growth from existing usage. Check the settlement report for holds, exclusions and grace periods. Treat APFS estimates as upper bounds.
-3. Review disposable task fixtures and eligible compiler caches first. Use the canonical release workflow and its verification tools. Next review expired scratch and integrated, idle retirements. Keep the 24-hour retirement gate. Never convert a keep decision because of age or disk pressure.
+3. Review disposable task fixtures and eligible compiler caches first. Use the canonical release workflow and its verification tools. Next review expired scratch and integrated, idle retirements. Retire a settled checkout as soon as the safety checks pass twice. Require its exact tip in both pushed and serving history. No minimum age applies. Never convert a keep decision because of age or disk pressure.
 4. Ask owners to review temporary holds after integration. Check actual Git ancestry, including squash or split histories. Preserve uncertain work, active sessions, unpublished commits, dependencies, logs, backups, shared, canonical and Companion paths. Require explicit permission outside existing cleanup authority.
 5. Measure again. Report free bytes, remaining shortfall, protected paths and next action to the keeper during a blocked release. Leave rollout decisions to the keeper.
 

@@ -69,7 +69,7 @@ After a successful script exit, verify proportionately:
 
 Return a concise report containing the deployed commit and dirty-tree state, schema mode, checks run, active slot or process when known, health/version results, service state, warnings, and rollback status. Never include secret values.
 
-After a verified deploy, wait for the lease to release. Then run [automatic disk cleanup](../../../documentation/release-workflow.md#automatic-disk-cleanup). Include `Disk: <before> → <after> GB free (removed: N worktrees, N tmp dirs, N .next)` in the report. If free space stays below 25 GB, report the largest remaining items. At deployment or task handoff, record retire or keep for registered task worktrees. Follow [manual closeout](../../../documentation/release-workflow.md#checkout-retirement-and-full-build-artifacts) for work outside the automatic rules.
+After a verified deploy, wait for the lease to release. Once the local build gate is free, run `python3 -B "$HOME/.agents/skills/ship/scripts/settle.py" sweep` on the Mac to recheck settled worktrees without a fixed delay. Preserve holds and defer missing evidence. Then run [automatic disk cleanup](../../../documentation/release-workflow.md#automatic-disk-cleanup). Include `Disk: <before> → <after> GB free (removed: N worktrees, N tmp dirs, N .next)` in the report. If free space stays below 25 GB, report the largest remaining items. At deployment or task handoff, record retire or keep for registered task worktrees. Follow [manual closeout](../../../documentation/release-workflow.md#checkout-retirement-and-full-build-artifacts) for work outside the automatic rules.
 
 ## Mandatory server guards
 
