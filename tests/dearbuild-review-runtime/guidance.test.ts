@@ -1,42 +1,20 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { request } from "node:https";
+import { readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { associationPath, guidancePath, sharePath } from "../../lib/auth/host-routing-policy";
 import { approvalGate } from "../../lib/build/review-guidance-admission.test.fixture";
 import { guidanceFailure, pendingFor, reviewPreviewFor, reviewResultFor, sharePreviewFor, shareResultFor } from "../../lib/build/review-guidance-api";
 import { guidanceReviewFixture } from "../../lib/build/review-guidance.test.fixture";
 import { reviewNoteDetail } from "../../lib/build/review-history-api";
 import { associationReviewFor } from "../../lib/build/review-note-association-api";
-import { build, proxy, publishedAt, startNext, type Slot } from "./runtime.fixture";
+import { client, privateRuntime, type Headers } from "./owner-client.fixture";
+import { build, publishedAt, startNext } from "./runtime.fixture";
 
 const paths = [guidancePath, sharePath];
 const spoof = { "x-forwarded-port": "443" };
 const origin = "https://estio.co";
-type Headers = Record<string, string | string[]>;
-
-async function client(t: TestContext, fixture: ReturnType<typeof build>, slot: Slot, before = false) {
-  const tls = await proxy(t, fixture, slot, before ? "before-guidance" : "candidate");
-  return (path: string, input: object | string, patch: Headers = {}, method = "POST", servername = "estio.co") => {
-    const bytes = method === "GET" ? "" : typeof input === "string" ? input : JSON.stringify(input);
-    const headers = { host: "estio.co", origin, "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin",
-      "sec-fetch-dest": "empty", "content-type": "application/json", "content-length": String(Buffer.byteLength(bytes)), ...patch };
-    return new Promise<{ status: number; body: string; cache?: string }>((resolve, reject) => {
-      const req = request({ ...tls, host: "127.0.0.1", servername, agent: false, method, path, headers }, res => {
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", chunk => { body += chunk; });
-        res.on("error", reject);
-        res.on("end", () => resolve({ status: res.statusCode!, body, cache: res.headers["cache-control"] }));
-      });
-      req.on("error", reject);
-      req.setTimeout(8000, () => req.destroy(new Error("Fixture timeout")));
-      req.end(bytes);
-    });
-  };
-}
 
 function privateJson(reply: { status: number; body: string; cache?: string }, status: 200 | 400 | 404) {
   assert.equal(reply.status, status);
@@ -47,12 +25,7 @@ function privateJson(reply: { status: number; body: string; cache?: string }, st
 }
 
 test("guidance through loopback TLS and stock Next", async t => {
-  const bin = process.env.DEARBUILD_TEST_PG_BIN;
-  assert.ok(bin && process.env.NODE_ENV === "test" && process.env.REVIEW_TRANSPORT === "caddy");
-  assert.match(process.cwd(), /^\/(private\/)?tmp\/dearbuild-suite\.[^/]+$/);
-  for (const path of ["node_modules/prisma", "node_modules/@prisma/client", "node_modules/.prisma/client"]) {
-    assert.equal(realpathSync(path), join(process.cwd(), path));
-  }
+  const bin = privateRuntime();
   const fixture = build(t, "guidance");
   const seed = await guidanceReviewFixture(t, bin);
   const gate = await approvalGate(t, seed);

@@ -15,9 +15,10 @@ listener = sys.argv[1:] == ["--listener-only"]
 browser = sys.argv[1:] == ["--browser"]
 regressions = sys.argv[1:] == ["--regressions"]
 guidance = sys.argv[1:] == ["--guidance"]
+lookup = sys.argv[1:] == ["--lookup"]
 combined = sys.argv[1:] == ["--all"]
-if sys.argv[1:] and not (listener or browser or regressions or guidance or combined):
-    sys.exit("Use --listener-only, --browser, --regressions, --guidance, --all, or no arguments")
+if sys.argv[1:] and not (listener or browser or regressions or guidance or lookup or combined):
+    sys.exit("Use --listener-only, --browser, --regressions, --guidance, --lookup, --all, or no arguments")
 if not node or (not listener and not regressions and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 
@@ -73,9 +74,11 @@ with tempfile.TemporaryDirectory(prefix="dearbuild-suite.", dir="/tmp") as direc
     def check(entry):
         run("--import", "tsx", "--test", "--test-reporter=tap", suite + entry)
 
+    if lookup or combined:
+        check("/lookup.test.ts")
     if guidance or combined:
         check("/guidance.test.ts")
-    if not (regressions or browser or guidance):
+    if not (regressions or browser or guidance or lookup):
         check("/runtime.test.ts")
     if browser or combined:
         # A fresh process, build, database and browser profile for each slot.

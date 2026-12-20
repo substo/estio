@@ -13,7 +13,7 @@ const host = "127.0.0.1";
 export type Variant = "before-guidance" | "original" | "review-only" | "candidate";
 export type Slot = 3001 | 3002;
 
-export function build(t: TestContext, mode: "browser" | "review" | "guidance") {
+export function build(t: TestContext, mode: "browser" | "review" | "guidance" | "lookup") {
   const browser = mode === "browser";
   const rootDir = realpathSync(mkdtempSync("/tmp/dearbuild-review-"));
   let cwd = join(rootDir, "estio-app-blue");
@@ -47,7 +47,12 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance") {
   copyFileSync("app/api/build/review/route.ts", join(cwd, "production.ts"));
   write("review.fixture.ts", readFileSync(join(root, "review.fixture.ts"), "utf8")
     .replace("@/app/api/build/review/route", "./production"));
-  if (mode === "guidance") {
+  if (mode === "lookup") {
+    for (const route of ["", "product-link/", "product-memory/", "product-identity/", "review-note-association/"]) {
+      const file = "app/api/build/" + route + "route.ts";
+      write(file, readFileSync(file));
+    }
+  } else if (mode === "guidance") {
     for (const route of ["review-note-association", "product-memory"]) {
       const file = "app/api/build/" + route + "/route.ts";
       write(file, readFileSync(file));
@@ -142,9 +147,12 @@ export async function next(t: TestContext, fixture: Fixture, port: Slot, url: st
 }
 
 export async function startNext(t: TestContext, fixture: Fixture, port: Slot, env: NodeJS.ProcessEnv,
-  hostname: "127.0.0.1" | "localhost") {
-  // Explicit port, no auto-retry. Wait for this child's readiness before sending any traffic.
-  await start(t, process.execPath, [cli, "start", "-H", hostname, "-p", String(port)], fixture.cwd, env, "Ready in");
+  hostname: "127.0.0.1" | "localhost" | "default") {
+  // With the deployed CLI shape, only the offline preload changes the actual socket bind.
+  const defaults = hostname === "default";
+  const args = defaults ? [] : ["-H", hostname, "-p", String(port)];
+  const options = defaults ? { ...env, PORT: String(port), LOOKUP_LOOPBACK_ONLY: "1" } : env;
+  await start(t, process.execPath, [cli, "start", ...args], fixture.cwd, options, "Ready in");
 }
 
 async function freePort() {
