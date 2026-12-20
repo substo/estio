@@ -5,7 +5,7 @@ import { request as https } from "node:https";
 import { join } from "node:path";
 import { cookiePrefix, launchHeader } from "../../lib/auth/dearbuild-review-http";
 import { body, locationId, origin } from "../../lib/build/review-authority.test.fixture";
-import { proxy, type build, type Slot } from "./runtime.fixture";
+import { proxy, type build, type Slot, type Variant } from "./runtime.fixture";
 import { setTimeout as wait } from "node:timers/promises";
 import type { TestContext } from "node:test";
 
@@ -17,8 +17,8 @@ type Reply = { status: number; headers: IncomingHttpHeaders; body: string };
 export const direct = process.env.REVIEW_TRANSPORT === "listener";
 
 export async function client(t: TestContext, fixture: ReturnType<typeof build>, slot: Slot,
-  correction: "none" | "review" | "both") {
-  const tls = direct ? null : await proxy(t, fixture, slot, correction);
+  variant: Variant) {
+  const tls = direct ? null : await proxy(t, fixture, slot, variant);
   const stages = join(fixture.cwd, "stages");
   return async (action: Action, status: number, bytes = body, patch: Record<string, string | string[]> = {}, path?: string) => {
     const render = action === "render";
@@ -36,7 +36,9 @@ export async function client(t: TestContext, fixture: ReturnType<typeof build>, 
     if (direct) {
       headers["x-forwarded-host"] = "estio.co";
       headers["x-forwarded-proto"] = "https";
-      if (correction === "both" || (correction === "review" && !render)) headers["x-forwarded-port"] = "443";
+      if ((target === review && variant !== "original") || (target === library && variant === "candidate")) {
+        headers["x-forwarded-port"] = "443";
+      }
     }
     writeFileSync(stages, "");
     const result = await new Promise<Reply>((resolve, reject) => {

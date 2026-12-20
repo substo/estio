@@ -24,16 +24,17 @@ estio.co {
 	}
 	# IDX_VIEWING_RELAY_END
 
-	# Only attest the public port for exact, origin-form filing and Product memory POSTs.
-	# An absolute target can become the same upstream URI. Discard any
-	# caller port first, even when the original target or authority differs.
+	# Strip caller ports before Next can normalize a Review or Library POST.
+	# Only the exact origin-form targets below can receive a new port.
 	@owner_posts {
 		method POST
-		expression `{http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory"]`
+		expression `{http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory"]
+		|| path("/api/build/review", "/studio/library", "/api/build/review/", "/studio/library/")`
 	}
 	route @owner_posts {
 		request_header -X-Forwarded-Port
-		@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}`
+		@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}
+		&& {http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory", "/api/build/review", "/studio/library"]`
 		request_header @canonical X-Forwarded-Port 443
 	}
 

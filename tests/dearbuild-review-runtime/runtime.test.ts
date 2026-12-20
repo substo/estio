@@ -7,6 +7,7 @@ import { launchHeader } from "../../lib/auth/dearbuild-review-http";
 import { body, member, origin, reviewFixture } from "../../lib/build/review-authority.test.fixture";
 import { prepareLibraryReviewNote } from "../../lib/build/review-note";
 import { client, credential, direct } from "./client.fixture";
+import { checkProxy } from "./proxy.fixture";
 import { build, next, proxyConfig } from "./runtime.fixture";
 
 const random = (bytes = 32) => randomBytes(bytes).toString("hex");
@@ -17,16 +18,21 @@ function attempt() {
   return { seed, commitment, begin: "library-v1:" + commitment, form: "reserved=" + commitment + "\r\n" };
 }
 
-test("private Caddy variants add only the exact POST paths and select one loopback upstream", () => {
+test("Caddy runs the checked-in matcher with original and Review-only controls on each slot", () => {
   for (const slot of [3001, 3002] as const) {
-    const current = proxyConfig(49152, slot, "test", "none");
-    const review = proxyConfig(49152, slot, "test", "review");
-    const both = proxyConfig(49152, slot, "test", "both");
-    assert.ok(!current.includes('"/api/build/review"') && !current.includes('"/studio/library"'));
-    assert.equal(review.replace(', "/api/build/review"', ""), current);
-    assert.equal(both.replace(', "/studio/library"', ""), review);
-    assert.deepEqual(both.match(/reverse_proxy .+/g), ["reverse_proxy 127.0.0.1:" + slot]);
-    assert.ok(both.includes("bind 127.0.0.1") && both.includes("auto_https off") && both.includes("admin off"));
+    const original = proxyConfig(49152, slot, "test", "original");
+    const review = proxyConfig(49152, slot, "test", "review-only");
+    const candidate = proxyConfig(49152, slot, "test", "candidate");
+    const source = readFileSync("Caddyfile", "utf8");
+    const rule = source.match(/\t@owner_posts \{[\s\S]*?(?=\n\treverse_proxy localhost:3002)/)?.[0];
+    assert.ok(rule && candidate.includes(rule));
+    assert.ok(candidate.includes("protocols h1 h2"));
+    assert.ok(!original.includes('"/api/build/review"') && !original.includes('"/studio/library"'));
+    assert.equal(review.replace(', "/api/build/review"', ""), original);
+    assert.ok(review.includes('"/api/build/review"') && !review.includes('"/studio/library"'));
+    assert.ok(candidate.includes('"/api/build/review", "/studio/library"'));
+    assert.deepEqual(candidate.match(/reverse_proxy .+/g), ["reverse_proxy 127.0.0.1:" + slot]);
+    assert.ok(candidate.includes("bind 127.0.0.1") && candidate.includes("auto_https off") && candidate.includes("admin off"));
   }
 });
 
@@ -64,6 +70,7 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
   const buildId = readFileSync(join(fixture.cwd, ".next/BUILD_ID"), "utf8").trim();
   for (const port of [3001, 3002] as const) {
     const slot = port === 3001 ? "blue" : "green";
+    if (!direct) await t.test(slot + " TLS authority, exact targets and ordinary Studio traffic", t => checkProxy(t, fixture, port));
     let generation = random(16);
     const publication = { revision: "a".repeat(40), buildId, fingerprint: "b".repeat(64), slot,
       at: "2026-12-20T13:00:00.123456+00:00" };
@@ -75,22 +82,26 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
     const first = attempt();
     await t.test(slot + " disabled middleware blocks before dispatch", async t => {
       await next(t, fixture, port, url, "disabled");
-      const current = await client(t, fixture, port, "none");
-      const send = await client(t, fixture, port, "both");
-      assert.deepEqual((await current("begin", 404, first.begin)).trace, ["absent", "slot"]);
+      const original = await client(t, fixture, port, "original");
+      const send = await client(t, fixture, port, "candidate");
+      assert.deepEqual((await original("begin", 404, first.begin)).trace, ["absent", "slot"]);
       assert.deepEqual((await send("begin", 404, first.begin)).trace, ["public"]);
     });
     await t.test(slot + " unchanged POST with null evidence refuses reservations", async t => {
       await next(t, fixture, port, url, "null");
-      const send = await client(t, fixture, port, "both");
-      const current = await client(t, fixture, port, "none");
-      assert.deepEqual((await current("begin", 404, first.begin)).trace, ["absent", "slot"]);
-      // A caller can currently pass the port check. Probe only the closed production route.
-      assert.deepEqual((await current("begin", 403, first.begin, { "x-forwarded-port": "443" })).trace, ["public", "null"]);
+      const send = await client(t, fixture, port, "candidate");
+      const original = await client(t, fixture, port, "original");
+      assert.deepEqual((await original("begin", 404, first.begin)).trace, ["absent", "slot"]);
+      // The original rule passed the caller port through. Probe only the closed production route.
+      assert.deepEqual((await original("begin", 403, first.begin, { "x-forwarded-port": "443" })).trace, ["public", "null"]);
       if (!direct) {
         const conflict = { "x-forwarded-port": ["80", "8443"] };
         assert.deepEqual((await send("begin", 403, first.begin, conflict)).trace, ["public", "null"]);
         assert.deepEqual((await send("begin", 404, first.begin, {}, "/api/build/review?x=1")).trace, ["absent", "slot"]);
+        for (const suffix of ["?", "?_rsc=test", "?x=1"]) {
+          const denied = await send("begin", 404, first.begin, { "x-forwarded-port": "443" }, "/api/build/review" + suffix);
+          assert.deepEqual(denied.trace, ["absent", "slot"]);
+        }
       }
       for (const action of ["begin", "cancel", "collect"] as const) {
         const bytes = action === "collect" ? random(16) + ":" + first.seed : first.begin;
@@ -100,11 +111,11 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
     });
     await t.test(slot + " injected handler and reservation service", async t => {
       await next(t, fixture, port, url, "reserved");
-      const current = await client(t, fixture, port, "none");
-      const review = await client(t, fixture, port, "review");
-      const send = await client(t, fixture, port, "both");
+      const original = await client(t, fixture, port, "original");
+      const review = await client(t, fixture, port, "review-only");
+      const send = await client(t, fixture, port, "candidate");
       await t.test("missing port stops Begin before dispatch and blocks Library admission independently", async () => {
-        assert.deepEqual((await current("begin", 404, first.begin)).trace, ["absent", "slot"]);
+        assert.deepEqual((await original("begin", 404, first.begin)).trace, ["absent", "slot"]);
         assert.equal(await count(), initial);
         rmSync(join(fixture.cwd, "studio.json"), { force: true });
         assert.deepEqual((await review("begin", 403, first.begin)).trace, ["public", "route"]);
@@ -127,6 +138,8 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
       await t.test("wrong context, duplicate action and closed admission leave no reservation", async () => {
         await send("begin", 404, launch.begin, { origin: "https://other.invalid" });
         await send("begin", 404, launch.begin, { "x-dearbuild-review-action": ["begin", "begin"] });
+        await send("begin", 404, launch.begin, { "x_forwarded_port": "443" });
+        await send("begin", 404, launch.begin, { origin: [origin, origin] });
         await send("begin", 403, launch.begin, { "user-agent": "anonymous" });
         await send("begin", 403, launch.begin, { "user-agent": "acting" });
         await db.$executeRaw`UPDATE fixture_admission SET opened = false`;
@@ -141,6 +154,9 @@ test(direct ? "direct Next listener controls" : "local TLS Caddy and production 
       await send("render", 403, launch.form);
       fixture.write("rendered.json", JSON.stringify(publication));
       await send("render", 403, attempt().form);
+      await send("render", 403, launch.form, { "x_forwarded_port": "443" });
+      await send("render", 403, launch.form, { "next-action": "example" });
+      await send("render", 403, launch.form, { origin: [origin, origin] });
       const rendered = await send("render", 200, launch.form);
       assert.ok(/^[0-9a-f]{32}$/.test(rendered.body));
       await send("render", 403, launch.form);

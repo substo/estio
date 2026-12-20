@@ -59,7 +59,7 @@ test("both www listeners reject legacy sites before redirecting other URIs to Es
   assert.ok(blocks.has(":443"));
 });
 
-test("only the exact Estio HTTPS filing POST and Product memory POST get a proxy-owned port", () => {
+test("only the exact Estio HTTPS filing POST, Product memory, Review and Library POSTs get a proxy-owned port", () => {
   for (const port of [3001, 3002]) {
     const rendered = renderForPort(source, port);
     const estio = siteBlocks(rendered).get("estio.co").filter(Boolean);
@@ -70,16 +70,20 @@ test("only the exact Estio HTTPS filing POST and Product memory POST get a proxy
     assert.deepEqual(estio.slice(ownerPosts), [
       "@owner_posts {",
       "method POST",
-      'expression `{http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory"]`',
+      'expression `{http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory"]',
+      '|| path("/api/build/review", "/studio/library", "/api/build/review/", "/studio/library/")`',
       "}",
       "route @owner_posts {",
       "request_header -X-Forwarded-Port",
-      '@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}`',
+      '@canonical expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == {http.request.uri}',
+      '&& {http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory", "/api/build/review", "/studio/library"]`',
       "request_header @canonical X-Forwarded-Port 443",
       "}",
       `reverse_proxy localhost:${port}`,
     ]);
     assert.equal(rendered.match(/X-Forwarded-Port/gi)?.length, 2);
+    assert.equal(rendered.match(/@owner_posts/g)?.length, 2);
+    assert.equal(rendered.match(/\/(?:api\/build\/review|studio\/library)(?=")/g)?.length, 4);
   }
 });
 

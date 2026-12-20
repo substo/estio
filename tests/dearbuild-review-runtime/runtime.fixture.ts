@@ -10,6 +10,7 @@ import type { TestContext } from "node:test";
 const cli = require.resolve("next/dist/bin/next");
 const root = "tests/dearbuild-review-runtime";
 const host = "127.0.0.1";
+export type Variant = "original" | "review-only" | "candidate";
 export type Slot = 3001 | 3002;
 
 export function build(t: TestContext) {
@@ -103,7 +104,7 @@ async function freePort() {
   return address.port;
 }
 
-export function proxyConfig(port: number, slot: Slot, name: string, correction: "none" | "review" | "both") {
+export function proxyConfig(port: number, slot: Slot, name: string, variant: Variant) {
   const file = readFileSync("Caddyfile", "utf8");
   // Only the canonical Estio handler. Exclude tenant lookup, redirects and both relay upstreams.
   const block = file.match(/^estio\.co \{[\s\S]*?^\}/m)?.[0];
@@ -111,9 +112,10 @@ export function proxyConfig(port: number, slot: Slot, name: string, correction: 
   const routes = block?.slice(block.indexOf("\t@owner_posts {"), block.indexOf("\n\treverse_proxy localhost:3002"));
   assert.ok(rule && routes && routes.startsWith(rule) && block?.endsWith("\treverse_proxy localhost:3002\n}"));
   assert.ok(!/reverse_proxy|import|redir|tls\s/.test(routes));
-  const targets = '"/api/build/review-note-association", "/api/build/product-memory"';
-  assert.ok(rule.includes(targets));
-  const extra = correction === "none" ? "" : ', "/api/build/review"' + (correction === "both" ? ', "/studio/library"' : "");
+  // Run the checked-in rule verbatim. Derive only the two historical controls.
+  const original = routes.replace(/\n\t\t\|\| path\(.+\)/, "").replace(/\n\t\t&& \{http.request.uri\} in \[.+\]/, "");
+  const reviewOnly = original.replace('"/api/build/product-memory"]', '"/api/build/product-memory", "/api/build/review"]');
+  const matcher = variant === "candidate" ? routes : variant === "original" ? original : reviewOnly;
   return `{
   admin off
   auto_https off
@@ -127,21 +129,21 @@ export function proxyConfig(port: number, slot: Slot, name: string, correction: 
 https://estio.co:${port} {
   bind 127.0.0.1
   tls ${name}.pem ${name}.key
-${routes.replace(targets, targets + extra)}
+${matcher}
   reverse_proxy 127.0.0.1:${slot}
 }
 `;
 }
 
-export async function proxy(t: TestContext, fixture: Fixture, slot: Slot, correction: "none" | "review" | "both") {
+export async function proxy(t: TestContext, fixture: Fixture, slot: Slot, variant: Variant) {
   const { cwd, env, write } = fixture;
   const caddy = process.env.CADDY_BIN!;
   const port = await freePort();
   const name = "Caddyfile-" + port;
   execFileSync("/opt/homebrew/opt/openssl/bin/openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-    "-subj", "/CN=estio.co", "-addext", "subjectAltName=DNS:estio.co", "-keyout", name + ".key", "-out", name + ".pem"],
+    "-subj", "/CN=estio.co", "-addext", "subjectAltName=DNS:estio.co,DNS:other.invalid", "-keyout", name + ".key", "-out", name + ".pem"],
   { cwd, env, stdio: "ignore" });
-  write(name, proxyConfig(port, slot, name, correction));
+  write(name, proxyConfig(port, slot, name, variant));
   await start(t, caddy, ["run", "--adapter", "caddyfile", "--config", name], cwd, env, "serving initial configuration");
   return { port, ca: readFileSync(join(cwd, name + ".pem")) };
 }
