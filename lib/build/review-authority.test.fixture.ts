@@ -28,7 +28,7 @@ function locationColumns() {
   }).join(",");
 }
 
-export async function reviewFixture(t: TestContext, bin: string, restrictedOwner = false) {
+export async function reviewFixture(t: TestContext, bin: string, restrictedOwner: boolean | "admission" = false) {
   const fixture = await buildTestDatabase(t, bin, restrictedOwner);
   const { sql } = fixture;
   const admin = await buildTestAdmin(t, fixture, "private-admin");

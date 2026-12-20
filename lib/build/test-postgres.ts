@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { TestContext } from "node:test";
 
 // Never accept a database URL. Each test process gets its own private Unix socket.
-export async function buildTestDatabase(t: TestContext, bin: string, restrictedOwner = false) {
+export async function buildTestDatabase(t: TestContext, bin: string, restrictedOwner: boolean | "admission" = false) {
   assert.equal(globalThis.prisma, undefined, "Run this fixture in a fresh test process");
   const dir = mkdtempSync("/tmp/dearbuild-test-");
   const pg = (cmd: string, ...args: string[]) => execFileSync(`${bin}/${cmd}`, args, { env: { NODE_ENV: "test", LC_ALL: "C", PATH: process.env.PATH } });
@@ -47,7 +47,21 @@ export async function buildTestDatabase(t: TestContext, bin: string, restrictedO
   ]) {
     sql(...owner, "-f", `prisma/migrations/${migration}/migration.sql`);
   }
-  const url = `postgresql://fixture@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
+  if (restrictedOwner === "admission") {
+    sql("-c", `CREATE ROLE estio_review_app LOGIN NOINHERIT;
+      CREATE ROLE estio_review_operator LOGIN NOINHERIT;
+      GRANT CREATE ON DATABASE postgres TO fixture_owner;
+      GRANT SELECT, INSERT ON "User" TO estio_review_app;
+      GRANT SELECT ON ALL TABLES IN SCHEMA public TO estio_review_app;
+      GRANT UPDATE ON "User", "BuildProjectMember", "BuildOrigin", "BuildEdition" TO estio_review_app;
+      GRANT INSERT, DELETE, UPDATE ON "BuildReviewTicket", "BuildReviewLaunch" TO estio_review_app;
+      GRANT INSERT ON "BuildReviewNote" TO estio_review_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT ALL ON TABLES TO estio_review_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE fixture_owner GRANT EXECUTE ON FUNCTIONS TO serving`);
+    sql(...owner, "-f", "prisma/migrations/20261220050000_dearbuild_publication_admission/migration.sql");
+  }
+  const login = restrictedOwner === "admission" ? "estio_review_app" : "fixture";
+  const url = `postgresql://${login}@127.0.0.1:55439/postgres?host=${encodeURIComponent(dir)}`;
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;
   process.env.BUILD_RELEASE_MANIFEST = dir + "/absent";
   const { default: db } = await import("../db");

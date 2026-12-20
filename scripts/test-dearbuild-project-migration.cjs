@@ -25,6 +25,7 @@ const launches = migration("20261220010000_dearbuild_review_launch");
 const consent = migration("20261220020000_dearbuild_review_guidance_consent");
 const guidanceGuard = migration("20261220030000_dearbuild_guidance_storage_guard");
 const guidanceReview = migration("20261220040000_dearbuild_guidance_review");
+const admission = migration("20261220050000_dearbuild_publication_admission");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
 const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
@@ -420,6 +421,25 @@ function installGuidanceReview(db, all) {
   assert.deepEqual(snapshot(db, ["BuildGuidancePermit", "BuildReviewGuidanceReview"], false), [[], []]);
 }
 
+function checkClosedAdmission(db) {
+  assert.equal(sql(db, `SELECT count(*) = 1 AND bool_and(generation IS NULL AND challenge IS NULL AND serving IS NULL)
+    AND NOT has_schema_privilege('legacy','review_admission','USAGE')
+    AND NOT has_table_privilege('legacy','review_admission.gate','INSERT,UPDATE,DELETE,TRUNCATE')
+    AND NOT has_function_privilege('legacy','review_admission.sample(boolean)','EXECUTE')
+    FROM review_admission.gate`), "t");
+}
+
+function installAdmission(db, all) {
+  const before = snapshot(db, all, false);
+  const source = fs.readFileSync(admission, "utf8");
+  rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+  assert.equal(sql(db, "SELECT to_regnamespace('review_admission') IS NULL"), "t");
+  apply(db, admission);
+  rejected(db, source, "already exists");
+  checkClosedAdmission(db);
+  assert.deepEqual(snapshot(db, all, false), before);
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -574,6 +594,7 @@ async function main() {
       installGuidanceReview("pre_association", all);
     }
     all.push("BuildGuidancePermit", "BuildReviewGuidanceReview");
+    installAdmission(db, all);
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
@@ -596,6 +617,7 @@ async function main() {
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");
       assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
       checkGuidanceReview("after_restore");
+      checkClosedAdmission("after_restore");
       checkOwnership("after_restore");
       checkConstraints("after_restore");
       await preLaunchClient("after_restore", PreLaunch);
