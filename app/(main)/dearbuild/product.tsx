@@ -13,6 +13,7 @@ import { IdentityAction } from "./product-identity";
 import { ProductMemory, type ProductMemorySession } from "./product-memory";
 import { ProductOverview } from "./product-overview";
 import { FiledComments } from "./filed-comments";
+import { PublicationSummaryView, type PublicationSummaryReader } from "./publication-summary";
 import { btn, solid, field, label } from "./ui";
 import { selectTalkSubject, type TalkSelection } from "./talk-selection";
 
@@ -45,7 +46,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 type TalkLink = { talkOf: (job: Job) => { id: string; title: string } | null; jobNeedsSubjectReview: (job: Job) => boolean; openTalk: (id: string) => void };
 type Ask = (text: string, selection?: TalkSelection) => void;
-export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, memory, talkOf, jobNeedsSubjectReview, openTalk }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; memory: ProductMemorySession } & TalkLink) {
+export function ProductList({ map, jobs, nodes, release, profiles, busy, send, ask, navigation, memory, talkOf, jobNeedsSubjectReview, openTalk, readPublicationSummary }: { map: ProductMap; jobs: Job[]; nodes: MapNode[]; release: Release | null; profiles: Profile[]; busy: boolean; send: Send; ask: Ask; navigation: ProductNavigation; memory: ProductMemorySession; readPublicationSummary?: PublicationSummaryReader } & TalkLink) {
   const { filters, changeFilters, chooseApp, target, followEntry, cancel, findName, retry } = navigation;
   const identity = useIdentity();
   const noticeText = identity.disabled ? "Product naming is unavailable." : identity.message;
@@ -106,9 +107,9 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
   const doneHidden = !filters.statuses.includes("done");
 
   return <section aria-labelledby="product-heading" className="space-y-3" onClickCapture={event => {
-    // Product's read-only dialog preserves any open identity draft.
+    // Product's read-only dialogs preserve any open identity draft.
     if (event.target instanceof Element && event.currentTarget.contains(event.target) &&
-        !event.target.closest("[data-filed-comments]")) identity.leaveEditor(event);
+        !event.target.closest("[data-filed-comments], [data-publication-summary]")) identity.leaveEditor(event);
   }}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 id="product-heading" className={label}>Product</h2>
@@ -132,6 +133,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
           <option value="">Any kind</option>{(Object.keys(kindPlural) as Kind[]).map(k => <option key={k} value={k}>{kindPlural[k]}</option>)}</select>
         <select aria-label="Technology" className={select} value={filters.tech ?? ""} onChange={e => set({ tech: e.target.value || undefined })}>
           <option value="">Any technology</option>{map.technologies.map(t => <option key={t}>{t}</option>)}</select>
+        {readPublicationSummary && <PublicationSummaryView read={readPublicationSummary} />}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div role="group" aria-label="Status" className="flex flex-wrap gap-1.5">{statuses.map(s => { const on = filters.statuses.includes(s);
