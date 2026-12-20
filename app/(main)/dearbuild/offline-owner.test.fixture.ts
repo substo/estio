@@ -65,7 +65,7 @@ export async function ownerSession<T extends Owner>(t: TestContext, prepare: () 
   type PostRoute = Extract<Route, `POST ${string}`>;
 
   async function dispatch(route: Route, call: { method: string; url: string; body?: string; headers: Record<string, string> },
-    status: number) {
+    status: number | readonly number[]) {
     const origin = "https://estio.co";
     const req = new NextRequest(origin + call.url, {
       method: call.method, body: call.body,
@@ -85,7 +85,8 @@ export async function ownerSession<T extends Owner>(t: TestContext, prepare: () 
       assert.ok(handler, route);
       return handler(req);
     });
-    assert.equal(result.status, status, route);
+    if (typeof status === "number") assert.equal(result.status, status, route);
+    else assert.ok(status.includes(result.status), route);
     assert.equal(result.headers.get("cache-control"), route.includes("/api/build/") ? "private, no-store" : "no-store");
     const text = await result.text();
     const output: unknown = JSON.parse(text);

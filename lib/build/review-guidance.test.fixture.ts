@@ -64,7 +64,8 @@ export async function sharingEvidence(t: TestContext, fixture: Awaited<ReturnTyp
   return { client, operator, reopen, originals: fixtureKeys("original-1") };
 }
 
-export async function guidanceReviewFixture(t: TestContext, bin: string) {
+export async function guidanceReviewFixture(t: TestContext, bin: string,
+  note = { comment: "Private-comment", goal: "Private-goal" }) {
   const fixture = await reviewFixture(t, bin, true);
   const { db, sql, admin, request, select } = fixture;
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
@@ -88,10 +89,10 @@ export async function guidanceReviewFixture(t: TestContext, bin: string) {
     key: createSecretKey(randomBytes(32)), readRelease: async () => serving };
   const send = (body: object) => libraryGuidance(make(body, shareUrl), deps);
   const capture = async (id: string) => {
-    const data = reviewNoteColumns(Buffer.from(JSON.stringify({ eventId: id, comment: "Private-comment", goal: "Private-goal",
+    const data = reviewNoteColumns(Buffer.from(JSON.stringify({ eventId: id, comment: note.comment, goal: note.goal,
       selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "wide" } })), {
       projectId, reviewerId: admin.internalUserId, editionKey: "estio",
-      origin, environment: "production", sessionVerifier: "d".repeat(64), release,
+      origin, environment: "production", sessionVerifier: randomBytes(32).toString("hex"), release,
     });
     assert.ok(data);
     return db.buildReviewNote.create({ data });

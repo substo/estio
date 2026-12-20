@@ -1,4 +1,4 @@
-"""Run DearBuild's sample Library lookup in disposable offline Chrome on macOS."""
+"""Run DearBuild's sample Library trials in disposable offline Chrome on macOS."""
 import json
 import os
 from pathlib import Path
@@ -11,7 +11,9 @@ import sys
 import tempfile
 
 UI = "app/(main)/dearbuild/"
-ENTRY = UI + "local-owner-trial.ts"
+LOOKUP = UI + "local-owner-trial.ts"
+DECISION = UI + "local-decision-trial.ts"
+ENTRIES = {"--interactive": LOOKUP, "--check": LOOKUP, "--decision": DECISION, "--check-decision": DECISION}
 PG = Path("/opt/homebrew/opt/postgresql@17/bin")
 GATE = "scripts/local-heavy-work.py"
 SANDBOX = """(version 1) (allow default)
@@ -19,7 +21,7 @@ SANDBOX = """(version 1) (allow default)
 (deny network-bind (local ip "*:*"))"""
 
 
-def snapshot(root, env):
+def snapshot(root, env, entry):
     # Resolve one committed tree. Do not mix it with linked checkout files or a shared index.
     git_env = dict(env, GIT_NO_LAZY_FETCH="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
 
@@ -27,7 +29,7 @@ def snapshot(root, env):
         return subprocess.check_output(["/usr/bin/git", "--no-replace-objects", *args], env=git_env)
 
     tree = git("rev-parse", "--verify", "HEAD^{tree}").decode().strip()
-    git("cat-file", "-e", tree + ":" + ENTRY)
+    git("cat-file", "-e", tree + ":" + entry)
     print("Offline sample · source tree", tree, flush=True)
     archive = git("archive", tree, "--", "app", "lib", "prisma", "middleware.ts", "components",
                   "tailwind.config.ts", "package.json", "tsconfig.json")
@@ -40,7 +42,18 @@ def snapshot(root, env):
     prefix = 'mkdtempSync("/tmp/dearbuild-test-")'
     if source.count(prefix) != 1:
         sys.exit("Unexpected PostgreSQL fixture")
-    fixture.write_text(source.replace(prefix, 'mkdtempSync(process.cwd() + "/pg-")'))
+    source = source.replace(prefix, 'mkdtempSync(process.cwd() + "/pg-")')
+    if entry == DECISION:
+        # Keep synthetic release files and all PostgreSQL output under the same cleanup guard.
+        web = root / "lib/build/serving-review-evidence.test.fixture.ts"
+        release = web.read_text()
+        temp = 'fs.mkdtemp("/tmp/dearbuild-serving-")'
+        options = "-p 55439`"
+        if release.count(temp) != 1 or source.count(options) != 1:
+            sys.exit("Unexpected decision fixtures")
+        web.write_text(release.replace(temp, 'fs.mkdtemp(process.cwd() + "/web-")'))
+        source = source.replace(options, "-p 55439 -c log_min_error_statement=panic -c log_min_messages=panic`")
+    fixture.write_text(source)
 
 
 def prepare(root, node, checkout):
@@ -55,12 +68,12 @@ def prepare(root, node, checkout):
             (mods / src.name).symlink_to(src)
     schema = root / "prisma/schema.prisma"
     cli = mods / "prisma/build/index.js"
-    if re.findall(r'\bgenerator\s+\w+\s*\{[^}]*\}', schema.read_text()) != [
-            'generator client {\n  provider = "prisma-client-js"\n}'] or len(re.findall(r"\bgenerator\b", schema.read_text())) != 1:
-        sys.exit("Expected only the default Prisma generator")
     for command in ("validate", "generate"):
         if root.parent != Path("/tmp").resolve() or root != Path.cwd() or not root.name.startswith("dearbuild-trial."):
             sys.exit("Expected a private trial directory")
+        if re.findall(r'\bgenerator\s+\w+\s*\{[^}]*\}', schema.read_text()) != [
+                'generator client {\n  provider = "prisma-client-js"\n}'] or len(re.findall(r"\bgenerator\b", schema.read_text())) != 1:
+            sys.exit("Expected only the default Prisma generator")
         for path in (schema, cli, mods / "@prisma/client/generator-build/index.js", mods / "@prisma/client", mods / ".prisma/client"):
             if path.resolve() != path or path.is_symlink():
                 sys.exit("Refusing linked Prisma input or output")
@@ -84,7 +97,8 @@ def trial(mode):
             sys.exit("Missing local setup gate")
     finally:
         os.close(fd)
-    interactive = mode == "--interactive"
+    entry = ENTRIES[mode]
+    interactive = mode in ("--interactive", "--decision")
     with tempfile.TemporaryDirectory(prefix="dearbuild-trial.", dir="/tmp") as directory:
         root = Path(directory).resolve(strict=True)
         dummy = "postgresql://127.0.0.1:1/dearbuild_fixture"
@@ -92,7 +106,7 @@ def trial(mode):
                    DEARBUILD_TRIAL_ROOT=str(root), DEARBUILD_TEST_PG_BIN=str(PG), DATABASE_URL=dummy, DIRECT_URL=dummy,
                    PRISMA_GENERATE_SKIP_AUTOINSTALL="1", CHECKPOINT_DISABLE="1", NPM_CONFIG_OFFLINE="true",
                    NEXT_TELEMETRY_DISABLED="1")
-        snapshot(root, env)
+        snapshot(root, env, entry)
         command = ["node", "--v8-pool-size=2"]
 
         def node(*args):
@@ -103,14 +117,19 @@ def trial(mode):
             os.chdir(root)
             prepare(root, node, checkout)
             if not interactive:
-                checks = [UI + "owner-lookup.browser.test.ts", UI + "owner-lookup-journey.browser.test.ts",
-                          "lib/build/owner-lookup.db.test.ts"]
+                if entry == DECISION:
+                    checks = [UI + "guidance-owner-journey.browser.test.ts", "lib/build/review-guidance-http.db.test.ts"]
+                    inputs = [entry, UI + "local-decision-trial.test.fixture.tsx", *checks]
+                else:
+                    checks = [UI + "owner-lookup.browser.test.ts", UI + "owner-lookup-journey.browser.test.ts",
+                              "lib/build/owner-lookup.db.test.ts"]
+                    inputs = [entry, *checks]
                 (root / "focused.json").write_text(json.dumps({
-                    "extends": "./tsconfig.json", "include": [ENTRY, *checks],
+                    "extends": "./tsconfig.json", "include": inputs,
                     "compilerOptions": {"strict": True, "incremental": False, "noEmit": True},
                 }))
                 node("node_modules/typescript/bin/tsc", "-p", "focused.json")
-            with subprocess.Popen([*command, "--import", "tsx", ENTRY, mode], env=env, start_new_session=True,
+            with subprocess.Popen([*command, "--import", "tsx", entry, mode], env=env, start_new_session=True,
                                   stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL if interactive else None) as child:
                 try:
@@ -127,7 +146,8 @@ def trial(mode):
                         elif not interactive:
                             sys.stdout.buffer.write(line)
                     if child.wait(timeout=12) or not ready:
-                        sys.exit("Trial failed. Run --check for the headless checks.")
+                        check = "--check-decision" if entry == DECISION else "--check"
+                        sys.exit(f"Trial failed. Run {check} for the headless checks.")
                 finally:
                     signal.alarm(0)
                     if child.poll() is None:
@@ -150,8 +170,9 @@ def interrupted(signum, frame):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in (["--interactive"], ["--check"]):
-        print("Use --interactive for the offline sample or --check for headless verification.")
+    if len(sys.argv) != 2 or sys.argv[1] not in ENTRIES:
+        print("Read-only sample  --interactive or --check")
+        print("Offline decision rehearsal  --decision or --check-decision")
         sys.exit(0 if sys.argv[1:] in ([], ["--help"]) else 2)
     if sys.platform != "darwin":
         sys.exit("Run the owner trial on macOS")
