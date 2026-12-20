@@ -1,0 +1,325 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import childProcess from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer, request } from "node:http";
+import type { AddressInfo } from "node:net";
+import { homedir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
+
+const host = "127.0.0.1";
+const scopes = ["orchestration:read", "orchestration:operate"];
+const scope = scopes.join(" ");
+const tools = new Set([
+  "t3_project_list",
+  "t3_thread_list",
+  "t3_thread_launch",
+  "t3_thread_read",
+  "t3_thread_send",
+  "t3_thread_wait",
+  "orchestrator_capabilities",
+]);
+const credentialName = "t3-mcp-oauth.json";
+const reconnect = "Run Ask AI with --connect to grant local T3 Code access.";
+const httpTimeout = 10_000;
+const waitTimeout = 55_000;
+const consentTimeout = 180_000;
+const responseLimit = 16 * 1024 * 1024;
+
+class T3Timeout extends Error {}
+
+function installedOrigin() {
+  if (process.platform !== "darwin") throw new Error("Run the local T3 Code client on the Mac.");
+  try {
+    const runtime = readPrivateJson(path.join(homedir(), ".t3", "userdata", "server-runtime.json"));
+    const origin: unknown = runtime?.origin;
+    if (typeof origin === "string" && /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin) &&
+        new URL(origin).origin === origin) return origin;
+  } catch {
+    // The local path and contents are private.
+  }
+  throw new Error("Cannot verify the installed T3 Code service. Start T3 Code on this Mac.");
+}
+
+function supported(value: unknown, ...expected: string[]) {
+  return Array.isArray(value) && expected.every(item => value.includes(item));
+}
+
+function exactScopes(value: unknown) {
+  return typeof value === "string" && value.split(" ").length === scopes.length && supported(value.split(" "), ...scopes);
+}
+
+function bearer(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9._~+\/-]+=*$/.test(value);
+}
+
+// A direct HTTP socket keeps requests on loopback even if the process has a proxy.
+// The transport never processes a Location header or sends browser cookies.
+function directFetch(url: URL, init: RequestInit = {}, timeout = httpTimeout): Promise<Response> {
+  const body = init.body;
+  if (body != null && typeof body !== "string") throw new Error("Invalid local T3 Code request body.");
+  const deadline = AbortSignal.timeout(timeout);
+  const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+  const headers = new Headers(init.headers);
+  if (typeof body === "string") headers.set("Content-Length", String(Buffer.byteLength(body)));
+  return new Promise((resolve, reject) => {
+    const req = request(url, {
+      method: init.method, agent: false, headers: Object.fromEntries(headers), signal,
+    }, incoming => {
+      const status = incoming.statusCode ?? 500;
+      if (status < 200 || status > 599 || (status >= 300 && status < 400)) {
+        incoming.destroy();
+        reject(new Error("Invalid local T3 Code HTTP status."));
+        return;
+      }
+      const noBody = status === 204 || status === 205;
+      if (noBody) incoming.resume();
+      let bytes = 0;
+      const stream = noBody ? null : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>)
+        .pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            bytes += chunk.byteLength;
+            if (bytes > responseLimit) controller.error(new Error("T3 Code response exceeds the size limit."));
+            else controller.enqueue(chunk);
+          },
+        }));
+      resolve(new Response(stream, { status, headers: incoming.headers as HeadersInit }));
+    });
+    req.on("error", () => reject(deadline.aborted ? new T3Timeout() : new Error("Local T3 Code request failed.")));
+    req.end(body ?? undefined);
+  });
+}
+
+async function oauthJson(url: URL, stage: string, init?: RequestInit) {
+  try {
+    const response = await directFetch(url, init);
+    if (!response.ok || response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      await response.body?.cancel();
+      throw new Error();
+    }
+    const value: unknown = await response.json();
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+    return value as Record<string, unknown>;
+  } catch {
+    throw new Error(`T3 Code OAuth ${stage} failed.`);
+  }
+}
+
+function sameOriginEndpoint(value: unknown, origin: string) {
+  if (typeof value !== "string") throw new Error("T3 Code advertised an invalid OAuth endpoint.");
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  if (!url || url.origin !== origin || url.username || url.password || url.hash)
+    throw new Error("T3 Code advertised an invalid OAuth endpoint.");
+  return url;
+}
+
+function openBrowser(url: URL) {
+  return new Promise<void>((resolve, reject) => {
+    childProcess.execFile("/usr/bin/open", [url.href], { timeout: httpTimeout }, error => {
+      if (error) reject(new Error("Cannot open the T3 Code consent page."));
+      else resolve();
+    });
+  });
+}
+
+async function loopbackGrant(state: string, expectedIssuer: string, requireIssuer: boolean, launch: (uri: string) => Promise<string>) {
+  const server = createServer();
+  const deadline = AbortSignal.timeout(consentTimeout);
+  try {
+    return await new Promise<{ code: string; clientId: string; redirectUri: string }>((resolve, reject) => {
+      deadline.addEventListener("abort", () => reject(new Error("T3 Code consent timed out.")), { once: true });
+      server.once("error", () => reject(new Error("Cannot listen for T3 Code consent.")));
+      server.listen(0, host, () => {
+        const { port } = server.address() as AddressInfo;
+        const callbackOrigin = `http://${host}:${port}`;
+        const redirectUri = callbackOrigin + "/oauth/callback";
+        let accepted = false;
+        const code = new Promise<string>((accept, deny) => {
+          server.on("request", (req, res) => {
+            const target = req.url && URL.canParse(req.url, callbackOrigin) ? new URL(req.url, callbackOrigin) : undefined;
+            const params = target?.searchParams;
+            const issuer = params?.getAll("iss") ?? [];
+            const stateValues = params?.getAll("state") ?? [];
+            const codes = params?.getAll("code") ?? [];
+            const errors = params?.getAll("error") ?? [];
+            const valid = !accepted && req.method === "GET" && req.headers.host === `${host}:${port}` &&
+              target?.origin === callbackOrigin && target.pathname === "/oauth/callback" &&
+              stateValues.length === 1 && stateValues[0] === state &&
+              ((!requireIssuer && issuer.length === 0) || (issuer.length === 1 && issuer[0] === expectedIssuer)) &&
+              ((codes.length === 1 && codes[0] && errors.length === 0) ||
+               (errors.length === 1 && errors[0] && codes.length === 0));
+            res.writeHead(valid ? 200 : 400, {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Cache-Control": "no-store",
+              "Referrer-Policy": "no-referrer",
+              Connection: "close",
+            });
+            if (!valid) {
+              res.end("Invalid T3 Code callback.");
+              return;
+            }
+            accepted = true;
+            res.end(errors.length ? "T3 Code access was declined." : "Return to Ask AI to finish connecting.", () => {
+              if (errors.length) deny(new Error("T3 Code consent was declined."));
+              else accept(codes[0]);
+            });
+          });
+        });
+        void Promise.all([code, launch(redirectUri)]).then(
+          ([code, clientId]) => resolve({ code, clientId, redirectUri }),
+          reject,
+        );
+      });
+    });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
+export async function connectT3(directory: string): Promise<void> {
+  if (process.platform !== "darwin" || !process.argv.includes("--connect"))
+    throw new Error("Connect to T3 Code with an explicit --connect on the Mac.");
+  const origin = installedOrigin();
+  privateDirectory(directory);
+  const resource = origin + "/mcp";
+  const [protectedResource, authorizationServer] = await Promise.all([
+    oauthJson(new URL(origin + "/.well-known/oauth-protected-resource/mcp"), "resource discovery"),
+    oauthJson(new URL(origin + "/.well-known/oauth-authorization-server"), "issuer discovery"),
+  ]);
+  if (protectedResource.resource !== resource || !supported(protectedResource.authorization_servers, origin) ||
+      !supported(protectedResource.scopes_supported, ...scopes) || !supported(protectedResource.bearer_methods_supported, "header") ||
+      authorizationServer.issuer !== origin || !supported(authorizationServer.scopes_supported, ...scopes) ||
+      !supported(authorizationServer.response_types_supported, "code") ||
+      !supported(authorizationServer.grant_types_supported, "authorization_code") ||
+      !supported(authorizationServer.token_endpoint_auth_methods_supported, "none") ||
+      !supported(authorizationServer.code_challenge_methods_supported, "S256"))
+    throw new Error("The installed T3 Code service did not advertise the required OAuth support.");
+
+  const registration = sameOriginEndpoint(authorizationServer.registration_endpoint, origin);
+  const authorization = sameOriginEndpoint(authorizationServer.authorization_endpoint, origin);
+  const tokenUrl = sameOriginEndpoint(authorizationServer.token_endpoint, origin);
+  const state = randomBytes(32).toString("base64url");
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+  const grant = await loopbackGrant(state, origin, authorizationServer.authorization_response_iss_parameter_supported === true,
+    async redirectUri => {
+      const client = await oauthJson(registration, "client registration", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: "DearBuild Ask AI", redirect_uris: [redirectUri], grant_types: ["authorization_code"],
+          response_types: ["code"], token_endpoint_auth_method: "none", scope,
+        }),
+      });
+      if (typeof client.client_id !== "string" || !client.client_id.trim() || client.client_secret !== undefined ||
+          (client.token_endpoint_auth_method !== undefined && client.token_endpoint_auth_method !== "none"))
+        throw new Error("T3 Code did not register a public OAuth client.");
+      const params = {
+        response_type: "code", client_id: client.client_id, redirect_uri: redirectUri, resource, scope, state,
+        code_challenge: challenge, code_challenge_method: "S256", prompt: "consent",
+      };
+      for (const [key, value] of Object.entries(params)) authorization.searchParams.set(key, value);
+      await openBrowser(authorization);
+      return client.client_id;
+    });
+
+  const requestedAt = Date.now();
+  const token = await oauthJson(tokenUrl, "code exchange", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code", client_id: grant.clientId, code: grant.code,
+      redirect_uri: grant.redirectUri, code_verifier: verifier, resource,
+    }).toString(),
+  });
+  const lifetime = token.expires_in;
+  if (typeof token.token_type !== "string" || token.token_type.toLowerCase() !== "bearer" ||
+      !bearer(token.access_token) || (token.scope !== undefined && !exactScopes(token.scope)) ||
+      typeof lifetime !== "number" || !Number.isSafeInteger(lifetime) || lifetime <= 0 ||
+      !Number.isSafeInteger(requestedAt + lifetime * 1000))
+    throw new Error("T3 Code returned an unusable OAuth credential.");
+
+  writePrivateJson(path.join(directory, credentialName), {
+    version: 1, origin, scope, accessToken: token.access_token, expiresAt: requestedAt + lifetime * 1000,
+  }, "replace");
+}
+
+type T3Client = {
+  call: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
+  close: () => Promise<void>;
+};
+
+function mcpError(error: unknown, action: string) {
+  if (error instanceof StreamableHTTPError && (error.code === 401 || error.code === 403))
+    return new Error("T3 Code rejected the local credential. " + reconnect);
+  if (error instanceof T3Timeout || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
+    return new Error(`T3 Code timed out during ${action}.`);
+  return new Error(`T3 Code failed during ${action}.`);
+}
+
+export async function openT3(directory: string): Promise<T3Client> {
+  const origin = installedOrigin();
+  const resource = new URL(origin + "/mcp");
+  const saved = (() => {
+    try {
+      privateDirectory(directory, false);
+      return readPrivateJson(path.join(directory, credentialName));
+    }
+    catch { throw new Error("Cannot read the private T3 Code credential. " + reconnect); }
+  })();
+  if (saved?.version !== 1 || saved.origin !== origin || !exactScopes(saved.scope) ||
+      !bearer(saved.accessToken) || !Number.isSafeInteger(saved.expiresAt))
+    throw new Error("The saved T3 Code credential does not match this service. " + reconnect);
+  const checkExpiry = () => {
+    if (saved.expiresAt <= Date.now()) throw new Error("The T3 Code credential expired. " + reconnect);
+  };
+  checkExpiry();
+
+  const fetch: FetchLike = (input, init) => {
+    checkExpiry();
+    if (String(input) !== resource.href) throw new Error("T3 Code MCP request left the local resource.");
+    const headers = new Headers(init?.headers);
+    headers.set("Authorization", `Bearer ${saved.accessToken}`);
+    const timeout = init?.method === "DELETE" ? httpTimeout : waitTimeout;
+    return directFetch(resource, { ...init, headers }, timeout);
+  };
+  const transport = new StreamableHTTPClientTransport(resource, {
+    fetch, reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1000, maxReconnectionDelay: 1000, reconnectionDelayGrowFactor: 1 },
+  });
+  const client = new Client({ name: "DearBuild Ask AI", version: "1.0.0" });
+  try {
+    await client.connect(transport, { timeout: httpTimeout });
+  } catch (error) {
+    await client.close();
+    throw mcpError(error, "initialization");
+  }
+
+  let closing: Promise<void> | undefined;
+  return {
+    async call(tool, args) {
+      if (!tools.has(tool)) throw new Error("T3 Code tool is outside the Ask AI allowlist.");
+      if (closing) throw new Error("The T3 Code connection is closed.");
+      checkExpiry();
+      const timeout = tool === "t3_thread_wait" ? waitTimeout : httpTimeout;
+      let result;
+      try {
+        result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout });
+      } catch (error) {
+        throw mcpError(error, tool);
+      }
+      if (result.isError || result.structuredContent === undefined)
+        throw new Error(`T3 Code did not return a successful structured result for ${tool}.`);
+      return result.structuredContent;
+    },
+    close() {
+      closing ??= transport.terminateSession().catch(() => undefined).finally(() => client.close());
+      return closing;
+    },
+  };
+}
