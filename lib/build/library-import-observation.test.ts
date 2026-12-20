@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
+import { checkComparisons, revisions, type Measurement } from "./behavior-comparison.test.fixture";
 import { canonical, input, observationFixture } from "./library-import-observation.test.fixture";
 import { seedLibraryDecisions, selection } from "./new-conversation.test.fixture";
 import { libraryFeedback, libraryRules } from "./test-fixtures/library-history.test.data";
@@ -9,9 +11,12 @@ const first = "d34db001-0000-4000-8000-000000000001";
 const second = "d34db001-0000-4000-8000-000000000002";
 
 test("local Library observation with independent sample citations", { skip: !bin }, async t => {
-  const { db, signIn, edit, metadata, pages, summaries, importStudioLibrary } = await observationFixture(t, bin!);
+  const { db, session, signIn, edit, metadata, pages, summaries, importStudioLibrary } = await observationFixture(t, bin!);
   const { state } = await seedLibraryDecisions(db);
+  await db.$executeRaw`INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','owner','OWNER')`;
   const before = await state();
+  const measured: Measurement[] = [];
+  const tested = revisions();
 
   await t.test("the owner trial reader resolves Add source and both sample originals", async t => {
     const { readSubjectBriefing } = await import("./subject-briefing");
@@ -76,6 +81,13 @@ test("local Library observation with independent sample citations", { skip: !bin
       assert.equal(summaries.length - summaryStart, 2);
       const retry = await add(second);
       const retried = await local();
+      const original = added.find(row => row.id === a.recordId && row.active);
+      measured.push({
+        ...tested, projectId: "estio-pilot", subject: { ...selection, app }, kind: "local-studio-postgres",
+        newRequest: { activeSources: added.filter(row => row.active).length, returnedOriginal: b.recordId === a.recordId },
+        notesRetained: original && original.payload.notes === edited[0].payload.notes,
+        sameKeyRetry: { returnedSame: retry.recordId === b.recordId, rowsUnchanged: isDeepStrictEqual(retried, added) },
+      });
       t.diagnostic(JSON.stringify({
         app, location, counts: [created, edited, added, retried].map(rows => rows.length),
         versions: [created, edited, added, retried].map(rows => rows.map(r => r.version)),
@@ -111,5 +123,9 @@ test("local Library observation with independent sample citations", { skip: !bin
     assert.deepEqual(await read(), rows);
     assert.equal(summaries.length, requests);
   });
+  Object.assign(session, { host: "estio.co", userId: "clerk" });
+  const rows = await read();
+  await checkComparisons(t, measured, session);
+  assert.deepEqual(await read(), rows);
   assert.deepEqual(await state(), before);
 });

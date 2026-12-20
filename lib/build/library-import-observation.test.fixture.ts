@@ -78,5 +78,5 @@ export async function observationFixture(t: TestContext, bin: string) {
       isConflict: () => false,
     }, location, id, notes, version);
   }
-  return { db, signIn, edit, metadata, pages, summaries, importStudioLibrary };
+  return { db, session, signIn, edit, metadata, pages, summaries, importStudioLibrary };
 }
