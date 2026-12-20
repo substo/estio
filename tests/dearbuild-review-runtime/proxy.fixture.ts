@@ -36,11 +36,16 @@ export async function checkProxy(t: TestContext, fixture: ReturnType<typeof buil
 
   const port = "x-forwarded-port";
   const spoof = { [port]: "443" };
-  const callers: Record<string, string | string[]>[] = [{}, spoof, { [port]: ["80", "8443"] }];
-  for (const path of ["/api/build/review-note-association", "/api/build/product-memory", "/api/build/review", "/studio/library"]) {
+  const callers: Record<string, string | string[]>[] = [{}, spoof, { [port]: ["80", "8443"],
+    "x-forwarded-host": ["fake", "other.invalid"], "x-forwarded-proto": "http", "x-forwarded-for": "192.0.2.1" }];
+  const normalized = ["/api/build/review", "/studio/library", "/api/build/review-guidance", "/api/build/review-guidance-share"];
+  for (const path of ["/api/build/review-note-association", "/api/build/product-memory", ...normalized]) {
     for (const headers of callers) {
       const req = await send(path, "POST", headers);
       assert.equal(req.url, path);
+      assert.deepEqual(req.headersDistinct["x-forwarded-host"], ["estio.co"]);
+      assert.deepEqual(req.headersDistinct["x-forwarded-proto"], ["https"]);
+      assert.deepEqual(req.headersDistinct["x-forwarded-for"], ["127.0.0.1"]);
       assert.deepEqual(req.headersDistinct[port], ["443"]);
     }
     for (const method of ["GET", "PUT", "OPTIONS"]) assert.equal((await send(path, method)).headers[port], undefined);
@@ -48,9 +53,10 @@ export async function checkProxy(t: TestContext, fixture: ReturnType<typeof buil
       path.replace("i", "%69"), "/." + path, "/" + path]) {
       assert.equal((await send(variant)).headers[port], undefined, variant);
     }
-    if (path === "/api/build/review" || path === "/studio/library") {
+    if (normalized.includes(path)) {
       for (const alias of [path + "?", path + "?_rsc=test", path + "?x=1", path + "/", path.toUpperCase(),
-        path.replace("i", "%69"), "/other/.." + path, "/" + path]) {
+        path.replace("i", "%69"), path.replace("/build", "%2Fbuild").replace("/library", "%2Flibrary"),
+        "/other/.." + path, "/" + path, path + "%2F", path + "/."]) {
         assert.equal((await send(alias, "POST", spoof)).headers[port], undefined, alias);
       }
     }

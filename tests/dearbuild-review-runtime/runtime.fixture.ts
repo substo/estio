@@ -10,10 +10,11 @@ import type { TestContext } from "node:test";
 const cli = require.resolve("next/dist/bin/next");
 const root = "tests/dearbuild-review-runtime";
 const host = "127.0.0.1";
-export type Variant = "original" | "review-only" | "candidate";
+export type Variant = "before-guidance" | "original" | "review-only" | "candidate";
 export type Slot = 3001 | 3002;
 
-export function build(t: TestContext, browser = false) {
+export function build(t: TestContext, mode: "browser" | "review" | "guidance") {
+  const browser = mode === "browser";
   const rootDir = realpathSync(mkdtempSync("/tmp/dearbuild-review-"));
   let cwd = join(rootDir, "estio-app-blue");
   mkdirSync(cwd);
@@ -46,7 +47,20 @@ export function build(t: TestContext, browser = false) {
   copyFileSync("app/api/build/review/route.ts", join(cwd, "production.ts"));
   write("review.fixture.ts", readFileSync(join(root, "review.fixture.ts"), "utf8")
     .replace("@/app/api/build/review/route", "./production"));
-  if (browser) {
+  if (mode === "guidance") {
+    for (const route of ["review-note-association", "product-memory"]) {
+      const file = "app/api/build/" + route + "/route.ts";
+      write(file, readFileSync(file));
+    }
+    let adapter = readFileSync(join(root, "guidance.fixture.ts"), "utf8");
+    for (const entry of ["review", "share"]) {
+      const route = "app/api/build/review-guidance" + (entry === "share" ? "-share" : "") + "/route";
+      write(entry + ".disabled.ts", readFileSync(route + ".ts"));
+      adapter = adapter.replace("@/" + route + '"', "./" + entry + '.disabled"');
+      write(route + ".ts", 'export { ' + entry + ' as POST } from "@/guidance.fixture";');
+    }
+    write("guidance.fixture.ts", adapter);
+  } else if (browser) {
     copyFileSync(join(root, "browser-routes.fixture.ts"), join(cwd, "browser-routes.fixture.ts"));
     write("app/dearbuild/route.ts", 'export { opener as GET } from "@/browser-routes.fixture";');
     write("app/studio/assets/[file]/route.ts", 'export { asset as GET } from "@/browser-routes.fixture";');
@@ -67,6 +81,7 @@ export function build(t: TestContext, browser = false) {
   write("package.json", '{"name":"offline-review","private":true}');
   write("next.config.js", `module.exports = {
     experimental: {cpus: 1},
+    ${mode === "guidance" ? 'async rewrites() { return [{source:"/alias/:name", destination:"/api/build/:name"}] },' : ""}
     webpack(config) {
       config.cache = false;
       config.resolve.alias["@clerk/nextjs/server$"] = require.resolve("./clerk.ts");
@@ -123,8 +138,13 @@ export async function next(t: TestContext, fixture: Fixture, port: Slot, url: st
     ...(fixture.browser && { DEARBUILD_OWNER_MEMORY_ENABLED: "1", REVIEW_BROWSER: "1" }),
     STUDIO_MERGE_STATE_FILE: join(fixture.cwd, "studio.json"),
     ...(mode !== "disabled" && { DEARBUILD_REVIEW_ENABLED: "1", DEARBUILD_REVIEW_ENVIRONMENT: "production" }) };
+  await startNext(t, fixture, port, env, host);
+}
+
+export async function startNext(t: TestContext, fixture: Fixture, port: Slot, env: NodeJS.ProcessEnv,
+  hostname: "127.0.0.1" | "localhost") {
   // Explicit port, no auto-retry. Wait for this child's readiness before sending any traffic.
-  await start(t, process.execPath, [cli, "start", "-H", host, "-p", String(port)], fixture.cwd, env, "Ready in");
+  await start(t, process.execPath, [cli, "start", "-H", hostname, "-p", String(port)], fixture.cwd, env, "Ready in");
 }
 
 async function freePort() {
@@ -147,10 +167,13 @@ export function proxyConfig(port: number, slot: Slot, name: string, variant: Var
   const routes = block?.slice(block.indexOf("\t@owner_posts {"), block.indexOf("\n\treverse_proxy localhost:3002"));
   assert.ok(rule && routes && routes.startsWith(rule) && block?.endsWith("\treverse_proxy localhost:3002\n}"));
   assert.ok(!/reverse_proxy|import|redir|tls\s/.test(routes));
-  // Run the checked-in rule verbatim. Derive only the two historical controls.
-  const original = routes.replace(/\n\t\t\|\| path\(.+\)/, "").replace(/\n\t\t&& \{http.request.uri\} in \[.+\]/, "");
+  // Run the checked-in rule verbatim. Derive only the historical controls.
+  const before = routes.replace(/\n\t\t\|\| path\("\/api\/build\/review-guidance".+\)/, "")
+    .replace(', "/api/build/review-guidance", "/api/build/review-guidance-share"', "");
+  const original = before.replace(/\n\t\t\|\| path\(.+\)/, "").replace(/\n\t\t&& \{http.request.uri\} in \[.+\]/, "");
   const reviewOnly = original.replace('"/api/build/product-memory"]', '"/api/build/product-memory", "/api/build/review"]');
-  const matcher = variant === "candidate" ? routes : variant === "original" ? original : reviewOnly;
+  const matcher = variant === "candidate" ? routes : variant === "before-guidance" ? before
+    : variant === "original" ? original : reviewOnly;
   return `{
   admin off
   auto_https off

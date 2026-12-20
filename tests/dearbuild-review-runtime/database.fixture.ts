@@ -18,7 +18,7 @@ export async function setup(t: TestContext, browser = false) {
   for (const path of ["node_modules/prisma", "node_modules/@prisma/client", "node_modules/.prisma/client"]) {
     assert.ok(realpathSync(path) === join(process.cwd(), path));
   }
-  const fixture = build(t, browser);
+  const fixture = build(t, browser ? "browser" : "review");
   const { db, sql, url } = await reviewFixture(t, bin, "admission");
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   sql("-c", member + `; UPDATE "BuildProjectMember" SET role='OWNER';
