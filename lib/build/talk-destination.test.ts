@@ -1,46 +1,21 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, renameSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Profile } from "./contract";
 import { talkDestination, type TalkAuthority, type TalkTransport } from "./talk-destination";
+import { commit, git, identity, origin, syntheticCheckout } from "./test-fixtures/talk-checkout.test.fixture";
 
 const profile: Profile = {
   id: "approved", provider: "codex", model: "fixture", account: "default", billing: "subscription",
   options: { reasoningEffort: "high" }, enabled: true, quotaBucket: "local", taskTypes: ["review"],
   tools: ["git-read"], dataScope: "estio-repository", quality: 3, concurrency: 1, maxAttempts: 1, fallbacks: [],
 };
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-  cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-  env: { NODE_ENV: "test", PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" },
-}).trim();
-const commit = (root: string) => git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-  "commit", "--allow-empty", "-m", "synthetic");
-const origin = "git@github.com:substo/estio.git";
 const question = "  Improve Add source.\r\n🍎";
 const messages = [{ role: "assistant", text: "Draft", runId: "run-1" }];
-function identity(dir: string) {
-  const { dev, ino } = statSync(dir, { bigint: true });
-  return `${dev}:${ino}`;
-}
 
 function fixture(t: TestContext) {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "talk-destination-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const checkout = path.join(root, "checkout"), worktreePath = path.join(root, "conversation");
-  git(root, "init", "-b", "main", checkout);
-  commit(checkout);
-  git(checkout, "remote", "add", "origin", origin);
-  git(checkout, "worktree", "add", "-b", "build/discuss", worktreePath);
-  const base = git(checkout, "rev-parse", "HEAD");
-  const binding = {
-    workerId: "mac", environmentId: "local", t3ProjectId: "project", projectId: "estio-pilot",
-    repositoryId: "estio-repository", repository: "github.com/substo/estio", checkout,
-    checkoutId: identity(checkout), commonDir: path.join(checkout, ".git"),
-    commonId: identity(path.join(checkout, ".git")), checkoutHead: base,
-  };
+  const { root, checkout, worktreePath, base, binding } = syntheticCheckout(t);
   function flow(operation: "history" | "send" | "first") {
     const first = operation === "first";
     const assignment = {

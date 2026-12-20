@@ -73,7 +73,7 @@ async function ownerVersions(tx: Tx, scope: Scope, lock: boolean) {
   return rows[0].versions;
 }
 
-async function readAsAuthor<T>(entry: ReviewHistoryEntry | undefined, read: (tx: Tx, scope: Scope) => Promise<T>,
+async function readAsAuthor<T>(entry: ReviewHistoryEntry | undefined, read: (tx: Tx, scope: Scope, versions: readonly string[]) => Promise<T>,
   isolationLevel: "ReadCommitted" | "RepeatableRead" = "ReadCommitted") {
   try {
     const initial = await ownerSession(entry);
@@ -91,7 +91,7 @@ async function readAsAuthor<T>(entry: ReviewHistoryEntry | undefined, read: (tx:
       await checkOperator(tx, actor, "before");
       const versions = await ownerVersions(tx, scope, false);
       await recheck();
-      const value = await read(tx, scope);
+      const value = await read(tx, scope, [...versions]);
       await checkOperator(tx, actor, "lock");
       const locked = await ownerVersions(tx, scope, true);
       if (versions.some((v, i) => v !== locked[i])) throw new BuildForbidden();
@@ -176,7 +176,7 @@ function rejectAssociationSelectors(request: Request) {
 
 /** Internal index projection. Require the original memory POST, even for an empty list. */
 export function withLibraryReviewIndex<T>(entry: ReviewHistoryEntry, read: (
-  tx: Pick<Tx, "$queryRaw">, scope: Readonly<Scope>,
+  tx: Pick<Tx, "$queryRaw">, scope: Readonly<Scope>, versions: readonly string[],
 ) => Promise<T>) {
   if (!entry?.actor) throw new BuildForbidden();
   rejectAssociationSelectors(entry.request);

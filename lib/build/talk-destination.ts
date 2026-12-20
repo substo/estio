@@ -15,12 +15,19 @@ const binding = z.object({
   repository: z.literal(inventoryRepository.identity), environmentId: id, t3ProjectId: id,
   checkout: directory, checkoutId: fileId, checkoutHead: revision, commonDir: directory, commonId: fileId,
 }).strict();
+const runId = talkRunId.regex(/^[^\x00-\x1f\x7f]+$/);
 const assignment = z.object({
   binding, talkId: id, operation: z.enum(["history", "send", "first"]), threadId: id,
   branch: z.string().regex(/^build\/[a-z0-9-]{1,60}$/), worktreePath: directory, worktreeId: fileId, base: revision,
-  profile: profileSpec, latestRunId: talkRunId.regex(/^[^\x00-\x1f\x7f]+$/).nullable(),
+  profile: profileSpec, latestRunId: runId.nullable(),
 }).strict();
-type Assignment = z.infer<typeof assignment>;
+const inspection = assignment.extend({
+  operation: z.literal("inspect"), latestRunId: runId, assignmentId: id,
+  policyRevision: z.number().int().positive().max(2147483647),
+  admissionId: id, expiresAtMs: z.number().int().positive().safe(),
+});
+export type TalkInspection = z.infer<typeof inspection>;
+type Assignment = z.infer<typeof assignment> | TalkInspection;
 const history = z.object({
   operation: z.literal("history"), talkId: id, threadId: id, limit: z.number().int().min(1).max(maxMessages),
 }).strict();
@@ -90,18 +97,28 @@ function verifyGit({ binding: b, worktreePath: tree, worktreeId, branch, base }:
   check(records.length === 1 && records[0].includes(`HEAD ${base}`) && records[0].includes(`branch refs/heads/${branch}`));
 }
 
-function authorize(local: TalkAuthority, input: z.infer<typeof request>) {
-  const raw = local.assignment(input.talkId);
-  const a = assignment.parse(raw);
-  check(same(a, raw) && same(a.binding, local.binding()) && a.talkId === input.talkId && a.operation === input.operation);
+function assigned(local: TalkAuthority, talkId: string, operation: Assignment["operation"]) {
+  const raw = local.assignment(talkId);
+  const a = operation === "inspect" ? inspection.parse(raw) : assignment.parse(raw);
+  check(same(a, raw) && same(a.binding, local.binding()) && a.talkId === talkId && a.operation === operation);
   check(!a.talkId.startsWith("external-t3:") && !a.talkId.startsWith("execution-external-t3:"));
+  return a;
+}
+
+function checkPlanning(a: Assignment) {
+  const p = a.profile;
+  check(!a.talkId.startsWith("execution-"));
+  check(p.enabled && p.account === "default" && p.taskTypes.includes("review") && p.tools.includes("git-read"));
+}
+
+function authorize(local: TalkAuthority, input: z.infer<typeof request>) {
+  const a = assigned(local, input.talkId, input.operation);
   check(input.operation === "first"
     ? a.latestRunId === null && a.base === a.binding.checkoutHead
     : a.threadId === input.threadId && a.latestRunId !== null);
   if (input.operation !== "history") {
-    const p = a.profile;
-    check(!a.talkId.startsWith("execution-") && a.base === input.base && same(p, input.profile));
-    check(p.enabled && p.account === "default" && p.taskTypes.includes("review") && p.tools.includes("git-read"));
+    checkPlanning(a);
+    check(a.base === input.base && same(a.profile, input.profile));
   }
   return a;
 }
@@ -144,4 +161,62 @@ export async function talkDestination(local: TalkAuthority, raw: unknown, transp
     // No raw probe errors, private paths or prompts in worker reports. Never retry.
     return dispatched ? { status: "uncertain" } as const : { status: "denied" } as const;
   }
+}
+
+// A startup receipt or a poll is not current inspection permission. The
+// independently authenticated admission must cover this exact enrollment.
+export type InspectionAuthority = TalkAuthority & { admission(): unknown };
+export type InspectionProbe = Pick<TalkTransport, "metadataOnly"> & { capability: "talk-metadata-v1" };
+
+function currentInspection(local: InspectionAuthority, talkId: string) {
+  const a = assigned(local, talkId, "inspect");
+  check(a.operation === "inspect" && !/^(?:execution-|job:|external-t3:|thread:)/i.test(a.threadId));
+  checkPlanning(a);
+  const { admissionId, assignmentId, binding, expiresAtMs, policyRevision } = a;
+  check(same(local.admission(), { admissionId, assignmentId, binding, expiresAtMs, policyRevision, operation: "inspect" }));
+  check(expiresAtMs > Date.now());
+  return a;
+}
+
+// The normalized latest run includes a running turn. An incomplete list row,
+// ambiguous request or inconsistent run is never evidence of a quiet thread.
+function activity(a: TalkInspection, observation: unknown) {
+  const target = { ...expected(a), assignmentId: a.assignmentId, admissionId: a.admissionId,
+    workerId: a.binding.workerId, profileId: a.profile.id, canInspect: true, source: "planning" };
+  if (same(observation, target)) return "idle";
+  const running = { ...target, status: "running", activeRunId: a.latestRunId };
+  if (same(observation, running)) return "busy";
+  const count = z.number().int().positive().safe().parse((observation as typeof target).pendingRequestCount);
+  check(same(observation, { ...running, status: "waiting", pendingRequestCount: count, waitingForInput: true }));
+  return "question";
+}
+
+/** One private observation. The caller must reload the same authorized ledger
+ * evidence on both sides of the probe. No transcript or prompt operation exists here. */
+export async function inspectTalkDestination(local: InspectionAuthority, talkId: string,
+  confirm: (assignment: TalkInspection) => Promise<{ state: string; versions: readonly string[]; work: readonly string[] }>,
+  probe?: InspectionProbe) {
+  if (probe?.capability !== "talk-metadata-v1" || typeof probe.metadataOnly !== "function") return "unsupported";
+  const metadataOnly = probe.metadataOnly;
+  const a = currentInspection(local, talkId);
+  const recheck = () => check(probe.capability === "talk-metadata-v1" && probe.metadataOnly === metadataOnly &&
+    same(a, currentInspection(local, talkId)));
+  function checkLocal() {
+    recheck();
+    verifyGit(a);
+    recheck();
+  }
+  const before = await confirm(a);
+  checkLocal();
+  const observed = await metadataOnly.call(probe, {
+    environmentId: a.binding.environmentId, projectId: a.binding.t3ProjectId, threadId: a.threadId,
+  });
+  recheck();
+  const status = activity(a, observed);
+  check(same(before, await confirm(a)));
+  checkLocal();
+  if (status === "question" || before.state === "waiting") return "question";
+  if (status === "busy" || before.state === "queued" || before.state === "thinking") return "busy";
+  check(before.state === "idle");
+  return "idle";
 }

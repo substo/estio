@@ -59,38 +59,50 @@ async function currentLink(tx: Tx, head: Head) {
     revision.startsWith(distinct) && /^[a-f0-9]{64}$/.test(revision.slice(distinct.length)));
 }
 
+// Shared with inspection. Only call inside the original author's scoped read.
+export async function currentRoutingSelection(tx: Tx, event: Pick<Evidence["snapshot"], "projectId" | "eventId" | "editionKey">,
+  authorId: string) {
+  if (event.editionKey !== "estio") return null;
+  // Do not wait behind a Build writer and continue with a pre-write snapshot.
+  const [lock] = await tx.$queryRaw<{ held: boolean }[]>`SELECT pg_try_advisory_xact_lock_shared(741903211) AS held`;
+  if (!lock?.held) return null;
+
+  // Filter by owner, edition and target only AFTER finding the event head.
+  // The second row detects a tied revision or a missing direct predecessor.
+  const [head, previous] = await tx.$queryRaw<Head[]>`
+    SELECT "projectId", "eventId", revision, "expectedRevision", "authorId", "editionKey", disposition,
+      "evidenceDigest", "inventoryHead", "pageId", "pageRevision", "pageSourceRevision",
+      "featureId", "featureRevision", "edgeId", "edgeSource", "edgeRevision"
+    FROM "BuildReviewNoteAssociation"
+    WHERE "projectId" = ${event.projectId} AND "eventId" = ${event.eventId}
+    ORDER BY revision DESC LIMIT 2`;
+  if (!head || head.authorId !== authorId || head.editionKey !== event.editionKey ||
+      head.revision !== head.expectedRevision + 1 || (previous?.revision ?? 0) !== head.expectedRevision ||
+      (previous && (previous.authorId !== head.authorId || previous.editionKey !== head.editionKey))) return null;
+  if (!head.featureId || !featureId.safeParse(head.featureId).success || !head.featureRevision ||
+      !id.safeParse(head.edgeId).success || head.pageId !== pageId || head.pageRevision < 1 ||
+      !/^library-v1:[0-9a-f]{64}$/.test(head.evidenceDigest) || !/^[0-9a-f]{40}$/.test(head.inventoryHead) ||
+      !/^[0-9a-f]{40}:[0-9a-f]{64}$/.test(head.pageSourceRevision)) return null;
+  if (head.disposition !== "request" && head.disposition !== "idea" && head.disposition !== "undecided") return null;
+  if (!await currentLink(tx, head)) return null;
+  return {
+    selection: { ...event, status: "confirmed", revision: head.revision,
+      subject: { id: head.featureId, app: event.editionKey, revision: head.featureRevision } },
+    disposition: head.disposition === "undecided" ? "unknown" : head.disposition,
+  } as const;
+}
+
 /** Internal observation only. The caller still needs independent receipt and delivery checks. */
 export async function readRoutingAssociationEvidence(entry: ReviewHistoryEntry, eventId: string): Promise<Evidence | null> {
   if (!entry?.actor) throw new BuildForbidden();
   const pinned = { ...entry };
   let disposition: Evidence["association"]["disposition"] = "unknown";
   const work = await readRoutingWorkEvidence(pinned, eventId, async (tx, event) => {
-    if (event.editionKey !== "estio" || event.eventId !== eventId) return null;
-    // Do not wait behind a Build writer and continue with a pre-write snapshot.
-    const [lock] = await tx.$queryRaw<{ held: boolean }[]>`SELECT pg_try_advisory_xact_lock_shared(741903211) AS held`;
-    if (!lock?.held) return null;
-
-    // Filter by owner, edition and target only AFTER finding the event head.
-    // The second row detects a tied revision or a missing direct predecessor.
-    const [head, previous] = await tx.$queryRaw<Head[]>`
-      SELECT "projectId", "eventId", revision, "expectedRevision", "authorId", "editionKey", disposition,
-        "evidenceDigest", "inventoryHead", "pageId", "pageRevision", "pageSourceRevision",
-        "featureId", "featureRevision", "edgeId", "edgeSource", "edgeRevision"
-      FROM "BuildReviewNoteAssociation"
-      WHERE "projectId" = ${event.projectId} AND "eventId" = ${event.eventId}
-      ORDER BY revision DESC LIMIT 2`;
-    if (!head || head.authorId !== pinned.actor.internalUserId || head.editionKey !== event.editionKey ||
-        head.revision !== head.expectedRevision + 1 || (previous?.revision ?? 0) !== head.expectedRevision ||
-        (previous && (previous.authorId !== head.authorId || previous.editionKey !== head.editionKey))) return null;
-    if (!head.featureId || !featureId.safeParse(head.featureId).success || !head.featureRevision ||
-        !id.safeParse(head.edgeId).success || head.pageId !== pageId || head.pageRevision < 1 ||
-        !/^library-v1:[0-9a-f]{64}$/.test(head.evidenceDigest) || !/^[0-9a-f]{40}$/.test(head.inventoryHead) ||
-        !/^[0-9a-f]{40}:[0-9a-f]{64}$/.test(head.pageSourceRevision)) return null;
-    if (head.disposition === "request" || head.disposition === "idea") disposition = head.disposition;
-    else if (head.disposition !== "undecided") return null;
-    if (!await currentLink(tx, head)) return null;
-    return { ...event, status: "confirmed", revision: head.revision,
-      subject: { id: head.featureId, app: event.editionKey, revision: head.featureRevision } };
+    if (event.eventId !== eventId) return null;
+    const current = await currentRoutingSelection(tx, event, pinned.actor.internalUserId);
+    if (!current) return null;
+    disposition = current.disposition;
+    return current.selection;
   });
   if (work?.status !== "observed") return null;
   const { snapshot } = work;

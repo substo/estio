@@ -107,6 +107,7 @@ The local [pilot project boundary](2026-12-19-dearbuild/project-access.md) scope
 | [Assigned task guidance](2026-12-19-dearbuild/briefing-pull.md) | Offline test only | Checks the current assignment and approved guidance at startup and before an edit | Keep edit approval separate | No live caller |
 | [First question](2026-12-19-dearbuild/new-conversation-briefing.md) | Offline test only | Checks the enrolled run and the owner's permission before any task exists | Confirm the subject, edition and destination | No live caller |
 | [Library routing evidence](2026-12-20-dearbuild/association-routing.md) | Offline test only | Checks the latest saved feature choice against discussions and linked work | Keep delivery and work approval separate | No live caller |
+| [Discussion inspection](2026-12-20-dearbuild/routing-inspection.md) | Offline test only | Checks one filed request and the assigned planning discussion without reading messages | Hold on a question or missing proof | No live caller |
 | Talk | Live | Model for the conversation; difficulty and model per task; resumes the queue on Start; archives a conversation when all its work is done | What you want; Start; Done with this conversation | Talk to DearBuild (side sheet) |
 | External progress | Local candidate | Keeps reports and existing planning links visible. Blocks reported threads as history sources. | Review the report | Product → Work |
 | Needs you | Live | Collects results, questions, failures, stuck tasks, suggestions, screen drafts, watch updates and queue or worker blockers for pending work | The decision shown inline | Needs you |
@@ -219,6 +220,8 @@ The [restart test](2026-12-20-dearbuild/routing-restart.md) stopped the delivery
 
 For example, the owner moved a request from **Import video** to **Search sources** after the simulated destination accepted it. The [delivery status](2026-12-20-dearbuild/routing-owner-status.md) linked the late confirmation to the earlier filing. **Search sources** remained the current filing. A delivery receipt confirms that the destination accepted a reference. It does not show whether an agent read it or started work. Live delivery remains disabled.
 
+The [4.2b inspection](2026-12-20-dearbuild/routing-inspection.md) supplies one destination status for the read-only preview. The current CLI cannot provide the required metadata without gaps or message access.
+
 Done: T3 executor; catalog-driven model approval; system-decided difficulty, model and fallback; experience map from routes; opt-in daily review; watch list; feedback on results; review findings become proposals; policy auto-approval (record-only first); screen descriptions drafted by the daily review; conversation-first redesign (Talk, one page, Playbook) replacing the tabs and forms; usage gauges and usage-aware routing; merge assist with agent conflict resolution; product memory.
 
 The [DearBuild plan](dearbuild-implementation-plan.md) sets the current order. Task 1.2 moves the private entry. Task 1.4 separates queue, heartbeat and inventory status in the workspace. Task 2.1b1 covers the first project-scoped operations. Task 2.6b3 still needs independent verification of thread ownership, worker destination and delivery receipts. The remaining reads, claims and worker paths still need isolation. Earlier ideas follow.
@@ -245,6 +248,8 @@ External references and what we take from them. **Live in Build → The app › 
 | Grok research notes (2026-11-03, see `project-coordinator-prompts.md`) | Coordinator, specialists, durable ledger, routines, evidence, approval gates | Taken: ledger, evidence before done, owner gates, start small |
 
 ## Decision log
+
+- 2026-12-20. Keep discussion inspection separate from history and delivery. A verified idle discussion grants no permission to send.
 
 - 2026-12-20. Require the generation from the original reserved Library opening for both saves and retries. A rollback must start a fresh generation.
 

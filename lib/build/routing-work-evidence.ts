@@ -48,7 +48,7 @@ async function pendingJobs(tx: Tx, projectId: string, subject: Snapshot["subject
     LIMIT ${workLimit + 1}`;
 }
 
-async function projectWork(tx: Tx, event: Event, chosen: z.infer<typeof selection>) {
+export async function projectRoutingWork(tx: Tx, event: Event, chosen: z.infer<typeof selection>) {
   const { projectId } = event;
   const { subject, revision: classificationRevision } = chosen;
   // Even a clean, nonempty window cannot prove global coverage. Only the
@@ -129,6 +129,6 @@ export async function readRoutingWorkEvidence(entry: ReviewHistoryEntry, eventId
     const chosen = parsed.data;
     if (event.eventId !== eventId || chosen.projectId !== projectId || chosen.eventId !== eventId ||
         chosen.editionKey !== note.edition || chosen.subject.app !== note.edition) return null;
-    return projectWork(tx, event, chosen);
+    return projectRoutingWork(tx, event, chosen);
   }, { ...entry });
 }

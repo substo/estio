@@ -37,7 +37,7 @@ const conversation = z.object({
   projectId: id, talkId: planningId, subject, review: z.boolean(),
   state: z.enum(["idle", "thinking", "queued", "waiting", "error", "archived"]),
   outcome: z.enum(["match", "alternative", "unrelated", "unknown"]),
-  destination: z.enum(["verified", "busy", "changed", "denied", "unsupported"]),
+  destination: z.enum(["verified", "busy", "question", "changed", "denied", "unsupported"]),
   work: z.array(z.custom<Stage>(value => stages.has(value))),
 });
 const snapshot = event.extend({
@@ -139,7 +139,7 @@ function previewRequest(current: RoutingPreviewInput["snapshot"], outcome: Routi
 
   const possible = open.filter(c => c.outcome !== "unrelated");
   if (possible.some(c => c.destination === "changed")) return hold("stale");
-  if (possible.some(c => c.destination !== "verified" && c.destination !== "busy")) return hold("destination");
+  if (possible.some(c => c.destination !== "verified" && c.destination !== "busy" && c.destination !== "question")) return hold("destination");
   const choices = possible.map(c => c.talkId).sort();
   if (outcome !== "verified" || possible.some(c => c.outcome === "alternative"))
     return { kind: "clarify", reason: "outcome", explanation: "Which outcome do you want?", choices };
@@ -152,7 +152,7 @@ function previewRequest(current: RoutingPreviewInput["snapshot"], outcome: Routi
     if (current.planning !== "permitted") return hold("planning");
     return { kind: "plan", explanation: "No open discussion covers the confirmed request. A planning discussion is permitted." };
   }
-  if (match.state === "error" || match.state === "waiting" ||
+  if (match.destination === "question" || match.state === "error" || match.state === "waiting" ||
       match.work.some(stage => stage === "blocked" || stage === "awaiting-review")) return hold("blocked");
   if (match.destination === "busy" || match.state === "queued" || match.state === "thinking" ||
       match.work.some(stage => stage !== "proposal"))
