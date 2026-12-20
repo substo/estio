@@ -52,3 +52,9 @@ The fixture uses the real admission functions and release reader with private fi
 Staged code tree `c2fece7ca0131f616c3ed8c8f9aebda419609bd4` passed **85 tests with zero skips** on Node 26.6.0 and PostgreSQL 17.10. Eight checks covered the new reader. The other 77 covered the preview, admission, serving evidence, inventory scope, identity and page mapping. Focused strict TypeScript and Git whitespace checks passed. Only documentation followed.
 
 The Build rehearsal passed for empty, populated, repeated and restored fixtures on private sockets. All five Prisma 6.19.2 schemas retained the existing unrelated `SetNull` warning. The first run used an invalid repository name in a rejection test. The corrected test uses a valid foreign identity so the reader must reject it.
+
+## Combined verification
+
+Local candidate `b2514bca` passed 107 tests with zero skips on 20 December. The combined run added Product identity projection and owner lookup to the ten suites above. It used the current and legacy private clients and disposable PostgreSQL. Focused strict TypeScript and Git whitespace checks passed. Both schemas retained the existing `SetNull` warning.
+
+The first comparison still cited the original link after removal and rollback. A later observation could not reconstruct the removed link. This run used in-memory observations and synthetic release evidence.

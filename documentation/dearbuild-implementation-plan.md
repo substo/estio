@@ -271,8 +271,8 @@ The test used two discussions about **Import video**. One preserves notes when r
 | Step | Model | Owner outcome and checks |
 | --- | --- | --- |
 | 4.5a | A | The [source comparison](2026-12-19-dearbuild/release-impact-preview.md) follows changed dependencies through each release separately. It keeps missing or ambiguous Product links visible. |
-| 4.5b | A | Observe the authorized Product map separately for each verified publication. Record when the observation occurred. Test a rename, changed links, an external change without a job and rollback. Leave earlier associations unknown when no observation exists. |
-| 4.5c | A | Retain each verified observation with its release identity. Replaying a publication must not replace its original evidence. Rehearse restore and compare the old and new maps without changing accepted decisions. |
+| 4.5b | A | The [publication map](2026-12-20-dearbuild/publication-map.md) traced a Library helper change without a Build job. The original observation retained its link after a correction and rollback. Later reads could not reconstruct missing evidence. These observations last only in memory. |
+| 4.5c | A | Keep separate observations of the same publication. Recover an exact retry once. Recheck access after a restart. Restore and compare both maps after a rename, correction and rollback. Preserve original evidence and accepted decisions. |
 | 4.5d | S | Show the affected features, supporting evidence and gaps. Separate source changes from observed behavior. Offer a decision review only when the evidence identifies a conflict. |
 
 **Exit checks.** Replay a duplicate event, a busy thread, two goals on one page, an uncertain send and an offline Mac. Expect one delivered instruction per confirmed event or a visible reconciliation hold. Replay a release twice and an earlier rollback. The next briefing must cite the serving behavior, preserve the decision and flag missing proof. Include an external change with no Build job. No fixture may merge, push or deploy.

@@ -146,3 +146,11 @@ The [private routing preview](../2026-12-20-dearbuild/routing-owner-preview.md) 
 **Example.** An owner first files a comment under Import video and then moves it to Search sources. An uncertain reply for Import video still needs reconciliation. Search sources stays current. Neither filing authorizes another message. An empty local inbox cannot prove that a message never arrived.
 
 The owner interface must drop the preview after a filing change. The service has no live issuer for complete discussion coverage or destination identity. Keep positive suggestions in fixtures until both are available.
+
+## 4.5 — Which features could a release affect?
+
+A change to a Library helper can affect a feature even when DearBuild has no task for that change. The [source comparison](release-impact-preview.md) traces the old and new dependencies separately. The [publication map](../2026-12-20-dearbuild/publication-map.md) supplies the Product links observed on each side.
+
+In the rehearsal, the first observation linked Library to **Add source**. A later observation of the same release found no link. After a correction, the next release linked Library to **Search Library**. Comparing the original observations still showed both links. Starting with the later observation left the earlier feature unknown.
+
+Keep the release time and observation time separate. A missing observation cannot establish an earlier link. A rollback requires a fresh observation, even if the source is identical. The comparison leaves delivery and behavior unverified. It cannot change an owner decision or start work.
