@@ -47,7 +47,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function open(t: TestContext, width = 1440, mode = "") {
+async function open(t: TestContext, width = 1440, mode = "", product?: Window["measuredProduct"]) {
   const context = await browser.newContext({
     viewport: { width, height: 844 }, isMobile: width === 390, reducedMotion: "reduce", serviceWorkers: "block",
   });
@@ -56,12 +56,13 @@ async function open(t: TestContext, width = 1440, mode = "") {
     await context.close();
     assert.deepEqual(errors, []);
   });
+  if (product) await context.addInitScript(value => { window.measuredProduct = value; }, product);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
-    if (url.origin === origin) {
+    if (url.origin === origin && route.request().method() === "GET") {
       switch (url.pathname) {
         case "/dearbuild": return route.fulfill({ contentType: "text/html", body:
           '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -76,7 +77,8 @@ async function open(t: TestContext, width = 1440, mode = "") {
   });
   await page.goto(origin + "/dearbuild?" + mode);
   if (mode === "unconfirmed") await page.getByRole("button", { name: /Show done/ }).click();
-  await feature(page).getByRole("button", { name: /Import video/ }).click();
+  const target = product ? page.locator("#item-" + product.node.id) : feature(page);
+  await target.getByRole("button", { name: /Import video/ }).click();
   return page;
 }
 
@@ -92,10 +94,12 @@ const countReads = (page: Page) => page.evaluate(() => window.importComparisonFi
 async function request(page: Page, index: number, edition: "estio" | "substo", revision = 3) {
   await read(page).click();
   await page.waitForFunction(i => window.importComparisonFixture.calls.length > i, index);
-  assert.deepEqual(await page.evaluate(i => {
+  const call = await page.evaluate(i => {
     const { edition, revision } = window.importComparisonFixture.calls[i];
     return { edition, revision };
-  }, index), { edition, revision });
+  }, index);
+  assert.deepEqual(call, { edition, revision });
+  return call;
 }
 
 function settle(page: Page, index: number, reply: Parameters<Window["importComparisonFixture"]["settle"]>[1]) {
@@ -340,4 +344,125 @@ test("current snapshot, closed dialog and replaced reader each fence delayed res
   await dialog(page).waitFor({ state: "hidden" });
   assert.equal(await trigger(page).count(), 0);
   await focused(feature(page).getByRole("button", { name: /Import video/ }));
+});
+
+const bin = process.env.DEARBUILD_TEST_PG_BIN;
+test("Product compares measured Studio imports with the current accepted sample", { skip: !bin, timeout: 90_000 }, async t => {
+  const { importJourney } = await import("@/lib/build/behavior-comparison-journey.test.fixture");
+  const journey = await importJourney(t, bin!);
+  const page = await open(t, 390, "", journey.product);
+  const decoy = page.locator("#item-feature-decoy");
+  await decoy.getByRole("button", { name: /Import video/ }).click();
+  assert.equal(await decoy.getByRole("button", { name: title }).count(), 0);
+  const opener = page.locator("#item-synthetic-import-video").getByRole("button", { name: title });
+  await opener.press("Enter");
+  const results = comparison(page);
+  const source = results.getByRole("listitem").first();
+  const details = dialog(page).locator("details");
+  const noReview = async () => {
+    assert.equal(await review(page).count(), 0);
+    assert.equal(await details.count(), 0);
+    assert.equal(await results.getByText("Differs from the sample").count(), 0);
+  };
+
+  let index = 0;
+  async function start(edition: BehaviorComparison["edition"], mode?: Parameters<typeof journey.compare>[2]) {
+    const i = index++;
+    if (await field(page).inputValue() !== edition) await field(page).selectOption(edition);
+    const call = await request(page, i, edition);
+    await dialog(page).getByText("Reading import comparison…").waitFor();
+    assert.equal(await results.count(), 0);
+    await noReview();
+    const value = await journey.compare(call.edition, call.revision, mode);
+    return { i, value };
+  }
+
+  async function deliver({ i, value }: Awaited<ReturnType<typeof start>>) {
+    await respond(page, i, value);
+    // Flush the old promise and a render before testing that a late response had no effect.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  }
+
+  async function show(edition: BehaviorComparison["edition"], mode?: Parameters<typeof journey.compare>[2]) {
+    const reply = await start(edition, mode);
+    await deliver(reply);
+    await results.waitFor();
+    const text = await dialog(page).innerText();
+    const citation = reply.value.test;
+    assert.ok(citation);
+    assert.ok(text.includes((edition === "estio" ? "Estio" : "Substo") + " · Import video · Product revision 3"));
+    assert.ok(text.includes(`PostgreSQL test · Importer ${citation.sourceRevision} · Test ${citation.testRevision}`));
+    assert.match(text, /What’s deployed and how the live app behaves are unknown/);
+    assert.match(text, /Studio kept the exact notes/);
+    assert.match(text, /returned the same record and left the checked fields unchanged/);
+    assert.doesNotMatch(text, /private-|My notes for|substo-reconsidered|synthetic-import-video/);
+  }
+
+  await show("estio");
+  assert.match(await dialog(page).innerText(), /Decision revision 4 · Original feedback revision 1/);
+  assert.equal(await results.getByText("Matches the sample").count(), 2);
+  await noReview();
+
+  await show("substo");
+  assert.match(await dialog(page).innerText(), /Decision revision 2 · Original feedback revision 1/);
+  assert.match(await source.innerText(), /Create a separate source for each import/);
+  assert.match(await source.innerText(), /Studio reused the original source/);
+  assert.equal(await results.getByText("The sample gives no preference.").count(), 2);
+  await review(page).press("Enter");
+  await details.getByText(/This review is read-only/).waitFor();
+  assert.deepEqual(await details.getByRole("listitem").allTextContents(), ["Add the same video again"]);
+  assert.equal(await details.locator("a, button, input, form").count(), 0);
+  await journey.unchanged();
+
+  const lateEdition = await start("substo");
+  assert.equal(lateEdition.value.review, "advisory");
+  await show("estio");
+  await deliver(lateEdition);
+  assert.match(await dialog(page).innerText(), /Estio · Import video/);
+  await noReview();
+
+  await show("substo", "omit-count");
+  assert.match(await source.innerText(), /Create a separate source for each import/);
+  assert.match(await source.innerText(), /No local result is available/);
+  assert.equal(await results.getByText("Evidence incomplete").count(), 1);
+  assert.equal(await results.getByText("No preference to compare").count(), 2);
+  await noReview();
+
+  // Keep the old conflict in flight. Reopen the same feature and edition at the same Product revision.
+  const lateRule = await start("substo");
+  assert.equal(lateRule.value.review, "advisory");
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "hidden" });
+  await opener.press("Enter");
+  await show("substo");
+  await review(page).waitFor();
+  await journey.replaceRule();
+  // There is no push channel. Record the idle boundary without requiring a future client to stay stale.
+  if (await review(page).isVisible()) {
+    t.diagnostic("An idle dialog still offers the previous read-only review until refresh.");
+    await review(page).press("Enter");
+    await details.getByText(/This review is read-only/).waitFor();
+    assert.match(await dialog(page).innerText(), /Decision revision 2 · Original feedback revision 1/);
+    assert.equal(await details.locator("a, button, input, form").count(), 0);
+    await journey.unchanged();
+  }
+  await show("substo");
+  await dialog(page).getByText("No approved sample citation is available.").waitFor();
+  assert.equal(await results.getByText("Evidence incomplete").count(), 3);
+  assert.match(await source.innerText(), /Studio reused the original source/);
+  await noReview();
+
+  await show("substo", "replacement");
+  await deliver(lateRule);
+  const current = await dialog(page).innerText();
+  assert.match(current, /Substo · Import video · Product revision 3/);
+  assert.match(current, /Decision revision 4 · Original feedback revision 1/);
+  assert.doesNotMatch(current, /Decision revision 2|Create a separate source|Evidence incomplete/);
+  assert.match(await source.innerText(), /Reuse the existing source/);
+  assert.match(await source.innerText(), /Matches the sample/);
+  await noReview();
+  await page.keyboard.press("Escape");
+  await focused(opener);
+  assert.equal(await countReads(page), index);
+  await journey.unchanged();
 });

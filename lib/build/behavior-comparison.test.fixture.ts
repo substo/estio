@@ -15,7 +15,7 @@ export function revisions() {
     const bytes = readFileSync(path);
     return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
   }
-  return { sourceRevision: blob("lib/studio/library-import.ts"), testRevision: blob("lib/build/library-import-observation.test.ts") };
+  return { sourceRevision: blob("lib/studio/library-import.ts"), testRevision: blob("lib/build/library-import-observation.test.fixture.ts") };
 }
 export type Measurement = ReturnType<typeof scope> & ReturnType<typeof revisions> & {
   kind: "local-studio-postgres";
@@ -40,6 +40,8 @@ const substo = {
   feedback: { recordId: "substo-feedback", revision: 1, text: "Keep repeated imports separate." },
   source: "separate", notes: "unspecified", retry: "unspecified",
 };
+
+export const reviewedSamples = { estio, substo };
 
 export async function checkComparisons(t: TestContext, measured: Measurement[], session: { sessionStatus: string }) {
   const { readBehaviorComparison } = await import("./behavior-comparison");

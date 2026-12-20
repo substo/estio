@@ -14,6 +14,7 @@ type Reader = BehaviorComparisonReader["read"];
 type Reply = Awaited<ReturnType<Reader>> | "transport-error";
 declare global {
   interface Window {
+    measuredProduct?: { node: WorkspaceNode; subjectId: string };
     importComparisonFixture: {
       calls: { edition: Parameters<Reader>[0]; revision: number; signal: AbortSignal }[];
       settle: (index: number, reply: Reply) => void;
@@ -38,7 +39,7 @@ const read: Reader = (edition, revision, signal) => {
 };
 const replacement: Reader = (...args) => read(...args);
 const mode = location.search.slice(1);
-const importVideo: WorkspaceNode = {
+const importVideo: WorkspaceNode = window.measuredProduct?.node ?? {
   id: "feature-import-video", revision: 3,
   spec: { name: "Import video", purpose: "Save a video to Library", app: mode === "fixed" ? "estio" : "both",
     kind: "feature", product: "studio", primaryArea: mode === "unconfirmed" ? undefined : "Studio", naming: "owner" },
@@ -49,6 +50,7 @@ const decoy: WorkspaceNode = {
 };
 const refresh = async () => undefined;
 const noop = () => {};
+const unexpected = () => { throw new Error("Unexpected Product action"); };
 
 function ProductFixture() {
   const [node, setNode] = useState(importVideo);
@@ -67,9 +69,9 @@ function ProductFixture() {
   return <IdentityProvider data={data} map={map} navigation={navigation} failed={false} talking={false}
     refresh={refresh} currentNode={currentNode} currentSnapshot={() => data} draft={null}>
     <ProductList map={map} jobs={data.jobs} nodes={data.nodes} release={null} profiles={[]} busy={false}
-      send={async () => { throw new Error("Unexpected Product write"); }} ask={noop} navigation={navigation}
-      memory={memory} talkOf={() => null} jobNeedsSubjectReview={() => false} openTalk={noop}
-      behaviorComparisonReader={reader && { subjectId: importVideo.id, read: reader }} />
+      send={unexpected} ask={unexpected} navigation={navigation}
+      memory={memory} talkOf={() => null} jobNeedsSubjectReview={() => false} openTalk={unexpected}
+      behaviorComparisonReader={reader && { subjectId: window.measuredProduct?.subjectId ?? importVideo.id, read: reader }} />
   </IdentityProvider>;
 }
 
