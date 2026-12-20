@@ -186,3 +186,13 @@ The [Product dialog](../2026-12-20-dearbuild/publication-summary-view.md) keeps 
 The [private summary](../2026-12-20-dearbuild/publication-summary.md) and dialog passed separate checks in the 53-test run at `6b6859b6`. The app supplies no reader. Production hides the action.
 
 **Access changes.** The server withholds observations for both missing history and failed authorization. The future caller must independently verify the original account and session when a result returns. Report a loss of access explicitly. Never infer permission from a missing comparison. The view clears prior results on refresh, edition change, close or an explicit denial. An idle dialog has no independent way to detect a permission change.
+
+## 4.5e1 — What happens if an owner adds the same video URL twice?
+
+The [local observation](../2026-12-20-dearbuild/library-import-observation.md) exercised the Studio importer and PostgreSQL record writes. The combined check at `2f75daf1` repeated the original result. Both editions kept one source per Location and preserved the exact human notes.
+
+A new request for the same URL advanced the record from version 2 to version 3. Repeating the same request kept version 3. The retry called the simulated summary service again. That call cannot tell us whether the live queue would create another job.
+
+The [sample decisions](../2026-12-20-dearbuild/owner-question-first-journey.md) intentionally differ. The result agrees with the Estio example. The Substo example asks for separate sources and has no rule about notes. Neither example specifies retry behavior. Keep the sample conflict separate from Studio requirements. A real decision needs a verified scope, a current citation and explicit criteria before comparison.
+
+All 65 tests passed with zero skips. Focused strict TypeScript and Git whitespace checks passed. The run covered the observation, Studio import and route tests, search, subject and agent briefings and historical summaries. Only the observation exercised the Studio database path described above. Authentication, remote metadata and summary scheduling remained simulated. Production behavior remains unknown.
