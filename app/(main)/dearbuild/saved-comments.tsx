@@ -2,11 +2,11 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { FormButton, FormDialog, ListRowButton } from "@/components/form";
-import { isPlacementKey, type LibraryPinPlacement } from "@/lib/build/library-pin-resolution";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { recentReviewNotes, reviewNoteDetail, type RecentReviewNotes, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { BuildRequestError } from "./access-boundary";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
+import { OriginalReviewTarget, targetName } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
 import { useFilingSession } from "./use-comment-filing";
 import type { RoutingClarificationAdapter } from "./review-note-delivery";
@@ -18,20 +18,9 @@ type Read<T> = { state: "loading" | "failed" | "invalid" } | { state: "ready"; d
 type Detail = { eventId: string; result: Read<ReviewNoteDetail> };
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const prose = "whitespace-pre-wrap [overflow-wrap:anywhere]";
-const savedPlacementNames: Record<LibraryPinPlacement["key"], string> = {
-  "studio.library.add-source": "Add source in the Library header",
-  "studio.library.add-source-empty": "Add first source in the empty Library",
-  "studio.library.search": "Submit Library search",
-};
 
 function RecordedTime({ at }: { at: string }) {
   return <time dateTime={at}>{dateTime.format(new Date(at))}</time>;
-}
-
-function targetName(kind: "element" | "region" | "page", placementKey?: string | null) {
-  if (kind === "page") return "Library page";
-  if (kind === "region") return "Area of the Library page";
-  return isPlacementKey(placementKey) ? savedPlacementNames[placementKey] : "Library control";
 }
 
 export function SavedComments({ session, savedPin, guidance, clarification }: {
@@ -187,9 +176,6 @@ export function SavedComments({ session, savedPin, guidance, clarification }: {
 }
 
 function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
-  const { selection } = note;
-  const placement = selection.kind === "element" ? selection.placement : null;
-  const viewport = selection.kind === "element" ? selection.placement.viewportClass : selection.viewportClass;
   return <>
     <div className="space-y-1">
       <h3 className="font-medium">Original comment</h3>
@@ -202,7 +188,7 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
     <div className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       <h3 className="font-medium">At the time of the comment</h3>
       <dl className="space-y-2">
-        <div><dt className="fm-meta">Studio Library target</dt><dd>{targetName(selection.kind, placement?.key)} · {viewport === "narrow" ? "Narrow view" : "Wide view"}</dd></div>
+        <OriginalReviewTarget note={note} />
         <div><dt className="fm-meta">Recorded</dt><dd><RecordedTime at={note.recordedAt} /></dd></div>
         <div><dt className="fm-meta">Edition and environment</dt><dd>Estio · Production</dd></div>
         <div><dt className="fm-meta">Release revision</dt><dd>{note.release.revision}</dd></div>

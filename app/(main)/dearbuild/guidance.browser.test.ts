@@ -12,6 +12,7 @@ const recordedAt = "2026-12-20T13:00:00.123Z";
 const earlier = "2026-12-20T12:00:00.123Z";
 const note: NonNullable<ReviewNoteDetail> = {
   eventId, recordedAt, origin: "https://estio.co", edition: "estio", environment: "production",
+  selectionSource: "reviewer-reported",
   selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "narrow" },
   comment: "Private capture about my source 📝", goal: "Private goal about my saved note",
   release: { revision: "a".repeat(40), buildId: "fixture-build" },
@@ -133,7 +134,10 @@ for (const width of [1440, 390]) test(`separate keyboard submission and outcome 
   const ui = await start(t, width);
   const { page, dialog, button, heading, field, press, noCalls, receive } = ui;
   await noCalls();
+  const selectionSource = dialog.getByText("Reviewer-reported", { exact: true });
+  await selectionSource.waitFor({ state: "visible" });
   const first = await ui.show(pending());
+  await selectionSource.waitFor({ state: "hidden" });
   assert.deepEqual(await page.evaluate(i => {
     const { method, mode, cache, redirect, headers } = window.dearBuildFixture.calls[i];
     return { method, mode, cache, redirect, headers };
@@ -195,6 +199,7 @@ for (const width of [1440, 390]) test(`separate keyboard submission and outcome 
   await dialog.getByText(outcome === "accept" ? "Acceptance saved." : "Dismissal saved.").waitFor();
   await press("Back to original comment");
   await focus(page, "Project guidance");
+  await selectionSource.waitFor({ state: "visible" });
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await page.clock.runFor(50);
@@ -202,7 +207,7 @@ for (const width of [1440, 390]) test(`separate keyboard submission and outcome 
   await noCalls();
   assert.deepEqual(await page.evaluate(() => [
     localStorage.length, sessionStorage.length, window.dearBuildFixture.calls
-      .filter(c => c.url.includes("review-guidance")).some(c => /Private capture|Private goal/.test(c.body ?? "")),
+      .filter(c => c.url.includes("review-guidance")).some(c => /Private capture|Private goal|reviewer-reported/.test(c.body ?? "")),
   ]), [0, 0, false]);
 });
 

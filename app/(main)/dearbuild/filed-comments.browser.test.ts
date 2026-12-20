@@ -34,7 +34,14 @@ const note = { eventId, recordedAt, comment: exact, goal,
   selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "narrow" },
   origin: "https://estio.co", edition: "estio", environment: "production",
   release: { revision: "a".repeat(40), buildId: "private-fixture" },
-};
+} as const;
+const reported = { ...note, selectionSource: "reviewer-reported" } as const;
+const reportedRegion = { ...reported, selection: {
+  ...note.selection, kind: "region", frame: "library-root-v1",
+  bounds: { left: 0, top: 125, right: 750, bottom: 1000 },
+} } as const;
+const selectionSource = "Reviewer-reported";
+const selectionExplanation = "This selection comes from the reviewer.";
 const routing = { eventId, current: { revision: 4, disposition: "idea", target: {
   id: feature.id, revision: 2, comparison: "stale",
 } }, delivery: { state: "confirmed", sequence: 2, classificationRevision: 1, relation: "superseded" } } satisfies RoutingStatus;
@@ -82,8 +89,10 @@ async function focused(locator: Locator) {
   assert.equal(await locator.evaluate(el => el === document.activeElement), true);
 }
 
+for (const mode of ["legacy", "reported"] as const)
 for (const width of [1440, 390]) {
-  test(`Filed comments provides keyboard access to exact originals and incomplete results at ${width}px`, async t => {
+  test(`Filed comments provides keyboard access to a ${mode} original and incomplete results at ${width}px`, async t => {
+    const detail = mode === "legacy" ? note : width === 390 ? reportedRegion : reported;
     const { page, expect } = await start(t, width);
     assert.equal(await trigger(page).count(), 0);
     await expand(page);
@@ -123,7 +132,7 @@ for (const width of [1440, 390]) {
     await first.getByText("Review required", { exact: false }).waitFor();
     await second.getByText(/Saved feature revision 2/).waitFor();
     await second.getByText(/Historical revision · Review required/).waitFor();
-    assert.doesNotMatch(await dialog(page).textContent() ?? "", /abcdef01|feature-import-video|fixture|Original Library note/);
+    assert.doesNotMatch(await dialog(page).textContent() ?? "", /abcdef01|feature-import-video|fixture|Original Library note|Reviewer-reported/);
 
     await page.keyboard.press("Shift+Tab");
     await focused(button(dialog(page), "Close"));
@@ -132,26 +141,41 @@ for (const width of [1440, 390]) {
     await page.keyboard.press("Enter");
     await focused(button(dialog(page), "Back to filed comments"));
     await (await expect(indexRequest())).reply(index);
-    await (await expect(detailRequest)).reply(note);
+    await (await expect(detailRequest)).reply(detail);
+    const routingReply = await expect(routingRequest);
     assert.equal(await dialog(page).getByRole("heading", { name: "Original comment" }).count(), 0);
-    await (await expect(routingRequest)).reply(routing);
+    assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
+    await routingReply.reply(routing);
 
     const original = dialog(page).getByRole("heading", { name: "Original comment" }).locator("..").locator("p");
     await original.waitFor();
     assert.equal(await original.textContent(), exact);
     assert.equal(await original.evaluate(el => getComputedStyle(el).whiteSpace), "pre-wrap");
     assert.equal(await dialog(page).getByRole("heading", { name: "Original goal" }).locator("..").locator("p").textContent(), goal);
+    const target = dialog(page).locator("dt").filter({ hasText: "Studio Library target" }).locator("..").locator("dd");
+    if (mode === "reported") {
+      const targetName = detail.selection.kind === "region" ? "Area of the Library page" : "Library page";
+      assert.match(await target.innerText(), new RegExp(`^${targetName} · Narrow view`));
+      await target.getByText(selectionSource, { exact: true }).waitFor({ state: "visible" });
+      await target.getByText(selectionExplanation, { exact: true }).waitFor({ state: "visible" });
+    } else {
+      assert.equal(await target.count(), 0);
+      assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
+      assert.equal(await dialog(page).getByText(selectionExplanation, { exact: true }).count(), 0);
+    }
     assert.equal(await dialog(page).locator("strong, input, [aria-selected], [aria-checked]").count(), 0);
     assert.doesNotMatch(await dialog(page).textContent() ?? "", /abcdef01|feature-import-video|private-fixture/);
     await dialog(page).getByText("Historical revision · Review required", { exact: true }).waitFor();
     const evidence = dialog(page).getByText("Delivery evidence", { exact: true });
     await evidence.press("Enter");
     await dialog(page).getByText(/applies only to earlier classification 1.*Delivery was confirmed/).waitFor();
+    assert.doesNotMatch(await evidence.locator("..").textContent() ?? "", /Reviewer-reported/);
     assert.equal(await dialog(page).evaluate(el => el.scrollWidth <= el.clientWidth), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
     await button(dialog(page), "Back to filed comments").press("Enter");
     await focused(second);
+    assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });
     await focused(trigger(page));
@@ -420,19 +444,29 @@ test("a rename refreshes Product and a mixed correction or removal requires a ne
   await dialog(page).getByText(/Check this list and choose again/).waitFor();
   assert.equal(await count(page), 6);
 
-  await button(dialog(page), /^Comment 1/).press("Enter");
-  await (await expect(indexRequest(renamedIndex))).reply(newer);
-  await (await expect(detailRequest)).reply({ ...note, recordedAt: "2026-12-19T13:00:00.124Z" });
-  await (await expect(indexRequest(renamedIndex))).reply(newer);
-  await dialog(page).getByText(/Check this list and choose again/).waitFor();
+  for (const invalid of [
+    { ...reported, recordedAt: "2026-12-19T13:00:00.124Z" },
+    { ...reported, eventId: request.eventId },
+    { ...reported, selectionSource: "verified" },
+    { ...reported, selectionSource: null },
+    { ...reported, selection: { ...reported.selection, viewportClass: "unsupported" } },
+    { ...reported, unexpected: true },
+  ]) {
+    await button(dialog(page), /^Comment 1/).press("Enter");
+    await (await expect(indexRequest(renamedIndex))).reply(newer);
+    await (await expect(detailRequest)).reply(invalid);
+    await (await expect(indexRequest(renamedIndex))).reply(newer);
+    await dialog(page).getByText(/Check this list and choose again/).waitFor();
+    assert.doesNotMatch(await dialog(page).textContent() ?? "", /Original Library note|Reviewer-reported/);
+  }
 
   await button(dialog(page), /^Comment 1/).press("Enter");
   await (await expect(indexRequest(renamedIndex))).reply(newer);
-  await (await expect(detailRequest)).reply(note);
+  await (await expect(detailRequest)).reply(reported);
   await (await expect(routingRequest)).reply({
     ...routing, current: { revision: 6, disposition: "undecided", target: null },
   });
-  assert.doesNotMatch(await dialog(page).textContent() ?? "", /Original Library note/);
+  assert.doesNotMatch(await dialog(page).textContent() ?? "", /Original Library note|Reviewer-reported/);
   const reconcile = await expect(indexRequest(renamedIndex));
   // An older response cannot reintroduce a removed classification.
   await reconcile.reply(newer);
@@ -456,10 +490,12 @@ test("refresh, Back and close discard late successes, while a late denial clears
   await (await expect(indexRequest())).reply(index);
   const original = await expect(detailRequest);
   await button(dialog(page), "Back to filed comments").press("Enter");
-  await original.reply(note);
+  await original.reply(reported);
+  await page.clock.runFor(50);
+  assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
   await button(dialog(page), /^Comment 2/).press("Enter");
   await (await expect(indexRequest())).reply(index);
-  await (await expect(detailRequest)).reply(note);
+  await (await expect(detailRequest)).reply(reported);
   const delivery = await expect(routingRequest);
   await page.keyboard.press("Escape");
   await focused(trigger(page));
@@ -467,6 +503,7 @@ test("refresh, Back and close discard late successes, while a late denial clears
   const reopened = await expect(indexRequest());
   await delivery.reply({ error: "Forbidden" }, 403);
   await denied(page);
+  assert.equal(await page.getByText(selectionSource, { exact: true }).count(), 0);
   await reopened.reply(index);
   await pollingStopped(page, 9);
 });

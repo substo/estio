@@ -32,6 +32,9 @@ const note: NonNullable<ReviewNoteDetail> = {
     routeTemplate: "/studio/library", viewportClass: "narrow", position: { x: 0.125, y: 0.5 } } },
   comment, goal, release: { revision: "a".repeat(40), buildId: "b".repeat(128) },
 };
+const reported = { ...note, selectionSource: "reviewer-reported" } as const;
+const selectionSource = "Reviewer-reported";
+const selectionExplanation = "This selection comes from the reviewer.";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Saved comments" });
@@ -78,7 +81,8 @@ test("phone keyboard opens comments on demand after a failed Workspace load and 
   assert.equal(await dialog(page).getByText("You have no saved comments for Studio Library.").count(), 0);
 });
 
-for (const width of [390, 1440]) test(`lists recent targets first and shows one literal, scrollable original at ${width}px`, async t => {
+for (const [mode, detail] of [["legacy", note], ["reported", reported]] as const)
+for (const width of [390, 1440]) test(`lists recent targets first and shows one ${mode} original at ${width}px`, async t => {
   const { page } = await open(t, { width });
   await call(page, 0);
   await reply(page, 0, 200, snapshot);
@@ -87,6 +91,7 @@ for (const width of [390, 1440]) test(`lists recent targets first and shows one 
   await dialog(page).getByText("Showing the 20 most recent comments. Older comments exist.").waitFor();
   const list = dialog(page).getByRole("list");
   assert.equal(await list.getByRole("listitem").count(), 20);
+  assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
   assert.match((await list.getByRole("listitem").allTextContents()).slice(0, 5).join("\n"),
     /^Add source in the Library header.*\nAdd first source in the empty Library.*\nSubmit Library search.*\nArea of the Library page.*\nLibrary page/);
   assert.deepEqual(await list.locator("time").evaluateAll(times => times.map(time => time.getAttribute("datetime"))),
@@ -95,13 +100,26 @@ for (const width of [390, 1440]) test(`lists recent targets first and shows one 
   await firstRow(page).press("Space");
   await call(page, 2, api, find(header));
   await focus(page, "Back to recent comments");
-  await reply(page, 2, 200, note);
+  await reply(page, 2, 200, detail);
   const original = dialog(page).getByRole("heading", { name: "Original comment" });
   await original.waitFor();
   assert.equal(await original.locator("..").locator("p").textContent(), comment);
   assert.equal(await dialog(page).getByRole("heading", { name: "Original goal" }).locator("..").locator("p").textContent(), goal);
   assert.equal(await dialog(page).locator("img, script").count(), 0);
   await dialog(page).getByRole("heading", { name: "At the time of the comment" }).waitFor();
+  const target = dialog(page).locator("dt").filter({ hasText: "Studio Library target" }).locator("..").locator("dd");
+  assert.match(await target.innerText(), /^Add source in the Library header · Narrow view/);
+  const label = target.getByText(selectionSource, { exact: true });
+  const explanation = target.getByText(selectionExplanation, { exact: true });
+  if (mode === "reported") {
+    await label.waitFor({ state: "visible" });
+    await explanation.waitFor({ state: "visible" });
+  } else {
+    assert.equal(await label.count(), 0);
+    assert.equal(await explanation.count(), 0);
+  }
+  const revision = dialog(page).locator("dt").filter({ hasText: "Release revision" }).locator("..").locator("dd");
+  assert.equal(await revision.textContent(), note.release.revision);
   await dialog(page).getByText(note.release.buildId, { exact: true }).waitFor({ state: "attached" });
   assert.deepEqual(await dialog(page).evaluate(element => ({
     dialogFits: element.scrollWidth <= element.clientWidth,
@@ -113,6 +131,7 @@ for (const width of [390, 1440]) test(`lists recent targets first and shows one 
   await back(page).press("Enter");
   await firstRow(page).evaluate(element => { if (element !== document.activeElement) throw new Error("Focus did not return to the selected comment."); });
   assert.equal(await original.count(), 0);
+  assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
   assert.equal(await requests(page), 2);
 });
 
@@ -137,20 +156,30 @@ test("failed, malformed and missing reads have distinct results and explicit ret
   await reply(page, 4, 200, two);
   await firstRow(page).press("Enter");
   await call(page, 5, api, find(header));
-  await reply(page, 5, 200, { ...note, eventId: wholePage.eventId });
-  await dialog(page).getByText("Couldn’t load this comment.").waitFor();
-  assert.doesNotMatch(await dialog(page).innerText(), /Private capture/);
-  await button(page, "Retry comment").press("Enter");
-  await call(page, 6, api, find(header));
-  await reply(page, 6, 200, null);
+  const malformed = [
+    { ...reported, eventId: wholePage.eventId },
+    { ...reported, selectionSource: "verified" },
+    { ...reported, selectionSource: null },
+    { ...reported, selection: { ...note.selection, viewportClass: "unsupported" } },
+    { ...reported, unexpected: true },
+  ];
+  let next = 5;
+  for (const invalid of malformed) {
+    await reply(page, next++, 200, invalid);
+    await dialog(page).getByText("Couldn’t load this comment.").waitFor();
+    assert.doesNotMatch(await dialog(page).innerText(), /Private capture|Reviewer-reported/);
+    await button(page, "Retry comment").press("Enter");
+    await call(page, next, api, find(header));
+  }
+  await reply(page, next++, 200, null);
   await dialog(page).getByText("This saved comment is unavailable.").waitFor();
   await back(page).press("Enter");
   await pageRow(page).press("Enter");
-  await call(page, 7, api, find(wholePage));
-  await reply(page, 7, 400, { error: "Invalid product memory request" });
+  await call(page, next, api, find(wholePage));
+  await reply(page, next, 400, { error: "Invalid product memory request" });
   await dialog(page).getByText("DearBuild couldn’t request this comment.").waitFor();
   assert.equal(await button(page, "Retry comment").count(), 0);
-  assert.equal(await requests(page), 7);
+  assert.equal(await requests(page), next);
 });
 
 test("refresh, Back and close discard obsolete successes without delaying a new selection", async t => {
@@ -168,18 +197,19 @@ test("refresh, Back and close discard obsolete successes without delaying a new 
   await call(page, 4, api, find(wholePage));
   await reply(page, 4, 200, null);
   await reply(page, 1, 200, empty);
-  await reply(page, 3, 200, note);
+  await reply(page, 3, 200, reported);
   await dialog(page).getByText("This saved comment is unavailable.").waitFor();
+  assert.equal(await dialog(page).getByText(selectionSource, { exact: true }).count(), 0);
   await back(page).press("Enter");
   await firstRow(page).press("Enter");
   await call(page, 5, api, find(header));
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
   await showRecent(page, 6);
-  await reply(page, 5, 200, note);
+  await reply(page, 5, 200, reported);
   await reply(page, 6, 200, empty);
   await dialog(page).getByText("You have no saved comments for Studio Library.").waitFor();
-  assert.doesNotMatch(await page.locator("body").textContent() ?? "", /Private capture/);
+  assert.doesNotMatch(await page.locator("body").textContent() ?? "", /Private capture|Reviewer-reported/);
 });
 
 test("a late disabled reply closes history, returns focus and stops history requests", async t => {
@@ -216,14 +246,15 @@ for (const status of [401, 403]) test(`late HTTP ${status} clears history and de
   await reply(page, 2, 200, two);
   await firstRow(page).press("Enter");
   await call(page, 3, api, find(header));
-  await reply(page, 3, 200, note);
-  await dialog(page).getByRole("heading", { name: "Original comment" }).waitFor();
+  await reply(page, 3, 200, reported);
+  await dialog(page).getByText(selectionSource, { exact: true }).waitFor();
   await back(page).press("Enter");
   await pageRow(page).press("Enter");
   await call(page, 4, api, find(wholePage));
   await reply(page, 1, status, "Raw denial", true);
   await denied(page);
-  await reply(page, 4, 200, note);
+  await reply(page, 4, 200, { ...reported, eventId: wholePage.eventId });
   await pollingStopped(page, 5);
   assert.equal(await opener(page).count(), 0);
+  assert.equal(await page.getByText(selectionSource, { exact: true }).count(), 0);
 });

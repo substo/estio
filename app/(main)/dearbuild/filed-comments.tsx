@@ -8,6 +8,7 @@ import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type R
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
 import { BuildRequestError } from "./access-boundary";
 import { memoryTarget } from "./memory-page";
+import { OriginalReviewTarget } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
 import { selectTalkSubject } from "./talk-selection";
 
@@ -262,6 +263,9 @@ function CommentDetail({ reference, note, routing }: OpenComment) {
       <h3 className="font-medium">Original goal</h3>
       <p className={prose}>{note.goal}</p>
     </div>}
+    {note.selectionSource === "reviewer-reported" && <dl className="rounded-lg bg-form-soft p-2 text-sm">
+      <OriginalReviewTarget note={note} />
+    </dl>}
     <details className="rounded-lg bg-form-soft p-2">
       <summary className="cursor-pointer">Delivery evidence</summary>
       <p className="mt-1">{describeRoutingDelivery(routing)}</p>
