@@ -430,6 +430,10 @@ Follow the [implementation sequence](../dearbuild-implementation-plan.md#what-a-
 
 The [storage check](../2026-12-20-dearbuild/reported-selection-storage.md) covered the original owner's exact detail, lost replies, mismatched retries, legacy reads and writes, revocation and database recovery. All 211 focused tests passed. The private test clients retained the existing Prisma `SetNull` warning. Older notes have no selection source. The verified release and the reported selection have separate meanings. No migration ran on a shared database.
 
+### 3.4b2d4b — Check access and release independently of the selection
+
+The [server protocol](../2026-12-20-dearbuild/reported-selection-server.md) binds a launch to one mode. It checks the report against the exact request. It rechecks authority, session, opening document and release through commit. A report cannot substitute for an independent observation. The application route supplies no reporting dependencies.
+
 ### 3.4b2d4c1 — Explain Save before the reviewer submits
 
 The [pilot editor](../2026-12-20-dearbuild/reported-selection-editor.md) keeps the selection source with the original target. Changing the source invalidates that selection. Only a matching receipt shows success. The 36 checks included keyboard and touch input, cancellation, lost replies and retries with the original bytes. Chrome used simulated replies. No production caller supplies the new mode.
@@ -441,6 +445,12 @@ The [owner views](../2026-12-20-dearbuild/reported-selection-history.md) use the
 At `e7cef037`, the reported receiver passed the offline tests for explicit submission, closing a draft, closing after submission, lost replies and changed targets. The observer test sent no report. The full focused repeat passed 230 checks with zero skips. One earlier Chrome process ended with SIGKILL. The cause remains unknown.
 
 A source check found the new receiver only in its definition and the offline capture client. The application POST still supplies null evidence. Standalone esbuild browser bundles for reported, observer, session and placement receivers all included the report prefix because they share code. None imported the server authority module or Prisma. These checks cover isolated browser bundles. The deployed Next.js assets and sign-in remain unverified.
+
+### 3.4b2d4d — Recover one original in both owner views
+
+The [combined offline journey](../2026-12-20-dearbuild/reported-selection-journey.md) at `8c513fe4` passed all 38 checks with zero skips. The first browser lost the Save reply. A deliberate retry recovered the original receipt. The owner then opened a fresh browser session without the original Review credentials. **Saved comments** showed the original selection, goal, text and label. Choosing a feature and **Idea** left the comment unfiled until the owner chose **Confirm filing**.
+
+**Product → Filed comments** then showed the same original. The database held one unchanged note and one filing. No sharing, approval, routing or work followed. Older originals stayed unlabelled. The test used simulated sign-in, forwarding and release evidence. Live saves remain off.
 
 ## 3.5f8 — Try a separate owner decision locally
 

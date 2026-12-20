@@ -37,3 +37,11 @@ Tree `096eb5f6146c5de09f7ed988d265d8e79e77f58c` passed focused strict TypeScript
 - Node 26.6.0 ran Chrome 159.0.8154.108 with GPU disabled, PostgreSQL 17.10 and TypeScript 5.9.3. Prisma 6.19.2 retained the existing required-field `SetNull` warning. Node reported the `module.register()` deprecation.
 
 The loopback proxy has no upstream. It buffers the Note and supplies a header map. The HTTP suite checks duplicate raw headers separately. The owner browser uses intercepted requests through middleware and the actual handlers. Sign-in, framework context, Location, forwarding and serving evidence are synthetic. These checks exclude live access, shared data, Caddy, a full build and deployment. Live sign-in and release admission still need separate verification.
+
+## Repeat with original browser headers
+
+On commit `8c513fe4`, the combined repeat passed **34 checks with zero failures or skips** and focused strict TypeScript. This run overlaps the 38 checks above. It included the new journey, both older owner journeys, the launch HTTP suite, both release lock orders, explicit Save and observer isolation. It omitted the separate retry suite that constructs synthetic requests. The combined journey still dropped the first reply and required an explicit retry.
+
+Only the temporary test archive changed. The [loopback listener](../../tests/dearbuild-ingress/delivery/loopback.fixture.ts) passed a frozen copy of Node's original `req.rawHeaders` to the [server fixture](../../tests/dearbuild-capture/server.fixture.ts). For each browser Note, the report reader required that array and appended only the simulated forwarded host and protocol. It could not fall back to a normalized header map.
+
+The owner recovered the same original after retry and explicit filing. This verifies the browser's header format at the local TLS listener. It does not verify how a production proxy forwards those headers. The temporary client, archive and database were removed.
