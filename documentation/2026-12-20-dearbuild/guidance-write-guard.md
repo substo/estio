@@ -38,3 +38,16 @@ Staged code tree `fba0823009fc9de36255a800a45196c38762a207` passed **191 tests w
 - The service retained authorized receipt recovery after correction, removal and rename. Pending decisions stayed visible and inactive. Neither edition received new guidance. Ordinary independent owner operations and historical reads still passed.
 - The local heavy-work gate serialized the checks. The staged archive used an empty home, dummy URLs, blocked fetch and private Prisma packages. All five schemas passed path and generator checks before validation and generation. Prisma 6.19.2 retained the unrelated `SetNull` warning. PostgreSQL 17.10 ran on private sockets. Empty, populated, repeated and restored migration fixtures passed with prepared clients. The exit trap removed the archives.
 - No live access, shared database, agent, provider, configuration change, full build, release integration or deployment entered this work.
+
+## Combined owner verification
+
+Local candidate `0091320e` includes the application guard from `101b3ad5` and [Filed comments navigation](feature-comments-paging-view.md) from `29cb3755`. **126 tests passed with zero skips** and focused strict TypeScript passed. Offline Chrome reached the third page by keyboard at 1440 and 390 pixels. The operator, receipt and briefing tests ran against disposable PostgreSQL. The legacy database insert remains a demonstrated gap. No connected sharing action exists.
+
+Use the [combined verification setup](guidance-service.md#combined-verification) with this suite list in place of its full list.
+
+```zsh
+suites=(
+  'app/(main)/dearbuild/'{filed-comments,filed-comments-owner-journey,filing-owner-journey}.browser.test.ts
+  lib/build/{feature-comments.db,feature-comments-api,review-guidance.db,review-guidance-service.db,review-guidance-consent.db,product-memory-api.db,product-memory-store.db,operator-recheck.db,review-note-association-api.db,subject-briefing.db}.test.ts
+)
+```

@@ -12,7 +12,7 @@ The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a d
 | --- | --- | --- |
 | 1. Workspace | Private entry, edition maps, diagnostics and recovery tests | Verify real authentication, path ownership and rollback before opening access. Keep the worker disabled. |
 | 2. Memory | The [new conversation test](2026-12-19-dearbuild/new-conversation-hook.md) installed cited Estio guidance before the original question. Assigned runs also refresh before edits. | Verify real harness enrollment, conditional delivery and replay protection across restarts. |
-| 3. Review | [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing, correction and removal. The [feature reader](2026-12-20-dearbuild/feature-comments-paging.md) retrieved 45 observations across three pages. The [sharing service](2026-12-20-dearbuild/guidance-service.md) saved project feedback, a pending proposal and private consent together in tests. | Add page controls. Protect every review path before connecting sharing. Verify launch, capture and saving through the browser and proxy. Verify live sign-in and release changes. |
+| 3. Review | [Saved comments](2026-12-20-dearbuild/association-owner-view.md) supports filing, correction and removal. The [owner](2026-12-20-dearbuild/feature-comments-paging-view.md) opened an original on the third page of a feature. The [sharing service](2026-12-20-dearbuild/guidance-service.md) saved project feedback, a pending proposal and private consent together in tests. | Protect every review path before connecting sharing. Verify launch, capture and saving through the browser and proxy. Verify live sign-in and release changes. |
 | 4. Routing and releases | [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) separates the latest filing from earlier [inbox attempts](2026-12-20-dearbuild/inbox-and-launch.md), even after removal. The [simulated handoff](2026-12-20-dearbuild/routing-conditional-handoff.md) accepted one request from two competing consumers. The [impact preview](2026-12-19-dearbuild/release-impact-preview.md) traced source changes across two inventories. | Test recovery across a real process restart before connecting a harness. Preserve Product links at each publication. Check behavior separately. |
 | 5. Onboarding | The database restricts access to the private pilot project. | Demonstrate isolation and recovery with a second synthetic project before onboarding. |
 
@@ -92,13 +92,17 @@ Land dependent changes only after the parent change passes review. Parallel task
 
 The [launch prototype](2026-12-20-dearbuild/review-accessible-launch.md) completed 24 keyboard and pointer launches. The [two owner routes](2026-12-20-dearbuild/saved-comments-proxy.md) passed both local web slots. The [Review handler](2026-12-20-dearbuild/launch-http.md) accepts one-use reservations only with injected server evidence. The [reserved note service](2026-12-20-dearbuild/reserved-note.md) checks the original publication and its deployment generation on saves and retries. A rollback to identical files must use a new generation.
 
+The [reserved browser test](2026-12-20-dearbuild/reserved-browser.md) opens a new Library tab and ends a verified session using the private handler and disposable PostgreSQL. A separate Next.js fixture verified 24 keyboard and pointer launches. Chrome can repeat a POST after a lost reply. Count requests at the browser and server separately. Require one accepted reservation and reject every duplicate. Never retry under a different launch protocol.
+
+The [proxy test](2026-12-20-dearbuild/review-runtime.md#combined-https-run) verified both local web slots with Caddy and Next.js. Forwarding the public port for Review alone let the reservation start. The Library render still failed. The test needed verified forwarding for both exact POST targets. The current application denies access without independent evidence.
+
 The [reserved note HTTP test](2026-12-20-dearbuild/reserved-note-http.md) follows one request from launch to owner history. An interrupted reply left one original note. An exact retry recovered the original receipt. Ending the session blocked another retry. The owner could still read the note in DearBuild. No task, conversation, assignment, decision or delivery appeared. The test supplied the capture and release evidence. Production supplies neither.
 
 | Step | Model | Acceptance before live Review |
 | --- | --- | --- |
-| 3.2i | A | Connect the browser to the reservation handler in isolation. Open a blank tab during activation. Exchange the reference once. Test keyboard, pointer, tab replacement and cancellation. |
-| 3.2j1 | A | Exercise the private handler through Caddy and stock Next.js on both local web slots. Check disabled behavior, original request details and forwarding. |
-| 3.2j2 | A | Connect the browser, Library render, picker and save in an isolated rehearsal. Verify that ordinary sessions receive no Review client or proof. Follow one saved comment back to the original owner. |
+| 3.2j1b | A | Apply the verified port rule to the two exact POST targets. Test the actual template on both slots. Preserve ordinary Studio navigation and reject conflicting forwarding. |
+| 3.2j2a | A | Connect the reserved Library tab to the picker, editor and save handler in isolation. Lose one reply. Retry explicitly and verify one original note in owner history. |
+| 3.2j2b | A | Repeat through the proxy and stock Next.js on each web slot. Verify ordinary Library visits receive no Review code or proof. Check redirects, denial, active sessions and asset isolation. |
 | 3.2k | A | Check the original request, serving artifact and active generation independently. Serialize saves with release switches and rollback. Drain old tickets before changing protocols. |
 | 3.4b2d3 | A | State what the browser attests and what the server verifies. Test a closed or replaced tab and a release switch during a save. Keep saves closed without an agreed capture contract. |
 
@@ -108,17 +112,16 @@ The two comment views answer different questions. [Saved comments](2026-12-20-de
 
 The [paging test](2026-12-20-dearbuild/feature-comments-paging.md) followed 45 observations with identical timestamps across pages of 20, 20 and 5. Each request checks current access and assignment. A page can contain no usable references and still have a next page. A changed server instance requires a fresh first page.
 
-| Step | Model | Remaining acceptance checks |
-| --- | --- | --- |
-| 3.5e4 | S | Add controls for older and newer results. Return to the same entry after opening an original. Preserve drafts and keyboard focus. Refresh the list if a selection changes. |
+The [Filed comments controls](2026-12-20-dearbuild/feature-comments-paging-view.md) move between older and newer results. Opening a comment checks its page again. The owner can return to the same row. The browser test opened the original on page three through the real handlers. The database stayed unchanged.
 
 The [Library example](2026-12-20-dearbuild/review-guidance.md) starts with a private comment about duplicate URLs. The owner writes separate project feedback and proposes a rule to reuse an existing source and keep human notes. The original test uses independent calls to show how the accepted rule, reason and two citations reach an agent. The private comment and goal stay out of the briefing.
 
 The [new service](2026-12-20-dearbuild/guidance-service.md) saves both project entries and the [private consent record](2026-12-20-dearbuild/guidance-consent-storage.md) in one transaction. The original owner reviews the exact text, audience and filing before confirmation. The service leaves the rule pending. An exact retry can recover a receipt after a correction. That receipt confirms the earlier submission only. No application endpoint calls the service.
 
+The [application guard](2026-12-20-dearbuild/guidance-write-guard.md) blocks ordinary Product actions on a proposal that cites linked feedback. The original handler accepted a linked proposal even after the owner changed its filing. A pre-consent client with database insert privileges still reproduced the bypass. Keep the service disconnected until the database and owner review checks pass.
+
 | Step | Model | Acceptance before connecting the action |
 | --- | --- | --- |
-| 3.5f4a | A | Block ordinary edits, approvals and reuse of linked feedback that would bypass private review. Verify that independent decisions still work. |
 | 3.5f4b | A | Test old writers and rollback privileges against linked drafts. Enforce the boundary in the database where older writers can bypass it. Verify recovery. |
 | 3.5f4c | A | Require the original owner to accept the exact draft separately. Recheck the latest filing, identity, citations and current decision after waits. Preserve accepted rules until explicit supersession. |
 | 3.5f4d | A | Connect private review and confirmation to a disabled handler. Verify origin, current authority, receipt recovery and rejection after correction or removal. |

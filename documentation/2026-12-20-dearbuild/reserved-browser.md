@@ -64,3 +64,9 @@ python3 scripts/local-heavy-work.py run build nice -n 18 zsh "${script:?missing 
 git diff --check
 git diff --cached --check
 ```
+
+## Combined browser verification
+
+The combined run included the client from `afdc596d` and the [reserved note handler](reserved-note-http.md). The archive used the procedure above with the Review POST handler and the reserved note, note history, history API and document binding database suites added to strict TypeScript. Run those four suites with the existing launch handler and browser tests.
+
+**236 tests passed with zero skips.** The browser completed a reserved session through End. The handler saved and recovered a note separately. This check did not save a comment through the reserved browser tab. The [Caddy fixture](review-runtime.md#combined-https-run) used an HTTP client and synthetic capture in a separate run.
