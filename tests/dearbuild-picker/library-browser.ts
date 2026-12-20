@@ -25,7 +25,9 @@ const mocks: Record<string, string> = {
   "./knowledge-erasure-control": `export function KnowledgeErasureControl() { return null; }`,
 };
 
-export async function libraryFixtureHtml(entry: "library-pin" | "library-selection" | "review-note-transport",
+type LibraryBrowserEntry = "library-pin" | "library-selection" | "library-reopen";
+
+export async function libraryFixtureHtml(entry: LibraryBrowserEntry | "review-note-transport",
   overrides: Record<string, string> = {}) {
   const modules = { ...mocks, ...overrides };
   const [bundle, tokens, form, globals, picker] = await Promise.all([
@@ -64,7 +66,7 @@ export async function libraryFixtureHtml(entry: "library-pin" | "library-selecti
     <script>${bundle.outputFiles[0].text.replaceAll("</script", "<\\/script")}</script></body></html>`;
 }
 
-export function libraryBrowser(entry: "library-pin" | "library-selection") {
+export function libraryBrowser(entry: LibraryBrowserEntry) {
   let browser: Browser | undefined;
   let html: string;
 
