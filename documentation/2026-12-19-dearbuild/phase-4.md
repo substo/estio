@@ -269,3 +269,20 @@ The combined run at `96a8377d` passed 65 checks with zero skips and focused stri
 - If the same conflict still applies, show it with its citations. If any citation or outcome changed, present the new result first. A different conflict requires another explicit choice.
 - Clear old details on a failed check, access loss, a change of edition or a hidden tab. Keep the question and unrelated edits intact. Reject delayed replies from the earlier view.
 - Identify the result as the last check. This interaction cannot guarantee continuous updates in an idle browser. Keep the comparison read-only. No background polling or live evidence collection is necessary for this test.
+
+## 4.5d5 — Offer the comparison in the normal Workspace
+
+The [Workspace read](../2026-12-20-dearbuild/publication-availability.md) and [Product screen](../2026-12-20-dearbuild/publication-workspace.md) now use the same availability flag. Only the exact boolean `true` shows **Compare source changes**. The first read-only trial omits it. The server checks the original administrator, active session and pilot membership. It reads no historical observations during this check.
+
+1. Open **Compare source changes**. Choose an edition. Neither step requests the comparison.
+2. Choose **Read comparison**. The private request checks access again. The server selects the two observations. Product validates the reply for that edition.
+3. Check what happens when the Workspace refreshes. If availability ends or the refresh fails, the comparison closes. A delayed result cannot reopen it. The filter and unsent process draft remain.
+4. An explicit 401 or 403 from the comparison closes the entire private Workspace. This also applies after the owner has closed the dialog.
+
+A successful refresh with uninterrupted availability keeps the open result. It does not retrieve the observations again. Use **Refresh comparison** to get the latest server selection. The browser can delay the normal 15-second Workspace check. Loss of membership alone sends no immediate notice to an idle tab.
+
+### Combined verification
+
+At `737bb479`, all 90 tests passed with zero skips. Focused strict TypeScript and Git whitespace checks passed. The [isolated checks](combined-checks.md) included availability, both private handlers, access and account changes, rollback, restored owner lookup, comparison contracts and both browser views.
+
+The server tests used disposable PostgreSQL and simulated sign-in. The Workspace browser tests intercepted HTTP. The separate rollback browser test used its fixture reader. Step 4.5d6 must join the normal Workspace and both handlers in one browser test. No production settings, keys or permissions changed.
