@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { build } from "esbuild";
+import { promisify } from "node:util";
+import { taskRepo } from "./chat-task-repo.test.fixture";
+import { createHash, randomBytes } from "node:crypto";
+import { writeFileSync, chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
+import { workerStorage, privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import { connectT3, openT3 } from "./t3-mcp";
 
 const scope = "orchestration:read orchestration:operate";
@@ -310,4 +313,70 @@ test("missing, unsafe, expired, wrong-origin and remote runtime credentials make
   await assert.rejects(openT3(directory), /Cannot read the private/);
   writePrivateJson(runtime, { origin: "http://localhost:3773" }, "replace");
   await assert.rejects(openT3(directory), /Cannot verify/);
+});
+
+test("Bundled Mac preflight reads T3 metadata and checks the web release without a poll or send", async t => {
+  const {root,checkout,directory: scratch}=taskRepo(t);
+  const calls:string[]=[];
+  const {origin}=await fixture(t, async(req,res)=>{
+    assert.equal(req.url,"/mcp");
+    assert.equal(req.headers.authorization,"Bearer "+sampleToken);
+    if(req.method==="GET") return res.writeHead(405).end();
+    if(req.method==="DELETE") return res.writeHead(204).end();
+    const message=JSON.parse(await body(req));
+    const reply=(result:unknown)=>json(res,{jsonrpc:"2.0",id:message.id,result});
+    if(message.method==="initialize") return reply({
+      protocolVersion:responseVersion,serverInfo:{name:"fixture",version:"1"},capabilities:{tools:{}},
+    });
+    if(message.method==="notifications/initialized") return res.writeHead(202).end();
+    assert.equal(message.method,"tools/call");
+    const tool=message.params.name;
+    calls.push(tool);
+    assert.ok(["t3_project_list","orchestrator_capabilities"].includes(tool));
+    reply({content:[],structuredContent:tool==="t3_project_list" ?
+      {projects:[{id:"fixture",workspaceRoot:root}],nextCursor:null} :
+      {providers:[{providerInstanceId:"codex",models:["gpt-6.2-sol","gpt-6.3-astra"].map(id=>({
+        id,options:[{id:"reasoningEffort",values:["low","medium","high"]}],
+      }))}]}});
+  });
+  const home=process.env.HOME!;
+  const dir=path.join(workerStorage({HOME:home}).checkpointDir,"ask-ai");
+  saveCredential(dir,path.join(dir,"t3-mcp-oauth.json"),origin);
+  const bundle=path.join(scratch,"owner-chat.cjs"), stub=path.join(scratch,"web.cjs");
+  await build({entryPoints:["scripts/build/owner-chat.ts"],bundle:true,format:"cjs",platform:"node",outfile:bundle});
+  writeFileSync(stub,`
+    const assert=require("node:assert/strict");
+    Object.defineProperty(process,"platform",{value:"darwin"});
+    let requests=0;
+    globalThis.fetch=async (url,options)=>{
+      assert.equal(options.redirect,"error");
+      if(++requests===1) {
+        assert.equal(url,"https://estio.co/api/version");
+        assert.equal(options.headers,undefined);
+        return Response.json({buildId:"fixture-release"});
+      }
+      assert.equal(requests,2);
+      assert.equal(url,"https://estio.co/api/build/chat-relay");
+      assert.equal(options.headers.Authorization,"Bearer "+process.env.DEARBUILD_CHAT_RELAY_SECRET);
+      const data=JSON.parse(options.body);
+      assert.equal(data.action,"preflight");
+      assert.equal(data.taskProtocol,2);
+      assert.equal(data.routes.length,6);
+      return Response.json({buildId:"fixture-release",taskProtocol:2,models:["gpt-6.2-sol"],
+        routes:data.routes,queued:0,sending:0,expired:0});
+    };
+  `);
+  const secret=randomBytes(32).toString("hex");
+  const {stdout,stderr}=await promisify(childProcess.execFile)(process.execPath,
+    ["--require",stub,bundle,"--preflight","fixture-release"],{
+      cwd:scratch,timeout:20000,env:{
+        PATH:process.env.PATH,HOME:home,GIT_ALLOW_PROTOCOL:"",DEARBUILD_CHAT_RELAY_SECRET:secret,
+        DEARBUILD_CHAT_TASKS_ENABLED:"1",DEARBUILD_CHAT_MODELS:"gpt-6.2-sol",
+        DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",DEARBUILD_T3_PROJECT:"fixture",
+        DEARBUILD_T3_ROOT:root,DEARBUILD_CHAT_CHECKOUT:checkout,
+      },
+    });
+  assert.match(stdout,/fixture-release matches/);
+  assert.deepEqual(calls,["t3_project_list","orchestrator_capabilities"]);
+  for(const value of [sampleToken,secret,scratch,origin]) assert.ok(!(stdout+stderr).includes(value));
 });

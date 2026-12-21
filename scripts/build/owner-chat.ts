@@ -18,7 +18,7 @@ async function main() {
     throw new Error("Specify --connect, --check, --preflight BUILD_ID, --once or --run.");
   }
   const directory = path.join(workerStorage(process.env).checkpointDir, "ask-ai");
-  privateDirectory(directory);
+  privateDirectory(directory, mode !== "--preflight");
   if (mode === "--connect") {
     console.log("Review the DearBuild request on this Mac in the next three minutes.");
     await connectT3(directory);

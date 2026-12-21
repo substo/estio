@@ -4,7 +4,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { needsChild, reportText, routeIds, type Report } from "@/lib/build/chat-task";
+import { defaults, needsChild, reportText, routeIds, type Report } from "@/lib/build/chat-task";
 import { inspectInquiry } from "../../../scripts/build/chat-inquiry";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -22,6 +22,12 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.ok(!("relayIssue" in legacy));
   const upgrade = await (await post({ action:"list" }, "v2")).json();
   assert.equal(upgrade.relayIssue, "upgrade");
+  const staleSend = {
+    action:"send", threadId:randomUUID(), turnId:randomUUID(), previous:null, model, app:"estio", product:null,
+    question:"Review the Platform layout", task:{stage:"plan",planner:true,
+      options:{execution:"adaptive",mode:"review",models:defaults,push:false}},
+  };
+  assert.equal((await post(staleSend,"v2")).status,409);
   const { page: old } = await session(390);
   await old.getByText("Questions work. Update or enable tasks on the Mac relay.").waitFor();
   const draft = old.getByRole("textbox", { name: "Question", exact: true });
@@ -34,6 +40,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await draft.inputValue(), "https://estio.co/admin/platform");
   assert.ok(await old.getByRole("button", { name:"Create plan" }).isEnabled());
   await old.close();
+  // A rollback or policy change while an owner has the composer open must
+  // reject the previously offered plan without creating a turn.
+  const allowed = process.env.DEARBUILD_CHAT_TASK_MODELS!;
+  process.env.DEARBUILD_CHAT_TASK_MODELS = model;
+  try {
+    assert.equal((await post(staleSend,"v2")).status,409);
+    assert.deepEqual((await (await post({ action:"list" },"v2")).json()).routes,[]);
+  } finally { process.env.DEARBUILD_CHAT_TASK_MODELS = allowed; }
+  await relay({...poll,taskProtocol:undefined});
+  assert.equal((await post(staleSend,"v2")).status,409);
+  assert.equal(await db.buildChatTurn.count(),0);
   // A task-only Mac must still support the owner’s review flow. The older
   // protocol cannot advertise task routes and must not enable chat instead.
   const onlyTask = { ...poll, models: ["gpt-6.3-astra"] };
