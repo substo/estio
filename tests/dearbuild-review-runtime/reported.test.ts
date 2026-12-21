@@ -33,7 +33,7 @@ test("stock Next pages, server listener, real Review handler and release gate",a
       DEARBUILD_REVIEW_ENVIRONMENT:"production",DEARBUILD_REPORTED_SELECTION_ENABLED:"1",
       DEARBUILD_REVIEW_INGRESS_PUBLIC_KEY:publicKey.export({format:"der",type:"spki"}).toString("base64url"),
       ...(port===3002 && {DEARBUILD_OWNER_LOOKUP_ONLY:"1",DEARBUILD_OWNER_REPORTED_ENABLED:"1",DEARBUILD_OWNER_HISTORY_ENABLED:"1"}),
-      DEARBUILD_REPORTED_LAUNCH_KEY:random()},"127.0.0.1");
+      DEARBUILD_REVIEW_DB_PASSWORD:random(), DEARBUILD_REPORTED_LAUNCH_KEY:random()},"127.0.0.1");
     for (let attempts=0;attempts<100 && !existsSync(startup);attempts++) await wait(50);
     const generation=await open(ticket);
     const upstream=tls ? await proxy(t,fixture,port,"candidate") : undefined;

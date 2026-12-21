@@ -2,7 +2,7 @@ import "server-only";
 import type { Wire } from "../auth/review-wire";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import db from "../db";
+import { reviewDatabase } from "./review-database";
 import { publication, type Publication } from "./release-publication";
 import { samePublication } from "./review-document-evidence";
 
@@ -17,7 +17,7 @@ const admission = z.object({
 export async function readReviewPublication(readServing: () => Promise<Publication | null>, tx?: Prisma.TransactionClient) {
   try {
     if (tx !== undefined && (!tx || "$transaction" in tx)) return null;
-    const rows = await (tx ?? db).$queryRaw<{ sample: unknown }[]>`
+    const rows = await (tx ?? reviewDatabase()).$queryRaw<{ sample: unknown }[]>`
       SELECT review_admission.sample(${tx !== undefined}) AS sample`;
     if (rows.length !== 1) return null;
     const current = admission.parse(rows[0].sample);
@@ -33,7 +33,7 @@ export async function readReviewPublication(readServing: () => Promise<Publicati
 // A network retry needs fresh ingress evidence, even for an identical Note.
 export async function consumeIngressProof({generation, nonce, issued}: Wire) {
   try {
-    const rows = await db.$queryRaw<{ claimed: boolean }[]>`
+    const rows = await reviewDatabase().$queryRaw<{ claimed: boolean }[]>`
       SELECT review_admission.claim_ingress(${generation}, ${nonce}, ${BigInt(issued)}) AS claimed`;
     return rows.length === 1 && rows[0].claimed === true;
   } catch { return false; }

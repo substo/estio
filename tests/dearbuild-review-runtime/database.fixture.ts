@@ -48,7 +48,17 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     FROM "User" u JOIN "BuildProjectMember" m ON u.id=m."userId" CROSS JOIN "Location" l
     WHERE u."platformRole"='PLATFORM_ADMIN' AND l."isPlatformMaster" AND u."authRealm"=l."authRealm"`).toString().trim();
   assert.ok(snapshot === "private-admin|private-location|OWNER|0");
-  const ready = JSON.stringify({ database: hash(url), version: 1, verified: true,
+  // The actual web login cannot sample the gate or write a Review ticket.
+  // The signed operation needs its own login, including in the real transaction.
+  const webUrl = browser === "reported" ? url.replace("estio_review_app@", "serving@") : url;
+  if (browser === "reported") {
+    sql("-c", `GRANT USAGE ON SCHEMA studio TO serving;
+      GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser",
+        "User", "BuildProjectMember", "BuildProject", "BuildEdition", "BuildOrigin" TO serving;
+      REVOKE ALL ON "BuildReviewLaunch", "BuildReviewTicket", "BuildReviewNote" FROM serving`);
+    assert.equal(sql("-Atc", "SELECT has_schema_privilege('serving','review_admission','USAGE')").toString().trim(),"f");
+  }
+  const ready = JSON.stringify({ database: hash(webUrl), version: 1, verified: true,
     migrationDigest: hash(schema), copyDigest: hash(snapshot) });
   const operator = new PrismaClient({ datasourceUrl: url.replace("estio_review_app@", "estio_review_operator@") });
   t.after(() => operator.$disconnect());
@@ -95,5 +105,5 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     }
     return { publication, ticket, open, close };
   }
-  return { fixture, db, sql, url, ready, prepare };
+  return { fixture, db, sql, url:webUrl, ready, prepare };
 }

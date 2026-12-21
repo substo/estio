@@ -9,7 +9,7 @@ import { ACTIVE_LOCATION_COOKIE } from "../auth/active-location";
 import { reportHeader, reviewEnabled, reviewInput, sameReviewHeaders } from "../auth/dearbuild-review-http";
 import { getHostBrandConfig, resolveHostBrand } from "../auth/host-brand";
 import { resolveTenantContext } from "../auth/tenant-context";
-import db from "../db";
+import { reviewDatabase } from "./review-database";
 import { getStudioAccess } from "../studio/access";
 import { requestParams } from "./http";
 import { reviewPageActor, reviewProject, reviewRequestActor } from "./owner-review-access";
@@ -172,9 +172,9 @@ export async function checkReviewHostAccess(userId: string, locationId: string, 
   const studio = await studioContext(actor, locationId);
   requireReview(renderedRole === undefined || studio.role === renderedRole);
   const scope = { actor, locationId, target: pilot, ...studio };
-  const initial = await authorityRows(db, scope, "host");
-  await checkOperator(db, actor, "before");
-  sameRows(initial, await authorityRows(db, scope, "host"));
+  const initial = await authorityRows(reviewDatabase(), scope, "host");
+  await checkOperator(reviewDatabase(), actor, "before");
+  sameRows(initial, await authorityRows(reviewDatabase(), scope, "host"));
 }
 
 async function verifyRows(tx: Prisma.TransactionClient, binding: TicketBinding, lock: boolean,
@@ -199,7 +199,7 @@ async function requestBinding(request: Request): Promise<Verified> {
   requireReview(actor.clerkUserId === userId);
   const studio = await studioContext(actor, locationId);
   const binding = { request, actor, sessionId, locationId, target: pilot, ...studio };
-  return { ...binding, ...await authorityRows(db, binding, "before") };
+  return { ...binding, ...await authorityRows(reviewDatabase(), binding, "before") };
 }
 
 export async function getReviewAuthority(request: Request): Promise<ReviewAuthority> {
@@ -208,7 +208,7 @@ export async function getReviewAuthority(request: Request): Promise<ReviewAuthor
     // Keep streamed input outside the transaction. A wait cannot replace the
     // original membership with another row under the same key.
     await readOwnerRequest(request, targetBody);
-    await verify(db, verified, false);
+    await verify(reviewDatabase(), verified, false);
     const context = Object.freeze({}) as ReviewAuthority;
     issued.set(context, verified);
     return context;
@@ -251,7 +251,7 @@ async function guarded(binding: Verified,
   await sameSession(binding);
   const studio = await studioContext(binding.actor, binding.locationId);
   requireReview(studio.access === binding.access && studio.role === binding.role && studio.scope === binding.scope);
-  const window = await db.$transaction(async tx => {
+  const window = await reviewDatabase().$transaction(async tx => {
     await verify(tx, binding, false);
     const validity = await operation(tx, binding);
     await verify(tx, binding, true);
@@ -266,7 +266,7 @@ async function guarded(binding: Verified,
   // stays spent even if the caller never receives its session.
   if (window) {
     await recheck?.("delivery");
-    await requireLive(db, window);
+    await requireLive(reviewDatabase(), window);
     await sameSession(binding);
   }
 }
@@ -410,12 +410,12 @@ export async function openLibraryReviewDocument(page: LibraryReviewPage, read: R
     const studio = await studioContext(actor, hint.location);
     requireReview(studio.role === page.access.role);
     const base = { actor, target: pilot, locationId: hint.location, sessionId: hint.session, ...studio };
-    const binding = { ...base, ...await authorityRows(db, base, "before", "read") };
+    const binding = { ...base, ...await authorityRows(reviewDatabase(), base, "before", "read") };
     const scope = documentScope(binding);
     const opening = await openingPublication(read, scope);
     const reference = randomBytes(32).toString("hex");
     const key = documentKey(binding, reference, opening);
-    const window = await db.$transaction(async tx => {
+    const window = await reviewDatabase().$transaction(async tx => {
       const validity = await insertTicket(tx, key);
       await verifyRows(tx, binding, true, "read");
       requireReview(samePublication(opening, await openingPublication(read, scope)));
@@ -424,8 +424,8 @@ export async function openLibraryReviewDocument(page: LibraryReviewPage, read: R
     }, { isolationLevel: "ReadCommitted" });
     requireReview(samePublication(opening, await openingPublication(read, scope)));
     requireReview(isDeepStrictEqual(hint, await getReviewHostHint(page)));
-    await verifyRows(db, binding, false, "read");
-    await requireLive(db, window);
+    await verifyRows(reviewDatabase(), binding, false, "read");
+    await requireLive(reviewDatabase(), window);
     requireReview(reviewEnabled());
     return delivery(reference);
   } catch {
@@ -463,7 +463,7 @@ async function launchAction(request: Request, action: "begin" | "cancel" | "coll
     const binding = await requestBinding(request);
     const admission = await launchAdmission(documentScope(binding), action, deps.read);
     const { commitment, renderId } = await launchBody(request, action);
-    await verify(db, binding, false);
+    await verify(reviewDatabase(), binding, false);
     const key = launchKey(binding, commitment, deps.key, reported, admission);
     let reference: string | undefined;
     await guarded(binding, async tx => {
@@ -476,7 +476,7 @@ async function launchAction(request: Request, action: "begin" | "cancel" | "coll
     }, async (phase, tx) => {
       await admission.recheck(tx);
       await launchRequest(request, action);
-      if (phase === "delivery") await verify(db, binding, false);
+      if (phase === "delivery") await verify(reviewDatabase(), binding, false);
     });
     requireReview(reviewEnabled() && !request.signal.aborted);
     if (reference) return delivery(reference);
@@ -509,11 +509,11 @@ export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: L
     const studio = await studioContext(actor, host.location);
     requireReview(studio.role === host.role);
     const base = { actor, target: pilot, locationId: host.location, sessionId: host.session, ...studio };
-    const binding = { ...base, ...await authorityRows(db, base, "before", "read") };
+    const binding = { ...base, ...await authorityRows(reviewDatabase(), base, "before", "read") };
     const admission = await launchAdmission(documentScope(binding), "render", deps.read);
     requireReview(admission.commitment);
     const key = launchKey(binding, admission.commitment, deps.key, reported, admission);
-    const { renderId, window } = await db.$transaction(async tx => {
+    const { renderId, window } = await reviewDatabase().$transaction(async tx => {
       const consumed = await consumeLaunch(tx, key);
       const reference = launchMac(deps.key, "reference", key.binding, consumed.renderId);
       const document = documentKey(binding, reference, admission.opening, admission.generation, reported);
@@ -526,8 +526,8 @@ export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: L
     }, { isolationLevel: "ReadCommitted" });
     await admission.recheck();
     requireReview(isDeepStrictEqual(host, await reservedHost(page)));
-    await verifyRows(db, binding, false, "read");
-    await requireLive(db, window);
+    await verifyRows(reviewDatabase(), binding, false, "read");
+    await requireLive(reviewDatabase(), window);
     requireReview(reviewEnabled());
     return renderId;
   } catch {
@@ -552,7 +552,7 @@ async function documentInput(request: Request, action: "exchange" | "note", repo
 // Plain reads only. A note transaction already holds its own session lock.
 // Never acquire an independent lock behind a queued End from this callback.
 async function checkOpening(binding: Verified, tab: string, session: string, publication: Publication, generation?: string,
-  client: Prisma.TransactionClient = db) {
+  client: Prisma.TransactionClient = reviewDatabase()) {
   const key = ticket(binding, "session", tab, session);
   const digest = openingDigest(session, key.verifier, publication, generation);
   const rows = await client.$queryRaw<{ issuedAt: Date; now: Date }[]>`
@@ -597,7 +597,7 @@ async function exchangeDocument(request: Request, reference: string,
     const issue = documentGrantProof(launch, documentCommitment(reference, proof), reported);
     const binding = await requestBinding(request);
     await readOwnerRequest(request, targetBody);
-    await verify(db, binding, false);
+    await verify(reviewDatabase(), binding, false);
     const scope = documentScope(binding);
     const admission = evidence.mode !== "initial" ? await launchAdmission(scope, "exchange", evidence.read)
       : await initialAdmission(scope, evidence.read);
@@ -608,7 +608,7 @@ async function exchangeDocument(request: Request, reference: string,
       const latest = await documentInput(request, "exchange");
       requireReview(latest.reference === reference && latest.launch === launch && latest.proof === proof && latest.secret === grant);
       if (phase === "delivery") {
-        await verify(db, binding, false);
+        await verify(reviewDatabase(), binding, false);
         await checkOpening(binding, tab, session, opening, generation);
       }
     };
@@ -641,11 +641,11 @@ export async function readLibraryReviewOpening(request: Request, sessionBinding:
     requireReview(isDeepStrictEqual(scope, expected));
     const opening = await currentPublication(read, scope);
     await checkOpening(binding, tab, session, opening);
-    await verify(db, binding, false);
+    await verify(reviewDatabase(), binding, false);
     requireReview(samePublication(opening, await currentPublication(read, scope)));
     const latest = await documentInput(request, "note");
     requireReview(latest.launch === launch && latest.proof === proof && latest.secret === session);
-    await verify(db, binding, false);
+    await verify(reviewDatabase(), binding, false);
     await checkOpening(binding, tab, session, opening);
     return Object.freeze(opening);
   } catch {
@@ -709,7 +709,7 @@ async function noteCapture(binding: Verified, bytes: Uint8Array, credentials: Aw
     await reservedNoteHeaders(request);
     const latest = await documentInput(request, "note", reported);
     requireReview(latest.secret === session && launchProof(latest.launch, latest.proof, reported) === tabProof);
-    await verify(tx ?? db, binding, false);
+    await verify(tx ?? reviewDatabase(), binding, false);
     await checkOpening(binding, tabProof, session, capture.release, capture.generation, tx);
   }
   await check();
@@ -727,7 +727,7 @@ async function submitNote(request: Request, source: NoteSource) {
     const { tabProof, session } = credentials;
     const binding = await requestBinding(request);
     const bytes = await readOwnerRequestBytes(request);
-    await verify(db, binding, false);
+    await verify(reviewDatabase(), binding, false);
     const { actor, target } = binding;
     const projectId = projectIdOf(reviewProject(actor, "write"));
     const reviewerId = actor.internalUserId;

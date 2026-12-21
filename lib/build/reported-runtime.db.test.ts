@@ -110,6 +110,40 @@ test("the actual page and POST require a signed request for this release", { ski
   }
   const post=(action:string, bytes=body, options:Change={})=>POST(incoming(action,bytes,options).req);
   await publish(blue);
+  const {reviewDatabase}=await import("./review-database");
+  const password=random();
+  const oldPassword=process.env.DEARBUILD_REVIEW_DB_PASSWORD;
+  process.env.DATABASE_URL=url.replace("estio_review_app@","serving@");
+  delete process.env.DEARBUILD_REVIEW_DB_PASSWORD;
+  await t.test("reported admission never uses the general pool or a replaced credential", async()=>{
+    const dashboard={path:"/dearbuild",searchParams:{}} as const;
+    incoming("open","");
+    assert.equal(await reportedDocument(dashboard),null);
+    assert.throws(reviewDatabase);
+    process.env.DEARBUILD_REVIEW_DB_PASSWORD=process.env.DEARBUILD_REPORTED_LAUNCH_KEY;
+    assert.throws(reviewDatabase);
+    process.env.DEARBUILD_REVIEW_DB_PASSWORD=password;
+    const source=process.env.DATABASE_URL!;
+    for(const bad of [url,source+"&schema=other",source+"&schema=public&schema=public",source+"&pgbouncer=true"]) {
+      process.env.DATABASE_URL=bad;
+      assert.throws(reviewDatabase);
+    }
+    process.env.DATABASE_URL=source;
+    const client=reviewDatabase();
+    t.after(()=>client.$disconnect());
+    const [row]=await client.$queryRaw<{login:string}[]>`SELECT session_user::text AS login`;
+    assert.equal(row.login,"estio_review_app");
+    process.env.DEARBUILD_REVIEW_DB_PASSWORD=random();
+    incoming("open","");
+    assert.equal(await reportedDocument(dashboard),null);
+    process.env.DEARBUILD_REVIEW_DB_PASSWORD=password;
+    assert.equal(client,reviewDatabase());
+  });
+  t.after(()=>{
+    process.env.DATABASE_URL=url;
+    if(oldPassword===undefined) delete process.env.DEARBUILD_REVIEW_DB_PASSWORD;
+    else process.env.DEARBUILD_REVIEW_DB_PASSWORD=oldPassword;
+  });
   await t.test("the home request is private, signed, current and single use",async()=>{
     const dashboard={path:"/dearbuild",searchParams:{}} as const;
     incoming("open","",{token:"fake"});
