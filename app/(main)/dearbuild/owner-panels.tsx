@@ -192,6 +192,7 @@ function WorkDetails({ item }: { item: PanelWorkItem }) {
       <DisclosureArrow />
     </summary>
     <div className="space-y-3 px-3 pb-3 text-sm text-form-body">
+      {item.status==="external-review" && <p className="text-form-muted">This is a report from another workflow. Open the task in Chats to review an Ask AI plan.</p>}
       {story && <div>
         {story.area && <p className="mb-1 text-xs font-medium text-form-muted">{story.area}</p>}
         <p>{story.concept}</p>

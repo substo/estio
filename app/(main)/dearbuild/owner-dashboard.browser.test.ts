@@ -204,25 +204,30 @@ for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a
 test("pilot proposals open only on request and return focus when closed", async t => {
   const { page, calls } = await dashboard(t, 390);
   const needsYou = page.locator('section[aria-labelledby="owner-needs-you"]');
-  await needsYou.getByText("Pilot proposals").waitFor();
+  const rules=page.getByRole("region",{name:"Product guidance",exact:true});
+  await rules.getByText("Product rules").waitFor();
+  assert.equal(await needsYou.getByRole("button",{name:"View suggestions"}).count(),0);
   assert.equal(calls.filter(call => call.path === "/api/build/pilot-setup").length, 0);
-  const opener = needsYou.getByRole("button", { name: "Review decisions" });
+  const opener = rules.getByRole("button", { name: "View suggestions" });
   await opener.press("Enter");
-  const proposals = needsYou.locator("summary").filter({ hasText: "Review 1 proposed decisions" });
-  await proposals.press("Enter");
-  await needsYou.locator("summary").filter({ hasText: "Import video · Shared" }).press("Enter");
-  await needsYou.getByText(setup.decisions[0].text, { exact: true }).waitFor();
+  await rules.getByText("1 suggestion left · 0 recorded").waitFor();
+  await rules.getByText(/Approving a rule starts no work/).waitFor();
+  await rules.locator("summary").filter({ hasText: "Import video · Shared" }).press("Enter");
+  await rules.getByText(setup.decisions[0].text, { exact: true }).waitFor();
   assert.equal(await button(page, "Approve my decision").count(), 0);
   assert.deepEqual(calls.filter(call => call.path === "/api/build/pilot-setup").map(call => call.input), [{ action: "preview" }]);
-  await button(page, "Close setup").press("Enter");
-  await page.waitForFunction(() => document.activeElement?.textContent === "Review decisions");
+  await button(page, "Close suggestions").press("Enter");
+  await page.waitForFunction(() => document.activeElement?.textContent === "View suggestions");
+  await button(page,"Playbook").press("Enter");
+  await rules.getByRole("button",{name:"View suggestions"}).waitFor();
+  assert.equal(calls.filter(call=>call.path==="/api/build/pilot-setup").length,1);
 });
 
 test("an empty dashboard keeps setup available without an empty search form", async t => {
   const { page } = await dashboard(t, 390, []);
   await page.getByText("No confirmed products yet.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("searchbox").count(), 0);
-  await page.getByRole("region", { name: "Needs you" }).getByRole("button", { name: "Set up pilot" }).waitFor();
+  await page.getByRole("region", { name: "Product guidance" }).getByRole("button", { name: "Set up pilot" }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
 });
 

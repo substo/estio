@@ -233,7 +233,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
 
   const tasks = (session.snapshot?.threads ?? []).filter(t => t.task && t.task.state !== "done" &&
     (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
-    .sort((a,b) => b.updated.localeCompare(a.updated));
+    .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
+      b.updated.localeCompare(a.updated));
   const taskList = navigate && tasks.length > 0 && <section aria-label="Active tasks" className={view === "work" ? panel : "border-t border-form-line pt-3"}>
     <h3 className="font-semibold">Active tasks</h3>
     <ul className="divide-y divide-form-line" aria-live="polite">

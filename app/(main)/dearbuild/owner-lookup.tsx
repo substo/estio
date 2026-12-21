@@ -58,6 +58,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
   const [draft, setDraft] = useState("");
   const [previewVersion, setPreviewVersion] = useState(0);
+  const [ruleVersion, setRuleVersion] = useState(0);
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
@@ -245,27 +246,32 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
       </div>
 
       <div hidden={!workView} className="min-w-0">
-        <section aria-labelledby={view === "home" ? "owner-needs-you" : undefined}
-          className="space-y-2 rounded-form-block border border-form-line bg-form-surface p-3 sm:space-y-3 sm:p-4">
-          {view === "home" && <div className="flex items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-notice-bg text-form-notice">
-              <ClipboardCheck className="size-4" aria-hidden="true" />
-            </span>
-            <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
-          </div>}
-          {workView && <OwnerPanels view={workView} app={app} tools={{
-            history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
-            delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
-            guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
-            comparison: !!catalog.publicationComparison,
-          }} />}
-          {pilotSetup && <div hidden={view !== "home" && view !== "settings"}>
+        <div className="space-y-2 rounded-form-block border border-form-line bg-form-surface p-3 sm:space-y-3 sm:p-4">
+          <section aria-labelledby={view === "home" ? "owner-needs-you" : undefined} className="space-y-2">
+            {view === "home" && <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-form-notice-bg text-form-notice">
+                <ClipboardCheck className="size-4" aria-hidden="true" />
+              </span>
+              <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
+            </div>}
+            {workView && <OwnerPanels key={workView==="playbook"?ruleVersion:0} view={workView} app={app} tools={{
+              history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
+              delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
+              guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
+              comparison: !!catalog.publicationComparison,
+            }} />}
+          </section>
+          {pilotSetup && <div role="region" aria-label="Product guidance" hidden={view !== "home" && view !== "settings" && view !== "playbook"}>
             <div className="rounded-form-field border border-form-line bg-form-soft px-3 py-2 has-[section>button:only-child]:flex has-[section>button:only-child]:flex-wrap has-[section>button:only-child]:items-center has-[section>button:only-child]:justify-between has-[section>button:only-child]:gap-2">
-              <h3 className="text-sm font-medium">{products.length ? "Pilot proposals" : "Pilot setup"}</h3>
-              <PilotSetup populated={!!products.length} onFeaturesConfirmed={() => void refresh()} />
+              <h3 className="text-sm font-medium">{products.length ? "Product rules" : "Pilot setup"}</h3>
+              <PilotSetup populated={!!products.length} onFeaturesConfirmed={() => void refresh()} onDecisionRecorded={()=>{
+                setRuleVersion(v=>v+1);
+                setPreviewVersion(v=>v+1);
+                clearPreviewHistory();
+              }} />
             </div>
           </div>}
-        </section>
+        </div>
       </div>
     </div>
 

@@ -116,7 +116,8 @@ test("enrolled owner reviews and records pilot features and their own decision i
   await post(setup, confirm);
   assert.deepEqual(await db.buildNode.findMany({ orderBy: { id: "asc" } }), stored);
 
-  await page.locator("summary").filter({ hasText: "Review 14 proposed decisions" }).press("Enter");
+  await page.getByText("14 suggestions left · 0 recorded").waitFor();
+  await page.locator("summary").filter({hasText:"Keep Estio and Substo login accounts separate"}).waitFor();
   await page.locator("summary").filter({ hasText: "Watched channels · Shared" }).press("Enter");
   const proposal = proposed.decisions.find(decision => decision.subjectId === "pilot-20261220-studio-watch-channel")!;
   await page.getByText(proposal.text, { exact: true }).waitFor();
@@ -134,6 +135,8 @@ test("enrolled owner reviews and records pilot features and their own decision i
     action: "approve-decision", digest: proposed.digest, decisionId: proposal.id, ...decision,
   });
   assert.deepEqual(setupPreview.parse(approval.output).approved, [proposal.id]);
+  await page.getByText("13 suggestions left · 1 recorded").waitFor();
+  await page.getByText(/Original suggestion. See Product/).waitFor();
   const events = await db.buildMemoryEvent.findMany({ orderBy: { position: "asc" } });
   assert.equal(events.length, 3);
   assert.deepEqual(events.map(event => [event.action, event.actor, event.actorId, event.app, event.text]),
