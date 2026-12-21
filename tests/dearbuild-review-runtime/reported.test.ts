@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { request, type IncomingHttpHeaders } from "node:http";
+import { request as tlsRequest } from "node:https";
+import { request, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import test from "node:test";
 import { rmSync, existsSync } from "node:fs";
@@ -9,7 +10,8 @@ import { digest, wireFields, wireHeader, wireMessage, wireRecord } from "../../l
 import { launchHeader, reportHeader } from "../../lib/auth/dearbuild-review-http";
 import { body, locationId, origin } from "../../lib/build/review-authority.test.fixture";
 import { setup } from "./database.fixture";
-import { startNext, publishedAt } from "./runtime.fixture";
+import { checkProxy } from "./proxy.fixture";
+import { startNext, publishedAt, proxy } from "./runtime.fixture";
 
 const proofHeader="x-dearbuild-review-proof";
 const random=()=>randomBytes(32).toString("hex");
@@ -18,6 +20,8 @@ const selection="active_location_id="+locationId;
 test("stock Next pages, server listener, real Review handler and release gate",async t=>{
   const {fixture,db,url,ready,prepare}=await setup(t,"reported");
   for(const port of [3001,3002] as const) await t.test("listener "+port,async t=>{
+    const tls=process.env.REVIEW_TRANSPORT==="caddy";
+    if(tls) await t.test("verify exact dashboard port", t=>checkProxy(t,fixture,port));
     const {publication,ticket,open,close}=await prepare(port);
     const {privateKey,publicKey}=generateKeyPairSync("ed25519");
     fixture.write("studio.json",ready);
@@ -32,6 +36,7 @@ test("stock Next pages, server listener, real Review handler and release gate",a
       DEARBUILD_REPORTED_LAUNCH_KEY:random()},"127.0.0.1");
     for (let attempts=0;attempts<100 && !existsSync(startup);attempts++) await wait(50);
     const generation=await open(ticket);
+    const upstream=tls ? await proxy(t,fixture,port,"candidate") : undefined;
     function send(action:string, bytes=body, extra:Record<string,string>={}, signed=true, forwarded=true) {
       const home=action==="open", render=action==="render";
       const path=home?"/dearbuild":render?"/studio/library":"/api/build/review";
@@ -43,17 +48,25 @@ test("stock Next pages, server listener, real Review handler and release gate",a
         ...(!home && {origin,"content-length":String(Buffer.byteLength(bytes)),
           "content-type":render?"text/plain":action==="begin"||action==="collect"?"text/plain;charset=UTF-8":"application/json"}),
         ...(!home && !render && {"x-dearbuild-review-action":action,"x-studio-tenant":locationId}),...extra};
+      if(upstream) {
+        for(const key of Object.keys(headers)) if(key.startsWith("x-forwarded-")) delete headers[key];
+        headers["user-agent"]="DearBuild fixture";
+        headers["accept-encoding"]="identity";
+      }
       const record=wireRecord.parse({target:method+" "+origin+path,generation,routed:publication,nonce:random().slice(0,32),
         issued:Date.now(),fields:wireFields(Object.entries(headers).flat()),content:digest(bytes)});
       const data=Buffer.from(JSON.stringify(record)).toString("base64url");
       if(signed) headers[wireHeader]=data+"."+sign(null,wireMessage(data),privateKey).toString("base64url");
       return new Promise<{status:number;body:string;headers:IncomingHttpHeaders}>((resolve,reject)=>{
-        const req=request({host:"127.0.0.1",port,path,method,headers},res=>{
+        const receive=(res:IncomingMessage)=>{
           let result="";
           res.on("data",chunk=>result+=chunk);
           res.once("end",()=>resolve({status:res.statusCode!,body:result,headers:res.headers}));
           res.once("error",reject);
-        });
+        };
+        const target={host:"127.0.0.1",port,path,method,headers};
+        const req=upstream ? tlsRequest({...target,...upstream,servername:"estio.co",agent:false},receive)
+          : request(target,receive);
         req.setTimeout(15000,()=>req.destroy(new Error("Request timeout")));
         req.once("error",reject);
         req.end(bytes);
@@ -85,7 +98,7 @@ test("stock Next pages, server listener, real Review handler and release gate",a
       selection:{kind:"page",routeTemplate:"/studio/library",viewportClass:"wide"}});
     const save=(forwarded=true)=>send("note",bytes,{...current,[reportHeader]:"library-save-v1:"+digest("library-save-v1:"+selector+":"+bytes)},true,forwarded);
     // Next supplies the loopback address if the proxy omitted this field.
-    assert.equal((await save(false)).status,403);
+    if (!upstream) assert.equal((await save(false)).status,403);
     const receipt=await save();
     assert.equal(receipt.status,200);
     assert.ok((await save()).body===receipt.body);

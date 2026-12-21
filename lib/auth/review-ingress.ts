@@ -32,7 +32,10 @@ export function classifyReviewIngress(
   const h = new Headers();
   for (let i = 0; i < rawHeaders.length; i += 2) {
     const name = rawHeaders[i].toLowerCase(), value = rawHeaders[i + 1];
-    if (!fields.has(name) || h.has(name) || !value || /[^\x20-\x7e]/.test(value)) return null;
+    // A verified dashboard request can pass through the local Caddy hop.
+    // Via never supplies origin evidence. Reject duplicates and proxy chains.
+    const via = url === "/dearbuild" && name === "via" && (value === "1.1 Caddy" || value === "2.0 Caddy");
+    if ((!fields.has(name) && !via) || h.has(name) || !value || /[^\x20-\x7e]/.test(value)) return null;
     h.set(name, value);
   }
   // Next can supply its listener port when this field is absent.

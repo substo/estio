@@ -38,6 +38,17 @@ export async function checkProxy(t: TestContext, fixture: ReturnType<typeof buil
   const spoof = { [port]: "443" };
   const callers: Record<string, string | string[]>[] = [{}, spoof, { [port]: ["80", "8443"],
     "x-forwarded-host": ["fake", "other.invalid"], "x-forwarded-proto": "http", "x-forwarded-for": "192.0.2.1" }];
+  for(const headers of callers) {
+    const home=await send("/dearbuild","GET",headers);
+    assert.deepEqual(home.headersDistinct[port],["443"]);
+  }
+  for(const alias of ["/dearbuild?", "/dearbuild?x=1", "/dearbuild/", "/dearb%75ild", "//dearbuild",
+    "/other/../dearbuild", "/DEARBUILD", "https://estio.co/dearbuild"]) {
+    assert.equal((await send(alias,"GET",spoof)).headers[port],undefined,alias);
+  }
+  for(const method of ["HEAD","POST","OPTIONS"]) assert.equal((await send("/dearbuild",method)).headers[port],undefined);
+  assert.equal((await send("/dearbuild","GET",spoof,"other.invalid")).headers[port],undefined);
+  assert.equal((await send("/dearbuild","GET",{...spoof,host:"estio.co:443"})).headers[port],undefined);
   const normalized = ["/api/build/review", "/studio/library", "/api/build/review-guidance", "/api/build/review-guidance-share"];
   for (const path of ["/api/build/review-note-association", "/api/build/product-memory", ...normalized]) {
     for (const headers of callers) {

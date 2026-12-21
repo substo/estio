@@ -59,7 +59,7 @@ test("both www listeners reject legacy sites before redirecting other URIs to Es
   assert.ok(blocks.has(":443"));
 });
 
-test("only the exact Estio HTTPS filing POST, Product memory, Review, Library and guidance POSTs get a proxy-owned port", () => {
+test("only the exact Estio HTTPS dashboard GET and private filing, memory, Review, Library and guidance POSTs get a proxy-owned port", () => {
   for (const port of [3001, 3002]) {
     const rendered = renderForPort(source, port);
     const estio = siteBlocks(rendered).get("estio.co").filter(Boolean);
@@ -80,9 +80,18 @@ test("only the exact Estio HTTPS filing POST, Product memory, Review, Library an
       '&& {http.request.uri} in ["/api/build/review-note-association", "/api/build/product-memory", "/api/build/review", "/studio/library", "/api/build/review-guidance", "/api/build/review-guidance-share"]`',
       "request_header @canonical X-Forwarded-Port 443",
       "}",
+      "@owner_home {",
+      "method GET",
+      "path /dearbuild /dearbuild/",
+      "}",
+      "route @owner_home {",
+      "request_header -X-Forwarded-Port",
+      '@dashboard expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == "/dearbuild" && {http.request.uri} == "/dearbuild"`',
+      "request_header @dashboard X-Forwarded-Port 443",
+      "}",
       `reverse_proxy localhost:${port}`,
     ]);
-    assert.equal(rendered.match(/X-Forwarded-Port/gi)?.length, 2);
+    assert.equal(rendered.match(/X-Forwarded-Port/gi)?.length, 4);
     assert.equal(rendered.match(/@owner_posts/g)?.length, 2);
     assert.equal(rendered.match(/\/(?:api\/build\/review|studio\/library)(?=")/g)?.length, 4);
   }

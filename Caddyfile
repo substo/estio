@@ -39,6 +39,16 @@ estio.co {
 		request_header @canonical X-Forwarded-Port 443
 	}
 
+	@owner_home {
+		method GET
+		path /dearbuild /dearbuild/
+	}
+	route @owner_home {
+		request_header -X-Forwarded-Port
+		@dashboard expression `{scheme} == "https" && {http.request.hostport} == "estio.co" && {http.request.tls.server_name} == "estio.co" && {http.request.orig_uri} == "/dearbuild" && {http.request.uri} == "/dearbuild"`
+		request_header @dashboard X-Forwarded-Port 443
+	}
+
 	reverse_proxy localhost:3002
 }
 

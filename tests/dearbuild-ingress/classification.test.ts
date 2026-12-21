@@ -21,6 +21,18 @@ test("direct workspace and Library launch have different navigation requirements
   assert.equal(classifyReviewIngress(request(library, launch.slice(0, -2)), original + library), null);
 });
 
+test("only the verified dashboard tolerates one Caddy hop", () => {
+  for (const value of ["1.1 Caddy","2.0 Caddy"]) {
+    const home = request(workspace,[...direct,"Via",value]);
+    assert.equal(classifyReviewIngress(home),null);
+    assert.equal(classifyReviewIngress(home,original+workspace),workspace);
+    assert.equal(classifyReviewIngress(request(library,[...launch,"Via",value]),original+library),null);
+  }
+  for(const extra of [["Via","1.1 Other"],["Via","1.1 Caddy, 1.1 Caddy"],["Via","1.1 Caddy","via","2.0 Caddy"]]) {
+    assert.equal(classifyReviewIngress(request(workspace,[...direct,...extra]),original+workspace),null);
+  }
+});
+
 test("identical Node inputs cannot identify upstream normalization or prove HTTPS", () => {
   const local = request(workspace);
   for (const upstream of [undefined, null, "GET http://estio.co/dearbuild", "GET https://www.estio.co/dearbuild",

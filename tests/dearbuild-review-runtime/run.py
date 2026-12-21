@@ -12,8 +12,8 @@ suite = "tests/dearbuild-review-runtime"
 node = shutil.which("node")
 deps = (Path.home() / "Projects/Estio-release/node_modules").resolve(strict=True)
 caddy = os.environ.get("CADDY_BIN", "")
-reported = sys.argv[1:] == ["--reported"]
-listener = reported or sys.argv[1:] == ["--listener-only"]
+reported = sys.argv[1:] in (["--reported"], ["--reported-proxy"])
+listener = sys.argv[1:] == ["--reported"] or sys.argv[1:] == ["--listener-only"]
 browser = sys.argv[1:] == ["--browser"]
 regressions = sys.argv[1:] == ["--regressions"]
 guidance = sys.argv[1:] == ["--guidance"]
@@ -21,8 +21,8 @@ lookup = sys.argv[1:] == ["--lookup"]
 story = sys.argv[1:] == ["--library-story"]
 journey = story or sys.argv[1:] == ["--lookup-journey"]
 combined = sys.argv[1:] == ["--all"]
-if sys.argv[1:] and not (listener or browser or regressions or guidance or lookup or journey or combined):
-    sys.exit("Use --reported, --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --library-story, --all, or no arguments")
+if sys.argv[1:] and not (reported or listener or browser or regressions or guidance or lookup or journey or combined):
+    sys.exit("Use --reported, --reported-proxy, --listener-only, --browser, --regressions, --guidance, --lookup, --lookup-journey, --library-story, --all, or no arguments")
 if not node or (not listener and not regressions and not journey and not (Path(caddy).is_absolute() and os.access(caddy, os.X_OK))):
     sys.exit("Supply Node and an absolute verified CADDY_BIN. Use --listener-only for the direct Next probe.")
 

@@ -185,7 +185,7 @@ export function proxyConfig(port: number, slot: Slot, name: string, variant: Var
   assert.ok(rule && routes && routes.startsWith(rule) && block?.endsWith("\treverse_proxy localhost:3002\n}"));
   assert.ok(!/reverse_proxy|import|redir|tls\s/.test(routes));
   // Run the checked-in rule verbatim. Derive only the historical controls.
-  const before = routes.replace(/\n\t\t\|\| path\("\/api\/build\/review-guidance".+\)/, "")
+  const before = routes.split("\n\t@owner_home {")[0].replace(/\n\t\t\|\| path\("\/api\/build\/review-guidance".+\)/, "")
     .replace(', "/api/build/review-guidance", "/api/build/review-guidance-share"', "");
   const original = before.replace(/\n\t\t\|\| path\(.+\)/, "").replace(/\n\t\t&& \{http.request.uri\} in \[.+\]/, "");
   const reviewOnly = original.replace('"/api/build/product-memory"]', '"/api/build/product-memory", "/api/build/review"]');
