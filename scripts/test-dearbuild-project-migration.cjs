@@ -33,7 +33,15 @@ const publicationMap = migration("20261220090000_dearbuild_publication_map");
 const reportedSelection = migration("20261220100000_dearbuild_reported_selection");
 const routing = ["BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt"];
 const sql = (db, query) => run("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", query);
-const apply = (db, file) => run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
+// Prisma diff cannot see a skipped private schema or an enrollment-only migration.
+const applied = new Map();
+function apply(db, file) {
+  run("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", file);
+  const name = path.basename(path.dirname(file));
+  if (!name.includes("_dearbuild_")) return;
+  if (!applied.has(db)) applied.set(db, new Set());
+  applied.get(db).add(name);
+}
 const url = (db, role = "fixture") => `postgresql://${role}@localhost:${env.PGPORT}/${db}?host=${root}`;
 const pilot = "estio-pilot";
 const tables = ["BuildControl", "BuildNode", "BuildEdge", "BuildJob", "BuildTalk"];
@@ -173,7 +181,15 @@ async function clients(db, Old, Current, populated, PreConsent) {
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNoteAssociation"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewNote"'), /permission denied/);
     await assert.rejects(old.$queryRawUnsafe('SELECT * FROM "BuildReviewTicket"'), /permission denied/);
-    assert.equal(await current.buildProjectMember.count(), 0);
+    const history = db === "populated" || db === "after_restore";
+    assert.equal(await current.buildProjectMember.count(), history || db === "restored" ? 1 : 0);
+    assert.equal(await current.buildChatPreference.count(), history ? 1 : 0);
+    assert.equal(await current.buildChatRelay.count(), history ? 1 : 0);
+    assert.equal(await current.buildChatTurn.count(), history ? 1 : 0);
+    assert.equal(await current.buildRoutingDispatch.count(), 0);
+    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch"]) {
+      await assert.rejects(old.$queryRawUnsafe(`SELECT * FROM "${name}"`), /permission denied/);
+    }
     const projectId = pilot;
     const project = await current.buildProject.findUniqueOrThrow({ where: { id: projectId },
       include: { repositories: true, editions: { orderBy: { key: "asc" }, include: { origins: true } } } });
@@ -453,6 +469,71 @@ function checkGuidanceAdmission(db, operation = "review_admission.sample_guidanc
     FROM pg_proc WHERE oid='${operation}'::regprocedure`), "t");
 }
 
+function checkCandidate(db) {
+  checkClosedAdmission(db);
+  checkGuidanceAdmission(db, "review_admission.claim_ingress(text,text,bigint)");
+  assert.equal(sql(db, `SELECT relrowsecurity AND NOT EXISTS (SELECT FROM aclexplode(relacl) WHERE grantee <> relowner)
+    AND NOT has_table_privilege('legacy',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+    FROM pg_class WHERE oid='review_admission.ingress'::regclass`), "t");
+  assert.equal(sql(db, 'SELECT count(*) FROM review_admission.ingress'), "0");
+  rejected(db, `INSERT INTO "BuildRoutingDispatch" VALUES ('estio-pilot',gen_random_uuid(),
+    repeat('1',64),repeat('2',64),repeat('3',64),now()+interval '10 seconds')`, "requires a fresh attempt");
+  if (db === "populated" || db === "after_restore") {
+    assert.equal(sql(db, 'SELECT workflow IS NULL AND status = \'answered\' FROM "BuildChatTurn"'), "t");
+    assert.equal(sql(db, 'SELECT cardinality(routes) FROM "BuildChatRelay"'), "0");
+    for (const key of ["push", "secret"]) {
+      rejected(db, `UPDATE "BuildChatPreference" SET settings = '{"${key}":true}'`, "violates check constraint");
+    }
+  }
+}
+
+function installOwnerWorkflow(db, all) {
+  // The small User fixture only needs these fields from the host account model.
+  sql(db, `ALTER TABLE "User" ADD COLUMN "authRealm" text, ADD COLUMN "clerkId" text;
+    UPDATE "User" SET "authRealm" = 'estio', "clerkId" = '${db === "empty" ? " " : "fixture"}';
+    INSERT INTO "User" VALUES ('other','PLATFORM_ADMIN','${db === "repeat" ? "estio" : "substo"}','other')`);
+  const enroll = migration("20261220110000_dearbuild_lookup_owner");
+  apply(db, enroll);
+  const eligible = db === "populated" || db === "restored";
+  assert.equal(sql(db, 'SELECT "userId",role FROM "BuildProjectMember"'), eligible ? "account|OWNER" : "");
+  if (db === "restored") sql(db, 'UPDATE "BuildProjectMember" SET "revokedAt" = now()');
+  const enrolled = snapshot(db, all, false);
+  apply(db, enroll);
+  apply(db, migration("20261220120000_dearbuild_owner_chat"));
+  assert.deepEqual(snapshot(db, all, false), enrolled);
+  all.push("BuildChatRelay", "BuildChatTurn");
+  if (db === "populated") {
+    sql(db, `INSERT INTO "BuildChatRelay" VALUES ('estio-pilot','fixture','{}',now());
+      INSERT INTO "BuildChatTurn" (id,"projectId","userId","ownerVersion","accountVersion","threadId",ordinal,app,
+        model,policy,question,evidence,status,"t3Thread","t3Run",answer)
+      SELECT gen_random_uuid(),"projectId","userId","reviewVersion",'fixture',gen_random_uuid(),1,'estio',
+        'model','fixture','question','evidence','answered','thread','run','answer' FROM "BuildProjectMember"`);
+  }
+  apply(db, migration("20261220130000_dearbuild_chat_tasks"));
+  for (const [name, table] of [
+    ["20261221140000_dearbuild_task_preferences", "BuildChatPreference"],
+    ["20261221150000_dearbuild_review_ingress", "review_admission.ingress"],
+    ["20261221160000_dearbuild_routing_dispatch", "BuildRoutingDispatch"],
+  ]) {
+    const file = migration(name);
+    const relation = table.includes(".") ? table : `"${table}"`;
+    const before = snapshot(db, all, false);
+    if (db === "populated") {
+      rejected(db, fs.readFileSync(file, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
+      assert.equal(sql(db, `SELECT to_regclass('${relation}') IS NULL`), "t");
+      assert.deepEqual(snapshot(db, all, false), before);
+    }
+    apply(db, file);
+    assert.deepEqual(snapshot(db, all, false), before);
+    if (!table.includes(".")) all.push(table);
+    if (db === "populated" && table === "BuildChatPreference") {
+      sql(db, `INSERT INTO "BuildChatPreference" ("projectId","userId","ownerVersion",settings)
+        SELECT "projectId","userId","reviewVersion",'{"mode":"review"}' FROM "BuildProjectMember"`);
+    }
+  }
+  checkCandidate(db);
+}
+
 function installAdmission(db, all) {
   const before = snapshot(db, all, false);
   const source = fs.readFileSync(admission, "utf8");
@@ -723,6 +804,10 @@ async function main() {
     installPublicationMap(db, all);
     apply(db, reportedSelection);
     if (db === "populated") await installReportedSelection("pre_association", all, PreAssociation);
+    installOwnerWorkflow(db, all);
+    const expected = fs.readdirSync(path.join(repo, "prisma/migrations"))
+      .filter(name => /^\d+_dearbuild_/.test(name)).sort();
+    assert.deepEqual([...applied.get(db)], expected, db + " must apply every DearBuild migration in order");
     if (db === "populated") {
       await preLaunchClient(db, PreLaunch);
       rejected(db, `INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('c',64),repeat('d',64),'pending')`,
@@ -733,6 +818,8 @@ async function main() {
         model User {
           id String @id
           platformRole String?
+          authRealm String?
+          clerkId String?
           buildMemberships BuildProjectMember[]
           buildReviewNotes BuildReviewNote[]
           buildGuidanceConsents BuildReviewGuidanceConsent[]
@@ -745,13 +832,14 @@ async function main() {
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");
       assert.deepEqual(snapshot("after_restore", all, false), snapshot(db, all, false));
       checkGuidanceReview("after_restore");
-      checkClosedAdmission("after_restore");
+      checkCandidate("after_restore");
       checkGuidanceAdmission("after_restore");
       checkEvidence("after_restore");
       checkPublicationMap("after_restore");
       checkGuidanceAdmission("after_restore", "guidance_evidence.sample_share()");
       run("createdb", "filtered");
       run("pg_restore", "-e", "--no-acl", "--schema=public", "--schema=studio", "-d", "filtered", "after.dump");
+      assert.equal(sql("filtered", "SELECT to_regnamespace('review_admission') IS NULL"), "t");
       assert.equal(sql("filtered", "SELECT to_regnamespace('guidance_evidence') IS NULL"), "t");
       assert.deepEqual(snapshot("filtered", all, false), snapshot(db, all, false));
       assert.equal(sql("filtered", "SELECT to_regnamespace('publication_history') IS NULL"), "t");
