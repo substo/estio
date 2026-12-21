@@ -103,6 +103,8 @@ export function TaskAction({ w, choices, disabled, submit, decline, used, stoppe
       <textarea className="fm-field mt-1 min-h-24 w-full" value={note} maxLength={8000}
         onChange={event => setNote(event.target.value)} autoFocus />
     </label>
+    {w.guidance?.review && w.guidance.match === "none" &&
+      <p>Include the feature name in a short answer. Your original request stays in this chat.</p>}
     <p>AI will revise the plan in this chat. Review the new steps and models before any further edits.</p>
     {!available && <p role="status">The original planning model is unavailable.</p>}
     <div className="flex flex-wrap gap-2">

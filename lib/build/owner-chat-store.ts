@@ -259,11 +259,23 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     } else {
       const sample = await currentLibraryCheck(input.app, selected?.id ?? null);
       const version = await guidanceVersion(db, project, input.app, selected?.id ?? null, sample ?? {});
-      // Preserve the original question for a correction like "keep step two".
-      const [original] = prior && input.task ? await db.$queryRaw<{question:string}[]>`
-        SELECT question FROM "BuildChatTurn" WHERE "projectId"=${project} AND "userId"=${actor.internalUserId}
-        AND "threadId"=${input.threadId}::uuid AND ordinal=1` : [];
-      const question = prior?.workflow?.guidance?.review ? input.question : original?.question ?? input.question;
+      // "Keep step two" must not erase a feature clarified in a previous
+      // answer. Re-read the search wording, never the older guidance block.
+      const [anchor] = prior && input.task ? await db.$queryRaw<{question:string}[]>`
+        SELECT t.question FROM "BuildChatTurn" t
+        JOIN "BuildChatTurn" latest ON latest.id=${input.previous}::uuid
+          AND t."threadId"=latest."threadId" AND t.ordinal<=latest.ordinal
+          AND t."ownerVersion"=latest."ownerVersion" AND t."accountVersion"=latest."accountVersion"
+        LEFT JOIN "BuildChatTurn" p ON p."threadId"=t."threadId" AND p.ordinal=t.ordinal-1
+        WHERE t."projectId"=${project} AND t."userId"=${actor.internalUserId}
+          AND t.app=${input.app} AND t.policy=${config.policy} AND t.status='answered'
+          AND (t.ordinal=1 OR (t.workflow->>'stage'='plan' AND (
+            p.workflow #>> '{guidance,review}'='true' OR
+            (p.workflow #>> '{guidance,match}'='none' AND p.workflow #>> '{result,question}' IS NOT NULL))))
+        ORDER BY t.ordinal DESC LIMIT 1` : [];
+      const clarification = prior?.workflow?.guidance?.review ||
+        (prior?.workflow?.guidance?.match === "none" && prior?.workflow?.result?.question);
+      const question = clarification ? input.question : anchor?.question ?? input.question;
       const read = await readAgentBriefing({
         app: input.app, question: selected && question.length > 512 ? "Selected feature" : question,
         ...(selected ? { selection: { ...selected, app: input.app } } : {})

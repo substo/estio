@@ -326,7 +326,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.clock.runFor(3500);
   await button("Home").click();
   await combo("Task mode").selectOption("review");
-  await question.fill("Update the layout");
+  await question.fill("Update the layout. " + "Keep these detailed requirements. ".repeat(20));
   await button("Create plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   thread = "clarification-fixture";
@@ -334,11 +334,14 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const clarification = await complete("plan",a,false);
   await page.clock.runFor(3500);
   await button("Answer question").click();
-  await page.getByLabel("Your answer", {exact:true}).fill("Platform overview only.");
+  await page.getByText(/Include the feature name in a short answer/).waitFor();
+  await page.getByLabel("Your answer", {exact:true}).fill("Account and Location access");
   await button("Answer and replan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   const answered = await complete("plan",a);
+  assert.equal(clarification.workflow.guidance.review,true);
   assert.equal(clarification.conversation,answered.conversation);
+  assert.equal(answered.workflow.guidance.count,2);
   assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
   await button("Approve plan and models").waitFor();
@@ -358,6 +361,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.getByText("Waiting for the Mac…").waitFor();
   const resumed = await complete("plan",a);
   assert.equal(resumed.conversation,answered.conversation);
+  assert.equal(resumed.workflow.guidance.count,2);
+  assert.equal(resumed.workflow.guidance.review,false);
   assert.equal(resumed.workflow.options.mode,"review");
   assert.equal(resumed.workflow.options.push,false);
   assert.equal(await relay(poll),null);
