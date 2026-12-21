@@ -69,6 +69,14 @@ function same(host: ReviewHost, expected: Identity) {
 // Use a synchronous, document-scoped rendezvous to check both hosts even while
 // a port message, Web Lock or HTTP response is pending. No credential lives on
 // the document. The separate bundles share only this symbol and wire protocol.
+// Pick the receiver before the challenge. This hint contains no selection,
+// grants no access and must still match the opener's placement handshake.
+const locating = Symbol.for("estio.dearbuild.library.locating.v1");
+type LaunchDocument = Document & { [locating]?: WeakSet<Window> };
+export function isPlacementTab(owner: LaunchDocument) {
+  return owner[locating]?.has(window) === true;
+}
+
 const attempted = new WeakSet<Document>();
 const pending = Symbol.for("estio.dearbuild.library.pending.v1");
 // null means a known recheck. An unexplained null identity still fails closed.
@@ -438,6 +446,7 @@ export function launchLibraryReviewForm(click: MouseEvent, host: ReviewHost, for
 async function launch(click: MouseEvent, host: ReviewHost, form?: FormOpening, locate?: PlacementOwner): Promise<boolean> {
   let life: ReturnType<typeof lifetime> | undefined;
   let port: MessagePort | undefined;
+  let clearHint: (() => void) | undefined;
   let sent = false;
   try {
     requireValid(click instanceof MouseEvent && click.isTrusted && click.type === "click" && click.eventPhase !== 0 &&
@@ -458,6 +467,12 @@ async function launch(click: MouseEvent, host: ReviewHost, form?: FormOpening, l
       active.signal.addEventListener("abort", () => clearInterval(poll));
     } else tab = window.open(library, "_blank");
     requireValid(tab && tab !== window);
+    if (form && locate) {
+      const tabs = (document as LaunchDocument)[locating] ??= new WeakSet<Window>();
+      const opened = tab;
+      tabs.add(opened);
+      clearHint = () => tabs.delete(opened);
+    }
     const hello = await message(window, active.signal, tab);
     active.verify();
     const doc: Waiting = tab.document;
@@ -523,6 +538,7 @@ async function launch(click: MouseEvent, host: ReviewHost, form?: FormOpening, l
     port?.postMessage(null);
     return false;
   } finally {
+    clearHint?.();
     port?.close();
     life?.stop();
   }

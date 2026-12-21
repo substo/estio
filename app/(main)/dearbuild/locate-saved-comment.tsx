@@ -1,8 +1,10 @@
 "use client";
 
-import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useCallback, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { FormButton } from "@/components/form";
 import type { ReviewNoteDetail } from "@/lib/build/review-history-api";
+import type { ReviewHost } from "@/lib/build/review-handshake";
+import type { useBuildRequests } from "./access-boundary";
 import type { savedPinSession } from "../_review/saved-pin";
 
 /** Inject the live owner session and its document signal. Keep the session outside the dialog. */
@@ -10,6 +12,30 @@ export type SavedPinCapability = {
   pins: ReturnType<typeof savedPinSession>;
   signal: AbortSignal;
 };
+
+type Connect = (host: ReviewHost, create: typeof savedPinSession) => () => void;
+export const LocateHost = createContext<Connect | null>(null);
+
+// The server-selected launcher is the only publisher. Keep this connection
+// outside the dialog so a reattachment warning survives closing and reopening.
+export function usePilotPins({ productMemory, isDenied }: Pick<ReturnType<typeof useBuildRequests>, "productMemory" | "isDenied">) {
+  const [capability, set] = useState<SavedPinCapability>();
+  const connect = useCallback<Connect>((host, create) => {
+    const { signal } = host;
+    if (signal.aborted || isDenied()) return () => {};
+    const pins = create(host, { request: productMemory, canRequest: () => !isDenied() && !signal.aborted });
+    const current = { pins, signal };
+    function clear() {
+      signal.removeEventListener("abort", clear);
+      pins.cancel();
+      set(previous => previous === current ? undefined : previous);
+    }
+    signal.addEventListener("abort", clear, { once: true });
+    set(current);
+    return clear;
+  }, [productMemory, isDenied]);
+  return { capability, connect };
+}
 
 type Original = NonNullable<ReviewNoteDetail>;
 const messages = {

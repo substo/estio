@@ -55,7 +55,7 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
   const launch = { ...target, serving, generation, method: "POST", open: true } as const;
   const dir = "tests/dearbuild-ingress/delivery/";
   const files = await bundleFiles(false, { owner: dir + "capture-reopen-owner.fixture.tsx",
-    opener: dir + "reserved.fixture.ts", picker: dir + "reserved-library.fixture.tsx", pin: dir + "saved-pin-library.fixture.tsx" });
+    opener: dir + "reserved.fixture.ts", picker: dir + "reserved-library.fixture.tsx", pin: dir + "reported-placement.fixture.tsx" });
   const css = await pageStyles();
   const reply = (type: string, value: string) => ({ status: 200, body: Buffer.from(value),
     headers: { "content-type": type + ";charset=utf-8", "cache-control": "private, no-store" } });

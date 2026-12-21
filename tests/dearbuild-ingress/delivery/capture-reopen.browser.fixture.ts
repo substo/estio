@@ -10,7 +10,8 @@ export const focused = (locator: Locator) => locator.evaluate(el => document.act
 export const startup = ["begin", "form", "collect", "issue", "exchange", "check"];
 
 export async function disposed(tab: Page) {
-  await tab.waitForFunction(() => document.title === "Disposed" &&
+  await tab.waitForFunction(() => (document.title === "Disposed" ||
+    document.querySelector("[data-placement-tab] > [role=status]")?.textContent?.startsWith("Review stopped.")) &&
     !document.querySelector('[data-review-marker], [role="dialog"], [inert]'));
 }
 
@@ -85,7 +86,7 @@ export async function saveAndReopen(t: TestContext, fixture: Awaited<ReturnType<
     else await tab.keyboard.press("Escape");
     await end;
     await disposed(tab);
-    assert.ok(await focused(tab.locator("#status")));
+    assert.ok(await focused(tab.locator("#status, [data-placement-tab] > [role=status]")));
     await privateLibrary(tab);
   }
 

@@ -11,6 +11,7 @@ import { UnexpectedBuildStatus, useBuildRequests } from "./access-boundary";
 import { scopeName } from "./memory-citation";
 import { PublicationSummaryView, type PublicationSummaryReader } from "./publication-summary";
 import type { GuidanceCapability } from "./review-note-guidance";
+import { LocateHost, usePilotPins } from "./locate-saved-comment";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
@@ -49,6 +50,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
 
 export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { initial: OwnerLookup; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
+  const { capability, connect } = usePilotPins({ productMemory, isDenied });
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
   const [draft, setDraft] = useState("");
@@ -265,9 +267,9 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
           </div>
           {view === "product" && mapReady && catalog.publicationComparison && <PublicationSummaryView read={compare} />}
           {catalog.savedComments && mapReady && review &&
-            <div hidden={app === "substo"}>{review}</div>}
+            <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
-            <SavedComments historyOnly routing={catalog.commentRouting ? filedComments : undefined}
+            <SavedComments historyOnly savedPin={review ? capability : undefined} routing={catalog.commentRouting ? filedComments : undefined}
               ownerFiling={catalog.commentFiling ? filedComments : undefined} guidance={catalog.commentFiling ? guidance : undefined}
               session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&

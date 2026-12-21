@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { FormButton } from "@/components/form/button";
 import {
-  prepareReservedLibraryReview, receiveReportedLibraryReviewWithNotes,
+  isPlacementTab, prepareReservedLibraryReview, receiveReportedLibraryReviewWithNotes,
   type LibraryReview, type ReviewHost,
 } from "@/lib/build/review-handshake";
 import type { Evidence } from "./library-document";
 import { receiveReservedNotes, type Picker } from "./library-notes";
+import { LocateHost } from "../dearbuild/locate-saved-comment";
+import { savedPinSession } from "./saved-pin";
 import { initialOwner } from "./library-owner";
 
 type Attempt = NonNullable<Awaited<ReturnType<typeof prepareReservedLibraryReview>>>;
@@ -15,6 +17,8 @@ type Attempt = NonNullable<Awaited<ReturnType<typeof prepareReservedLibraryRevie
 // The click must open the new tab synchronously. Preparation generates only
 // local entropy. It never requests a reservation until the reviewer clicks.
 export function ReportedLauncher({ host }: {host: ReviewHost}) {
+  const connect = useContext(LocateHost);
+  useEffect(() => connect?.(host, savedPinSession), [connect, host]);
   const [attempt, setAttempt] = useState<Attempt>();
   const [message, show] = useState("");
   const [cycle, restart] = useState(0);
@@ -80,6 +84,7 @@ export function ReportedLibrary({host, renderId}: {host: ReviewHost; renderId: s
   const status = useRef<HTMLDivElement>(null);
   const attempted = useRef(false);
   const review = useRef<LibraryReview | undefined>(undefined);
+  const [placement, setPlacement] = useState<ReactNode>(null);
   const [picker, setPicker] = useState<Picker>();
   const [stopped, setStopped] = useState(false);
   useEffect(() => {
@@ -89,6 +94,7 @@ export function ReportedLibrary({host, renderId}: {host: ReviewHost; renderId: s
       review.current = undefined;
       if (!controller.signal.aborted) {
         setStopped(true);
+        setPlacement(null);
         setPicker(undefined);
         controller.abort();
       }
@@ -101,6 +107,18 @@ export function ReportedLibrary({host, renderId}: {host: ReviewHost; renderId: s
       if (controller.signal.aborted) return;
       if (attempted.current || active.aborted || !owner || !status.current || !host.current()) return stop();
       attempted.current = true;
+      if (isPlacementTab(owner)) {
+        const element = status.current;
+        void import("./library-saved-pin").then(async ({ receiveSavedPin }) => {
+          if (active.aborted || !isPlacementTab(owner) || status.current !== element) return stop();
+          await receiveSavedPin({ ...host, signal: active }, owner, renderId, element, pin, view => {
+            if (active.aborted || !view) return stop();
+            clearTimeout(timer);
+            setPlacement(view);
+          });
+        }).catch(stop);
+        return;
+      }
       void receiveReservedNotes(receiveReportedLibraryReviewWithNotes, renderId, pin, {...host, signal:active},
         owner, status.current, (session, signal) => {
           if (active.aborted || signal.aborted) return stop();
@@ -117,8 +135,8 @@ export function ReportedLibrary({host, renderId}: {host: ReviewHost; renderId: s
   }, [host,renderId]);
   return <div role="status" tabIndex={-1} ref={status} className="fm-meta">
     {stopped ? "Review stopped. Check Saved comments in DearBuild for any submitted comment." :
-      picker ? <picker.Selection application={picker.application} transport={picker.transport}
+      placement ?? (picker ? <picker.Selection application={picker.application} transport={picker.transport}
         returnFocus={status} onSaved={() => { /* The editor owns the receipt. */ }}
-        onExit={() => void review.current?.end()} /> : "Checking Review access…"}
+        onExit={() => void review.current?.end()} /> : "Checking Review access…")}
   </div>;
 }

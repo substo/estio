@@ -9,7 +9,9 @@ export async function receiveSavedPin(host: ReviewHost, owner: Document, renderI
   source: (original: Document, renderId: string, lifetime: AbortSignal) => Evidence | null,
   render: (view: ReactNode) => void) {
   const pinned = pinLibraryDocument(host, owner, status, (doc, signal) => source(doc, renderId, signal));
-  if (!pinned) return;
+  if (!pinned) { render(null); return; }
+  // An owner read may still be pending when the source is closed.
+  pinned.signal.addEventListener("abort", () => render(null), { once: true });
   const { application, pinnedHost, checkDocument, stop } = pinned;
   const returnFocus = { current: status };
   let resume: (() => void) | undefined;
@@ -18,10 +20,7 @@ export async function receiveSavedPin(host: ReviewHost, owner: Document, renderI
   try {
     await receiveReservedLibraryPlacement(pinnedHost, renderId, () => checkDocument(attempt.signal), stop,
       (review, access, selection, checks) => {
-        access.addEventListener("abort", () => {
-          attempt.abort();
-          render(null);
-        }, { once: true });
+        access.addEventListener("abort", () => attempt.abort(), { once: true });
         const readContext = () => checks.current() ? pinned.context() : null;
         const exit = () => { void review.end(); };
         resume = async () => {

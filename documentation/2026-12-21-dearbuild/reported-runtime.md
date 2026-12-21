@@ -48,3 +48,9 @@ NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --i
 ```
 
 The combined suite passed 202 tests with zero skips. Focused strict TypeScript passed for 37 changed files and imports with a temporary Prisma client. The instrumentation entry bundled separately. Adding all background workers through instrumentation exceeded the 3 GB TypeScript heap. No full application build or full repository typecheck pass is claimed.
+
+## Find a saved selection
+
+The authorized owner page shares its Library launcher with Saved comments. **Locate in Library** opens a new placement-only tab. A transient same-origin window reference selects the receiver before the handshake. It contains no note, target or authorization. The receiver still verifies the tab, the server reservation and the current session. A placement tab never installs Save. The original owner view keeps the comment and goal private.
+
+Dismissal clears a pending marker immediately. Missing controls and stale identity require reattachment. The capture and reopen Chrome journey exercises the reported placement receiver with simulated authority. All 74 capture, reopen, picker and dashboard checks passed with no skips. Scoped TypeScript passed for ten changed files and imports. Live launches remain disabled.

@@ -26,15 +26,15 @@ function RecordedTime({ at }: { at: string }) {
 
 type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
 export function SavedComments(props: {
-  historyOnly: true; session: HistorySession; routing?: ProductMemorySession["filedComments"];
+  historyOnly: true; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
   historyOnly?: false;
   session: ProductMemorySession; savedPin?: SavedPinCapability; guidance?: GuidanceCapability;
   clarification?: RoutingClarificationAdapter;
 }) {
-  const {session,guidance} = props;
-  const {savedPin,clarification} = props.historyOnly ? {} : props;
+  const {session,guidance,savedPin} = props;
+  const {clarification} = props.historyOnly ? {} : props;
   const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
@@ -119,15 +119,17 @@ export function SavedComments(props: {
       back.current?.focus();
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
+    const pin = savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />;
     const original = (visible: boolean) => props.historyOnly ? <>
       <OriginalComment note={note} />
+      {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
         visible={visible} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
         session={{...session,filedComments:props.ownerFiling ?? props.routing!}} missing={missing} disable={disable} />}
     </> : <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
       disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
       <OriginalComment note={note} />
-      {savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />}
+      {pin}
     </ReviewNoteFeaturesView>;
     if (guidance?.authority !== "owner") return original(true);
     return <ReviewNoteGuidance key={eventId} eventId={eventId} session={guidanceSession}
