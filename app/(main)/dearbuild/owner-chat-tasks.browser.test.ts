@@ -71,11 +71,39 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
+  // A task-only Mac must still support the owner’s review flow. The older
+  // protocol cannot advertise task routes and must not enable chat instead.
+  const onlyTask = { ...poll, models: ["gpt-6.3-astra"] };
+  await relay({ ...onlyTask, taskProtocol: undefined }, 409);
+  await relay(onlyTask);
+  const post = (body: unknown) => chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify(body) }));
+  const partialList = chatSnapshot.parse(await (await post({ action: "list" })).json());
+  assert.equal(partialList.online, true);
+  assert.deepEqual(partialList.models, []);
+  assert.deepEqual(partialList.routes, routeIds.filter(r => r.startsWith("astra-")));
+  const platform = "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
+  assert.equal((await post({ action: "send", threadId: randomUUID(), turnId: randomUUID(), previous: null,
+    question: platform, app: "estio", product: null, model: "gpt-6.3-astra" })).status, 409);
+  const { page: partial } = await session(390);
+  await partial.getByText("Ask only is unavailable. Choose Review plan or Autonomous.").waitFor();
+  await partial.getByRole("textbox", { name: "Question", exact: true }).fill(platform);
+  assert.ok(await partial.getByRole("button", { name: "Send question" }).isDisabled());
+  await partial.getByRole("combobox", { name: "Task mode" }).selectOption("review");
+  const create = partial.getByRole("button", { name: "Create plan" });
+  assert.ok(await create.isDisabled());
+  await partial.getByText("Choose an available planning model in Settings.").waitFor();
+  await partial.getByRole("button", { name: "Settings", exact: true }).click();
+  await partial.getByRole("combobox", { name: "Planning", exact: true }).selectOption("astra-low");
+  await partial.getByRole("button", { name: "Home", exact: true }).click();
+  assert.ok(await create.isEnabled());
+  assert.equal(await partial.getByRole("textbox", { name: "Question", exact: true }).inputValue(), platform);
+  await partial.close();
+  assert.deepEqual((await (await post({action: "list"})).json()).threads, []);
+  await relay(poll);
   const {page}=await session(390);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const combo = (name: string) => page.getByRole("combobox", { name, exact: true });
   const a = "a".repeat(40), b = "b".repeat(40);
-  const post = (body: unknown) => chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify(body) }));
   let thread = "fixture-thread", prior = "";
   async function complete(stage: string, head: string, ok = true) {
     const ticket = await relay(poll);
@@ -256,7 +284,6 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await saved.waitFor();
   await button("Home").click();
   const question = page.getByRole("textbox", { name: "Question", exact: true });
-  const platform = "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
   await question.fill(platform);
   assert.equal(await button("Create plan").isEnabled(), true);
   assert.equal(await combo("Chat edition").inputValue(), "estio");

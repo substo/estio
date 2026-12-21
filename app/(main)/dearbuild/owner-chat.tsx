@@ -214,7 +214,9 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     : !online && session.watching ? "Waiting for the current answer."
     : !online ? "Check the Mac connection in Settings."
     : occupied ? "The Mac is working on another step. You can keep writing here."
-    : !models.length ? "No pilot models are available. See Settings."
+    : !task && !models.length && choices.length ? "Ask only is unavailable. Choose Review plan or Autonomous."
+    : !models.length && !choices.length ? "No pilot models are available. See Settings."
+    : task && !plannerAvailable && choices.length ? "Choose an available planning model in Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
     : !currentModel ? "Choose a model for this conversation."
@@ -281,7 +283,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
       </span>
       <div>
         <h2 className={heading}>Ask AI</h2>
-        <p className="text-sm text-form-muted">{choices.length || task ? "Ask a question or start a supervised T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat."}</p>
+        <p className="text-sm text-form-muted">{choices.length && !models.length ? "Start a supervised T3 task." : choices.length || task ? "Ask a question or start a supervised T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat."}</p>
       </div>
       {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
         aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>

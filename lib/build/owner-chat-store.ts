@@ -477,7 +477,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
-      preferences, online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
+      preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,recent?.wasPublished) : undefined })),
       thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,...t}) => ({ ...t,
@@ -509,13 +509,15 @@ export async function relayChat(input: RelayRequest, config: Policy) {
         WHERE "projectId"=${project} AND status='sending' AND workflow ? 'pendingReply'
           AND updated <= clock_timestamp()-interval '45 seconds'`;
       const models = config.models.filter(m => input.models.includes(m));
-      requireCurrent(models.length);
       const choices = config.tasks && input.planner && input.taskProtocol === 2 ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+      // A Mac can provide a verified planner even when Ask only has no model.
+      requireCurrent(models.length || choices.length);
       await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
         VALUES (${project},${config.policy},${models}::text[],${choices}::text[],clock_timestamp())
         ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
-        WHERE "projectId"=${project} AND status='queued' AND (workflow IS NULL OR ${choices.length > 0}) AND created > clock_timestamp()-interval '2 minutes'
+        WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
+          OR (workflow IS NOT NULL AND ${choices.length > 0})) AND created > clock_timestamp()-interval '2 minutes'
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!turn) return null;
       if ((turn.workflow ? !choices.includes(turn.workflow.route) : !models.includes(turn.model)) || !await authorized(tx, turn, config)) {
