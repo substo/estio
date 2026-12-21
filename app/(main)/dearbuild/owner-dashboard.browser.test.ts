@@ -36,8 +36,8 @@ const setup: SetupPreview = {
   approved: [],
 };
 
-async function dashboard(t: TestContext, width: number, items = products) {
-  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items });
+async function dashboard(t: TestContext, width: number, items = products, history = false) {
+  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items, ...(history ? {savedComments:true} : {}) });
   const calls: { path: string; input: unknown }[] = [];
   const browser = await open(t, {
     width, search: "?pilot-setup-fixture", ownerDashboard: true,
@@ -73,6 +73,17 @@ async function dashboard(t: TestContext, width: number, items = products) {
               return route.fulfill({ status: 404 });
           }
         }
+        case "/api/build/product-memory": {
+          assert.ok(history);
+          const eventId = "abcdef01-2345-4678-9abc-000000000001";
+          if ((input as {action:string}).action === "recent-review-notes")
+            return route.fulfill({ json:{ items:[{eventId,recordedAt:date,kind:"page",placementKey:null}],partial:false } });
+          assert.deepEqual(input,{action:"read-review-note",eventId});
+          return route.fulfill({ json:{eventId, recordedAt:date, comment:"Keep the original video notes.",
+            edition:"estio",environment:"production",origin:"https://estio.co",
+            release:{revision:"a".repeat(40),buildId:"fixture_A-1"},selectionSource:"reviewer-reported",
+            selection:{kind:"page",routeTemplate:"/studio/library",viewportClass:"wide"}} });
+        }
         case "/api/build/pilot-setup":
           assert.deepEqual(input, { action: "preview" });
           return route.fulfill({ json: setupPreview.parse(setup) });
@@ -85,6 +96,20 @@ async function dashboard(t: TestContext, width: number, items = products) {
   await page.getByRole("heading", { name: "Needs you", level: 2 }).waitFor();
   return { page, calls };
 }
+
+test("A separate history grant shows only the original on the Estio dashboard", async t => {
+  const {page,calls} = await dashboard(t,390,products,true);
+  await button(page,"Saved comments").click();
+  const dialog = page.getByRole("dialog",{name:"Saved comments"});
+  await dialog.locator("li button").first().click();
+  await dialog.getByText("Keep the original video notes.").waitFor();
+  await dialog.getByText("Reviewer-reported",{exact:true}).waitFor();
+  assert.equal(await dialog.getByRole("button",{name:/file|compare|routing|delivery|share/i}).count(),0);
+  await page.keyboard.press("Escape");
+  await edition(page).selectOption("substo");
+  assert.equal(await button(page,"Saved comments").count(),0);
+  assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,2);
+});
 
 for (const width of [390, 1440]) test(`Home groups confirmed records and keeps a scoped draft at ${width}px`, async t => {
   const { page, calls } = await dashboard(t, width);

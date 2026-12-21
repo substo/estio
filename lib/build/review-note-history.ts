@@ -8,7 +8,7 @@ import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
 import { recentReviewNoteLimit, type ReviewNoteDetail } from "./review-history-api";
-import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, ownerMode, refreshReadAdmin, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
 import { checkOperator, lockBuildLedger } from "./store";
 
@@ -29,7 +29,21 @@ export async function activeOwnerSession() {
 const override = /^x(?:dearbuild|build|estio)?(?:review)?(?:actor|reviewer|author|user|clerkuser|internaluser|account|session|location|studiotenant|edition|environment|origin|route|event)(?:id|key|template)?$/;
 
 // DearBuild owner read only. No Studio records, Location selection or Review ticket.
-async function ownerSession(entry?: ReviewHistoryEntry) {
+function lookupHistoryEnabled() {
+  return ownerMode() === "lookup" && process.env.DEARBUILD_OWNER_HISTORY_ENABLED === "1" &&
+    process.env.DEARBUILD_REVIEW_ENVIRONMENT === library.environment;
+}
+
+export async function lookupHistoryAvailable(actor: BuildAdmin) {
+  if (!lookupHistoryEnabled()) return false;
+  try {
+    const projectId = projectIdOf(adminProject(actor,"read"));
+    await ownerVersions(db, {...library,projectId,reviewerId:actor.internalUserId},false);
+    return true;
+  } catch { return false; }
+}
+
+async function ownerSession(entry?: ReviewHistoryEntry, lookup = false) {
   const h = await headers();
   const host = h.get("host");
   if (process.env.DEARBUILD_REVIEW_ENVIRONMENT !== library.environment ||
@@ -41,7 +55,7 @@ async function ownerSession(entry?: ReviewHistoryEntry) {
 
   if (entry) {
     const { request } = entry;
-    if (request.signal.aborted || process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1" ||
+    if (request.signal.aborted || (lookup ? !lookupHistoryEnabled() : process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1") ||
         h.get("origin") !== library.origin || h.get("sec-fetch-site") !== "same-origin") throw new BuildForbidden();
     for (const key of ["host", "origin", "sec-fetch-site", "x-forwarded-host", "x-forwarded-proto",
       "x-forwarded-port", "forwarded", "authorization", "proxy-authorization", "cookie"]) {
@@ -74,16 +88,17 @@ async function ownerVersions(tx: Tx, scope: Scope, lock: boolean) {
 }
 
 async function readAsAuthor<T>(entry: ReviewHistoryEntry | undefined, read: (tx: Tx, scope: Scope, versions: readonly string[]) => Promise<T>,
-  isolationLevel: "ReadCommitted" | "RepeatableRead" = "ReadCommitted") {
+  isolationLevel: "ReadCommitted" | "RepeatableRead" = "ReadCommitted", lookup = false) {
   try {
-    const initial = await ownerSession(entry);
+    const initial = await ownerSession(entry,lookup);
     // A new gate can veto the original POST actor, never supply a replacement.
-    const actor = entry ? await ownerRequestActor(entry.request, entry.actor) : await getAdminProject();
+    const actor = lookup && entry ? await refreshReadAdmin(entry.actor) :
+      entry ? await ownerRequestActor(entry.request, entry.actor) : await getAdminProject();
     if (!actor || actor.clerkUserId !== initial.userId) throw new BuildForbidden();
     const projectId = projectIdOf(adminProject(actor, "read"));
     const scope = { ...library, projectId, reviewerId: actor.internalUserId };
     async function recheck() {
-      const current = await ownerSession(entry);
+      const current = await ownerSession(entry,lookup);
       if (current.userId !== initial.userId || current.sessionId !== initial.sessionId) throw new BuildForbidden();
     }
 
@@ -115,12 +130,12 @@ export function recentLibraryReviewNotes(entry?: ReviewHistoryEntry) {
     const items = rows.slice(0, recentReviewNoteLimit).map(({ eventId, recordedAt, kind, placementKey }) =>
       ({ eventId, recordedAt: recordedAt.toISOString(), kind, placementKey }));
     return { items, partial: rows.length > recentReviewNoteLimit };
-  });
+  }, "ReadCommitted", !!entry && ownerMode() === "lookup");
 }
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */
 export function readLibraryReviewNote(eventId: string, entry?: ReviewHistoryEntry) {
-  return readAsAuthor(entry, (tx, scope) => savedNote(tx, scope, eventId, "detail"), "RepeatableRead");
+  return readAsAuthor(entry, (tx, scope) => savedNote(tx, scope, eventId, "detail"), "RepeatableRead", !!entry && ownerMode() === "lookup");
 }
 
 export type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"> & {

@@ -9,6 +9,7 @@ import { parseProductHash, productLinkQuery, productLinkResult, type ProductLink
 import type { OverviewCitation } from "@/lib/build/product-overview-api";
 import { UnexpectedBuildStatus, useBuildRequests } from "./access-boundary";
 import { scopeName } from "./memory-citation";
+import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
 import { OwnerPanels } from "./owner-panels";
@@ -45,7 +46,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
 }
 
 export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup; pilotSetup?: boolean }) {
-  const { readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
+  const { productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
   const [draft, setDraft] = useState("");
@@ -247,6 +248,8 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
               {listed.length} confirmed {listed.length === 1 ? "record" : "records"}
             </p>}
           </div>
+          {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
+            <SavedComments historyOnly session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&
             <FormButton size="sm" variant="ghost" onClick={() => previewRegion.current?.focus()}>Go to guidance preview</FormButton>}
           {mapReady && products.length > 0 && <form className="flex w-full min-w-0 items-center gap-2 sm:w-auto"

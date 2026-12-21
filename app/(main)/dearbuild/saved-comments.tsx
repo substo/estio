@@ -23,10 +23,14 @@ function RecordedTime({ at }: { at: string }) {
   return <time dateTime={at}>{dateTime.format(new Date(at))}</time>;
 }
 
-export function SavedComments({ session, savedPin, guidance, clarification }: {
+type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
+export function SavedComments(props: { historyOnly: true; session: HistorySession } | {
+  historyOnly?: false;
   session: ProductMemorySession; savedPin?: SavedPinCapability; guidance?: GuidanceCapability;
   clarification?: RoutingClarificationAdapter;
 }) {
+  const {session} = props;
+  const {savedPin,guidance,clarification} = props.historyOnly ? {} : props;
   const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
@@ -105,13 +109,14 @@ export function SavedComments({ session, savedPin, guidance, clarification }: {
   }
 
   function showOriginal(note: NonNullable<ReviewNoteDetail>) {
+    if (props.historyOnly) return <OriginalComment note={note} />;
     const { eventId } = note;
     const missing = () => {
       cancelLocate.current?.();
       back.current?.focus();
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
-    const original = (visible: boolean) => <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={session}
+    const original = (visible: boolean) => <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
       disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
       <OriginalComment note={note} />
       {savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />}

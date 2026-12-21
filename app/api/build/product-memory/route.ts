@@ -14,7 +14,7 @@ import { pinPublicationOwner } from "@/lib/build/publication-owner";
 import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail } from "@/lib/build/review-history-api";
 import { readLibraryNoteFeatures } from "@/lib/build/review-note-features";
 import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/review-note-features-api";
-import { activeOwnerSession, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
+import { activeOwnerSession, lookupHistoryAvailable, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
 import { readRoutingPreview } from "@/lib/build/routing-owner-preview";
 import { routingPreviewFor, routingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { readRoutingStatus } from "@/lib/build/routing-owner-status";
@@ -74,6 +74,15 @@ export async function POST(request: Request) {
         try { input = await readOwnerRequest(request, ownerMemoryRequest); }
         catch { return failure(400, "Invalid product memory request"); }
         await check();
+        if (input.action === "recent-review-notes" || input.action === "read-review-note") {
+          if (!await lookupHistoryAvailable(actor)) throw new BuildForbidden();
+          const entry = {request, actor, sessionId:(await activeOwnerSession()).sessionId};
+          await check();
+          const result = input.action === "recent-review-notes"
+            ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
+            : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));
+          return Response.json(result,{headers});
+        }
         if (input.action !== "read" && input.action !== "overview" && input.action !== "preview")
           throw new BuildForbidden();
         return lookup(input, actor);

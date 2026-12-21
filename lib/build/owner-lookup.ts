@@ -6,7 +6,7 @@ import { sameOrigin } from "./contract";
 import { ownerLookup } from "./owner-lookup-api";
 import { confirmedProductSubject } from "./product-identity-store";
 import { adminProject, BuildForbidden, projectIdOf, type BuildAdmin } from "./project-access";
-import { activeOwnerSession } from "./review-note-history";
+import { activeOwnerSession, lookupHistoryAvailable } from "./review-note-history";
 
 // A single fresh statement covers both identities, including any intervening
 // revoke/restore or membership replacement. Never hold a lock over a body read.
@@ -67,7 +67,8 @@ export async function lookupProducts(actor: BuildAdmin) {
       const { name, kind, app, primaryArea } = confirmedProductSubject(projectId, row);
       return { id: row.id, revision: row.revision, name, kind, app, primaryArea };
     });
-    return ownerLookup.parse({ mode: "lookup-only", products });
+    return ownerLookup.parse({ mode: "lookup-only", products,
+      ...(await lookupHistoryAvailable(actor) ? { savedComments: true } : {}) });
   } catch {
     // The operator route can echo validation issues. Never send stored fields.
     throw new Error("Invalid Product record");

@@ -230,6 +230,26 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     assert.deepEqual(await index(), { items: [{ ...receipt, kind: "element", placementKey: placement.key }], partial: false });
   });
 
+  await t.test("Lookup history needs a separate grant and never enables memory writes", async () => {
+    const before = await counts();
+    process.env.DEARBUILD_OWNER_LOOKUP_ONLY = "1";
+    try {
+      await post(recent,403);
+      delete process.env[memory];
+      process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "1";
+      assert.equal((await index()).items[0].eventId,original.eventId);
+      assert.equal((await read())?.comment,original.comment);
+      await post({action:"suggest-review-note-features",eventId:original.eventId},403);
+      process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "0";
+      await post(detail,403);
+      assert.deepEqual(await counts(),before);
+    } finally {
+      delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
+      delete process.env.DEARBUILD_OWNER_HISTORY_ENABLED;
+      process.env[memory] = "1";
+    }
+  });
+
   const columns = (eventId: string, reviewerId = admin.internalUserId) => {
     const row = reviewNoteColumns(Buffer.from(JSON.stringify({ eventId, comment: "Never list", selection: page })), {
       reviewerId, projectId: admin.project.projectId, origin, environment: "production", editionKey: "estio",

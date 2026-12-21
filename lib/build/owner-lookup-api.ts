@@ -7,7 +7,7 @@ const product = z.object({
   app: z.enum(["estio", "substo", "both"]), primaryArea,
 }).strict();
 export const ownerLookup = z.object({
-  mode: z.literal("lookup-only"),
+  mode: z.literal("lookup-only"), savedComments: z.literal(true).optional(),
   products: z.array(z.discriminatedUnion("kind", [
     product.extend({ kind: z.literal("feature"), id: featureId }),
     product.extend({ kind: z.literal("process"), id: processId }),
