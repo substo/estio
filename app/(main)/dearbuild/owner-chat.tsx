@@ -7,7 +7,8 @@ import { differences } from "@/lib/build/library-check-api";
 import { chatRequest, type TaskDefaults } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { OwnerInquiry } from "./owner-chat-inquiry";
-import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
+import { RecentChanges } from "./owner-change-history";
+import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
@@ -64,6 +65,7 @@ function ModeOptions() {
 
 export function OwnerChat({ visible = true, onAttention, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [homeThread, setHomeThread] = useState<string>();
+  const changeHeading = useRef<HTMLHeadingElement>(null);
   const [selection, setSelection] = useState<ChatSummary>();
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
   const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" ? app ?? "all" : "task");
@@ -255,7 +257,11 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
       b.updated.localeCompare(a.updated));
   const taskList = navigate && (tasks.length > 0 || pages.error || pages.older) && <section aria-label="Active tasks" className={view === "work" ? panel : "border-t border-form-line pt-3"}>
-    <h3 className="font-semibold">Active tasks</h3>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Active tasks</h3>
+      {view === "work" && tasks.length > 3 && session.snapshot?.changes &&
+        <FormButton size="sm" onClick={()=>changeHeading.current?.focus()}>Jump to recent changes</FormButton>}
+    </div>
     <ul className="divide-y divide-form-line" aria-live="polite">
       {tasks.slice(0, view === "home" ? 2 : 50).map(t => <li key={t.id}>
         <button type="button" className="flex w-full flex-wrap items-center justify-between gap-x-3 py-2 text-left text-sm"
@@ -279,15 +285,15 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     {(view === "work" || pages.error) && pages.controls}
   </section>;
 
-  if (view === "work") return <>{taskList}{session.snapshot?.changes && <RecentChanges releaseNotice={session.releaseNotice}
-    partial={session.snapshot.releaseHistoryPartial} refresh={()=>void session.refresh()} busy={!!session.busy}
-    changes={session.snapshot.changes.filter(c => !app || c.app === "both" || c.app === app)}
-    open={id => {
+  if (view === "work") return <>{taskList}{session.snapshot?.changes && <RecentChanges title={changeHeading} key={app ?? "all"} app={app ?? null} releaseNotice={session.releaseNotice}
+    snapshot={session.snapshot} read={session.request} refresh={()=>void session.refresh()} busy={!!session.busy}
+    open={change => {
+      const id = change.thread;
+      if (!id) return;
       const chat = session.snapshot?.threads.find(t => t.id === id);
       if (chat) { focusDetail.current = true; setSelection(chat); navigate?.("chats"); void session.read(id); }
       else {
-        const change = session.snapshot?.changes?.find(c => c.thread === id);
-        if (!change || change.app === "both" || change.app === "platform") return;
+        if (change.app === "both" || change.app === "platform") return;
         focusDetail.current = true;
         setSelection({ id, title: change.what, app: change.app, model: "", productId: null, updated: change.at });
         navigate?.("chats");

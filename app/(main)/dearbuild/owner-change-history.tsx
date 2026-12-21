@@ -1,0 +1,192 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FormButton } from "@/components/form";
+import type { ChangeRequest, ChatSnapshot } from "@/lib/build/owner-chat-api";
+
+type Change = NonNullable<ChatSnapshot["changes"]>[number];
+type Cursor = Pick<ChangeRequest, "version" | "index">;
+type Page = { cursor: Cursor; summary: ChatSnapshot["changes"]; result?: ChatSnapshot };
+
+export function RecentChanges({
+  title,
+  snapshot,
+  app,
+  read,
+  open,
+  refresh,
+  busy,
+  releaseNotice,
+}: {
+  title: React.RefObject<HTMLHeadingElement | null>;
+  snapshot: ChatSnapshot;
+  app: ChangeRequest["app"];
+  read: (input: ChangeRequest, signal: AbortSignal) => Promise<ChatSnapshot>;
+  open: (change: Change) => void;
+  refresh: () => void;
+  busy: boolean;
+  releaseNotice?: string;
+}) {
+  const focus = useRef(false);
+  const [cursor, setCursor] = useState<Cursor>({ index: 0, version: null });
+  const [expanded, setExpanded] = useState(false);
+  const [page, setPage] = useState<Page>();
+  // The compact summary reserves places for pending changes. A full summary
+  // can hide all matches for one edition. Ask for the scoped page before
+  // showing an empty state. A short partial summary can also be expanded.
+  // Pending status polls reuse the summary. They must not rebuild the
+  // release timeline for every heartbeat.
+  const summary = snapshot.changes;
+  const enabled = expanded || cursor.index > 0 || summary?.length === 24;
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const input: ChangeRequest = { action: "changes", app, ...cursor };
+    void read(input, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setPage({ cursor, summary, result });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPage({ cursor, summary });
+      });
+    return () => controller.abort();
+  }, [enabled, summary, cursor, app, read]);
+  const current = enabled && page?.cursor === cursor ? page : undefined;
+  const loading = enabled && current?.summary !== summary;
+  const failed = enabled && !loading && !current?.result;
+  const result = current?.result;
+  const changes = enabled
+    ? (result?.changes ?? [])
+    : (snapshot.changes ?? []).filter((c) => !app || c.app === app || c.app === "both");
+  const partial = (result ?? snapshot).releaseHistoryPartial;
+  const history = result?.history;
+  const go = (index: number) => {
+    focus.current = true;
+    setExpanded(true);
+    setCursor({ index, version: index && history ? history.version : null });
+  };
+  useEffect(() => {
+    if (focus.current && !loading) {
+      focus.current = false;
+      title.current?.focus();
+    }
+  }, [loading, cursor, title]);
+  const states = {
+    published: "Published",
+    committed: "Local commit",
+    pushed: "Pushed",
+    requested: "Release requested",
+  };
+  return (
+    <section aria-label="Recent changes" className="mb-4 min-w-0 rounded-2xl bg-form-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="scroll-mt-4 font-semibold" tabIndex={-1} ref={title}>
+          Recent changes
+        </h2>
+        <FormButton
+          size="sm"
+          disabled={busy || loading}
+          onClick={() => {
+            if (enabled) go(0);
+            else refresh();
+          }}
+        >
+          Refresh changes
+        </FormButton>
+      </div>
+      {!cursor.index && changes.some((c) => c.state === "requested") && releaseNotice && (
+        <p role="status" className="mt-1 text-sm text-form-muted">
+          {releaseNotice}
+        </p>
+      )}
+      {partial && (
+        <p className="mt-1 text-xs text-form-muted">
+          Release history is incomplete. Some tasks show only their last confirmed step.
+        </p>
+      )}
+      {loading && (
+        <p role="status" className="mt-2 text-sm text-form-muted">
+          Checking changes…
+        </p>
+      )}
+      {failed && (
+        <p role="status" className="mt-2 text-sm">
+          Couldn’t verify this page. Refresh changes to return to the newest records.
+        </p>
+      )}
+      {!loading && !failed && !changes.length && (
+        <p className="mt-2 text-sm text-form-muted">
+          {app
+            ? "No changes for this edition in the available history."
+            : "Completed Ask AI changes will appear here."}
+        </p>
+      )}
+      <div className="divide-y divide-form-line">
+        {changes.map((c) => (
+          <details
+            key={[c.thread, c.revision, c.thread ? "" : c.at].join("-")}
+            className="py-3 text-sm [overflow-wrap:anywhere]"
+          >
+            <summary className="cursor-pointer">
+              <span className="font-medium">{c.what}</span>
+              <span aria-live="polite" className="mt-1 block text-xs text-form-muted">
+                {states[c.state]} ·{" "}
+                {c.app === "platform"
+                  ? "Platform"
+                  : c.app === "both"
+                    ? "Both editions"
+                    : c.app === "estio"
+                      ? "Estio"
+                      : "Substo"}{" "}
+                · {new Date(c.at).toLocaleString()} · {c.revision.slice(0, 9)}
+                {c.serving === true && " · In current release"}
+                {c.serving === false && c.thread && " · Outside current release"}
+              </span>
+            </summary>
+            <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              {c.publishedIn && c.publishedIn !== c.revision && (
+                <>
+                  <dt>Release</dt>
+                  <dd>{c.publishedIn.slice(0, 12)}</dd>
+                </>
+              )}
+              <dt>Why</dt>
+              <dd>{c.why}</dd>
+              <dt>How</dt>
+              <dd>{c.how}</dd>
+              <dt>Checks</dt>
+              <dd>{c.checks}</dd>
+            </dl>
+            {c.thread && (
+              <FormButton size="sm" disabled={busy || loading} onClick={() => c.thread && open(c)}>
+                Open task
+              </FormButton>
+            )}
+          </details>
+        ))}
+      </div>
+      {!loading && !failed && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          {!enabled && partial && (
+            <FormButton size="sm" onClick={() => go(0)}>
+              Browse history
+            </FormButton>
+          )}
+          {!!history?.index && (
+            <FormButton size="sm" onClick={() => go(history.index - 1)}>
+              Newer changes
+            </FormButton>
+          )}
+          {history && (history.index > 0 || history.more) && (
+            <span role="status">Changes page {history.index + 1}</span>
+          )}
+          {history?.more && (
+            <FormButton size="sm" onClick={() => go(history.index + 1)}>
+              Older changes
+            </FormButton>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

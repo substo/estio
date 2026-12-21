@@ -76,7 +76,9 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       signal.throwIfAborted();
       deadline.signal.throwIfAborted();
       if (isDenied()) throw new Error("DearBuild access denied");
-      if ((input.action === "browse") !== !!data.page ||
+      if ((input.action === "browse") !== !!data.page || (input.action === "changes") !== !!data.history ||
+          (input.action === "changes" && (data.history?.app !== input.app || data.history.index !== input.index ||
+            (input.version && data.history.version !== input.version))) ||
           (data.thread && (!("threadId" in input) || data.thread.id !== input.threadId))) {
         throw new Error("Unexpected Ask AI conversation");
       }

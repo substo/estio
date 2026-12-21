@@ -381,6 +381,32 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
     const {models, choices} = await available(tx, project, config);
+    if (input.action === "changes") {
+      requireCurrent(config.tasks);
+      // Filter the owner and edition before imposing a query bound. Read only
+      // successful steps. Never load a prompt, evidence field or T3 identity.
+      const history = await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
+        SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
+          ${input.app ? Prisma.sql`AND app=${input.app}` : Prisma.empty}
+          AND status='answered' AND workflow->>'stage' IN ('implement','push','ship')
+          AND workflow @> '{"result":{"ok":true}}'::jsonb
+          ORDER BY updated DESC, ordinal DESC, id LIMIT 512`, undefined, input);
+      // A release, rollback, access change or new result invalidates the old
+      // offsets. The digest never substitutes for the owner and session checks.
+      const version = createHash("sha256").update(JSON.stringify([
+        o.projectId, o.userId, o.ownerVersion, o.accountVersion, input.app, history.entries, history.partial,
+      ])).digest("hex");
+      const offset = input.index * 24;
+      requireCurrent(!offset || (version === input.version && offset < history.entries.length));
+      await check();
+      const policy = chatPolicy();
+      requireCurrent(policy?.tasks && policy.policy === config.policy);
+      return chatSnapshot.parse({
+        online: !!(models.length || choices.length), models, threads:[], thread:null,
+        changes:history.entries.slice(offset,offset+24), releaseHistoryPartial: history.partial ? true : undefined,
+        history:{ app:input.app,index:input.index,version,more:offset+24 < history.entries.length },
+      });
+    }
     if (input.action === "send") {
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
       await enqueue(tx, o, config, input, evidence, choices, false, guidance);

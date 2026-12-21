@@ -24,8 +24,13 @@ const browse = z.object({
   before: z.object({ updated: z.string().datetime({precision:3}), id: uuid }).strict().nullable(),
 }).strict();
 export type BrowseChats = z.infer<typeof browse>;
+const historyIndex = z.number().int().min(0).max(26); // 512 actions + 128 releases + 2 earlier records
+const changeRequest = z.object({
+  action:z.literal("changes"), app:edition.nullable(), index:historyIndex, version:settingsVersion.nullable(),
+}).strict();
+export type ChangeRequest = z.infer<typeof changeRequest>;
 export const chatRequest = z.discriminatedUnion("action", [
-  browse,
+  browse, changeRequest,
   z.object({ action: z.literal("list"), preferences:z.literal(true).optional() }).strict(),
   z.object({ action:z.literal("save-preferences"), version:settingsVersion, settings:taskDefaults }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
@@ -38,7 +43,7 @@ export const chatRequest = z.discriminatedUnion("action", [
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
     question, app: edition, product: chatProduct.nullable(), model: chatModel,
   }).strict(),
-]);
+]).refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null));
 // Read capability only. Keep the strict JSON body compatible across slot switches.
 export const releaseReadHeader = "x-dearbuild-release-read";
 export type ChatRequest = z.infer<typeof chatRequest>;
@@ -68,6 +73,7 @@ const summary = z.object({
   model: chatModel, updated: z.string().datetime(),
 }).strict();
 export const chatSnapshot = z.object({
+  history: z.object({app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
   preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
   routes: z.array(route).max(6).optional(),
@@ -85,5 +91,7 @@ export const chatSnapshot = z.object({
     return latest?.status === "answered" && latest.workflow?.stage === "ship" &&
       latest.workflow.result?.ok && latest.workflow.head === value.publication.head;
   }).nullable(),
-}).strict();
+}).strict().refine(data=>!data.history || (!data.page && data.thread === null && !data.threads.length &&
+  !!data.changes && (!data.history.more || data.changes.length === 24) && (!data.history.index || !!data.changes.length) &&
+  data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)));
 export type ChatSnapshot = z.infer<typeof chatSnapshot>;

@@ -69,7 +69,7 @@ const accepted = [
     checks: "Signed-in dashboard and access controls passed. Two healthy samples after the switch.", state: "published" },
 ];
 type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown };
-export async function changes(rows: Row[], head?: string) {
+export async function changes(rows: Row[], head?: string, history?: { app: Row["app"] | null }) {
   const trail = await readReleaseTrail();
   const observed = publishedCommits(trail);
   // Inspect the selected task independently of the 24-entry display limit.
@@ -79,9 +79,10 @@ export async function changes(rows: Row[], head?: string) {
     included: trail.releases[0]?.revision === head || trail.parents.has(head) ? "yes"
       : trail.parents.size ? "no" : "unknown",
   } : undefined;
-  return { entries: projectChanges(rows, trail, observed), publication,
+  const entries = history ? changeTimeline(rows, trail, observed, history.app) : projectChanges(rows, trail, observed);
+  return { entries, publication,
     wasPublished: (commit: string) => observed.has(commit),
-    partial: trail.partial || !trail.parents.size || rows.length >= 96 };
+    partial: trail.partial || !trail.parents.size || rows.length >= (history ? 512 : 96) };
 }
 
 function publishedCommits(trail: ReleaseTrail) {
@@ -102,6 +103,10 @@ function publishedCommits(trail: ReleaseTrail) {
 }
 
 export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publishedCommits(trail)) {
+  return changeTimeline(rows,trail,observed,null).slice(0,24);
+}
+
+function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, app: Row["app"] | null) {
   const { releases, parents } = trail;
   // The edit supplies the description. Display the time of the successful
   // action that supplied the status, even when timestamps tie.
@@ -141,8 +146,11 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publ
       state:"published", serving:i===0, publishedIn:release.revision }];
   });
   // Reserve space for outstanding changes even on a busy release branch.
-  const pending = tasks.filter(t=>t.state !== "published").sort((a,b)=>b.at.localeCompare(a.at));
+  const pending = tasks.filter(t=>t.state !== "published" && (!app || t.app === app)).sort((a,b)=>b.at.localeCompare(a.at));
   const delivered = [...tasks.filter(t=>t.state === "published"),...historical,...others]
-    .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,24-Math.min(8,pending.length));
-  return [...delivered,...pending.slice(0,24-delivered.length)];
+    .filter(row=>!app || row.app === app || row.app === "both")
+    .sort((a,b)=>b.at.localeCompare(a.at));
+  const first = delivered.slice(0,24-Math.min(8,pending.length));
+  const room = 24-first.length;
+  return [...first,...pending.slice(0,room),...delivered.slice(first.length),...pending.slice(room)];
 }
