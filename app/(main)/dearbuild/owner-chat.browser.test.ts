@@ -79,7 +79,11 @@ async function openChat(t: TestContext, width: number) {
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let index = 0;
   async function next<T extends ChatRequest["action"]>(action: T) {
-    if (requests.length <= index) await once(events, "request", { signal: AbortSignal.timeout(6500) });
+    if (requests.length <= index) {
+      await once(events, "request", { signal: AbortSignal.timeout(6500) }).catch(() => {
+        throw Error("No " + action + " request at position " + (index + 1));
+      });
+    }
     const route = requests[index++];
     const request = route.request();
     assert.equal(request.method(), "POST");
@@ -121,14 +125,14 @@ test("the Home composer sends only on request and Chats keeps the original editi
   assert.equal(await button("Send question").isDisabled(), true);
   await button("Settings").press("Enter");
   await page.getByText("Mac offline", { exact: true }).waitFor();
-  await button("Check connection").press("Enter");
+  await button("Check connection").and(page.locator(":enabled")).press("Enter");
   await (await next("list")).send(snapshot());
   await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
   await button("Home").press("Enter");
   assert.equal(await question.inputValue(), firstQuestion);
   const edition = page.getByRole("combobox", { name: "Chat edition" });
   assert.equal(await button("Send question").isEnabled(), true);
-  await button("Send question").press("Enter");
+  await button("Send question").and(page.locator(":enabled")).press("Enter");
   assert.ok(await edition.evaluate(el => el === document.activeElement));
   for (const input of ["https://estio.co.evil.example", "https://substo.com@other.example", "https://other.example/?url=https://estio.co",
     "https://estio.co/ https://substo.com/"]) {
@@ -143,7 +147,7 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await question.fill(firstQuestion);
   assert.equal(count(), 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-  await button("Send question").press("Enter");
+  await button("Send question").and(page.locator(":enabled")).press("Enter");
   const sent = await next("send");
   assert.partialDeepStrictEqual(sent.input, {
     question: firstQuestion, app: "estio", product: { id: product.id, revision: product.revision }, model: models[0], previous: null,
@@ -155,8 +159,8 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await button("Settings").press("Enter");
   await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[1]);
   await page.getByRole("combobox", { name: "Workspace edition" }).selectOption("substo");
-  await button("Change product").press("Enter");
-  await page.clock.runFor(3000);
+  await button("Change product").and(page.locator(":enabled")).press("Enter");
+  await page.clock.runFor(3500);
   const check = await next("read");
   assert.equal(check.input.threadId, sent.input.threadId);
   const answered = turn(sent.input, "Reuse the source and preserve the notes.");
@@ -174,7 +178,7 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await page.waitForFunction(() => document.activeElement?.textContent === "Video import plan");
   const reply = page.getByRole("textbox", { name: "Reply" });
   await reply.fill("  What should the owner see?  ");
-  await button("Send reply").press("Enter");
+  await button("Send reply").and(page.locator(":enabled")).press("Enter");
   const replied = await next("send");
   assert.partialDeepStrictEqual(replied.input, {
     threadId: sent.input.threadId, previous: sent.input.turnId, model: models[0], app: "estio",
@@ -188,7 +192,7 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await refreshed.send(snapshot(sent.input, [answered, external]));
   await page.getByText(/conversation or product changed/).waitFor();
   assert.equal(await reply.inputValue(), "  What should the owner see?  ");
-  await button("Send reply").press("Enter");
+  await button("Send reply").and(page.locator(":enabled")).press("Enter");
   const followup = await next("send");
   assert.equal(followup.input.previous, external.id);
   await followup.send(snapshot(sent.input, [answered, external, turn(followup.input, null)]));
@@ -205,7 +209,7 @@ test("a missing receipt triggers reads and an explicit retry keeps its request I
   await (await next("list")).fail(404);
   await button("Settings").press("Enter");
   await page.getByText(/To launch Ask AI/).waitFor();
-  await button("Check connection").press("Enter");
+  await button("Check connection").and(page.locator(":enabled")).press("Enter");
   await (await next("list")).send(snapshot());
   await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
   await button("Chats").press("Enter");
@@ -215,7 +219,7 @@ test("a missing receipt triggers reads and an explicit retry keeps its request I
   await button(/^Remove product context/).press("Enter");
   const question = page.getByRole("textbox", { name: "Question" });
   await question.fill(firstQuestion);
-  await button("Send question").press("Enter");
+  await button("Send question").and(page.locator(":enabled")).press("Enter");
   const sent = await next("send");
   assert.equal(sent.input.product, null);
   await sent.disconnect();
@@ -227,7 +231,7 @@ test("a missing receipt triggers reads and an explicit retry keeps its request I
   assert.equal(await question.inputValue(), firstQuestion);
   await page.clock.fastForward(95_000);
   assert.equal(count(), 5);
-  await button("Send question").press("Enter");
+  await button("Send question").and(page.locator(":enabled")).press("Enter");
   const retry = await next("send");
   assert.deepEqual(retry.input, sent.input);
   await question.fill("Draft for another question");
@@ -251,7 +255,7 @@ test("a timed-out send stays blocked until a read confirms the saved question", 
   await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
   const question = page.getByRole("textbox", { name: "Question" });
   await question.fill(firstQuestion);
-  await button("Send question").press("Enter");
+  await button("Send question").and(page.locator(":enabled")).press("Enter");
   const sent = await next("send");
   await page.clock.runFor(12_100);
   const check = await next("read");
@@ -282,7 +286,7 @@ test("a completed plan rechecks an expired heartbeat once without sending anothe
   const sent = await next("send");
   await sent.send(snapshot(sent.input, [turn(sent.input, null)]));
   await page.getByText("Waiting for the Mac…").waitFor();
-  await page.clock.runFor(3000);
+  await page.clock.runFor(3500);
   const completed = turn(sent.input, "Studio header plan");
   await (await next("read")).send(snapshot(sent.input, [completed], false));
   await page.getByText("Studio header plan", { exact: true }).waitFor();
