@@ -117,6 +117,25 @@ function turn(send: Send, answer: string | null): Turn {
   return { id: send.turnId, question: send.question, answer, status: answer === null ? "queued" : "answered", created: timestamp };
 }
 
+test("Home can recover the Mac connection without sending or losing the phone draft", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  const draft = "https://estio.co/admin/platform\nMake this work on phones.";
+  await (await next("list")).send({ ...snapshot(undefined, [], false), routes: [] });
+  const question = page.getByRole("textbox", { name: "Question", exact: true });
+  await question.fill(draft);
+  const check = button("Check connection");
+  await check.press("Enter");
+  await (await next("list")).disconnect();
+  await page.getByText(/Couldn’t check the Mac connection/).waitFor();
+  await check.press("Enter");
+  await (await next("list")).send({ ...snapshot(), routes: ["sol-medium"] });
+  await page.getByRole("combobox", { name: "Task mode" }).selectOption("review");
+  assert.ok(await button("Create plan").isEnabled());
+  assert.equal(await check.count(), 0);
+  assert.equal(await question.inputValue(), draft);
+  assert.equal(count(), 3);
+});
+
 test("the Home composer sends only on request and Chats keeps the original edition and model", { timeout: 90_000 }, async t => {
   const { page, button, next, count } = await openChat(t, 390);
   const question = page.getByRole("textbox", { name: "Question" });

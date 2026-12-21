@@ -212,7 +212,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
   const guidance = session.availability === "checking" ? "Checking whether Ask AI is ready."
     : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
     : !online && session.watching ? "Waiting for the current answer."
-    : !online ? "Check the Mac connection in Settings."
+    : session.availability === "error" ? "Couldn’t check the Mac connection. Your draft is still here."
+    : !online ? "The Mac relay is offline. Check again when your Mac is ready."
     : occupied ? "The Mac is working on another step. You can keep writing here."
     : !task && !models.length && choices.length ? "Ask only is unavailable. Choose Review plan or Autonomous."
     : !models.length && !choices.length ? "No pilot models are available. See Settings."
@@ -327,6 +328,10 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>
+    {!session.watching && (session.availability === "error" ||
+      session.availability === "ready" && (!online || task && !plannerAvailable || !task && !models.length)) &&
+      <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
+        onClick={() => void session.refresh()}>Check connection</FormButton>}
     {notices}
     {taskList}
     {navigate && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&

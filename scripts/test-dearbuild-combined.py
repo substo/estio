@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
 
 git = ["git", "--no-replace-objects"]
 os.environ["GIT_NO_LAZY_FETCH"] = "1"
@@ -36,7 +37,7 @@ with tempfile.TemporaryDirectory(dir="/tmp", prefix="dearbuild-suite.") as folde
     root = Path(folder).resolve(strict=True)
     archive = subprocess.check_output([*git, "archive", head, "--", "tests/dearbuild-*", "lib", "app",
         "components", "prisma", "scripts", "package.json", "tsconfig.json", "documentation", "middleware.ts",
-        "instrumentation.ts", "design/taste/form", "next.config.js", "tailwind.config.ts"])
+        "instrumentation.ts", "deploy-local-build.sh", "design/taste/form", "next.config.js", "tailwind.config.ts"])
     subprocess.run(["tar", "-xf", "-"], cwd=root, input=archive, check=True)
     (root / "public").symlink_to(Path("public").resolve(strict=True))
     (root / "home").mkdir()
@@ -81,7 +82,14 @@ with tempfile.TemporaryDirectory(dir="/tmp", prefix="dearbuild-suite.") as folde
         if not matches:
             raise SystemExit("Missing suite " + pattern)
         files.extend(str(p.relative_to(root)) for p in matches)
-    print("Combined tests", len(files), "files", flush=True)
+    if sys.argv[1:]:
+        requested = set(sys.argv[1:])
+        if not requested.issubset(files):
+            raise SystemExit("Unknown test files: " + ", ".join(sorted(requested.difference(files))))
+        files = [test for test in files if test in requested]
+        print("Focused rerun", len(files), "files", *files, sep="\n", flush=True)
+    else:
+        print("Combined tests", len(files), "files", flush=True)
     with subprocess.Popen([node, "--import", "tsx", "--test", "--test-concurrency=1", "--test-reporter=tap", *files],
                           env=env, cwd=root, stdout=subprocess.PIPE, text=True) as tests:
         no_skips = False
