@@ -6,7 +6,7 @@ The [conversation workflow](task-questions.md) lets the owner answer a clarifica
 
 The [Mac upgrade check](relay-rollout.md) compares both web build IDs, available models and unfinished work. A previous relay can still serve questions. New tasks need a compatible planner heartbeat.
 
-The [relay restart rehearsal](relay-restart.md) interrupts a real relay process after a simulated T3 send. The replacement recovers the original run without a second send. The server must support the new read before the Mac upgrade.
+The [relay restart rehearsal](relay-restart.md) interrupts a real relay process after a simulated T3 send. The replacement recovers the original run without a second send. A late plan can arrive after the 15-minute timeout. The owner can check the original result and request a new plan. Expired tasks cannot restart automatic edits. Upgrade the web handler before the Mac relay.
 
 The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
 
@@ -227,6 +227,8 @@ Run the following command from a clean task checkout with the repository depende
 ```sh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py
 ```
+
+At `77d873d85`, all 107 focused tests passed with zero skips. They used five isolated Prisma clients. The [relay recovery checks](relay-restart.md#interrupted-reads-and-expired-tasks--22-december-2026) include a long answer, an interrupted result read and a late plan. The strict TypeScript check passed for 193 changed files and their imports, excluding instrumentation.ts. The earlier full build used `c5ccb7f6b`. This follow-up used focused checks only. The web release and Mac update remain pending.
 
 At `c5ccb7f6b`, 91 focused tests passed with zero skips. They used five isolated Prisma clients. The [Ask AI checks](task-questions.md) include ordinary questions, separate review plans and source validation. The first run failed one autonomous phone test. The server could report a completed step and still show the Mac as busy. A controlled database test reproduced that ordering. The server now checks availability after reading the latest turn. The two affected phone tests passed separately and in the full focused rerun. No confirmation condition changed.
 

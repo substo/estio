@@ -4,7 +4,7 @@
 
 Keep the original conversation open in Home or Chats. If the Mac disconnects, wait for a fresh update. Do not send the instruction again. Once the Mac reconnects, it can monitor the same acknowledged T3 run. This applies to Ask only and tasks. A stale question is hidden until the service receives a current observation.
 
-If DearBuild cannot confirm delivery, check the original conversation before starting more work. For a native permission request, review the actual command in T3 Code. A stopped relay does not cancel the provider run.
+If DearBuild cannot confirm delivery, select **Check for answer** for an ordinary question or **Refresh task** for a task. Both actions read the original conversation. Neither repeats the prompt. If the result is still missing, check the named conversation in T3 before starting more work. For a native permission request, review the actual command in T3 Code. A stopped relay does not cancel the provider run.
 
 ## When recovery is possible
 
@@ -14,13 +14,25 @@ The relay must have the exact T3 response that reports a started run. It stores 
 | --- | --- |
 | Before the local checkpoint, including a lost send response | No automatic send. The owner checks the original conversation if delivery is uncertain. |
 | During a wait or heartbeat | Request the read-only resume check. Resume monitoring only after the current claim and local evidence agree. |
+| During a final result read | Keep the acknowledged run. Recheck the assignment and read the complete result again. Never repeat the original prompt or command. |
 | After attempting a question response | Withhold that question from another automatic response. The owner may need to check T3. |
 | After recording the result locally | Retry only the matching result acknowledgement. Never start a second run. |
-| After expiry, revocation or a changed binding | Withhold recovery. Missing credentials or unreadable files require operator review. |
+| After 15 minutes without a heartbeat | Refuse resume and new heartbeats. If a valid result is already on its way, keep it and pause any plan, edit or verification. |
+| After revocation or a changed binding | Withhold recovery. Missing credentials or unreadable files require operator review. |
 
 The server checks the claim, project policy, released thread, current owner and product. The last update must be less than 15 minutes old. The check neither updates the heartbeat nor collects an answer. The original observation deadline also applies. Ask only has 12 minutes and a task step has 90 minutes from the original acknowledgement. A restart cannot extend either deadline.
 
 The Mac checks the original project, checkout directories, Git metadata, branch, allowed model, turn receipt and conversation record. An edit may be in progress. Only implementation may advance the commit. The relay rechecks the clean checkout and final result before reporting completion. Delegated work keeps its original child list. Owner pauses, prior approvals and authorization checks still apply to the next step.
+
+## When the answer is long or arrives late
+
+The [reader](../../scripts/build/chat-result.ts) takes the latest local assistant answer or plan for the acknowledged run. It checks the item, position, update time, thread and run on every additional page. The next offset must match the text already read. It accepts at most four reads and 32,000 UTF-16 code units. An incomplete or changed page cannot substitute an earlier progress message.
+
+Only an authenticated relay `finish` can use up to 256 KiB for the JSON body. Multilingual answers and JSON escaping can exceed the old 64 KiB limit. Other requests keep the 64 KiB limit. Upgrade the web handler first.
+
+The server checks the heartbeat deadline when it writes the result. A new worker poll cannot extend an old claim. A valid late result can resolve delivery, but the server pauses any plan, edit or verification before it can queue more work. This also stops automatic push after a late verification. A branch push or release request may already have reached its destination. Check the original result and release evidence before acting.
+
+For a successful paused plan, open **Chats** and select **Request changes**. Describe what to recheck. Select **Revise plan**. The revision retains the conversation and original comparison commit. It requires review and clears automatic push. The original task permission cannot start the next edit.
 
 ## Operator checks
 
@@ -44,3 +56,15 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 The dashboard follow-up passed 23 overlapping checks with zero skips. After 45 seconds without an update, the task warns against another send. The warning clears on a current heartbeat. The test covered phone width and a delayed native permission status. Native prompts remain in T3 Code. Only a separate authorized live check can establish recovery with the actual Mac service.
 
 The focused strict TypeScript check covered 183 changed source files and their imports with a private Prisma client. It excluded instrumentation.ts. No new full build ran in this rehearsal.
+
+## Interrupted reads and expired tasks · 22 December 2026
+
+The [handler test](../../lib/build/owner-chat.db.test.ts) dropped a heartbeat, a later answer page, a project check and the final acknowledgement. One prompt produced one complete multilingual answer. The [autonomous test](../../app/%28main%29/dearbuild/owner-task-autonomous.browser.test.ts) recovered a lost result read after a simulated push without repeating it.
+
+Before the fix, a 16-minute-old claim accepted a heartbeat. An independent late plan also queued an automatic edit. The [phone expiry test](../../app/%28main%29/dearbuild/owner-task-expiry.browser.test.ts) verifies one paused result, no edit and a reviewed revision in the same conversation. The [chat test](../../app/%28main%29/dearbuild/owner-chat.browser.test.ts) checks the original answer from Home and Chats and preserves a separate draft.
+
+```bash
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-task-expiry,owner-chat-plan,owner-change-history,owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-recovery,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/{owner-lookup.db,library-check.db,owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry}.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-result,chat-preflight,chat-active,chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
+```
+
+The focused run on `77d873d85` passed 107 tests with zero skips. Strict TypeScript passed for 193 changed files and their imports, excluding instrumentation.ts. The first chat test used a navigation button absent from that isolated fixture. The corrected test uses the Chats tab and opens the original conversation. The integrated phone test still uses **Continue in Chats**. No live task ran.
