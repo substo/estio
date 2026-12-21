@@ -2,6 +2,8 @@
 
 This record follows the [owner audit](implementation-audit.md). It covers local changes after release 0eb3d9889. The serving application and Mac services still need a separate rollout. No test below can grant production access.
 
+The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
+
 The [full application rehearsal](full-application.md) built all 103 static pages. The compiled application accepted a task-only heartbeat from the Mac polling code. It rejected anonymous chat access. See the listener limitation before changing how Next starts.
 
 ## What the owner can do on this candidate

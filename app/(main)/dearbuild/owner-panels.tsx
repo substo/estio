@@ -8,6 +8,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import { parseOwnerPanel, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
 import { studioNavigationPreference } from "@/lib/build/studio-preferences";
+import { ownerGuide } from "@/lib/build/factory-guide";
 import { playbookDefaults } from "@/lib/build/playbook";
 import { useBuildRequests } from "./access-boundary";
 import { heartbeatMaxAge, inventoryMaxAge } from "./status";
@@ -81,6 +82,17 @@ function PanelReader({ view, app, tools }: PanelProps) {
         {state === "failed" ? "Retry" : "Refresh"}
       </FormButton>
     </div>
+    {view === "settings" && <details className="rounded-form-field border border-form-line">
+      <summary className="cursor-pointer rounded-form-field px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-form-accent">
+        How DearBuild works
+      </summary>
+      <dl className="grid gap-4 px-4 pb-4 text-sm md:grid-cols-2">
+        {ownerGuide.map(({ title, text }) => <div key={title}>
+          <dt className="font-medium">{title}</dt>
+          <dd className="mt-1 text-form-muted">{text}</dd>
+        </div>)}
+      </dl>
+    </details>}
     {content}
   </section>;
 }

@@ -4,6 +4,8 @@ The one place to read before working on Estio's software factory. It explains wh
 
 The private pilot uses [Ask AI tasks](2026-12-20-dearbuild/ask-ai-tasks.md) for new owner-authorized tasks. The task setting defaults to off. Original Ask only chats stay in plan mode. This workflow has its own isolated checkout and never enqueues a duplicate Build job. The [owner question flow](2026-12-21-dearbuild/task-questions.md) supports choices and text in the active conversation. T3 keeps permission requests. The [account defaults](2026-12-21-dearbuild/implementation-progress.md#account-defaults) apply to new sessions. Only an explicit task request can start work. A delegated step stops when T3 cannot confirm the fresh subagent and its model.
 
+In pilot Settings, open **How DearBuild works** for the difference between task approval, an external report and a Product rule. In Work, open [Recent changes](2026-12-21-dearbuild/change-history.md) to check publication and current inclusion. Older changes can lead back to the original task. A request to release still needs publication evidence.
+
 ## Agreed execution direction — 2026-11-07
 
 Owner correction: **all work goes through the same linked T3 conversation**, from questionnaire/research and planning through implementation, questions, requested changes, merge/conflict resolution and deployment. Dashboard actions are contextual instructions to that thread, not independent Git/deploy dispatchers. This applies to clean merges as well as conflicts. The thread must receive the approved action, execute with the existing context, and report evidence and the next state back to its task card. No duplicate execution/conflict thread by default. A necessary model handoff must preserve context and remain visible.
