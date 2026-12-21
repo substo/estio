@@ -39,7 +39,8 @@ async function main() {
   const local = await openT3(directory);
   try {
     await inspectProject(config, local.call);
-    const {models,choices}=await approvedCatalog({...config,tasks,taskModels}, local.call);
+    const {models,choices,subagents}=await approvedCatalog({...config,tasks,taskModels}, local.call);
+    if (tasks && (mode === "--check" || mode === "--preflight")) console.log("T3 subagents:", subagents ? "available" : "unavailable");
     if (mode === "--check") {
       console.log("T3 Code verified the project. Allowed models:", models.join(", "));
       if (choices) console.log("Task routes:", choices.join(", "));

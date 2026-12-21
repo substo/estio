@@ -6,6 +6,7 @@ const id=z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const stamp=z.string().datetime({offset:true}).transform(s=>Date.parse(s));
 const page=z.object({
   threads:z.array(z.object({threadId:id,parentThreadId:id.nullable()}).passthrough()).max(100),
+  total:z.number().int().nonnegative().optional(),
   nextCursor:z.number().int().positive().nullable()
 });
 // T3 omits these fields on older linked environments. Never accept a
@@ -37,12 +38,15 @@ const child=z.object({
 // as evidence that the reviewer was fresh. Retain only direct child metadata.
 async function children(target:Target, call:Call) {
   let cursor:number|null=0;
+  let total:number|undefined;
   const found=new Map<string,unknown>();
   const seen=new Set<string>();
   for (let i=0; i<20 && cursor!==null; i++) {
     const data:z.infer<typeof page>=page.parse(await call("t3_thread_list",{
       projectId:target.projectId, includeSubagents:true, limit:100, cursor,
     }));
+    if (i===0) total=data.total;
+    if (data.total!==total) throw Error();
     for (const row of data.threads) {
       if(seen.has(row.threadId) || row.projectId!==target.projectId) throw Error();
       seen.add(row.threadId);
@@ -51,7 +55,7 @@ async function children(target:Target, call:Call) {
     if(data.nextCursor!==null && data.nextCursor<=cursor) throw Error();
     cursor=data.nextCursor;
   }
-  if(cursor!==null || !seen.has(target.thread)) throw Error();
+  if(cursor!==null || (total!==undefined && seen.size!==total) || !seen.has(target.thread)) throw Error();
   return found;
 }
 

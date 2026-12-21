@@ -66,7 +66,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       archived:false,activeRunId:null,pendingRequestCount:0,pendingBackgroundTasks:[],worktreePath:tree,branch};
     switch (tool) {
       case "t3_project_list": return {projects:[{id:projectId, workspaceRoot:root}],nextCursor:null};
-      case "orchestrator_capabilities": return {providers:[{providerInstanceId:"codex",models:models.map(id =>
+      case "orchestrator_capabilities": return {features:{appOwnedSubagents:true},providers:[{providerInstanceId:"codex",canRunChildTask:true,models:models.map(id =>
         ({id,options:[{id:"reasoningEffort",values:["low","medium","high"]}]}))}]};
       case "t3_thread_launch":
         assert.equal(++launches,1);
@@ -76,7 +76,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
         git("-C",root,"worktree","add","-b",branch,tree,"origin/release/studio-go-live");
         return {threadId,projectId,runId:null};
-      case "t3_thread_list": return {threads:[thread],nextCursor:null};
+      // T3 advertises delegation, but its child inventory is incomplete in
+      // the autonomous case. This task must still finish without a child.
+      case "t3_thread_list": return {threads:[thread],total:automatic && args.includeSubagents ? 2 : 1,nextCursor:null};
       case "t3_thread_configure":
         assert.equal(args.threadId,threadId);
         if (args.modelSelection) selection=args.modelSelection as typeof selection;
@@ -92,6 +94,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         assert.ok(count<results.length);
         sent.push({model:selection.model,effort:selection.options.reasoningEffort,message:String(args.message)});
         const stage = stages[count];
+        if (stage==="plan" && automatic) {
+          assert.match(String(args.message), /delegate=false for every step/);
+          assert.doesNotMatch(String(args.message), /delegate=true/);
+        }
         if (stage==="implement") {
           const content = recovery
             ? (count===2 ? '<><table /><dl><dd>Location</dd></dl></>' : '<><table /><dl><dt>Name</dt><dd>Location</dd></dl></>')

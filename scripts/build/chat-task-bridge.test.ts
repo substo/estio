@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
-import { turnsNeeded, revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
+import { requiredRoutes, turnsNeeded, revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { approvedCatalog, runChatPoll } from "./owner-chat-bridge";
@@ -29,6 +29,19 @@ test("A short catalog admits only exact configured models and their explicit eff
   await assert.rejects(approvedCatalog({models:[models[1]+"-other"],tasks:true},available));
 });
 
+test("every catalog page must confirm both T3 and provider support before delegation",async()=>{
+  const models=["gpt-6.2-sol","gpt-6.3-astra"];
+  for (const missing of ["neither","host","provider","search"]) {
+    const result=await approvedCatalog({models,tasks:true},async(_,args)=>({
+      features:{appOwnedSubagents:missing!=="host"},
+      providers:[{providerInstanceId:"codex",canRunChildTask:missing!=="provider" && !(missing==="search" && args.search),
+        models:[{id:args.search??models[0],options:[{id:"reasoningEffort",values:["high"]}]}]}],
+    }));
+    assert.equal(result.choices?.length,2);
+    assert.equal(result.subagents,missing==="neither" ? true : undefined);
+  }
+});
+
 const planned = (): Workflow => ({
   ...advance({stage:"plan",planner:true,options:{ mode:"auto", models:defaults, push:true, execution:"adaptive" }}),
   candidates: routeIds
@@ -48,11 +61,14 @@ test("Automatic work follows only the approved sequence and stops at release or 
   const second = advance(nextCommand({...step,result:response})!,{...step,result:response},true);
   assert.equal(second.route,"sol-medium");
   assert.equal(second.index,1);
+  assert.deepEqual(requiredRoutes(step),["astra-medium","sol-medium","astra-low"]);
+  assert.deepEqual(requiredRoutes(second),["sol-medium","astra-low"]);
   assert.equal(nextCommand({...second,result:response}),undefined);
   const observed:Workflow={...second,result:response,delegation:"confirmed"};
   const review = advance(nextCommand(observed)!,observed,true);
   assert.equal(review.delegation,undefined);
   assert.equal(review.route,"astra-low");
+  assert.deepEqual(requiredRoutes(review),["astra-low"]);
   assert.equal(nextCommand({...review,result:{...response,ok:false}}),undefined);
   const push = advance(nextCommand({...review,result:response})!,{...review,result:response},true);
   assert.equal(push.stage,"push");
@@ -116,6 +132,15 @@ test("Changed effort, runtime or invalid evidence stops the task",async () => {
       modelSelection:{instanceId:"codex",model:"gpt-6.3-astra",options:[{id:"reasoningEffort",value:effort}]}}),"x","astra-high"));
   }
   const a = "a".repeat(40);
+  await assert.rejects(verifySelection(async()=>({threadId:"x",runtimeMode:"approval-required",interactionMode:"default",
+    modelSelection:{instanceId:"codex",model:"gpt-6.3-astra",options:[{id:"reasoningEffort",value:"high"},{id:"reasoningEffort",value:"low"}]}}),"x","astra-high"));
+  const direct={...planned(),directOnly:true as const};
+  const refusal=taskResult(direct,"","",a,a,JSON.stringify(response));
+  assert.equal(refusal.result.ok,false);
+  assert.deepEqual(refusal.result.steps,[]);
+  assert.equal(validatePlan(direct,refusal.result),true);
+  assert.equal(nextCommand({...direct,...refusal}),undefined);
+  assert.throws(()=>taskResult(direct,"","",a,"b".repeat(40),JSON.stringify(response)));
   assert.throws(()=>taskResult(planned(), "", "", a, "b".repeat(40),JSON.stringify(response)));
   assert.throws(()=>taskResult(planned(), "", "", a, a, "Starting..."));
   assert.throws(()=>taskResult({...planned(),stage:"implement"},"","",a,a,JSON.stringify(response)));
@@ -142,8 +167,8 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       relationshipToParent:"subagent",runCount:1,latestRunId:"child-run"};
     switch(tool) {
       case "t3_project_list": return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
-      case "orchestrator_capabilities":return {providers:[
-        {providerInstanceId:"codex",models:[{id:args.search??config.models[0],options:[{id:"reasoningEffort",values:["low","medium","high"]}]}]},
+      case "orchestrator_capabilities":return {features:{appOwnedSubagents:true},providers:[
+        {providerInstanceId:"codex",canRunChildTask:true,models:[{id:args.search??config.models[0],options:[{id:"reasoningEffort",values:["low","medium","high"]}]}]},
         {providerInstanceId:"other",models:[{id:"unrelated",options:null}]}
       ]};
       case "t3_thread_launch":
@@ -219,6 +244,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   async function relay(input: RelayRequest) {
     if(input.action==="poll"){
       assert.deepEqual(input.routes,routeIds);
+      assert.equal(input.subagents,true);
       return task;
     }
     if(input.action==="heartbeat"){
@@ -275,6 +301,23 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   assert.equal(observed,true);
   assert.deepEqual(resumed,["resume","heartbeat","finish"]);
   assert.equal(existsSync(file),false);
+  // Step one is direct, but the approved second step requires a child.
+  // An incomplete inventory must stop the first edit before prompt release.
+  assert.equal(current.stage,"implement");
+  assert.equal(current.modelPlan!.steps[1].delegate,true);
+  task={workflow:current,id:randomUUID(),claim:randomUUID(),conversation,model:routes[current.route][0],prior:{thread:threadId,run:run!}};
+  let queried=false;
+  await assert.rejects(runChatPoll(config, async(tool,args)=>{
+    const data=await call(tool,args);
+    if (tool==="t3_thread_list" && args.includeSubagents) {
+      queried=true;
+      return {...data,total:99};
+    }
+    return data;
+  },relay,key));
+  assert.equal(queried,true);
+  assert.equal(released,1);
+  assert.equal(count,1);
   await poll(current);
   // A reviewer created before the restart is still new relative to the
   // actual send, not a fresh snapshot taken at restart.

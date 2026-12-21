@@ -26,6 +26,7 @@ export async function verifySelection(call: Call, threadId: string, id: Route, c
       options: z.union([z.array(z.object({ id: z.string(), value: z.unknown() })), z.object({ reasoningEffort: z.string() })]) })
   }).parse(await call("t3_thread_configure", request));
   const { model, options } = response.modelSelection;
+  if (Array.isArray(options)) check(options.filter(o => o.id === "reasoningEffort").length === 1);
   const effort = Array.isArray(options) ? options.find(o => o.id === "reasoningEffort")?.value : options.reasoningEffort;
   check(response.threadId === threadId && model === expected.model && effort === expected.options.reasoningEffort);
 }
@@ -94,6 +95,16 @@ export function verifyRemote(checkout: string, branch: string, head: string) {
 
 export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
   const result = report.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")));
+  if (w.stage==="plan" && w.directOnly && result.modelPlan?.steps.some(step => step.delegate)) {
+    // Preserve the same thread for replanning without ever storing an invalid
+    // approval or blocking the receipt queue on a permanently rejected plan.
+    check(after===before);
+    return {head:revision.parse(after),result:report.parse({ok:false,steps:[],
+      what:"The Mac rejected this plan before implementation.",
+      why:"The plan required a subagent that T3 could not confirm.",
+      how:"Request a revised plan for direct work or reconnect T3.",
+      checks:"The task commit did not change."})};
+  }
   check(validatePlan(w, result));
   const head = revision.parse(after);
   if (w.stage === "implement" && result.ok) {

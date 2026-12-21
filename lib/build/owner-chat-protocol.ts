@@ -7,9 +7,9 @@ const uuid = z.string().uuid();
 const remote = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const ticket = { id: uuid, claim: uuid };
 export const chatRelayRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("poll"), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
+  z.object({ action: z.literal("poll"), subagents: z.literal(true).optional(), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({ action: z.literal("resume"), ...ticket, thread: remote }).strict(),
-  z.object({ action: z.literal("release"), ...ticket, thread: remote }).strict(),
+  z.object({ action: z.literal("release"), ...ticket, thread: remote, directOnly: z.literal(true).optional() }).strict(),
   z.object({ action: z.literal("finish"), completion: z.object({ head: revision, result: report, delegation:delegation.optional() }).strict().optional(), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
   z.object({ action: z.literal("heartbeat"), waiting: z.boolean().optional(), inquiry: inquiryOffer.optional(), ...ticket }).strict(),
   z.object({ action: z.literal("stop"), ...ticket }).strict(),

@@ -49,6 +49,7 @@ export const taskCommand = z.discriminatedUnion("stage", [
 export type Command = z.infer<typeof taskCommand>;
 export const delegation = z.enum(["confirmed","unconfirmed"]);
 export const workflow = z.object({
+  directOnly: z.literal(true).optional(),
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
   // Absent on existing tasks. Never expand an earlier step-only approval.
   declined: z.literal(true).optional(), cancelled: z.literal(true).optional(),
@@ -74,6 +75,7 @@ export function validatePlan(w: Workflow, result: Report) {
   if (w.stage !== "plan") return !plan && !result.steps.length;
   if (!result.ok) return !plan && !result.steps.length;
   if (!result.steps.length || (w.options.execution === "single" && result.steps.length !== 1)) return false;
+  if (w.directOnly && (w.options.independent || plan?.steps.some(step => step.delegate))) return false;
   const candidates = w.candidates;
   if (!candidates) return !plan && w.options.execution !== "adaptive";
   return !!plan && plan.steps.length === result.steps.length &&
@@ -82,6 +84,22 @@ export function validatePlan(w: Workflow, result: Report) {
 
 export function delegatedStep(w: Workflow) {
   return w.stage === "implement" && (w.modelPlan ? w.modelPlan.steps[w.index].delegate : w.options.execution === "agents");
+}
+
+// Only fixed plans bind later model choices. Earlier steps already have receipts.
+export function requiredRoutes(w: Workflow): Route[] {
+  return w.stage === "implement" && w.modelPlan
+    ? [w.route, ...w.modelPlan.steps.slice(w.index + 1).map(step => step.route), w.modelPlan.verify.route]
+    : [w.route];
+}
+
+// Check the remaining approved work, including verification, before editing.
+export function requiresSubagents(w: Workflow) {
+  if (w.stage === "push" || w.stage === "ship") return false;
+  if (w.options.independent) return true;
+  return w.stage === "implement" && (w.modelPlan
+    ? w.modelPlan.steps.slice(w.index).some(step => step.delegate)
+    : w.options.execution === "agents");
 }
 
 export function needsChild(w: Workflow) {
@@ -158,7 +176,7 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
       JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
   if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
     throw Error("Model differs from the plan");
-  return { ...prior, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
+  return { ...prior, directOnly:undefined, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
     route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
 export function taskText(w: Workflow) {

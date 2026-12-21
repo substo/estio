@@ -40,7 +40,7 @@ export async function taskWorkspace(t: TestContext, bin: string) {
     assert.equal(response.status, status);
     return response.json();
   }
-  const poll = { action: "poll", planner:true, taskProtocol:2, models: [model, "gpt-6.3-astra"], routes: routeIds };
+  const poll = { action: "poll", planner:true, taskProtocol:2, subagents:true, models: [model, "gpt-6.3-astra"], routes: routeIds };
   const routes = new Map<string, (r: Request) => Promise<Response>>([
     ["GET /api/build", catalog.GET], ["GET /api/build/owner-panels", panels.GET],
     ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],

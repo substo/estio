@@ -19,8 +19,10 @@ export function taskPrompt(w: Workflow, conversation: string) {
       " Choose easy, standard or hard for each step based on risk, scope and ambiguity. Use hard for security and data changes. State the reason. " +
       (planning ? [
         "Decide how to execute this request. Use one step for a small fix. Split larger work into independently testable sequential commits.",
-        "For each step choose delegate=false to implement directly or delegate=true for one focused subagent in this checkout.",
-        "Delegate only when a distinct specialty or self-contained scope justifies it. Give the reason with the model choice.",
+        ...(w.directOnly ? ["No subagents are available. Implement each step directly. Set delegate=false for every step."] : [
+          "For each step choose delegate=false to implement directly or delegate=true for one focused subagent in this checkout.",
+          "Delegate only when a distinct specialty or self-contained scope justifies it. Give the reason with the model choice.",
+        ]),
         "Choose the implementation models and reasoning effort yourself after researching this specific request.",
         "Available route IDs (model and reasoning effort): " + planning.map(id => id + " (" + routes[id].join(", ") + ")").join(", ") + ".",
         "Owner preferences by difficulty and for verification: " + JSON.stringify(w.options.models) + ". These are defaults. Only available IDs are valid.",

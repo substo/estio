@@ -97,6 +97,7 @@ export const chatSnapshot = z.object({
   history: z.object({app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
   preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
+  directOnly: z.literal(true).optional(),
   routes: z.array(route).max(6).optional(),
   releaseHistoryPartial: z.literal(true).optional(),
   changes: z.array(change).max(24).optional(),

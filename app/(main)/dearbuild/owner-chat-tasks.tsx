@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
-import { taskLaunchTitle, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { taskLaunchTitle, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -23,13 +23,14 @@ export function ModelGrid({ models, choices, set }: {models: Preferences; choice
   </div>;
 }
 
-export function TaskSettings({ auto, push, setPush }: { auto: boolean; push: boolean; setPush: (v: boolean) => void }) {
+export function TaskSettings({ auto, push, setPush, directOnly }: { directOnly?: boolean; auto: boolean; push: boolean; setPush: (v: boolean) => void }) {
   return <div className="w-full space-y-2 text-sm text-form-muted">
     {auto ? <>
-      <p>AI chooses the steps, models and subagents, then edits, commits and verifies. Deployment needs separate approval.</p>
+      <p>AI chooses {directOnly ? "the steps and models" : "the steps, models and subagents"}, then edits, commits and verifies. Deployment needs separate approval.</p>
       <label className="flex items-center gap-2 text-form-ink"><input type="checkbox" checked={push}
         onChange={e => setPush(e.target.checked)} />Push the task branch after verification</label>
-    </> : <p>AI will propose the steps, models and any subagents. Review the plan here before edits start.</p>}
+    </> : <p>AI will propose {directOnly ? "the steps and models" : "the steps, models and any subagents"}. Review the plan here before edits start.</p>}
+    {directOnly && <p>T3 will work directly. Subagents are unavailable.</p>}
   </div>;
 }
 
@@ -80,7 +81,8 @@ export function TaskReport({ w }: { w: Workflow }) {
 }
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
-export function TaskAction({ w, choices, disabled, submit, decline, thread, stopped, releaseNotice }: {
+export function TaskAction({ w, choices, disabled, submit, decline, thread, stopped, releaseNotice, directOnly }: {
+  directOnly?:boolean;
   releaseNotice?:string;
   thread: Thread; stopped?: boolean;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string) => void; decline: (head: string) => void;
@@ -91,7 +93,7 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   const next = stopped ? undefined : nextCommand(w);
   const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
-  const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread}} />;
+  const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread, directOnly}} />;
   const unconfirmed = thread.turns.at(-1)?.status === "uncertain";
   if (unconfirmed && !unconfirmedReleaseHead(thread.turns))
     return <p role="status">The approval history is incomplete. Check the original task before requesting another release.</p>;
@@ -120,6 +122,8 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
       </>}
     </section>;
   }
+  if (directOnly && w.options.independent && request)
+    return <>{action}{!next && <p role="status">Reconnect the fresh reviewer to replan this task.</p>}</>;
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   if (!editing) return <div className="space-y-2">
@@ -165,7 +169,8 @@ function ReleaseSummary({ thread, proof }: { thread: Thread; proof: NonNullable<
   </section>;
 }
 
-function NextAction({ w, choices, disabled, submit, decline, thread }: {
+function NextAction({ w, choices, disabled, submit, decline, thread, directOnly }: {
+  directOnly?:boolean;
   thread: Thread;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command) => void; decline: (head: string) => void;
 }) {
@@ -180,8 +185,9 @@ function NextAction({ w, choices, disabled, submit, decline, thread }: {
   if (deploying && (!proof || proof.head !== next.head))
     return <p role="status">This chat lacks matching implementation, verification or push results. Deployment is unavailable.</p>;
   const approvePlan = next.stage === "implement" && !!next.approve;
-  const available = choices.includes(model) && (w.stage !== "plan" || !w.modelPlan ||
-    plannedRoutes(w.modelPlan).every(r => choices.includes(r)));
+  const upcoming = advance("route" in next ? { ...next, route:model } : next, w);
+  const needsAgent = directOnly && requiresSubagents(upcoming);
+  const available = requiredRoutes(upcoming).every(r => choices.includes(r));
   const label = approvePlan ? "Approve plan and models" : next.stage === "implement" ? (w.stage === "plan" ? "Approve plan and implement" : "Implement next step")
     : next.stage === "verify" ? "Verify changes" : deploying ? "Request deployment" : "Push task branch";
   return <div className="space-y-3 rounded-xl bg-form-soft p-3 text-sm">
@@ -195,9 +201,12 @@ function NextAction({ w, choices, disabled, submit, decline, thread }: {
       onChange={e => approve(e.target.checked)} />
       <span className="min-w-0 [overflow-wrap:anywhere]">I approve one guarded production release request for <code>{next.head}</code>.</span>
     </label>}
+    {needsAgent && <p role="status">{w.options.independent
+      ? "This task requires a fresh reviewer. Check the T3 connection before continuing."
+      : "This plan needs a subagent. Reconnect T3 or request a plan without subagents."}</p>}
     {!available && <p role="status">Check the Mac and model availability before continuing.</p>}
     <div className="flex flex-wrap gap-2">
-      <FormButton variant="primary" size="sm" disabled={disabled || !available || deploying && !approved}
+      <FormButton variant="primary" size="sm" disabled={disabled || !available || needsAgent || deploying && !approved}
         onClick={() => submit("route" in next ? { ...next, route: model } : next)}>{label}</FormButton>
       {approvePlan && <FormButton size="sm" disabled={disabled} onClick={() => decline(next.head)}>Decline plan</FormButton>}
     </div>

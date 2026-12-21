@@ -14,7 +14,7 @@ import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics"
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
 import { prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
-import { taskBranch, needsChild, reportText, routeIds, routes } from "../../lib/build/chat-task";
+import { taskBranch, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
@@ -72,8 +72,9 @@ export async function inspectProject(config: Connection, call: Call) {
 }
 
 const catalog = z.object({
+  features:z.object({appOwnedSubagents:z.boolean().nullish()}).nullish(),
   providers:z.array(z.object({
-    providerInstanceId:z.string(),models:z.array(z.object({
+    providerInstanceId:z.string(),canRunChildTask:z.boolean().nullish(),models:z.array(z.object({
       id:z.string(),options:z.array(z.object({id:z.string(),values:z.array(z.unknown())})).nullish()
     }))
   }))
@@ -82,10 +83,12 @@ const catalog = z.object({
 // T3 can omit a configured model from its initial short list. Preserve its
 // exact search result, including effort choices, for this check only.
 export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"taskModels">, call:Call) {
+  let subagents=true;
   async function codex(args:Record<string,string>) {
     const data=catalog.parse(await call("orchestrator_capabilities",args));
     const matches=data.providers.filter(p=>p.providerInstanceId===provider);
     verify(matches.length<=1);
+    subagents &&= data.features?.appOwnedSubagents===true && matches[0]?.canRunChildTask===true;
     return matches[0]?.models??[];
   }
   const short=await codex({});
@@ -104,7 +107,7 @@ export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"t
     const [model,effort]=routes[route];
     return efforts.get(model)?.includes(effort);
   }):undefined;
-  return {models:z.array(chatModel).min(1).max(16).parse(models),choices};
+  return {models:z.array(chatModel).min(1).max(16).parse(models),choices,...(subagents && choices?.length ? {subagents:true as const} : {})};
 }
 
 const summary = z.object({
@@ -276,15 +279,15 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   }
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
-  const {models,choices}=await approvedCatalog(config,call);
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2 } : {}) }));
+  const {models,choices,subagents}=await approvedCatalog(config,call);
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, ...(subagents ? {subagents} : {}) } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
   let running:ActiveChat;
   try {
     verify(models.includes(task.model));
     const w = task.workflow;
-    if (w) verify(choices?.includes(w.route));
+    if (w) verify(requiredRoutes(w).every(r => choices?.includes(r)) && (!requiresSubagents(w) || subagents));
     const prepared = w ? await prepareTask(config, call, task) : undefined;
     const project = prepared ? { ...config, checkout: prepared.checkout } : config;
     const expectedBranch = prepared?.branch;
@@ -298,21 +301,33 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       if (w.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
     } else dest = await destination(config, call, task, binding);
     await inspect(project, call, dest);
-    const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread }));
+    // Check access to the project inventory before starting any edit that
+    // depends on a later child. Capture a fresh baseline for the actual child.
+    const target={projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model};
+    if (w && (requiresSubagents(w) || w.stage==="plan")) {
+      const inventory = subagents ? await delegationBaseline(target,call) : null;
+      if (requiresSubagents(w)) verify(inventory !== null);
+      if (inventory===null) w.directOnly=true;
+      await inspect(project,call,dest);
+    }
+    const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread,
+      ...(w?.stage==="plan" && w.directOnly && subagents ? {directOnly:true} : {}) }));
     const current=await approvedCatalog(config,call);
     verify(current.models.includes(task.model));
     await inspectProject(config, call);
     await inspect(project, call, dest);
     if (w) {
-      verify(current.choices?.includes(w.route));
+      verify(requiredRoutes(w).every(r => current.choices?.includes(r)) && (!requiresSubagents(w) || current.subagents));
       await verifySelection(call, dest.thread, w.route, !!dest.run);
       dest = { ...dest, priorModel: dest.model, model: task.model };
       await inspect(project, call, dest);
       await verifySelection(call, dest.thread, w.route);
     }
-    const children=w && needsChild(w) ? await delegationBaseline({
-      projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model,
-    },call) : null;
+    const children=w && needsChild(w) ? await delegationBaseline(target,call) : null;
+    if (w && needsChild(w)) {
+      verify(children !== null);
+      await inspect(project,call,dest);
+    }
     const message = w?.stage === "plan" ? planningContext(start, prompt) : prompt;
     // The branch can change during prompt release or model setup. Recheck
     // both heads before dispatch. The keeper must still pin the exact SHA.

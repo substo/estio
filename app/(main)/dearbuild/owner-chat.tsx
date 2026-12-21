@@ -145,6 +145,9 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
   const chatModel = models.includes(preferredModel) ? preferredModel : "";
   const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
+  const directOnly = online && !!session.snapshot?.directOnly;
+  const reviewerIssue = directOnly && independent
+    ? "T3 cannot start your fresh reviewer. Check the connection or change the preference in Settings." : null;
   const upgrade = online && session.snapshot?.relayIssue === "upgrade"
     ? "Questions work. Update or enable tasks on the Mac relay." : null;
   const occupied = online && !!session.snapshot?.busy;
@@ -177,7 +180,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
   }
 
   function start() {
-    if (!canSend || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
+    if (!canSend || (task && reviewerIssue) || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
       ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
       action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question: draft,
@@ -197,6 +200,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     const source = chat.productId ? products?.find(item => item.id === chat.productId && isInEdition(item,chat.app)) : undefined;
     const excerpt = researchExcerpt(turn.answer);
     const unavailable = chat.productId && !source ? "Refresh Product to check the original feature."
+      : reviewerIssue ? reviewerIssue
       : !plannerAvailable ? "Choose an available planning model in Settings."
       : staleDetail ? "Check the latest answer before planning."
       : occupied ? "The Mac is busy. Wait for the current step to finish."
@@ -261,6 +265,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     : occupied ? "The Mac is working on another step. You can keep writing here."
     : !task && !models.length && choices.length ? "Ask only is unavailable. Choose Review plan or Autonomous."
     : !models.length && !choices.length ? "No pilot models are available. See Settings."
+    : task && reviewerIssue ? reviewerIssue
     : task && !plannerAvailable && choices.length ? "Choose an available planning model in Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
@@ -355,7 +360,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       </button>}
     </div>
     <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={canSend && (task ? plannerAvailable : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
+      ready={canSend && (task ? plannerAvailable && !reviewerIssue : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
@@ -379,7 +384,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       {task && (independent || maxSteps < 6) && <p className="text-sm text-form-muted">
         Up to {maxSteps} implementation {maxSteps === 1 ? "step" : "steps"}{independent && " · Fresh reviewer requested"}
       </p>}
-      {task && <TaskSettings auto={mode === "auto"} push={push} setPush={setPush} />}
+      {task && <TaskSettings directOnly={directOnly} auto={mode === "auto"} push={push} setPush={setPush} />}
       {!task && models.length > 0 && <select required aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
         <option value="">Choose model</option>
@@ -391,7 +396,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       </Chip>}
     </Composer>
     {!session.watching && (session.availability === "error" ||
-      session.availability === "ready" && (upgrade || !online || task && !plannerAvailable || !task && !models.length)) &&
+      session.availability === "ready" && (upgrade || !online || task && (!plannerAvailable || directOnly) || !task && !models.length)) &&
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
         onClick={() => void session.refresh()}>Check connection</FormButton>}
     {notices}
@@ -423,7 +428,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       {planFromAnswer(session.snapshot?.threads.find(t => t.id === homeThread), homeLatest)}
       <PauseTask turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (homeLatest.canReplan || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
-        <TaskAction releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
+        <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {homeLatest.workflow && (homeLatest.status === "uncertain" ||
         (homeLatest.workflow.stage === "ship" && homeLatest.workflow.result?.ok)) &&
@@ -478,7 +483,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       </label>
       {defaultMode === "auto" && <p>Starting an autonomous task authorizes edits, local commits and verification. Push stays off unless selected for that task.</p>}
       <h3 className="font-semibold">Reasoning preferences</h3>
-      <p className="text-sm text-form-muted">Changes apply to new tasks in this tab. The planning model chooses the steps, subagents and available models for each task.</p>
+      <p className="text-sm text-form-muted">Changes apply to new tasks in this tab. The planner chooses steps and models. It can assign subagents when T3 supports them.</p>
       <label className="fm-label">Maximum implementation steps per plan
         <select className="fm-field" value={maxSteps} onChange={event => {
           setMaxSteps(Number(event.target.value));
@@ -490,6 +495,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         checked={independent} onChange={event => {
           setIndependent(event.target.checked);
         }} />Request a fresh review agent for verification. This uses an extra model call.</label>
+      {directOnly && <p role="status" className="text-sm text-form-muted">{reviewerIssue ?? "T3 can work directly. Subagents and fresh reviewers are unavailable."}</p>}
       <ModelGrid choices={choices} models={savedModels} set={saveModels} />
       {profile && <div className="space-y-2 border-t border-form-line pt-3">
         <p className="text-sm text-form-muted" role="status">{stale ?
@@ -551,7 +557,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         {planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {(latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
+          {(latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
         </> : !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
