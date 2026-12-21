@@ -328,6 +328,28 @@ test("one Add source pin reaches lookup-only Workspace and a separately authoriz
   assert.deepEqual((await next(review)).input, { action: "pending", eventId: saved.eventId });
   await dialog.getByText("No pending proposals found.").waitFor();
   assert.equal(await noMoreCalls(), 5);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  await button("Product").press("Enter");
+  const edition = page.getByRole("combobox", { name: "Edition", exact: true });
+  await edition.selectOption("estio");
+  await page.getByRole("button", { name: /^Import video/ }).press("Enter");
+  assert.deepEqual((await next(memory)).input, { action:"overview", target:{...target,app:"estio"} });
+  const index = { action:"feature-comments", target:{...target,app:"estio"}, after:null };
+  await button("Filed comments").press("Enter");
+  assert.deepEqual((await next(memory)).input, index);
+  const filed = page.getByRole("dialog", { name:"Filed comments" });
+  await filed.locator("li button").first().press("Enter");
+  assert.deepEqual((await next(memory)).input, index);
+  assert.deepEqual((await next(memory)).input, { action:"read-review-note", eventId:saved.eventId });
+  assert.deepEqual((await next(memory)).input, index);
+  await filed.getByText(saved.comment, { exact:true }).waitFor();
+  assert.equal(await filed.getByText("Delivery evidence").count(), 0);
+  await page.keyboard.press("Escape");
+  await edition.selectOption("substo");
+  assert.deepEqual((await next(memory)).input, { action:"overview", target:{...target,app:"substo"} });
+  assert.equal(await button("Filed comments").count(), 0);
+  assert.equal(await noMoreCalls(), 11);
   await page.close();
   assert.equal(await db.buildMemoryEvent.count(), 0);
   const published = await publish(owner, target);
@@ -338,6 +360,7 @@ test("one Add source pin reaches lookup-only Workspace and a separately authoriz
   delete process.env.DEARBUILD_OWNER_FILING_ENABLED;
   await owner.post(filing, { action: "review", eventId: saved.eventId }, 403);
   delete process.env.DEARBUILD_OWNER_HISTORY_ENABLED;
+  await owner.post(memory, index, 403);
   const choice = await lookup(t, owner, target, published);
   await noWork();
 

@@ -12,6 +12,7 @@ import { scopeName } from "./memory-citation";
 import { PublicationSummaryView, type PublicationSummaryReader } from "./publication-summary";
 import type { GuidanceCapability } from "./review-note-guidance";
 import { LocateHost, usePilotPins } from "./locate-saved-comment";
+import { FiledComments } from "./filed-comments";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
@@ -115,6 +116,11 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
 
   const products = catalog.products;
   const selectionEdition = product && (product.app === "both" ? app : product.app);
+  const filedNavigation = useRef(Symbol()).current;
+  const targetIsCurrent = useCommittedCallback((target: { subjectId: string; nodeRevision: number; app: string }) =>
+    view === "product" && !!catalog.savedComments && selectionEdition === "estio" && target.app === "estio" &&
+    product?.kind === "feature" && product.primaryArea === "Studio" &&
+    product.id === target.subjectId && product.revision === target.nodeRevision);
   const mapVisible = view === "home" || view === "product";
   const chatVisible = view === "work" || view === "home" || view === "chats" || view === "settings";
   const mapReady = !reload || reload === "done";
@@ -348,6 +354,12 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
                 navigate("home");
                 requestAnimationFrame(() => composer.current?.querySelector("textarea")?.focus());
               }}>Ask AI about this</FormButton>
+              {view === "product" && catalog.savedComments && selectionEdition === "estio" &&
+                product.kind === "feature" && product.primaryArea === "Studio" &&
+                <FiledComments node={{ id: product.id, revision: product.revision, spec: product }} app="estio"
+                  navigation={filedNavigation} delivery={!!catalog.commentRouting}
+                  session={{ disabled: false, filedComments, canRequest: () => !isDenied(), request: productMemory,
+                    refreshProduct: refresh, targetIsCurrent }} />}
               {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
                 Decisions and feedback
               </FormButton>}

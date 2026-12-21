@@ -14,8 +14,12 @@ export type TalkSelection = {
   edition?: Edition;
 };
 
+export type SubjectNode = Pick<WorkspaceNode, "id" | "revision"> & {
+  spec: Pick<WorkspaceNode["spec"], "name" | "app" | "kind"> & { primaryArea?: string };
+};
+
 // The public projection only gives a primary area to a confirmed record.
-export function selectTalkSubject(node: WorkspaceNode | undefined, filter?: Edition): TalkSelection | undefined {
+export function selectTalkSubject(node: SubjectNode | undefined, filter?: Edition): TalkSelection | undefined {
   if (!node) return;
   const { kind, app, name } = node.spec;
   if ((kind !== "feature" && kind !== "process") || !node.spec.primaryArea) return;

@@ -5,7 +5,7 @@ import { FormButton, FormDialog, ListRowButton } from "@/components/form";
 import { featureCommentPageFor, featureCommentsRequest, type FeatureCommentPage } from "@/lib/build/feature-comments-api";
 import { readReviewNoteRequest, reviewNoteDetail, type ReviewNoteDetail } from "@/lib/build/review-history-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
-import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import type { SubjectNode } from "./talk-selection";
 import { BuildRequestError } from "./access-boundary";
 import { memoryTarget } from "./memory-page";
 import { OriginalReviewTarget } from "./original-review-target";
@@ -14,7 +14,7 @@ import { selectTalkSubject } from "./talk-selection";
 
 type Boundary = FeatureCommentPage["after"];
 type Reference = FeatureCommentPage["items"][number];
-type OpenComment = { reference: Reference; note: NonNullable<ReviewNoteDetail>; routing: RoutingStatus };
+type OpenComment = { reference: Reference; note: NonNullable<ReviewNoteDetail>; routing?: RoutingStatus };
 // Keep only the current page and the incoming boundaries needed to go back.
 type Listing = { page: FeatureCommentPage; newer: Boundary[] };
 type View =
@@ -35,10 +35,13 @@ function RecordedTime({ at }: { at: string }) {
   return <time dateTime={at}>{dateTime.format(new Date(at))}</time>;
 }
 
-export function FiledComments({ node, app, session, navigation }: {
-  node: WorkspaceNode;
+export function FiledComments({ node, app, session, navigation, delivery = true }: {
+  node: SubjectNode;
+  delivery?: boolean;
   app?: "estio" | "substo";
-  session: ProductMemorySession;
+  session: Pick<ProductMemorySession, "request" | "disabled" | "canRequest" | "targetIsCurrent" | "filedComments"> & {
+    refreshProduct(): Promise<unknown>;
+  };
   navigation: symbol;
 }) {
   const subject = selectTalkSubject(node, app);
@@ -47,7 +50,7 @@ export function FiledComments({ node, app, session, navigation }: {
   const input = featureCommentsRequest.safeParse({
     action: "feature-comments", target: { id: node.id, revision: node.revision, app: "estio" }, after: null,
   });
-  const key = eligible ? JSON.stringify([node.id, node.revision, node.spec.name, node.spec.app, app]) : undefined;
+  const key = eligible ? JSON.stringify([node.id, node.revision, node.spec.name, node.spec.app, app, delivery]) : undefined;
   const observations = session.filedComments;
   const version = useSyncExternalStore(observations.subscribe, observations.version, observations.version);
   const [opened, setOpened] = useState<{ key: string; navigation: symbol }>();
@@ -150,6 +153,14 @@ export function FiledComments({ node, app, session, navigation }: {
       if (!note.success || note.data?.eventId !== eventId || note.data.recordedAt !== recordedAt)
         return await refreshChanged();
 
+      // A history-only pilot cannot read delivery evidence. Recheck the
+      // exact reference after loading the original, including any correction.
+      if (!delivery) {
+        const confirmed = await readPage(reference);
+        if (!confirmed || !current()) return;
+        if (!confirmed.matches) return show({ kind: "list", listing: confirmed.listing, changed: true });
+        return show({ kind: "detail", listing: confirmed.listing, comment: { reference, note: note.data } });
+      }
       const status = await session.request(routingStatusRequest.parse({ action: "read-review-note-routing", eventId }), disableOn404);
       if (!current()) return;
       const parsed = routingStatusFor(eventId, observations.minimum(eventId)).safeParse(status);
@@ -249,7 +260,7 @@ export function FiledComments({ node, app, session, navigation }: {
 }
 
 function CommentDetail({ reference, note, routing }: OpenComment) {
-  const comparison = routing.current?.target?.comparison;
+  const comparison = routing?.current?.target?.comparison;
   const filingLabel = reference.relation === "historical" || comparison !== "matched"
     ? reviewLabel(reference) : "Saved comparison matches this check";
   return <>
@@ -266,9 +277,9 @@ function CommentDetail({ reference, note, routing }: OpenComment) {
     {note.selectionSource === "reviewer-reported" && <dl className="rounded-lg bg-form-soft p-2 text-sm">
       <OriginalReviewTarget note={note} />
     </dl>}
-    <details className="rounded-lg bg-form-soft p-2">
+    {routing && <details className="rounded-lg bg-form-soft p-2">
       <summary className="cursor-pointer">Delivery evidence</summary>
       <p className="mt-1">{describeRoutingDelivery(routing)}</p>
-    </details>
+    </details>}
   </>;
 }

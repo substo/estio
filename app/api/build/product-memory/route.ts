@@ -66,6 +66,14 @@ async function lookup(input: LookupRequest, actor: BuildAdmin) {
   return Response.json(ownerMemoryPage.parse(page), { headers });
 }
 
+async function featureIndex(input: Extract<OwnerMemoryRequest, {action:"feature-comments"}>,
+  entry: Parameters<typeof readFeatureComments>[1]) {
+  const result = await readFeatureComments(input.target, entry, input.after);
+  if (result === "conflict") return failure(409, "Product memory conflict");
+  const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after);
+  return Response.json(schema.parse(result), { headers });
+}
+
 async function routing(input: Extract<OwnerMemoryRequest,{action:"preview-review-note-routing" | "read-review-note-routing"}>,
   entry: Parameters<typeof readRoutingStatus>[1]) {
   if (input.action === "preview-review-note-routing") {
@@ -99,10 +107,15 @@ export async function POST(request: Request) {
           await check();
           return response;
         }
-        if (input.action === "recent-review-notes" || input.action === "read-review-note") {
+        if (input.action === "recent-review-notes" || input.action === "read-review-note" || input.action === "feature-comments") {
           if (!await lookupHistoryAvailable(actor)) throw new BuildForbidden();
           const entry = {request, actor, sessionId:(await activeOwnerSession()).sessionId};
           await check();
+          if (input.action === "feature-comments") {
+            const response = await featureIndex(input, entry);
+            await check();
+            return response;
+          }
           const result = input.action === "recent-review-notes"
             ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
             : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));
@@ -131,12 +144,7 @@ export async function POST(request: Request) {
       const summary = await comparison?.(input.edition);
       return summary ? Response.json(summary, { headers }) : failure(503, "Product memory unavailable");
     }
-    if (input.action === "feature-comments") {
-      const result = await readFeatureComments(input.target, entry, input.after);
-      if (result === "conflict") return failure(409, "Product memory conflict");
-      const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after);
-      return Response.json(schema.parse(result), { headers });
-    }
+    if (input.action === "feature-comments") return await featureIndex(input, entry);
     if (input.action === "preview-review-note-routing" || input.action === "read-review-note-routing")
       return await routing(input,entry);
     if (input.action === "suggest-review-note-features") {

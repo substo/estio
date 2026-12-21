@@ -54,3 +54,9 @@ The combined suite passed 202 tests with zero skips. Focused strict TypeScript p
 The authorized owner page shares its Library launcher with Saved comments. **Locate in Library** opens a new placement-only tab. A transient same-origin window reference selects the receiver before the handshake. It contains no note, target or authorization. The receiver still verifies the tab, the server reservation and the current session. A placement tab never installs Save. The original owner view keeps the comment and goal private.
 
 Dismissal clears a pending marker immediately. Missing controls and stale identity require reattachment. The capture and reopen Chrome journey exercises the reported placement receiver with simulated authority. All 74 capture, reopen, picker and dashboard checks passed with no skips. Scoped TypeScript passed for ten changed files and imports. Live launches remain disabled.
+
+## Find a comment from a feature
+
+With owner history enabled, open Product, select Estio, then select a confirmed Studio feature. **Filed comments** uses the same paged reference reader as the full workspace. It checks the current page before opening an original. Without delivery access, it checks that page again after reading the note. With delivery access it verifies the current assignment against the status record. Both paths respect the latest filing revision observed in the workspace.
+
+The combined history, Product, lookup and owner journey run passed 87 checks without skips. The phone journey verified the original text, no delivery details, no Substo entry, and denial after withdrawal of the history switch. It used simulated authentication and disposable PostgreSQL. Strict TypeScript passed for seven changed files and imports.

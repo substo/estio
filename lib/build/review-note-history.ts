@@ -206,7 +206,7 @@ export function withLibraryReviewIndex<T>(entry: ReviewHistoryEntry, read: (
 ) => Promise<T>) {
   if (!entry?.actor) throw new BuildForbidden();
   rejectAssociationSelectors(entry.request);
-  return readAsAuthor({ ...entry }, read, "ReadCommitted");
+  return readAsAuthor({ ...entry }, read, "ReadCommitted", ownerMode() === "lookup");
 }
 
 // Private association operations need the same history gate *before* the body,

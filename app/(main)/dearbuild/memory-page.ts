@@ -1,10 +1,10 @@
 import { ownerMemoryPage, ownerMemoryTarget, type OwnerMemoryPage, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
-import type { WorkspaceNode } from "@/lib/build/workspace-view";
+import type { SubjectNode } from "./talk-selection";
 import { selectTalkSubject } from "./talk-selection";
 
 export type MemoryRow = OwnerMemoryPage["items"][number];
 
-export function memoryTarget(node: WorkspaceNode | undefined, app: OwnerMemoryTarget["app"]) {
+export function memoryTarget(node: SubjectNode | undefined, app: OwnerMemoryTarget["app"]) {
   const subject = selectTalkSubject(node, app === "both" ? undefined : app);
   if (!subject || (app === "both" && subject.availableIn !== "both")) return;
   const parsed = ownerMemoryTarget.safeParse({ subjectId: subject.id, kind: node?.spec.kind, nodeRevision: subject.revision, app });
