@@ -94,7 +94,7 @@ test("Phone review runs the approved plan in one relay thread and stops before p
   await page.getByText("Waiting for the Mac…").waitFor();
   const list = chatSnapshot.parse(await (await post({action:"list"})).json());
   assert.equal(list.threads.length,1);
-  const id = list.threads[0].id;
+  const id: string = list.threads[0].id;
   branch = taskBranch(id);
   assert.equal(await poll(),true);
   assert.ok(sent[0].message.includes(question));
