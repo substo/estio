@@ -6,7 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { askLaunchTitle, chatAnswer, chatModel } from "../../lib/build/owner-chat-api";
+import { completedText } from "./chat-result";
+import { askLaunchTitle, chatModel } from "../../lib/build/owner-chat-api";
 import { chatAssignment, chatPrompt, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
@@ -138,30 +139,26 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
     cursor = result.nextCursor;
   }
   verify(matched);
-  const result = z.object({ thread: detail, items: z.array(z.unknown()), recentRuns: z.array(z.unknown()) }).parse(
-    await call("t3_thread_read", { threadId: dest.thread, view: "messages", limit: answer ? 12 : 1, runLimit: 1, maxCharsPerItem: answer ? 20000 : 1 }));
-  const t = result.thread;
-  verify(t.interactionMode === interaction && t.projectId === config.projectId && t.threadId === dest.thread && t.latestRunId === dest.run &&
-    t.branch === dest.branch && t.worktreePath === config.checkout && t.model === dest.model && t.runCount === dest.count &&
-    (dest.run ? t.status === "completed" : t.status === "idle" && t.itemCount === 0));
-  if (!dest.run) return;
-  const last = z.object({
-    runId: key, model: chatModel, providerInstanceId: z.literal(provider),
-    executedModel: z.string().nullish(), status: z.literal("completed")
-  }).parse(result.recentRuns[0]);
-  const expected = dest.priorModel ?? dest.model;
-  verify(last.runId === dest.run && last.model === expected && (!last.executedModel || last.executedModel === expected));
-  if (!answer) return;
-  const messages = z.array(z.object({
-    type: z.string(), runId: z.string().nullable(), position: z.number(), sourceThreadId: key,
-    status: z.string(), visibility: z.string(), text: z.string().nullable(), textTruncated: z.boolean()
-  })).parse(result.items);
-  // Plan mode can finish with a proposed_plan after an assistant progress message.
-  // Validate the newest result before accepting it. Never fall back to progress if it was truncated.
-  const final = messages.filter(m => (m.type === "assistant_message" || m.type === "proposed_plan") && m.runId === dest.run &&
-    m.visibility === "local" && m.sourceThreadId === dest.thread).sort((a, b) => b.position - a.position)[0];
-  verify(final && final.status === "completed" && !final.textTruncated);
-  return chatAnswer.parse(final.text);
+  async function read(part?:{itemId:string; textOffset:number}) {
+    const result = z.object({thread:detail,items:z.array(z.unknown()),recentRuns:z.array(z.unknown())}).parse(
+      await call("t3_thread_read",{ threadId:dest.thread, view:"messages", limit:answer && !part ? 12 : 1,
+        runLimit:1,maxCharsPerItem:answer ? 20000 : 1,...part }));
+    const t = result.thread;
+    verify(t.interactionMode === interaction && t.projectId === config.projectId && t.threadId === dest.thread && t.latestRunId === dest.run &&
+      t.branch === dest.branch && t.worktreePath === config.checkout && t.model === dest.model && t.runCount === dest.count &&
+      (dest.run ? t.status === "completed" : t.status === "idle" && t.itemCount === 0));
+    if (dest.run) {
+      const last = z.object({
+        runId:key,model:chatModel,providerInstanceId:z.literal(provider),
+        executedModel:z.string().nullish(),status:z.literal("completed")
+      }).parse(result.recentRuns[0]);
+      const expected = dest.priorModel ?? dest.model;
+      verify(last.runId===dest.run && last.model===expected && (!last.executedModel || last.executedModel===expected));
+    }
+    return result.items;
+  }
+  const items=await read();
+  if (answer && dest.run) return completedText(dest.thread,dest.run,items,read);
 }
 
 async function destination(config: Connection, call: Call, task: Assignment, binding: ReturnType<typeof checkoutBinding>) {
@@ -187,6 +184,18 @@ async function destination(config: Connection, call: Call, task: Assignment, bin
 export async function runChatPoll(config: Connection, call: Call, relay: Relay, receiptKey?: string) {
   privateDirectory(config.directory, false);
   return exclusivePoll(config.directory,()=>poll(config,call,relay,receiptKey));
+}
+
+// Only a failed provider read can leave an acknowledged run pending.
+// Malformed responses, changed authority and local verification errors
+// still stop recovery. Never retry a send or an answer through this path.
+function resultReader(call:Call, unavailable:()=>void):Call {
+  return async (tool,args) => {
+    verify(["t3_project_list","orchestrator_capabilities","t3_thread_list","t3_thread_read"].includes(tool) ||
+      (tool==="t3_thread_configure" && Object.keys(args).length===1 && typeof args.threadId==="string"));
+    try { return await call(tool,args); }
+    catch (error) { unavailable(); throw error; }
+  };
 }
 
 async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:string) {
@@ -223,6 +232,8 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       active!.clear();
       throw Error("DearBuild run no longer authorized");
     }
+    let interrupted=false;
+    const inspectAgain=resultReader(call,()=>{ interrupted=true; });
     try {
       verify(start.projectId===config.projectId && start.root===config.root);
       const w=task.workflow;
@@ -252,10 +263,11 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
         verify(!task.prior && pending.count===1 &&
           z.object({reserved:z.literal(task.id)}).strict().safeParse(binding).success);
       }
-      await inspectProject(config,call);
-      const catalog=await approvedCatalog(config,call);
+      await inspectProject(config,inspectAgain);
+      const catalog=await approvedCatalog(config,inspectAgain);
       verify(catalog.models.includes(task.model) && (!w || catalog.choices?.includes(w.route)));
     } catch (error) {
+      if (interrupted) throw error;
       await relay({action:"stop",...ticket}).catch(()=>undefined);
       active!.clear();
       throw error;
@@ -373,10 +385,11 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,
     },call,running.children) : undefined;
     const delegation=await confirmChild?.(run);
-    const text = await inspect(project, call, completed, true);
+    const finalRead=resultReader(call,()=>{ preserve=!!active; });
+    const text = await inspect(project, finalRead, completed, true);
     const end = checkoutBinding(project, w ? start.branch : undefined);
     verify(text && JSON.stringify({ ...end, head: start.head }) === JSON.stringify(start));
-    if (w) await verifySelection(call, thread, w.route);
+    if (w) await verifySelection(finalRead, thread, w.route);
     else verify(end.head === start.head);
     const completion = w ? taskResult(w, project.checkout, start.branch, start.head, end.head, text) : undefined;
     const answer = completion ? reportText(completion.result) : text;

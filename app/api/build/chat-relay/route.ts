@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const config = chatPolicy();
   if (!config || !relayAllowed(request, config)) return fail(404);
   try {
-    const input = await readOwnerRequest(request, relayHttpRequest).catch(() => null);
+    const input = await readOwnerRequest(request, relayHttpRequest, "authenticated-relay").catch(() => null);
     if (!input) return fail(400);
     if (input.action === "preflight") {
       const result = await inspectRelay(input, config);

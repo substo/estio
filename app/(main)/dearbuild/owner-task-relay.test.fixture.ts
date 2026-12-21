@@ -227,6 +227,18 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await button("Push task branch").click();
     await page.getByText("Waiting for the Mac…").waitFor();
   }
+  if (automatic) {
+    // Drop the final result read after T3 accepted the push. The next poll
+    // must verify that same run without issuing another instruction.
+    await assert.rejects(runChatPoll(config,async (tool,args) => {
+      if(tool==="t3_thread_read" && args.maxCharsPerItem===20000 && sent.length===4)
+        throw Error("Lost push result read");
+      return call(tool,args);
+    },relay,secret),/Lost push result read/);
+    assert.equal(sent.length,4);
+    assert.equal((await db.buildChatTurn.findFirstOrThrow({where:{ordinal:4}})).status,"sending");
+    assert.deepEqual(origin.reads(),[]);
+  }
   assert.equal(await poll(),true);
   assert.deepEqual(origin.reads(),["refs/heads/"+branch]);
   assert.equal(await poll(),false);

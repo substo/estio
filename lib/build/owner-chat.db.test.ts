@@ -93,6 +93,14 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   git("-C", root, "worktree", "add", "-b", "build/ask-test", checkout);
   const config = { root, checkout, directory: dir, projectId, models: [model] };
   const remote = "local-t3", prompts: string[] = [];
+  const oversized = " ".repeat(65537);
+  const padded = (request:Request, data:unknown, padding:string) => new Request(request.url,{
+    method:"POST",headers:request.headers,body:JSON.stringify(data)+padding,
+  });
+  assert.equal((await worker(padded(relayRequest(probe),probe,oversized))).status,400);
+  assert.equal((await POST(padded(req(list),list,oversized))).status,400);
+  const large = "Answer 1 " + "資料".repeat(15000) + "📱 Done.";
+  let reads = 0;
   let run: string | null = null, opens = 0, mismatch = false;
   async function call(tool: string, args: Record<string, unknown>) {
     const thread = {
@@ -109,20 +117,31 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
         assert.equal(args.interactionMode, "plan");
         return { projectId, threadId: remote, runId: null, modelSelection: args.modelSelection };
       case "t3_thread_list": return { threads: [{ ...thread, projectId: mismatch ? "wrong" : projectId }], nextCursor: null };
-      case "t3_thread_read": return {
+      case "t3_thread_read": {
+        const first = prompts.length === 1;
+        const paged = first && args.maxCharsPerItem === 20000;
+        const next = args.itemId !== undefined;
+        if (next) {
+          assert.equal(args.itemId,"answer-one");
+          assert.equal(args.textOffset,20000);
+          if (++reads === 1) throw Error("T3 read interrupted");
+        }
+        return {
         thread, recentRuns: run ? [{ runId: run, model, providerInstanceId: "codex", status: "completed" }] : [],
         items: run ? [{
           type: prompts.length === 1 ? "proposed_plan" : "assistant_message",
-          runId: run, sourceThreadId: remote, visibility: "local", text: "Answer " + prompts.length,
-          status: "completed", textTruncated: false, position: prompts.length * 2
-        }, {
+          runId: run, sourceThreadId: remote, visibility: "local", itemId:"answer-one", updatedAt:"2026-12-22T00:00:00.000Z",
+          text:paged ? (next ? large.slice(20000) : large.slice(0,20000)) : "Answer " + prompts.length,
+          status:"completed",textTruncated:paged && !next,nextTextOffset:paged && !next ? 20000 : null, position: prompts.length * 2
+        }, ...next ? [] : [{
           type: "assistant_message", runId: run, sourceThreadId: remote, visibility: "local", text: "I’ll investigate.",
           status: "completed", textTruncated: false, position: prompts.length * 2 - 1
         }, {
           type: "proposed_plan", runId: run, sourceThreadId: "another-thread", visibility: "local", text: "Unrelated plan",
           status: "completed", textTruncated: false, position: prompts.length * 2 + 1
-        }] : []
-      };
+        }]] : []
+        };
+      }
       case "t3_thread_send":
         assert.equal(args.threadId, remote);
         prompts.push(String(args.message)); run = randomUUID();
@@ -149,13 +168,31 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.deepEqual(await relay(probe), {...idle,sending:1});
   assert.deepEqual(await snapshot(),inFlight);
   assert.equal((await query(read)).thread?.turns[0].status,"sending");
+  await assert.rejects(runChatPoll(config,call,relay,secret),/T3 read interrupted/);
+  assert.deepEqual(await snapshot(),inFlight);
+  assert.equal(prompts.length,1);
+  assert.equal(existsSync(dir+"/active-chat.json"),true);
+  assert.equal(readFileSync(dir+"/active-chat.json","utf8").includes("資料"),false);
+  await assert.rejects(runChatPoll(config,async tool => {
+    assert.equal(tool,"t3_project_list");
+    throw Error("T3 still offline");
+  },relay,secret),/still offline/);
+  assert.deepEqual(await snapshot(),inFlight);
   await runChatPoll(config, call, async input => {
     assert.ok(input.action==="resume" || input.action==="finish");
+    if (input.action === "finish") {
+      assert.ok(Buffer.byteLength(JSON.stringify(input)) > 65536);
+      assert.equal((await worker(padded(relayRequest(input),input,oversized.repeat(4)))).status,400);
+      assert.equal((await worker(relayRequest({...input,answer:"a".repeat(32001)}))).status,400);
+    }
     const result = await relay(input);
     if (input.action === "finish" && lost) { lost = false; throw new Error("lost acknowledgement"); }
     return result;
   },secret);
-  assert.equal((await query(read)).thread?.turns[0].answer, "Answer 1");
+  assert.equal((await query(read)).thread?.turns[0].answer, large);
+  assert.equal(reads,2);
+  assert.equal(prompts.length,1);
+  assert.equal(existsSync(dir+"/active-chat.json"),false);
   assert.ok(prompts[0].endsWith(question));
   assert.match(prompts[0], /Import video/);
   assert.match(prompts[0], /one consistent breadcrumb on every Studio page in Estio and Substo/);

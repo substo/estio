@@ -24,11 +24,18 @@ function fieldCount(value: unknown): number {
   return count;
 }
 
-const limit = 64 * 1024;
+const ownerLimit = 64 * 1024;
+// A completed Ask AI answer can contain 32,000 UTF-16 units. The relay
+// serializes it as JSON, with up to six bytes per unit plus report fields.
+const finishLimit = 256 * 1024;
 
 // Preserve the original wire bytes for operations with byte-exact retry identity.
 // Each caller still needs its own strict UTF-8, duplicate and shape checks.
-export async function readOwnerRequestBytes(request: Request) {
+export function readOwnerRequestBytes(request: Request) {
+  return boundedBytes(request,ownerLimit);
+}
+
+async function boundedBytes(request:Request, limit:number) {
   const length = request.headers.get("content-length");
   if (requestParams(request).size || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type") ?? "") ||
       (length !== null && (!/^\d+$/.test(length) || Number(length) > limit))) throw new Error();
@@ -50,9 +57,13 @@ export async function readOwnerRequestBytes(request: Request) {
   return bytes.subarray(0, size);
 }
 
-export async function readOwnerRequest<T>(request: Request, schema: { parse(value: unknown): T }): Promise<T> {
-  const source = new TextDecoder("utf-8", { fatal: true }).decode(await readOwnerRequestBytes(request));
+export async function readOwnerRequest<T>(request: Request, schema: { parse(value: unknown): T },
+  channel?: "authenticated-relay"): Promise<T> {
+  const bytes = await boundedBytes(request,channel === "authenticated-relay" ? finishLimit : ownerLimit);
+  const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const input = schema.parse(JSON.parse(source));
+  if (bytes.length > ownerLimit && (!input || typeof input !== "object" || !("action" in input) ||
+    input.action !== "finish")) throw new Error();
   // JSON.parse retains the last duplicate. Count every colon outside strings
   // against the validated fields. Both strict schemas have bounded depth and
   // neither adds defaults nor removes fields.
