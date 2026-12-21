@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildTestDatabase } from "../../../lib/build/test-postgres";
 import { previewProject, registerProject } from "./onboard";
-import { administer, exchange, signingBytes, listProjects, readProject } from "./connector";
+import { administer, expireProjectData, exchange, signingBytes, listProjects, readProject } from "./connector";
 import { projectMcp, projectPost } from "./transport";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -106,6 +106,14 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     assert.deepEqual(await call(request(work,sharedWork)),one);
     const audit=await administer(db,project,owner,{action:"export"});
     assert.ok(Array.isArray(audit.records) && audit.records.length===6);
+    // A delayed retry can recover a receipt. It cannot restore text or
+    // attach a new event to work whose payload is past retention.
+    await db.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days'
+      WHERE project=${project} AND operation='register-work'`;
+    assert.deepEqual(await call(request(work,sharedWork)),one);
+    await assert.rejects(exchange(db,request({operation:"receive-event",work:sharedWork,feedback:"Too late"})));
+    const redacted=await administer(db,project,owner,{action:"export"});
+    assert.ok(Array.isArray(redacted.records) && redacted.records.find(r=>r.event===sharedWork)?.payload===null);
     const fresh=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
     const replacement=await administer(db,project,owner,{action:"rotate",id:device,device:{...pair,publicKey:fresh}});
     assert.notEqual(replacement.device,device);
@@ -115,6 +123,10 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     await assert.rejects(exchange(db,record));
     await assert.rejects(exchange(db,request({operation:"read-context"})));
   }
+  await db.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days' WHERE project=${first}`;
+  assert.equal(await expireProjectData(db,first),5);
+  assert.equal(await expireProjectData(db,first),0);
+  assert.equal(await expireProjectData(db,second),0);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);
   pg("pg_dump",...socket,"-d","postgres","-Fc","-f",dir+"/data.dump");

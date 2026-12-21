@@ -35,6 +35,24 @@ async function lock(tx:Tx, project:string) {
   requireAccess(profile);
   return profile;
 }
+// Keep the event digest so a delayed retry cannot recreate expired text.
+// The operator may sweep a disconnected project without reconnecting it.
+async function redactExpired(tx:Tx,project:string) {
+  return tx.$executeRaw`UPDATE build_connection.entry e SET payload=NULL FROM build_connection.profile p
+    WHERE p.project=${project} AND e.project=p.project AND e.payload IS NOT NULL AND
+      e.observed<clock_timestamp()-make_interval(days=>p.retention_days)`;
+}
+
+export async function expireProjectData(db:PrismaClient,project:string) {
+  return db.$transaction(async tx=>{
+    await lock(tx,project);
+    const count=await redactExpired(tx,project);
+    if(count) await tx.$executeRaw`INSERT INTO build_connection.audit (project,actor,action)
+      VALUES(${project},'retention','expire')`;
+    return count;
+  });
+}
+
 const command = z.discriminatedUnion("action",[
   z.object({action:z.literal("reviewer"),subject:text,enabled:z.boolean()}).strict(),
   z.object({action:z.literal("pair"),device:pair}).strict(),
@@ -54,6 +72,8 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
     const [owner] = await tx.$queryRaw<{version:string}[]>`SELECT "reviewVersion" as version FROM "BuildProjectMember"
       WHERE "projectId"=${project} AND "userId"=${actor} AND role='OWNER' AND "revokedAt" IS NULL FOR SHARE`;
     requireAccess(owner);
+    // A longer policy cannot restore content past the old deadline.
+    await redactExpired(tx,project);
     if (c.action === "reviewer") {
       requireAccess(c.subject !== actor);
       const changed = c.enabled
@@ -88,8 +108,7 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
       VALUES(${project},${actor},'replace',${c.id}::uuid)`;
     await tx.$executeRaw`INSERT INTO build_connection.audit (project,actor,action,device,subject)
       VALUES(${project},${actor},${action},${id}::uuid,${c.action === "reviewer" ? c.subject : null})`;
-    await tx.$executeRaw`UPDATE build_connection.entry e SET payload=NULL FROM build_connection.profile p
-      WHERE p.project=${project} AND e.project=p.project AND e.payload IS NOT NULL AND e.observed<now()-make_interval(days=>p.retention_days)`;
+    if (c.action === "policy") await redactExpired(tx,project);
     const current = await lock(tx,project);
     const records = c.action === "export" ? await tx.$queryRaw`SELECT event,operation,observed,payload FROM build_connection.entry
       WHERE project=${project} ORDER BY observed,event` : undefined;
@@ -116,6 +135,7 @@ export async function exchange(db:PrismaClient, value:unknown) {
         AND d.revoked IS NULL AND u.role='OWNER' AND u."revokedAt" IS NULL FOR SHARE`;
     requireAccess(d && Math.abs(Date.now()-m.issued)<=60_000 && verify(null,bytes,
       createPublicKey({key:Buffer.from(d.public_key,"base64"),format:"der",type:"spki"}),Buffer.from(signature,"base64url")));
+    await redactExpired(tx,m.project);
     const get = async (event:string) => (await tx.$queryRaw<Event[]>`SELECT operation,digest,payload,observed
       FROM build_connection.entry WHERE project=${m.project} AND device=${m.device}::uuid AND event=${event}::uuid`)[0];
     const b = m.body;
@@ -128,13 +148,13 @@ export async function exchange(db:PrismaClient, value:unknown) {
       requireAccess(prior.operation==="negotiate" && grant.generation===p.generation &&
         Date.now()-prior.observed.getTime()<900_000 && grant.capabilities.includes(b.operation));
     }
-    if ("work" in b) {
-      const work = await get(b.work);
-      requireAccess(work?.operation==="register-work" && work.payload);
-    }
     const existing = await get(m.event);
     if (existing) requireAccess(existing.digest===digest);
     else {
+      if ("work" in b) {
+        const work = await get(b.work);
+        requireAccess(work?.operation==="register-work" && work.payload);
+      }
       const [used] = await tx.$queryRaw<{n:number}[]>`SELECT count(*)::int AS n FROM build_connection.entry
         WHERE project=${m.project} AND observed>=clock_timestamp()-interval '24 hours'`;
       requireAccess(used.n<p.daily_limit);
