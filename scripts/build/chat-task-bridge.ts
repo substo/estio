@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { report, validatePlan, revision, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
+import { report, validatePlan, revision, routes, taskBranch, taskLaunchTitle, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
 import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import type { Assignment } from "../../lib/build/owner-chat-protocol";
@@ -71,7 +71,7 @@ export async function prepareTask(config: Connection, call: Call, task: Assignme
   });
   writePrivateJson(file, { reserved: task.id }, "create");
   const launch = z.object({ threadId: remote, projectId: remote, runId: z.null() }).parse(await call("t3_thread_launch", {
-    clientRequestId: "dearbuild-open-" + task.conversation, title: "DearBuild task · " + task.conversation.slice(0, 8),
+    clientRequestId: "dearbuild-open-" + task.conversation, title: taskLaunchTitle(task.conversation),
     projectId: config.projectId, modelSelection: selection(w.route), interactionMode: "default", runtimeMode: "approval-required",
     workspaceStrategy: { type: "worktree", branch, baseRef: base, startFromOrigin: true },
   }));

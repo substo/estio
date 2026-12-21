@@ -80,6 +80,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (w.cancelled) return {state:"done", label:"Cancelled before delivery"};
   if (status === "blocked") return attention("Stopped before delivery");
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
+  if (status === "delayed") return {state:"running", label:"Waiting for a Mac update"};
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
   if (status === "sending") {
     if (w.inquiry) return w.inquiry.status === "open" ? attention("Answer in DearBuild") :
@@ -439,17 +440,18 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated, "currentTask", delivery FROM (
         SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
           first_value(CASE WHEN updated <= clock_timestamp()-interval '45 seconds'
-            THEN workflow - 'pendingReply' - 'inquiry' ELSE workflow - 'pendingReply' END) OVER latest AS "currentTask",
+            THEN workflow - 'pendingReply' - 'inquiry' - 'waiting' ELSE workflow - 'pendingReply' END) OVER latest AS "currentTask",
           first_value(CASE
             WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
             WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
+            WHEN status='sending' AND updated <= clock_timestamp()-interval '45 seconds' THEN 'delayed'
             ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1 ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 50`;
     const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "evidence" | "app">[]>`
       SELECT id,question,answer,created,
-        CASE WHEN updated <= clock_timestamp()-interval '45 seconds' THEN workflow - 'inquiry' - 'pendingReply'
+        CASE WHEN updated <= clock_timestamp()-interval '45 seconds' THEN workflow - 'inquiry' - 'pendingReply' - 'waiting'
           ELSE workflow - 'pendingReply' END AS workflow,evidence,app,CASE
         WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
         WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'

@@ -50,6 +50,7 @@ test("Phone review runs the approved plan in one relay thread and stops before p
       case "t3_thread_launch":
         assert.equal(++launches,1);
         assert.equal(args.runtimeMode,"approval-required");
+        assert.equal(args.title, "DearBuild task · " + id.slice(0,8));
         assert.equal(args.message,undefined);
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
         git("-C",root,"worktree","add","-b",branch,tree,"origin/release/studio-go-live");

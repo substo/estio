@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X }
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { differences } from "@/lib/build/library-check-api";
 import { chatRequest, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, conversationLimit, defaults, labels, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, conversationLimit, defaults, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { OwnerInquiry } from "./owner-chat-inquiry";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
@@ -347,7 +347,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
       <h3 className="font-semibold">Latest question</h3>
       <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
-        <Turn turn={homeLatest} products={products} refresh={refreshProducts} />
+        <Turn turn={homeLatest} conversation={homeThread}
+          progress={session.snapshot?.threads.find(t => t.id === homeThread)?.task?.label} products={products} refresh={refreshProducts} />
       </div>
       {homeLatest.status==="sending" && homeLatest.workflow?.inquiry &&
         <OwnerInquiry key={homeLatest.workflow.inquiry.ref} inquiry={homeLatest.workflow.inquiry}
@@ -464,7 +465,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         onClick={() => void session.read(selection.id)}>Check conversation</FormButton>}
       {thread && <>
         <div role="log" aria-label="Questions and answers" className="space-y-5">
-          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} products={products} refresh={refreshProducts} />)}
+          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} conversation={thread.id}
+            progress={turn === latest ? summary.task?.label : undefined} products={products} refresh={refreshProducts} />)}
         </div>
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
@@ -588,7 +590,9 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
   </details>;
 }
 
-function Turn({ turn,products,refresh }: { turn: ChatTurn } & SourceProps) {
+function Turn({ turn, conversation, progress, products, refresh }: {
+  turn: ChatTurn; conversation: string; progress?: string;
+} & SourceProps) {
   return <article className="space-y-3 [overflow-wrap:anywhere]">
     <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
       <p className="text-xs font-medium text-form-muted">{turn.workflow?.automatic ? "Automatic step" : "You"}</p>
@@ -606,10 +610,12 @@ function Turn({ turn,products,refresh }: { turn: ChatTurn } & SourceProps) {
           <p>{turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : turn.workflow?.waiting && turn.status === "sending"
             ? turn.workflow.inquiry ? (turn.workflow.inquiry.status === "open" ?
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
-              "T3 is waiting for input. This request is only available in T3 on the Mac."
+              <>T3 is waiting for input. Open <strong>{taskLaunchTitle(conversation)}</strong> in T3 Code.
+                {" "}Check the request there. This chat will update when T3 continues.</>
+            : turn.status === "sending" && progress ? progress
             : turn.canReplan ? "This step stopped before the Mac received it. Request a new plan to continue." : turnStatus[turn.status]}</p>
           {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
-          {turn.workflow && turn.status === "uncertain" && <p>Check the original T3 task before starting any further work.</p>}
+          {turn.workflow && turn.status === "uncertain" && <p>Check <strong>{taskLaunchTitle(conversation)}</strong> in T3 Code before starting any further work.</p>}
         </div>
           : turn.workflow ? <TaskReport w={turn.workflow} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
       </div>
