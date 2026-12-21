@@ -241,3 +241,28 @@ test("late adapter denial closes the private view", async t => {
   await answer(1, undefined, 403);
   await denied(page);
 });
+
+for (const result of ["queued","held","lost","revoked"]) {
+  test("a separate confirmation queues only a reference · " + result, async t => {
+    const { page, delivery, press, option, calls, answer, untilCall, check, compare } = await start(t,390);
+    await check(2);
+    await compare(0);
+    await answer(0,offer(2));
+    await option(1).press("Enter");
+    await untilCall(1);
+    const confirmation=opaque(500);
+    await answer(1,{advice:"suggest",purpose:purposes[1],confirmation});
+    await delivery.getByText(/comment and goal stay private/).waitFor();
+    assert.equal((await calls()).length,2);
+    assert.ok(!(await delivery.innerHTML()).includes(confirmation));
+    await press("Confirm and queue reference");
+    await untilCall(2);
+    assert.deepEqual((await calls())[2],{instance:0, request:preview(),approval:{action:"confirm-reference",confirmation}});
+    await answer(2,result,result==="lost"?503:result==="revoked"?403:undefined);
+    if(result==="revoked") return denied(page);
+    await delivery.getByText(result==="lost"?/reply unavailable/:result==="held"?/did not queue/:/Delivery is not confirmed/).waitFor();
+    assert.equal(await delivery.getByText("Confirm and queue reference").count(),0);
+    await check(3,status(2),"Refresh delivery");
+    assert.equal((await calls()).length,3);
+  });
+}

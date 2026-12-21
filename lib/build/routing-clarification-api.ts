@@ -6,6 +6,12 @@ export const purposeLine = z.string().min(1).max(160).refine(text =>
   text.trim() === text && !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text));
 export const clarificationAnswer = z.object({ choice: z.string().uuid() }).strict();
 export const clarificationLimit = 8;
+export const routingOffer = z.object({
+  advice: z.literal("suggest"), purpose: purposeLine, confirmation: z.string().uuid(),
+}).strict();
+export const confirmReference = z.object({
+  action: z.literal("confirm-reference"), confirmation: z.string().uuid(),
+}).strict();
 const options = z.array(clarificationAnswer.extend({ purpose: purposeLine })).min(1).max(clarificationLimit)
   .refine(rows => new Set(rows.map(r => r.choice)).size === rows.length &&
     new Set(rows.map(r => r.purpose.normalize())).size === rows.length);

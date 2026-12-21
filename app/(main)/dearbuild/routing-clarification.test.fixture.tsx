@@ -5,7 +5,7 @@ import { useProductMemory } from "./product-memory";
 import type { RoutingClarificationAdapter } from "./review-note-delivery";
 import { SavedComments } from "./saved-comments";
 
-type Call = { instance: number; request: RoutingPreviewRequest; answer?: { choice: string } };
+type Call = { instance: number; request: RoutingPreviewRequest; answer?: { choice: string }; approval?: { action: "confirm-reference"; confirmation: string } };
 declare global {
   interface Window {
     routingFixture: {
@@ -27,6 +27,7 @@ function install(): RoutingClarificationAdapter {
       replies.push((value, status) => status ? reject(new BuildRequestError(status, "Private failure")) : resolve(value));
     });
     return {
+      confirm: (input, approval) => request({ request: input, approval }),
       compare: input => request({ request: input }),
       choose: (input, answer) => request({ request: input, answer }),
     };

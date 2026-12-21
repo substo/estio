@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as same } from "node:util";
 import { z } from "zod";
 import type { ReviewHistoryEntry } from "./review-note-history";
-import { clarificationAnswer, clarificationLimit, purposeLine, routingClarification, type RoutingClarification } from "./routing-clarification-api";
+import { confirmReference, clarificationAnswer, clarificationLimit, purposeLine, routingClarification, type RoutingClarification } from "./routing-clarification-api";
 import { inspectRoutingCandidate } from "./routing-inspection";
 import { adviceForDecision, readRoutingPreviewBasis, type RoutingBasis } from "./routing-owner-preview";
 import { describeRoutingPreview, routingPreviewRequest, type RoutingAdvice, type RoutingPreviewRequest } from "./routing-owner-preview-api";
@@ -266,7 +266,7 @@ export function createRoutingReview(readers:ClarificationReaders) {
       if(!held) return null;
       pending=null;
       const current=++generation;
-      const reply=z.object({action:z.literal("confirm-reference"),confirmation:z.string().uuid()}).strict().safeParse(raw);
+      const reply=confirmReference.safeParse(raw);
       if(!reply.success || held.token!==reply.data.confirmation || held.expires<=Date.now()) return null;
       const result=await compare(input,entry,{kind:"owner",readers},held.selection);
       if(!result || typeof result==="string" || !("decision" in result) || result.decision.kind!=="suggest" ||

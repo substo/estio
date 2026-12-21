@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton } from "@/components/form";
 import type { ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
-import { describeClarification, routingClarification, type RoutingClarification } from "@/lib/build/routing-clarification-api";
+import { routingOffer, describeClarification, routingClarification, type RoutingClarification } from "@/lib/build/routing-clarification-api";
 import { describeRoutingPreview, routingPreviewFor, routingPreviewRequest, type OwnerRoutingPreview, type RoutingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
@@ -11,7 +11,7 @@ import type { ProductMemorySession } from "./product-memory";
 import type { FilingSession } from "./use-comment-filing";
 
 type Check = { state: "loading" | "changed" | "conflict" | "clarification-conflict" | "invalid" | "unavailable" |
-  "preview-invalid" | "preview-unavailable" }
+  "preview-invalid" | "preview-unavailable" | "staging" | "queued" | "held" | "uncertain" }
   | { state: "ready" | "previewing"; data: RoutingStatus; version: number;
       advice?: OwnerRoutingPreview["advice"]; clarification?: RoutingClarification };
 
@@ -19,6 +19,7 @@ type Check = { state: "loading" | "changed" | "conflict" | "clarification-confli
 // opens its own short-lived instance. Denials use BuildRequestError.
 export type RoutingClarificationAdapter = () => {
   compare: (request: RoutingPreviewRequest) => Promise<unknown>;
+  confirm?: (request: RoutingPreviewRequest, answer: { action: "confirm-reference"; confirmation: string }) => Promise<unknown>;
   choose: (request: RoutingPreviewRequest, answer: { choice: string }) => Promise<unknown>;
 };
 
@@ -39,6 +40,8 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
   const pending = useRef<symbol | null>(null);
   const comparison = useRef<{ view: Extract<RoutingClarification, { advice: "outcome" }>;
     reader: ReturnType<RoutingClarificationAdapter> } | null>(null);
+  const offer = useRef<{ confirmation: string; input: RoutingPreviewRequest;
+    reader: ReturnType<RoutingClarificationAdapter> } | null>(null);
   const filingPending = filing.pending(eventId);
   const { denyAccess } = useBuildRequests();
   const { filedComments } = session;
@@ -49,6 +52,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
   const stale = check && "data" in check &&
     (check.version !== version || (check.data.current?.revision ?? 0) < minimum);
   function discard() {
+    offer.current = null;
     pending.current = null;
     comparison.current = null;
   }
@@ -71,8 +75,29 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     setCheck(undefined);
   }
 
+  async function confirm() {
+    const held = offer.current;
+    if (!held?.reader.confirm || blocked || pending.current || !session.canRequest() ||
+        check?.state !== "ready" || check.version !== filedComments.version() || filedComments.pending() ||
+        held.input.eventId !== eventId || held.input.classificationRevision < readMinimum()) return;
+    discard();
+    const token = pending.current = Symbol();
+    setCheck({state:"staging"});
+    try {
+      const result = await held.reader.confirm(held.input,{action:"confirm-reference", confirmation:held.confirmation});
+      if (pending.current === token && session.canRequest()) {
+        setCheck({state: result === "queued" || result === "held" ? result : "uncertain"});
+      }
+    } catch (error) {
+      if (error instanceof BuildRequestError && (error.status === 401 || error.status === 403)) denyAccess();
+      else if (pending.current === token) setCheck({state:"uncertain"});
+    } finally {
+      if (pending.current === token) pending.current = null;
+    }
+  }
+
   async function run(kind: "delivery" | "preview", choice?: string) {
-    if (blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
+    if (check?.state === "staging" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
     if (kind === "preview" && (!previous || pending.current || previous.version !== filedComments.version()
       || (previous.data.current?.revision ?? 0) < readMinimum())) return;
@@ -80,6 +105,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     const option = choice !== undefined && offered && offered.view === previous?.clarification
       ? offered.view.choices.find(row => row.choice === choice) : undefined;
     if (choice !== undefined && !option) return;
+    offer.current = null;
     comparison.current = null;
     const token = Symbol();
     pending.current = token;
@@ -106,7 +132,10 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
             conflict();
             return setCheck({ state: "clarification-conflict" });
           }
-          const view = routingClarification.parse(response);
+          const selected = routingOffer.safeParse(response);
+          const view = selected.success && reader.confirm && option && selected.data.purpose === option.purpose
+            ? routingClarification.parse({advice:"suggest", purpose:option.purpose}) : routingClarification.parse(response);
+          if (selected.success) offer.current = { confirmation:selected.data.confirmation, input, reader };
           if ((option && view.advice === "outcome") || ("purpose" in view && view.purpose !== option?.purpose)) {
             throw new Error("Unexpected routing clarification");
           }
@@ -156,6 +185,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
   }
 
   return { check: stale ? { state: "changed" } as const : check, blocked, filingPending, close, invalidate,
+    confirm: !blocked && !stale && offer.current ? confirm : undefined,
     refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
 
@@ -181,6 +211,10 @@ export function CommentDelivery({ delivery, comparison }: {
     {check && <section id={content} aria-label="Delivery check"
       className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       <div role="status">
+        {check.state === "staging" && <p>Checking this request and discussion…</p>}
+        {check.state === "queued" && <p>Reference queued. Delivery is not confirmed. Refresh delivery to check the receipt.</p>}
+        {check.state === "held" && <p>This confirmation did not queue a reference. Refresh delivery to check the current status.</p>}
+        {check.state === "uncertain" && <p>Confirmation reply unavailable. Check delivery before taking further action.</p>}
         {check.state === "loading" && <p>Checking delivery…</p>}
         {check.state === "previewing" && <p>Checking routing advice…</p>}
         {check.state === "changed" && <p>Refresh delivery to check the latest assignment and delivery evidence.</p>}
@@ -196,6 +230,13 @@ export function CommentDelivery({ delivery, comparison }: {
             <p>Check the confirmed purposes before you preview routing again.</p>}
         </div>}
       </div>
+      {clarification?.advice === "suggest" && delivery.confirm && <div className="space-y-2">
+        <p>Queue a reference for this discussion. Your comment and goal stay private. This starts no work.</p>
+        <FormButton size="sm" onClick={() => {
+          previewButton.current?.focus();
+          void delivery.confirm?.();
+        }}>Confirm and queue reference</FormButton>
+      </div>}
       {clarification?.advice === "outcome" && !blocked && <section aria-labelledby={question} className="space-y-2">
         <h4 id={question} className="font-medium">{describeClarification(clarification)}</h4>
         <ul className="space-y-2">
@@ -214,7 +255,7 @@ export function CommentDelivery({ delivery, comparison }: {
       {check.state === "unavailable" && <p role="alert">Couldn’t check delivery. Use Refresh delivery to try again.</p>}
       {check.state === "preview-invalid" && <p role="alert">DearBuild couldn’t request routing advice. Refresh delivery before trying again.</p>}
       {check.state === "preview-unavailable" && <p role="alert">Routing advice is unavailable. Refresh delivery before trying again.</p>}
-      {check.state !== "invalid" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
+      {check.state !== "invalid" && check.state !== "staging" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
     </section>}
   </div>;
 }
