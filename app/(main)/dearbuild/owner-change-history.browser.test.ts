@@ -181,6 +181,28 @@ test(
     await page.getByText(/Couldn’t verify this page/).waitFor();
     await button("Refresh changes").click();
     await page.getByText("Platform release · 999999999").waitFor();
+    // Only the recorded release build may use these reviewed descriptions.
+    const known = {
+      ...published,
+      revision: "0eb3d98894f1eb9b2f003e03669774fb1b4b2779",
+      buildId: "5t44mfCZeNpgAW_yyyG24",
+      at: "2026-12-21T11:40:00+00:00",
+    };
+    await web.publish(known, { ...published, slot: "green" });
+    await button("Refresh changes").click();
+    const card = page.locator("summary").filter({ hasText: "Linked Substo admins" });
+    await card.press("Enter");
+    await page.getByText(/Each Location needs its own pairing/).waitFor();
+    await page.getByText(/Companion and Ask AI relay both reported online/).waitFor();
+    assert.equal(await page.getByText(/5t44mf/).count(), 0);
+    await web.publish({ ...known, slot: "green", at: "2026-12-21T15:00:00+00:00" }, known);
+    await button("Refresh changes").click();
+    const repeated = page.locator("summary").filter({ hasText: /Published again · Linked Substo/ });
+    await repeated.waitFor();
+    assert.equal(await card.count(), 2);
+    await repeated.press("Enter");
+    await page.getByText(/reason for publishing it again is unknown/).waitFor();
+    assert.equal(await page.getByText(/Companion and Ask AI relay both reported online/).isVisible(), false);
     assert.equal(await db.buildChatTurn.count(), count);
     assert.equal(await db.buildJob.count(), 0);
     assert.equal(await db.buildTalk.count(), 0);

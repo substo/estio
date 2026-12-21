@@ -1,4 +1,5 @@
 import "server-only";
+import { releaseDescription } from "./owner-release-notes";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
@@ -114,6 +115,9 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
   const ordered = rows.map(row => ({row, w: workflow.parse(row.workflow)}))
     .sort((a,b) => b.row.updated.getTime() - a.row.updated.getTime() || rank[b.w.stage] - rank[a.w.stage]);
   const newest = new Map<string, {stage: string; at: Date}>();
+  // The committed trail contains each occurrence, including repeat builds
+  // of a revision. Match the actual occurrence, never a rounded display date.
+  const described = new Set<ReleaseTrail["releases"][number]>();
   const tasks = ordered.flatMap(({row, w}) => {
     if (!w.result?.ok || !w.head) return [];
     // Two conversations can start from the same head. Only the matching
@@ -125,6 +129,7 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     if (w.stage !== "implement") return [];
     const { what, why, how, checks } = w.result;
     const verified = observed.get(w.head), state = action.stage;
+    if (verified) described.add(verified);
     return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
       revision: w.head, what, why, how, checks,
@@ -134,15 +139,21 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     // Bootstrap descriptions are tied to the first occurrence. The manual
     // acceptance time can be later than the manifest timestamp.
     const occurrence = releases.findLast(r=>r.revision === c.revision && Date.parse(r.at)<=Date.parse(c.at));
+    if (occurrence) described.add(occurrence);
     return occurrence ? {...c,at:new Date(occurrence.at).toISOString(),publishedIn:c.revision,
       serving:c.revision===releases[0]?.revision || parents.has(c.revision) ? true : parents.size ? false : undefined} : c;
   });
   const others = releases.flatMap((release,i) => {
-    if (tasks.some(t => t.publishedIn === release.revision && t.at === new Date(release.at).toISOString())) return [];
-    if (historical.some(c => c.revision === release.revision && c.at === new Date(release.at).toISOString())) return [];
-    return [{ thread:null, app:"platform", at:new Date(release.at).toISOString(), revision:release.revision,
-      what:"Platform release · " + release.revision.slice(0,9), why:"No linked task summary for this release.",
-      how:"Published through the canonical release workflow.", checks:"The release record confirms publication. Feature behavior requires a separate check.",
+    if (described.has(release)) return [];
+    const repeated = releases.some((prior,j)=>j>i && prior.revision===release.revision);
+    const note = releaseDescription(release);
+    const title = note?.what ?? "Platform release · " + release.revision.slice(0,9);
+    return [{ thread:null, app:note?.app ?? "platform", at:new Date(release.at).toISOString(), revision:release.revision,
+      what:repeated ? "Published again · " + title : title,
+      why:repeated ? "This revision appeared in an earlier release. The reason for publishing it again is unknown."
+        : note?.why ?? "No linked task summary for this release.",
+      how:note?.how ?? "Published through the canonical release workflow.",
+      checks:!repeated && note ? note.checks : "The release record confirms publication. Feature behavior requires a separate check.",
       state:"published", serving:i===0, publishedIn:release.revision }];
   });
   // Reserve space for outstanding changes even on a busy release branch.

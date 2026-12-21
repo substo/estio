@@ -368,7 +368,8 @@ test("task publication survives two newer releases and distinguishes merged task
   }).outputText;
   const api = {} as typeof import("./chat-task-server");
   const task = require("./chat-task");
-  vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:{}});
+  vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:
+    id==="./owner-release-notes"?require("./owner-release-notes"):{}});
   const branch = "d".repeat(40);
   const other = {...green,revision:"c".repeat(40),at:"2026-12-20T14:00:00+00:00"};
   const threadId=randomUUID();
@@ -405,6 +406,24 @@ test("task publication survives two newer releases and distinguishes merged task
   const sharedHead=api.projectChanges([...rows,separate],{releases:[other,green,blue],parents:new Map(),partial:true});
   assert.equal(sharedHead.find(c=>c.thread===separate.threadId)?.state,"committed");
   assert.equal(sharedHead.find(c=>c.thread===threadId)?.state,"requested");
+  const recorded={...other,revision:"0eb3d98894f1eb9b2f003e03669774fb1b4b2779",buildId:"5t44mfCZeNpgAW_yyyG24"};
+  const reused={...recorded,at:"2026-12-22T14:00:00+00:00"};
+  const timeline=api.projectChanges([], {releases:[reused,other,recorded],parents:new Map(),partial:true});
+  const repeats=timeline.filter(c=>c.revision===recorded.revision);
+  assert.equal(repeats.length,2);
+  assert.match(repeats[0].what,/Published again/);
+  assert.match(repeats[1].what,/Linked Substo admins/);
+  assert.equal(repeats[1].app,"both");
+  assert.doesNotMatch(JSON.stringify(repeats),/5t44mf|fingerprint|token/);
+  const mismatch=api.projectChanges([], {releases:[{...recorded,buildId:"different"}],parents:new Map(),partial:true});
+  assert.equal(mismatch.find(c=>c.revision===recorded.revision)?.app,"platform");
+  assert.ok(!entries.some(c=>c.revision===recorded.revision));
+  // PostgreSQL and JavaScript may display two separate publications at
+  // the same millisecond. Never lose one by joining rounded timestamps.
+  const second={...blue,at:"2026-12-19T13:00:00.000100+00:00"};
+  const rapid=api.projectChanges(rows,{releases:[second,green,blue],parents,partial:false});
+  assert.ok(rapid.some(c=>c.revision===blue.revision && c.what.includes("Published again")));
+  assert.equal(rapid.filter(c=>c.thread===threadId).length,1);
   const history=Array.from({length:48},(_,index)=>({...other,revision:index.toString(16).padStart(40,"0")}));
   const full=api.projectChanges(rows,{releases:history,parents:new Map(),partial:true});
   assert.equal(full.length,24);

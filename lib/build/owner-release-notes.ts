@@ -1,0 +1,61 @@
+import type { Publication } from "./release-publication";
+
+// Reviewed descriptions for releases outside the task ledger. This catalog
+// cannot establish publication. Never use raw Git messages or private prompts.
+// See documentation/2026-12-21-dearbuild/change-history.md for the evidence.
+type Note = {
+  revision: string;
+  buildId: string;
+  app: "estio" | "substo" | "both";
+  what: string;
+  why: string;
+  how: string;
+  checks: string;
+};
+
+const notes: readonly Note[] = [
+  {
+    revision: "0eb3d98894f1eb9b2f003e03669774fb1b4b2779",
+    buildId: "5t44mfCZeNpgAW_yyyG24",
+    app: "both",
+    what: "Linked Substo admins to Estio Platform and separated Mac connections",
+    why: "One Mac can serve several Locations. Each Location needs its own pairing and permissions.",
+    how: "Added a Platform shortcut and separate Companion profiles. Estio still checks administrator access.",
+    checks:
+      "Release health passed. The Companion and Ask AI relay both reported online. This check did not run an AI task.",
+  },
+  {
+    revision: "bc40a98efbd7e7c09313cee4443ef678bfa0670c",
+    buildId: "fF7ZE8Dw1JAXRVP-9n-Zd",
+    app: "estio",
+    what: "Ask AI can use a pasted link to select the edition",
+    why: "A missing edition left the submit button unavailable with no clear next action.",
+    how: "Recognize direct Estio and Substo links. Ask for the missing choice when the scope is unclear.",
+    checks: "The signed-in dashboard and private chat list passed. No live prompt ran in the release check.",
+  },
+  {
+    revision: "1ea22d8c60710d1272b3afe37faef121f6f76453",
+    buildId: "CvWCQ3aT8l5eXHUuijIrM",
+    app: "estio",
+    what: "Review the AI plan and model choices together",
+    why: "Owners had to choose models and steps before the planner knew the task.",
+    how: "The planner proposes steps, models and delegated work. One approval covers implementation and verification.",
+    checks: "The private chat list and access checks passed. Model execution needs a separate check.",
+  },
+  {
+    revision: "c1f6aa6bd1d5ec033f450518ece523f3e7927e0e",
+    buildId: "uioJutnei93KFt8juWSSp",
+    app: "estio",
+    what: "Added supervised implementation to Ask AI",
+    why: "Planning alone left the owner to start implementation in T3 Code.",
+    how: "Keep approved edits and verification in the task conversation with an isolated checkout.",
+    checks: "The chat migration and service checks passed. No live task ran in the release check.",
+  },
+];
+
+export function releaseDescription(release: Publication) {
+  const note = notes.find((n) => n.revision === release.revision && n.buildId === release.buildId);
+  if (!note) return;
+  const { app, what, why, how, checks } = note;
+  return { app, what, why, how, checks };
+}

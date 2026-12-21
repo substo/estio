@@ -122,9 +122,9 @@ export function RecentChanges({
         </p>
       )}
       <div className="divide-y divide-form-line">
-        {changes.map((c) => (
+        {changes.map((c, index) => (
           <details
-            key={[c.thread, c.revision, c.thread ? "" : c.at].join("-")}
+            key={[c.thread, c.revision, c.thread ? "" : c.at + "/" + index].join("-")}
             className="py-3 text-sm [overflow-wrap:anywhere]"
           >
             <summary className="cursor-pointer">
