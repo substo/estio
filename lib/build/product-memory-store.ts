@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/host-brand";
 import db from "../db";
 import { featureId, id, nodeSpec, processId } from "./contract";
+import { requirePairWriter } from "./owner-filing-access";
 import { requestParams } from "./http";
 import { adminProject, BuildForbidden, getAdminProject, projectIdOf, refreshReadAdmin, type BuildAdmin } from "./project-access";
 import { BuildConflict, checkOperator, finishAsOperator, mutateAsOperator, requireCondition } from "./store";
@@ -307,7 +308,7 @@ async function saveEvent(tx: Prisma.TransactionClient, scope: ProductMemoryScope
 type Message = { eventId: string; recordId: string; text: string; reason: string };
 export async function appendOwnerDecisionPair(tx: Prisma.TransactionClient, actor: BuildAdmin,
   feature: { id: string; revision: number }, feedback: Message & { submissionId: string }, draft: Message) {
-  adminProject(actor, "write");
+  requirePairWriter(tx,actor);
   if ("$transaction" in tx) throw new BuildForbidden(); // Never autocommit an isolated event.
   const scope = await lockScope(tx, actor, target.parse({
     subjectId: feature.id, nodeRevision: feature.revision, kind: "feature", app: "estio",

@@ -3,12 +3,13 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { associationRequestBound } from "../auth/association-ingress";
-import { associationPath, type OwnerPostPath } from "../auth/host-routing-policy";
+import { assertCommentPath, inOwnerSubmission } from "./owner-filing-access";
+import { associationPath, sharePath, type OwnerPostPath } from "../auth/host-routing-policy";
 import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
 import { recentReviewNoteLimit, type ReviewNoteDetail } from "./review-history-api";
-import { adminProject, BuildForbidden, getAdminProject, ownerMode, refreshReadAdmin, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, BuildForbidden, getAdminProject, ownerMode, withOwnerLookup, refreshReadAdmin, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
 import { checkOperator, lockBuildLedger } from "./store";
 
@@ -213,9 +214,11 @@ export function withLibraryReviewIndex<T>(entry: ReviewHistoryEntry, read: (
 export async function pinLibraryOwner(request: Request, reader: typeof db, path: OwnerPostPath = associationPath) {
   const original = JSON.stringify([...request.headers]);
   const initial = await activeOwnerSession();
-  const actor = await ownerRequestActor(request);
+  const lookup = ownerMode() === "lookup";
+  if (lookup) assertCommentPath(path);
+  const actor = lookup ? await withOwnerLookup(request,"POST",async issued=>issued) : await ownerRequestActor(request);
   const entry = { request, actor, sessionId: initial.sessionId };
-  const projectId = projectIdOf(adminProject(actor, "write"));
+  const projectId = projectIdOf(adminProject(actor, lookup ? "read" : "write"));
   const scope = { ...library, projectId, reviewerId: actor.internalUserId };
   if (initial.userId !== actor.clerkUserId || request.bodyUsed || requestParams(request).size ||
       !associationRequestBound(request, path)) throw new BuildForbidden();
@@ -223,7 +226,8 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
   rejectAssociationSelectors(request);
 
   async function session() {
-    await ownerSession(entry);
+    if (lookup) assertCommentPath(path);
+    await ownerSession(entry,lookup);
     if (!associationRequestBound(request, path) || JSON.stringify([...request.headers]) !== original) throw new BuildForbidden();
   }
   await session();
@@ -249,7 +253,8 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
     tx: Tx, note: SavedNote, authorId: string, projectId: string, authority: string, actor: BuildAdmin,
   ) => Promise<T>, checkAdmission?: (tx?: Tx) => Promise<void>) {
     await session();
-    await ownerRequestActor(request, actor);
+    if (lookup) await refreshReadAdmin(actor);
+    else await ownerRequestActor(request, actor);
     const result = await reader.$transaction(async tx => {
       if (write) {
         await lockBuildLedger(tx);
@@ -262,7 +267,9 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
       }
       if (checkAdmission) await checkAdmission(tx);
       const note = await readNote(tx, eventId);
-      const value = note ? await operation(tx, note, actor.internalUserId, projectId, authority, actor) : null;
+      const apply = async () => note ? operation(tx, note, actor.internalUserId, projectId, authority, actor) : null;
+      const value = lookup && path===sharePath && write
+        ? await inOwnerSubmission(tx,actor,apply) : await apply();
       // Conflicts are values. They pass exactly the same final checks as receipts.
       await authorize(tx, true);
       if (checkAdmission) {

@@ -8,6 +8,7 @@ import { BuildRequestError } from "./access-boundary";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import { OriginalReviewTarget, targetName } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
+import { CommentFiling } from "./review-note-filing";
 import { useFilingSession } from "./use-comment-filing";
 import { CommentDelivery, useCommentDelivery, type RoutingClarificationAdapter } from "./review-note-delivery";
 import { ReviewNoteFeaturesView } from "./review-note-features-view";
@@ -24,13 +25,16 @@ function RecordedTime({ at }: { at: string }) {
 }
 
 type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
-export function SavedComments(props: { historyOnly: true; session: HistorySession; routing?: ProductMemorySession["filedComments"] } | {
+export function SavedComments(props: {
+  historyOnly: true; session: HistorySession; routing?: ProductMemorySession["filedComments"];
+  ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
+} | {
   historyOnly?: false;
   session: ProductMemorySession; savedPin?: SavedPinCapability; guidance?: GuidanceCapability;
   clarification?: RoutingClarificationAdapter;
 }) {
-  const {session} = props;
-  const {savedPin,guidance,clarification} = props.historyOnly ? {} : props;
+  const {session,guidance} = props;
+  const {savedPin,clarification} = props.historyOnly ? {} : props;
   const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
@@ -115,12 +119,12 @@ export function SavedComments(props: { historyOnly: true; session: HistorySessio
       back.current?.focus();
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
-    if (props.historyOnly) return <>
+    const original = (visible: boolean) => props.historyOnly ? <>
       <OriginalComment note={note} />
-      {props.routing && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
-        session={{...session,filedComments:props.routing}} missing={missing} disable={disable} />}
-    </>;
-    const original = (visible: boolean) => <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
+      {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
+        visible={visible} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
+        session={{...session,filedComments:props.ownerFiling ?? props.routing!}} missing={missing} disable={disable} />}
+    </> : <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
       disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
       <OriginalComment note={note} />
       {savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />}
@@ -208,7 +212,13 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
   </>;
 }
 
-function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable">) {
-  const delivery = useCommentDelivery({...props,visible:true,comparisonPending:false,conflict:()=>{}});
-  return <CommentDelivery delivery={delivery} />;
+function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable"|"visible"> &
+  {allowFiling:boolean;allowDelivery:boolean}) {
+  const delivery = useCommentDelivery({...props,comparisonPending:false,conflict:()=>{}});
+  const status = props.allowDelivery ? <CommentDelivery delivery={delivery} /> : null;
+  if (!props.allowFiling) return status;
+  return <CommentFiling eventId={props.eventId} filing={props.filing} missing={props.missing}
+    canRequest={props.session.canRequest} onReview={delivery.invalidate} delivery={status}>
+    <p className="fm-meta">Choose or correct the Library feature. Filing keeps the original comment private.</p>
+  </CommentFiling>;
 }

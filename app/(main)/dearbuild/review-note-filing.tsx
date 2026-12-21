@@ -170,7 +170,7 @@ export function CommentFiling({ children, delivery, onReview, ...props }: Filing
     <div hidden={open} className="space-y-3">
       {children}
       {props.filing.disabled
-        ? <p role="status" tabIndex={-1} ref={disabled}>Filing and correction history are disabled. You can still compare features.</p>
+        ? <p role="status" tabIndex={-1} ref={disabled}>Filing and correction history are disabled.</p>
         : <FormButton ref={editor.trigger} size="sm" onClick={() => { onReview(); editor.refresh(); }}>Review filing</FormButton>}
       {delivery}
     </div>

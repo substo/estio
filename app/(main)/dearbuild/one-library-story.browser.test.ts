@@ -70,6 +70,15 @@ async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db
     primaryArea: "Studio", app: "both",
   }));
   assert.deepEqual(target, { id: feature.id, revision: feature.revision + 1 });
+  // Shut down ordinary writes. Neither history nor filing permits sharing.
+  delete process.env.DEARBUILD_OWNER_IDENTITY_ENABLED;
+  delete process.env.DEARBUILD_OWNER_MEMORY_ENABLED;
+  process.env.DEARBUILD_OWNER_LOOKUP_ONLY = "1";
+  process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "1";
+  delete process.env.DEARBUILD_OWNER_FILING_ENABLED;
+  delete process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED;
+  await post(filing, { action: "review", eventId }, 403);
+  process.env.DEARBUILD_OWNER_FILING_ENABLED = "1";
   const snapshot = associationReviewFor(eventId).parse(await post(filing, { action: "review", eventId }));
   assert.ok(snapshot);
   assert.equal(snapshot.current, null);
@@ -82,6 +91,12 @@ async function fileOriginal({ fixture: { saved: { eventId }, feature }, post, db
   const receipt = associationReceiptFor(command).parse(await post(filing, command));
   assert.equal(receipt?.revision, 1);
   assert.equal(await db.buildReviewNoteAssociation.count(), 1);
+  assert.equal(await db.buildMemoryEvent.count(), 0);
+  assert.equal(await db.buildReviewGuidanceConsent.count(), 0);
+  process.env.DEARBUILD_GUIDANCE_ENABLED = "1";
+  await post(review, { action: "pending", eventId }, 403);
+  await post(share, {}, 403);
+  process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED = "1";
   return target;
 }
 
@@ -138,7 +153,12 @@ async function publish(owner: Owner, target: Awaited<ReturnType<typeof fileOrigi
     reviewEventId, feedback.text, feedback.reason, decision.reason];
   async function checkBriefing(approved: boolean) {
     for (const app of ["estio", "substo"] as const) {
-      const result = await readAgentBriefing({ app, question, selection: { ...target, app } });
+      const { withOwnerLookup, adminProject, BuildForbidden } = await import("@/lib/build/project-access");
+      const req = new Request("https://estio.co/api/build", { headers: await require("next/headers").headers() });
+      const result = await withOwnerLookup(req, "GET", async actor => {
+        assert.throws(() => adminProject(actor, "write"), BuildForbidden);
+        return readAgentBriefing({ app, question, selection: { ...target, app } }, actor);
+      });
       assert.ok("scopes" in result);
       const visible = approved && app === "estio";
       assert.equal(result.status, visible ? "found" : "unknown");
@@ -291,8 +311,33 @@ test("one Add source pin reaches lookup-only Workspace and a separately authoriz
   await noWork();
   const target = await fileOriginal(owner);
   await noWork();
+  const { page, next, noMoreCalls } = await openOwnerVisit(t, 390, owner);
+  const initial = await next("GET /api/build");
+  assert.partialDeepStrictEqual(initial.output, { mode: "lookup-only", savedComments: true, commentFiling: true });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Saved comments").press("Enter");
+  await next(memory);
+  const dialog = page.getByRole("dialog", { name: "Saved comments" });
+  await dialog.locator("li button").first().press("Enter");
+  assert.deepEqual((await next(memory)).input, { action: "read-review-note", eventId: saved.eventId });
+  await button("Review filing").press("Enter");
+  assert.deepEqual((await next(filing)).input, { action: "review", eventId: saved.eventId });
+  await button("Back to features").press("Enter");
+  assert.equal(await button("Check delivery").count(), 0);
+  await button("Project guidance").press("Enter");
+  assert.deepEqual((await next(review)).input, { action: "pending", eventId: saved.eventId });
+  await dialog.getByText("No pending proposals found.").waitFor();
+  assert.equal(await noMoreCalls(), 5);
+  await page.close();
+  assert.equal(await db.buildMemoryEvent.count(), 0);
   const published = await publish(owner, target);
   await noWork();
+  delete process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED;
+  await owner.post(review, { action: "pending", eventId: saved.eventId }, 403);
+  delete process.env.DEARBUILD_GUIDANCE_ENABLED;
+  delete process.env.DEARBUILD_OWNER_FILING_ENABLED;
+  await owner.post(filing, { action: "review", eventId: saved.eventId }, 403);
+  delete process.env.DEARBUILD_OWNER_HISTORY_ENABLED;
   const choice = await lookup(t, owner, target, published);
   await noWork();
 

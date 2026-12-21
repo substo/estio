@@ -101,7 +101,7 @@ function WorkspaceEntry({ confirmNormal, ...props }: WorkspaceProps & { confirmN
   useEffect(() => { void load(); }, [load]);
 
   if (entry && "normal" in entry) return <Workspace {...props} initial={entry.normal} />;
-  if (entry) return <OwnerLookupView initial={entry.lookup} pilotSetup={props.pilotSetup} review={props.children} />;
+  if (entry) return <OwnerLookupView initial={entry.lookup} pilotSetup={props.pilotSetup} review={props.children} guidance={props.guidance} />;
   return <FormScope frame className="min-h-dvh">
     <FormPage width="page" frame={false} className="grid-cols-1">
       <h1 className="fm-title fm-title--compact">DearBuild</h1>

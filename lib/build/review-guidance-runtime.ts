@@ -8,6 +8,7 @@ import { PrismaClient, type BuildReviewGuidanceReview } from "@prisma/client";
 import { z } from "zod";
 import { databaseUrl } from "../database-url";
 import { guidancePath, sharePath } from "../auth/host-routing-policy";
+import { ownerGuidanceEnabled } from "./owner-filing-access";
 import { ownerMode } from "./project-access";
 import { guidanceHandler } from "./review-guidance-http";
 import type { OwnerReviewDependencies } from "./review-guidance-owner";
@@ -22,8 +23,9 @@ const config = z.object({ share:secret, review:secret, proof:secret, preview:sec
 function configured() {
   const raw = process.env.DEARBUILD_GUIDANCE_KEYS;
   const source = process.env.DATABASE_URL;
-  if (ownerMode() !== "normal" || process.env.DEARBUILD_GUIDANCE_ENABLED !== "1" ||
-      process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1" || process.env.DEARBUILD_REVIEW_ENVIRONMENT !== "production" ||
+  const permitted=ownerMode()==="normal" ? process.env.DEARBUILD_OWNER_MEMORY_ENABLED==="1" : ownerGuidanceEnabled();
+  if (!permitted || process.env.DEARBUILD_GUIDANCE_ENABLED !== "1" ||
+      process.env.DEARBUILD_REVIEW_ENVIRONMENT !== "production" ||
       !raw || raw.length > 16384 || !source) return null;
   try {
     const keys = config.parse(JSON.parse(raw));

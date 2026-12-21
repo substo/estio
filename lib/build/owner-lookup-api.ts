@@ -8,6 +8,7 @@ const product = z.object({
 }).strict();
 export const ownerLookup = z.object({
   mode: z.literal("lookup-only"), savedComments: z.literal(true).optional(),
+  commentFiling: z.literal(true).optional(),
   commentRouting: z.literal(true).optional(),
   publicationComparison: z.literal(true).optional(),
   products: z.array(z.discriminatedUnion("kind", [

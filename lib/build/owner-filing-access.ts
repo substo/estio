@@ -1,0 +1,41 @@
+import "server-only";
+import type { Prisma } from "@prisma/client";
+import { associationPath, guidancePath, sharePath, type OwnerPostPath } from "../auth/host-routing-policy";
+import { adminProject, BuildForbidden, ownerMode, validBuildCredential, type BuildAdmin } from "./project-access";
+
+// Independent of new capture. The owner can still correct an existing filing
+// while Review is closed. No ordinary Build command inherits these exceptions.
+export function ownerFilingEnabled() {
+  return ownerMode()==="lookup" && process.env.DEARBUILD_OWNER_HISTORY_ENABLED==="1" &&
+    process.env.DEARBUILD_REVIEW_ENVIRONMENT==="production" &&
+    process.env.DEARBUILD_OWNER_FILING_ENABLED==="1" &&
+    validBuildCredential(process.env.DEARBUILD_ASSOCIATION_REVIEW_KEY);
+}
+
+export function ownerGuidanceEnabled() {
+  return ownerFilingEnabled() && process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED==="1" &&
+    process.env.DEARBUILD_GUIDANCE_ENABLED==="1";
+}
+
+export function assertCommentPath(path:OwnerPostPath) {
+  if (path===associationPath ? !ownerFilingEnabled() :
+      (path!==sharePath && path!==guidancePath) || !ownerGuidanceEnabled()) throw new BuildForbidden();
+}
+
+// Scope the only Product memory append to one transaction and one actor.
+// No arbitrary memory command, approval, dismissal or second pair may use it.
+const submission=new WeakMap<Prisma.TransactionClient,BuildAdmin>();
+export async function inOwnerSubmission<T>(tx:Prisma.TransactionClient, actor:BuildAdmin, run:()=>Promise<T>) {
+  if (!ownerGuidanceEnabled() || submission.has(tx) || "$transaction" in tx) throw new BuildForbidden();
+  adminProject(actor,"read");
+  submission.set(tx,actor);
+  try { return await run(); }
+  finally { submission.delete(tx); }
+}
+
+export function requirePairWriter(tx:Prisma.TransactionClient,actor:BuildAdmin) {
+  if (ownerMode()==="normal") return adminProject(actor,"write");
+  if (!ownerGuidanceEnabled() || submission.get(tx)!==actor) throw new BuildForbidden();
+  submission.delete(tx);
+  return adminProject(actor,"read");
+}

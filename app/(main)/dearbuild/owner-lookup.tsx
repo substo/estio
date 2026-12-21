@@ -10,6 +10,7 @@ import type { OverviewCitation } from "@/lib/build/product-overview-api";
 import { UnexpectedBuildStatus, useBuildRequests } from "./access-boundary";
 import { scopeName } from "./memory-citation";
 import { PublicationSummaryView, type PublicationSummaryReader } from "./publication-summary";
+import type { GuidanceCapability } from "./review-note-guidance";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
@@ -46,7 +47,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, pilotSetup, review }: { initial: OwnerLookup; pilotSetup?: boolean; review?: ReactNode }) {
+export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { initial: OwnerLookup; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
@@ -266,7 +267,9 @@ export function OwnerLookupView({ initial, pilotSetup, review }: { initial: Owne
           {catalog.savedComments && mapReady && review &&
             <div hidden={app === "substo"}>{review}</div>}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
-            <SavedComments historyOnly routing={catalog.commentRouting ? filedComments : undefined} session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
+            <SavedComments historyOnly routing={catalog.commentRouting ? filedComments : undefined}
+              ownerFiling={catalog.commentFiling ? filedComments : undefined} guidance={catalog.commentFiling ? guidance : undefined}
+              session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&
             <FormButton size="sm" variant="ghost" onClick={() => previewRegion.current?.focus()}>Go to guidance preview</FormButton>}
           {mapReady && products.length > 0 && <form className="flex w-full min-w-0 items-center gap-2 sm:w-auto"
