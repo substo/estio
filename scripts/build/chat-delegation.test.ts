@@ -35,13 +35,13 @@ async function observe(override:{listed?:object;detail?:object;actual?:object;pr
 test("a fresh direct child must report the planned model in the same checkout and parent run",async()=>{
   assert.deepEqual(await observe(),{value:"confirmed",reads:2});
   for(const listed of [{parentThreadId:"other"},{projectId:"other"},{relationshipToParent:"fork"},{model:"other"},
-    {runtimeMode:"full-access"},{status:"running"},{waitingForInput:true}])
+    {pendingBackgroundTasks:[{kind:"monitor"}]}, {blockedOnThreadWait:true}, {runtimeMode:"full-access"},{status:"running"},{waitingForInput:true}])
     assert.deepEqual(await observe({listed}),{value:"unconfirmed",reads:0});
   for (const variant of [{previous:true},{partial:true},{multiple:true}])
     assert.deepEqual(await observe(variant),{value:"unconfirmed",reads:0});
 });
 test("a different branch, stale handoff or missing actual model cannot satisfy verification",async()=>{
-  for(const detail of [{worktreePath:"/other"},{branch:"other"},{runCount:2},{pendingRequestCount:1},{activeRunId:"new"}])
+  for(const detail of [{pendingBackgroundTasks:[{}]}, {blockedOnThreadWait:true}, {worktreePath:"/other"},{branch:"other"},{runCount:2},{pendingRequestCount:1},{activeRunId:"new"}])
     assert.equal((await observe({detail})).value,"unconfirmed");
   for(const actual of [{runId:"other"},{executedModel:undefined},{executedModel:"other"},{requestedAt:at(1)},{completedAt:at(6)}])
     assert.equal((await observe({actual})).value,"unconfirmed");

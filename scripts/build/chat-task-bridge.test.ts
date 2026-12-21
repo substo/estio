@@ -217,7 +217,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         run=randomUUID();
         return {threadId,runId:run,delivery:"started"};
       case "t3_thread_wait":
-        assert.equal(args.untilDelegatedWorkSettled, count===3 ? true : undefined);
+        assert.equal(args.untilDelegatedWorkSettled, true);
         if (count===1 && !replies) {
           waiting=true;
           return {runId:run,status:"waiting",timedOut:false};
@@ -257,6 +257,20 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   assert.equal(replies,1);
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
+  // A prior run can report completion while background work is still active.
+  for (const source of ["t3_thread_list", "t3_thread_read"]) {
+    const busy = async (tool: string, args: Record<string,unknown>) => {
+      const result = await call(tool, args);
+      const pendingBackgroundTasks = [{kind:"monitor"}];
+      if (tool === source && "threads" in result && result.threads) return {...result, threads:result.threads.map(t=>({...t,pendingBackgroundTasks}))};
+      if (tool === source && "thread" in result && result.thread) return {...result, thread:{...result.thread,pendingBackgroundTasks}};
+      return result;
+    };
+    task={workflow:current,id:randomUUID(),claim:randomUUID(),conversation,model:routes[current.route][0],prior:{thread:threadId,run:run!}};
+    await assert.rejects(runChatPoll(config,busy,relay));
+    assert.equal(released,4);
+    assert.equal(count,4);
+  }
   mismatch=true;
   await assert.rejects(poll(current));
   assert.equal(released,4);

@@ -1,4 +1,4 @@
-import { watchDelegation } from "./chat-delegation";
+import { settledWork, watchDelegation } from "./chat-delegation";
 import { inspectInquiry } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -101,6 +101,7 @@ export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"t
 }
 
 const summary = z.object({
+  ...settledWork,
   projectId: key, threadId: key, providerInstanceId: z.literal(provider), model: chatModel,
   runtimeMode: z.literal(modes.runtimeMode), interactionMode: z.enum(["plan","default"]),
   parentThreadId: z.null(), settled: z.literal(false), snoozed: z.literal(false),
@@ -240,7 +241,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
-          ...(confirmChild ? { untilDelegatedWorkSettled: true } : {}) }));
+          untilDelegatedWorkSettled: true }));
       if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
         const waiting=result.status==="waiting" && result.runId===sent.runId;
         const question=waiting && w && ["plan","implement","verify"].includes(w.stage)

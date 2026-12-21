@@ -8,7 +8,14 @@ const page=z.object({
   threads:z.array(z.object({threadId:id,parentThreadId:id.nullable()}).passthrough()).max(100),
   nextCursor:z.number().int().positive().nullable()
 });
+// T3 omits these fields on older linked environments. Never accept a
+// completed status over an explicit wait or outstanding background work.
+export const settledWork = {
+  pendingBackgroundTasks: z.tuple([]).optional(),
+  blockedOnThreadWait: z.literal(false).optional(),
+};
 const assigned=z.object({
+  ...settledWork,
   projectId:id,threadId:id,parentThreadId:id,relationshipToParent:z.literal("subagent"),
   providerInstanceId:z.literal("codex"),runtimeMode:z.literal("approval-required"),
   createdBy:z.literal("agent"),createdAt:stamp, model:id, status:z.literal("completed"),
@@ -68,7 +75,7 @@ export async function watchDelegation(target:Target,call:Call) {
         t.branch!==target.branch || t.worktreePath!==target.checkout || r.runId!==t.latestRunId ||
         r.model!==target.model || r.executedModel!==target.model) return "unconfirmed";
       const parent=z.object({
-        thread:z.object({threadId:id,projectId:id,latestRunId:id,activeRunId:z.null(),status:z.literal("completed")}),
+        thread:z.object({...settledWork,threadId:id,projectId:id,latestRunId:id,activeRunId:z.null(),status:z.literal("completed")}),
         recentRuns:z.tuple([executed.omit({executedModel:true})])
       }).parse(await read(target.thread));
       const p=parent.thread, span=parent.recentRuns[0];
