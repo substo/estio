@@ -243,3 +243,15 @@ export function impactPages(projectId: string, publication: Publication, files: 
   }
   return { findings, unknownPages };
 }
+
+// Current research uses the same explicit link and edition checks as impact
+// analysis. This does not certify that the link existed at publication time.
+export function confirmedResearchLink(project: string, app: Edition, page: Row, edge: Edge, feature: Row, now: Date) {
+  const item = node(page);
+  const path = item.spec.sourceRefs[0], route = path && pageRoute(path);
+  return page.projectId === project && edge.projectId === project && feature.projectId === project &&
+    !!route && route === item.spec.route && item.spec.sourceRefs.length === 1 && editions(path,route).includes(app) &&
+    item.spec.kind === "page" && item.spec.observed !== removedObservation &&
+    (item.spec.app === "both" || item.spec.app === app) &&
+    !!association(project,app,item,edge,node(feature),instant(now.toISOString()));
+}

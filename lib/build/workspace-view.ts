@@ -80,7 +80,9 @@ const workerView = z.object({
   playbook: z.object({ talk: edit, task: edit, review: edit }),
   quotaBuckets: z.record(z.object({ observedAt: text, reset: text.optional() })),
   autoApprove: z.object({ mode: text }),
-  daily: z.object({ enabled: z.boolean(), profileId: text.optional(), lastRunDate: text.nullish() }),
+  daily: z.object({ enabled: z.boolean(), profileId: text.optional(), lastRunDate: text.nullish(),
+    gap: z.object({app:z.enum(["estio","substo"]), page:id, feature:featureId, source:id}).optional(),
+  }),
   docs: guidanceFiles,
 }).partial();
 

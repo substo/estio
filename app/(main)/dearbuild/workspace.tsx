@@ -34,7 +34,7 @@ import { isSubjectConflict, reviewSubjectText, type TalkSelection } from "./talk
 import { publicationSummaryFor } from "@/lib/build/publication-summary-api";
 import type { PublicationSummaryReader } from "./publication-summary";
 
-type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
+type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string; gap?: { app:string; page:string; feature:string; source:string } }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
 type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { id?: string; fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[]; publicationComparison?: true };
 type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
@@ -488,15 +488,57 @@ function Settings({ data, status, busy, send, close }: { data: Data | null; stat
   return <section id="dearbuild-settings" aria-labelledby="dearbuild-settings-heading" className="space-y-4 rounded-lg bg-form-soft p-4">
     <div className="flex items-center justify-between"><h2 id="dearbuild-settings-heading" className="text-lg font-semibold">Settings</h2><FormButton size="sm" onClick={close}>Close settings</FormButton></div>
     <WorkerStatusDetails status={status} />
-    {data?.control && <ModelSettings control={data.control} busy={busy} send={send} />}
+    {data?.control && <ModelSettings data={data} control={data.control} busy={busy} send={send} />}
     <details><summary className="cursor-pointer text-sm font-medium">How DearBuild works</summary>
       <ol className="mt-2 grid gap-2 sm:grid-cols-3">{loop.map((l, i) => <li key={l.step} className="rounded-md bg-form-surface p-2 text-xs"><span className="text-muted-foreground">{i + 1} · {l.who}</span><span className="block text-sm font-medium">{l.step}</span>{l.text}</li>)}</ol>
       <p className="mt-2 text-xs text-muted-foreground">DearBuild can merge a reviewed result. Deployment needs separate approval. The full explainer is documentation/software-factory.md.</p></details>
   </section>;
 }
 
+function EvidenceQuestion({data,busy,send,reviewer}: {data:Data;busy:boolean;send:Send;reviewer:Profile}) {
+  const [key,setKey] = useState("");
+  const [question,setQuestion] = useState("");
+  const byId = new Map(data.nodes.map(item=>[item.id,item]));
+  const current = data.control?.worker.daily?.gap;
+  const options = data.edges.filter(e=>e.kind==="inspires").flatMap(edge=>{
+    const ref = byId.get(edge.fromId), page = byId.get(edge.toId);
+    if (page?.spec.kind!=="page" || ref?.spec.watch?.status!=="watching" ||
+        !/^https:\/\/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(ref.spec.watch.url)) return [];
+    return data.edges.filter(e=>e.kind==="contains" && e.fromId===page.id).flatMap(link=>{
+      const feature = byId.get(link.toId);
+      if (feature?.spec.kind!=="feature" || !feature.spec.primaryArea) return [];
+      return (["estio","substo"] as const).filter(app=>[feature,page].every(n=>n.spec.app==="both" || n.spec.app===app)).map(app=>{
+        const gap = {app,page:page.id,feature:feature.id,source:ref.id};
+        return {key:JSON.stringify(gap),gap,label:[app==="estio"?"Estio":"Substo",page.spec.name,feature.spec.name,ref.spec.name,feature.id].join(" · ")};
+      });
+    });
+  });
+  const selected = options.find(o=>o.key===key);
+  if (!options.length && !current) return null;
+  return <details className="space-y-2 text-sm">
+    <summary className="cursor-pointer font-medium">Research one question</summary>
+    {current && <p>Current scope · {options.find(o=>o.key===JSON.stringify(current))?.label ?? "Link unavailable. Review this setting."}</p>}
+    <p>Replace daily rotation with one read-only question. The worker checks an approved source against the current release.
+      It can run once per day with {reviewer.model}. Build administrators can see the question and results.</p>
+    <label className="block">Feature and watched source
+      <select className={field+" block w-full min-w-0"} value={selected?.key ?? ""} disabled={busy} onChange={event=>setKey(event.target.value)}>
+        <option value="">Select a link</option>
+        {options.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}
+      </select>
+    </label>
+    <label className="block">What evidence is missing?
+      <input className={field+" block w-full"} maxLength={400} value={question} disabled={busy} onChange={event=>setQuestion(event.target.value)} />
+    </label>
+    <FormButton size="sm" disabled={busy || !selected || !question.trim()} onClick={async()=>{
+      if (selected && await send({action:"daily",enabled:true,profileId:reviewer.id,gap:{...selected.gap,question:question.trim()}})) {
+        setKey(""); setQuestion("");
+      }
+    }}>Use daily review for this question</FormButton>
+  </details>;
+}
+
 /** Models, autopilot, and daily review. */
-function ModelSettings({ control, busy, send }: { control: NonNullable<Data["control"]>; busy: boolean; send: Send }) {
+function ModelSettings({ data, control, busy, send }: { data: Data; control: NonNullable<Data["control"]>; busy: boolean; send: Send }) {
   const [choices, setChoices] = useState<Record<string, { tier: Tier; write: boolean }> | null>(null);
   const w = control.worker, catalog = w?.catalog ?? [], approved = control.profiles;
   const current = (m: CatalogModel) => { const p = approved.find(x => x.provider === m.provider && x.model === m.model && x.enabled); return { tier: (p ? (p.quality === difficulty.hard ? "hard" : "routine") : "off") as Tier, write: p ? p.tools.includes("code-write") : true }; };
@@ -521,8 +563,9 @@ function ModelSettings({ control, busy, send }: { control: NonNullable<Data["con
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-1 text-sm"><span className="font-medium">Autopilot</span><select className={`${field} block w-full`} value={mode} disabled={busy} onChange={e => send({ action: "auto-approve", mode: e.target.value })}><option value="off">Off: suggestions wait for you</option><option value="record">Watching: shows what it would start</option><option value="on">On: starts small, safe suggestions (3 a day)</option></select><span className="block text-xs text-muted-foreground">Small means 3 files or fewer, nothing sensitive (database, login, API, deploy).</span></label>
-      <label className="space-y-1 text-sm"><span className="font-medium">Daily review</span><select className={`${field} block w-full`} value={w?.daily?.enabled ? "on" : "off"} disabled={busy || !reviewer} onChange={e => send({ action: "daily", enabled: e.target.value === "on", profileId: reviewer?.id ?? "none" })}><option value="off">Off</option><option value="on">On: looks at one screen a day</option></select><span className="block text-xs text-muted-foreground">Describes the screen and suggests up to three improvements. Read-only.{w?.daily?.lastRunDate ? ` Last ran ${w.daily.lastRunDate}.` : ""}</span></label>
+      <label className="space-y-1 text-sm"><span className="font-medium">Daily review</span><select className={`${field} block w-full`} value={w?.daily?.gap ? "gap" : w?.daily?.enabled ? "on" : "off"} disabled={busy || (!reviewer && !w?.daily?.gap)} onChange={e => send({ action: "daily", enabled: e.target.value === "on", profileId: reviewer?.id ?? "none" })}><option value="off">Off</option><option value="on" disabled={!reviewer}>On: looks at one screen a day</option>{w?.daily?.gap && <option value="gap" disabled>One evidence question</option>}</select><span className="block text-xs text-muted-foreground">{w?.daily?.gap ? "Only the selected question can use this daily review. Choose Off to revoke it." : "Describes the screen and suggests up to three improvements. Read-only."}{w?.daily?.lastRunDate ? ` Last ran ${w.daily.lastRunDate}.` : ""}</span></label>
     </div>
+    {reviewer && <EvidenceQuestion data={data} busy={busy} send={send} reviewer={reviewer} />}
     {w?.usage && Object.keys(w.usage).length > 0 && <div className="space-y-1">
       <p className="text-sm font-medium">Reported subscription usage</p>
       {Object.entries(w.usage).map(([bucket, usage]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={usage} />)}

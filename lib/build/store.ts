@@ -8,6 +8,7 @@ import { inventoryEvidence, inventoryRepository } from "./inventory-evidence";
 import { experienceFor } from "./experience";
 import { activePage, removedObservation } from "./pages";
 import { describeUrl, watchId } from "./watch";
+import { gapRequest, researchInput } from "./watch-research";
 import { watchLimit, watchProtocol, watchResults } from "./watch-receipts";
 import { validateScopeEntry } from "./delivery";
 import { screenDraft, screenInstruction, undescribed } from "./contract";
@@ -234,7 +235,7 @@ export const operatorCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause"), paused: z.boolean() }).strict(),
   designSystemCommand,
   z.object({ action: z.literal("story"), id, story: storyInput }).strict(),
-  z.object({ action: z.literal("daily"), enabled: z.boolean(), profileId: id }).strict(),
+  z.object({ action: z.literal("daily"), gap: gapRequest.optional(), enabled: z.boolean(), profileId: id }).strict(),
   z.object({ action: z.literal("recheck"), bucket: id, evidence: z.string().min(10).max(2000) }).strict(),
   z.object({ action: z.literal("profiles"), revision: z.number().int(), profiles: profilesSpec }).strict(),
   z.object({ action: z.literal("node"), id, revision: z.number().int(), spec: ordinaryNode }).strict(),
@@ -284,8 +285,17 @@ export async function operator(admin: BuildAdmin, input: z.infer<typeof operator
         const profile = profilesSpec.parse(control.profiles).find(p => p.id === input.profileId);
         requireCondition(!input.enabled || (profile?.enabled && profile.taskTypes.includes("review") && profile.tools.includes("git-read")), "Choose an enabled read-only review profile");
         const meta = control.worker as { daily?: { lastRunDate?: string; lastNodeId?: string } };
+        let pin: {gap: z.infer<typeof gapRequest>; ownerVersion:string} | undefined;
+        if (input.gap) {
+          requireCondition(input.enabled, "Enable the research grant explicitly");
+          const [member] = await tx.$queryRaw<{version:string}[]>`SELECT "reviewVersion" as version FROM "BuildProjectMember"
+            WHERE "projectId"=${projectId} AND "userId"=${actor} AND role='OWNER' AND "revokedAt" IS NULL FOR SHARE`;
+          requireCondition(member, "Owner membership required");
+          await scopedNodes(tx, project, [input.gap.feature,input.gap.source,input.gap.page]);
+          pin = {gap:input.gap, ownerVersion:member.version};
+        }
         if (meta.daily?.lastNodeId != null) await scopedNodes(tx, project, [meta.daily.lastNodeId]);
-        return updateControl({ worker: json({ ...meta, daily: { enabled: input.enabled, actor, profileId: input.profileId, grantId: randomUUID(), policyRevision: control.revision, lastRunDate: meta.daily?.lastRunDate ?? null, lastNodeId: meta.daily?.lastNodeId ?? null } }) });
+        return updateControl({ worker: json({ ...meta, daily: { ...pin, enabled: pin ? false : input.enabled, actor, profileId: input.profileId, grantId: randomUUID(), policyRevision: control.revision, lastRunDate: meta.daily?.lastRunDate ?? null, lastNodeId: meta.daily?.lastNodeId ?? null } }) });
       }
       case "recheck": {
         const meta = control.worker as { quotaBuckets?: Record<string, unknown> };
@@ -609,10 +619,13 @@ export async function routed(tx: Prisma.TransactionClient, project: BuildProject
   return { ...assessed, profileId: profile?.id ?? "auto" };
 }
 
+// Legacy readers must see "off" for a scoped grant. Otherwise a rollback
+// would silently expand it into general daily reviews.
 const dailyGrant = z.object({
-  enabled: z.literal(true), actor: z.string().min(1), profileId: id, grantId: z.string().min(1),
+  gap: gapRequest.optional(), ownerVersion: z.string().uuid().optional(),
+  enabled: z.boolean(), actor: z.string().min(1), profileId: id, grantId: z.string().min(1),
   policyRevision: z.number().int(), lastRunDate: z.string().nullish(), lastNodeId: id.nullish(),
-});
+}).refine(value => value.gap ? !value.enabled && !!value.ownerVersion : value.enabled && !value.ownerVersion);
 
 async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectContext, control: BuildControl, now: Date) {
   const projectId = projectIdOf(project);
@@ -634,6 +647,26 @@ async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectCon
   if (grant.lastNodeId && !inventory.some(n => n.id === grant.lastNodeId)) return;
   const pages = inventory.filter(activePage);
   if (!pages.length) return;
+  if (grant.gap) {
+    // A configured gap cannot fall through to a generic review when a source
+    // is missing, unchanged, withdrawn, over budget or no longer in scope.
+    const gap = grant.gap;
+    const target = pages.find(p=>p.id === gap.page);
+    if (!target || !grant.ownerVersion) return;
+    const research = await researchInput(tx,projectId,grant.actor,gap,meta.head!,now);
+    if (!research || research.ownerVersion !== grant.ownerVersion ||
+        await tx.buildJob.findFirst({where:{projectId,key:"research-"+research.key},select:{id:true}})) return;
+    const spec = jobSpec.parse({title:"Evidence review · " + target.spec.name, outcome:research.outcome,
+      reason:"Owner-authorized research on " + gap.feature, scope:target.spec.sourceRefs, nodeIds:[target.id],
+      acceptance:research.acceptance, baseRevision:meta.head, endpoint:"review", taskType:"review", profileId:grant.profileId,
+      quality:2, tools:["git-read"], owner:"estio-build"});
+    await tx.buildJob.create({data:{projectId,key:"research-"+research.key,state:"approved",spec:json(spec),
+      approval:json({actor:grant.actor,at:now.toISOString(),revision:1,spec,profile,policyRevision:control.revision,
+        standingGrantId:grant.grantId,research:research.binding,nodes:[{id:target.id,revision:target.revision}]})}});
+    await tx.buildControl.update({where:{...controlKey(project),revision:control.revision,paused:false},
+      data:{worker:json({...meta,daily:{...grant,lastRunDate:day}})}});
+    return;
+  }
   const refs = (await tx.buildNode.findMany({ where: { projectId, spec: { path: ["kind"], equals: "reference" } }, orderBy: { id: "asc" } }))
     .map(n => ({ n, spec: nodeSpec.parse(n.spec) })).filter(({ spec }) => spec.watch && spec.watch.status === "watching" && spec.watch.latest && spec.watch.latest !== spec.watch.seen && spec.watch.queued !== spec.watch.latest);
   const links = refs.length ? await tx.buildEdge.findMany({
@@ -679,6 +712,7 @@ function standingCurrent(control: { revision: number; worker: unknown }, approva
 }
 
 const claimApproval = z.object({
+  research: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   revision: z.number().int(), policyRevision: z.number().int(), actor: z.string().min(1),
   spec: jobSpec, profile: profileSpec, standingGrantId: z.string().min(1).optional(), auto: z.boolean().optional(),
   nodes: z.array(z.object({ id, revision: z.number().int() })).max(30),
@@ -712,6 +746,16 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
     const page = nodeSpec.safeParse(nodes[0]?.spec);
     if (talkId || !page.success || !activePage({ id: nodes[0].id, spec: page.data }) ||
       canonical(spec.scope) !== canonical(page.data.sourceRefs) || approved.id !== spec.profileId) return null;
+  }
+  const meta = control.worker as {daily?:unknown; head?:string};
+  const policy = dailyGrant.safeParse(meta.daily);
+  if (approval.research || (approval.standingGrantId && policy.success && policy.data.gap)) {
+    if (!approval.standingGrantId || !policy.success || !policy.data.gap || !approval.research ||
+        policy.data.gap.page !== spec.nodeIds[0] || spec.baseRevision !== meta.head || control.paused) return null;
+    const evidence = await researchInput(tx,projectId,approval.actor,policy.data.gap,spec.baseRevision,new Date());
+    if (!evidence || evidence.ownerVersion !== policy.data.ownerVersion || evidence.binding !== approval.research ||
+        job.key !== "research-"+evidence.key || spec.outcome !== evidence.outcome ||
+        canonical(spec.acceptance) !== canonical(evidence.acceptance)) return null;
   }
   if (!talkId) return { spec, approval, conversation: null };
 
