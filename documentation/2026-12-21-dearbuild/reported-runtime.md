@@ -60,3 +60,7 @@ Dismissal clears a pending marker immediately. Missing controls and stale identi
 With owner history enabled, open Product, select Estio, then select a confirmed Studio feature. **Filed comments** uses the same paged reference reader as the full workspace. It checks the current page before opening an original. Without delivery access, it checks that page again after reading the note. With delivery access it verifies the current assignment against the status record. Both paths respect the latest filing revision observed in the workspace.
 
 The combined history, Product, lookup and owner journey run passed 87 checks without skips. The phone journey verified the original text, no delivery details, no Substo entry, and denial after withdrawal of the history switch. It used simulated authentication and disposable PostgreSQL. Strict TypeScript passed for seven changed files and imports.
+
+## Keep filing separate from routing writes
+
+The shared filing helper originally admitted a private inbox recovery when the pilot filing switch was on. No browser route exposed recovery. The regression test reproduced the unwanted inbox insert on disposable PostgreSQL. Inbox writes, recovery, conditional staging and reconciliation now require the normal operator writer. Pilot history, filing and routing reads cannot grant that authority. All 122 routing and association checks passed with zero skips.

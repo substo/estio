@@ -94,6 +94,22 @@ test("one Library inbox event and one unresolved attempt on private PostgreSQL",
   const before = await protectedRows();
   const held = { state: "held", attempt: null, receipt: null };
 
+  await t.test("pilot filing and delivery reads do not authorize an inbox write", async () => {
+    const keys = ["DEARBUILD_OWNER_LOOKUP_ONLY", "DEARBUILD_OWNER_HISTORY_ENABLED",
+      "DEARBUILD_OWNER_ROUTING_READ_ENABLED", "DEARBUILD_OWNER_FILING_ENABLED"];
+    const previous = keys.map(key => process.env[key]);
+    try {
+      for (const key of keys) process.env[key] = "1";
+      await assert.rejects(recover(), BuildForbidden);
+      assert.equal(await db.buildRoutingInbox.count(), 0);
+    } finally {
+      keys.forEach((key, index) => {
+        if (previous[index] === undefined) delete process.env[key];
+        else process.env[key] = previous[index];
+      });
+    }
+  });
+
   await t.test("interrupted save, exact receipt, original author and edition, concurrent idempotent recovery", async () => {
     assert.equal(await inspect(), null);
     assert.equal(await call(attempt()), null);

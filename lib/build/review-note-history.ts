@@ -287,6 +287,14 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
   return { session, authorize, projectId, actor, authority, readNote, run };
 }
 
+// Filing in the pilot grants no authority to alter routing attempts or receipts.
+export async function pinRoutingOwner(request: Request) {
+  if (ownerMode() !== "normal") throw new BuildForbidden();
+  const owner = await pinLibraryOwner(request, db);
+  adminProject(owner.actor, "write");
+  return owner.run;
+}
+
 export async function pinLibraryAssociationOwner(request: Request) {
   return (await pinLibraryOwner(request, db)).run;
 }

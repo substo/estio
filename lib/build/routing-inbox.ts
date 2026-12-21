@@ -8,7 +8,7 @@ import { BuildForbidden } from "./project-access";
 import { isLibraryReviewEventId } from "./review-note";
 import { associationEvidenceDigest } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
-import { pinLibraryAssociationOwner, type SavedNote } from "./review-note-history";
+import { pinRoutingOwner, type SavedNote } from "./review-note-history";
 import { discussionWindow } from "./subject-discussions";
 import { planningId } from "./subject-discussions-api";
 
@@ -120,7 +120,7 @@ async function observe(tx: Tx, note: SavedNote, authorId: string, projectId: str
 export async function libraryRoutingInbox(request: Request, evidence: RoutingOperation) {
   try {
     const op = operation.parse(evidence);
-    const run = await pinLibraryAssociationOwner(request);
+    const run = await pinRoutingOwner(request);
     // Always use the Build writer lock and project lock, including inspection.
     return await run(op.eventId, true, (tx, note, author, project) => observe(tx, note, author, project, op));
   } catch {
@@ -151,7 +151,7 @@ export async function reconcileLibraryRouting(request: Request, eventId: string,
   readVerifiedHistory: (key: Lookup) => Promise<unknown>) {
   try {
     uuid.parse(eventId);
-    const run = await pinLibraryAssociationOwner(request);
+    const run = await pinRoutingOwner(request);
     const pending = await run(eventId, true, async (tx, note, author, projectId) => {
       const key = event.parse({ projectId, editionKey: note.edition, eventId, recordedAt: note.recordedAt });
       const saved = await observe(tx, note, author, projectId, { ...key, action: "inspect" });
@@ -195,7 +195,7 @@ export async function stageRoutingReference(request: Request, raw:unknown, autho
   stage:(tx:Tx)=>Promise<boolean>) {
   const op=attemptOperation.parse(raw);
   if(op.history!=="verified-unsent" || op.attempt.previousReceiptId!==null) return false;
-  const run=await pinLibraryAssociationOwner(request);
+  const run=await pinRoutingOwner(request);
   return run(op.eventId,true,async(tx,note,author,project,current)=>{
     if(current!==authority) throw new BuildForbidden();
     const first=await observe(tx,note,author,project,{...op,action:"recover"});
