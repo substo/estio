@@ -6,7 +6,8 @@ import { reviewHeaders, reviewPostInput } from "../auth/dearbuild-review-http";
 import { digest } from "../auth/review-wire";
 import { isReviewIngress } from "../auth/review-ingress";
 import { getStudioAccess } from "../studio/access";
-import { getAdminProject, projectIdOf } from "./project-access";
+import { inReportedScope, reviewPageActor } from "./owner-review-access";
+import { projectIdOf } from "./project-access";
 import { claimReportedRequest } from "./reported-ingress";
 import { readLocalReleaseEvidence } from "./release-evidence";
 import { samePublication } from "./review-document-evidence";
@@ -39,7 +40,7 @@ async function dependencies(wire:Wire, request:Request, form?:string) {
   const opened=await opening(wire);
   if (!opened) return null;
   const {gate,key}=opened;
-  const actor=await getAdminProject();
+  const actor=await reviewPageActor();
   const tenant=await resolveTenantContext();
   if (!actor || tenant?.app!=="estio" || tenant.resolution?.status!=="authorized" ||
       tenant.resolution.user?.id!==actor.internalUserId || !tenant.locationId) return null;
@@ -83,8 +84,10 @@ export async function reportedPost(request:Request) {
     // and exact retry bytes intact, including for non-JSON launch requests.
     const bytes=new Uint8Array(await request.clone().arrayBuffer());
     if (bytes.length!==Number(length) || digest(bytes)!==wire.record.content) return deny();
-    const source=await dependencies(wire,request);
-    return source ? await handleReviewPost(request,source) : deny();
+    return await inReportedScope(request,async()=>{
+      const source=await dependencies(wire,request);
+      return source ? await handleReviewPost(request,source) : deny();
+    });
   } catch { return deny(); }
 }
 
@@ -96,8 +99,11 @@ export async function reportedDocument(page:Parameters<typeof getReviewHostHint>
     const wire=claimReportedRequest("GET https://estio.co/dearbuild");
     if (!wire || !isReviewIngress(page.path,h) || !await opening(wire) ||
         wire.fields.get("cookie")!==h.get("cookie")) return null;
-    const hint=await getReviewHostHint(page);
-    return hint && !wire.signal.aborted ? {hint} : null;
+    const request=new Request(origin+page.path,{headers:wire.fields,signal:wire.signal});
+    return inReportedScope(request,async()=>{
+      const hint=await getReviewHostHint(page);
+      return hint && !wire.signal.aborted ? {hint} : null;
+    });
   }
   return render(page,h);
 }
@@ -110,9 +116,11 @@ async function render(page:LibraryReviewPage, h:Headers) {
   if (!bindReviewListener(request)) return null;
   const form=await wire.form();
   if (!form || wire.signal.aborted) return null;
-  const {account,session,location}=await reservedHost(page);
-  const source=await dependencies(wire,request,form);
-  if (!source) return null;
-  const renderId=await renderLibraryReviewLaunch(page,source);
-  return renderId && !wire.signal.aborted ? {hint:{account,session,location},renderId} : null;
+  return inReportedScope(request,async()=>{
+    const {account,session,location}=await reservedHost(page);
+    const source=await dependencies(wire,request,form);
+    if (!source) return null;
+    const renderId=await renderLibraryReviewLaunch(page,source);
+    return renderId && !wire.signal.aborted ? {hint:{account,session,location},renderId} : null;
+  });
 }

@@ -12,8 +12,9 @@ import { resolveTenantContext } from "../auth/tenant-context";
 import db from "../db";
 import { getStudioAccess } from "../studio/access";
 import { requestParams } from "./http";
-import { ownerRequestActor, readOwnerRequest, readOwnerRequestBytes } from "./owner-request";
-import { adminProject, BuildForbidden, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { reviewPageActor, reviewProject, reviewRequestActor } from "./owner-review-access";
+import { readOwnerRequest, readOwnerRequestBytes } from "./owner-request";
+import { BuildForbidden, ownerMode, projectIdOf, type BuildAdmin } from "./project-access";
 import {
   captureCorrelation, currentPublication, documentCommitment, documentGrantProof, launchProof, openingDigest, openingPublication,
   samePublication, type ReadInitialDocument, type ReadServingPublication,
@@ -117,7 +118,7 @@ async function studioContext(actor: BuildAdmin, locationId: string) {
 async function authorityRows(tx: Prisma.TransactionClient, binding: Omit<Binding, "request" | "sessionId">,
   phase: "host" | "before" | "lock", accessMode: "read" | "write" = "write") {
   const { actor, target, locationId, access, role } = binding;
-  const projectId = projectIdOf(adminProject(actor, phase === "host" ? "read" : accessMode));
+  const projectId = projectIdOf(reviewProject(actor, phase === "host" ? "read" : accessMode));
   const lock = phase === "lock";
   const member = access === "member";
   requireReview(member || (access === "platform" && role === "ADMIN"));
@@ -149,6 +150,7 @@ async function authorityRows(tx: Prisma.TransactionClient, binding: Omit<Binding
         AND NOT EXISTS (SELECT FROM public."UserLocationRole" WHERE "userId" = u.id AND "locationId" = l.id)
         AND NOT EXISTS (SELECT FROM public."_LocationToUser" WHERE "A" = l.id AND "B" = u.id)`}
       AND m.role IN ('OWNER', 'REVIEWER') AND m."revokedAt" IS NULL
+      ${ownerMode() === "lookup" ? Prisma.sql`AND m.role = 'OWNER'` : Prisma.empty}
       AND e.key = ${target.edition} AND o.environment = ${target.environment}
       AND NOT EXISTS (SELECT FROM studio.platform_profile_deletions
         WHERE app = ${target.edition} AND clerk_user_id = ${actor.clerkUserId})
@@ -165,7 +167,7 @@ function sameRows(binding: AuthorityRows, { versions, identity }: AuthorityRows)
 // A host hint can only observe eligibility. Never create an issued context,
 // lock grant rows or rely on React's request cache for the final database read.
 export async function checkReviewHostAccess(userId: string, locationId: string, renderedRole?: UserRole) {
-  const actor = await getAdminProject();
+  const actor = await reviewPageActor();
   requireReview(actor && actor.clerkUserId === userId);
   const studio = await studioContext(actor, locationId);
   requireReview(renderedRole === undefined || studio.role === renderedRole);
@@ -193,7 +195,7 @@ async function verify(tx: Prisma.TransactionClient, binding: Verified, lock: boo
 
 async function requestBinding(request: Request): Promise<Verified> {
   const { userId, sessionId, locationId } = await requestState(request);
-  const actor = await ownerRequestActor(request);
+  const actor = await reviewRequestActor(request);
   requireReview(actor.clerkUserId === userId);
   const studio = await studioContext(actor, locationId);
   const binding = { request, actor, sessionId, locationId, target: pilot, ...studio };
@@ -278,7 +280,7 @@ const secret = /^[0-9a-f]{64}$/;
 // PostgreSQL. In particular, never persist the in-request xmin observations.
 function ticket(binding: TicketBinding, purpose: Kind | "document", tabProof: string, credential: string) {
   const { actor, target } = binding;
-  const projectId = projectIdOf(adminProject(actor, purpose === "document" ? "read" : "write"));
+  const projectId = projectIdOf(reviewProject(actor, purpose === "document" ? "read" : "write"));
   const verifier = createHmac("sha256", Buffer.from(credential, "hex")).update(JSON.stringify([
     "dearbuild.review.v1", purpose, projectId, actor.internalUserId, actor.clerkUserId, binding.sessionId,
     binding.locationId, binding.access, binding.role, binding.scope, binding.identity,
@@ -384,7 +386,7 @@ export async function endReviewSession(request: Request, tabProof: string, sessi
 }
 
 function documentScope(binding: TicketBinding) {
-  return Object.freeze({ projectId: projectIdOf(adminProject(binding.actor, "read")),
+  return Object.freeze({ projectId: projectIdOf(reviewProject(binding.actor, "read")),
     reviewerId: binding.actor.internalUserId, locationId: binding.locationId, ...binding.target });
 }
 
@@ -403,7 +405,7 @@ export async function openLibraryReviewDocument(page: LibraryReviewPage, read: R
     requireReview(page.path === pilot.routeTemplate && typeof read === "function");
     const hint = await getReviewHostHint(page);
     requireReview(hint);
-    const actor = await getAdminProject();
+    const actor = await reviewPageActor();
     requireReview(actor && actor.clerkUserId === hint.account);
     const studio = await studioContext(actor, hint.location);
     requireReview(studio.role === page.access.role);
@@ -502,7 +504,7 @@ export async function renderLibraryReviewLaunch(page: LibraryReviewPage, deps: L
   try {
     const reported = reportedLaunch(deps);
     const host = await reservedHost(page);
-    const actor = await getAdminProject();
+    const actor = await reviewPageActor();
     requireReview(actor && actor.clerkUserId === host.account);
     const studio = await studioContext(actor, host.location);
     requireReview(studio.role === host.role);
@@ -727,7 +729,7 @@ async function submitNote(request: Request, source: NoteSource) {
     const bytes = await readOwnerRequestBytes(request);
     await verify(db, binding, false);
     const { actor, target } = binding;
-    const projectId = projectIdOf(adminProject(actor, "write"));
+    const projectId = projectIdOf(reviewProject(actor, "write"));
     const reviewerId = actor.internalUserId;
     const { release, recheck } = await noteCapture(binding, bytes, credentials);
 
@@ -781,7 +783,7 @@ async function submitNote(request: Request, source: NoteSource) {
       if (error !== duplicate) throw error;
       // The failed transaction has rolled back. Reauthorize the original
       // operator, then repeat Studio, row, session and capture checks in full.
-      await ownerRequestActor(request, actor);
+      await reviewRequestActor(request, actor);
       return await attempt("receipt");
     }
   } catch {

@@ -50,7 +50,7 @@ export function reportedObserver(verifier: ReturnType<typeof publicVerifier>, lo
     let verified: Incoming | null = null;
     try {
       const socket=req.socket, port=socket.localPort;
-      if (!reviewEnabled() || reportedReviewMode()!=="reported" || res.req!==req ||
+      if (res.req!==req ||
           socket.remoteAddress!=="127.0.0.1" || socket.localAddress!=="127.0.0.1" ||
           (port!==3001 && port!==3002) || !["/dearbuild","/studio/library","/api/build/review"].includes(req.url??"")) return;
       const raw=req.rawHeaders;
@@ -61,6 +61,7 @@ export function reportedObserver(verifier: ReturnType<typeof publicVerifier>, lo
       // Keep every original browser field, including duplicate fields, intact.
       delete req.headers[wireHeader];
       raw.splice(index,2);
+      if (!reviewEnabled() || reportedReviewMode()!=="reported") return;
       const now=Date.now();
       const record=verifyWire(verifier,token,raw,req.method+" https://estio.co"+req.url,port,now);
       if (!record || !loaded(record,port)) return;

@@ -120,6 +120,38 @@ test("the actual page and POST require a signed request for this release", { ski
       assert.equal(response.body,null);
     }
   });
+  await t.test("pilot owner access never grants a general writer or a reviewer exception",async()=>{
+    const {adminProject,getAdminProject}=await import("./project-access");
+    const {inReportedScope,reviewPageActor,reviewProject}=await import("./owner-review-access");
+    const {handleReviewPost}=await import("./review-post");
+    const flags=["DEARBUILD_OWNER_HISTORY_ENABLED","DEARBUILD_OWNER_LOOKUP_ONLY","DEARBUILD_OWNER_REPORTED_ENABLED"];
+    const previous=flags.map(flag=>process.env[flag]);
+    t.after(()=>flags.forEach((flag,i)=>{
+      if (previous[i]===undefined) delete process.env[flag];
+      else process.env[flag]=previous[i];
+    }));
+    process.env.DEARBUILD_OWNER_HISTORY_ENABLED="1";
+    process.env.DEARBUILD_OWNER_LOOKUP_ONLY="1";
+    assert.equal((await post("begin",start)).status,404);
+    process.env.DEARBUILD_OWNER_REPORTED_ENABLED="1";
+    assert.equal((await post("begin",start)).status,403);
+    run(`UPDATE "BuildProjectMember" SET role='OWNER'`);
+    const {req}=incoming("begin",start);
+    assert.equal(await getAdminProject(req),null);
+    assert.equal((await handleReviewPost(req,null)).status,404);
+    await assert.rejects(reviewPageActor());
+    const actor=await inReportedScope(req,async()=>{
+      const scoped=await reviewPageActor();
+      assert.ok(scoped);
+      assert.throws(()=>adminProject(scoped,"write"));
+      assert.throws(()=>reviewProject({...scoped},"write"));
+      return scoped;
+    });
+    assert.throws(()=>reviewProject(actor,"write"));
+    process.env.DEARBUILD_OWNER_HISTORY_ENABLED="0";
+    assert.equal((await post("begin",start)).status,404);
+    process.env.DEARBUILD_OWNER_HISTORY_ENABLED="1";
+  });
   await t.test("open, consume and submit through the application with identical retry and a closed gate",async()=>{
     assert.equal((await post("begin",start)).status,204);
     const form="reserved="+commitment+"\r\n";

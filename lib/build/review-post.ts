@@ -5,7 +5,7 @@ import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { reviewPath } from "@/lib/auth/host-routing-policy";
 import {
-  cookiePrefix, launchHeader, reservedReviewHeaders, reviewEnabled, reviewHeaders, reviewPostInput, sameReviewHeaders,
+  cookiePrefix, launchHeader, ownerReviewEnabled, reservedReviewHeaders, reviewEnabled, reviewHeaders, reviewPostInput, sameReviewHeaders,
 } from "@/lib/auth/dearbuild-review-http";
 import {
   beginLibraryReviewLaunch, cancelLibraryReviewLaunch, collectLibraryReviewLaunch, exchangeReservedLibraryReviewDocument,
@@ -104,7 +104,7 @@ function empty() {
 }
 
 export async function handleReviewPost(request: Request, evidence: Evidence) {
-  if (ownerMode() !== "normal" || !reviewEnabled()) return deny(404);
+  if (!reviewEnabled() || (ownerMode() !== "normal" && (!ownerReviewEnabled() || !evidence || !("mode" in evidence) || evidence.mode !== "reported"))) return deny(404);
   try {
     const selected = protocol(evidence);
     if (!selected) return deny();

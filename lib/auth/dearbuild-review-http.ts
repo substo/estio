@@ -17,7 +17,18 @@ const maxLaunches = 8;
 const maxCookieBytes = 8192;
 const newCookieBytes = "; ".length + cookiePrefix.length + 32 + "=g.".length + 64;
 
+// A separate, explicit grant for the original owner's reported flow. It
+// cannot enable ordinary Review, Product memory writes or operator commands.
+export function ownerReviewEnabled() {
+  return process.env.DEARBUILD_OWNER_LOOKUP_ONLY === "1" &&
+    process.env.DEARBUILD_OWNER_REPORTED_ENABLED === "1" &&
+    process.env.DEARBUILD_OWNER_HISTORY_ENABLED === "1" &&
+    process.env.DEARBUILD_REVIEW_ENABLED === "1" && process.env.DEARBUILD_REVIEW_ENVIRONMENT === "production" &&
+    reportedReviewMode() === "reported";
+}
+
 export function reviewEnabled() {
+  if (ownerReviewEnabled()) return true;
   const trial = process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
   return (trial === undefined || trial === "0") &&
     process.env.DEARBUILD_REVIEW_ENABLED === "1" && process.env.DEARBUILD_REVIEW_ENVIRONMENT === "production";

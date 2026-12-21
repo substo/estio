@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedCallback } from "./use-committed-callback";
 import { ClipboardCheck, Search, Sparkles } from "lucide-react";
 import { FormButton } from "@/components/form";
@@ -46,7 +46,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup; pilotSetup?: boolean }) {
+export function OwnerLookupView({ initial, pilotSetup, review }: { initial: OwnerLookup; pilotSetup?: boolean; review?: ReactNode }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
@@ -263,6 +263,8 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
             </p>}
           </div>
           {view === "product" && mapReady && catalog.publicationComparison && <PublicationSummaryView read={compare} />}
+          {catalog.savedComments && mapReady && review &&
+            <div hidden={app === "substo"}>{review}</div>}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
             <SavedComments historyOnly routing={catalog.commentRouting ? filedComments : undefined} session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&
