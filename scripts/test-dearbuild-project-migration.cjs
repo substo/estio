@@ -639,6 +639,67 @@ async function installReportedSelection(db, all, Prior) {
   } finally { await prior.$disconnect(); }
 }
 
+function recoveryDrill() {
+  // Start with a completed chat, a stale gate, open work, and two private histories.
+  run("createdb", "-T", "populated", "archived");
+  sql("archived", `
+    CREATE ROLE estio_owner NOLOGIN;
+    CREATE TABLE public._prisma_migrations (migration_name text, finished_at timestamp DEFAULT now(), rolled_back_at timestamp);
+    INSERT INTO public._prisma_migrations(migration_name) VALUES ${[...applied.get("populated")].map(name => "('" + name + "')").join(",")};
+    UPDATE review_admission.gate SET generation=gen_random_uuid(), serving='{}';
+    INSERT INTO review_admission.ingress VALUES (gen_random_uuid(),now()+interval '60 seconds');
+    INSERT INTO publication_history.observation VALUES ('estio-pilot',gen_random_uuid(),'fixture','{"version":1}',repeat('2',64));
+    INSERT INTO guidance_evidence.issuance VALUES (gen_random_uuid(),now(),'fixture',repeat('3',64),repeat('4',64));
+    INSERT INTO guidance_evidence.claim SELECT event,repeat('5',64) FROM guidance_evidence.issuance;
+    INSERT INTO "BuildReviewLaunch" VALUES ('estio-pilot',repeat('a',64),repeat('b',64),'reserved');
+    INSERT INTO "BuildReviewTicket" VALUES ('estio-pilot',repeat('c',64),'grant');
+    INSERT INTO "BuildChatTurn" (id,"projectId","userId","ownerVersion","accountVersion","threadId",ordinal,app,
+      model,policy,question,evidence,status,claim)
+    SELECT gen_random_uuid(),"projectId","userId","reviewVersion",'fixture',gen_random_uuid(),1,'estio',
+      'model','fixture','question','evidence',state,CASE WHEN state='sending' THEN gen_random_uuid() END
+      FROM "BuildProjectMember" CROSS JOIN (VALUES ('queued'),('sending')) AS s(state)`);
+  run("pg_dump", "-Fc", "-f", "database.dump", "archived");
+  const toc = run("pg_restore", "--list", "database.dump") + "\n";
+  const list = path.join(root, "database.toc");
+  const invoke = 'set -eu; source "$1"; restore_dearbuild "$PWD" recovery estio_owner';
+  const args = ["-c", invoke, "test", path.join(repo, "scripts/postgres/dearbuild-restore.sh")];
+  const expectFailure = message => {
+    const result = spawnSync("bash", args, options);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes(message), result.stderr);
+  };
+  run("createdb", "-O", "estio_owner", "recovery");
+  run("pg_restore", "-e", "--no-owner", "--no-acl", "--role=estio_owner",
+    "--schema=public", "--schema=studio", "-d", "recovery", "database.dump");
+  fs.writeFileSync(list, toc.replace(" TABLE DATA guidance_evidence claim ", " missing "));
+  expectFailure("Missing DearBuild archive data");
+  fs.writeFileSync(list, toc);
+  fs.renameSync(path.join(root, "database.dump"), path.join(root, "complete.dump"));
+  run("pg_dump", "-Fc", "--exclude-table-data=publication_history.observation", "-f", "database.dump", "archived");
+  expectFailure("Missing DearBuild archive data");
+  fs.renameSync(path.join(root, "complete.dump"), path.join(root, "database.dump"));
+  expectFailure("isolated destination");
+  sql("recovery", "REVOKE CONNECT ON DATABASE recovery FROM PUBLIC");
+  run("bash", ...args);
+  checkClosedAdmission("recovery");
+  checkGuidanceReview("recovery");
+  checkGuidanceAdmission("recovery");
+  checkGuidanceAdmission("recovery", "guidance_evidence.sample_share()");
+  checkGuidanceAdmission("recovery", "review_admission.claim_ingress(text,text,bigint)");
+  for (const from of ["publication_history.observation t", "guidance_evidence.issuance t", "guidance_evidence.claim t",
+    '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
+    const read = `SELECT to_jsonb(t) FROM ${from}`;
+    assert.ok(sql("archived", read));
+    assert.equal(sql("recovery", read), sql("archived", read));
+  }
+  for (const table of ["review_admission.ingress", '"BuildChatRelay"', '"BuildReviewLaunch"', '"BuildReviewTicket"']) {
+    assert.equal(sql("recovery", "SELECT count(*) FROM " + table), "0");
+  }
+  assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE status='uncertain' AND claim IS NULL`), "2");
+  expectFailure("already exists");
+  console.log("Private restore retained history, closed grants and suppressed replay");
+}
+
 async function main() {
   assert.match(run("pg_ctl", "--version"), / 17\./);
   run("initdb", "-D", "data", "-U", env.PGUSER, "--no-locale", "-E", "UTF8", "-A", "trust");
@@ -827,6 +888,7 @@ async function main() {
         ${buildModels.join("\n")}`);
       run(process.execPath, cli, "migrate", "diff",
         "--from-url", url(db), "--to-schema-datamodel", "fixture.prisma", "--exit-code");
+      recoveryDrill();
       run("pg_dump", "-Fc", "-f", "after.dump", db);
       run("createdb", "after_restore");
       run("pg_restore", "-e", "-d", "after_restore", "after.dump");

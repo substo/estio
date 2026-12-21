@@ -28,6 +28,7 @@ SQL
 createdb restored
 export PGDATABASE=restored
 psql -X -v ON_ERROR_STOP=1 >> "$root/setup.log" <<'SQL'
+revoke connect on database restored from public;
 create schema studio;
 create schema extensions; create extension pgcrypto with schema extensions;
 create extension "uuid-ossp" with schema extensions;
@@ -46,6 +47,8 @@ done
 # Supabase infrastructure schemas/extensions require Supabase itself. Restore all
 # application schemas, functions, sequences and constraints, with local ownership.
 pg_restore --exit-on-error --no-owner --no-acl --schema=public --schema=studio --dbname=restored "$archive_dir/database.dump" > "$root/restore.log" 2>&1
+source "$repo_dir/scripts/postgres/dearbuild-restore.sh"
+restore_dearbuild "$archive_dir" restored drill >> "$root/restore.log" 2>&1
 watermark=
 if grep -Eq ' TABLE studio studio_knowledge_erasure_ready ' "$archive_dir/database.toc"; then
   grep -Eq '  erasure-watermark.json$' "$archive_dir/SHA256SUMS"

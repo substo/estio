@@ -61,6 +61,7 @@ fi
 "${admin[@]}" createdb -T template0 --locale=en_US.UTF-8 -O estio_owner "$db"
 sql=("${admin[@]}" psql -Xq -v ON_ERROR_STOP=1 -d "$db")
 "${sql[@]}" <<'SQL'
+SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC',current_database()) \gexec
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA studio AUTHORIZATION estio_owner;
 CREATE SCHEMA extensions;
@@ -74,11 +75,18 @@ GRANT EXECUTE ON FUNCTION pg_control_system() TO estio_owner;
 GRANT SET ON PARAMETER "pg_trgm.similarity_threshold" TO estio_owner;
 SQL
 "${admin[@]}" pg_restore --single-transaction --exit-on-error --no-owner --no-acl --schema=public --schema=studio --role=estio_owner --dbname="$db" < database.dump
+source "$script_dir/dearbuild-restore.sh"
+restore_dearbuild "$archive" "$db" estio_owner "${admin[@]}"
 "${sql[@]}" <<'SQL'
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA studio FROM PUBLIC;
 GRANT USAGE ON SCHEMA studio TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO estio_app;
 REVOKE INSERT, UPDATE, DELETE ON public._prisma_migrations FROM estio_app;
+-- The normal web login must not obtain approval permits through blanket grants.
+SELECT format('REVOKE ALL ON %s FROM estio_app',oid::regclass) FROM pg_class
+ WHERE relnamespace='public'::regnamespace AND relname IN ('BuildGuidancePermit','BuildReviewGuidanceReview') \gexec
+SELECT format('REVOKE INSERT, UPDATE, DELETE ON %s FROM estio_app',oid::regclass) FROM pg_class
+ WHERE relnamespace='public'::regnamespace AND relname='BuildReviewGuidanceConsent' \gexec
 GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA public TO estio_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE estio_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO estio_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE estio_owner IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO estio_app;
