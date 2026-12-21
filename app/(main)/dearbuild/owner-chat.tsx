@@ -424,9 +424,10 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       {homeLatest.workflow && (homeLatest.canReplan || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
         <TaskAction releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
-      {homeLatest.workflow?.stage === "ship" && (homeLatest.workflow.result?.ok || homeLatest.status === "uncertain") &&
+      {homeLatest.workflow && (homeLatest.status === "uncertain" ||
+        (homeLatest.workflow.stage === "ship" && homeLatest.workflow.result?.ok)) &&
         <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(homeThread)}>Refresh task</FormButton>}
-      {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
+      {shouldCheckAnswer(homeLatest, session.watching === homeThread) && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
       {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
         const chat = session.snapshot?.threads.find(t => t.id === homeThread);
@@ -541,7 +542,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
             stepRef={turn === latest && latest.workflow ? latestStep : undefined}
             progress={turn === latest ? summary.task?.label : undefined} products={products} refresh={refreshProducts} />)}
         </div>
-        {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
+        {shouldCheckAnswer(latest, session.watching === selection.id) && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.status==="sending" && latestInquiry &&
           <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry}
@@ -643,6 +644,10 @@ function Composer({ actionName, label, placeholder, value, setValue, ready, busy
   </form>;
 }
 
+function shouldCheckAnswer(turn: ChatTurn | undefined, watching: boolean) {
+  return !watching && (isOngoing(turn) || (turn?.status === "uncertain" && !turn.workflow));
+}
+
 const turnStatus: Record<ChatTurn["status"], string> = {
   queued: "Waiting for the Mac…",
   sending: "Waiting for an answer…",
@@ -728,7 +733,10 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}
           {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
-          {turn.workflow?.stage !== "ship" && turn.status === "uncertain" && <p>Check <strong>{title}</strong> in T3 Code before starting any further work.</p>}
+          {turn.workflow?.stage !== "ship" && turn.status === "uncertain" && <p>
+            {turn.workflow ? "Refresh the task" : "Check for an answer"} here first. If the result is still missing,
+            check <strong>{title}</strong> in T3 Code before starting more work.
+          </p>}
         </div>
           : turn.workflow ? <TaskReport w={turn.workflow} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}
       </div>

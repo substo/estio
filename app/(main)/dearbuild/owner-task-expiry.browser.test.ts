@@ -22,6 +22,9 @@ test("An expired Mac can deliver its exact result but cannot restart automatic e
   await relay({...ticket,action:"release"});
   sql("-c",`UPDATE "BuildChatTurn" SET updated=clock_timestamp()-interval '16 minutes' WHERE id='${task.id}'`);
   assert.deepEqual(await relay({...ticket,action:"resume"}),{ok:false});
+  await page.clock.runFor(3500);
+  await page.getByText("The Mac could not confirm delivery.").waitFor();
+  await button("Refresh task").waitFor();
   // A fresh worker poll cannot renew the expired claim of an earlier process.
   assert.equal(await relay(poll),null);
   const head = "a".repeat(40);
@@ -41,7 +44,7 @@ test("An expired Mac can deliver its exact result but cannot restart automatic e
   assert.equal((original.workflow as {paused?:boolean}).paused,true);
   assert.equal((await post({action:"send",previous:task.id,threadId:task.conversation,turnId:randomUUID(),
     question:"Start the implementation",app:"estio",model,product:null,task:{stage:"implement",head,route:"sol-low"}})).status,409);
-  await page.clock.runFor(3500);
+  await button("Refresh task").press("Enter");
   await page.getByText(/Paused. Request a revised plan/).waitFor();
   await button("Continue in Chats").click();
   await button("Request changes").click();

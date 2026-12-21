@@ -223,6 +223,39 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await page.waitForFunction(() => document.activeElement?.textContent?.includes("Video import plan"));
 });
 
+test("Home and Chats check an uncertain answer without resending the question", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send(snapshot());
+  await button("Settings").press("Enter");
+  await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
+  await button("Home").press("Enter");
+  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
+  const field = page.getByRole("textbox", { name: "Question" });
+  await field.fill(firstQuestion);
+  await button("Send question").press("Enter");
+  const {input,send} = await next("send");
+  const waiting = snapshot(input, [{...turn(input,null),status:"uncertain"}]);
+  await send(waiting);
+  await button("Check for answer").waitFor();
+  await field.fill("Keep this draft");
+  await button("Check for answer").press("Enter");
+  const check = await next("read");
+  assert.equal(check.input.threadId,input.threadId);
+  await check.send(waiting);
+  await button("Chats").press("Enter");
+  await button(/^Video import plan/).and(page.locator(":enabled")).press("Enter");
+  await (await next("read")).send(waiting);
+  await button("Check for answer").and(page.locator(":enabled")).press("Enter");
+  const retry = await next("read");
+  assert.equal(retry.input.threadId,input.threadId);
+  await retry.send(snapshot(input,[turn(input,"Reuse the video and keep the original notes.")]));
+  await page.getByText("Reuse the video and keep the original notes.").waitFor();
+  await button("Home").press("Enter");
+  assert.equal(await field.inputValue(),"Keep this draft");
+  assert.equal(await button("Check for answer").count(),0);
+  assert.equal(count(),5);
+});
+
 test("a missing receipt triggers reads and an explicit retry keeps its request IDs", { timeout: 60_000 }, async t => {
   const { page, button, next, count } = await openChat(t, 1440);
   await (await next("list")).fail(404);
