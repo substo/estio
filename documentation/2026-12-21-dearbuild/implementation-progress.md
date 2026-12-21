@@ -108,6 +108,17 @@ node --import tsx --test --test-concurrency=1 scripts/build/library-proof.test.t
 
 The shared client did not include both chat tables. I generated a temporary Prisma client from the candidate schema. I mapped @prisma/client to that output in a temporary TypeScript configuration. The strict check passed for all 81 changed TypeScript files and their imports. The whole repository exceeded the Node heap at the default limit and again at 4608 MiB. No full typecheck pass or Next production build is claimed. I removed the temporary clients and configurations. The shared dependencies and serving processes stayed in place.
 
+## Release admission
+
+The [operator check](../../scripts/deploy-review-admission.py) now runs inside the supervised transport. It checks ownership on each side of the database operation. The release script closes an enrolled gate before worker preparation. It checks again before migration and cutover. Failure and rollback have no auto-open path. The earlier rehearsal describes a baseline without these hooks. Follow the [current release procedure](../release-workflow.md#release-procedure).
+
+The focused PostgreSQL run passed 49 tests, including the two new deployment cases. The Python server guard passed 11 tests. Strict TypeScript passed for 88 files and their imports. A concurrent writer delayed closure until commit. Missing independent read privileges, a still-open gate and a missing private schema stopped the operation. Tests used local sockets and substituted connection setup. The live services file, actual role grants, forced command and production switch still need verification.
+
+```bash
+node --import tsx --test --test-concurrency=1 scripts/deploy-review-admission.db.test.ts lib/build/{review-publication-admission,review-reserved-note,review-launch,review-launch-http}.db.test.ts
+python3 -B scripts/deploy-server-guard.test.py
+```
+
 ## Release handoff
 
 The implementation branch is test/dearbuild-phase-1. The source checkpoint is 57f62391a. Keep the checkout until reviewed integration. No release, live write or Mac installation is part of these runs.

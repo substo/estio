@@ -415,6 +415,12 @@ echo "📁 Preparing target directory ($TARGET_DIR)..."
 # A skipped worker may still have its kernel cwd in the inactive slot.
 # Refuse to erase its files unless this release also restarts that worker.
 check_previous_handoff
+# Keep the gate closed across deployment, failure and rollback. Opening is
+# a separate operator action after acceptance. Never retain a challenge.
+review_admission() {
+    ssh $SSH_OPTS $SERVER python3 - "$1" "$DEPLOY_TOKEN" "$LIVE_REVISION" < scripts/deploy-review-admission.py
+}
+review_admission close
 ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$DEPLOY_RUNTIME_SCOPE" "$SCRAPE_WORKER_APP_NAME" "$STUDIO_WORKER_APP_NAME" <<'WORKER_PREFLIGHT'
     set -euo pipefail
     target_dir="$1"
@@ -571,6 +577,7 @@ rsync -avz -e "python3 scripts/deploy-ssh.py $SSH_OPTS" ./scripts/setup-log-rota
 ssh $SSH_OPTS $SERVER "chmod +x $TARGET_DIR/scripts/setup-log-rotation.sh && $TARGET_DIR/scripts/setup-log-rotation.sh"
 
 assert_release_input
+review_admission check
 
 # Step 5: Install Production Deps & Schema Sync
 echo "📦 Installing Production Dependencies on Server..."
@@ -634,6 +641,7 @@ else
 fi
 
 assert_release_input
+review_admission check
 echo "🔄 Switching live with health-checked runtime cutover..."
 ssh $SSH_OPTS $SERVER bash << ENDSSH
     set -euo pipefail
