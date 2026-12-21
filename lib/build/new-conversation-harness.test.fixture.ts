@@ -15,8 +15,10 @@ let empty = true;
 let reserved = true;
 let waiting = false;
 let refuse = false;
+let work: true | undefined;
 let sample: true | undefined;
 const run: FirstQuestionRun = {
+  get workReferences() { return work; },
   get librarySample() { return sample; },
   idle: true, pendingRequestCount: 0,
   get waitingForInput() { return waiting; },
@@ -38,7 +40,8 @@ test.write(JSON.stringify({ environment: Object.keys(process.env), args: process
 async function exercise() {
   for await (const command of createInterface({ input: test })) {
     if (command === "stop") break;
-    if (command === "sample") sample = true;
+    if (command === "sample" || command === "both") sample = true;
+    if (command === "work" || command === "both") work = true;
     if (command === "trim") question = question.trim();
     if (command === "lf") question = question.replace("\r\n", "\n");
     if (command === "occupied") empty = false;

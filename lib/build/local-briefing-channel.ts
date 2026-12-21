@@ -6,6 +6,7 @@ import type { Duplex } from "node:stream";
 import { ownerBriefingPreview } from "./briefing-preview-api";
 import { briefingLimits } from "./briefing-query";
 
+export type BriefingExtras = { sample?: boolean; work?: boolean };
 export type Phase = "startup" | "before-edit";
 export const readWindowMs = 5_000;
 export const receipt = (frame: string) => createHash("sha256").update(frame).digest("hex");
@@ -16,7 +17,7 @@ export function check(value: unknown): asserts value {
 
 // Reuse the strict projection checks. The agent block additionally carries
 // the pilot project on BOTH citations. Parse a copy, deliver the exact bytes.
-export function checkBlock(block: string, requireSample = false) {
+export function checkBlock(block: string, extras: BriefingExtras = {}) {
   check(Buffer.byteLength(block) <= briefingLimits.evidenceBytes);
   const lines = block.split("\n");
   check(lines.at(-3) === "<dearbuild-evidence>" && lines.at(-1) === "</dearbuild-evidence>");
@@ -27,27 +28,28 @@ export function checkBlock(block: string, requireSample = false) {
     return citation;
   });
   check(!("limits" in data));
-  if (requireSample) {
+  const workStatus = extras.work ? "verified" : "unknown";
+  if (extras.sample) {
     const { release, differences: reported, ...base } = data;
     const { guidance, check: sample } = readWithLibraryCheck(ownerBriefingPreview, {
       guidance: { ...base, release: { status: "unknown" }, limits: briefingLimits },
       sample: { feature: base.subject.id, revision: base.subject.revision, check: release },
     });
-    check(guidance.status === "found" && guidance.openWork.status === "unknown");
+    check(guidance.status === "found" && guidance.openWork.status === workStatus);
     check(sample && same(reported, differences(sample)));
     return;
   }
   const result = ownerBriefingPreview.parse({ ...data, limits: briefingLimits });
-  check(result.status === "found" && result.openWork.status === "unknown");
+  check(result.status === "found" && result.openWork.status === workStatus);
 }
 
-export function decodeBlock(request: string, frame: string, requireSample = false) {
+export function decodeBlock(request: string, frame: string, extras: BriefingExtras = {}) {
   check(frame.startsWith(request + " "));
   const encoded = frame.slice(request.length + 1);
   const bytes = Buffer.from(encoded, "base64");
   check(bytes.toString("base64") === encoded);
   const block = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  checkBlock(block, requireSample);
+  checkBlock(block, extras);
   return block;
 }
 

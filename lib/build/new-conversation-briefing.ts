@@ -4,6 +4,8 @@ import { isDeepStrictEqual as same } from "node:util";
 import { z } from "zod";
 import db from "../db";
 import { projectAgentBriefing } from "./agent-briefing";
+import { briefingWorkItem } from "./briefing-preview-api";
+import { openWork } from "./briefing-work";
 import { briefingQuery } from "./briefing-query";
 import type { BriefingSearchQuery, searchBriefing } from "./briefing-search";
 import { id, profileSpec } from "./contract";
@@ -23,11 +25,13 @@ const enrollment = z.object({
   // Read-only previews can omit this. Disclosure to a child cannot.
   ledgerGeneration: z.string().uuid().optional(),
 }).strict();
+const ownerVersion = z.string().uuid();
 const intent = z.object({
   questionId: id, internalUserId: id, clerkUserId: id, projectId: z.literal(projectId), query: briefingQuery,
   // Disclosure of a dated observation requires a separate, exact opt-in.
   // Never send the grant, membership version or bundle digest to the child.
-  sample: z.object({ version: z.string().regex(/^[a-f0-9]{64}$/), ownerVersion: z.string().uuid() }).strict().optional(),
+  sample: z.object({ version: z.string().regex(/^[a-f0-9]{64}$/), ownerVersion }).strict().optional(),
+  work: z.object({ items: z.array(briefingWorkItem).min(1).max(8), ownerVersion }).strict().optional(),
 }).strict();
 const authority = z.object({
   grantId: id, operation: z.enum(["review-selection", "read-guidance"]), enrollment, intent,
@@ -56,6 +60,8 @@ export function verifyQuestionProof(source: NewConversationVerifier) {
   const { app, selection } = proof.intent.query;
   check(selection ? proof.operation === "read-guidance" && selection.app === app : proof.operation === "review-selection");
   if ("sample" in proof.intent) check(proof.intent.sample && selection);
+  if ("work" in proof.intent) check(proof.intent.work && selection);
+  if (proof.intent.work && proof.intent.sample) check(proof.intent.sample.ownerVersion === proof.intent.work.ownerVersion);
   check(Math.min(proof.expiresAtMs, proof.enrollment.expiresAtMs) > Date.now());
   return proof;
 }
@@ -65,11 +71,12 @@ export function verifyQuestionProof(source: NewConversationVerifier) {
 async function authorize(tx: Tx, proof: Authority, lock: boolean) {
   const { enrollment: run, intent: owner } = proof;
   const deadline = Math.min(proof.expiresAtMs, run.expiresAtMs);
-  if (owner.sample) {
+  const membership = owner.sample ?? owner.work;
+  if (membership) {
     const member = await tx.$queryRaw<{allowed: number}[]>`
       SELECT 1 AS allowed FROM "BuildProjectMember"
       WHERE "projectId" = ${projectId} AND "userId" = ${owner.internalUserId}
-        AND role = 'OWNER' AND "revokedAt" IS NULL AND "reviewVersion"::text = ${owner.sample.ownerVersion}
+        AND role = 'OWNER' AND "revokedAt" IS NULL AND "reviewVersion"::text = ${membership.ownerVersion}
       ${lock ? Prisma.sql`FOR SHARE` : Prisma.empty}`;
     check(member.length === 1);
   }
@@ -90,12 +97,13 @@ async function authorize(tx: Tx, proof: Authority, lock: boolean) {
 
 type Search = (tx: Tx, projectId: string, query: BriefingSearchQuery) => ReturnType<typeof searchBriefing>;
 
-async function project(tx: Tx, query: BriefingSearchQuery, search: Search) {
+async function project(tx: Tx, query: BriefingSearchQuery, search: Search, work: Authority['intent']['work']) {
   const memory = await search(tx, projectId, query);
   if (memory.status === "denied") return memory;
   if (!("subject" in memory) || !memory.subject) return { status: memory.status, reason: memory.reason } as const;
   const result = projectAgentBriefing({
-    ...memory, openWork: { status: "unknown", items: [] }, release: { status: "unknown" },
+    ...memory, release: { status: "unknown" },
+    openWork: work ? await openWork(tx, projectId, memory.subject) : { status: "unknown", items: [] },
   }, !!query.selection);
   if (!("subject" in result)) return { status: "review", reason: "identity" } as const;
   const { id, revision, app } = result.subject;
@@ -119,7 +127,11 @@ export async function readVerifiedQuestion(source: NewConversationVerifier, sear
     const result = await db.$transaction(async tx => {
       await authorize(tx, proof, false);
       recheck();
-      const projected = await project(tx, proof.intent.query, search);
+      const projected = await project(tx, proof.intent.query, search, proof.intent.work);
+      if (proof.intent.work) {
+        check("subject" in projected && projected.status === "found" && projected.match === "explicit");
+        check(projected.openWork.status === "verified" && same(proof.intent.work.items, projected.openWork.items));
+      }
       // Check the observation before locking the original membership again.
       // An async filesystem read must not extend a revoked permission.
       const sample = proof.intent.sample

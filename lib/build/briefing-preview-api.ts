@@ -11,11 +11,11 @@ export type OwnerBriefingPreviewRequest = z.infer<typeof ownerBriefingPreviewReq
 const limits = z.object({
   questionCodeUnits: z.literal(briefingLimits.questionCodeUnits), evidenceBytes: z.literal(briefingLimits.evidenceBytes),
 }).strict();
-const item = z.object({
+export const briefingWorkItem = z.object({
   jobId: id, revision: overviewTarget.shape.revision,
   stage: z.enum(["proposal", "queued", "in-progress", "stopping", "blocked", "awaiting-review"]),
 }).strict();
-const work = z.object({ items: z.array(item).max(8) }).strict();
+const work = z.object({ items: z.array(briefingWorkItem).max(8) }).strict();
 const openWork = z.discriminatedUnion("status", [
   work.extend({ status: z.literal("verified"), reason: z.null() }),
   work.extend({ status: z.literal("unknown"), reason: z.null() }),

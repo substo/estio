@@ -52,10 +52,11 @@ export async function serveFirstQuestion(child: ChildProcess, binding?: FirstQue
     revoked.addEventListener("abort", channel.close, { once: true });
     const initial = binding.current();
     check(initial?.reservation && typeof initial.reservation === "object");
-    const { reservation, question, librarySample } = initial;
+    const { reservation, question, librarySample, workReferences } = initial;
     const observe = (run: ReturnType<typeof binding.current>) => {
       check(run?.process === child && run.reservation === reservation && run.question === question &&
-        run.librarySample === librarySample && readyForQuestion(run) && child.pid && !child.killed &&
+        run.librarySample === librarySample && run.workReferences === workReferences &&
+        readyForQuestion(run) && child.pid && !child.killed &&
         child.exitCode === null && child.signalCode === null && child.stdio[3] === pipe &&
         !pipe.destroyed && binding.revoked === revoked && !binding.revoked.aborted);
       return run.enrollment;
@@ -69,8 +70,8 @@ export async function serveFirstQuestion(child: ChildProcess, binding?: FirstQue
     const proof = verifyQuestionProof(live);
     check(same(original, proof.enrollment) && proof.operation === "read-guidance" &&
       proof.intent.query.selection && proof.intent.query.question === question);
-    const sample = !!proof.intent.sample;
-    check((librarySample === true) === sample);
+    const extras = { sample: !!proof.intent.sample, work: !!proof.intent.work };
+    check((librarySample === true) === extras.sample && (workReferences === true) === extras.work);
     consume(child, reservation, binding.ledger, proof);
     const source: NewConversationVerifier = {
       ...live,
@@ -83,7 +84,7 @@ export async function serveFirstQuestion(child: ChildProcess, binding?: FirstQue
 
     const request = await channel.read();
     const nonce = /^first-question ([a-f0-9]{32}) [a-f0-9]{64}$/.exec(request)?.[1];
-    check(nonce && request === firstRequest(nonce, question, sample));
+    check(nonce && request === firstRequest(nonce, question, extras));
     const deadline = Date.now() + readWindowMs;
     function recheck() {
       check(same(verifyQuestionProof(source), proof) && Date.now() < deadline &&
@@ -95,7 +96,7 @@ export async function serveFirstQuestion(child: ChildProcess, binding?: FirstQue
     const { promptBlock, ...data } = result;
     const { id, revision, app } = result.subject;
     check(same({ id, revision, app }, proof.intent.query.selection));
-    checkBlock(promptBlock, sample);
+    checkBlock(promptBlock, extras);
     check(same(JSON.parse(promptBlock.split("\n").at(-2)!), data));
     // A fresh parent challenge prevents reuse of a receipt even if a child
     // repeats its request on another pipe with identical guidance.

@@ -1,18 +1,21 @@
 import { randomBytes } from "node:crypto";
 import type { Duplex } from "node:stream";
 import { briefingQuery } from "./briefing-query";
-import { check, decodeBlock, frames, readWindowMs, receipt } from "./local-briefing-channel";
+import { type BriefingExtras, check, decodeBlock, frames, readWindowMs, receipt } from "./local-briefing-channel";
 
 // The question already belongs to this reserved input. Bind the challenge to
 // its exact text without sending the question or an identity over the pipe.
-export function firstRequest(nonce: string, question: string, sample = false) {
-  const challenge = sample ? [nonce, question, "library-sample-v1"] : [nonce, question];
+export function firstRequest(nonce: string, question: string, extras: BriefingExtras = {}) {
+  const challenge = [nonce, question];
+  if (extras.sample) challenge.push("library-sample-v1");
+  if (extras.work) challenge.push("work-references-v1");
   return `first-question ${nonce} ${receipt(JSON.stringify(challenge))}`;
 }
 
 export type FirstQuestionState = {
   readonly question: string;
   readonly librarySample?: true;
+  readonly workReferences?: true;
   readonly reserved: boolean;
   readonly empty: boolean;
   readonly idle: boolean;
@@ -39,20 +42,21 @@ export async function receiveFirstQuestion(pipe: Duplex, current: () => FirstQue
   try {
     run = current();
     check(run);
-    const sample = run.librarySample === true;
+    const extras = { sample: run.librarySample === true, work: run.workReferences === true };
     const question = briefingQuery.shape.question.parse(run.question);
     const deadline = Date.now() + readWindowMs;
     function recheck() {
       check(run && current() === run && readyForQuestion(run) &&
-        (run.librarySample === true) === sample && run.question === question && !pipe.destroyed && Date.now() < deadline);
+        (run.librarySample === true) === extras.sample && (run.workReferences === true) === extras.work &&
+        run.question === question && !pipe.destroyed && Date.now() < deadline);
     }
     recheck();
-    const request = firstRequest(randomBytes(16).toString("hex"), question, sample);
+    const request = firstRequest(randomBytes(16).toString("hex"), question, extras);
     channel.send(request);
     const frame = await channel.read();
     const challenge = frame.split(" ")[3];
     check(/^[a-f0-9]{32}$/.test(challenge));
-    const block = decodeBlock(request + " " + challenge, frame, sample);
+    const block = decodeBlock(request + " " + challenge, frame, extras);
     const digest = receipt(frame);
     recheck();
     channel.send("ready " + digest);
