@@ -16,7 +16,9 @@ test("the released evidence catalog has valid references and distinct edition lo
   assert.equal(features.length, 40);
   assert.equal(decisions.length, 14);
   assert.equal(new Set(features.map(feature => feature.id)).size, 40);
-  const files = new Set(execFileSync("git", ["ls-tree", "-r", "--name-only", release], { encoding: "utf8" }).split("\n"));
+  // The combined suite runs from a private archive without its own Git history.
+  const sourceRepo = { cwd: process.env.DEARBUILD_TEST_SOURCE, encoding: "utf8" as const };
+  const files = new Set(execFileSync("git", ["ls-tree", "-r", "--name-only", release], sourceRepo).split("\n"));
   const seen = new Set<string>();
   for (const feature of features) {
     for (const app of feature.app === "both" ? ["estio", "substo"] : [feature.app]) {
@@ -31,7 +33,7 @@ test("the released evidence catalog has valid references and distinct edition lo
     const [file, section] = ref.split("#");
     assert.ok(files.has(file), ref);
     if (!section) continue;
-    const source = execFileSync("git", ["show", release + ":" + file], { encoding: "utf8" });
+    const source = execFileSync("git", ["show", release + ":" + file], sourceRepo);
     assert.ok(source.split("\n").some(line => /^#{1,6} /.test(line) &&
       line.replace(/^#+ /, "").toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-") === section), ref);
   }

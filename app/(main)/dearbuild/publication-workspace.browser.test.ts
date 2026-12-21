@@ -163,7 +163,7 @@ test("a failed refresh withdraws the comparison while the Workspace retains its 
   await noMoreCalls();
 });
 
-test("lookup-only and malformed snapshots cannot grant the comparison", async t => {
+test("lookup requires an explicit comparison grant and rejects malformed snapshots", async t => {
   const lookup = await openWorkspace(t);
   await lookup.settle(await lookup.next(), { mode: "lookup-only", products: [] });
   await product(lookup.page).waitFor();
@@ -171,8 +171,15 @@ test("lookup-only and malformed snapshots cannot grant the comparison", async t 
   await lookup.page.clock.runFor(31_000);
   await lookup.noMoreCalls();
 
+  const allowed = await openWorkspace(t);
+  await allowed.settle(await allowed.next(), { mode: "lookup-only", products: [], publicationComparison: true });
+  await allowed.page.getByRole("button", { name: "Product", exact: true }).click();
+  await allowed.enter();
+  await allowed.noMoreCalls();
+
   for (const value of [
-    { mode: "lookup-only", products: [], publicationComparison: true },
+    { mode: "lookup-only", products: [], publicationComparison: "true" },
+    { mode: "lookup-only", products: [], publicationComparison: true, jobs: [] },
     { ...granted, nodes: null },
   ]) {
     const malformed = await openWorkspace(t);

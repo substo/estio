@@ -34,6 +34,7 @@ function fixture() {
         calls.push("design"); return null;
       } },
     } },
+    "@/lib/build/review-guidance-runtime": { guidanceAvailable: async () => { calls.push("guidance"); return false; } },
     "@/app/(main)/_review/document": { reviewDocument: async () => { calls.push("hint"); return null; } },
     "./workspace": { default: "workspace" }, "./design-page": { default: "design" }, "./design-page.css": {},
     "./design-system": design, "./contract": { id, sameOrigin }, "./inventory-evidence": { inventoryRepository }, "./store": { BuildConflict: class extends Error {} },
@@ -127,7 +128,7 @@ test("Estio administrator can open both pages and legacy URLs preserve repeated 
     const response = await api.POST(new Request(url, { method: "POST", headers: { origin }, body: "{}" }));
     assert.equal(response.status, origin === "https://estio.co" ? 200 : 403);
   }
-  assert.deepEqual(calls, ["hint", "design", "read", "open", "past", "conversation", "guide", "task", "path", "operator"]);
+  assert.deepEqual(calls, ["guidance", "hint", "design", "read", "open", "past", "conversation", "guide", "task", "path", "operator"]);
 });
 
 test("bearer roles fail closed before parsing or data access and rotate independently", async () => {
