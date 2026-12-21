@@ -1,3 +1,4 @@
+import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -157,8 +158,15 @@ async function destination(config: Connection, call: Call, task: Assignment, bin
   return { thread: launch.threadId, run: null, count: 0, model, branch: binding.branch };
 }
 
-export async function runChatPoll(config: Connection, call: Call, relay: Relay) {
+export async function runChatPoll(config: Connection, call: Call, relay: Relay, receiptKey?: string) {
   privateDirectory(config.directory, false);
+  const store = receiptKey ? chatReceipt(config.directory, config.projectId, receiptKey) : undefined;
+  const saved = store?.read();
+  if (saved) {
+    await relay(saved);
+    store!.clear();
+    return true;
+  }
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
   const models = await approvedModels(config, call);
@@ -166,6 +174,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
   const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
+  let checkpointed = false;
   try {
     verify(models.includes(task.model));
     const w = task.workflow;
@@ -232,10 +241,13 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
     const finish = { action: "finish", ...ticket, thread: dest.thread, run: completed.run, answer,
       ...(completion ? { completion } : {}) } as const;
     // Only the exact result acknowledgement can be retried, never the T3 send.
+    store?.save(finish);
+    checkpointed = !!store;
     await relay(finish).catch(() => relay(finish));
+    store?.clear();
     return true;
   } catch (error) {
-    await relay({ action: "stop", ...ticket }).catch(() => undefined);
+    if (!checkpointed) await relay({ action: "stop", ...ticket }).catch(() => undefined);
     throw error;
   }
 }

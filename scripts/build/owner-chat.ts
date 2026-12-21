@@ -53,7 +53,7 @@ async function main() {
       return data;
     };
     do {
-      const handled = await runChatPoll({ ...config, tasks, taskModels }, local.call, relay);
+      const handled = await runChatPoll({ ...config, tasks, taskModels }, local.call, relay, key);
       if (mode === "--once") return;
       await sleep(handled ? 1000 : 12000);
     } while (true);

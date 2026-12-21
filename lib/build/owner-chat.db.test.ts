@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { reviewFixture, origin } from "./review-authority.test.fixture";
 import { chatSnapshot } from "./owner-chat-api";
 import { runChatPoll } from "../../scripts/build/owner-chat-bridge";
@@ -127,7 +127,25 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   await query(follow);
   assert.equal((await POST(req({ ...follow, previous: null }))).status, 409);
   assert.equal((await query(follow)).thread?.turns.length, 2);
-  await runChatPoll(config, call, relay);
+  const checkpoint = dir + "/pending-chat-finish.json";
+  let attempts = 0;
+  await assert.rejects(runChatPoll(config,call,async input => {
+    if (input.action !== "finish") {
+      assert.notEqual(input.action,"stop");
+      return relay(input);
+    }
+    if (++attempts === 2) await relay(input);
+    throw Error("interrupted");
+  },secret),/interrupted/);
+  assert.equal(attempts,2);
+  assert.equal(readFileSync(checkpoint,"utf8").includes("Answer 2"),false);
+  const noCall = async () => { throw Error("Unexpected T3 call during receipt recovery"); };
+  await assert.rejects(runChatPoll({...config,projectId:"another-project"},noCall,relay,secret));
+  assert.equal(await runChatPoll(config,noCall,async input => {
+    assert.equal(input.action,"finish");
+    return relay(input);
+  },secret),true);
+  assert.equal(existsSync(checkpoint),false);
   assert.equal(opens, 1);
   assert.equal(prompts.length, 2);
   assert.equal((await query(read)).thread?.turns[1].answer, "Answer 2");
