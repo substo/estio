@@ -10,6 +10,10 @@ export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs') {
         const { installProcessDiagnostics } = await import('@/lib/ops/process-diagnostics');
         installProcessDiagnostics();
+        if (process.env.DEARBUILD_REPORTED_SELECTION_ENABLED === "1") {
+            const { installReportedIngress } = await import("@/lib/build/reported-ingress");
+            installReportedIngress();
+        }
         const processRole = resolveProcessRole();
         console.log(`[QueueBootstrap] Initializing workers for role=${processRole}`);
 

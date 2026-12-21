@@ -11,14 +11,14 @@ import { build, publishedAt, type Slot } from "./runtime.fixture";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-export async function setup(t: TestContext, browser = false) {
+export async function setup(t: TestContext, browser: boolean | "reported" = false) {
   const bin = process.env.DEARBUILD_TEST_PG_BIN;
   assert.ok(bin && process.env.NODE_ENV === "test");
   assert.ok(/^\/(private\/)?tmp\/dearbuild-suite\.[^/]+$/.test(process.cwd()));
   for (const path of ["node_modules/prisma", "node_modules/@prisma/client", "node_modules/.prisma/client"]) {
     assert.ok(realpathSync(path) === join(process.cwd(), path));
   }
-  const fixture = build(t, browser ? "browser" : "review");
+  const fixture = build(t, browser === "reported" ? browser : browser ? "browser" : "review");
   const { db, sql, url } = await reviewFixture(t, bin, "admission");
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   sql("-c", member + `; UPDATE "BuildProjectMember" SET role='OWNER';

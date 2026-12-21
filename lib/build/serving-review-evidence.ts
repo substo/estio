@@ -102,7 +102,9 @@ export function observeReviewListener(req: IncomingMessage, res: ServerResponse)
 // A later service call cannot attach another Request to the same observation.
 export function bindReviewListener(request: Request) {
   const binding = listener.getStore();
-  if (binding && !binding.request) binding.request = request;
+  if (!binding || binding.request) return false;
+  binding.request = request;
+  return true;
 }
 
 // Only the bound route may read the original fields. Never reconstruct them
@@ -114,7 +116,7 @@ export function originalReviewHeaders() {
 
 // Both readers must independently identify the current request from trusted
 // server context. Never pass them the expected request, scope or publication.
-// No app source exists yet. This sample establishes no selection evidence.
+// This sample establishes no selection evidence.
 export function servingReviewEvidence(request: Request, readIngress: () => z.infer<typeof ingress> | null,
   readResponder: () => z.infer<typeof responder> | null) {
   const binding = listener.getStore();

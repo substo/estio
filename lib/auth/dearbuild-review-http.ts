@@ -149,3 +149,9 @@ export function sameReviewHeaders(req: Headers, ambient: Headers, reported = fal
   return validReviewNames(ambient, reported) && [...allowed, "cookie", "referer", "sec-fetch-mode", "sec-fetch-dest"].every(
     name => req.get(name) === ambient.get(name));
 }
+
+// A malformed protocol switch must never restore legacy session behavior.
+export function reportedReviewMode() {
+  const flag = process.env.DEARBUILD_REPORTED_SELECTION_ENABLED;
+  return flag === undefined || flag === "0" ? "legacy" : flag === "1" ? "reported" : "closed";
+}

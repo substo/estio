@@ -42,7 +42,7 @@ export function observe() {
     slot: basename(process.cwd()).replace(/^estio-app-/, ""), at: process.env.REVIEW_AT }));
   shared[build] = loaded;
   writeFileSync("startup.json", JSON.stringify(loaded), { mode: 0o600 });
-  observeRequests(loaded);
+  if (process.env.DEARBUILD_REPORTED_SELECTION_ENABLED !== "1") observeRequests(loaded);
 }
 
 function observeRequests(loaded: Publication | null) {

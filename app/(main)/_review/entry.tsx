@@ -9,8 +9,10 @@ export type HostProps = { hint: NonNullable<ReturnType<ReviewHost["current"]>> }
 
 // Rendered by the server only for an admitted document. Keep both host
 // implementations behind client imports, outside the normal page graph.
-export function ReviewEntry({ path, hint }: HostProps & { path: "/dearbuild" | "/studio/library" }) {
-  const [Host, setHost] = useState<ComponentType<HostProps> | null>(null);
+type EntryProps = HostProps & { path: "/dearbuild" | "/studio/library"; reported?: boolean; renderId?: string };
+
+export function ReviewEntry({ path, hint, reported, renderId }: EntryProps) {
+  const [Host, setHost] = useState<ComponentType<EntryProps> | null>(null);
   useEffect(() => {
     const owner = path === "/studio/library" ? initialOwner() : null;
     if (path === "/studio/library" && !owner) return;
@@ -22,7 +24,7 @@ export function ReviewEntry({ path, hint }: HostProps & { path: "/dearbuild" | "
     document.addEventListener("freeze", cancel, { signal: pending.signal });
     navigation?.addEventListener("navigate", cancel, { signal: pending.signal });
     navigation?.addEventListener("currententrychange", cancel, { signal: pending.signal });
-    const load = path === "/dearbuild" ? import("./launcher") : import("./library");
+    const load = reported ? import("./reported-host") : path === "/dearbuild" ? import("./launcher") : import("./library");
     void load.then(module => {
       // Finish Strict Mode effect replay before the live hook claims this
       // document in its first microtask. A later mount must stay denied.
@@ -33,8 +35,10 @@ export function ReviewEntry({ path, hint }: HostProps & { path: "/dearbuild" | "
       if (!pending.signal.aborted) setHost(() => Unavailable);
     });
     return cancel;
-  }, [path]);
-  return Host ? <Host hint={hint} /> : null;
+  }, [path, reported, renderId]);
+  const content = Host ? <Host hint={hint} path={path} reported={reported} renderId={renderId} /> : null;
+  return reported && path === "/studio/library" && renderId
+    ? <div data-render={renderId}>{content}</div> : content;
 }
 
 function Unavailable() {

@@ -6,7 +6,8 @@ import { forwardingRejection } from "@/lib/ops/action-forwarding";
 import { APP_DOMAIN, APP_URL, SYSTEM_DOMAINS } from "@/lib/app-config";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { associationCandidate } from "@/lib/auth/association-request";
-import { reviewEnabled, reviewHeaders, reviewPostInput } from "@/lib/auth/dearbuild-review-http";
+import { reviewContinuation } from "@/lib/auth/review-continuation";
+import { reportedReviewMode, reviewEnabled, reviewHeaders, reviewPostInput } from "@/lib/auth/dearbuild-review-http";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
@@ -275,7 +276,9 @@ export default async function middleware(req: NextRequest, evt: any) {
   if (path === reviewPath || (path !== "/dearbuild" && path !== "/studio/library" && !req.headers.has(documentHeader))) {
     return routeRequest(req, evt);
   }
-  const candidate = initialReviewDocument(req);
+  const candidate = reportedReviewMode() === "reported"
+    ? (path === "/dearbuild" ? reviewContinuation(req) : null)
+    : initialReviewDocument(req);
   const response = await routeRequest(req, evt);
   if (response) finishReviewDocument(req, response, candidate);
   return response;
@@ -300,7 +303,8 @@ async function routeRequest(req: NextRequest, evt: any) {
   if (privatePost) {
     const deny = () => new NextResponse(null, { status: association ? 403 : 404, headers: reviewHeaders });
     try {
-      const review = !association && reviewEnabled() && reviewPostInput(req);
+      const mode = reportedReviewMode();
+      const review = !association && mode !== "closed" && reviewEnabled() && reviewPostInput(req, mode === "reported");
       if (association ? !associationCandidate(req, path) : !review) return deny();
       const result = await clerkHandler(req, evt);
       if (!result || result.status !== 200 || result.headers.has("location")) return deny();

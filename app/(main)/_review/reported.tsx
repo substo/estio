@@ -61,12 +61,15 @@ export function ReportedLauncher({ host }: {host: ReviewHost}) {
 // Only the server can admit a save. These local checks can only stop one.
 function pin(original: Document, id: string, lifetime: AbortSignal): Evidence | null {
   const body = original.body;
-  if (!body || !/^[a-f0-9]{32}$/.test(id) || lifetime.aborted) return null;
+  const markers = original.querySelectorAll<HTMLElement>("[data-render]");
+  const marker = markers[0];
+  if (!body || markers.length !== 1 || !marker || !body.contains(marker) || !/^[a-f0-9]{32}$/.test(id) || lifetime.aborted) return null;
   const revoked = new AbortController();
   const observer = new MutationObserver(() => revoked.abort());
-  observer.observe(body, {attributes:true, attributeFilter:["data-render"]});
+  observer.observe(marker, {attributes:true, attributeFilter:["data-render"]});
   lifetime.addEventListener("abort", () => observer.disconnect(), {once:true});
-  const isCurrent = () => original === document && original.body === body && body.dataset.render === id &&
+  const isCurrent = () => original === document && original.body === body && body.contains(marker) &&
+    marker.dataset.render === id && original.querySelectorAll("[data-render]").length === 1 &&
     original.visibilityState === "visible" && !lifetime.aborted && !revoked.signal.aborted;
   return {revoked:revoked.signal, isCurrent, check:async signal => !signal.aborted && isCurrent()};
 }

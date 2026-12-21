@@ -13,7 +13,7 @@ const host = "127.0.0.1";
 export type Variant = "before-guidance" | "original" | "review-only" | "candidate";
 export type Slot = 3001 | 3002;
 
-export function build(t: TestContext, mode: "browser" | "review" | "guidance" | "lookup") {
+export function build(t: TestContext, mode: "browser" | "review" | "guidance" | "lookup" | "reported") {
   const browser = mode === "browser";
   const rootDir = realpathSync(mkdtempSync("/tmp/dearbuild-review-"));
   let cwd = join(rootDir, "estio-app-blue");
@@ -36,7 +36,7 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     copyFileSync(join(root, file), join(cwd, file));
   }
   let clerk = readFileSync("tests/dearbuild-association/clerk.fixture.ts", "utf8");
-  if (browser) {
+  if (browser || mode==="reported") {
     // The original two-route probe never visits the protected launcher page.
     clerk = clerk.replace("callback({}, req)", 'callback({ protect() { if (req.headers.get("user-agent") === "anonymous") throw new Error("Denied"); } }, req)')
       .replace('case "redirect":', 'case "redirect": if (req.method === "GET") return NextResponse.next({ request: { headers } });')
@@ -47,7 +47,15 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
   copyFileSync("app/api/build/review/route.ts", join(cwd, "production.ts"));
   write("review.fixture.ts", readFileSync(join(root, "review.fixture.ts"), "utf8")
     .replace("@/app/api/build/review/route", "./production"));
-  if (mode === "lookup") {
+  if (mode === "reported") {
+    const listener = "lib/build/reported-ingress.ts";
+    write(listener,readFileSync(listener,"utf8").replace('"/home/martin/estio-app-"',JSON.stringify(rootDir+"/estio-app-")));
+    write("app/api/build/review/route.ts",readFileSync("app/api/build/review/route.ts"));
+    write("app/layout.jsx","export default function Layout({children}) {return <html><body>{children}</body></html>}");
+    for (const path of ["/dearbuild","/studio/library"]) {
+      write("app"+path+"/page.tsx", readFileSync(join(root,"reported.page.tsx"),"utf8").replace("FIXTURE_PATH",path));
+    }
+  } else if (mode === "lookup") {
     for (const route of ["", "product-link/", "product-memory/", "product-identity/", "review-note-association/"]) {
       const file = "app/api/build/" + route + "route.ts";
       write(file, readFileSync(file));
@@ -81,6 +89,7 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     if (process.env.NEXT_RUNTIME === "nodejs") {
       (await import("./lib/ops/process-diagnostics")).installProcessDiagnostics();
       (await import("./ingress.fixture")).observe();
+      ${mode === "reported" ? '(await import("./lib/build/reported-ingress")).installReportedIngress();' : ""}
     }
   }`);
   write("package.json", '{"name":"offline-review","private":true}');
