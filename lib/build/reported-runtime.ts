@@ -116,7 +116,13 @@ export async function reportedDocument(page: Parameters<typeof getReviewHostHint
 async function render(page:LibraryReviewPage, h:Headers) {
   const wire=claimReportedRequest("POST https://estio.co/studio/library");
   if (!wire || wire.fields.has(actionHeader)) return null;
-  for (const [name,value] of wire.fields) if (h.get(name)!==value) return null;
+  for (const [name,value] of wire.fields) {
+    // Next merges the document middleware's stricter response cache policy
+    // into the request that reaches the page. Keep the signed browser value
+    // on the request used for authorization and release checks.
+    if (name==="cache-control" && value==="max-age=0" && h.get(name)==="private, no-store") continue;
+    if (h.get(name)!==value) return null;
+  }
   const request=new Request("https://localhost:"+wire.port+library,{method:"POST",headers:wire.fields,signal:wire.signal});
   if (!bindReviewListener(request)) return null;
   const form=await wire.form();

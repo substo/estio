@@ -78,7 +78,7 @@ test("the actual page and POST require a signed request for this release", { ski
     else process.env.DEARBUILD_REPORTED_LAUNCH_KEY=oldSecret;
   });
 
-  type Change={ extra?:Record<string,string>; token?:string; content?:string; original?:string; stale?:boolean };
+  type Change={ extra?:Record<string,string|null>; token?:string; content?:string; original?:string; stale?:boolean };
   function incoming(action:string, bytes:string, options:Change={}) {
     const home=action==="open", render=action==="render";
     const path=home?"/dearbuild":render?page.path:"/api/build/review";
@@ -231,12 +231,44 @@ test("the actual page and POST require a signed request for this release", { ski
     assert.equal((await post("begin",start)).status,404);
     process.env.DEARBUILD_OWNER_HISTORY_ENABLED="1";
   });
+  await t.test("direct visits require the exact verified owner document and cannot authorize API requests",async()=>{
+    const {withOwnerLookup}=await import("./project-access");
+    const direct={"sec-fetch-site":"none",referer:null,origin:null};
+    const dashboard={path:"/dearbuild",searchParams:{}} as const;
+    for(const extra of [{...direct,referer:origin+"/other"}, {...direct,"sec-fetch-site":"cross-site"},
+        {...direct,"sec-fetch-mode":"same-origin"}]) {
+      incoming("open","",{extra});
+      assert.equal(await reportedDocument(dashboard),null);
+    }
+    incoming("open","",{extra:{...direct,origin}});
+    await assert.rejects(reportedDocument(dashboard),/Operator required/);
+    incoming("open","",{extra:direct,token:"invalid"});
+    assert.equal(await reportedDocument(dashboard),null);
+    const {req}=incoming("open","",{extra:direct});
+    for(const path of ["/api/build","/api/build/owner-panels","/dearbuild?query=1"]) {
+      await assert.rejects(withOwnerLookup(new Request(origin+path,{headers:req.headers}),"GET",async()=>true));
+    }
+    assert.equal((await reportedDocument(dashboard))?.hint.location,locationId);
+    assert.equal(await reportedDocument(dashboard),null);
+    assert.equal((await post("begin",start,{extra:{"sec-fetch-site":"none"}})).status,403);
+  });
   await t.test("open, consume and submit through the application with identical retry and a closed gate",async()=>{
     assert.equal((await post("begin",start)).status,204);
     const form="reserved="+commitment+"\r\n";
     incoming("render",form,{content:hash("changed")});
     assert.equal(await reportedDocument(page),null);
-    incoming("render",form);
+    for (const [sent, received] of [["max-age=0","public"],["public","private, no-store"],
+        ["no-cache","private, no-store"],["max-age=0","private"]]) {
+      incoming("render",form,{extra:{"cache-control":sent}});
+      ambient().set("cache-control",received);
+      assert.equal(await reportedDocument(page),null);
+    }
+    incoming("render",form,{extra:{"cache-control":"max-age=0"}});
+    ambient().set("cache-control","private, no-store");
+    ambient().set("cookie","active_location_id=other-location");
+    assert.equal(await reportedDocument(page),null);
+    incoming("render",form,{extra:{"cache-control":"max-age=0"}});
+    ambient().set("cache-control","private, no-store");
     const document=await reportedDocument(page);
     assert.ok(document?.renderId);
     assert.match(document.renderId,/^[0-9a-f]{32}$/);

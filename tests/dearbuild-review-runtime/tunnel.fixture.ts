@@ -8,9 +8,12 @@ import type { TestContext } from "node:test";
 import { chromium } from "playwright";
 import { proxy, type build, type Slot } from "./runtime.fixture";
 
-// CONNECT carries untouched TLS records. Caddy alone terminates TLS and sets forwarding headers.
+// CONNECT carries untouched TLS records. Only the selected local endpoint terminates TLS.
 export async function launch(t: TestContext, fixture: ReturnType<typeof build>, slot: Slot) {
-  const { port, ca } = await proxy(t, fixture, slot, "candidate");
+  return connectBrowser(t, fixture, await proxy(t, fixture, slot, "candidate"));
+}
+
+export async function connectBrowser(t: TestContext, fixture: ReturnType<typeof build>, {port, ca}: {port: number; ca: Buffer}) {
   const key = new X509Certificate(ca).publicKey.export({ type: "spki", format: "der" });
   const pin = createHash("sha256").update(key).digest("base64");
   const drop = join(fixture.cwd, "disconnect");

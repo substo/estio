@@ -1,41 +1,27 @@
 import assert from "node:assert/strict";
 import { request as tlsRequest } from "node:https";
 import { request, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
+import { randomBytes, randomUUID, sign } from "node:crypto";
 import test from "node:test";
-import { rmSync, existsSync } from "node:fs";
-import { setTimeout as wait } from "node:timers/promises";
-import { join } from "node:path";
+import { startReported } from "./reported.fixture";
 import { digest, wireFields, wireHeader, wireMessage, wireRecord } from "../../lib/auth/review-wire";
 import { launchHeader, reportHeader } from "../../lib/auth/dearbuild-review-http";
 import { body, locationId, origin } from "../../lib/build/review-authority.test.fixture";
 import { setup } from "./database.fixture";
 import { checkProxy } from "./proxy.fixture";
-import { startNext, publishedAt, proxy } from "./runtime.fixture";
+import { proxy } from "./runtime.fixture";
 
 const proofHeader="x-dearbuild-review-proof";
 const random=()=>randomBytes(32).toString("hex");
 const selection="active_location_id="+locationId;
 
 test("stock Next pages, server listener, real Review handler and release gate",async t=>{
-  const {fixture,db,url,ready,prepare}=await setup(t,"reported");
+  const runtime=await setup(t,"reported");
+  const {fixture,db}=runtime;
   for(const port of [3001,3002] as const) await t.test("listener "+port,async t=>{
     const tls=process.env.REVIEW_TRANSPORT==="caddy";
     if(tls) await t.test("verify exact dashboard port", t=>checkProxy(t,fixture,port));
-    const {publication,ticket,open,close}=await prepare(port);
-    const {privateKey,publicKey}=generateKeyPairSync("ed25519");
-    fixture.write("studio.json",ready);
-    const startup=join(fixture.cwd,"startup.json");
-    rmSync(startup,{force:true});
-    await startNext(t,fixture,port,{...fixture.env, DATABASE_URL:url,DIRECT_URL:url,PROCESS_ROLE:"web",
-      REVIEW_FIXTURE:"reserved",ESTIO_WEB_REVISION:process.env.REVIEW_TREE,PORT:String(port),REVIEW_AT:publishedAt,
-      STUDIO_MERGE_STATE_FILE:join(fixture.cwd,"studio.json"),DEARBUILD_REVIEW_ENABLED:"1",
-      DEARBUILD_REVIEW_ENVIRONMENT:"production",DEARBUILD_REPORTED_SELECTION_ENABLED:"1",
-      DEARBUILD_REVIEW_INGRESS_PUBLIC_KEY:publicKey.export({format:"der",type:"spki"}).toString("base64url"),
-      ...(port===3002 && {DEARBUILD_OWNER_LOOKUP_ONLY:"1",DEARBUILD_OWNER_REPORTED_ENABLED:"1",DEARBUILD_OWNER_HISTORY_ENABLED:"1"}),
-      DEARBUILD_REVIEW_DB_PASSWORD:random(), DEARBUILD_REPORTED_LAUNCH_KEY:random()},"127.0.0.1");
-    for (let attempts=0;attempts<100 && !existsSync(startup);attempts++) await wait(50);
-    const generation=await open(ticket);
+    const {publication,generation,privateKey,close}=await startReported(t,runtime,port);
     const upstream=tls ? await proxy(t,fixture,port,"candidate") : undefined;
     function send(action:string, bytes=body, extra:Record<string,string>={}, signed=true, forwarded=true) {
       const home=action==="open", render=action==="render";

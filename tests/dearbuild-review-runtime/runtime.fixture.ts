@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 
 const cli = require.resolve("next/dist/bin/next");
@@ -14,6 +14,7 @@ export type Variant = "before-guidance" | "original" | "review-only" | "candidat
 export type Slot = 3001 | 3002;
 
 export function build(t: TestContext, mode: "browser" | "review" | "guidance" | "lookup" | "reported") {
+  const signedBrowser = mode === "reported" && process.env.REVIEW_BROWSER_SIGNED === "1";
   const browser = mode === "browser";
   const rootDir = realpathSync(mkdtempSync("/tmp/dearbuild-review-"));
   let cwd = join(rootDir, "estio-app-blue");
@@ -52,8 +53,21 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     write(listener,readFileSync(listener,"utf8").replace('"/home/martin/estio-app-"',JSON.stringify(rootDir+"/estio-app-")));
     write("app/api/build/review/route.ts",readFileSync("app/api/build/review/route.ts"));
     write("app/layout.jsx","export default function Layout({children}) {return <html><body>{children}</body></html>}");
+    if (signedBrowser) {
+      for (const dir of ["components", "app/(main)/_review", "app/(main)/studio/_components"]) {
+        cpSync(dir,join(cwd,dir),{recursive:true});
+      }
+      const ownerDir="app/(main)/dearbuild";
+      cpSync(ownerDir,join(cwd,ownerDir),{recursive:true,
+        filter:path=>path===ownerDir || (dirname(path)===ownerDir && !/^(?:page|layout)\.|\.test\./.test(basename(path)) && /\.tsx?$/.test(path))});
+      for (const path of [
+          "app/(main)/studio/(tenant)/library/item-actions.ts","app/api/studio/tenant-context/route.ts","app/api/build/product-memory/route.ts"]) {
+        write(path,readFileSync(path));
+      }
+      write("clerk-client.ts",readFileSync(join(root,"clerk-client.fixture.ts")));
+    }
     for (const path of ["/dearbuild","/studio/library"]) {
-      write("app"+path+"/page.tsx", readFileSync(join(root,"reported.page.tsx"),"utf8").replace("FIXTURE_PATH",path));
+      write("app"+path+"/page.tsx", readFileSync(join(root,signedBrowser?"signed.page.tsx":"reported.page.tsx"),"utf8").replace("FIXTURE_PATH",path));
     }
   } else if (mode === "lookup") {
     for (const route of ["", "product-link/", "product-memory/", "product-identity/", "review-note-association/"]) {
@@ -98,12 +112,14 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     ${mode === "guidance" ? 'async rewrites() { return [{source:"/alias/:name", destination:"/api/build/:name"}] },' : ""}
     webpack(config) {
       config.cache = false;
+      ${signedBrowser ? 'config.resolve.alias["@clerk/nextjs$"] = require.resolve("./clerk-client.ts");' : ""}
       config.resolve.alias["@clerk/nextjs/server$"] = require.resolve("./clerk.ts");
       return config;
     }
   }`);
   write("base.json", readFileSync("tsconfig.json"));
-  write("tsconfig.json", JSON.stringify({ extends: "./base.json", include: ["middleware.ts", "instrumentation.ts", "app/**/*.ts"] }));
+  const inputs = signedBrowser ? ["app/api/**/*.ts", "app/dearbuild/page.tsx", "app/studio/library/page.tsx"] : ["app/**/*.ts"];
+  write("tsconfig.json", JSON.stringify({ extends: "./base.json", include: ["middleware.ts", "instrumentation.ts", ...inputs] }));
   const environment = () => ({
     HOME: cwd, TMPDIR: cwd, PATH: dirname(process.execPath) + ":/usr/bin:/bin",
     DATABASE_URL: "postgresql://127.0.0.1:1/dearbuild_fixture", NODE_ENV: "production" as const,

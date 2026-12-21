@@ -1,0 +1,339 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { recentReviewNotes, reviewNoteDetail } from "../../lib/build/review-history-api";
+import { readFileSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import type { Page } from "playwright";
+import { digest, wireHeader } from "../../lib/auth/review-wire";
+import { attestOriginal } from "../../scripts/build/review-wire";
+import { setup } from "./database.fixture";
+import { startReported } from "./reported.fixture";
+import { connectBrowser } from "./tunnel.fixture";
+import type { Slot } from "./runtime.fixture";
+
+const home = "https://estio.co/dearbuild";
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const targets = new Set(["GET /dearbuild", "POST /studio/library", "POST /api/build/review"]);
+type Runtime = Awaited<ReturnType<typeof setup>>;
+
+async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
+  const { fixture } = runtime;
+  const { publication, generation, privateKey, close } = await startReported(t, runtime, slot);
+  const { cwd, env } = fixture;
+  execFileSync(
+    "/opt/homebrew/opt/openssl/bin/openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=estio.co",
+      "-addext",
+      "subjectAltName=DNS:estio.co",
+      "-keyout",
+      "test.key",
+      "-out",
+      "test.pem",
+    ],
+    { cwd, env, stdio: "ignore" },
+  );
+  const ca = readFileSync(join(cwd, "test.pem"));
+  const events: string[] = [];
+  const fingerprints: string[] = [];
+  let loseReceipt = false;
+  // Delay one fully received browser submission. Never forward a disconnected client.
+  let onNote: (() => Promise<void>) | undefined;
+  const holdNote = () => {
+    let received!: () => void, release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    onNote = async () => {
+      received();
+      await released;
+    };
+    return { pending, release };
+  };
+  const server = createServer({ key: readFileSync(join(cwd, "test.key")), cert: ca }, async (req, res) => {
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      const target = req.method + " " + req.url;
+      const headers = {
+        ...req.headers,
+        connection: "close",
+        "x-forwarded-host": "estio.co",
+        "x-forwarded-proto": "https",
+        "x-forwarded-for": "127.0.0.1",
+        "x-forwarded-port": "443",
+      };
+      const action = String(req.headers["x-dearbuild-review-action"] ?? req.url?.split("?")[0]);
+      if (req.headers.host !== "estio.co" || req.headers[wireHeader]) throw Error("Unexpected route");
+      const signed = targets.has(target);
+      if (action === "note") fingerprints.push(digest(bytes));
+      if (target === "GET /dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
+      if (signed)
+        Object.assign(headers, {
+          [wireHeader]: attestOriginal(req, bytes, { generation, routed: publication }, privateKey),
+        });
+      if (action === "note" && onNote) {
+        const hold = onNote;
+        onNote = undefined;
+        await hold();
+        if (res.destroyed) {
+          events.push("disconnected");
+          return;
+        }
+      }
+      const upstream = request(
+        { host: "127.0.0.1", port: slot, method: req.method, path: req.url, headers, agent: false },
+        (response) => {
+          if (signed || action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
+          if (loseReceipt && action === "note" && response.statusCode === 200) {
+            loseReceipt = false;
+            response.resume();
+            res.writeHead(502, { "Cache-Control": "private, no-store" }).end();
+            return;
+          }
+          res.writeHead(response.statusCode!, response.headers);
+          response.pipe(res);
+        },
+      );
+      res.on("close", () => {
+        if (!res.writableFinished) upstream.destroy();
+      });
+      upstream.on("error", () => res.destroy());
+      upstream.end(bytes);
+    } catch {
+      events.push("ingress rejected");
+      res.writeHead(400).end();
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = (server.address() as AddressInfo).port;
+  process.env.REVIEW_TEST_TLS_PORT = String(port);
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+    delete process.env.REVIEW_TEST_TLS_PORT;
+  });
+  const { browser } = await connectBrowser(t, fixture, { port, ca });
+  const context = await browser.newContext({
+    viewport: slot === 3001 ? { width: 390, height: 844 } : { width: 1360, height: 940 },
+  });
+  context.setDefaultTimeout(9500);
+  await context.addCookies([
+    {
+      name: "active_location_id",
+      value: "private-location",
+      url: "https://estio.co/",
+      secure: true,
+      httpOnly: true,
+    },
+  ]);
+  context.on("page", (p) => p.on("pageerror", (error) => events.push("Page error " + error.name)));
+  t.after(() => {
+    t.diagnostic(events.filter((e) => e.startsWith("note ") || e.startsWith("end ")).join(", "));
+  });
+  return {
+    context,
+    events,
+    close,
+    publication,
+    holdNote,
+    fingerprints,
+    lose: () => {
+      loseReceipt = true;
+    },
+  };
+}
+
+async function begin(page: Page) {
+  await page.goto(home);
+  assert.equal(await page.getByText("Ordinary dashboard").count(), 0, "No server entry");
+  await page.getByRole("button", { name: "Review Library" }).waitFor();
+  await page.waitForSelector("button:enabled");
+  const [tab] = await Promise.all([page.waitForEvent("popup"), button(page, "Review Library").press("Enter")]);
+  await tab.waitForURL("https://estio.co/studio/library");
+  await tab.waitForLoadState();
+  assert.equal(await tab.locator("[data-render]").count(), 1);
+  await button(tab, "Add source in the Library header").press("Enter");
+  await tab.getByText("Reviewer-reported", { exact: true }).waitFor();
+  await tab.getByText(/your comment may still be saved/).waitFor();
+  await tab.getByRole("textbox", { name: "Comment" }).fill("Keep my notes");
+  await tab.getByRole("textbox", { name: "Goal (optional)" }).fill("Avoid duplicate imports");
+  return tab;
+}
+
+test("signed browser Review through stock Next", async (t) => {
+  const runtime = await setup(t, "reported");
+  const { db, sql } = runtime;
+  sql("-c", 'GRANT SELECT ON "BuildReviewNote" TO serving');
+  assert.equal(
+    sql("-Atc", `SELECT has_table_privilege('serving','"BuildReviewNote"','INSERT,UPDATE,DELETE')`)
+      .toString()
+      .trim(),
+    "f",
+  );
+  for (const slot of [3001, 3002] as const)
+    await t.test("listener " + slot, async (t) => {
+      const { context, events, close, publication, holdNote, fingerprints, lose } = await startBrowser(
+        t,
+        runtime,
+        slot,
+      );
+      const opener = await context.newPage();
+      const before = await db.buildReviewNote.count();
+      const tab = await begin(opener);
+      const barrier = holdNote();
+      try {
+        await button(tab, "Save comment").press("Enter");
+        await Promise.race([barrier.pending, submissionTimeout(6000)]);
+        await tab.close();
+        assert.equal(await db.buildReviewNote.count(), before);
+      } finally {
+        barrier.release();
+      }
+      for (let i = 0; i < 80 && !events.includes("note 200"); i++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.ok(events.includes("note 200"));
+      assert.equal(await db.buildReviewNote.count(), before + 1);
+      const original = await db.buildReviewNote.findFirstOrThrow({ orderBy: { recordedAt: "desc" } });
+      assert.equal(original.selectionSource, "reviewer-reported");
+      assert.equal(original.placementKey, "studio.library.add-source");
+      assert.equal(original.comment, "Keep my notes");
+      assert.equal(original.goal, "Avoid duplicate imports");
+      assert.equal(original.releaseRevision, publication.revision);
+      const recent = recentReviewNotes.parse(
+        await opener.evaluate(async () => {
+          const response = await fetch("/api/build/product-memory", {
+            method: "POST",
+            mode: "same-origin",
+            redirect: "error",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "recent-review-notes" }),
+          });
+          if (!response.ok || response.headers.get("cache-control") !== "private, no-store")
+            throw Error("History unavailable");
+          return response.json();
+        }),
+      );
+      assert.equal(recent.items[0].eventId, original.eventId);
+      const detail = await opener.evaluate(async (eventId) => {
+        const response = await fetch("/api/build/product-memory", {
+          method: "POST",
+          mode: "same-origin",
+          redirect: "error",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "read-review-note", eventId }),
+        });
+        return {
+          status: response.status,
+          cache: response.headers.get("cache-control"),
+          data: response.ok ? await response.json() : null,
+        };
+      }, recent.items[0].eventId);
+      assert.equal(detail.status, 200);
+      assert.equal(detail.cache, "private, no-store");
+      const saved = reviewNoteDetail.parse(detail.data);
+      assert.equal(saved?.selectionSource, original.selectionSource);
+      assert.equal(saved?.comment, original.comment);
+      assert.equal(saved?.goal, original.goal);
+      assert.equal(saved?.release.buildId, publication.buildId);
+      assert.ok(events.includes("visit none"));
+      assert.deepEqual(
+        events.filter((e) => e.startsWith("note ")),
+        ["note 200"],
+      );
+      await opener.close();
+      assert.deepEqual(
+        events.filter((e) => e.startsWith("visit ")),
+        ["visit none"],
+      );
+
+      await t.test("a lost response needs an explicit retry of the original report", async () => {
+        const next = await context.newPage();
+        const retry = await begin(next);
+        lose();
+        await button(retry, "Save comment").press("Enter");
+        await button(retry, "Try again").waitFor();
+        assert.equal(fingerprints.length, 2);
+        assert.equal(await db.buildReviewNote.count(), before + 2);
+        await button(retry, "Try again").press("Enter");
+        await retry.getByText("Comment saved.").waitFor();
+        assert.equal(fingerprints.length, 3);
+        assert.equal(fingerprints[1], fingerprints[2]);
+        assert.notEqual(fingerprints[0], fingerprints[1]);
+        const [ended] = await Promise.all([
+          retry.waitForResponse((response) => response.request().headers()["x-dearbuild-review-action"] === "end"),
+          button(retry, "Done").press("Enter"),
+        ]);
+        assert.equal(ended.status(), 204);
+        await retry.getByText(/Review stopped/).waitFor();
+        assert.ok(events.includes("end 204"));
+        assert.equal(await db.buildReviewNote.count(), before + 2);
+        await retry.close();
+        await next.close();
+      });
+
+      for (const reason of ["access revoked", "release closed"])
+        await t.test(reason + " after Check prevents a new write", async () => {
+          const next = await context.newPage();
+          const refused = await begin(next);
+          const barrier = holdNote();
+          const prior = events.length;
+          try {
+            try {
+              await button(refused, "Save comment").press("Enter");
+              await Promise.race([barrier.pending, submissionTimeout(6000)]);
+              if (reason === "access revoked") sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=now()');
+              else await close();
+            } finally {
+              barrier.release();
+            }
+            await refused.getByText(/Review stopped/).waitFor();
+            assert.ok(events.slice(prior).includes("note 403"));
+            assert.equal(await db.buildReviewNote.count(), before + 2);
+            await refused.close();
+            await next.close();
+          } finally {
+            if (reason === "access revoked") sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=NULL');
+          }
+        });
+      const blocked = await context.newPage();
+      await blocked.goto(home);
+      await blocked.getByText("Ordinary dashboard").waitFor();
+      assert.equal(await blocked.getByRole("button", { name: "Review Library" }).count(), 0);
+      assert.deepEqual(await db.buildReviewNote.findFirst({ where: { eventId: original.eventId } }), original);
+      assert.deepEqual(
+        await Promise.all([
+          db.buildJob.count(),
+          db.buildTalk.count(),
+          db.buildMemoryEvent.count(),
+          db.buildReviewNoteAssociation.count(),
+          db.buildReviewGuidanceConsent.count(),
+          db.buildRoutingInbox.count(),
+        ]),
+        Array(6).fill(0),
+      );
+      assert.ok(!events.some((e) => e.startsWith("Page error") || e === "ingress rejected"));
+    });
+});
+
+function submissionTimeout(ms: number) {
+  return new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Submission timeout")), ms).unref());
+}

@@ -2,6 +2,8 @@ import "server-only";
 import { headers } from "next/headers";
 import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/host-brand";
 import db from "../db";
+import { ownerReviewEnabled } from "../auth/dearbuild-review-http";
+import { isReviewIngress } from "../auth/review-ingress";
 import { sameOrigin } from "./contract";
 import { ownerFilingEnabled, ownerRoutingEnabled } from "./owner-filing-access";
 import { ownerLookup } from "./owner-lookup-api";
@@ -24,12 +26,23 @@ async function authority(actor: BuildAdmin) {
   return rows[0];
 }
 
+// A bookmark or address-bar navigation has no initiating site. Only the
+// signed initial dashboard document can use that classification. API reads
+// and all submissions still require the existing same-origin checks.
+async function directDashboard(request: Request) {
+  const h = request.headers;
+  return request.method === "GET" && request.url === "https://estio.co/dearbuild" &&
+    h.get("sec-fetch-site") === "none" && h.get("sec-fetch-mode") === "navigate" &&
+    h.get("sec-fetch-dest") === "document" && !h.has("referer") && !h.has("origin") &&
+    ownerReviewEnabled() && isReviewIngress("/dearbuild", await headers());
+}
+
 export async function pinOwnerLookup(request: Request, issue: () => Promise<BuildAdmin | null>, expectedSessionId?: string) {
   const h = request.headers, host = h.get("host"), origin = getHostOrigin(host);
   const original = JSON.stringify([...h]);
   if (!origin || resolveHostBrand(host, getHostBrandConfig()) !== "estio" ||
       h.has("authorization") || h.has("proxy-authorization") ||
-      (h.has("sec-fetch-site") && h.get("sec-fetch-site") !== "same-origin") ||
+      (h.has("sec-fetch-site") && h.get("sec-fetch-site") !== "same-origin" && !await directDashboard(request)) ||
       (h.has("origin") && h.get("origin") !== origin) ||
       (request.method === "POST" && (!sameOrigin(request) || request.bodyUsed))) throw new BuildForbidden();
   const initial = await activeOwnerSession();
