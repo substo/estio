@@ -1,4 +1,4 @@
-import { taskRepo } from "./chat-task-repo.test.fixture";
+import { offlineTaskRef, taskRepo } from "./chat-task-repo.test.fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -129,6 +129,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   let previousModel="", current=planned();
   let selected={instanceId:"codex",model:"gpt-6.2-sol",options:{reasoningEffort:"medium"}};
   let task: Assignment;
+  let remote:ReturnType<typeof offlineTaskRef> | undefined;
   const logs:string[]=[];
   let waiting=false, replies=0;
   async function call(tool:string,args:Record<string,unknown>) {
@@ -225,7 +226,11 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       assert.doesNotMatch(JSON.stringify(input),/private-/);
       return {ok:true,ref:input.inquiry.ref,answers:[[1],"Use compact cards"]};
     }
-    if(input.action==="release"){ released++; return {prompt:"approved"}; }
+    if(input.action==="release"){
+      released++;
+      if (current.stage==="ship") remote!.record("0".repeat(40));
+      return {prompt:"approved"};
+    }
     if(input.action==="finish"){
       assert.equal(input.thread,threadId);
       assert.equal(input.run,run);
@@ -233,7 +238,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       assert.equal(input.completion.delegation,count===3 ? "confirmed":undefined);
       const {head,result}=input.completion;
       const done={...current,head,result,delegation:input.completion.delegation,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
-      current=advance(nextCommand(done)!,done,true);
+      if (current.stage!=="ship") current=advance(nextCommand(done)!,done,current.stage!=="push");
     }
     return {ok:true};
   }
@@ -264,6 +269,18 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   await assert.rejects(poll(current));
   assert.equal(released,4);
   assert.equal(count,4);
+  // A branch can move while DearBuild releases the prompt and the relay
+  // checks T3 again. Never send the release command for the previous head.
+  mismatch=false;
+  remote=offlineTaskRef(t,directory,branch);
+  remote.record(git("-C",tree,"rev-parse","HEAD"));
+  await poll(current);
+  assert.equal(current.stage,"ship");
+  assert.equal(count,5);
+  await assert.rejects(poll(current));
+  assert.equal(released,6);
+  assert.equal(count,5);
+  assert.deepEqual(remote.reads(),Array(3).fill("refs/heads/"+branch));
 });
 
 test("Checkout preparation stops on a changed owner, activity, failure or wrong final branch", async () => {

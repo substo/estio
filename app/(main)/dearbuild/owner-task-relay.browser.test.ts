@@ -4,12 +4,12 @@ import test from "node:test";
 import { taskBranch, type Report } from "@/lib/build/chat-task";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
-import { taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
+import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
-test("Phone review runs the approved plan in one relay thread and stops before push", {skip: !bin}, async t => {
-  const { session, post, relay, secret, db } = await taskWorkspace(t, bin!);
+test("Phone approval keeps one relay thread through publication and rollback, with separate push and release consent", {skip: !bin}, async t => {
+  const { session, post, relay, secret, db, web } = await taskWorkspace(t, bin!);
   const { root, checkout, tree, directory, git, commit } = taskRepo(t);
   const file = "app/(main)/admin/platform/page.tsx";
   mkdirSync(root + "/app/(main)/admin/platform", {recursive: true});
@@ -31,10 +31,11 @@ test("Phone review runs the approved plan in one relay thread and stops before p
     {...base, what:"Wrapped the table", checks:"Checked the fixture diff.", steps:[]},
     {...base, what:"Verified the wrapper", checks:"Inspected the committed component.", steps:[]},
   ];
+  let origin: ReturnType<typeof offlineTaskRef>;
   let selection = {instanceId:"codex",model:models[0],options:{reasoningEffort:"medium"}};
   let branch = "", launches = 0;
   const sent: {model:string; effort:string; message:string}[] = [];
-  // Only T3 itself is simulated on the worker side. Keep real claim, release,
+  // Simulate T3 and the remote Git response. Keep real claim, release,
   // completion, Git revision checks and the relay's on-disk conversation binding.
   async function call(tool:string, args:Record<string,unknown>) {
     const count = sent.length;
@@ -68,7 +69,7 @@ test("Phone review runs the approved plan in one relay thread and stops before p
             status:"completed",text:JSON.stringify(results[count-1]),textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
         assert.equal(args.threadId,threadId);
-        assert.ok(count<3);
+        assert.ok(count<results.length);
         sent.push({model:selection.model,effort:selection.options.reasoningEffort,message:String(args.message)});
         if (count===1) {
           writeFileSync(tree+"/"+file, 'export default () => <div className="overflow-x-auto"><table /></div>;\n');
@@ -76,6 +77,14 @@ test("Phone review runs the approved plan in one relay thread and stops before p
           commit(tree);
         }
         if (count===2) assert.match(readFileSync(tree+"/"+file,"utf8"),/overflow-x-auto/);
+        if (count===3) {
+          assert.ok(sent[count].message.includes("Push only the reviewed commit "+changed+" to origin refs/heads/"+branch));
+          origin.record(changed);
+        }
+        if (count===4) {
+          assert.ok(sent[count].message.includes("single guarded release request for "+branch+" at "+changed));
+          assert.ok(sent[count].message.includes("Do not retry"));
+        }
         return {threadId,runId:"test-run-"+sent.length,delivery:"started"};
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled,true);
@@ -126,6 +135,60 @@ test("Phone review runs the approved plan in one relay thread and stops before p
   assert.notEqual(changed,baseline);
   assert.equal(turns[1].workflow?.head,changed);
   assert.equal(turns[2].workflow?.head,changed);
+  assert.equal(git("-C",root,"rev-parse","HEAD"),baseline);
+  // An idle poll cannot grant a push. Model responses never run Git push,
+  // merge, or any release script. The task repository stays on the same head.
+  assert.equal(await poll(),false);
+  origin=offlineTaskRef(t,directory,branch);
+  results.push({...base,what:"Recorded branch",checks:"Check the exact ref.",steps:[]});
+  await button("Push task branch").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  assert.equal(await poll(),true);
+  assert.deepEqual(origin.reads(),["refs/heads/"+branch]);
+  assert.equal(await poll(),false);
+  await page.clock.runFor(3500);
+  const release = button("Request deployment");
+  await release.waitFor();
+  assert.ok(await release.isDisabled());
+  assert.equal(sent.length,4);
+  results.push({...base,what:"Requested release",checks:"Await publication.",steps:[]});
+  await page.getByRole("checkbox",{name:/I approve one guarded/}).check();
+  await release.click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  assert.equal(await poll(),true);
+  assert.equal(await poll(),false);
+  assert.equal(launches,1);
+  assert.equal(sent.length,5);
+  assert.deepEqual(origin.reads(),Array(3).fill("refs/heads/"+branch));
+  await page.clock.runFor(3500);
+  const status=page.getByRole("region",{name:"Release status"});
+  await status.getByText("Release requested",{exact:true}).waitFor();
+  await status.getByText(/Checking for publication every minute/).waitFor();
+  const published={revision:"7".repeat(40),buildId:"published",fingerprint:"a".repeat(64),slot:"blue",
+    at:"2026-12-21T11:00:00+00:00"} as const;
+  const previous={...published,revision:baseline,buildId:"earlier",slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
+  await web.publish(published,previous);
+  const parents=git("-C",tree,"rev-list","--parents","--topo-order",changed);
+  const archive=JSON.stringify({head:published.revision,buildId:published.buildId,fingerprint:published.fingerprint,
+    parents:published.revision+" "+baseline+" "+changed+"\n"+parents});
+  writeFileSync(web.artifact("dearbuild-parents.json"),archive);
+  await page.clock.runFor(61_000);
+  await status.getByText("Published in 777777777777").waitFor();
+  await status.getByText("This commit is in the current release history.").waitFor();
+  await web.publish({...previous,at:"2026-12-21T12:00:00+00:00"},published);
+  await web.archivePreviousGraph(archive);
+  writeFileSync(web.artifact("dearbuild-parents.json"),JSON.stringify({
+    head:baseline,buildId:previous.buildId,fingerprint:previous.fingerprint,
+    parents:git("-C",root,"rev-list","--parents","--topo-order",baseline)}));
+  await button("Refresh task").click();
+  await status.getByText("This commit is outside the current release history.").waitFor();
+  const final=chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
+  assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.stage),["plan","implement","verify","push","ship"]);
+  assert.equal(final.thread?.publication?.head,changed);
+  assert.equal(final.thread?.publication?.included,"no");
+  assert.equal(await poll(),false);
+  assert.equal(sent.length,5);
+  assert.equal(git("-C",tree,"rev-parse","HEAD"),changed);
   assert.equal(git("-C",root,"rev-parse","HEAD"),baseline);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);

@@ -227,6 +227,9 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model,
     },call) : undefined;
     const message = w?.stage === "plan" ? planningContext(start, prompt) : prompt;
+    // The branch can change during prompt release or model setup. Recheck
+    // both heads before dispatch. The keeper must still pin the exact SHA.
+    if (w?.stage === "ship") verifyRemote(project.checkout, dest.branch, start.head);
     verify(JSON.stringify(checkoutBinding(project, expectedBranch)) === JSON.stringify(start));
     const receipt = path.join(config.directory, "turn-" + task.id + ".json");
     writePrivateJson(receipt, { thread: dest.thread, turn: task.id }, "create");
