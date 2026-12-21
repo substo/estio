@@ -169,8 +169,17 @@ export async function exchange(db:PrismaClient, value:unknown) {
         Date.now()-prior.observed.getTime()<900_000 && grant.capabilities.includes(b.operation));
     }
     const existing = await get(m.event);
-    if (existing) requireAccess(existing.digest===digest);
-    else {
+    // A read receipt is valid for one projection. Do not let an old event
+    // fetch a new map for free or disclose it under a redacted receipt.
+    const context = b.operation==="read-context"
+      ? {brief:p.brief,revision:p.revision,proposedPages:p.pages,features:await features(tx,m.project)}
+      : undefined;
+    const contextDigest=context && createHash("sha256").update(JSON.stringify(context)).digest("hex");
+    if (existing) {
+      requireAccess(existing.digest===digest);
+      if (context) requireAccess(z.object({contextDigest:z.string()}).parse(existing.payload).contextDigest===contextDigest);
+      if (b.operation==="negotiate") requireAccess(existing.payload && Date.now()-existing.observed.getTime()<900_000);
+    } else {
       if ("work" in b) {
         const work = await get(b.work);
         requireAccess(work?.operation==="register-work" && work.payload);
@@ -178,13 +187,14 @@ export async function exchange(db:PrismaClient, value:unknown) {
       const [used] = await tx.$queryRaw<{n:number}[]>`SELECT count(*)::int AS n FROM build_connection.entry
         WHERE project=${m.project} AND observed>=clock_timestamp()-interval '24 hours'`;
       requireAccess(used.n<p.daily_limit);
-      const payload = b.operation==="negotiate" ? {generation:p.generation,capabilities:b.capabilities} : b;
+      const payload = b.operation==="negotiate" ? {generation:p.generation,capabilities:b.capabilities}
+        : context ? {operation:b.operation,contextDigest} : b;
       await tx.$executeRaw`INSERT INTO build_connection.entry(project,device,event,operation,digest,payload)
         VALUES(${m.project},${m.device}::uuid,${m.event}::uuid,${b.operation},${digest},${JSON.stringify(payload)}::jsonb)`;
     }
     return {version:1, event:m.event,operation:b.operation,
       ...(b.operation==="negotiate" ? {capabilities:b.capabilities} : {}),
-      ...(b.operation==="read-context" ? {brief:p.brief,revision:p.revision,proposedPages:p.pages,features:await features(tx,m.project)} : {})};
+      ...context};
   });
 }
 

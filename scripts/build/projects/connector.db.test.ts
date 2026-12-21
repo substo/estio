@@ -103,7 +103,8 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     assert.equal(context.brief.name,owner);
     assert.deepEqual(context.features,owner==="alice"?[{id:featureId,name:"Add source",purpose:"Save one copy",version:2,route:"/library"}]:[]);
     negotiation=null;
-    negotiation=(await call(request({operation:"negotiate",capabilities}))).event;
+    const negotiated=request({operation:"negotiate",capabilities});
+    negotiation=(await call(negotiated)).event;
     const record=request(work,sharedWork);
     await assert.rejects(exchange(db,{...record,message:{...record.message,project:project===first?second:first}}));
     const [one,two] = await Promise.all([call(record),call(record)]);
@@ -115,6 +116,21 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     await call(request({operation:"report-evidence",work:sharedWork,commit:source.draft.revision,check:"Title visible",passed:true}));
     await assert.rejects(exchange(db,request({operation:"read-context"})));
     assert.deepEqual(await call(request(work,sharedWork)),one);
+    // The limit is exhausted. An old read can only recover the same context.
+    // Reusing its ID after a correction must not disclose a new snapshot.
+    const readAgain=()=>request({operation:"read-context"},context.event);
+    assert.deepEqual(await call(readAgain()),context);
+    await administer(db,project,owner,owner==="alice"
+      ? {...feature,name:"Current sources",previous:{id:featureId,version:2}}
+      : {...feature,name:"Saved items"});
+    await assert.rejects(exchange(db,readAgain()));
+    await assert.rejects(exchange(db,request({operation:"read-context"})));
+    await db.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '16 minutes'
+      WHERE project=${project} AND event=${negotiation}::uuid`;
+    await assert.rejects(exchange(db,negotiated));
+    await assert.rejects(exchange(db,record));
+    await db.$executeRaw`UPDATE build_connection.entry SET observed=now()
+      WHERE project=${project} AND event=${negotiation}::uuid`;
     const audit=await administer(db,project,owner,{action:"export"});
     assert.ok(Array.isArray(audit.records) && audit.records.length===6);
     // A delayed retry can recover a receipt. It cannot restore text or

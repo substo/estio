@@ -26,3 +26,9 @@ The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) uses 
 The fixture creates two repositories with the same Library path, thread name and work event ID. One uses HTTP requests. The other uses an in-memory MCP client. It exercises membership removal, stale signatures, capability restrictions, concurrent repeats, budget exhaustion, rotation, disconnect and a full dump and restore. No job or Talk starts.
 
 The example uses test identities and caller-supplied operator authorization. It does not expose a public route, register the live T3 server, change database permissions or set up domains. Page suggestions belong to the observed revision. Owners can confirm a feature on a selected page or create one without a page. Each correction appends a version under the permanent project and feature ID. The private link uses only those IDs. Each visit checks membership and resolves the latest version. A read-context grant includes the latest confirmed features. A stale correction, unknown route or cross-project locator fails. Real harness enrollment, credential custody and a signed-in project selector remain separate work.
+
+## Retry after a map change
+
+The original connector accepted the same read event after the daily limit was reached and returned newly edited feature data. The regression test reproduced the extra disclosure. Each new read now stores a digest of its result. An exact retry can recover the same authorized content. A changed map, an expired payload or a legacy read without a digest requires a new read event within budget. A repeated negotiation cannot renew an expired grant.
+
+The isolated HTTP and MCP checks covered the two project maps, concurrent work submissions, a rename, new features and expired negotiations. Both the connector and Chrome console tests passed. No public project registration or live connector was enabled.
