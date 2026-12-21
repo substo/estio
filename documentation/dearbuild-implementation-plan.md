@@ -14,6 +14,8 @@ The [independent project console](2026-12-21-dearbuild/project-service.md) now s
 
 The [relay restart test](2026-12-21-dearbuild/relay-restart.md) stops the Mac process after T3 acknowledges an edit. The replacement continues the same run without another send. The [phone approval rehearsal](2026-12-21-dearbuild/release-follow-up.md) follows the Platform example in one simulated thread. Review mode separates push and release approvals. Autonomous mode allows an optional push. Both require explicit release approval. A failed check requires a fresh plan approval before a correction. The dashboard can check publication after a lost reply without sending the request again. The [owner history](2026-12-21-dearbuild/change-history.md) distinguishes publication from current inclusion after rollback. Native permissions remain in T3 Code. The [full build and HTTP rehearsal](2026-12-21-dearbuild/full-application.md) tested the private dashboard boundary and task-only relay with the deployed listener arguments.
 
+The complete [candidate check](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) passed all 1,993 checks in 226 files on `154aa0c98`. It included the owner comparison and the [first-prompt evidence](2026-12-21-dearbuild/first-question-evidence.md). All external sign-in, model and release operations in this run were simulations.
+
 ### Acceptance still required
 
 The last public version check returned `0eb3d9889`. The table describes local candidate evidence. Keep the optional capabilities closed until each has its own acceptance.
