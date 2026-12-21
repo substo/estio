@@ -354,3 +354,80 @@ test("the phone recovers a dropped status read and rechecks access on return wit
   assert.equal(await page.getByText("Another device continued").count(), 0);
   assert.equal(count(), 6);
 });
+
+async function openHandoff(t: TestContext) {
+  const ui = await openChat(t, 390);
+  const input:Send={action:"send", threadId:crypto.randomUUID(), turnId:crypto.randomUUID(),
+    question:"Publish the approved change", model:models[0], app:"estio", product:null, previous:null};
+  const head="a".repeat(40);
+  const receipt:Turn={...turn(input,"Release requested"),workflow:{
+    stage:"ship", automatic:false, route:"sol-high",head, index:0, steps:[],
+    options:{mode:"review",execution:"adaptive",push:false,models:{
+      plan:"sol-medium",easy:"sol-low",standard:"astra-low",hard:"astra-high",verify:"sol-high"}},
+    result:{ok:true,what:"Requested release",why:"Approved",how:"Keeper",checks:"Waiting",steps:[]}
+  }};
+  const pending:ChatSnapshot={...snapshot(input,[receipt]),routes:["sol-high"],changes:[]};
+  const approved:ChatSnapshot={...pending,thread:{...pending.thread!,publication:{
+    head,revision:"b".repeat(40),at:timestamp,included:"yes"}}};
+  await (await ui.next("list")).send({...pending,thread:null});
+  await ui.button("Chats").click();
+  await ui.button(/^Video import plan/).click();
+  await (await ui.next("read")).send(pending);
+  const region = ui.page.getByRole("region",{name:"Release status"});
+  await region.getByText(/Checking for publication every minute/).waitFor();
+  const check=async()=>{
+    await ui.page.clock.runFor(61_000);
+    const status=await ui.next("read");
+    assert.equal(status.input.threadId,input.threadId);
+    return status;
+  };
+  return {...ui,region,check,pending,approved};
+}
+
+test("a dropped release check recovers the exact published head without replaying the request",async t=>{
+  const {check,region,page,count,approved}=await openHandoff(t);
+  await (await check()).disconnect();
+  await region.getByText(/Couldn’t check publication/).waitFor();
+  await (await check()).send(approved);
+  await region.getByText("Published in bbbbbbbbbbbb").waitFor();
+  await page.clock.runFor(180_000);
+  assert.equal(count(),4);
+});
+
+test("automatic release checks stop on an unexpected turn and protect a revoked workspace",async t=>{
+  const {check,region,page,count,button,next,approved}=await openHandoff(t);
+  const swapped=structuredClone(approved);
+  swapped.thread!.turns[0].id=crypto.randomUUID();
+  await (await check()).send(swapped);
+  await region.getByText(/Automatic checks stopped/).waitFor();
+  assert.equal(await region.getByText(/Published in/).count(),0);
+  await page.clock.runFor(180_000);
+  assert.equal(count(),3);
+  await button("Refresh task").click();
+  await (await next("read")).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await region.count(),0);
+});
+
+test("a release check loses to manual refresh and a delayed response cannot replace newer evidence",async t=>{
+  const {check,region,button,next,approved,pending}=await openHandoff(t);
+  const older=await check();
+  await button("Refresh task").click();
+  await (await next("read")).send(approved);
+  await region.getByText("Published in bbbbbbbbbbbb").waitFor();
+  await older.send(pending);
+  await region.getByText("Published in bbbbbbbbbbbb").waitFor();
+});
+
+test("the release timer expires without a write and revocation also closes an automatic read",async t=>{
+  const {page,region,count,button,check}=await openHandoff(t);
+  await page.clock.fastForward(46*60_000);
+  await region.getByText(/Automatic checks ended/).waitFor();
+  assert.equal(count(),2);
+  await button("Home").click();
+  await button("Chats").click();
+  await region.getByText(/Checking for publication every minute/).waitFor();
+  await (await check()).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await region.count(),0);
+});

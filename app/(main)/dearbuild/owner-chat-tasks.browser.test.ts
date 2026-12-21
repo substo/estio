@@ -340,6 +340,18 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.clock.runFor(3500);
   const publication = page.getByRole("region", {name:"Release status"});
   await publication.getByText("Release requested", {exact:true}).waitFor();
+  await publication.getByText(/Checking for publication every minute/).waitFor();
+  const afterHandoff:string[]=[];
+  page.on("request",r=>{
+    if (new URL(r.url()).pathname==="/api/build/owner-chat") afterHandoff.push(r.postDataJSON().action);
+  });
+  const beforeRelease = await db.buildChatTurn.count();
+  const checked=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/build/owner-chat" &&
+    r.request().postDataJSON().action==="read");
+  await page.clock.runFor(61_000);
+  assert.equal((await checked).request().postDataJSON().threadId,deploy.threadId);
+  assert.deepEqual(afterHandoff,["read"]);
+  await publication.getByText("Release requested", {exact:true}).waitFor();
   await button("Work").click();
   await page.getByText(/Release requested · Estio/).waitFor();
   await page.getByText("Aligned Studio headers and kept the full Ask AI plan").waitFor();
@@ -357,6 +369,14 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const graph = (release:typeof shipped | typeof previous, parents:string) => writeFile(web.artifact("dearbuild-parents.json"),
     JSON.stringify({head:release.revision, buildId:release.buildId, fingerprint:release.fingerprint, parents}));
   await graph(shipped, [shipped.revision+" "+a+" "+b,b+" "+a,a].join("\n"));
+  await page.getByText(/Checking for publication every minute/).waitFor();
+  await page.clock.runFor(61_000);
+  await row.getByText(/Published · Estio/).waitFor();
+  await button("Open task").waitFor();
+  assert.deepEqual(afterHandoff,["read","list"]);
+  assert.equal(await db.buildChatTurn.count(),beforeRelease);
+  await page.clock.runFor(125_000);
+  assert.deepEqual(afterHandoff,["read","list"]);
   await button("Open task").click();
   await publication.getByText("Published in 777777777777").waitFor();
   await publication.getByText("This commit is in the current release history.").waitFor();

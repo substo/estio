@@ -31,7 +31,12 @@ class ChatStatus extends Error {
   }
 }
 
-export function useOwnerChatSession(displayed?: string) {
+type ReleaseView = "task" | "all" | ChatSummary["app"];
+const publicationInterval = 60_000;
+const publicationWindow = 45 * publicationInterval;
+
+export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseView) {
+  const [followMessage, setFollowMessage] = useState("");
   const [interrupted, setInterrupted] = useState<string>();
   const { denyAccess, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<ChatSnapshot>();
@@ -370,6 +375,60 @@ export function useOwnerChatSession(displayed?: string) {
     };
   }, [apply, disabled, isDenied, request, run, watch]);
 
-  return { snapshot, request, interrupted, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
+  // A successful keeper handoff ends the T3 turn, but says nothing about
+  // publication. Follow only the displayed task or the visible Work feed.
+  // Never reuse a send, renewal, approval or deployment command.
+  const detail = displayed ? threads[displayed] : undefined;
+  const last = detail?.turns.at(-1);
+  const target = releaseView === "task" && detail && !detail.publication &&
+      last?.status === "answered" && last.workflow?.stage === "ship" && last.workflow.result?.ok && last.workflow.head
+    ? {thread:detail.id, turn:last.id, head:last.workflow.head} : undefined;
+  const requested = releaseView && releaseView !== "task" && snapshot?.changes?.find(change =>
+    change.state === "requested" && change.thread && (releaseView === "all" || change.app === releaseView));
+  const follow = !watch && !recovery && availability === "ready" && snapshot?.routes ?
+    target ? target.thread + "/" + target.turn : requested ? releaseView + "/" + requested.thread + "/" + requested.revision : undefined
+    : undefined;
+  const followThread = target?.thread, followTurn = target?.turn, followHead = target?.head;
+  useEffect(() => {
+    setFollowMessage("");
+    if (!follow) return;
+    let timer: number;
+    let failures = 0;
+    const until = Date.now() + publicationWindow;
+    const controller = new AbortController();
+    const tick = async () => {
+      if (Date.now() >= until) {
+        setFollowMessage("Automatic checks ended. Refresh to check publication again.");
+        return;
+      }
+      let stop = false;
+      if (!document.hidden) await run("poll", async signal => {
+        const combined = AbortSignal.any([signal,controller.signal]);
+        try {
+          const data = await request(followThread ? {action:"read", threadId:followThread} : {action:"list"}, combined);
+          if (combined.aborted) return;
+          const turn = data.thread?.turns.at(-1);
+          if (followThread && (turn?.id !== followTurn || turn?.workflow?.head !== followHead ||
+              turn?.workflow?.stage !== "ship" || !turn.workflow.result?.ok || turn.status !== "answered"))
+            throw new ChatStatus(409);
+          if (!data.changes) throw new ChatStatus(409);
+          failures = 0;
+          setFollowMessage("");
+          apply(data, followThread);
+        } catch (error) {
+          if (combined.aborted || isDenied() || disabled(error)) return;
+          stop = (error instanceof ChatStatus && error.status < 500) || ++failures >= 3;
+          setFollowMessage(stop ? "Automatic checks stopped. Refresh to check publication again." :
+            "Couldn’t check publication. Checking again in a minute.");
+        }
+      });
+      if (!controller.signal.aborted && !stop) timer = window.setTimeout(tick, publicationInterval);
+    };
+    timer = window.setTimeout(tick, publicationInterval);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  },[apply, disabled, follow, followHead, followThread, followTurn, isDenied, request, run]);
+  const releaseNotice = follow ? followMessage || "Checking for publication every minute while this view is open." : undefined;
+
+  return { snapshot, request, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend };
 }

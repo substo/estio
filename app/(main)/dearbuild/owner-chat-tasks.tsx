@@ -80,7 +80,8 @@ export function TaskReport({ w }: { w: Workflow }) {
 }
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
-export function TaskAction({ w, choices, disabled, submit, decline, thread, stopped }: {
+export function TaskAction({ w, choices, disabled, submit, decline, thread, stopped, releaseNotice }: {
+  releaseNotice?:string;
   thread: Thread; stopped?: boolean;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string) => void; decline: (head: string) => void;
 }) {
@@ -93,7 +94,7 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread}} />;
   if (w.stage === "ship" && w.result?.ok) {
     const record = thread.publication;
-    return <section aria-label="Release status" className="space-y-1 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
+    return <section aria-live="polite" aria-label="Release status" className="space-y-1 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       {record ? <>
         <h4 className="font-semibold">Published in {record.revision.slice(0, 12)}</h4>
         <p><time dateTime={record.at}>{new Date(record.at).toLocaleString()}</time></p>
@@ -103,7 +104,8 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
         <p className="text-form-muted">Publication confirms the commit. The user outcome needs a separate check.</p>
       </> : <>
         <h4 className="font-semibold">Release requested</h4>
-        <p>No matching publication is visible yet. Refresh this task to check again.</p>
+        <p>No matching publication is visible yet.</p>
+        <p>{releaseNotice ?? "Refresh this task to check again."}</p>
       </>}
     </section>;
   }
@@ -191,18 +193,19 @@ function NextAction({ w, choices, disabled, submit, decline, thread }: {
   </div>;
 }
 
-export function RecentChanges({ changes, open, partial, refresh, busy }: {partial?:boolean; refresh:()=>void; busy:boolean; changes: NonNullable<ChatSnapshot["changes"]>; open: (id: string) => void}) {
+export function RecentChanges({ changes, open, partial, refresh, busy, releaseNotice }: {releaseNotice?:string; partial?:boolean; refresh:()=>void; busy:boolean; changes: NonNullable<ChatSnapshot["changes"]>; open: (id: string) => void}) {
   const states = { published: "Published", committed: "Local commit", pushed: "Pushed", requested: "Release requested" };
   return <section className="mb-4 min-w-0 rounded-2xl bg-form-surface p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">Recent changes</h2>
       <FormButton size="sm" disabled={busy} onClick={refresh}>Refresh changes</FormButton>
     </div>
+    {releaseNotice && <p role="status" className="mt-1 text-sm text-form-muted">{releaseNotice}</p>}
     {partial && <p className="mt-1 text-xs text-form-muted">Release history is incomplete. Some tasks show only their last confirmed step.</p>}
     {!changes.length && <p className="mt-2 text-sm text-form-muted">Completed Ask AI changes will appear here.</p>}
-    <div className="divide-y divide-form-line">{changes.map(c => <details key={[c.thread,c.revision,c.at].join("-")} className="py-3 text-sm [overflow-wrap:anywhere]">
+    <div className="divide-y divide-form-line">{changes.map(c => <details key={[c.thread,c.revision,c.thread ? "" : c.at].join("-")} className="py-3 text-sm [overflow-wrap:anywhere]">
       <summary className="cursor-pointer"><span className="font-medium">{c.what}</span>
-        <span className="mt-1 block text-xs text-form-muted">{states[c.state]} · {c.app === "platform" ? "Platform" : c.app === "both" ? "Both editions" : c.app === "estio" ? "Estio" : "Substo"} · {new Date(c.at).toLocaleString()} · {c.revision.slice(0,9)}{c.serving === true && " · In current release"}{c.serving === false && c.thread && " · Outside current release"}</span>
+        <span aria-live="polite" className="mt-1 block text-xs text-form-muted">{states[c.state]} · {c.app === "platform" ? "Platform" : c.app === "both" ? "Both editions" : c.app === "estio" ? "Estio" : "Substo"} · {new Date(c.at).toLocaleString()} · {c.revision.slice(0,9)}{c.serving === true && " · In current release"}{c.serving === false && c.thread && " · Outside current release"}</span>
       </summary>
       <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {c.publishedIn && c.publishedIn !== c.revision && <><dt>Release</dt><dd>{c.publishedIn.slice(0,12)}</dd></>}
