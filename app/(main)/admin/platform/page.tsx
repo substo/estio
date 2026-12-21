@@ -4,18 +4,20 @@ import db from "@/lib/db";
 import { FormPage, EmptyState } from "@/components/form";
 import { FormButtonLink } from "@/components/form/button";
 import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
+import { MemberLookup } from "./_components/member-lookup";
 import { DeleteLocationDialog } from "./_components/delete-location-dialog";
 
 const PAGE_SIZE = 20;
 
 export const metadata: Metadata = { title: "Platform overview" };
 
-export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; edition?: string }> }) {
+export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; edition?: string; location?: string }> }) {
   const params = await searchParams;
   const query = String(params.q || "").trim().slice(0, 100);
   const requestedPage = Math.max(1, Number.parseInt(params.page || "1", 10) || 1);
   const edition: "estio" | "substo" | undefined = params.edition === "substo" || params.edition === "estio" ? params.edition : undefined;
-  const where = { authRealm: edition, ...(query ? { name: { contains: query, mode: "insensitive" as const } } : {}) };
+  const selected = edition && typeof params.location === "string" && params.location.length <= 160 ? params.location : undefined;
+  const where = { authRealm: edition, ...(selected ? { id:selected } : {}), ...(query ? { name: { contains: query, mode: "insensitive" as const } } : {}) };
 
   const [totalLocations, totalMemberships, totalContacts, totalProperties, filteredLocations] = await Promise.all([
     db.location.count(),
@@ -97,7 +99,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
         </div>
       </header>
 
-      <dl aria-label="Platform totals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <dl aria-label="Platform totals" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {stats.map(({ label, value, icon: Icon }) => (
           <div key={label} className="fm-set-stat" style={{ background: "var(--form-soft)" }}>
             <dt className="flex items-center justify-between gap-2">{label}<Icon className="h-4 w-4" aria-hidden="true" /></dt>
@@ -109,24 +111,25 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
       <section className="space-y-3" aria-labelledby="location-breakdown-heading">
         <div>
           <h2 id="location-breakdown-heading" className="fm-h2">Locations</h2>
-          <p className="fm-meta">Review linked users and tenant-data counts before removing an unused location.</p>
+          <p className="fm-meta">{filteredLocations.toLocaleString()} {filteredLocations === 1 ? "location" : "locations"} · {edition ? edition === "estio" ? "Estio" : "Substo" : "All editions"}</p>
         </div>
-        <form method="get" className="flex max-w-xl flex-wrap gap-2" role="search">
+        <form method="get" className="fm-platform-filter flex max-w-xl flex-wrap gap-2" role="search">
           <select aria-label="Filter locations by edition" className="fm-field" name="edition" defaultValue={edition ?? ""}>
             <option value="">All editions</option><option value="estio">Estio</option><option value="substo">Substo</option>
           </select>
           <label htmlFor="platform-location-search" className="fm-sr">Search locations</label>
-          <input id="platform-location-search" name="q" type="search" defaultValue={query} placeholder="Search locations" className="fm-field min-w-0 flex-[1_1_12rem]" />
+          <input id="platform-location-search" name="q" type="search" defaultValue={query} placeholder="Location name" maxLength={100} className="fm-field min-w-0 flex-[1_1_12rem]" />
           <button type="submit" className="fm-btn">Search</button>
-          {query || edition ? <FormButtonLink variant="ghost" href="/admin/platform">Clear</FormButtonLink> : null}
+          {query || edition || selected ? <FormButtonLink variant="ghost" href="/admin/platform">Clear</FormButtonLink> : null}
         </form>
+        <MemberLookup key={edition ?? "all"} edition={edition} />
         {locations.length === 0 ? (
           <EmptyState title={query || edition ? "No locations match" : "No locations yet"}>
             {query ? `Nothing matches "${query}". Try a shorter name.` : edition ? "Choose another edition to see other locations." : "Locations appear here once they are created."}
           </EmptyState>
         ) : (
-          <div className="fm-table-wrap">
-            <table className="fm-table min-w-[780px]">
+          <div className="fm-table-wrap fm-platform-directory">
+            <table className="fm-table">
               <caption className="fm-sr">Platform location statistics</caption>
               <thead>
                 <tr><th scope="col">Location</th><th scope="col">Users</th><th scope="col">Contacts</th><th scope="col">Properties</th><th scope="col">Last active</th><th scope="col"><span className="fm-sr">Actions</span></th></tr>
@@ -137,15 +140,15 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
                   const lastSeen = activityByLocation.get(location.id);
                   return (
                     <tr key={location.id}>
-                      <td className="font-medium">
+                      <td className="font-medium [overflow-wrap:anywhere]">
                         {locationName}
                         <span className="fm-tag ml-2">{location.authRealm === "substo" ? "Substo" : "Estio"}</span>
                         {location.isPlatformMaster ? <span className="fm-tag ml-2">Master</span> : null}
                       </td>
-                      <td className="tabular-nums">{location._count.users.toLocaleString()}</td>
-                      <td className="tabular-nums">{location._count.contacts.toLocaleString()}</td>
-                      <td className="tabular-nums">{location._count.properties.toLocaleString()}</td>
-                      <td className="fm-meta">{lastSeen ? <StudioTime value={lastSeen} /> : "No activity yet"}</td>
+                      <td className="tabular-nums"><span className="fm-mobile-label" aria-hidden="true">Users</span>{location._count.users.toLocaleString()}</td>
+                      <td className="tabular-nums"><span className="fm-mobile-label" aria-hidden="true">Contacts</span>{location._count.contacts.toLocaleString()}</td>
+                      <td className="tabular-nums"><span className="fm-mobile-label" aria-hidden="true">Properties</span>{location._count.properties.toLocaleString()}</td>
+                      <td className="fm-meta"><span className="fm-mobile-label" aria-hidden="true">Last active</span>{lastSeen ? <StudioTime value={lastSeen} /> : "No activity yet"}</td>
                       <td className="text-right">
                         <DeleteLocationDialog location={{
                             id: location.id,
@@ -183,7 +186,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
             </table>
           </div>
         )}
-        <nav aria-label="Location pages" className="flex items-center justify-between gap-3">
+        <nav aria-label="Location pages" className="flex flex-wrap items-center justify-between gap-2">
           {pagerLink(page - 1, "Previous", page <= 1)}
           <span className="fm-meta">Page {page} of {totalPages}</span>
           {pagerLink(page + 1, "Next", page >= totalPages)}
