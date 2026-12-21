@@ -167,6 +167,8 @@ export function taskText(w: Workflow) {
   return w.stage === "implement" ? "Implement step " + (w.index + 1) + " · " + w.steps[w.index].title :
     labels[w.stage] + " · " + w.head?.slice(0, 9);
 }
+export const delayedTaskLabel = "Waiting for a Mac update";
+
 // The owner can find a native-only request without exposing a remote thread ID.
 export function taskLaunchTitle(conversation: string) { return "DearBuild task · " + conversation.slice(0, 8); }
 export function taskBranch(conversation: string) { return "t3/dearbuild-" + conversation; }

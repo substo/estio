@@ -4,7 +4,7 @@
  */
 export const ownerGuide = [
   { title: "Start a task", text: "Describe the result in Ask AI on Home. Review plan lets you change the plan before you approve the steps and models. Autonomous can start edits without waiting." },
-  { title: "Answer a question", text: "Answer task questions in Home or Chats. If the task requests permission to run a command, only T3 Code can accept that permission." },
+  { title: "Answer a question", text: "Answer task questions in Home or Chats. If the Mac disconnects, wait for an update in the same chat. Only T3 Code can accept command permissions." },
   { title: "Review a result", text: "An external report in Work describes work done elsewhere. Opening it starts no work. Product rules guide future tasks. Approving a rule does not approve an implementation plan." },
   { title: "Release a change", text: "Review plan requires approval to push. Autonomous can push if you opt in. Both modes require separate approval to request deployment." },
   { title: "Check what shipped", text: "Open Recent changes in Work. Use Older changes for earlier releases. Open task returns to the original conversation when available. A release request alone does not confirm publication." },

@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X }
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { differences } from "@/lib/build/library-check-api";
 import { chatRequest, type TaskDefaults } from "@/lib/build/owner-chat-api";
-import { advance, conversationLimit, defaults, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { OwnerInquiry } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
@@ -648,6 +648,9 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
                 {" "}Check the request there. This chat will update when T3 continues.</>
             : turn.status === "sending" && progress ? progress
             : turn.canReplan ? "This step stopped before the Mac received it. Request a new plan to continue." : turnStatus[turn.status]}</p>
+          {turn.status === "sending" && progress === delayedTaskLabel && <p role="status">
+            The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
+          </p>}
           {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
           {turn.workflow && turn.workflow.stage !== "ship" && turn.status === "uncertain" && <p>Check <strong>{taskLaunchTitle(conversation)}</strong> in T3 Code before starting any further work.</p>}
         </div>

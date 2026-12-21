@@ -155,9 +155,13 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       await page.clock.runFor(3500);
       await page.getByText(launchTitle,{exact:true}).waitFor({state:"detached"});
       assert.equal(await page.getByText(/T3 is waiting for input/).count(),0);
+      const reconnect = page.getByText(/The task may still be running. Do not send it again/);
+      await reconnect.waitFor();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
       await relay({ action:"heartbeat", id, claim, waiting:true });
       await page.clock.runFor(3500);
       await page.getByText(launchTitle,{exact:true}).waitFor();
+      await reconnect.waitFor({state:"detached"});
       const busy = await (await post({ action:"list" })).json();
       assert.equal((await post({action:"cancel",threadId:ticket.conversation,turnId:id})).status,409);
       assert.equal(busy.online,true);

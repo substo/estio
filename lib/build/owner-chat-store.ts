@@ -13,7 +13,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
-import { unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { delayedTaskLabel, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -82,7 +82,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (status === "uncertain" && w.stage === "ship")
     return attention(w.head && wasPublished?.(w.head) ? "Commit published · Request unconfirmed" : "Release request unconfirmed");
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
-  if (status === "delayed") return {state:"running", label:"Waiting for a Mac update"};
+  if (status === "delayed") return {state:"running", label:delayedTaskLabel};
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
   if (status === "sending") {
     if (w.inquiry) return w.inquiry.status === "open" ? attention("Answer in DearBuild") :

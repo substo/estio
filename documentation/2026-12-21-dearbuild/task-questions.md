@@ -4,6 +4,8 @@ Open the active task in Home or Chats. **Answer in DearBuild** means that the as
 
 The dashboard distinguishes storage from Mac collection. Collection does not prove that T3 accepted the answer. After a lost browser response, DearBuild reads the conversation once. It never submits the answer again. After a lost T3 response, check the original T3 thread. The relay never retries that response.
 
+See [relay recovery](relay-restart.md) if the Mac restarts during a question. A restart cannot send an attempted answer again.
+
 ## When the answer form is missing
 
 A current T3 request can require native input. DearBuild shows the original task title, such as **DearBuild task · 1234abcd**. Open that task in T3 Code. Check the command or request before you respond. No pilot setup proposal or external work result can authorize that command.
