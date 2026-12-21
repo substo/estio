@@ -1,3 +1,4 @@
+import { inquiryRef, inquiryAnswers } from "./chat-inquiry";
 import { z } from "zod";
 import { libraryCheck } from "./library-check-api";
 import { taskCommand, route, workflow, revision } from "./chat-task";
@@ -14,6 +15,8 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
   z.object({ action: z.literal("cancel"), threadId: uuid, turnId: uuid }).strict(),
+  z.object({ action: z.literal("answer-question"), threadId: uuid, turnId: uuid,
+    ref: inquiryRef, answers: inquiryAnswers }).strict(),
   z.object({ action: z.literal("pause"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({

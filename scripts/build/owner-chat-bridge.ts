@@ -1,3 +1,4 @@
+import { inspectInquiry } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -214,13 +215,26 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
     writePrivateJson(receipt, sent, "replace");
     const deadline = Date.now() + (w ? 90 : 12) * 60_000;
+    const attempted = new Set<string>();
     while (true) {
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
           ...(w && (delegatedStep(w) || (w.stage === "verify" && w.options.independent)) ? { untilDelegatedWorkSettled: true } : {}) }));
       if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
-        await relay({ action: "heartbeat", ...ticket, ...(w ? { waiting: result.status === "waiting" } : {}) });
+        const waiting=result.status==="waiting" && result.runId===sent.runId;
+        const question=waiting && w && ["plan","implement","verify"].includes(w.stage)
+          ? await inspectInquiry({turn:ticket.id,thread:dest.thread,run:sent.runId,model:task.model,count:dest.count+1,
+              checkout:project.checkout,branch:dest.branch,projectId:project.projectId},call) : undefined;
+        const receipt=await relay({ action: "heartbeat", ...ticket, ...(w ? {waiting} : {}),
+          ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) });
+        if (question && receipt && typeof receipt==="object" && "answers" in receipt &&
+            !attempted.has(question.offer.ref)) {
+          attempted.add(question.offer.ref);
+          // Never send a second response, even if the acknowledgement is lost.
+          const matched=await verifySelection(call,dest.thread,w!.route).then(()=>true,()=>false);
+          if (matched && await question.respond(receipt).catch(()=>false)) continue;
+        }
         if (!result.timedOut) await sleep(10000);
         continue;
       }

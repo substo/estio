@@ -1,0 +1,85 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { inquiryAnswers, inquiryOffer, validAnswers } from "../../lib/build/chat-inquiry";
+
+type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
+type Target = {
+  thread:string; run:string; model:string; count:number; branch:string;
+  checkout:string; projectId:string; turn:string;
+};
+
+const key = z.string().regex(/^[^\s\x00-\x1f]{1,500}$/);
+const detail = z.object({
+  thread:z.object({
+    threadId:key, projectId:key, activeRunId:key, latestRunId:key, model:key,
+    runtimeMode:z.literal("approval-required"), interactionMode:z.literal("default"),
+    providerInstanceId:z.literal("codex"), parentThreadId:z.null(), status:z.literal("waiting"),
+    archived:z.literal(false), settled:z.literal(false), snoozed:z.literal(false),
+    worktreePath:z.string(), branch:z.string(), runCount:z.number().int(),
+    pendingRequestCount:z.literal(1), pendingQuestionRequestIds:z.tuple([key]),
+    readOnly:z.never().nullish(),
+  }),
+});
+const inquiry = z.object({
+  requestId:key,
+  questions:z.array(z.object({
+    id:key.refine(id=>!["__proto__","constructor","prototype"].includes(id)),
+    header:z.string(), question:z.string(), multiSelect:z.boolean().optional(),
+    required:z.boolean().optional(), allowCustomAnswer:z.boolean().optional(),
+    options:z.array(z.object({label:z.string(), description:z.string(), value:z.string().optional()}).strict()).max(8),
+  }).strict()).min(1).max(5),
+}).strict();
+const answerReceipt = z.object({ok:z.literal(true),ref:z.string(),answers:inquiryAnswers}).strict();
+
+// Only user_input is available through t3_pending_request. Never render
+// native command permissions, private prompts, previews or credential forms.
+async function observe(target:Target, call:Call) {
+  const threadId=target.thread;
+  const {thread:t}=detail.parse(await call("t3_thread_read",{
+    threadId, view:"messages", limit:1, runLimit:1, maxCharsPerItem:1,
+  }));
+  if (t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==target.run ||
+      t.latestRunId!==target.run || t.model!==target.model || t.runCount!==target.count ||
+      t.worktreePath!==target.checkout || t.branch!==target.branch) return;
+  const [requestId]=t.pendingQuestionRequestIds;
+  const entry=inquiry.parse(await call("t3_pending_request",{action:"read",threadId,requestId}));
+  if(entry.requestId!==requestId || new Set(entry.questions.map(q=>q.id)).size!==entry.questions.length) return;
+  for (const q of entry.questions) {
+    const values=q.options.map(o=>o.value ?? o.label.trim());
+    if (values.some(v=>!v.trim()) || new Set(values).size!==values.length) return;
+  }
+  const fields=entry.questions.map(q=>({
+    title:q.header, question:q.question, multiple:q.multiSelect===true, custom:q.allowCustomAnswer!==false,
+    options:q.options.map(({label,description})=>({label,description})),
+  }));
+  const text=JSON.stringify(fields);
+  if (Buffer.byteLength(text)>14000 ||
+      /password|passphrase|api[ _-]?key|private[ _-]?key|secret|access token|one.time code|allow once|approve (?:this )?command|authorization:|bearer |\/Users\//i.test(text)) return;
+  const ref=createHash("sha256").update(JSON.stringify([target,entry])).digest("hex");
+  return {entry,offer:inquiryOffer.parse({ref,fields})};
+}
+
+export async function inspectInquiry(target:Target,call:Call) {
+  const item=await observe(target,call).catch(()=>undefined);
+  if (!item) return;
+  const {offer,entry}=item;
+  let consumed=false;
+  return {offer,async respond(receipt:unknown) {
+    if (consumed) return false;
+    const released=answerReceipt.safeParse(receipt);
+    if (!released.success || released.data.ref!==offer.ref || !validAnswers(offer.fields,released.data.answers)) return false;
+    consumed=true;
+    const fresh=await observe(target,call).catch(()=>undefined);
+    if (fresh?.offer.ref!==offer.ref) return false;
+    const answers=Object.fromEntries(entry.questions.map((q,i)=>{
+      const answer=released.data.answers[i];
+      if (typeof answer==="string") return [q.id,answer.trim()];
+      const selected=answer.map(index=>q.options[index].value ?? q.options[index].label.trim());
+      return [q.id,q.multiSelect?selected:selected[0]];
+    }));
+    // A lost response is ambiguous. Never retry a write to T3.
+    const result=await call("t3_pending_request",{threadId:target.thread,requestId:entry.requestId,action:"respond",answers});
+    z.object({sequence:z.number().int().nonnegative()}).parse(result);
+    return true;
+  }};
+}

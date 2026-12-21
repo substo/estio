@@ -6,6 +6,7 @@ import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { differences } from "@/lib/build/library-check-api";
 import { chatRequest } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { OwnerInquiry } from "./owner-chat-inquiry";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
@@ -316,6 +317,9 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
       <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
         <Turn turn={homeLatest} products={products} refresh={refreshProducts} />
       </div>
+      {homeLatest.status==="sending" && homeLatest.workflow?.inquiry &&
+        <OwnerInquiry key={homeLatest.workflow.inquiry.ref} inquiry={homeLatest.workflow.inquiry}
+          disabled={!!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeLatest.workflow!.inquiry!.ref,answers)} />}
       <PauseTask turn={homeLatest} disabled={!!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (homeLatest.canReplan || homeLatest.workflow.stage === "plan" && homeLatest.status === "answered") &&
         <TaskAction used={session.threads[homeThread]!.turns.length} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
@@ -422,6 +426,9 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.workflow ? <>
+          {latest.status==="sending" && latest.workflow.inquiry &&
+            <OwnerInquiry key={latest.workflow.inquiry.ref} inquiry={latest.workflow.inquiry}
+              disabled={!!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latest.workflow!.inquiry!.ref,answers)} />}
           <PauseTask turn={latest} disabled={!!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {(latest.status === "answered" || latest.canReplan) && <TaskAction used={thread.turns.length} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
@@ -554,7 +561,9 @@ function Turn({ turn,products,refresh }: { turn: ChatTurn } & SourceProps) {
         {turn.answer === null ? <div className="space-y-1 text-sm text-form-muted">
           {turn.workflow && <p className="font-medium">{labels[turn.workflow.stage]} · {routeLabel(turn.workflow.route)}</p>}
           <p>{turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : turn.workflow?.waiting && turn.status === "sending"
-            ? "T3 is waiting for input. Open T3 on the Mac to handle the request."
+            ? turn.workflow.inquiry ? (turn.workflow.inquiry.status === "open" ?
+                "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
+              "T3 is waiting for input. This request is only available in T3 on the Mac."
             : turn.canReplan ? "This step stopped before the Mac received it. Request a new plan to continue." : turnStatus[turn.status]}</p>
           {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
           {turn.workflow && turn.status === "uncertain" && <p>Check the original T3 task before starting any further work.</p>}

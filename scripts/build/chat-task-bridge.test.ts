@@ -119,6 +119,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   let selected={instanceId:"codex",model:"gpt-6.2-sol",options:{reasoningEffort:"medium"}};
   let task: Assignment;
   const logs:string[]=[];
+  let waiting=false, replies=0;
   async function call(tool:string,args:Record<string,unknown>) {
     const thread={threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode:"approval-required",
       interactionMode:"default",parentThreadId:null,settled:false,snoozed:false,latestRunId:run,
@@ -139,7 +140,25 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         assert.equal(args.threadId,threadId);
         if(args.modelSelection) selected=args.modelSelection as typeof selected;
         return {...thread,modelSelection:selected};
+      case "t3_pending_request":
+        assert.equal(args.threadId,threadId);
+        assert.equal(args.requestId,"private-request");
+        assert.ok(waiting);
+        if(args.action==="read") return {requestId:args.requestId,questions:[
+          {id:"private-field",header:"Scope",question:"Which page?",options:[
+            {label:"Home",description:"First page",value:"private-home"},
+            {label:"Work",description:"Other page",value:"private-work"},
+          ],allowCustomAnswer:false},
+          {id:"note",header:"Note",question:"What should change?",options:[]},
+        ]};
+        assert.equal(args.action,"respond");
+        assert.deepEqual(args.answers,{"private-field":"private-work",note:"Use compact cards"});
+        replies++;
+        waiting=false;
+        return {sequence:12};
       case "t3_thread_read":
+        if (waiting) return {thread:{...thread,status:"waiting",activeRunId:run,
+          pendingRequestCount:1,pendingQuestionRequestIds:["private-request"]}};
         if (preparing > 0) {
           assert.equal(count, 0);
           assert.equal(released, 0);
@@ -169,12 +188,21 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         return {threadId,runId:run,delivery:"started"};
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled, count===3 ? true : undefined);
+        if (count===1 && !replies) {
+          waiting=true;
+          return {runId:run,status:"waiting",timedOut:false};
+        }
         return {runId:run,status:"completed",timedOut:false};
       default:throw Error(tool);
     }
   }
   async function relay(input: RelayRequest) {
     if(input.action==="poll")return task;
+    if(input.action==="heartbeat"){
+      assert.ok(input.inquiry);
+      assert.doesNotMatch(JSON.stringify(input),/private-/);
+      return {ok:true,ref:input.inquiry.ref,answers:[[1],"Use compact cards"]};
+    }
     if(input.action==="release"){ released++; return {prompt:"approved"}; }
     if(input.action==="finish"){
       assert.equal(input.thread,threadId);
@@ -192,6 +220,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   }
   for(let i=0;i<4;i++) await poll(current);
   assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
+  assert.equal(replies,1);
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
   mismatch=true;

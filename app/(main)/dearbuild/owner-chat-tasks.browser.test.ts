@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
 import { randomUUID } from "node:crypto";
 import { reportText, routeIds, type Report } from "@/lib/build/chat-task";
+import { inspectInquiry } from "../../../scripts/build/chat-inquiry";
 import { open } from "./offline-browser";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -29,12 +30,12 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const prepare = (input: unknown) => setup.POST(request({ url: origin + "/api/build/pilot-setup", headers, body: JSON.stringify(input) }));
   const { digest, decisions } = await (await prepare({ action: "preview" })).json();
   assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
-  async function relay(input: unknown) {
+  async function relay(input: unknown, status=200) {
     const response = await worker.POST(new Request(origin + "/api/build/chat-relay", {
       method: "POST",
       headers: { host: "estio.co", authorization: "Bearer " + secret, "content-type": "application/json" }, body: JSON.stringify(input)
     }));
-    assert.equal(response.status, 200);
+    assert.equal(response.status, status);
     return response.json();
   }
   const poll = { action: "poll", planner:true, taskProtocol:2, models: [model, "gpt-6.3-astra"], routes: routeIds };
@@ -47,12 +48,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],
     ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
   ]);
+  let answerPosts=0;
   const { page } = await open(t, {
     width: 390, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(), headers, body: incoming.postData() }));
+      if (incoming.postDataJSON()?.action==="answer-question" && ++answerPosts===1) {
+        assert.equal(response.status,200);
+        return route.abort("connectionreset");
+      }
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
@@ -75,6 +81,80 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       assert.match(prompt, /Keep one workspace for each business/);
       if (ticket.workflow.revising) assert.match(prompt, /Keep the two accounts separate/);
       assert.equal(ticket.workflow.guidance.match,"advisory");
+    }
+    if (thread === "fixture-thread" && !prior) {
+      const target={thread,turn:id,model:ticket.model,count:1,projectId:"project",run:"run",checkout:"/path",branch:"branch"};
+      let delivered=0;
+      const item=await inspectInquiry(target,async(name,args)=>{
+        assert.equal(args.threadId,thread);
+        if(name==="t3_thread_read")return {thread:{threadId:thread,projectId:"project",model:ticket.model,
+          providerInstanceId:"codex",activeRunId:"run",latestRunId:"run",worktreePath:"/path",branch:"branch",runCount:1,
+          parentThreadId:null,status:"waiting",settled:false,archived:false,snoozed:false,runtimeMode:"approval-required",
+          interactionMode:"default",pendingRequestCount:1,pendingQuestionRequestIds:["private-request"]}};
+        assert.equal(name,"t3_pending_request");
+        assert.equal(args.requestId,"private-request");
+        if(args.action==="read")return {requestId:args.requestId,questions:[
+          {id:"widths",header:"Layout",question:"Which screen sizes?",multiSelect:true,allowCustomAnswer:false,
+            options:[{label:"Phone",description:"390 px",value:"private-mobile"},{label:"Desktop",description:"1440 px"}]},
+          {id:"scope",header:"Context",question:"Which page?",options:[]}]};
+        assert.equal(args.action,"respond");
+        assert.deepEqual(args.answers,{widths:["private-mobile","Desktop"],scope:"The Platform overview only."});
+        delivered++;
+        return {sequence:4};
+      });
+      assert.ok(item);
+      const ask = {action:"heartbeat",id,claim,waiting:true,inquiry:item.offer};
+      assert.deepEqual(await relay(ask),{ok:true});
+      await page.clock.runFor(3500);
+      const send=button("Send answer to T3");
+      await send.waitFor();
+      assert.equal(await send.isEnabled(),false);
+      const answer={action:"answer-question",threadId:ticket.conversation,turnId:id,
+        ref:ask.inquiry.ref,answers:[[1],"The Platform overview only."]};
+      assert.equal((await post({...answer,ref:"2".repeat(64)})).status,409);
+      assert.equal((await post({...answer,answers:[[0,0],"No"]})).status,409);
+      assert.equal((await post({...answer,answers:[[2],"No"]})).status,409);
+      await page.getByRole("checkbox",{name:/Phone/}).check();
+      await page.getByRole("checkbox",{name:/Desktop/}).check();
+      const form=page.getByRole("form",{name:"Answer in DearBuild"});
+      const text=form.getByRole("textbox");
+      await text.fill("The Platform overview only.");
+      await page.clock.runFor(3500);
+      assert.equal(await text.inputValue(),"The Platform overview only.");
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await send.click();
+      await page.getByText(/Answer saved/).waitFor();
+      assert.equal(answerPosts,1);
+      assert.equal((await post(answer)).status,409);
+      const snapshot=await (await post({action:"read",threadId:ticket.conversation})).text();
+      assert.doesNotMatch(snapshot,/pendingReply|The Platform overview only|private-request|private-mobile/);
+      const receipts=await Promise.all([relay(ask),relay(ask)]);
+      assert.equal(receipts.filter(x=>x.answers).length,1);
+      const responses=await Promise.all(receipts.map(r=>item.respond(r)));
+      assert.equal(responses.filter(Boolean).length,1);
+      assert.equal(delivered,1);
+      assert.deepEqual(receipts.find(x=>x.answers)?.answers,[[0,1],"The Platform overview only."]);
+      assert.equal((await post(answer)).status,409);
+      await page.clock.runFor(3500);
+      await page.getByText(/Mac collected/).waitFor();
+      // The first reply can never be released to the new question.
+      const replacement={...ask,inquiry:{...ask.inquiry,ref:"2".repeat(64)}};
+      assert.deepEqual(await relay(replacement),{ok:true});
+      assert.equal((await post(answer)).status,409);
+      assert.equal((await post({...answer,ref:replacement.inquiry.ref})).status,200);
+      const next={...ask,inquiry:{...ask.inquiry,ref:"3".repeat(64)}};
+      assert.deepEqual(await relay(next),{ok:true});
+      const delayed={...answer,ref:next.inquiry.ref};
+      assert.equal((await post(delayed)).status,200);
+      sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '1 minute' WHERE id='${id}'`);
+      assert.equal((await post(delayed)).status,409);
+      assert.doesNotMatch(await (await post({action:"list"})).text(),/Answer in DearBuild|Mac to collect/);
+      assert.deepEqual(await relay(next),{ok:true});
+      assert.equal((await post(delayed)).status,200);
+      sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '1 minute' WHERE id='${id}'`);
+      assert.equal(await relay(poll),null);
+      assert.deepEqual(await relay(next),{ok:true});
+      await relay({action:"heartbeat",id,claim,waiting:false});
     }
     if (thread === "pause-fixture") {
       sql("-c", `UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '2 minutes'`);
@@ -409,7 +489,21 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal((await post(release)).status,409);
   assert.equal((await post(read)).status,200);
   process.env.DEARBUILD_CHAT_TASKS_ENABLED = "1";
+  await button("Home").click();
+  await question.fill("Check lost access");
+  await button("Start autonomous task").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const activeTurn=await relay(poll);
+  const binding={id:activeTurn.id,claim:activeTurn.claim};
+  await relay({...binding,action:"release",thread:"last-thread"});
+  const inquiry={ref:"a".repeat(64),fields:[{title:"Scope",question:"Which page?",multiple:false,custom:true,options:[]}]};
+  const beat={action:"heartbeat",...binding,waiting:true,inquiry};
+  await relay(beat);
+  const reply={action:"answer-question",threadId:activeTurn.conversation,turnId:binding.id,ref:inquiry.ref,answers:["Private answer"]};
+  assert.equal((await post(reply)).status,200);
   sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+  assert.equal((await post(reply)).status,403);
+  assert.deepEqual(await relay(beat,409),{error:"Relay unavailable"});
   assert.equal((await post(release)).status,403);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);

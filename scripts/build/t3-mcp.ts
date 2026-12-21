@@ -22,6 +22,7 @@ const tools = new Set([
   "t3_thread_send",
   "t3_thread_configure",
   "t3_thread_wait",
+  "t3_pending_request",
   "orchestrator_capabilities",
 ]);
 const credentialName = "t3-mcp-oauth.json";

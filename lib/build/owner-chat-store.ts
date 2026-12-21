@@ -1,4 +1,5 @@
 import "server-only";
+import { inquiryAnswers, validAnswers } from "./chat-inquiry";
 import { isDeepStrictEqual } from "node:util";
 import { studioNavigationPreference } from "./studio-preferences";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
@@ -80,6 +81,8 @@ function taskStatus(value: Turn["workflow"], status: string) {
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
   if (status === "sending") {
+    if (w.inquiry) return w.inquiry.status === "open" ? attention("Answer in DearBuild") :
+      {state:"running", label:w.inquiry.status === "queued" ? "Waiting for the Mac to collect your answer" : "Waiting for T3 to continue"};
     if (w.waiting) return attention("Check T3 on the Mac for input");
     if (w.paused) return {state:"running",label:"Pausing after this step"};
     const step = w.stage === "implement" ? "Implementing step " + (w.index+1) + " of " + w.steps.length
@@ -312,6 +315,21 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           AND policy=${config.policy} AND status='queued' AND claim IS NULL AND workflow IS NOT NULL`;
       requireCurrent(count === 1);
     }
+    if (input.action === "answer-question") {
+      // Exactly one answer set for the last live prompt. A browser retry
+      // after a lost response must read the task instead of answering twice.
+      const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
+          AND policy=${config.policy} AND status='sending' AND "t3Thread" IS NOT NULL
+          AND updated > clock_timestamp()-interval '45 seconds' FOR UPDATE`;
+      const prompt = turn?.workflow?.inquiry;
+      requireCurrent(turn && config.tasks && prompt?.status === "open" && turn.workflow?.waiting &&
+        prompt.ref === input.ref && validAnswers(prompt.fields,input.answers) && await authorized(tx,turn,config));
+      await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=
+        jsonb_set(workflow,'{inquiry,status}','"queued"'::jsonb) ||
+        jsonb_build_object('pendingReply',${JSON.stringify(input.answers)}::jsonb)
+        WHERE id=${turn.id}::uuid`;
+    }
     if (input.action === "pause") {
       // Serialize with finish. A late pause cannot cancel an already started successor.
       const count = await tx.$executeRaw`UPDATE "BuildChatTurn"
@@ -344,7 +362,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date; currentTask: Turn["workflow"]; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated, "currentTask", delivery FROM (
         SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
-          first_value(workflow) OVER latest AS "currentTask",
+          first_value(CASE WHEN updated <= clock_timestamp()-interval '45 seconds'
+            THEN workflow - 'pendingReply' - 'inquiry' ELSE workflow - 'pendingReply' END) OVER latest AS "currentTask",
           first_value(CASE
             WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
             WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
@@ -353,7 +372,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1 ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 50`;
     const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "evidence" | "app">[]>`
-      SELECT id,question,answer,created,workflow,evidence,app,CASE
+      SELECT id,question,answer,created,
+        CASE WHEN updated <= clock_timestamp()-interval '45 seconds' THEN workflow - 'inquiry' - 'pendingReply'
+          ELSE workflow - 'pendingReply' END AS workflow,evidence,app,CASE
         WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
         WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
         ELSE status END AS status FROM "BuildChatTurn"
@@ -406,6 +427,10 @@ export async function relayChat(input: RelayRequest, config: Policy) {
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     if (input.action === "poll") {
+      // Discard stranded replies even if the Mac stopped between collection polls.
+      await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow - 'inquiry' - 'pendingReply'
+        WHERE "projectId"=${project} AND status='sending' AND workflow ? 'pendingReply'
+          AND updated <= clock_timestamp()-interval '45 seconds'`;
       const models = config.models.filter(m => input.models.includes(m));
       requireCurrent(models.length);
       const choices = config.tasks && input.planner && input.taskProtocol === 2 ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
@@ -443,18 +468,46 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     requireCurrent(turn.status === "sending");
     if (input.action === "stop") {
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET status=${turn.t3Thread ? "uncertain" : "blocked"},
+        workflow=workflow - 'inquiry' - 'pendingReply' - 'waiting',
         updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
       return { ok: true };
     }
     requireCurrent(await authorized(tx, turn, config));
     if (input.action === "heartbeat") {
       requireCurrent(turn.t3Thread && (turn.workflow || input.waiting === undefined));
+      const offer = input.inquiry;
+      const previous = turn.workflow?.inquiry;
+      let prompt: Workflow["inquiry"];
+      let answers: ReturnType<typeof inquiryAnswers.parse> | undefined;
+      if (offer) {
+        requireCurrent(input.waiting && turn.workflow && ["plan","implement","verify"].includes(turn.workflow.stage));
+        if (previous?.ref === offer.ref) {
+          requireCurrent(isDeepStrictEqual(offer.fields,previous.fields));
+          prompt = previous;
+          if (previous.status === "queued") {
+            const [live]=await tx.$queryRaw<{fresh:boolean}[]>`SELECT updated > clock_timestamp()-interval '45 seconds' AS fresh
+              FROM "BuildChatTurn" WHERE id=${turn.id}::uuid`;
+            if (!live.fresh) {
+              prompt={...offer,status:"open"};
+            } else {
+              answers = inquiryAnswers.parse((turn.workflow as {pendingReply?: unknown}).pendingReply);
+              requireCurrent(validAnswers(previous.fields,answers));
+              if (turn.workflow.guidance) requireCurrent(turn.workflow.guidance.version ===
+                await guidanceVersion(tx,project,turn.app,turn.productId));
+              prompt = {...previous,status:"released"};
+            }
+          }
+        } else prompt = {...offer,status:"open"};
+      }
+      // Clear any reply when the live question changes. Consume before
+      // returning bytes to the Mac. Never resend after an uncertain result.
+      const fields = {waiting:input.waiting || undefined,inquiry:prompt};
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET updated=clock_timestamp(),
-        workflow=CASE WHEN ${!!input.waiting} THEN workflow || '{"waiting":true}'::jsonb ELSE workflow - 'waiting' END
+        workflow=(workflow - 'waiting' - 'inquiry' - 'pendingReply') || ${JSON.stringify(fields)}::jsonb
         WHERE id=${turn.id}::uuid`;
       await tx.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()
         WHERE "projectId"=${project} AND policy=${config.policy}`;
-      return { ok: true };
+      return answers && offer ? { ok:true, ref:offer.ref, answers } : { ok: true };
     }
     if (input.action === "release") {
       requireCurrent(!turn.t3Thread);
@@ -486,12 +539,13 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     requireCurrent(turn.t3Thread === input.thread);
     let completed: Workflow | undefined;
     if (turn.workflow) {
-      const w = workflow.parse(turn.workflow);
+      const {pendingReply: _unused, ...stored} = turn.workflow as Workflow & {pendingReply?:unknown};
+      const w = workflow.parse(stored);
       requireCurrent(input.completion && reportText(input.completion.result) === input.answer);
       const { result, head } = input.completion;
       requireCurrent(validatePlan(w, result));
       if (w.stage !== "plan" || w.revising) requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
-      completed = { ...w, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
+      completed = { ...w, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     if (completed?.guidance && completed.stage !== "ship" &&
         completed.guidance.version !== await guidanceVersion(tx, project, turn.app, turn.productId))

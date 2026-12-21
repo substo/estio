@@ -1,3 +1,4 @@
+import { inquiryView } from "./chat-inquiry";
 import { z } from "zod";
 
 // The server and Mac must also admit every selected route. Never substitute a model.
@@ -55,6 +56,7 @@ export const workflow = z.object({
     match: z.enum(["explicit","advisory","none"]), count: z.number().int().nonnegative(),
     review: z.boolean(), difference:z.literal(true).optional(), requestedAutomaticPush:z.boolean().optional()
   }).strict().optional(),
+  inquiry: inquiryView.optional(),
   guidanceChanged: z.literal(true).optional(),
   revising: z.literal(true).optional(), waiting: z.literal(true).optional(), paused: z.literal(true).optional(),
   candidates: z.array(route).min(1).max(6).optional(), modelPlan: modelPlan.optional(),

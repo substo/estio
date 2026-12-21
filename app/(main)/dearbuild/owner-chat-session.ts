@@ -161,6 +161,33 @@ export function useOwnerChatSession() {
     }, id);
   }
 
+  function answer(threadId:string, turnId:string, ref:string, answers:Extract<ChatRequest,{action:"answer-question"}>["answers"]) {
+    return run("answer-question", async signal => {
+      setNotice("");
+      try {
+        const data = await request({action:"answer-question", threadId, turnId, ref, answers},signal);
+        apply(data,threadId);
+        watchAnswer(threadId,data.thread);
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        // A lost response can follow a committed answer. Read before
+        // making another action available. Never retry the answer here.
+        try {
+          const data = await request({action:"read", threadId},signal);
+          apply(data,threadId);
+          watchAnswer(threadId,data.thread);
+          const inquiry = data.thread?.turns.at(-1)?.workflow?.inquiry;
+          if (inquiry?.ref!==ref || inquiry.status==="open")
+            setNotice("The task changed or your answer was not confirmed. Check the latest question.");
+        } catch (readError) {
+          if (signal.aborted || isDenied() || disabled(readError)) return;
+          setThreads(current=>({...current,[threadId]:null}));
+          setNotice("Couldn’t confirm your answer. Check the task before answering again.");
+        }
+      }
+    },threadId);
+  }
+
   function pause(threadId: string, turnId: string, action: "pause" | "cancel" = "pause") {
     return run(action, async signal => {
       setNotice("");
@@ -276,5 +303,5 @@ export function useOwnerChatSession() {
   }, [apply, disabled, isDenied, request, run, watch]);
 
   return { snapshot, availability, threads, busy, recovery: !!recovery, notice,
-    watching: watch?.id, refresh, read, send, decline, pause, checkSend };
+    watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend };
 }
