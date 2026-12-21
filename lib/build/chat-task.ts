@@ -17,6 +17,8 @@ export const defaults: Preferences = { plan: "sol-medium", easy: "sol-low", stan
 export const taskOptions = z.object({
   models: preferences, mode: z.enum(["review", "auto"]), push: z.boolean(),
   execution: z.enum(["single", "steps", "agents", "adaptive"]),
+  maxSteps: z.number().int().min(1).max(6).optional(),
+  independent: z.literal(true).optional(),
 }).strict();
 export type TaskOptions = z.infer<typeof taskOptions>;
 export const revision = z.string().regex(/^[a-f0-9]{40}$/);
@@ -33,7 +35,7 @@ export function plannedRoutes(plan: ModelPlan) {
   return [...plan.steps.map(s => s.route), plan.verify.route];
 }
 export const report = z.object({
-  ok: z.boolean(), what: brief, why: brief, how: brief, checks: brief, steps: z.array(step).max(6), modelPlan: modelPlan.optional(),
+  question: brief.optional(), ok: z.boolean(), what: brief, why: brief, how: brief, checks: brief, steps: z.array(step).max(6), modelPlan: modelPlan.optional(),
 }).strict();
 export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
@@ -64,6 +66,8 @@ export const labels = {
 };
 export function validatePlan(w: Workflow, result: Report) {
   const plan = result.modelPlan;
+  if (result.question && (result.ok || w.stage === "ship" || w.stage === "push")) return false;
+  if (result.steps.length > (w.options.maxSteps ?? 6)) return false;
   if (w.stage !== "plan") return !plan && !result.steps.length;
   if (!result.ok) return !plan && !result.steps.length;
   if (!result.steps.length || (w.options.execution === "single" && result.steps.length !== 1)) return false;
@@ -110,6 +114,7 @@ export function advance(command: Command, prior?: Workflow, automatic = false): 
   if (command.stage === "plan" && !automatic && command.reviseFrom) {
     const expected = prior && revisionRequest(prior);
     if (!prior || !expected || expected.stage !== "plan" || command.reviseFrom !== expected.reviseFrom ||
+        command.options.independent !== prior.options.independent || command.options.maxSteps !== prior.options.maxSteps ||
         command.options.mode !== "review" || command.options.push || command.options.execution !== "adaptive" ||
         Object.keys(defaults).some(k => command.options.models[k as keyof Preferences] !== prior.options.models[k as keyof Preferences]))
       throw Error("Revision needs the current task and a new review");
@@ -141,5 +146,5 @@ export function taskText(w: Workflow) {
 }
 export function taskBranch(conversation: string) { return "t3/dearbuild-" + conversation; }
 export function reportText(result: Report) {
-  return [result.what, result.why, result.how, result.checks, ...result.steps.map((s, i) => (i + 1) + ". " + s.title)].join("\n");
+  return [result.what, result.why, result.how, result.checks, ...(result.question ? [result.question] : []), ...result.steps.map((s, i) => (i + 1) + ". " + s.title)].join("\n");
 }

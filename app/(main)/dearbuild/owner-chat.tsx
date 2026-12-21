@@ -59,6 +59,8 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const session = useOwnerChatSession();
   const [mode, setMode] = useState<Mode>("ask");
   const [defaultMode, setDefaultMode] = useState<Mode>("ask");
+  const [maxSteps, setMaxSteps] = useState(6);
+  const [independent, setIndependent] = useState(false);
   const [push, setPush] = useState(false);
   const [savedModels, saveModels] = useState<Preferences>(defaults);
   const choices = session.snapshot?.routes ?? [];
@@ -77,6 +79,9 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
 
   useEffect(() => {
     try {
+      const limit = Number(localStorage.getItem("dearbuild.stepLimit"));
+      if (Number.isInteger(limit) && limit >= 1 && limit <= 6) setMaxSteps(limit);
+      setIndependent(localStorage.getItem("dearbuild.independent") === "1");
       const parsed = preferences.safeParse(JSON.parse(localStorage.getItem("dearbuild.reasoning") ?? "null"));
       if (parsed.success) saveModels(parsed.data);
     } catch { /* No durable storage. */ }
@@ -133,7 +138,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   function start() {
     if (!canSend || !edition || !currentModel || !canSubmit(draft) || (context && !isInEdition(context, edition))) return;
     const input = chatRequest.safeParse({
-      ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, push: mode === "auto" && push } } }),
+      ...(mode === "ask" ? {} : { task: { stage: "plan", planner: true, options: { execution: "adaptive", models: savedModels, mode, ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), push: mode === "auto" && push } } }),
       action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question: draft,
       app: edition, product: context ? { id: context.id, revision: context.revision } : null, model: currentModel,
     });
@@ -250,6 +255,9 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         }}>
         <ModeOptions />
       </select>}
+      {task && (independent || maxSteps < 6) && <p className="text-sm text-form-muted">
+        Up to {maxSteps} implementation {maxSteps === 1 ? "step" : "steps"}{independent && " · Fresh reviewer requested"}
+      </p>}
       {task && <TaskSettings auto={mode === "auto"} push={push} setPush={setPush} />}
       {!task && models.length > 0 && <select required aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
@@ -333,6 +341,19 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       {defaultMode === "auto" && <p>Starting an autonomous task authorizes edits, local commits and verification. Push stays off unless selected for that task.</p>}
       <h3 className="font-semibold">Reasoning preferences</h3>
       <p className="text-sm text-form-muted">This browser saves your preferences. The planning model chooses the steps, subagents and available models for each task.</p>
+      <label className="fm-label">Maximum implementation steps per plan
+        <select className="fm-field" value={maxSteps} onChange={event => {
+          setMaxSteps(Number(event.target.value));
+          try { localStorage.setItem("dearbuild.stepLimit",event.target.value); } catch { /* Tab only. */ }
+        }}>
+          {[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1"
+        checked={independent} onChange={event => {
+          setIndependent(event.target.checked);
+          try { localStorage.setItem("dearbuild.independent",event.target.checked ? "1" : "0"); } catch { /* Tab only. */ }
+        }} />Request a fresh review agent for verification. This uses an extra model call.</label>
       <ModelGrid choices={choices} models={savedModels} set={models => {
         saveModels(models);
         try { localStorage.setItem("dearbuild.reasoning", JSON.stringify(models)); } catch { /* This session only. */ }

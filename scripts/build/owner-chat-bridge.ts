@@ -209,7 +209,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
-          ...(w && delegatedStep(w) ? { untilDelegatedWorkSettled: true } : {}) }));
+          ...(w && (delegatedStep(w) || (w.stage === "verify" && w.options.independent)) ? { untilDelegatedWorkSettled: true } : {}) }));
       if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
         await relay({ action: "heartbeat", ...ticket, ...(w ? { waiting: result.status === "waiting" } : {}) });
         if (!result.timedOut) await sleep(10000);

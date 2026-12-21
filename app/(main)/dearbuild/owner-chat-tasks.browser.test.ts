@@ -89,7 +89,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     }
     const result: Report = { ok, what: "Completed " + stage, why: "Benefit", how: "Method", checks: "Tests",
       steps: [] };
-    if (stage === "plan") {
+    if (stage === "plan" && !ok) {
+      assert.match(prompt, /one short question/);
+      result.question = "Which pages should I include?";
+    } else if (stage === "plan") {
       assert.match(prompt, /Choose the implementation models/);
       assert.match(prompt, /sol-medium/);
       assert.match(prompt, /delegate=true/);
@@ -312,6 +315,25 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const updated = await complete("plan",a);
   assert.equal(updated.workflow.guidance.count,2);
   assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
+  await button("Home").click();
+  await combo("Task mode").selectOption("review");
+  await question.fill("Update the layout");
+  await button("Create plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  thread = "clarification-fixture";
+  prior = "";
+  const clarification = await complete("plan",a,false);
+  await page.clock.runFor(3500);
+  await button("Answer question").click();
+  await page.getByLabel("Your answer", {exact:true}).fill("Platform overview only.");
+  await button("Answer and replan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const answered = await complete("plan",a);
+  assert.equal(clarification.conversation,answered.conversation);
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
+  await button("Approve plan and models").waitFor();
   const read = {action:"read", threadId:third.conversation};
   const recorded = await (await post(read)).json();
   assert.deepEqual(recorded.thread.turns.map((t: {workflow:{stage:string}}) => t.workflow.stage), ["plan","implement","verify","push"]);

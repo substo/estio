@@ -39,7 +39,8 @@ export function TaskReport({ w }: { w: Workflow }) {
     <p className="font-semibold">{labels[w.stage]} · {routeLabel(w.route)}{w.automatic && " · Automatic"}</p>
     {result && <>
       {w.declined && <strong>Plan declined. No changes started.</strong>}
-      {!result.ok && <strong>Stopped for review</strong>}
+      {result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
+        <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>}
       {w.guidanceChanged ? <p role="alert">Product guidance changed. Request a revised plan before continuing.</p>
         : w.guidance?.review ? <p role="alert">Check product guidance before continuing. Clarify the feature in a revised plan.</p>
         : w.stage === "plan" && w.guidance?.label && <p className="text-form-muted">
@@ -66,7 +67,7 @@ export function TaskReport({ w }: { w: Workflow }) {
           })}
         </ol>
         <div>
-          <p className="font-medium">Verification · {routeLabel(w.modelPlan?.verify.route ?? w.options.models.verify)}</p>
+          <p className="font-medium">Verification · {routeLabel(w.modelPlan?.verify.route ?? w.options.models.verify)}{w.options.independent && " · Fresh reviewer"}</p>
           {w.modelPlan && <p className="text-form-muted">{w.modelPlan.verify.reason}</p>}
         </div>
       </div>}
@@ -84,21 +85,21 @@ export function TaskAction({ w, choices, disabled, submit, decline }: {
   if (!request) return <NextAction {...{w, choices, disabled, submit, decline}} />;
   if (!editing) return <div className="space-y-2">
     <NextAction {...{w, choices, disabled, submit, decline}} />
-    <FormButton size="sm" onClick={() => edit(true)}>{w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
+    <FormButton size="sm" onClick={() => edit(true)}>{w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
   </div>;
   const available = choices.includes(w.options.models.plan);
   return <form className="space-y-3 rounded-xl bg-form-soft p-3 text-sm" onSubmit={event => {
     event.preventDefault();
     if (available && !disabled && note.trim()) submit(request, note);
   }}>
-    <label className="fm-label">What should change?
+    <label className="fm-label">{w.result?.question ? "Your answer" : "What should change?"}
       <textarea className="fm-field mt-1 min-h-24 w-full" value={note} maxLength={8000}
         onChange={event => setNote(event.target.value)} autoFocus />
     </label>
     <p>AI will revise the plan in this chat. Review the new steps and models before any further edits.</p>
     {!available && <p role="status">The original planning model is unavailable.</p>}
     <div className="flex flex-wrap gap-2">
-      <FormButton variant="primary" type="submit" size="sm" disabled={disabled || !available || !note.trim()}>Revise plan</FormButton>
+      <FormButton variant="primary" type="submit" size="sm" disabled={disabled || !available || !note.trim()}>{w.result?.question ? "Answer and replan" : "Revise plan"}</FormButton>
       <FormButton type="button" size="sm" onClick={() => edit(false)}>Cancel</FormButton>
     </div>
   </form>;

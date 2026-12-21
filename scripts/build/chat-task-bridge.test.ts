@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
-import { advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
+import { revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { runChatPoll } from "./owner-chat-bridge";
@@ -66,6 +66,23 @@ test("Planner choices must cover all steps and use the admitted catalog",()=>{
   assert.equal(validatePlan(w,{...response,steps:response.steps.slice(1)}), false);
   assert.equal(validatePlan({...w,stage:"verify"},{...response,steps:[]}), false);
   assert.equal(validatePlan(w,{...response,ok:false}), false);
+});
+
+test("A clarification stops automatic work. An answer keeps the step limit and requires new consent", () => {
+  const w = planned();
+  w.options = {...w.options, maxSteps:1, independent:true};
+  assert.equal(validatePlan(w,response),false);
+  const a = "a".repeat(40);
+  const answer = { ...response, steps:[], modelPlan:undefined, question:"Which page?", ok:false };
+  const stopped = {...w,...taskResult(w,"","",a,a,JSON.stringify(answer))};
+  assert.equal(nextCommand(stopped),undefined);
+  assert.equal(validatePlan(w,{...answer,ok:true}),false);
+  assert.equal(validatePlan({...w,stage:"push"},answer),false);
+  const revised = advance(revisionRequest(stopped)!,stopped);
+  assert.equal(revised.options.mode,"review");
+  assert.equal(revised.options.maxSteps,1);
+  assert.equal(revised.options.independent,true);
+  assert.equal(revised.options.push,false);
 });
 
 test("Changed effort, runtime or invalid evidence stops the task",async () => {
