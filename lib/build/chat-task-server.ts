@@ -103,18 +103,24 @@ function publishedCommits(trail: ReleaseTrail) {
 
 export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publishedCommits(trail)) {
   const { releases, parents } = trail;
-  const newest = new Map<string, string>();
-  const tasks = rows.flatMap(row => {
-    const w = workflow.parse(row.workflow);
+  // The edit supplies the description. Display the time of the successful
+  // action that supplied the status, even when timestamps tie.
+  const rank = { ship: 3, push: 2, implement: 1, verify: 0, plan: 0 };
+  const ordered = rows.map(row => ({row, w: workflow.parse(row.workflow)}))
+    .sort((a,b) => b.row.updated.getTime() - a.row.updated.getTime() || rank[b.w.stage] - rank[a.w.stage]);
+  const newest = new Map<string, {stage: string; at: Date}>();
+  const tasks = ordered.flatMap(({row, w}) => {
     if (!w.result?.ok || !w.head) return [];
     // Two conversations can start from the same head. Only the matching
     // task can attest a branch push or a request to release that change.
     const taskKey = row.threadId + "/" + w.head;
-    if (!newest.has(taskKey)) newest.set(taskKey, w.stage);
+    if (!rank[w.stage]) return [];
+    const action = newest.get(taskKey) ?? { stage: w.stage, at: row.updated };
+    newest.set(taskKey, action);
     if (w.stage !== "implement") return [];
     const { what, why, how, checks } = w.result;
-    const verified = observed.get(w.head), state = newest.get(taskKey);
-    return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : row.updated.toISOString(),
+    const verified = observed.get(w.head), state = action.stage;
+    return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
       revision: w.head, what, why, how, checks,
       state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];

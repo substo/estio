@@ -489,7 +489,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const recent = config.tasks && !pendingRead && !activeOnly ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
       SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
         AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
-        ORDER BY updated DESC LIMIT 96`,
+        ORDER BY updated DESC, ordinal DESC, id LIMIT 96`,
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head : undefined) : undefined;
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
