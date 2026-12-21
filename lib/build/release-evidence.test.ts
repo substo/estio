@@ -393,4 +393,9 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(exact.find(c=>c.revision===branch)?.state,"published");
   const missing = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map(),partial:true});
   assert.equal(missing.find(c=>c.revision===branch)?.state,"requested");
+  const history=Array.from({length:48},(_,index)=>({...other,revision:index.toString(16).padStart(40,"0")}));
+  const full=api.projectChanges(rows,{releases:history,parents:new Map(),partial:true});
+  assert.equal(full.length,24);
+  assert.equal(full.at(-1)?.revision,branch);
+  assert.equal(full.at(-1)?.state,"requested");
 });

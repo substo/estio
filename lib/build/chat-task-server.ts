@@ -70,7 +70,8 @@ const accepted = [
 ];
 type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown };
 export async function changes(rows: Row[]) {
-  return projectChanges(rows, await readReleaseTrail());
+  const trail = await readReleaseTrail();
+  return { entries: projectChanges(rows,trail), partial: trail.partial || !trail.parents.size || rows.length >= 96 };
 }
 
 export function projectChanges(rows: Row[], trail: ReleaseTrail) {
@@ -100,7 +101,13 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail) {
       revision: w.head, what, why, how, checks,
       state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];
   });
-  const historical = accepted.filter(c => !tasks.some(t => t.revision === c.revision));
+  const historical = accepted.filter(c => !tasks.some(t => t.revision === c.revision)).map(c => {
+    // Bootstrap descriptions are tied to the first occurrence. The manual
+    // acceptance time can be later than the manifest timestamp.
+    const occurrence = releases.findLast(r=>r.revision === c.revision && Date.parse(r.at)<=Date.parse(c.at));
+    return occurrence ? {...c,at:new Date(occurrence.at).toISOString(),publishedIn:c.revision,
+      serving:c.revision===releases[0]?.revision || parents.has(c.revision) ? true : parents.size ? false : undefined} : c;
+  });
   const others = releases.flatMap((release,i) => {
     if (tasks.some(t => t.publishedIn === release.revision && t.at === new Date(release.at).toISOString())) return [];
     if (historical.some(c => c.revision === release.revision && c.at === new Date(release.at).toISOString())) return [];
@@ -109,6 +116,9 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail) {
       how:"Published through the canonical release workflow.", checks:"The release record confirms publication. Feature behavior requires a separate check.",
       state:"published", serving:i===0, publishedIn:release.revision }];
   });
-  return [...tasks,...historical,...others].sort((a,b) =>
-    Number(b.state === "published") - Number(a.state === "published") || b.at.localeCompare(a.at)).slice(0,24);
+  // Reserve space for outstanding changes even on a busy release branch.
+  const pending = tasks.filter(t=>t.state !== "published").sort((a,b)=>b.at.localeCompare(a.at));
+  const delivered = [...tasks.filter(t=>t.state === "published"),...historical,...others]
+    .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,24-Math.min(8,pending.length));
+  return [...delivered,...pending.slice(0,24-delivered.length)];
 }

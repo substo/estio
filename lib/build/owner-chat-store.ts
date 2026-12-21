@@ -328,7 +328,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
-      online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent } : {}),
+      online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery) : undefined })),
       thread: selected ? { id: selected, turns: turns.map(({evidence,app,...t}) => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString(),

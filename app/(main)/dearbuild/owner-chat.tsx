@@ -233,6 +233,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
   </section>;
 
   if (view === "work") return <>{taskList}{session.snapshot?.changes && <RecentChanges
+    partial={session.snapshot.releaseHistoryPartial} refresh={()=>void session.refresh()} busy={!!session.busy}
     changes={session.snapshot.changes.filter(c => !app || c.app === "both" || c.app === app)}
     open={id => {
       const chat = session.snapshot?.threads.find(t => t.id === id);
