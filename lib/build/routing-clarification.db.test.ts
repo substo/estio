@@ -237,6 +237,67 @@ test("one original owner clarifies one current Library request, offline", { skip
   const final = await state();
   assert.deepEqual(final[3], before[3]);
   assert.deepEqual(final.slice(5), before.slice(5));
+
+  await t.test("explicit confirmation stages one conditional reference and rolls back a refusal",async()=>{
+    const {associationUrl}=await import("../auth/association-request");
+    const {reviewHandoff}=await import("./routing-handoff");
+    const auth={...entry,request:new Request(associationUrl,{method:"POST",headers:entry.request.headers})};
+    const f=issue([[talk,first],[second,other],[third,"Keep captions"]],3);
+    const input=f.request;
+    run("CREATE TABLE private_outbox (attempt uuid PRIMARY KEY, ref text NOT NULL)");
+    let accept=false,stages=0,limitPerDay=0;
+    const service=reviewHandoff(f.readers,{
+      authorize:async scope=>{
+        assert.equal(scope.talkId,talk.id);
+        assert.equal(scope.classificationRevision,3);
+        return {historyProofId:randomUUID(),expires:Date.now()+10000,limitPerDay};
+      },
+      async stage(tx,scope,op,ref) {
+        stages++;
+        assert.equal(scope.previousRun,"run-1");
+        assert.deepEqual(JSON.parse(ref),{kind:"library-request-reference",...event,classificationRevision:3});
+        await tx.$executeRaw`INSERT INTO private_outbox VALUES(${op.attempt.attemptId}::uuid,${ref})`;
+        return accept;
+      },
+    });
+    async function select() {
+      const shown=await service.compare(input,auth);
+      assert.ok(shown && typeof shown!=="string" && shown.advice==="outcome");
+      const choice=shown.choices.find(c=>c.purpose===first)!.choice;
+      const offer=await service.choose(input,auth,{choice});
+      assert.ok(offer && typeof offer!=="string" && "confirmation" in offer);
+      return {action:"confirm-reference",confirmation:offer.confirmation};
+    }
+    const confirm=(value:unknown)=>service.confirm(input,auth,value);
+    const count=()=>run("SELECT count(*) FROM private_outbox");
+    const unused=await select();
+    assert.equal(await confirm({...unused,threadId:"other"}),"held");
+    assert.equal(await confirm(unused),"held");
+    const stale=await select();
+    f.history.value="possible-send";
+    assert.equal(await confirm(stale),"held");
+    f.history.value="verified-unsent";
+    assert.equal(await confirm(await select()),"held");
+    limitPerDay=1;
+    run('UPDATE "BuildControl" SET paused=true');
+    await assert.rejects(confirm(await select()),BuildForbidden);
+    assert.equal(stages,0);
+    run('UPDATE "BuildControl" SET paused=false');
+    await assert.rejects(confirm(await select()),BuildForbidden);
+    assert.equal(stages,1);
+    assert.equal(count(),"0");
+    assert.equal(await db.buildRoutingAttempt.count(),0);
+    accept=true;
+    const ok=await select();
+    const results=await Promise.all([confirm(ok),confirm(ok)]);
+    assert.deepEqual(results.sort(),["held","queued"]);
+    assert.equal(count(),"1");
+    assert.equal(await db.buildRoutingAttempt.count(),1);
+    assert.equal(await db.buildRoutingReceipt.count(),0);
+    assert.deepEqual(await service.compare(input,auth),{advice:"delivery"});
+    assert.equal(await db.buildJob.count(),0);
+    assert.deepEqual((await state())[3],before[3]);
+  });
   assert.deepEqual(forbidden, []);
   assert.equal(network.mock.callCount(), 0);
 });

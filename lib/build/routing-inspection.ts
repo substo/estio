@@ -21,7 +21,7 @@ const candidate = z.object({
 }).strict();
 export type RoutingCandidate = z.infer<typeof candidate>;
 
-type Control = { profiles: unknown; worker: { catalog?: unknown }; versions: string[] };
+type Control = { paused: boolean; profiles: unknown; worker: { catalog?: unknown }; versions: string[] };
 
 function confirm(entry: ReviewHistoryEntry, input: RoutingCandidate, a: TalkInspection) {
   return withLibraryReviewIndex(entry, async (tx, scope, authority) => {
@@ -41,18 +41,25 @@ function confirm(entry: ReviewHistoryEntry, input: RoutingCandidate, a: TalkInsp
     const talk = work.status === "observed" && work.snapshot.conversations.find(c => c.talkId === talkId);
     if (!talk || talk.state === "error") throw new BuildForbidden();
 
+    const record = await lockedInspection(tx, projectId, talkId, subject, talk.state, a);
+    return { state: talk.state, versions: [...authority, notes[0].version, ...record.versions], work: talk.work };
+  });
+}
+
+export async function lockedInspection(tx: Pick<import("@prisma/client").Prisma.TransactionClient, "$queryRaw">,
+  projectId: string, talkId: string, subject: RoutingCandidate["subject"], state: string, a: TalkInspection) {
     // Compare the actual Talk with the private assignment. A reported thread
     // can veto this match even if it is absent from the open work window.
     const b = a.binding;
     const rows = await tx.$queryRaw<Control[]>`
-      SELECT c.profiles, ARRAY[t.xmin::text, c.xmin::text, r.xmin::text] AS versions,
+      SELECT c.paused, c.profiles, ARRAY[t.xmin::text, c.xmin::text, r.xmin::text] AS versions,
         (SELECT jsonb_object_agg(key, value) FROM jsonb_each(c.worker)
           WHERE key IN ('catalog','quotaBuckets','usage')) AS worker
       FROM public."BuildTalk" t
       JOIN public."BuildControl" c ON c."projectId" = t."projectId" AND c.id = 'build'
       JOIN public."BuildRepository" r ON r."projectId" = t."projectId" AND r.id = ${b.repositoryId}
       WHERE t."projectId" = ${projectId} AND r.identity = ${b.repository}
-        AND t.id = ${talkId} AND t."threadId" = ${a.threadId} AND t.state = ${talk.state}
+        AND t.id = ${talkId} AND t."threadId" = ${a.threadId} AND t.state = ${state}
         AND t.plan->'subject' = ${JSON.stringify(subject)}::jsonb
         AND NOT t.plan ?| ARRAY['executionJobId','subjectReview','archived']
         AND t.base = ${a.base} AND t.profile = ${JSON.stringify(a.profile)}::jsonb
@@ -75,8 +82,7 @@ function confirm(entry: ReviewHistoryEntry, input: RoutingCandidate, a: TalkInsp
       LIMIT 2 FOR SHARE OF t, c, r`;
     if (rows.length !== 1 || !catalogSpec.safeParse(rows[0].worker?.catalog).success ||
         !same(talkPolicy(rows[0]).pinned(a.profile), a.profile)) throw new BuildForbidden();
-    return { state: talk.state, versions: [...authority, notes[0].version, ...rows[0].versions], work: talk.work };
-  });
+    return rows[0];
 }
 
 const results = {

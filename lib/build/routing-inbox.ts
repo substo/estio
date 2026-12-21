@@ -188,3 +188,21 @@ export async function reconcileLibraryRouting(request: Request, eventId: string,
     throw new BuildForbidden();
   }
 }
+
+// Both the inbox and the conditional destination must commit in the same
+// transaction. Never call a remote sender or infer acceptance from a timeout.
+export async function stageRoutingReference(request: Request, raw:unknown, authority:string,
+  stage:(tx:Tx)=>Promise<boolean>) {
+  const op=attemptOperation.parse(raw);
+  if(op.history!=="verified-unsent" || op.attempt.previousReceiptId!==null) return false;
+  const run=await pinLibraryAssociationOwner(request);
+  return run(op.eventId,true,async(tx,note,author,project,current)=>{
+    if(current!==authority) throw new BuildForbidden();
+    const first=await observe(tx,note,author,project,{...op,action:"recover"});
+    if(first?.state!=="held") return false;
+    const saved=await observe(tx,note,author,project,op);
+    if(saved?.state!=="uncertain" || saved.attempt?.attemptId!==op.attempt.attemptId ||
+        !await stage(tx)) throw new BuildForbidden();
+    return true;
+  });
+}

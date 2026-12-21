@@ -192,13 +192,15 @@ export async function readRoutingOutcomeChoice(request: RoutingPreviewRequest, e
 
 // One private, short-lived instance per owner view. Only the opaque answer
 // crosses back. Neither the order nor the displayed text resolves a choice.
-export function createRoutingClarification(readers: ClarificationReaders) {
+type Recommendation = {comparison:Comparison;talkId:string};
+function clarification(readers: ClarificationReaders, remember?:(value:Recommendation|null)=>void) {
   const source = { kind: "owner", readers } as const;
   let generation = 0;
   let pending: { comparison: Comparison; choices: Map<string, string> } | undefined;
 
   async function review(request: RoutingPreviewRequest, entry: ReviewHistoryEntry, reply?: { raw: unknown }):
     Promise<RoutingClarification | "changed" | "busy" | null> {
+    remember?.(null);
     const current = ++generation;
     const previous = pending;
     pending = undefined;
@@ -225,6 +227,7 @@ export function createRoutingClarification(readers: ClarificationReaders) {
     if (answer && (advice === "suggest" || advice === "wait" || advice === "blocked")) {
       const selected = comparison.purposes.find(c => c.assignment.talkId === answer.talkId);
       if (!selected || ("talkId" in decision && decision.talkId !== answer.talkId)) return hold("stale-choice");
+      if (advice==="suggest") remember?.({comparison:structuredClone(comparison),talkId:answer.talkId});
       return { advice, purpose: selected.text };
     }
     return routingClarification.parse({ advice });
@@ -233,5 +236,51 @@ export function createRoutingClarification(readers: ClarificationReaders) {
   return {
     compare: (request: RoutingPreviewRequest, entry: ReviewHistoryEntry) => review(request, entry),
     choose: (request: RoutingPreviewRequest, entry: ReviewHistoryEntry, raw: unknown) => review(request, entry, { raw }),
+  };
+}
+
+export function createRoutingClarification(readers:ClarificationReaders) {
+  return clarification(readers);
+}
+
+// Server-only continuation. Ordinary comparison and choosing a purpose can
+// never authorize a send. A fresh confirmation repeats the complete inspection.
+export function createRoutingReview(readers:ClarificationReaders) {
+  let generation=0;
+  let pending:{selection:Recommendation;token:string;expires:number}|null=null;
+  const view=clarification(readers,value=>{
+    generation++;
+    pending=value ? {selection:value,token:randomUUID(),expires:Date.now()+60_000}:null;
+  });
+  return {
+    compare:view.compare,
+    async choose(input:RoutingPreviewRequest,entry:ReviewHistoryEntry,raw:unknown) {
+      const expected=generation+2;
+      const result=await view.choose(input,entry,raw);
+      if(!result || typeof result==="string" || result.advice!=="suggest") return result;
+      if(expected!==generation || !pending) return hold("stale-choice");
+      return {...result,confirmation:pending.token};
+    },
+    async consume(input:RoutingPreviewRequest,entry:ReviewHistoryEntry,raw:unknown) {
+      const held=pending;
+      if(!held) return null;
+      pending=null;
+      const current=++generation;
+      const reply=z.object({action:z.literal("confirm-reference"),confirmation:z.string().uuid()}).strict().safeParse(raw);
+      if(!reply.success || held.token!==reply.data.confirmation || held.expires<=Date.now()) return null;
+      const result=await compare(input,entry,{kind:"owner",readers},held.selection);
+      if(!result || typeof result==="string" || !("decision" in result) || result.decision.kind!=="suggest" ||
+          result.decision.talkId!==held.selection.talkId || generation!==current || held.expires<=Date.now()) return null;
+      const purpose=result.comparison.purposes.find(c=>c.assignment.talkId===held.selection.talkId);
+      if(!purpose) return null;
+      const {basis,authorId,sessionId}=result.comparison;
+      const currentEvidence=()=>{
+        if(generation!==current || held.expires<=Date.now()) return false;
+        const actual=check(basis,authorId,{kind:"owner",readers});
+        return !("advice" in actual) && same(actual.candidates.map(({assignment,text,revision})=>
+          ({assignment,text,revision})),held.selection.comparison.purposes);
+      };
+      return {purpose,basis,authorId,sessionId,currentEvidence};
+    }
   };
 }
