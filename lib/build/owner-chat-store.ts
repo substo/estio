@@ -436,6 +436,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     const preferences=await ownerDefaults(tx,o,config,input,choices,models);
     const selected = "threadId" in input ? input.threadId : null;
+    // Apply the owner boundary before grouping. A keyset only narrows that
+    // result. A selected detail can never displace a row in a browse page.
+    const browse = input.action === "browse" ? input : undefined;
+    const activeOnly = browse?.kind === "active";
+    if (activeOnly) requireCurrent(config.tasks);
+    const before = browse?.before;
     const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date; currentTask: Turn["workflow"]; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated, "currentTask", delivery FROM (
         SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
@@ -448,7 +454,16 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
             ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
-      ) visible WHERE ordinal=1 ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 50`;
+      ) visible WHERE ordinal=1
+        ${browse?.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}
+        ${before ? Prisma.sql`AND (last < ${new Date(before.updated)} OR
+          (last = ${new Date(before.updated)} AND "threadId" > ${before.id}::uuid))` : Prisma.empty}
+        ${activeOnly ? Prisma.sql`AND "currentTask" IS NOT NULL
+          AND NOT ("currentTask" @> '{"cancelled":true}' OR "currentTask" @> '{"declined":true}'
+            OR (delivery='answered' AND "currentTask" @> '{"stage":"ship","result":{"ok":true}}'))` : Prisma.empty}
+        ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 51`;
+    const more = threads.length > 50;
+    if (more) threads.pop();
     const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "evidence" | "app">[]>`
       SELECT id,question,answer,created,
         CASE WHEN updated <= clock_timestamp()-interval '45 seconds' THEN workflow - 'inquiry' - 'pendingReply' - 'waiting'
@@ -471,7 +486,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     // A long T3 run can have hundreds of status reads. Rebuild the release
     // history on explicit list refreshes and when the task settles.
     const pendingRead = input.action==="read" && (newest?.status==="queued" || newest?.status==="sending");
-    const recent = config.tasks && !pendingRead ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
+    const recent = config.tasks && !pendingRead && !activeOnly ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
       SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
         AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
         ORDER BY updated DESC LIMIT 96`,
@@ -479,6 +494,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
+      page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,recent?.wasPublished) : undefined })),

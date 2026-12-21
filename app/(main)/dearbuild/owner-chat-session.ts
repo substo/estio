@@ -329,6 +329,6 @@ export function useOwnerChatSession() {
     };
   }, [apply, disabled, isDenied, request, run, watch]);
 
-  return { snapshot, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
+  return { snapshot, request, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend };
 }

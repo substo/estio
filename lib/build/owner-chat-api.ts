@@ -19,7 +19,13 @@ export const taskDefaults = z.object({
 }).strict();
 const settingsVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export type TaskDefaults = z.infer<typeof taskDefaults>;
+const browse = z.object({
+  action: z.literal("browse"), kind: z.enum(["active", "chats"]), app: edition.nullable(),
+  before: z.object({ updated: z.string().datetime({precision:3}), id: uuid }).strict().nullable(),
+}).strict();
+export type BrowseChats = z.infer<typeof browse>;
 export const chatRequest = z.discriminatedUnion("action", [
+  browse,
   z.object({ action: z.literal("list"), preferences:z.literal(true).optional() }).strict(),
   z.object({ action:z.literal("save-preferences"), version:settingsVersion, settings:taskDefaults }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
@@ -60,6 +66,7 @@ const summary = z.object({
   model: chatModel, updated: z.string().datetime(),
 }).strict();
 export const chatSnapshot = z.object({
+  page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
   preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
   routes: z.array(route).max(6).optional(),
   releaseHistoryPartial: z.literal(true).optional(),

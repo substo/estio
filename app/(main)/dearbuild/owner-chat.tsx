@@ -11,6 +11,7 @@ import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
+import { useChatPages } from "./owner-chat-pages";
 import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
@@ -234,11 +235,13 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
   </>;
 
-  const tasks = (session.snapshot?.threads ?? []).filter(t => t.task && t.task.state !== "done" &&
+  const pages = useChatPages(session.snapshot, session.request,
+    view === "settings" ? undefined : view === "chats" ? "chats" : "active", view === "chats" ? undefined : app);
+  const tasks = pages.rows.filter(t => t.task && t.task.state !== "done" &&
     (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
     .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
       b.updated.localeCompare(a.updated));
-  const taskList = navigate && tasks.length > 0 && <section aria-label="Active tasks" className={view === "work" ? panel : "border-t border-form-line pt-3"}>
+  const taskList = navigate && (tasks.length > 0 || pages.error || pages.older) && <section aria-label="Active tasks" className={view === "work" ? panel : "border-t border-form-line pt-3"}>
     <h3 className="font-semibold">Active tasks</h3>
     <ul className="divide-y divide-form-line" aria-live="polite">
       {tasks.slice(0, view === "home" ? 2 : 50).map(t => <li key={t.id}>
@@ -256,9 +259,11 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         </button>
       </li>)}
     </ul>
-    {view === "home" && tasks.length > 2 && <FormButton size="sm" onClick={() => navigate("work")}>
-      See all {tasks.length} active tasks
+    {view === "home" && (tasks.length > 2 || pages.more) && <FormButton size="sm" onClick={() => navigate("work")}>
+      {pages.more ? "See all active tasks" : `See all ${tasks.length} active tasks`}
     </FormButton>}
+    {pages.older && !tasks.length && !pages.checking && !pages.error && <p>No older active tasks.</p>}
+    {(view === "work" || pages.error) && pages.controls}
   </section>;
 
   if (view === "work") return <>{taskList}{session.snapshot?.changes && <RecentChanges
@@ -486,7 +491,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     </section>;
   }
 
-  const conversations = [...session.snapshot?.threads ?? []].sort((a, b) => b.updated.localeCompare(a.updated));
+  const conversations = [...pages.rows]
+    .sort((a,b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
   return <section aria-label="Chats" className={`${panel} space-y-3`}>
     <h2 ref={headingRef} tabIndex={-1} className={heading}>Chats</h2>
     {notices}
@@ -502,8 +508,10 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
             void session.read(chat.id);
           }} data-chat-id={chat.id} />
       </li>)}
-    </ul> : session.availability === "ready" ? <EmptyState title="No conversations yet">Ask a question on Home to start a conversation.</EmptyState>
+    </ul> : pages.error || pages.checking ? null : pages.older ? <p>No older chats.</p>
+      : session.availability === "ready" ? <EmptyState title="No conversations yet">Ask a question on Home to start a conversation.</EmptyState>
       : <p role="status" className="text-sm text-form-muted">{status} {session.availability !== "checking" && "See Settings for connection details."}</p>}
+    {pages.controls}
   </section>;
 }
 
