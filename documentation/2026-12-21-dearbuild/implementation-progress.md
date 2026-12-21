@@ -1,0 +1,107 @@
+# DearBuild owner workflow · 21 December 2026
+
+This record follows the [owner audit](implementation-audit.md). It covers local changes after release 0eb3d9889. The serving application and Mac services still need a separate rollout. No test below can grant production access.
+
+## What the owner can do on this candidate
+
+1. Describe the outcome in Ask AI. Choose Review plan or Autonomous. Settings can limit the plan to one through six steps and request a fresh reviewer. The planner selects each step, model, effort and delegation within the allowed choices.
+2. Open the approved guidance under a reply. Inspect either the decision or its original feedback. A name match is advisory. Ambiguous scope requires clarification. Private comments and pending proposals stay outside the briefing.
+3. Answer a question or request a revision in the same conversation. The new plan needs fresh approval. Revisions retain the original checkout and comparison base. They clear automatic push.
+4. Cancel a queued step before the Mac claims it. Pause a running sequence after the current step. Reopen pending tasks from Home or Work. Use **Explain and replan** after a failed check.
+5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. Refresh the feed after an external release. Check behavior separately.
+6. On Platform, use the directory at phone width. Use an exact email to locate memberships in the selected edition. The action checks administrator access. The email stays out of URLs and response data.
+
+The [Library check](library-check.md) can compare signed operator observations with owner-confirmed criteria. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
+
+## Authority and recovery
+
+- When delivery stops before the Mac receives the prompt, an owner can request a new plan against the last real answer. The stopped turn stays in the journal. An uncertain delivery after release cannot use this action. The service reserves room for the planned steps, verification, push and release within 50 turns.
+- The relay advertises task protocol 2. Drain existing work before an upgrade. Install the web release first. Replace the idle relay next. An old Mac cannot claim a new task. Check the Mac connection and submit a supervised test after authorization.
+- A lost reply can leave an encrypted completion on the Mac. The next poll verifies the project and resubmits only the acknowledged work result. A fresh completion can advance a workflow only once. The local receipt expires after 15 minutes. A crash before completion capture still requires reconciliation. Never resend an uncertain action.
+- Recheck product guidance at approval and prompt release. Stop automatic progression when the approved journal changes. Free-text searches conservatively depend on every eligible product in the edition. Named selections depend on their own revision and journal.
+- T3 retains command approval authority. An ordinary clarification can return to the dashboard. Native permission prompts can still require the Mac. The reviewer request waits for delegated work. The parent model can be checked independently. The child's actual model and verification result still depend on T3 reporting.
+- Review mode requires a separate push. Autonomous mode can push a task branch when selected. Both require a fresh guarded deployment request. No owner preference in this change authorizes unattended production releases.
+- Publication evidence follows committed predecessor records. The candidate builds a Git parent graph with no file names, subjects or authors. It archives the graph only for a matching publication. The display checks up to 128 releases, four additional graphs and 96 recent task events. It shows at most 24 changes. Missing evidence can leave a task at its last confirmed step.
+- Preserve the new workflow reader on rollback. Older parsers can reject newer workflow records. Disable tasks and drain the relay before changing versions. Keep completed receipts and the release history.
+
+## Access switches
+
+The owner dashboard retains lookup-only authority. The switches below require server configuration. They default to off.
+
+| Switch | Additional ability | Existing limits |
+| --- | --- | --- |
+| DEARBUILD_OWNER_HISTORY_ENABLED | Open the author's original Studio Library comments | Requires the production review environment and enrolled owner. No writes. |
+| DEARBUILD_OWNER_ROUTING_READ_ENABLED | Check delivery and preview advice | Requires the history switch and the same original author. No send or permission to act. |
+| DEARBUILD_OWNER_COMPARISON_ENABLED | Compare two authorized Product observations | Requires the existing server-selected pair and verification key. No behavioral claim. |
+
+The full operator workspace can replace daily rotation with one evidence question. Choose a watched GitHub repository linked to a page and confirmed feature. The owner gives a specific question. All Build administrators can see it. No model runs on configuration. The existing worker must have read-only review capability, current capacity and an approved profile. The queue must be active.
+
+The service checks the local serving release, membership generation, confirmed links and recent source observation. The daily grant admits at most one job per UTC day. Each release, edition, feature, source digest and analysis version has one job key. A repeat check of unchanged content creates no new job. Research records include the dated source, digest and release. A changed source or revoked grant stops the lease at its next check. Earlier applications see this grant as disabled.
+
+The [reported selection components](../../app/%28main%29/_review/reported.tsx) now own the launcher and editor lifecycle for an authorized POST response. The private fixture supplies the host and render ID. The normal application still supplies no trusted POST evidence. Its Save path stays closed.
+
+## Independent projects
+
+[Operator rehearsal](project-rehearsal.md) covers two local repositories, isolated review access and signed requests. Production still enforces the single-project constraint. Neither external onboarding nor new consumer endpoints are active.
+
+## Remaining acceptance
+
+- Verify a real phone task through revision, approval, execution, failure recovery, review and canonical release. Test a real permission prompt. Never use a successful local fixture as permission to act.
+- Verify trusted original ingress, admission through deployment and rollback, private delivery to the real Library page and transaction roles. Leave live Save, filing, sharing and approval off until these checks pass.
+- Establish independent destination and outcome evidence before delivery. Record an explicit criterion and verify its actual behavior on the serving release. A source comparison or outside research alone cannot establish behavior.
+- Verify a second authorized repository, actual credentials and role isolation in a dedicated environment before any expansion.
+
+## Sharing and routing
+
+The [private guidance service](guidance-runtime.md) supplies separate sharing and review handlers in the full workspace. Both require explicit configuration and separate restricted database logins. The pilot lookup view cannot approve guidance from a private note. The owner writes a separate statement for the project. Acceptance needs a second decision.
+
+The optional [routing service](../../lib/build/routing-handoff.ts) checks the selected discussion twice. Selecting a purpose gives no permission to queue work. The separate confirmation expires in 60 seconds. The owner must still have the same access, filing, delivery history, destination and worker assignment. The project lock serializes the 24-hour attempt limit. The limit comes from the operator and cannot exceed 100 attempts.
+
+The [Saved comments view](../../app/%28main%29/dearbuild/review-note-delivery.tsx) requires a dedicated confirmation adapter. It can queue a reference. It cannot send the private comment, start work or mark a request delivered. A lost reply requires a delivery check. A rejected queue insert rolls back the attempt. The test destination uses a disposable outbox. The live application has no enrolled destination with an atomic comparison against the expected remote run. Leave dispatch off. A normal T3 message cannot replace that comparison.
+
+## Candidate regression checks
+
+The combined run passed 346 tests with zero skips. The separate routing browser run passed 16 tests with zero skips. The Python deployment guard passed 11 tests. These runs used disposable PostgreSQL, local repositories, offline Chrome and simulated authorities. They did not change production. The relay bundle compiled without installation. The deployment script passed its shell syntax check.
+
+Run from the candidate checkout. Set DEARBUILD_TEST_PG_BIN to a PostgreSQL 17 binary directory. Check for zero skipped tests.
+
+```bash
+export NODE_ENV=test
+export DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin
+node --import tsx --test --test-concurrency=1 \
+  lib/build/{library-check.db,owner-chat.db,owner-panels-api,owner-panels.db,agent-briefing.db,release-ancestry,release-evidence,release-impact-preview,routing-preview,routing-conditional-handoff.db,owner-lookup.db,review-history-api.db,publication-availability.db,publication-owner.db,publication-summary-api,publication-summary.db}.test.ts \
+  scripts/build/{chat-task-bridge,t3-mcp,projects/connector.db}.test.ts \
+  'app/(main)/dearbuild/'{owner-dashboard,owner-chat-journey,owner-chat,owner-chat-tasks,owner-panels,owner-lookup-journey,one-library-story}.browser.test.ts \
+  'app/(main)/admin/platform-entry.test.ts' \
+  scripts/{deploy-build-fingerprint,deploy-candidate,combined-release.contract}.test.cjs \
+  lib/build/{worker-leases.db,watch-research.db,daily-scope.db,watch-receipts.db,workspace-view,workspace-scope.db,routing-owner-status.db,routing-owner-status-api,routing-owner-preview-api}.test.ts \
+  'app/(main)/dearbuild/'{watch-research,release-status}.browser.test.ts \
+  scripts/build/projects/console.browser.test.ts \
+  lib/build/review-guidance-{http,owner}.db.test.ts \
+  lib/build/routing-{clarification,inspection,outcome-choice}.db.test.ts \
+  tests/dearbuild-capture/*.browser.test.ts
+node --import tsx --test --test-concurrency=1 'app/(main)/dearbuild/'routing-{clarification,choice-journey}.browser.test.ts
+python3 -B scripts/deploy-server-guard.test.py
+bash -n deploy-local-build.sh
+node_modules/.bin/esbuild scripts/build/owner-chat.ts --bundle --platform=node --format=cjs >/dev/null
+git diff --check 0eb3d9889
+```
+
+## Final focused reruns
+
+The 390 px chat journey reproduced loss of both approved decisions after a clarification and a stopped step. The server now retrieves the latest clarified search text from the same authorized conversation. It reads the current decisions again. The chat preserves the original full request. The regression and 21 other dashboard and relay checks passed.
+
+The [operator tool](library-check.md) now prepares the two redacted statements and assembles the signed result. The subsequent briefing, routing and proof run passed 25 tests. These reruns overlap the combined suite. Both had zero skips.
+
+```bash
+node --import tsx --test --test-concurrency=1 scripts/build/chat-task-bridge.test.ts lib/build/owner-chat.db.test.ts 'app/(main)/dearbuild/'{owner-chat-tasks,owner-dashboard,owner-chat,owner-chat-journey}.browser.test.ts
+node --import tsx --test --test-concurrency=1 scripts/build/library-proof.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db,routing-clarification.db}.test.ts
+```
+
+The shared client did not include both chat tables. I generated a temporary Prisma client from the candidate schema. I mapped @prisma/client to that output in a temporary TypeScript configuration. The strict check passed for all 81 changed TypeScript files and their imports. The whole repository exceeded the Node heap at the default limit and again at 4608 MiB. No full typecheck pass or Next production build is claimed. I removed the temporary clients and configurations. The shared dependencies and serving processes stayed in place.
+
+## Release handoff
+
+The implementation branch is test/dearbuild-phase-1. The source checkpoint is 57f62391a. Keep the checkout until reviewed integration. No release, live write or Mac installation is part of these runs.
+
+Verify the owner dashboard and relay as the first release. Keep all additional switches off. Check the phone task and restart path before connecting any new writer. The remaining trust decisions require separate evidence from the running system. In particular, current T3 permissions do not let the relay answer native approval prompts. Keep the canonical keeper in control of deployment.

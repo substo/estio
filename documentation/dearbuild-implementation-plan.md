@@ -4,6 +4,10 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
+## Candidate checkpoint · 21 December 2026
+
+See the [owner audit](2026-12-21-dearbuild/implementation-audit.md) and [implementation and acceptance record](2026-12-21-dearbuild/implementation-progress.md). The [second-project rehearsal](2026-12-21-dearbuild/project-rehearsal.md) uses isolated repositories. The original production pilot restriction remains in force.
+
 ## Local pilot checkpoint · 20 December 2026
 
 The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a decision through an owner review and a feature rename. The [Talk preview](2026-12-19-dearbuild/talk-preview.md) shows which decision applies before the owner sends a question. Live agent delivery remains disabled.
