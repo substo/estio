@@ -1,4 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isDeepStrictEqual as same } from "node:util";
+import { differences } from "./library-check-api";
+import { readWithLibraryCheck } from "./library-owner-check-api";
 import type { Duplex } from "node:stream";
 import { ownerBriefingPreview } from "./briefing-preview-api";
 import { briefingLimits } from "./briefing-query";
@@ -13,7 +16,7 @@ export function check(value: unknown): asserts value {
 
 // Reuse the strict projection checks. The agent block additionally carries
 // the pilot project on BOTH citations. Parse a copy, deliver the exact bytes.
-export function checkBlock(block: string) {
+export function checkBlock(block: string, requireSample = false) {
   check(Buffer.byteLength(block) <= briefingLimits.evidenceBytes);
   const lines = block.split("\n");
   check(lines.at(-3) === "<dearbuild-evidence>" && lines.at(-1) === "</dearbuild-evidence>");
@@ -24,17 +27,27 @@ export function checkBlock(block: string) {
     return citation;
   });
   check(!("limits" in data));
+  if (requireSample) {
+    const { release, differences: reported, ...base } = data;
+    const { guidance, check: sample } = readWithLibraryCheck(ownerBriefingPreview, {
+      guidance: { ...base, release: { status: "unknown" }, limits: briefingLimits },
+      sample: { feature: base.subject.id, revision: base.subject.revision, check: release },
+    });
+    check(guidance.status === "found" && guidance.openWork.status === "unknown");
+    check(sample && same(reported, differences(sample)));
+    return;
+  }
   const result = ownerBriefingPreview.parse({ ...data, limits: briefingLimits });
   check(result.status === "found" && result.openWork.status === "unknown");
 }
 
-export function decodeBlock(request: string, frame: string) {
+export function decodeBlock(request: string, frame: string, requireSample = false) {
   check(frame.startsWith(request + " "));
   const encoded = frame.slice(request.length + 1);
   const bytes = Buffer.from(encoded, "base64");
   check(bytes.toString("base64") === encoded);
   const block = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  checkBlock(block);
+  checkBlock(block, requireSample);
   return block;
 }
 

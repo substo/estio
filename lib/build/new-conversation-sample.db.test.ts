@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { inventoryRepository } from "./inventory-evidence";
+import { libraryFixture } from "./library-check.test.fixture";
+import { checkBlock } from "./local-briefing-channel";
+import { launch } from "./local-briefing-process.test.fixture";
+import { pinPolicy } from "./pin-first-prompt.test.fixture";
+import { ownerDelimiter, talkPrompt } from "./playbook";
+
+const bin = process.env.DEARBUILD_TEST_PG_BIN;
+test("one owner-authorized Library check on the first coding question", { skip: !bin, timeout: 60_000 }, async t => {
+  const { db, sql, admin, item, release, web, previous } = await libraryFixture(t, bin!);
+  const { currentLibraryCheck } = await import("./library-check");
+  const { readNewConversationBriefing: read } = await import("./subject-briefing");
+  const { serveFirstQuestion } = await import("./new-conversation-bridge");
+  const projectId = admin.project.projectId;
+  const control = await db.buildControl.update({ where: { id: "build" }, data: pinPolicy });
+  const member = await db.buildProjectMember.findFirstOrThrow({ where: { projectId, userId: admin.internalUserId } });
+  const sample = await currentLibraryCheck("estio", item.id);
+  assert.ok(sample);
+  const permission = { version: sample.version, ownerVersion: member.reviewVersion };
+  const question = "  Improve how we add videos.\r\n🎬  ";
+  const selection = { id: item.id, revision: 1, app: "estio" };
+  function reserve(withSample = true, selected = true) {
+    const expiresAtMs = Date.now() + 120_000;
+    const enrollment = { enrollmentId: randomUUID(), harnessId: "private-harness", environmentId: "private-env",
+      harnessProjectId: "private-project", threadId: randomUUID(), runId: randomUUID(), profile: pinPolicy.profiles[0],
+      projectId, repositoryId: inventoryRepository.id, repository: inventoryRepository.identity,
+      base: release.revision, expiresAtMs };
+    const intent = { questionId: randomUUID(), internalUserId: admin.internalUserId, clerkUserId: admin.clerkUserId,
+      projectId, query: { app: "estio", question, ...(selected ? { selection } : {}) },
+      ...(withSample ? { sample: { ...permission } } : {}) };
+    const grant = structuredClone({ grantId: randomUUID(), operation: selected ? "read-guidance" : "review-selection",
+      enrollment, intent, policyRevision: control.revision, expiresAtMs });
+    return { enrollment: () => enrollment, intent: () => intent, authority: () => grant };
+  }
+  async function exchange(command: "start" | "sample", withSample: boolean, withdraw?: () => void) {
+    const proof = reserve(withSample);
+    const child = await launch(t, "new-conversation");
+    const run = { process: child.child, reservation: {}, reserved: true, empty: true, question,
+      idle: true, waitingForInput: false, pendingRequestCount: 0, enrollment: proof.enrollment(),
+      ...(withSample ? { librarySample: true as const } : {}) };
+    if (withdraw) child.pipe.on("data", chunk => {
+      if (chunk.toString().startsWith("ready ")) withdraw();
+    });
+    const [status, report] = await Promise.all([
+      serveFirstQuestion(child.child, { ...proof, current: () => run, revoked: new AbortController().signal }),
+      child.command(command),
+    ]);
+    await child.stop();
+    return { status, report };
+  }
+  const state = () => Promise.all([db.buildMemoryEvent.findMany({orderBy:{eventId:"asc"}}),
+    db.buildJob.findMany(), db.buildTalk.findMany(), db.buildChatTurn.findMany()]);
+  const before = await state();
+  const legacy = await read(reserve(false));
+  assert.ok("subject" in legacy && legacy.status === "found");
+  assert.deepEqual(legacy.release, { status: "unknown" });
+  assert.throws(() => checkBlock(legacy.promptBlock, true));
+  const result = await read(reserve());
+  assert.ok("subject" in result && "differences" in result);
+  assert.deepEqual(result.release, sample.result);
+  assert.deepEqual(result.differences, ["source"]);
+  assert.throws(() => checkBlock(result.promptBlock));
+  checkBlock(result.promptBlock, true);
+  for (const [from, to] of [['"differences":["source"]', '"differences":[]'],
+    ['"decision":{"recordId":"rule"', '"decision":{"recordId":"other"'],
+    ['"edition":"estio"', '"edition":"substo"']]) {
+    assert.ok(result.promptBlock.includes(from));
+    assert.throws(() => checkBlock(result.promptBlock.replace(from, to), true));
+  }
+  const installed = await exchange("sample", true);
+  assert.equal(installed.status, "acknowledged");
+  assert.equal(installed.report.input, talkPrompt(undefined) + "\n\n" + result.promptBlock + ownerDelimiter + question);
+  for (const secret of [permission.version, member.reviewVersion, admin.clerkUserId, "Private project feedback",
+    "ownerSignature", "testSignature", "private-harness", "textDigest"]) assert.ok(!installed.report.input.includes(secret));
+
+  for (const mismatch of [await exchange("sample", false), await exchange("start", true)]) {
+    assert.equal(mismatch.status, "paused");
+    assert.equal(mismatch.report.wire, "");
+  }
+  const denied = { status: "denied" };
+  assert.deepEqual(await read(reserve(true, false)), denied);
+  const substituted = reserve();
+  substituted.authority().intent.sample!.version = "a".repeat(64);
+  assert.deepEqual(await read(substituted), denied);
+  substituted.intent().sample!.version = "a".repeat(64);
+  assert.deepEqual(await read(substituted), denied);
+
+  for (const withdraw of [
+    () => { process.env.DEARBUILD_LIBRARY_CHECKS_ENABLED = "0"; },
+    () => { sql("-c", 'UPDATE "BuildProjectMember" SET "reviewVersion"=gen_random_uuid()'); },
+  ]) {
+    const stopped = await exchange("sample", true, withdraw);
+    assert.equal(stopped.status, "paused");
+    assert.match(stopped.report.wire, /^first-question /);
+    assert.doesNotMatch(stopped.report.wire, /\napply /);
+    assert.equal(stopped.report.input, null);
+    assert.deepEqual(await read(reserve()), denied);
+    process.env.DEARBUILD_LIBRARY_CHECKS_ENABLED = "1";
+  }
+  permission.ownerVersion = (await db.buildProjectMember.findFirstOrThrow()).reviewVersion;
+  assert.deepEqual(await read(reserve()), result);
+  await web.publish(previous, release);
+  assert.deepEqual(await read(reserve()), denied);
+  assert.deepEqual(await state(), before);
+});

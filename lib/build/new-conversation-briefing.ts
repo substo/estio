@@ -8,6 +8,8 @@ import { briefingQuery } from "./briefing-query";
 import type { BriefingSearchQuery, searchBriefing } from "./briefing-search";
 import { id, profileSpec } from "./contract";
 import { inventoryRepository } from "./inventory-evidence";
+import { checkedBriefing, currentLibraryCheck } from "./library-check";
+import { differences } from "./library-check-api";
 import { talkPolicy } from "./talk-eligibility";
 import { talkSubject } from "./talk-subject";
 
@@ -21,6 +23,9 @@ const enrollment = z.object({
 }).strict();
 const intent = z.object({
   questionId: id, internalUserId: id, clerkUserId: id, projectId: z.literal(projectId), query: briefingQuery,
+  // Disclosure of a dated observation requires a separate, exact opt-in.
+  // Never send the grant, membership version or bundle digest to the child.
+  sample: z.object({ version: z.string().regex(/^[a-f0-9]{64}$/), ownerVersion: z.string().uuid() }).strict().optional(),
 }).strict();
 const authority = z.object({
   grantId: id, operation: z.enum(["review-selection", "read-guidance"]), enrollment, intent,
@@ -48,6 +53,7 @@ export function verifyQuestionProof(source: NewConversationVerifier) {
   check(same(raw, proof) && same(source.enrollment(), proof.enrollment) && same(source.intent(), proof.intent));
   const { app, selection } = proof.intent.query;
   check(selection ? proof.operation === "read-guidance" && selection.app === app : proof.operation === "review-selection");
+  if ("sample" in proof.intent) check(proof.intent.sample && selection);
   check(Math.min(proof.expiresAtMs, proof.enrollment.expiresAtMs) > Date.now());
   return proof;
 }
@@ -57,6 +63,14 @@ export function verifyQuestionProof(source: NewConversationVerifier) {
 async function authorize(tx: Tx, proof: Authority, lock: boolean) {
   const { enrollment: run, intent: owner } = proof;
   const deadline = Math.min(proof.expiresAtMs, run.expiresAtMs);
+  if (owner.sample) {
+    const member = await tx.$queryRaw<{allowed: number}[]>`
+      SELECT 1 AS allowed FROM "BuildProjectMember"
+      WHERE "projectId" = ${projectId} AND "userId" = ${owner.internalUserId}
+        AND role = 'OWNER' AND "revokedAt" IS NULL AND "reviewVersion"::text = ${owner.sample.ownerVersion}
+      ${lock ? Prisma.sql`FOR SHARE` : Prisma.empty}`;
+    check(member.length === 1);
+  }
   const rows = await tx.$queryRaw<{ profiles: unknown; worker: unknown }[]>`
     SELECT b.profiles,
       (SELECT coalesce(jsonb_object_agg(key, value), '{}'::jsonb) FROM jsonb_each(b.worker)
@@ -104,10 +118,22 @@ export async function readVerifiedQuestion(source: NewConversationVerifier, sear
       await authorize(tx, proof, false);
       recheck();
       const projected = await project(tx, proof.intent.query, search);
+      // Check the observation before locking the original membership again.
+      // An async filesystem read must not extend a revoked permission.
+      const sample = proof.intent.sample
+        ? await currentLibraryCheck(proof.intent.query.app, proof.intent.query.selection!.id)
+        : undefined;
       // A concurrent authority change aborts the repeatable-read snapshot
       // when we lock its original rows. Do not retry with a different grant.
       await authorize(tx, proof, true);
       recheck();
+      if (proof.intent.sample) {
+        check("subject" in projected && projected.match === "explicit" && projected.status === "found");
+        check(sample && sample.version === proof.intent.sample.version);
+        const paired = checkedBriefing(projected, sample);
+        check(paired && !paired.oversize);
+        return { ...projected, release: sample.result, differences: differences(sample.result), promptBlock: paired.evidence };
+      }
       return projected;
     }, { isolationLevel: "RepeatableRead" });
     recheck();

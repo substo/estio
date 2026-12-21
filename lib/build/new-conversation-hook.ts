@@ -5,12 +5,14 @@ import { check, decodeBlock, frames, readWindowMs, receipt } from "./local-brief
 
 // The question already belongs to this reserved input. Bind the challenge to
 // its exact text without sending the question or an identity over the pipe.
-export function firstRequest(nonce: string, question: string) {
-  return `first-question ${nonce} ${receipt(JSON.stringify([nonce, question]))}`;
+export function firstRequest(nonce: string, question: string, sample = false) {
+  const challenge = sample ? [nonce, question, "library-sample-v1"] : [nonce, question];
+  return `first-question ${nonce} ${receipt(JSON.stringify(challenge))}`;
 }
 
 export type FirstQuestionState = {
   readonly question: string;
+  readonly librarySample?: true;
   readonly reserved: boolean;
   readonly empty: boolean;
   readonly idle: boolean;
@@ -37,19 +39,20 @@ export async function receiveFirstQuestion(pipe: Duplex, current: () => FirstQue
   try {
     run = current();
     check(run);
+    const sample = run.librarySample === true;
     const question = briefingQuery.shape.question.parse(run.question);
     const deadline = Date.now() + readWindowMs;
     function recheck() {
       check(run && current() === run && readyForQuestion(run) &&
-        run.question === question && !pipe.destroyed && Date.now() < deadline);
+        (run.librarySample === true) === sample && run.question === question && !pipe.destroyed && Date.now() < deadline);
     }
     recheck();
-    const request = firstRequest(randomBytes(16).toString("hex"), question);
+    const request = firstRequest(randomBytes(16).toString("hex"), question, sample);
     channel.send(request);
     const frame = await channel.read();
     const challenge = frame.split(" ")[3];
     check(/^[a-f0-9]{32}$/.test(challenge));
-    const block = decodeBlock(request + " " + challenge, frame);
+    const block = decodeBlock(request + " " + challenge, frame, sample);
     const digest = receipt(frame);
     recheck();
     channel.send("ready " + digest);
