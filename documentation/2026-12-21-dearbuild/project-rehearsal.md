@@ -1,0 +1,28 @@
+# Second project rehearsal
+
+Use [the executable example](../../scripts/build/projects/connector.db.test.ts) on disposable PostgreSQL only. No production migration is included. The fixture checks that PostgreSQL has no TCP listener. It first proves the normal pilot constraint rejects another project. It relaxes that constraint only in the temporary database.
+
+## Private project console
+
+The [console](../../app/%28main%29/dearbuild/project-console.tsx) requires a [session adapter](../../scripts/build/projects/console.ts). The host supplies the approved checkout inventory and reviewer directory. The browser never selects a filesystem path. A five-minute preview token permits one registration attempt. Leaving the preview through All projects discards the token. Each project starts paused. A stale policy cannot reactivate a disconnected project.
+
+The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) uses separate owner and reviewer sessions. It checks the registration state before and after registration, reviewer removal after directory changes, stale policy refusal, public-key pairing and loss of authority before export. The console clears prior content during each request. The host must discard the console on sign-out. This rehearsal has no background revocation signal.
+
+## Owner checklist
+
+1. Record the audience, intended result and success test. Verify the local repository, approved GitHub identity and commit independently.
+2. Use previewProject to read committed page paths. An empty inventory is valid. Resolve duplicate paths first. Confirm the preview before registerProject. The server verifies the map again. It creates a paused profile.
+3. Use listProjects and readProject with an authenticated internal user. Share only the project and returned page locator. The reader checks membership each time. The page is a proposal. It carries no decision or execution authority.
+4. Use administer to add or revoke reviewers. Reviewers cannot change devices, export the work log or run work. Pair one Ed25519 public key for each authorized device. Keep private keys on their devices. Select the harness and smallest capability set. Set daily request and retention limits before resuming.
+5. Negotiate version 1 for each connection. Send signed messages to the isolated HTTP adapter or the MCP tool dearbuild_project_v1. Use the schema order and signingBytes. Each signature covers a fresh timestamp, project, repository, device, harness, generation, negotiation, event ID and body. Never put a private key in a request.
+6. Register work before sending its feedback and test evidence. Treat reported evidence as a claim. There is no dispatch or code execution. A fresh timestamp can recover the same event. A changed payload cannot reuse its ID. A policy change invalidates prior negotiations.
+7. Rotate a device by replacing its key. Revoke a device to stop new calls. Disconnect to revoke all devices, pause the project and rotate the policy generation. Keep the audit and receipt ledger.
+8. Export the event projection as owner. Administrative operations clear expired payloads. Digests and event identities remain for deduplication. No background retention job is installed.
+9. Back up the entire database before a change. Restore it in isolation. Keep transports closed. Revoke restored devices and reconcile the latest permissions and receipts before reconnecting. Verify that a revoked key fails and that each original work event appears once.
+10. On rollback, disable both adapters and keep the data. A failed trial must leave the Estio pilot and its original access constraint intact.
+
+## Test coverage and limits
+
+The fixture creates two repositories with the same Library path, thread name and work event ID. One uses HTTP requests. The other uses an in-memory MCP client. It exercises membership removal, stale signatures, capability restrictions, concurrent repeats, budget exhaustion, rotation, disconnect and a full dump and restore. No job or Talk starts.
+
+The example uses test identities and caller-supplied operator authorization. It does not expose a public route, register the live T3 server, change database permissions or set up domains. The proposed page identifiers include the observed revision. They do not replace permanent feature identity. Real harness enrollment, credential custody and a signed-in project selector remain separate work.

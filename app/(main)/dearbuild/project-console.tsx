@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FormButton } from "@/components/form";
+import type { ProjectClient, ProjectCommand, ProjectReply } from "@/scripts/build/projects/console";
+
+type Detail = Extract<ProjectReply,{kind:"detail"}>["detail"];
+type Manage = Extract<ProjectCommand,{action:"manage"}>["command"];
+const permissions = ["read-context","register-work","receive-event","report-evidence"] as const;
+const field = "block w-full min-w-0 mt-1 rounded-lg border p-2 bg-transparent";
+const group = "grid min-w-0 gap-3 rounded-xl border p-4";
+
+function OwnerSettings({controls:c,change}:{controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void}) {
+  const [pending,setPending] = useState<Manage>();
+  const [device,setDevice] = useState("");
+  return <>
+    <h3 className="text-lg font-semibold">Connections · {c.paused?"Paused":"Active"}</h3>
+    <p>{c.repository}</p>
+    <form className={group} onSubmit={event=>{
+      event.preventDefault();
+      const f=new FormData(event.currentTarget);
+      setPending({action:"policy",dailyLimit:Number(f.get("limit")),retentionDays:Number(f.get("days")),paused:f.has("paused")});
+    }}>
+      <label><input name="paused" type="checkbox" defaultChecked={c.paused}/> Pause all devices</label>
+      <label>Requests per 24 hours<input className={field} type="number" name="limit" min={1} max={500} required defaultValue={c.daily}/></label>
+      <label>Keep text for days<input className={field} type="number" name="days" min={1} max={365} required defaultValue={c.days}/></label>
+      <FormButton type="submit">Review limits</FormButton>
+    </form>
+    <section className={group}>
+      <h3>Reviewers</h3>
+      <p>Reviewers can see the brief and pages. Only owners can manage connections.</p>
+      {c.reviewers.map(r=><FormButton key={r.id} onClick={()=>setPending({action:"reviewer",subject:r.id,enabled:!r.active})}>
+        {r.active?"Remove":"Invite"} {r.name}
+      </FormButton>)}
+    </section>
+    <section className={group}>
+      <h3>Devices</h3>
+      {c.devices.map(d=><div key={d.id}>
+        <p>{d.harness} · {d.id}</p><p>{d.capabilities.join(", ")}</p>
+        <FormButton onClick={()=>setPending({action:"revoke",id:d.id})}>Revoke device</FormButton>
+      </div>)}
+      <form className="grid min-w-0 gap-3" onSubmit={event=>{
+        event.preventDefault();
+        const f=new FormData(event.currentTarget);
+        const info={harness:f.get("harness")==="t3"?"t3" as const:"external" as const,
+          publicKey:String(f.get("key")).trim(),capabilities:permissions.filter(p=>f.has(p))};
+        setPending(device?{action:"rotate",id:device,device:info}:{action:"pair",device:info});
+      }}>
+        <label>Connection<select className={field} value={device} onChange={e=>setDevice(e.target.value)}>
+          <option value="">New device</option>{c.devices.map(d=><option key={d.id} value={d.id}>Replace {d.id}</option>)}
+        </select></label>
+        <label>Harness<select className={field} name="harness"><option value="t3">T3 Code</option><option value="external">External</option></select></label>
+        <label>Ed25519 public key (SPKI, base64)<input className={field} name="key" autoComplete="off" required pattern="MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=" maxLength={60}/></label>
+        {permissions.map(p=><label key={p}><input type="checkbox" name={p}/> {p}</label>)}
+        <FormButton type="submit">Review device</FormButton>
+      </form>
+      <FormButton onClick={()=>change({action:"export"})}>View private export</FormButton>
+      <FormButton onClick={()=>setPending({action:"disconnect"})}>Disconnect all devices</FormButton>
+    </section>
+    {pending && <section className={group} role="region" aria-label="Confirm change" ref={element=>element?.focus()} tabIndex={-1}>
+      {pending.action==="policy" && <p>{pending.paused?"Pause":"Activate"} connections with {pending.dailyLimit} requests per day. Keep text for {pending.retentionDays} days. Expired text will be removed.</p>}
+      {pending.action==="reviewer" && <p>{pending.enabled?"Grant":"Remove"} review access for {c.reviewers.find(r=>r.id===pending.subject)?.name}?</p>}
+      {pending.action==="revoke" && <p>Revoke {pending.id}?</p>}
+      {pending.action==="disconnect" && <p>Revoke all device keys and pause connections? Saved receipts remain.</p>}
+      {"device" in pending && <p>{pending.action==="rotate"?"Replace "+pending.id:"Pair"} · {pending.device.harness} · {pending.device.publicKey} · {pending.device.capabilities.join(", ")||"Select at least one permission."}</p>}
+      <FormButton disabled={"device" in pending && !pending.device.capabilities.length} onClick={()=>change(pending)}>Confirm change</FormButton>
+      <FormButton onClick={()=>setPending(undefined)}>Cancel</FormButton>
+    </section>}
+  </>;
+}
+
+// A trusted host supplies one private session. Changing it discards all local state.
+export function ProjectConsole({request}:{request:ProjectClient}) {
+  const [view,setView]=useState<ProjectReply>();
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const active=useRef(0);
+  const heading=useRef<HTMLHeadingElement>(null);
+  async function send(input:ProjectCommand) {
+    const id=++active.current;
+    setBusy(true);
+    setFailed(false);
+    setView(undefined);
+    try {
+      let result=await request(input);
+      if(id!==active.current) return;
+      if(result.kind==="registered") result=await request({action:"open",project:result.project});
+      if(id===active.current) setView(result);
+    } catch {
+      if(id===active.current) setFailed(true);
+    } finally {
+      if(id===active.current) setBusy(false);
+    }
+  }
+  useEffect(()=>{
+    void send({action:"list"});
+    return ()=>{++active.current;};
+  },[request]);
+  useEffect(()=>{ if(view||failed) heading.current?.focus(); },[view,failed]);
+  return <section className="mx-auto grid max-w-2xl min-w-0 gap-4 p-4 [overflow-wrap:anywhere]" aria-busy={busy}>
+    <h2 className="text-xl font-semibold" tabIndex={-1} ref={heading}>{view?.kind==="detail"?view.detail.brief.name:"Projects"}</h2>
+    {busy && <p role="status">Checking access…</p>}
+    {failed && <p role="alert">Cannot confirm this request. Check access and reopen the project before trying again.</p>}
+    {!busy && view?.kind!=="list" && <FormButton onClick={()=>send({action:"list"})}>All projects</FormButton>}
+    {view?.kind==="list" && <>
+      {view.projects.map(p=><FormButton key={p.project} onClick={()=>send({action:"open",project:p.project})}>{p.name} · {p.role}</FormButton>)}
+      {!view.projects.length && <p>No projects available.</p>}
+      {!!view.sources.length && <form className={group} onSubmit={e=>{
+        e.preventDefault();
+        const f=new FormData(e.currentTarget);
+        const get=(name:string)=>String(f.get(name)).trim();
+        void send({action:"preview",source:get("source"),brief:{name:get("name"),audience:get("audience"),outcome:get("outcome"),success:get("success")}});
+      }}>
+        <h3>Add project</h3>
+        <label>Approved repository<select name="source" required className={field}>{view.sources.map(s=><option key={s}>{s}</option>)}</select></label>
+        {Object.entries({name:"Project name",audience:"Who is it for?",outcome:"What should they achieve?",success:"How will you check success?"}).map(([name,label])=>
+          <label key={name}>{label}<input name={name} required pattern=".*\S.*" maxLength={name==="name"?80:400} className={field}/></label>)}
+        <FormButton type="submit">Preview pages</FormButton>
+      </form>}
+    </>}
+    {view?.kind==="preview" && <>
+      <h3>Review {view.draft.brief.name}</h3>
+      <p>{view.draft.repository} · {view.draft.revision}</p>
+      <p>{view.draft.origin ?? "No site linked"}</p>
+      <p>{view.draft.brief.audience} · {view.draft.brief.outcome} · {view.draft.brief.success}</p>
+      <p>{view.draft.pages.length} proposed pages. Connections start paused.</p>
+      {view.draft.pages.map(p=><p key={p.route}>{p.name} · {p.route}</p>)}
+      {view.draft.gaps.map(route=><p key={route}>Resolve duplicate route {route} before registration.</p>)}
+      <FormButton disabled={!!view.draft.gaps.length} onClick={()=>send({action:"confirm",token:view.token})}>Register project</FormButton>
+    </>}
+    {view?.kind==="detail" && <>
+      <p>{view.detail.brief.audience} · {view.detail.brief.outcome} · {view.detail.brief.success}</p>
+      <h3>Proposed pages</h3>
+      {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
+      {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}
+      {view.detail.controls && <OwnerSettings controls={view.detail.controls} change={command=>send({
+        action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
+      })}/>}
+    </>}
+    {view?.kind==="export" && <label>Private export<textarea className={field} rows={12} readOnly value={view.data}/></label>}
+  </section>;
+}

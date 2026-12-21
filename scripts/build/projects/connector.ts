@@ -53,7 +53,7 @@ export async function expireProjectData(db:PrismaClient,project:string) {
   });
 }
 
-const command = z.discriminatedUnion("action",[
+export const command = z.discriminatedUnion("action",[
   z.object({action:z.literal("reviewer"),subject:text,enabled:z.boolean()}).strict(),
   z.object({action:z.literal("pair"),device:pair}).strict(),
   z.object({action:z.literal("rotate"),id:uuid,device:pair}).strict(),
@@ -65,10 +65,11 @@ const command = z.discriminatedUnion("action",[
 ]);
 
 // actor is from a trusted operator session, never from a connector message.
-export async function administer(db:PrismaClient, project:string, actor:string, args:z.infer<typeof command>) {
+export async function administer(db:PrismaClient, project:string, actor:string, args:z.infer<typeof command>, expectedGeneration?:string) {
   const c = command.parse(args);
   return db.$transaction(async tx => {
     const profile = await lock(tx,project);
+    if (expectedGeneration!==undefined) requireAccess(profile.generation===expectedGeneration);
     const [owner] = await tx.$queryRaw<{version:string}[]>`SELECT "reviewVersion" as version FROM "BuildProjectMember"
       WHERE "projectId"=${project} AND "userId"=${actor} AND role='OWNER' AND "revokedAt" IS NULL FOR SHARE`;
     requireAccess(owner);
