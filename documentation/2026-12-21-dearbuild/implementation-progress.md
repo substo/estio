@@ -46,7 +46,7 @@ The full operator workspace can replace daily rotation with one evidence questio
 
 The service checks the local serving release, membership generation, confirmed links and recent source observation. The daily grant admits at most one job per UTC day. Each release, edition, feature, source digest and analysis version has one job key. A repeat check of unchanged content creates no new job. Research records include the dated source, digest and release. A changed source or revoked grant stops the lease at its next check. Earlier applications see this grant as disabled.
 
-The [reported selection components](../../app/%28main%29/_review/reported.tsx) now own the launcher and editor lifecycle for an authorized POST response. The private fixture supplies the host and render ID. The normal application still supplies no trusted POST evidence. Its Save path stays closed.
+The [reported selection components](../../app/%28main%29/_review/reported.tsx) now own the launcher and editor lifecycle for an authorized POST response. The [reported runtime](reported-runtime.md) supplies the host and render ID after a signed request. The current public proxy has no enrolled signer. Live Save stays closed.
 
 ## Independent projects
 
@@ -61,7 +61,7 @@ The [reported selection components](../../app/%28main%29/_review/reported.tsx) n
 
 ## Sharing and routing
 
-The [private guidance service](guidance-runtime.md) supplies separate sharing and review handlers in the full workspace. Both require explicit configuration and separate restricted database logins. The pilot lookup view cannot approve guidance from a private note. The owner writes a separate statement for the project. Acceptance needs a second decision.
+The [private guidance service](guidance-runtime.md) supplies separate sharing and review handlers in the full workspace. Both require explicit configuration and separate restricted database logins. The [pilot exception](reported-runtime.md) adds separate owner grants for filing and guidance. Ordinary Product memory writes remain closed. The owner writes a separate statement for the project. Acceptance needs a second decision.
 
 The optional [routing service](../../lib/build/routing-handoff.ts) checks the selected discussion twice. Selecting a purpose gives no permission to queue work. The separate confirmation expires in 60 seconds. The owner must still have the same access, filing, delivery history, destination and worker assignment. The project lock serializes the 24-hour attempt limit. The limit comes from the operator and cannot exceed 100 attempts.
 
@@ -131,6 +131,6 @@ node --import tsx --test --test-concurrency=1 scripts/build/chat-task-bridge.tes
 
 ## Release handoff
 
-The implementation branch is test/dearbuild-phase-1. The source checkpoint is 57f62391a. Keep the checkout until reviewed integration. No release, live write or Mac installation is part of these runs.
+The implementation branch is test/dearbuild-phase-1. The release baseline is 0eb3d9889. Review all candidate commits after that baseline. Keep the checkout until reviewed integration. No release, live write or Mac installation is part of these runs.
 
 Verify the owner dashboard and relay as the first release. Keep all additional switches off. Check the phone task and restart path before connecting any new writer. The remaining trust decisions require separate evidence from the running system. In particular, current T3 permissions do not let the relay answer native approval prompts. Keep the canonical keeper in control of deployment.
