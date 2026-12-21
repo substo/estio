@@ -169,7 +169,7 @@ test("original owner selects, shares and separately reviews through private POST
     assert.equal(counts(), "0|0|0|0|0");
   });
 
-  await t.test("application entry requires separate secrets and restricted roles, and stays closed during lookup", async () => {
+  await t.test("application entry requires separate secrets and restricted roles, and stays closed during ordinary lookup", async () => {
     const encode = (keys:typeof shareDeps.originals) => ({active:{id:keys.active.id,hex:keys.active.key.export().toString("hex")},verifyOnly:[]});
     const password=()=>randomBytes(32).toString("hex");
     const keys={share:password(),review:password(),proof:password(),preview:shareDeps.key.export().toString("hex"),
@@ -231,6 +231,26 @@ test("original owner selects, shares and separately reviews through private POST
     reviewRecovery.parse({ action: "recover", ...data });
 
   const revision = await fileUnder(add);
+  await t.test("pilot permission is independent of ordinary writes and can be withdrawn after preview", async () => {
+    const { guidanceAvailable } = await import("./review-guidance-runtime");
+    const saved = process.env;
+    try {
+      process.env = { ...saved, DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_HISTORY_ENABLED: "1",
+        DEARBUILD_OWNER_MEMORY_ENABLED: "0", DEARBUILD_OWNER_FILING_ENABLED: "1", DEARBUILD_OWNER_GUIDANCE_ENABLED: "1" };
+      assert.equal(await guidanceAvailable(fixture.admin), true);
+      const data = await previewShare(await pending(revision), "Owner preview only");
+      for (const key of ["DEARBUILD_OWNER_HISTORY_ENABLED", "DEARBUILD_OWNER_FILING_ENABLED", "DEARBUILD_OWNER_GUIDANCE_ENABLED"]) {
+        process.env[key] = "0";
+        assert.equal(await guidanceAvailable(fixture.admin), false);
+        const confirm = make(shareUrl, JSON.stringify(shareConfirm(data)));
+        await check(confirm, share, 403);
+        assert.equal(confirm.bodyUsed, false);
+        await post(lookup, 403);
+        process.env[key] = "1";
+      }
+      assert.equal(counts(), "0|0|0|0|0");
+    } finally { process.env = saved; }
+  });
   await t.test("a close before sharing rejects confirmation even after re-opening the same files", async () => {
     const data = await previewShare(await pending(), "Must remain unshared");
     let ticket = "";

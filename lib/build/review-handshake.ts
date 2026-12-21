@@ -214,6 +214,11 @@ function request(action: "issue" | "exchange" | "check" | "end" | "note", tenant
   if (report !== undefined) {
     requireValid(action === "note" && launch && reservedSelector.test(launch));
     headers.set("X-DearBuild-Review-Report", report);
+    // Stop before dispatch if the editor changed. After dispatch, the owner
+    // permits this one immutable report to finish even if the page closes.
+    // The original signal still prevents a stale UI from accepting a reply.
+    signal.throwIfAborted();
+    return send(headers, body, AbortSignal.timeout(timeout), true);
   }
   return send(headers, body, signal);
 }

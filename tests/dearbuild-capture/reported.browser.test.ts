@@ -1,3 +1,4 @@
+import type {} from "../dearbuild-ingress/delivery/reserved-host.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { barrier, browserFixture, button, sends } from "./browser.fixture";
@@ -75,4 +76,25 @@ test("only an explicit Save on the current reported selection can dispatch", { t
   }
   assert.equal(f.wire.length, 0);
   assert.equal(await f.db.buildReviewNote.count(), 0);
+
+  await t.test("leaving the editor after dispatch stops the UI without cancelling the submitted Save", async t => {
+    const { tab, save } = await f.edit();
+    const commit = barrier(t);
+    f.hooks.locked = commit.hold;
+    const completion = Promise.race([
+      tab.waitForEvent("requestfailed", r => r.headers()["x-dearbuild-review-action"] === "note").then(() => "cancelled"),
+      tab.waitForResponse(r => r.request().headers()["x-dearbuild-review-action"] === "note").then(r => r.status()),
+    ]);
+    await save();
+    await commit.reached;
+    try {
+      await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await tab.getByText("Stopped").waitFor();
+    } finally { commit.release(); }
+    assert.equal(await completion, 200);
+    assert.equal(sends(tab), 1);
+    assert.equal(await f.db.buildReviewNote.count(), 1);
+    assert.equal(await tab.getByText("Comment saved.").count(), 0);
+    await tab.close();
+  });
 });
