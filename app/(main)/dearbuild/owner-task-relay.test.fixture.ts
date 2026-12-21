@@ -7,7 +7,9 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, lostReply: boolean) {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto") {
+  const lostReply = scenario === "lost-reply";
+  const automatic = scenario === "auto";
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
   const { root, checkout, tree, directory, git, commit } = taskRepo(t);
   const file = "app/(main)/admin/platform/page.tsx";
@@ -98,8 +100,13 @@ export async function phoneRelease(t: TestContext, bin: string, lostReply: boole
   const { page } = await session(390);
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await page.getByRole("textbox",{name:"Question",exact:true}).fill(question);
-  await page.getByRole("combobox",{name:"Task mode"}).selectOption("review");
-  await button("Create plan").click();
+  await page.getByRole("combobox",{name:"Task mode"}).selectOption(automatic ? "auto" : "review");
+  if (automatic) {
+    const allow = page.getByRole("checkbox",{name:/Push the task branch/});
+    assert.equal(await allow.isChecked(),false);
+    await allow.check();
+  }
+  await button(automatic ? "Start autonomous task" : "Create plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   const list = chatSnapshot.parse(await (await post({action:"list"})).json());
   assert.equal(list.threads.length,1);
@@ -108,28 +115,32 @@ export async function phoneRelease(t: TestContext, bin: string, lostReply: boole
   assert.equal(await poll(),true);
   assert.ok(sent[0].message.includes(question));
   assert.match(sent[0].message,/<table at line 1/);
-  assert.equal(await poll(),false);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
-  await page.clock.runFor(3500);
-  await page.getByText("One shared table needs a wrapper.").waitFor();
-  await button("Continue in Chats").click();
-  await button("Approve plan and models").click();
-  await page.getByText("Waiting for the Mac…").waitFor();
+  if (!automatic) {
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    await page.getByText("One shared table needs a wrapper.").waitFor();
+    await button("Continue in Chats").click();
+    await button("Approve plan and models").click();
+    await page.getByText("Waiting for the Mac…").waitFor();
+  }
   assert.equal(await poll(),true);
   assert.equal(await poll(),true);
-  assert.equal(await poll(),false);
-  await page.clock.runFor(3500);
-  await button("Push task branch").waitFor();
-  await button("Jump to latest step").press("Enter");
-  const latest=page.getByRole("article",{name:"Latest task step"});
-  assert.ok(await latest.evaluate(node=>document.activeElement===node && node.getBoundingClientRect().top<innerHeight));
-  assert.equal(await button("Push task branch").isEnabled(),true);
+  if (!automatic) {
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    await button("Push task branch").waitFor();
+    await button("Jump to latest step").press("Enter");
+    const latest=page.getByRole("article",{name:"Latest task step"});
+    assert.ok(await latest.evaluate(node=>document.activeElement===node && node.getBoundingClientRect().top<innerHeight));
+    assert.equal(await button("Push task branch").isEnabled(),true);
+  }
   assert.equal(launches,1);
   assert.deepEqual(sent.map(s=>[s.model,s.effort]),[[models[0],"medium"],[models[1],"low"],[models[0],"high"]]);
   const result = chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
   const turns = result.thread!.turns;
   assert.deepEqual(turns.map(turn=>[turn.status,turn.workflow?.stage]),
-    [["answered","plan"],["answered","implement"],["answered","verify"]]);
+    [["answered","plan"],["answered","implement"],["answered","verify"],...(automatic ? [["queued","push"]] : [])]);
   assert.equal(turns[0].workflow?.head,baseline);
   const changed = git("-C",tree,"rev-parse","HEAD");
   assert.notEqual(changed,baseline);
@@ -138,11 +149,13 @@ export async function phoneRelease(t: TestContext, bin: string, lostReply: boole
   assert.equal(git("-C",root,"rev-parse","HEAD"),baseline);
   // An idle poll cannot grant a push. Model responses never run Git push,
   // merge, or any release script. The task repository stays on the same head.
-  assert.equal(await poll(),false);
+  if (!automatic) assert.equal(await poll(),false);
   origin=offlineTaskRef(t,directory,branch);
   results.push({...base,what:"Recorded branch",checks:"Check the exact ref.",steps:[]});
-  await button("Push task branch").click();
-  await page.getByText("Waiting for the Mac…").waitFor();
+  if (!automatic) {
+    await button("Push task branch").click();
+    await page.getByText("Waiting for the Mac…").waitFor();
+  }
   assert.equal(await poll(),true);
   assert.deepEqual(origin.reads(),["refs/heads/"+branch]);
   assert.equal(await poll(),false);
@@ -206,6 +219,7 @@ export async function phoneRelease(t: TestContext, bin: string, lostReply: boole
       turns:final.thread!.turns.filter(turn=>turn.workflow?.stage!=="push")}}).success,false);
   } else assert.deepEqual(final.thread, legacy.thread);
   assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.stage),["plan","implement","verify","push","ship"]);
+  assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.automatic),[false,automatic,true,automatic,false]);
   assert.equal(final.thread?.publication?.head,changed);
   assert.equal(final.thread?.publication?.included,"no");
   assert.equal(await poll(),false);
