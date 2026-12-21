@@ -12,7 +12,7 @@ import { projectRoutingWork } from "./routing-work-evidence";
 
 type Tx=Prisma.TransactionClient;
 type Attempt=Extract<RoutingOperation,{action:"attempt"}>;
-type Permit={
+export type Permit={
   projectId:string; eventId:string; classificationRevision:number; recordedAt:string;
   assignmentId:string; admission:string; purposeRevision:number; purposeDigest:string;
   policyRevision:number; workerId:string; talkId:string; threadId:string; previousRun:string;
@@ -26,7 +26,8 @@ const hash=(value:string)=>createHash("sha256").update(value).digest("hex");
 // direct T3 send, network calls, approval or new conversation is allowed here.
 export type ConditionalDestination={
   authorize(scope:Readonly<Permit>):Promise<{historyProofId:string;expires:number;limitPerDay:number}|null>;
-  stage(tx:Tx,scope:Readonly<Permit>,operation:Attempt,reference:string):Promise<boolean>;
+  stage(tx:Tx,scope:Readonly<Permit>,operation:Attempt,reference:string,expires:number):
+    Promise<boolean | { release():Promise<void> }>;
 };
 
 export function reviewHandoff(readers:ClarificationReaders,destination:ConditionalDestination) {
@@ -56,6 +57,8 @@ export function reviewHandoff(readers:ClarificationReaders,destination:Condition
         previousReceiptId:null,historyProofId}};
       const expected=JSON.stringify([entry.actor.clerkUserId,sessionId,basis.authority]);
       const reference=JSON.stringify({kind:"library-request-reference",...event,classificationRevision});
+      // This callback belongs to one confirmation, never to the shared view.
+      const committed:{release?:()=>Promise<void>}={};
       const staged=await stageRoutingReference(entry.request,operation,expected,async tx=>{
         const current=await currentRoutingSelection(tx,event,authorId);
         if(!current || current.disposition!=="request" || current.selection.revision!==classificationRevision) return false;
@@ -71,8 +74,21 @@ export function reviewHandoff(readers:ClarificationReaders,destination:Condition
           SELECT count(*)::int AS total FROM public."BuildRoutingAttempt"
           WHERE "projectId"=${projectId} AND "recordedAt">clock_timestamp()-interval '24 hours'`;
         if(usage.total>limitPerDay || !currentEvidence() || Date.now()>=expires) return false;
-        return await destination.stage(tx,scope,structuredClone(operation),reference) && currentEvidence() && Date.now()<expires;
+        const result=await destination.stage(tx,scope,structuredClone(operation),reference,expires);
+        if(!result || !currentEvidence() || Date.now()>=expires) return false;
+        if(result!==true) committed.release=result.release;
+        return true;
       });
-      return staged?"queued":"held";
+      if(!staged) return "held";
+      if(!committed.release) return "queued";
+      // From this point on the attempt is durable. Even if the connection
+      // drops or an authority expires, recovery may only read its receipt.
+      try {
+        if(!currentEvidence() || Date.now()>=expires) return "uncertain";
+        await committed.release();
+        return "queued";
+      } catch {
+        return "uncertain";
+      }
     }};
 }

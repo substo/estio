@@ -22,7 +22,7 @@ const profile = profileSpec.parse({
 const denied = { status: "unavailable", destination: "denied", reason: "The discussion could not be verified." };
 
 export async function inspectionFixture(t: TestContext, bin: string) {
-  const { db, sql, admin, request, session, blocked } = await reviewFixture(t, bin);
+  const { db, sql, pg, dir, socket, admin, request, session, blocked } = await reviewFixture(t, bin);
   const network = t.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network access"));
   const { inspectRoutingCandidate } = await import("./routing-inspection");
   const { readRoutingAssociationEvidence } = await import("./routing-association");
@@ -129,6 +129,6 @@ export async function inspectionFixture(t: TestContext, bin: string) {
   const state = () => Promise.all([db.buildTalk.findMany({ orderBy: { id: "asc" } }), db.buildJob.findMany(), db.buildControl.findMany(),
     db.buildReviewNote.findMany(), db.buildReviewNoteAssociation.findMany(), db.buildRoutingInbox.findMany(),
     db.buildRoutingAttempt.findMany(), db.buildRoutingReceipt.findMany(), db.buildMemoryEvent.findMany()]);
-  return { db, session, entry, event, blocked, network, inspectRoutingCandidate, run, root, worktreePath, base, fileUnder,
+  return { db, pg, dir, socket, session, entry, event, blocked, network, inspectRoutingCandidate, run, root, worktreePath, base, fileUnder,
     search, selected, talk, profile, alternate, worker, control, evidence, receipt, probes, forbidden, fixture, state, denied };
 }

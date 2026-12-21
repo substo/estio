@@ -10,6 +10,7 @@ import { associationEvidenceDigest } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
 import { pinRoutingOwner, type SavedNote } from "./review-note-history";
 import { discussionWindow } from "./subject-discussions";
+import { dispatchBinding, readRoutingResult, type RoutingArchive } from "./routing-destination";
 import { planningId } from "./subject-discussions-api";
 
 // Private server evidence only. Neither an HTTP payload nor a dispatch permit.
@@ -67,7 +68,7 @@ async function currentDestination(tx: Tx, note: SavedNote, projectId: string, au
     createHash("sha256").update(talk.threadId).digest("hex") === input.threadDigest;
 }
 
-async function observe(tx: Tx, note: SavedNote, authorId: string, projectId: string, op: RoutingOperation) {
+async function observe(tx: Tx, note: SavedNote, authorId: string, projectId: string, op: RoutingOperation, verifiedDispatch?: string) {
   if (projectId !== op.projectId || note.edition !== op.editionKey || note.eventId !== op.eventId ||
       note.recordedAt !== op.recordedAt) return null;
   const key = { projectId, eventId: note.eventId };
@@ -99,6 +100,9 @@ async function observe(tx: Tx, note: SavedNote, authorId: string, projectId: str
     // A correction never erases a possible send. Accept proof for the exact
     // outstanding historical attempt, even if its Talk or feature has changed.
     if (!last || !matches(last, op.attempt)) return null;
+    // The legacy receipt API may only close an unbound attempt.
+    const bound = await dispatchBinding(tx, last);
+    if (bound?.digest !== verifiedDispatch) return null;
     if (last.receipt) {
       if (last.receipt.receiptId !== op.receiptId || last.receipt.outcome !== op.outcome) return null;
     } else {
@@ -160,6 +164,7 @@ export async function reconcileLibraryRouting(request: Request, eventId: string,
       const { sequence, recordedAt: _time, projectId: project, eventId: original, ...binding } = saved.attempt;
       if (project !== projectId || original !== eventId || (sequence === 1) !== (binding.previousReceiptId === null))
         return null;
+      if (await dispatchBinding(tx, saved.attempt)) return null;
       return { key, binding };
     });
     if (!pending || pending === "confirmed") return pending ?? "held";
@@ -184,6 +189,37 @@ export async function reconcileLibraryRouting(request: Request, eventId: string,
     const receipt = await run(eventId, true, (tx, note, author, projectId) =>
       observe(tx, note, author, projectId, { ...key, action: "receipt", attempt: binding, receiptId, outcome }));
     return receipt?.state === "confirmed" ? "confirmed" : "held";
+  } catch {
+    throw new BuildForbidden();
+  }
+}
+
+// Read exactly one historical result. No send method or payload is available.
+// Keep the original author and session pinned across the independent read.
+export async function recoverRoutingReceipt(request: Request, eventId: string, archive: RoutingArchive) {
+  try {
+    uuid.parse(eventId);
+    const run = await pinRoutingOwner(request);
+    const pending = await run(eventId, true, async (tx, note, author, projectId) => {
+      const key = event.parse({projectId, editionKey: note.edition, eventId, recordedAt: note.recordedAt});
+      const saved = await observe(tx, note, author, projectId, {...key, action:"inspect"});
+      if (!saved?.attempt) return null;
+      const bound = await dispatchBinding(tx, saved.attempt);
+      if (!bound || saved.attempt.sequence!==1 || saved.attempt.previousReceiptId!==null) return null;
+      if (saved.state==="confirmed" || saved.state==="rejected") return saved.state;
+      const { sequence: _sequence, recordedAt: _time, projectId: _project, eventId: _event, ...binding } = saved.attempt;
+      return {key,bound,binding};
+    });
+    if (!pending || typeof pending==="string") return pending ?? "held";
+    const {key,bound,binding} = pending;
+    const answer = await readRoutingResult(archive, {projectId:key.projectId,attemptId:binding.attemptId}, bound)
+      .catch(()=>null);
+    const saved = await run(eventId, true, async (tx, note, author, projectId) => {
+      if (!answer) return null;
+      const { receiptId,outcome } = answer;
+      return observe(tx, note, author, projectId, { ...key, action:"receipt", attempt:binding, receiptId,outcome }, bound.digest);
+    });
+    return saved?.state==="confirmed" || saved?.state==="rejected" ? saved.state : "held";
   } catch {
     throw new BuildForbidden();
   }

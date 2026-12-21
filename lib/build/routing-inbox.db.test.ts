@@ -315,7 +315,7 @@ test("one Library inbox event and one unresolved attempt on private PostgreSQL",
         await assert.rejects(client.$executeRawUnsafe(`DELETE FROM "${table}"`), /append only/);
         await assert.rejects(client.$executeRawUnsafe(`UPDATE "${table}" SET "recordedAt"=now()`), /append only/);
       }
-      await assert.rejects(client.$executeRawUnsafe('TRUNCATE "BuildRoutingInbox","BuildRoutingAttempt","BuildRoutingReceipt"'),
+      await assert.rejects(client.$executeRawUnsafe('TRUNCATE "BuildRoutingInbox","BuildRoutingAttempt","BuildRoutingReceipt","BuildRoutingDispatch"'),
         /append only/);
       const data = { projectId, attemptId: initial.attempt.attemptId, outcome: "confirmed", receiptId: randomUUID() };
       await assert.rejects(client.buildRoutingReceipt.create({ data }), { code: "P2002" });
