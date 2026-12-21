@@ -657,7 +657,7 @@ export async function inspectRelay(input: PreflightRequest, config: Policy) {
                        OR (status='sending' AND updated <= now()-interval '15 minutes'))::int AS expired
     FROM "BuildChatTurn" WHERE "projectId"='estio-pilot' AND status IN ('queued','sending')`;
   requireCurrent(counts?.supportsAskInput);
-  return { taskProtocol: 2, models, routes: choices, ...counts };
+  return { taskProtocol: 2, taskEvidenceVersion: 1, models, routes: choices, ...counts };
 }
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or

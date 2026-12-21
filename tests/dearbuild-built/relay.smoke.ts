@@ -106,7 +106,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal(readiness.status,200);
   assert.match(readiness.cache ?? "",/no-store/);
   assert.deepEqual(JSON.parse(readiness.data),{
-    buildId,taskProtocol:2,supportsAskInput:true,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
+    buildId,taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:1,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
   });
   assert.equal(await db.buildChatRelay.count(),0);
   // Use the Mac poller with a short catalog. Only a task model is online.
