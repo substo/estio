@@ -126,8 +126,21 @@ test("the Home composer sends only on request and Chats keeps the original editi
   await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(models[0]);
   await button("Home").press("Enter");
   assert.equal(await question.inputValue(), firstQuestion);
-  assert.equal(await button("Send question").isDisabled(), true);
-  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
+  const edition = page.getByRole("combobox", { name: "Chat edition" });
+  assert.equal(await button("Send question").isEnabled(), true);
+  await button("Send question").press("Enter");
+  assert.ok(await edition.evaluate(el => el === document.activeElement));
+  for (const input of ["https://estio.co.evil.example", "https://substo.com@other.example", "https://other.example/?url=https://estio.co",
+    "https://estio.co/ https://substo.com/"]) {
+    await question.fill(input);
+    assert.equal(await edition.inputValue(), "");
+  }
+  await question.fill("https://substo.com/admin/platform");
+  assert.equal(await edition.inputValue(), "substo");
+  await edition.selectOption("estio");
+  await question.fill("https://substo.com/");
+  assert.equal(await edition.inputValue(), "estio");
+  await question.fill(firstQuestion);
   assert.equal(count(), 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await button("Send question").press("Enter");

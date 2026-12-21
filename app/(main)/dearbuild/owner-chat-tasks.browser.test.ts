@@ -101,12 +101,24 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.waitForFunction(() => Array.from(document.querySelectorAll("select")).some(s => s.value === "sol-medium"));
   assert.equal(await combo("Verification").inputValue(), "sol-medium");
   await button("Home").click();
-  await combo("Edition").selectOption("estio");
+  const question = page.getByRole("textbox", { name: "Question", exact: true });
+  const platform = "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
+  await question.fill(platform);
+  assert.equal(await button("Create plan").isEnabled(), true);
+  assert.equal(await combo("Chat edition").inputValue(), "estio");
+  await combo("Task mode").selectOption("ask");
+  assert.equal(await button("Send question").isEnabled(), true);
+  await combo("Task mode").selectOption("auto");
+  assert.equal(await button("Start autonomous task").isEnabled(), true);
+  await question.fill("Improve https://substo.com/admin/platform");
+  assert.equal(await combo("Chat edition").inputValue(), "substo");
+  await combo("Task mode").selectOption("review");
+  await question.fill(platform);
   assert.equal(await combo("Task mode").inputValue(),"review");
   assert.equal(await combo("Implementation").count(),0);
   assert.equal(await combo("Planning").count(),0);
   assert.equal(await page.getByText(/Model plan ·/).count(),0);
-  await page.getByRole("textbox", { name: "Question", exact: true }).fill("Improve the example title");
+  assert.equal(await relay(poll), null);
   await button("Create plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   const first = await complete("plan",a);
@@ -126,6 +138,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await combo("Implementation model").count(),0);
   assert.equal(await relay(poll),null);
   const planTurn = (await (await post({ action:"read", threadId:first.conversation })).json()).thread.turns[0];
+  assert.equal(planTurn.question, platform);
+  assert.equal(planTurn.workflow.options.mode, "review");
   const approval = {...stale, model:"gpt-6.3-astra", question:"Approve the plan and models for implementation and verification",
     task:{stage:"implement",head:a,route:"astra-low",approve:planTurn.workflow.modelPlan}};
   assert.equal((await post({...approval,task:{...approval.task,approve:undefined}})).status,409);
@@ -169,6 +183,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
 
   await button("Home").click();
   assert.equal(await combo("Task mode").inputValue(),"review");
+  await combo("Edition").selectOption("estio");
   await combo("Task mode").selectOption("auto");
   await page.getByRole("checkbox", { name: /Push the task branch/ }).check();
   await page.getByRole("textbox", {name:"Question",exact:true}).fill("Make another change");

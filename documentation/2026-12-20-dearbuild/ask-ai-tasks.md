@@ -2,7 +2,10 @@
 
 ## First use
 
-On Home, select the edition and describe the outcome. Use **Settings → Default task mode** to save how you want DearBuild to proceed.
+On Home, describe the outcome. A direct HTTPS link to estio.co or substo.com selects that edition for the current draft.
+The workspace edition, an explicit chat selection or a single-edition product takes priority. Check the displayed edition before sending.
+With no clear edition, the send button directs you to the required choice. Choosing an edition alone sends nothing.
+Ask only uses your saved model, the only available model, or your planning model when allowed. If your saved model is unavailable, choose another. Use **Settings → Default task mode** to save how you want DearBuild to proceed.
 Each browser starts with **Ask only** until you change it. You can change the mode for one request on Home.
 
 | Mode | What happens after you send the request |

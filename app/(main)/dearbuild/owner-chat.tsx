@@ -33,6 +33,19 @@ function isInEdition(product: LookupProduct, app?: Edition) {
   return product.app === "both" || product.app === app;
 }
 
+// A pasted app link can suggest scope for this draft. Never read hosts from query
+// strings, credentials, lookalike domains or links to both editions.
+function linkedEdition(question: string): Edition | undefined {
+  let found: Edition | undefined;
+  for (const token of question.split(/\s+/)) {
+    if (!/^https:\/\/(estio\.co|substo\.com)(?:[/?#]|$)/i.test(token)) continue;
+    const edition = new URL(token).hostname === "estio.co" ? "estio" : "substo";
+    if (found && found !== edition) return;
+    found = edition;
+  }
+  return found;
+}
+
 function canSubmit(question: string) {
   return question.length <= questionLimit && !!question.trim() && !/[\0\uD800-\uDFFF]/u.test(question);
 }
@@ -80,12 +93,15 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const clearHomeDraft = useCommittedCallback((sent: string) => {
     if (draft === sent) setDraft("");
   });
-  const edition = app ?? localEdition;
   const productKey = product ? `${contextRequest}:${product.id}:${product.revision}` : "";
   const context = product && productKey !== removedProduct ? product : undefined;
-  const chatModel = session.snapshot?.models.includes(chosenModel) ? chosenModel : "";
-  const currentModel = task ? (plannerAvailable ? routes[savedModels.plan][0] : "") : chatModel;
+  const linked = linkedEdition(draft);
+  const edition = app ?? localEdition ?? (context && context.app !== "both" ? context.app : linked);
   const models = session.snapshot?.models ?? [];
+  const plannerModel = routes[savedModels.plan][0];
+  const preferredModel = chosenModel || (models.length === 1 ? models[0] : plannerModel);
+  const chatModel = models.includes(preferredModel) ? preferredModel : "";
+  const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
   const canSend = online && !session.busy && !session.recovery;
   const readingSelection = session.busy?.action === "read" && session.busy.threadId === selection?.id;
@@ -165,9 +181,10 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     : !online ? "Check the Mac connection in Settings."
     : !models.length ? "No pilot models are available. See Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
+    : !edition ? "Choose Estio or Substo, or paste a link to one app."
     : !currentModel ? "Choose a model for this conversation."
-    : !edition ? "Choose an edition."
     : context && !isInEdition(context, edition) ? "Choose the product’s edition or remove the product context."
+    : linked && linked !== edition ? `This request uses ${editionName[edition]}. The link points to ${editionName[linked]}.`
     : task ? "T3 may ask for permission on the Mac."
     : `New chat uses ${currentModel}.`;
 
@@ -210,12 +227,12 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       </button>}
     </div>
     <Composer label="Question" actionName={mode === "auto" ? "Start autonomous task" : task ? "Create plan" : undefined} placeholder={task ? "What would you like to change?" : "What would you like to understand or plan?"} value={draft} setValue={setDraft}
-      ready={canSend && !!currentModel && !!edition && (!context || isInEdition(context, edition))}
+      ready={canSend && (task ? plannerAvailable : models.length > 0) && (!context || !edition || isInEdition(context, edition))}
       busy={session.busy?.action === "send" && !session.busy.threadId} submit={start} hint={guidance}>
       {app ? <span className="shrink-0 rounded-md bg-form-soft px-2.5 py-1.5 text-sm font-medium">{editionName[app]}</span>
         : <label className="fm-label">
           <span className="sr-only">Chat edition</span>
-          <select className="fm-field max-w-full" value={edition ?? ""} onChange={event => {
+          <select required className="fm-field max-w-full" value={edition ?? ""} onChange={event => {
             const value = event.target.value;
             setLocalEdition(value === "estio" || value === "substo" ? value : undefined);
           }}>
@@ -232,7 +249,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         <ModeOptions />
       </select>}
       {task && <TaskSettings auto={mode === "auto"} push={push} setPush={setPush} />}
-      {!task && models.length > 0 && <select aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
+      {!task && models.length > 0 && <select required aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
         <option value="">Choose model</option>
         {models.map(m => <option key={m} value={m}>{m}</option>)}
