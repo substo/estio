@@ -69,3 +69,17 @@ The client offers only the operations in the profile. The server independently c
 Give each event a UUID. Keep its exact input for receipt recovery. For feedback and evidence, supply the event ID from register-work as work. Use a fresh read event after a map change. After a policy change, replace the profile and restart the device. For rotation, create a new directory and key first. Replace the old device in the console. Stop the old process and retire its key under the host's credential policy.
 
 The [device test](../../scripts/build/projects/device.db.test.ts) used two local MCP clients and a private PostgreSQL database. It covered separate repositories with the same work ID, both harness labels, concurrent retries, restart, altered requests, narrower tools, invalid files, pause and revocation. The console test checked the actual profile at phone width. These tests use synthetic owners and one local operating system account. They cannot establish real T3 or external agent enrollment, cross-account isolation or a live operator's trust configuration.
+
+## Carry a decision into another conversation
+
+Select a confirmed feature. Enter one project rule, a reason and a source reference. Review the exact text. Confirm it separately. The source is an owner citation. It does not prove a test passed. Only the owner can approve a replacement or withdrawal. The console keeps the latest 50 records in view and includes the full history in the private export. Event expiry does not remove decisions.
+
+Enable read-guidance separately for each approved device. Existing read-context permissions disclose no rule text. The tool needs the exact feature ID and current feature version. A fresh event should precede an edit. A current answer includes the rule, reason, source and decision number. A feature edit withholds the rule until the owner reviews it again. A withdrawal keeps the history and returns no active rule. A stale selection or changed receipt fails. The application cannot force an outside coding tool to call the reader.
+
+New installations include [the decision schema](../../scripts/build/projects/decisions.sql). For an earlier **independent** installation, stop clients, confirm a recoverable backup, then apply that file once using psql -X -1 -v ON_ERROR_STOP=1 as the operator. Keep it outside Estio migrations. A rollback must retain the rule history. Stop older writers that cannot evaluate it.
+
+Three integration tests passed without skips. The console covered approval, withdrawal, mobile controls and read-only review. The device test covered competing approvals, corrected features, notification of missing review, fresh rules and changed receipts. The restore test recovered both versions of a corrected decision. Two client labels used the same fixture driver. Neither a real external model nor the live T3 client ran.
+
+```sh
+NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/projects/*.test.ts
+```

@@ -163,6 +163,19 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.equal(await expireProjectData(db,second),0);
   assert.equal(await pilot.db.buildJob.count(),0);
   assert.equal(await pilot.db.buildTalk.count(),0);
+  const decision={action:"decision",previous:0,version:3,feature:featureId,
+    rule:"Keep one copy",reason:"Protect notes",source:"Project interview 1"} as const;
+  await administer(db,first,"alice",reviewer);
+  await assert.rejects(administer(db,first,"reviewer",decision));
+  await assert.rejects(administer(db,second,"beth",decision));
+  await administer(db,first,"alice",decision);
+  await administer(db,first,"alice",{...decision,previous:1,rule:"Keep one source and all notes",source:"Project interview 2"});
+  const before=(await readProject(db,"reviewer",first,undefined,featureId)).history;
+  assert.deepEqual(before.map(d=>[d.number,d.rule]),[[2,"Keep one source and all notes"],[1,"Keep one copy"]]);
+  assert.deepEqual((await administer(db,first,"alice",{action:"export"})).history instanceof Array,true);
+  await assert.rejects(db.$executeRaw`DELETE FROM build_connection.decision`,/permission denied/);
+  await assert.rejects(connector.$queryRaw`SELECT actor FROM build_connection.decision`,/permission denied/);
+  await assert.rejects(connector.$executeRaw`UPDATE build_connection.decision SET rule=NULL`,/permission denied/);
   const login=token("alice");
   const ownerConsole=await authenticatedConsole(db,login);
   assert.equal((await ownerConsole({action:"list"})).kind,"list");
@@ -194,5 +207,6 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   const recovered=await authenticatedConsole(reopened,token("alice"));
   const opened=await recovered({action:"open",project:first,feature:featureId});
   assert.ok(opened.kind==="detail" && opened.detail.target?.name==="Current sources" && opened.detail.controls?.paused);
+  assert.deepEqual(opened.detail.history,before);
   await assert.rejects(recovered({action:"open",project:second}));
 });

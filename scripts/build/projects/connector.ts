@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { projectId, type CheckSession } from "./onboard";
 
-import { envelope, pair, signingBytes } from "./device-contract";
+import { envelope, guidance, pair, ruleFields, signingBytes } from "./device-contract";
 export { envelope, signingBytes };
 const uuid = z.string().uuid();
 const capabilities = pair.shape.capabilities;
@@ -43,7 +43,24 @@ async function features(tx:Tx,project:string) {
     WHERE project=${project} ORDER BY id,version DESC`;
 }
 
+type Decision=z.infer<typeof ruleFields> & {number:number;version:number;feature:string};
+async function decisions(tx:Tx,project:string,feature:string) {
+  return tx.$queryRaw<Decision[]>`SELECT feature,feature_version AS version,number,rule,reason,source
+    FROM build_connection.decision WHERE project=${project} AND feature=${feature}::uuid ORDER BY number DESC LIMIT 50`;
+}
+
+async function currentGuidance(tx:Tx,project:string,feature:string,version:number) {
+  const [present]=await tx.$queryRaw<{version:number}[]>`SELECT version FROM build_connection.feature
+    WHERE project=${project} AND id=${feature}::uuid ORDER BY version DESC LIMIT 1`;
+  requireAccess(present?.version===version);
+  const [last]=await decisions(tx,project,feature);
+  const status=!last?"missing":last.rule===null?"withdrawn":last.version===version?"current":"needs-review";
+  return guidance.parse({feature,version,number:last?.number??0,status,decision:status==="current"?
+    {rule:last.rule,reason:last.reason,source:last.source}:null});
+}
+
 export const command = z.discriminatedUnion("action",[
+  ruleFields.extend({action:z.literal("decision"),feature:uuid,version:z.number().int().positive(),previous:z.number().int().nonnegative()}).strict(),
   z.object({action:z.literal("feature"),name:text.max(100),purpose:text,route:text.nullable(),
     previous:z.object({id:uuid,version:z.number().int().positive()}).strict().nullable()}).strict(),
   z.object({action:z.literal("reviewer"),subject:text,enabled:z.boolean()}).strict(),
@@ -78,6 +95,14 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
       requireAccess(!current.some(item=>item.id!==featureId && item.name===c.name && item.purpose===c.purpose && item.route===c.route));
       await tx.$executeRaw`INSERT INTO build_connection.feature(project,id,version,name,purpose,route,actor)
         VALUES (${project},${featureId}::uuid,${(last?.version??0)+1},${c.name},${c.purpose},${c.route},${actor})`;
+    }
+    if(c.action==="decision") {
+      featureId=c.feature;
+      const active=await currentGuidance(tx,project,c.feature,c.version);
+      requireAccess(active.number===c.previous &&
+        (c.rule!==null || active.status==="current" || active.status==="needs-review"));
+      await tx.$executeRaw`INSERT INTO build_connection.decision(project,feature,feature_version,number,rule,reason,source,actor)
+        VALUES (${project},${c.feature}::uuid,${c.version},${c.previous+1},${c.rule},${c.reason},${c.source},${actor})`;
     }
     if (c.action === "reviewer") {
       requireAccess(c.subject !== actor);
@@ -117,8 +142,10 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
     const current = await lock(tx,project);
     const records = c.action === "export" ? await tx.$queryRaw`SELECT event,operation,observed,payload FROM build_connection.entry
       WHERE project=${project} ORDER BY observed,event` : undefined;
+    const history=records?await tx.$queryRaw`SELECT feature,feature_version AS version,number,rule,reason,source,recorded
+      FROM build_connection.decision WHERE project=${project} ORDER BY feature,number`:undefined;
     await check?.(tx);
-    return {project,device:id,featureId,generation:current.generation,...(records ? {features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
+    return {project,device:id,featureId,generation:current.generation,...(records ? {history,features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
   });
 }
 
@@ -159,7 +186,7 @@ export async function exchange(db:PrismaClient, value:unknown) {
     // fetch a new map for free or disclose it under a redacted receipt.
     const context = b.operation==="read-context"
       ? {brief:p.brief,revision:p.revision,proposedPages:p.pages,features:await features(tx,m.project)}
-      : undefined;
+      : b.operation==="read-guidance" ? {guidance:await currentGuidance(tx,m.project,b.feature,b.version)} : undefined;
     const contextDigest=context && createHash("sha256").update(JSON.stringify(context)).digest("hex");
     if (existing) {
       requireAccess(existing.digest===digest);
@@ -203,9 +230,15 @@ export async function readProject(db: PrismaClient, actor: string, project: stri
   }));
   const selected = selection === undefined ? undefined : pages.find(p=>p.id === selection);
   requireAccess(selection === undefined || selected);
-  const confirmed=await features(db,project);
-  const target=feature===undefined?undefined:confirmed.find(item=>item.id===feature);
-  requireAccess(feature===undefined || target);
+  // Keep the displayed feature and its rule in the same snapshot. Recheck
+  // membership outside that snapshot before releasing either to the console.
+  const {confirmed,target,history}=await db.$transaction(async tx=>{
+    const confirmed=await features(tx,project);
+    const target=feature===undefined?undefined:confirmed.find(item=>item.id===feature);
+    requireAccess(feature===undefined || target);
+    const history=target?await decisions(tx,project,target.id):[];
+    return {confirmed,target,history};
+  },{isolationLevel:"RepeatableRead"});
   requireAccess((await listProjects(db,actor)).some(item=>item.project===project));
-  return {project, revision:record.revision, pages, selected, features:confirmed, target};
+  return {project, revision:record.revision, pages, selected, features:confirmed, target,history};
 }

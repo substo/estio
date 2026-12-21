@@ -101,7 +101,8 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       await current();
       if(change.action==="export") return {kind:"export",data:JSON.stringify(result,null,2)} as const;
     }
-    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:undefined);
+    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:
+      value.command.action==="decision"?value.command.feature:undefined);
     await confirmSession();
     return {kind:"detail",detail} as const;
   };

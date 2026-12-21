@@ -6,9 +6,59 @@ import type { ProjectClient, ProjectCommand, ProjectReply } from "@/scripts/buil
 
 type Detail = Extract<ProjectReply,{kind:"detail"}>["detail"];
 type Manage = Extract<ProjectCommand,{action:"manage"}>["command"];
-const permissions = ["read-context","register-work","receive-event","report-evidence"] as const;
+const permissions = ["read-context","read-guidance","register-work","receive-event","report-evidence"] as const;
 const field = "block w-full min-w-0 mt-1 rounded-lg border p-2 bg-transparent";
 const group = "grid min-w-0 gap-3 rounded-xl border p-4";
+
+function FeatureDecision({detail,change}:{detail:Detail;change:(value:Manage)=>void}) {
+  const [withdraw,setWithdraw]=useState(false);
+  const [draft,setDraft]=useState<Extract<Manage,{action:"decision"}>>();
+  const current=detail.history[0];
+  const target=detail.target;
+  if(!target) return null;
+  const status=!current?"No decision yet":!current.rule?"Withdrawn":
+    current.version===target.version?"Current":"Needs review after a feature change";
+  return <section className={group} aria-label="Feature decision">
+    <h3 className="font-semibold">{target.name} · {status}</h3>
+    {current && <>
+      <p>Decision {current.number} · Feature revision {current.version}</p>
+      {current.rule && <p>{current.rule}</p>}
+      <p>Reason · {current.reason}</p>
+      <p>Source · {current.source}</p>
+    </>}
+    {detail.history.length>1 && <details>
+      <summary>Earlier decisions</summary>
+      {detail.history.slice(1).map(previous=><div key={previous.number} className="mt-2 border-t pt-2">
+        <p>Decision {previous.number} · Feature revision {previous.version}</p>
+        <p>{previous.rule??"Withdrawn"}</p><p>{previous.reason}</p><p>Source · {previous.source}</p>
+      </div>)}
+      {detail.history.length===50 && <p>Only the latest 50 entries appear here. The owner can export the complete history.</p>}
+    </details>}
+    {detail.controls && <details>
+      <summary className="cursor-pointer">{current?.rule?"Change or withdraw decision":"Add decision"}</summary>
+      <form className="mt-3 grid gap-3" onSubmit={event=>{
+        event.preventDefault();
+        const fields=new FormData(event.currentTarget);
+        const get=(name:string)=>String(fields.get(name)).trim();
+        setDraft({action:"decision",feature:target.id,version:target.version,previous:current?.number??0,
+          rule:withdraw?null:get("rule"),reason:get("reason"),source:get("source")});
+      }} onChange={()=>setDraft(undefined)}>
+        {current?.rule && <label><input type="checkbox" checked={withdraw}
+          onChange={event=>setWithdraw(event.currentTarget.checked)}/> Withdraw this decision</label>}
+        {!withdraw && <label>Project rule<input name="rule" className={field} maxLength={500} required pattern=".*\S.*"/></label>}
+        <label>Reason<input name="reason" className={field} maxLength={500} required pattern=".*\S.*"/></label>
+        <label>Source reference<input name="source" className={field} maxLength={500} required pattern=".*\S.*"/></label>
+        <FormButton type="submit">Review decision</FormButton>
+      </form>
+      {draft && <section tabIndex={-1} ref={element=>element?.focus()} className="mt-3 grid gap-2">
+        <p>{draft.rule??"Withdraw the current rule"} · {draft.reason} · {draft.source}</p>
+        <p>Members can read this permanent record. Devices with guidance access can read the current rule, reason and source.</p>
+        <FormButton onClick={()=>change(draft)}>{draft.rule?"Approve decision":"Confirm withdrawal"}</FormButton>
+        <FormButton onClick={()=>setDraft(undefined)}>Cancel</FormButton>
+      </section>}
+    </details>}
+  </section>;
+}
 
 function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void}) {
   const [pending,setPending] = useState<Manage>();
@@ -42,7 +92,7 @@ function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNul
     </form>
     <section className={group}>
       <h3>Reviewers</h3>
-      <p>Reviewers can see the brief and pages. Only owners can manage connections.</p>
+      <p>Reviewers can see the brief, pages, features and decision history. Only owners can manage connections.</p>
       {c.reviewers.map(r=><FormButton key={r.id} onClick={()=>setPending({action:"reviewer",subject:r.id,enabled:!r.active})}>
         {r.active?"Remove":"Invite"} {r.name}
       </FormButton>)}
@@ -80,8 +130,8 @@ function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNul
       <FormButton onClick={()=>setPending({action:"disconnect"})}>Disconnect all devices</FormButton>
     </section>
     {pending && <section className={group} role="region" aria-label="Confirm change" ref={element=>element?.focus()} tabIndex={-1}>
-      {pending.action==="feature" && <p>{pending.previous?"Update":"Add"} {pending.name} · {pending.purpose} · {pending.route??"No page"}. Members and authorized readers will see this.</p>}
-      {pending.action==="policy" && <p>{pending.paused?"Pause":"Activate"} connections with {pending.dailyLimit} requests per day. Keep text for {pending.retentionDays} days. Expired text will be removed.</p>}
+      {pending.action==="feature" && <p>{pending.previous?"Update":"Add"} {pending.name} · {pending.purpose} · {pending.route??"No page"}. Members and authorized readers will see this.{pending.previous && " A current rule will need another review."}</p>}
+      {pending.action==="policy" && <p>{pending.paused?"Pause":"Activate"} connections with {pending.dailyLimit} requests per day. Keep event text for {pending.retentionDays} days. Decisions and feature history stay on record.</p>}
       {pending.action==="reviewer" && <p>{pending.enabled?"Grant":"Remove"} review access for {c.reviewers.find(r=>r.id===pending.subject)?.name}?</p>}
       {pending.action==="revoke" && <p>Revoke {pending.id}?</p>}
       {pending.action==="disconnect" && <p>Revoke all device keys and pause connections? Saved receipts remain.</p>}
@@ -164,6 +214,9 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
         {f.name} · {f.purpose}
       </a>)}
       {view.detail.target && <p>Feature revision {view.detail.target.version} · {view.detail.target.route??"No page"}</p>}
+      <FeatureDecision detail={view.detail} change={command=>send({
+        action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
+      })}/>
       <h3>Proposed pages</h3>
       {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
       {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}

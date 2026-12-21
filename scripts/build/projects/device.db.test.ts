@@ -23,8 +23,9 @@ test("scoped device processes negotiate, retry and stop without database or admi
   const entry=["--import","tsx","scripts/build/projects/device.ts"];
   const event=randomUUID();
   const work={name:"dearbuild_register_work",arguments:{event,thread:"same",outcome:"One source"}};
-  const all=["read-context","register-work","receive-event","report-evidence"] as const;
+  const all=["read-context","read-guidance","register-work","receive-event","report-evidence"] as const;
   const ids:string[]=[];
+  const features:string[]=[];
   for(const harness of ["t3","external"] as const) {
     const path=root+"/"+harness;
     mkdirSync(path,{mode:0o700});
@@ -39,6 +40,13 @@ test("scoped device processes negotiate, retry and stop without database or admi
     const draft=previewProject(repo,{brief:{name:harness,audience:"Owners",outcome:"Check one result",success:"One source"},repository,revision});
     const project=await registerProject(db,harness,repo,draft);
     ids.push(project);
+    const feature={action:"feature",name:"Upload",purpose:"Save a source",route:null,previous:null} as const;
+    const id=(await administer(db,project,harness,feature)).featureId!;
+    features.push(id);
+    const decision={action:"decision",feature:id,version:1,previous:0,rule:"Use one item for "+harness,
+      reason:"Avoid duplicates",source:"Project interview 1"} as const;
+    const choices=await Promise.allSettled([1,2].map(()=>administer(db,project,harness,decision)));
+    assert.equal(choices.filter(r=>r.status==="fulfilled").length,1);
     const env={DEARBUILD_DEVICE_DIR:path,DEARBUILD_DEVICE_SOCKET:socket,
       DEARBUILD_CONNECTOR_UID:String(process.getuid!()),PATH:process.env.PATH!,NODE_ENV:"test" as const};
     const init=()=>execFileSync(process.execPath,[...entry,"init"],{encoding:"utf8",env,stdio:["ignore","pipe","pipe"]}).trim();
@@ -68,6 +76,13 @@ test("scoped device processes negotiate, retry and stop without database or admi
     const first=await client.callTool(read);
     assert.deepEqual(content(first).brief,draft.brief);
     assert.equal(content(first).revision,revision);
+    assert.ok(!JSON.stringify(first).includes(decision.rule));
+    const guide=(version:number,feature=id)=>({name:"dearbuild_read_guidance",arguments:{event:randomUUID(),feature,version}});
+    const original=guide(1);
+    const result=await client.callTool(original);
+    assert.deepEqual(content(result).guidance,{feature:id,version:1,number:1,status:"current",
+      decision:{rule:decision.rule,reason:decision.reason,source:decision.source}});
+    if(harness==="external") assert.equal((await client.callTool(guide(1,features[0]))).isError,true);
     assert.equal((await client.callTool({...read,arguments:{event:randomUUID(),project:ids[0]}})).isError,true);
     const [one,two]=await Promise.all([client.callTool(work),client.callTool(work)]);
     assert.equal(content(one).event,event);
@@ -78,11 +93,27 @@ test("scoped device processes negotiate, retry and stop without database or admi
     await client.close();
     const restarted=await start();
     assert.deepEqual(await restarted.callTool(work),one);
+    assert.deepEqual(await restarted.callTool(original),result);
     save({...profile,capabilities:["read-context"]});
     const limited=await start();
     assert.deepEqual((await limited.listTools()).tools.map(t=>t.name),[read.name]);
     assert.deepEqual(await limited.callTool(read),first);
     assert.equal((await limited.callTool(work)).isError,true);
+    assert.equal((await limited.callTool(original)).isError,true);
+    await administer(db,project,harness,{...feature,name:"Import",previous:{id,version:1}});
+    await assert.rejects(administer(db,project,harness,{...decision,previous:1}));
+    assert.equal((await restarted.callTool(original)).isError,true);
+    const changed=guide(2);
+    assert.deepEqual(content(await restarted.callTool(changed)).guidance,
+      {feature:id,version:2,number:1,status:"needs-review",decision:null});
+    await administer(db,project,harness,{...decision,previous:1,version:2,rule:"Updated"});
+    assert.equal((await restarted.callTool(changed)).isError,true);
+    const fresh=guide(2);
+    assert.match(JSON.stringify((await restarted.callTool(fresh)).structuredContent),/Updated/);
+    await administer(db,project,harness,{...decision,previous:2,version:2,rule:null});
+    assert.equal((await restarted.callTool(fresh)).isError,true);
+    assert.deepEqual(content(await restarted.callTool(guide(2))).guidance,
+      {feature:id,version:2,number:3,status:"withdrawn",decision:null});
     if(harness==="external") await administer(db,project,harness,{action:"revoke",id:device});
     else await administer(db,project,harness,{...policy,paused:true});
     assert.equal((await restarted.callTool(work)).isError,true);
