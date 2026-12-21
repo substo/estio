@@ -111,6 +111,10 @@ test("Phone review runs the approved plan in one relay thread and stops before p
   assert.equal(await poll(),false);
   await page.clock.runFor(3500);
   await button("Push task branch").waitFor();
+  await button("Jump to latest step").press("Enter");
+  const latest=page.getByRole("article",{name:"Latest task step"});
+  assert.ok(await latest.evaluate(node=>document.activeElement===node && node.getBoundingClientRect().top<innerHeight));
+  assert.equal(await button("Push task branch").isEnabled(),true);
   assert.equal(launches,1);
   assert.deepEqual(sent.map(s=>[s.model,s.effort]),[[models[0],"medium"],[models[1],"low"],[models[0],"high"]]);
   const result = chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());

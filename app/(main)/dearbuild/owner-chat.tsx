@@ -81,6 +81,7 @@ export function OwnerChat({ onAttention, products, refreshProducts, contextReque
   const [removedProduct, setRemovedProduct] = useState("");
   const [replies, setReplies] = useState<Record<string, string>>({});
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const latestStep = useRef<HTMLElement>(null);
   const chatList = useRef<HTMLUListElement>(null);
   const returnRow = useRef<string>(null);
   const focusDetail = useRef(false);
@@ -480,8 +481,14 @@ export function OwnerChat({ onAttention, products, refreshProducts, contextReque
       {!thread && !readingSelection && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(selection.id)}>Check conversation</FormButton>}
       {thread && <>
+        {latest?.workflow && thread.turns.length > 1 && <FormButton size="sm"
+          onClick={() => {
+            latestStep.current?.focus({preventScroll:true});
+            latestStep.current?.scrollIntoView({block:"start"});
+          }}>Jump to latest step</FormButton>}
         <div role="log" aria-label="Questions and answers" className="space-y-5">
           {thread.turns.map(turn => <Turn key={turn.id} turn={turn} conversation={thread.id}
+            stepRef={turn === latest && latest.workflow ? latestStep : undefined}
             progress={turn === latest ? summary.task?.label : undefined} products={products} refresh={refreshProducts} />)}
         </div>
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
@@ -609,10 +616,11 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
   </details>;
 }
 
-function Turn({ turn, conversation, progress, products, refresh }: {
-  turn: ChatTurn; conversation: string; progress?: string;
+function Turn({ turn, conversation, progress, products, refresh, stepRef }: {
+  turn: ChatTurn; conversation: string; progress?: string; stepRef?: React.RefObject<HTMLElement | null>;
 } & SourceProps) {
-  return <article className="space-y-3 [overflow-wrap:anywhere]">
+  return <article ref={stepRef} tabIndex={stepRef ? -1 : undefined}
+    aria-label={stepRef ? "Latest task step" : undefined} className="scroll-mt-4 space-y-3 [overflow-wrap:anywhere]">
     <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
       <p className="text-xs font-medium text-form-muted">{turn.workflow?.automatic ? "Automatic step" : "You"}</p>
       <p className="whitespace-pre-wrap text-sm text-form-ink">{turn.question}</p>

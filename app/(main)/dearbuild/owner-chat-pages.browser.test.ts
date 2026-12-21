@@ -87,7 +87,7 @@ test(
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.getByRole("textbox", { name: "Question", exact: true }).fill("Do not send this draft");
     await page.getByText("An Ask AI task needs your attention in Work.").waitFor();
-    assert.match(await button("Work").getAttribute("aria-describedby") ?? "", /.+/);
+    assert.match((await button("Work").getAttribute("aria-describedby")) ?? "", /.+/);
     await button("Work").click();
     await page
       .getByRole("region", { name: "Active tasks" })
@@ -106,6 +106,26 @@ test(
       await page.getByRole("textbox", { name: "Question", exact: true }).inputValue(),
       "Do not send this draft",
     );
+    assert.equal(await db.buildChatTurn.count(), 53);
+    // Exercise a second page of active work. A completed cancellation is
+    // history only. Reopening Home must reset Work to the newest tasks.
+    sql(
+      "-c",
+      `UPDATE "BuildChatTurn" SET workflow=(
+        SELECT workflow FROM "BuildChatTurn" WHERE id='${request.turnId}'
+      ) WHERE question LIKE 'Newer chat %';
+      UPDATE "BuildChatTurn" SET workflow=workflow || '{"cancelled":true}' WHERE question='Newer chat 1'`,
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await button("See all active tasks").click();
+    await button("Older tasks").click();
+    await page.getByRole("region", { name: "Active tasks" }).getByText(title, { exact: true }).waitFor();
+    await button("Home").click();
+    await button("See all active tasks").waitFor();
+    const edition = page.getByRole("combobox", { name: "Edition", exact: true });
+    await edition.selectOption("estio");
+    await page.getByRole("region", { name: "Active tasks" }).getByText(title, { exact: true }).waitFor();
+    assert.equal(await button("See all active tasks").count(), 0);
     assert.equal(await db.buildChatTurn.count(), 53);
     sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`);
     assert.equal((await post({ ...browse, before })).status, 403);
