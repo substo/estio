@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { studioNavigationPreference } from "./studio-preferences";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -6,6 +7,7 @@ import { z } from "zod";
 import db from "../db";
 import { adminProject, BuildForbidden, ownerMode, projectIdOf, validBuildCredential, type BuildAdmin } from "./project-access";
 import { readAgentBriefing } from "./agent-briefing";
+import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
@@ -102,7 +104,7 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string) 
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
   if (!block) return;
   try {
-    const {subject,scopes,match} = JSON.parse(block[1]);
+    const {subject,scopes,match,release} = JSON.parse(block[1]);
     if (subject?.app !== app || !Array.isArray(scopes)) return;
     const rules = [];
     for (const scope of scopes) {
@@ -114,7 +116,7 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string) 
           feedback:{recordId:feedbackCitation.recordId,revision:feedbackCitation.revision}});
       }
     }
-    return chatGuidance.parse({name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
+    return chatGuidance.parse({check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
   } catch { return; }
 }
 
@@ -155,7 +157,7 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
 // An explicit selection depends on its own journal. A free-text search depends
 // on every candidate in this edition. The journal is append-only. Read only
 // the last positions and identities, never private note contents.
-async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: Turn["app"], product: string | null) {
+async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: Turn["app"], product: string | null, sample?: {version?:string}) {
   const versions = await tx.$queryRaw<{id:string; revision:number; scope:string; latest:string|null}[]>`
     SELECT n.id,n.revision,s.scope,(
       SELECT e."eventId" FROM "BuildMemoryEvent" e
@@ -168,7 +170,9 @@ async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: T
       AND (${product}::text IS NULL OR n.id=${product})
     ORDER BY n.id COLLATE "C", s.scope LIMIT 257`;
   requireCurrent(versions.length <= 256);
-  return createHash("sha256").update(JSON.stringify([app, versions, studioNavigationPreference])).digest("hex");
+  const probe = sample ?? await currentLibraryCheck(app,product);
+  return createHash("sha256").update(JSON.stringify([app, versions, studioNavigationPreference,
+    ...(probe?.version ? [probe.version] : [])])).digest("hex");
 }
 
 type Send = Extract<ChatRequest, { action: "send" }>;
@@ -183,8 +187,12 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     if (intent) {
       requireCurrent(last.workflow);
       const stored = workflow.parse(last.workflow);
+      if (stored.guidance?.difference && intent.stage==="plan" && stored.guidance.requestedAutomaticPush !== undefined) {
+        requireCurrent(intent.options.mode==="auto" && intent.options.push===stored.guidance.requestedAutomaticPush);
+        intent.options = {...intent.options, mode:"review", push:false};
+      }
       requireCurrent(stored.stage === intent.stage && stored.route === intent.route && stored.automatic === automatic &&
-        JSON.stringify(stored.options) === JSON.stringify(intent.options));
+        isDeepStrictEqual(stored.options, intent.options));
     } else requireCurrent(!last.workflow);
     requireCurrent(last.question === input.question && last.model === input.model && last.app === input.app &&
       (!input.product ? input.previous !== null || !last.productId :
@@ -206,6 +214,11 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   if (task?.stage === "plan") {
     requireCurrent(guidance);
     task.guidance = guidance;
+    // A measured disagreement always returns to the owner before editing.
+    if (guidance.difference && task.options.mode==="auto") {
+      task.guidance = {...guidance, requestedAutomaticPush:task.options.push};
+      task.options = {...task.options, mode:"review", push:false};
+    }
   }
   if (task?.guidance) {
     requireCurrent(task.guidance.version === await guidanceVersion(tx, o.projectId, input.app, last?.productId ?? input.product?.id ?? null));
@@ -241,7 +254,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       // A button label such as "Verify" is never a new search question.
       evidence = prior?.evidence ?? "";
     } else {
-      const version = input.task ? await guidanceVersion(db, project, input.app, selected?.id ?? null) : undefined;
+      const sample = await currentLibraryCheck(input.app, selected?.id ?? null);
+      const version = input.task ? await guidanceVersion(db, project, input.app, selected?.id ?? null, sample ?? {}) : undefined;
       // Preserve the original question for a correction like "keep step two".
       const [original] = prior && input.task ? await db.$queryRaw<{question:string}[]>`
         SELECT question FROM "BuildChatTurn" WHERE "projectId"=${project} AND "userId"=${actor.internalUserId}
@@ -255,9 +269,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       if (selected) requireCurrent("subject" in read && read.subject.id === selected.id &&
         read.subject.revision === selected.revision && read.match === "explicit");
       // Advisory matches provide evidence only. They never assign a product.
-      evidence = read.promptBlock;
+      const checked = checkedBriefing(read,sample);
+      evidence = checked?.evidence ?? read.promptBlock;
       if (version) guidance = {
-        version, match: read.match,
+        version, match: read.match, ...(checked?.conflict ? {difference:true} : {}),
         ...("subject" in read ? { label: read.subject.name } : {}),
         count: "scopes" in read ? read.scopes.reduce((n, s) => n + s.accepted.length, 0) : 0,
         review: read.status === "unavailable" || read.reason === "ambiguous" ||

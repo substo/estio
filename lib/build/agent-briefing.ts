@@ -23,7 +23,7 @@ const instructions = [
   "Work stages describe ledger entries only. Proposals are pending. Neither decisions nor work prove current behavior or shipment.",
 ].join("\n");
 
-function render(data: object) {
+export function renderAgentEvidence(data: object) {
   // JSON quotes line breaks. Also escape markup, fences, Unicode line separators
   // and formatting controls. Only the caller of talkTurn adds the owner delimiter.
   const line = JSON.stringify(data).replace(/[<>&`\u007f-\u009f\u2028\u2029\p{Cf}]/gu,
@@ -32,7 +32,7 @@ function render(data: object) {
 }
 
 function block<T extends object>(data: T) {
-  return { ...data, promptBlock: render(data) };
+  return { ...data, promptBlock: renderAgentEvidence(data) };
 }
 
 // Identifiers used as citations also come from the ledger. Do not copy
@@ -94,7 +94,7 @@ function project(read: Resolved, match: "explicit" | "advisory") {
       if (!entry) continue;
       target.accepted.push(entry);
       target.omitted--;
-      if (Buffer.byteLength(render(data())) > briefingLimits.evidenceBytes) {
+      if (Buffer.byteLength(renderAgentEvidence(data())) > briefingLimits.evidenceBytes) {
         target.accepted.pop();
         target.omitted++;
       }

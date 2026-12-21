@@ -53,7 +53,7 @@ export const workflow = z.object({
   guidance: z.object({
     version: z.string().regex(/^[a-f0-9]{64}$/), label: z.string().max(512).optional(),
     match: z.enum(["explicit","advisory","none"]), count: z.number().int().nonnegative(),
-    review: z.boolean()
+    review: z.boolean(), difference:z.literal(true).optional(), requestedAutomaticPush:z.boolean().optional()
   }).strict().optional(),
   guidanceChanged: z.literal(true).optional(),
   revising: z.literal(true).optional(), waiting: z.literal(true).optional(), paused: z.literal(true).optional(),

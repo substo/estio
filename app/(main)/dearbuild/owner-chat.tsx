@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
+import { differences } from "@/lib/build/library-check-api";
 import { chatRequest } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
@@ -507,6 +508,16 @@ function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNull
   return <details className="mt-2 text-sm" onToggle={event => { if (!event.currentTarget.open) select(undefined); }}>
     <summary className="cursor-pointer font-medium">Guidance used · {source.name}</summary>
     <p className="text-form-muted">{source.match === "advisory" ? "Suggested match" : "Selected product"} · At the time of this request</p>
+    {source.check && <div className="my-2 rounded-lg border border-form-line p-3">
+      <strong>Library import check · {new Date(source.check.checkedAt).toLocaleString()}</strong>
+      <p>Release {source.check.release.slice(0,12)} · Test {source.check.test.slice(0,12)}</p>
+      <p>{differences(source.check).length ? "Review the difference" : "No difference in the specified criteria"}</p>
+      {(["source","notes","retry"] as const).map(key => {
+        const name = {source:"Duplicate URL",notes:"Human notes",retry:"Same request retry"}[key];
+        return <p key={key}>{name} · Expected {source.check!.criteria[key]} · Observed {source.check!.observed[key]}</p>;
+      })}
+      <p className="text-form-muted">One sample from this release. Later behavior can differ.</p>
+    </div>}
     {source.rules.map((rule,i) => <div key={i} className="my-2 rounded-lg bg-form-soft p-3">
       <p>{rule.text}</p>
       <div className="flex flex-wrap items-center gap-2">

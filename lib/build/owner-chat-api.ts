@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { libraryCheck } from "./library-check-api";
 import { taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
 
@@ -23,13 +24,18 @@ export const chatRequest = z.discriminatedUnion("action", [
 export type ChatRequest = z.infer<typeof chatRequest>;
 const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
 export const chatGuidance = z.object({
+  check:libraryCheck.optional(),
   name:productName, id, revision:z.number().int().positive(), match:z.enum(["explicit","advisory"]),
   app:edition,
   rules:z.array(z.object({
     app:z.enum(["estio","substo","both"]), kind:z.enum(["decision","goal"]), text:prose(8192),
     decision:cited, feedback:cited,
   }).strict()).min(1).max(16)
-}).strict().refine(value => value.rules.every(rule => rule.app === value.app || rule.app === "both"));
+}).strict().refine(value => value.rules.every(rule => rule.app === value.app || rule.app === "both") &&
+  (!value.check || (value.id==="pilot-20261220-studio-source-import" && value.check.edition===value.app &&
+    value.rules.some(rule => rule.kind==="decision" && rule.app===value.check!.scope &&
+      rule.decision.recordId===value.check!.decision.recordId && rule.decision.revision===value.check!.decision.revision &&
+      rule.feedback.recordId===value.check!.feedback.recordId && rule.feedback.revision===value.check!.feedback.revision))));
 const turn = z.object({
   canReplan: z.literal(true).optional(),
   guidance:chatGuidance.optional(),
