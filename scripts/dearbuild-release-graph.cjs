@@ -15,7 +15,22 @@ function graph(root, head) {
     throw Error("Incomplete Git history");
   return git("rev-list","--parents","--topo-order",head);
 }
-if(require.main===module) {
+function archive(root,state,token) {
+  const {lstatSync,copyFileSync,constants} = require("node:fs");
+  const {join} = require("node:path");
+  const history=join(state,"history");
+  const file=join(root,".next","dearbuild-parents.json");
+  if (!/^deploy-[0-9]{14}-[0-9]+$/.test(token) || !lstatSync(history).isDirectory() ||
+      !lstatSync(file).isFile() || lstatSync(file).size>5*1024*1024) throw Error("Invalid release graph");
+  const manifest=JSON.parse(readFileSync(join(state,"current-release.json"),"utf8"));
+  const value=JSON.parse(readFileSync(file,"utf8"));
+  if (manifest.token!==token || manifest.revision!==value.head || manifest.buildId!==value.buildId ||
+      manifest.fingerprint!==value.fingerprint) throw Error("Publication mismatch");
+  copyFileSync(file,join(history,token+".parents"),constants.COPYFILE_EXCL);
+}
+if(require.main===module && process.argv[2]==="--archive") {
+  archive(require("node:path").resolve(__dirname,".."),"/home/martin/.deploy-state",process.argv[3]);
+} else if(require.main===module) {
   const head=process.argv[2], output=".next/dearbuild-parents.json";
   const buildId=readFileSync(".next/BUILD_ID","utf8").trim();
   const fingerprint=readFileSync(".next/estio-source.sha256","utf8").trim();
@@ -24,4 +39,4 @@ if(require.main===module) {
   writeFileSync(tmp,JSON.stringify({head,buildId,fingerprint,parents}),{flag:"wx",mode:0o644});
   try { renameSync(tmp,output); } catch (error) { unlinkSync(tmp); throw error; }
 }
-module.exports={graph};
+module.exports={graph,archive};

@@ -53,7 +53,7 @@ async function sample(file: string, limit: number) {
   try {
     const info = await handle.stat({ bigint: true });
     if (!info.isFile() || info.size < 1 || info.size > limit) throw new Error();
-    const buffer = Buffer.alloc(limit + 1);
+    const buffer = Buffer.alloc(Number(info.size) + 1);
     const { bytesRead } = await handle.read(buffer);
     if (bytesRead !== Number(info.size) || !unchanged(info, await handle.stat({ bigint: true }))) throw new Error();
     const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, bytesRead));
@@ -122,6 +122,8 @@ export async function readLocalReleaseEvidence(): Promise<LocalReleaseEvidence> 
 export type ReleaseTrail = {
   releases: Publication[];
   parents: Map<string, string[]>;
+  // Historical edges prove a past release only. Never include these in serving.
+  historical?: Map<string,string[]>;
   partial: boolean;
 };
 
@@ -137,6 +139,7 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
     const head = parseManifest(record.raw);
     if (!head || JSON.stringify(project(head)) !== JSON.stringify(current)) return empty;
     const releases = [current];
+    const priorReleases: Array<z.infer<typeof published>> = [];
     let cursor = head.previous;
     const seen = new Set([head.token]);
     const history = join(state, "history");
@@ -146,6 +149,7 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
       if (seen.has(cursor.token) || releases.length >= 128 || Date.now() > deadline) { partial = true; break; }
       seen.add(cursor.token);
       releases.push(project(cursor));
+      priorReleases.push(cursor);
       try {
         if (!(await lstat(history)).isDirectory()) throw Error();
         const previous = await sample(join(history, cursor.token + ".json"), 4096);
@@ -158,31 +162,47 @@ export async function readReleaseTrail(): Promise<ReleaseTrail> {
         break;
       }
     }
-    const parents = new Map<string,string[]>();
-    try {
-      const file = await sample(join(root, "estio-app-" + current.slot, ".next", "dearbuild-parents.json"), 5*1024*1024);
-      const data = JSON.parse(file.raw);
-      if (data.head !== current.revision || data.buildId !== current.buildId || data.fingerprint !== current.fingerprint ||
-          !await sameFile(file)) throw Error();
-      const lines = data.parents.split("\n") as string[];
-      if (lines[0].split(" ")[0] !== current.revision || lines.length > 50000) throw Error();
-      // Reverse topological order proves closure and excludes cycles.
-      for (const line of lines.reverse()) {
-        const [id,...ids] = line.split(" ");
-        if (!/^[a-f0-9]{40}$/.test(id) || parents.has(id) || ids.some(p => !parents.has(p))) throw Error();
-        parents.set(id,ids);
-      }
-      const pending = [current.revision], reachable = new Set<string>();
-      while (pending.length) {
-        const id = pending.pop()!;
-        if (reachable.has(id)) continue;
-        reachable.add(id);
-        for (const parent of parents.get(id) ?? []) pending.push(parent);
-      }
-      if (reachable.size !== parents.size) throw Error();
-    } catch { parents.clear(); }
+    const parents = await releaseParents(join(root,"estio-app-" + current.slot,".next","dearbuild-parents.json"),current);
+    const historical = new Map<string,string[]>();
+    let reads = 0;
+    for (const prior of priorReleases) {
+      if (parents.has(prior.revision) || historical.has(prior.revision)) continue;
+      if (++reads > 4 || Date.now() > deadline) { partial = true; break; }
+      if (!await lstat(history).then(info => info.isDirectory(), () => false)) { partial = true; break; }
+      const graph = await releaseParents(join(history,prior.token+".parents"),prior);
+      if (!graph.size || graph.size + historical.size > 100000) { partial = true; continue; }
+      for (const [id,edges] of graph)
+        if (!parents.has(id)) historical.set(id,edges);
+    }
     const checked = await readLocalReleaseEvidence();
-    if (checked.status !== "local-match" || !await sameFile(record)) return empty;
-    return { releases, parents, partial };
+    if (checked.status !== "local-match" || JSON.stringify(checked.current) !== JSON.stringify(current) || !await sameFile(record)) return empty;
+    return { releases, parents, historical, partial };
   } catch { return empty; }
+}
+
+async function releaseParents(path:string,current:Publication) {
+  const parents = new Map<string,string[]>();
+  try {
+    const file = await sample(path, 5*1024*1024);
+    const data = JSON.parse(file.raw);
+    if (data.head !== current.revision || data.buildId !== current.buildId || data.fingerprint !== current.fingerprint ||
+        !await sameFile(file)) throw Error();
+    const lines = data.parents.split("\n") as string[];
+    if (lines[0].split(" ")[0] !== current.revision || lines.length > 50000) throw Error();
+    // Reverse topological order proves closure and excludes cycles.
+    for (const line of lines.reverse()) {
+      const [id,...ids] = line.split(" ");
+      if (!/^[a-f0-9]{40}$/.test(id) || parents.has(id) || ids.some(p => !parents.has(p))) throw Error();
+      parents.set(id,ids);
+    }
+    const pending = [current.revision], reachable = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (reachable.has(id)) continue;
+      reachable.add(id);
+      for (const parent of parents.get(id) ?? []) pending.push(parent);
+    }
+    if (reachable.size !== parents.size) throw Error();
+  } catch { parents.clear(); }
+  return parents;
 }

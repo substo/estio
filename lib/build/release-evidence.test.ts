@@ -308,6 +308,22 @@ test("a drain, slot switch, process change or read error during observation give
   }
 });
 
+test("archive only the committed artifact, never replace an earlier graph", async t => {
+  const {archive} = require("../../scripts/dearbuild-release-graph.cjs");
+  const f = await fixture(t);
+  const token = "deploy-20261221000000-42";
+  const file = join(f.slot,".next","dearbuild-parents.json");
+  const target = join(f.state,"history",token+".parents");
+  await f.publish({...f.record,token});
+  const raw = JSON.stringify({head:green.revision,buildId:green.buildId,fingerprint:green.fingerprint,parents:green.revision});
+  await fs.writeFile(file,raw);
+  assert.throws(()=>archive(f.slot,f.state,token+"1"));
+  assert.throws(()=>archive(f.slot,f.state,"../"+token));
+  archive(f.slot,f.state,token);
+  assert.equal(await fs.readFile(target,"utf8"),raw);
+  assert.throws(()=>archive(f.slot,f.state,token));
+});
+
 test("the owner feed follows only committed predecessors, including a rollback", async t => {
   const f = await fixture(t);
   const old = { ...green, token: randomUUID(), at:"2026-12-17T13:00:00+00:00" };
@@ -330,6 +346,16 @@ test("the owner feed follows only committed predecessors, including a rollback",
     await f.replace(file,JSON.stringify({...graph,...change}));
     assert.equal((await f.trail()).parents.size,0);
   }
+  await f.replace(file,JSON.stringify({...graph,parents:green.revision}));
+  const branch = "d".repeat(40);
+  const oldFile = join(history,predecessor.token+".parents");
+  await f.replace(oldFile, JSON.stringify({head:blue.revision, buildId:blue.buildId, fingerprint:blue.fingerprint,
+    parents:blue.revision+" "+branch+"\n"+branch}));
+  const rollback = await f.trail();
+  assert.ok(!rollback.parents.has(branch));
+  assert.deepEqual(rollback.historical?.get(blue.revision),[branch]);
+  await f.replace(oldFile,JSON.stringify(graph));
+  assert.equal((await f.trail()).historical?.size,0);
   await f.replace(join(history,predecessor.token+".json"),JSON.stringify({...predecessor,buildId:"other"}));
   assert.equal((await f.trail()).releases.length,2);
   await fs.rm(f.marker);
@@ -359,6 +385,10 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(entry.at,new Date(blue.at).toISOString());
   assert.ok("serving" in entry && entry.serving && entry.publishedIn===blue.revision);
   assert.ok(entries.some(c=>c.revision===other.revision && c.thread===null));
+  const previous = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map([[other.revision,[]]]),
+    historical:new Map([[blue.revision,[branch]],[branch,[]]]),partial:false}).find(c=>c.revision===branch)!;
+  assert.equal(previous.state,"published");
+  assert.ok("serving" in previous && previous.serving === false && previous.publishedIn === blue.revision);
   const exact = api.projectChanges(rows,{releases:[other,green,{...blue,revision:branch}],parents:new Map(),partial:true});
   assert.equal(exact.find(c=>c.revision===branch)?.state,"published");
   const missing = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map(),partial:true});

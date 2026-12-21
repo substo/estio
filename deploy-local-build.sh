@@ -400,7 +400,10 @@ rm -f .env.production.local
 
 # Include revision links only. The owner feed accepts them only for this exact
 # artifact after publication. A missing graph leaves ancestry unknown.
-node scripts/dearbuild-release-graph.cjs "$RELEASE_REVISION"
+if ! node scripts/dearbuild-release-graph.cjs "$RELEASE_REVISION"; then
+    rm -f .next/dearbuild-parents.json
+    echo "DearBuild ancestry unavailable. Only exact published revisions can be confirmed."
+fi
 
 check_server_disk --check-only
 
@@ -880,6 +883,12 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     python3 /usr/local/lib/estio/deploy-guard.py publish "$DEPLOY_TOKEN" "$RELEASE_REVISION" "$(cat .next/BUILD_ID)" "$BUILD_SOURCE_HASH" "$TARGET_COLOR"
     RELEASE_COMMITTED=1
     mark_rollout published
+    # Retain this artifact's parent links across a rollback or slot replacement.
+    # This optional report cannot publish a release or change the deployment ledger.
+    if [ -f "\$TARGET_DIR/.next/dearbuild-parents.json" ]; then
+        node "\$TARGET_DIR/scripts/dearbuild-release-graph.cjs" --archive "$DEPLOY_TOKEN" ||
+            echo "DearBuild historical ancestry unavailable for this release"
+    fi
     # App update checks must never advertise an unpublished candidate.
     printf '%s\n' "$RELEASE_REVISION" > "\$TARGET_DIR/.next/estio-published" || record_post_cutover_failure "App update marker unavailable"
     if [ -f /home/martin/.deploy-state/postgres-claims-held ]; then

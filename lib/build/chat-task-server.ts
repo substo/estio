@@ -84,7 +84,7 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail) {
       const id = stack.pop()!;
       if (observed.has(id)) continue;
       observed.set(id,release);
-      for (const parent of parents.get(id) ?? []) stack.push(parent);
+      for (const parent of parents.get(id) ?? trail.historical?.get(id) ?? []) stack.push(parent);
     }
   }
   const newest = new Map<string, string>();
