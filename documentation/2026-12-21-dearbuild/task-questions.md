@@ -1,10 +1,24 @@
-# Answer a task question in DearBuild
+# Answer an Ask AI question in DearBuild
+
+## From a question to a change
+
+Open a completed **Ask only** conversation on Home or in Chats. Expand **Plan from this answer**. Check the original edition, any selected product and the exact research excerpt. Edit **What should change?** and select **Create review plan**. The excerpt contains up to 2,400 Unicode code points from the start of the trimmed reply. Opening the form sends nothing.
+
+The read-only conversation keeps its original permissions. A separate task receives the request and quoted answer. It checks current Product guidance separately. It always starts in **Review plan**, including when the account defaults to **Autonomous**. Review the proposed steps and models in DearBuild before approval. The task then uses the same task thread for approved edits and checks. Push and deployment still need separate approval.
+
+The server checks the latest answered turn twice, at submission and before releasing the prompt. It verifies the owner, membership, account, conversation policy, edition and product revision. It stores a reference and an excerpt digest in the first task turn. It excludes this metadata and previous T3 identifiers from the prompt. Later tasks cannot use a coding result as an Ask-only source. A conflict requires a fresh read of the original.
+
+## Questions in a conversation or task
 
 Open the active task in Home or Chats. **Answer in DearBuild** means that the assigned T3 run has one supported question form. Choose one or more options, or enter an answer when the form permits it. Select **Send answer to T3**. Never enter credentials.
 
 The dashboard distinguishes storage from Mac collection. Collection does not prove that T3 accepted the answer. After a lost browser response, DearBuild reads the conversation once. It never submits the answer again. After a lost T3 response, check the original T3 thread. The relay never retries that response.
 
 See [relay recovery](relay-restart.md) if the Mac restarts during a question. A restart cannot send an attempted answer again.
+
+## Recover an interrupted session
+
+After a restore, pending replies in both chat modes are cleared. Reconcile the original T3 request before continuing. A database restore cannot prove whether T3 collected an answer. Keep the recovered instance disconnected until an operator verifies access.
 
 ## When the answer form is missing
 
@@ -14,13 +28,17 @@ If the Mac sends no update for 45 seconds, DearBuild removes the question and it
 
 ## Boundaries
 
-- The relay uses the existing local authorization. It reads a single ordinary question during planning, implementation or verification. Native approvals, unsupported forms and multiple requests stay in T3. The text filter is a precaution. It cannot classify every sensitive question.
+- The relay uses the existing local authorization. It reads a single ordinary question in Ask-only chat or during task planning, implementation or verification. Native approvals, unsupported forms and multiple requests stay in T3. The text filter is a precaution. It cannot classify every sensitive question.
 - The Mac checks the project, checkout, branch, runtime, thread, model, active run and pending request. It repeats the checks before response. The web service receives display text, choice positions and a digest. The provider field IDs and option values stay local.
 - The owner route checks the current membership, account, task and product. One row lock serializes submissions. Only an authenticated heartbeat with the same claim, fields and digest can collect an answer. Changed guidance prevents release. No answer grants a permission or approves a plan.
-- The queue stores the reply in the existing workflow column. Dashboard reads omit the reply. Collection removes it in the same transaction. A changed question, end of the wait, finish or stop also clears it. After 45 seconds without a heartbeat the service withholds it. A later poll or heartbeat removes it. Backups and T3 may retain submitted text.
+- A coding task stores the pending reply in the workflow column. An Ask-only conversation uses the separate nullable `askInput` column. A nonempty workflow still identifies a coding task. Dashboard reads omit the reply. Collection removes it in the same transaction. A changed question, end of the wait, finish or stop also clears it. After 45 seconds without a heartbeat the service withholds it. A later poll or heartbeat removes it. Backups and T3 may retain submitted text.
 - The active T3 tool excludes permissions. A T3 permission can still need the Mac. No scope or login changed. Drain tasks before upgrading the web app and then the relay. Remove outstanding questions before rolling back to a reader without the new fields.
 
 ## Verification
+
+The [ordinary question test](../../app/%28main%29/dearbuild/owner-chat-journey.browser.test.ts) opens one question at 390 and 1366 pixels. It drops the phone acknowledgement, recovers the answer on both screens, refuses a duplicate and collects the answer once. Task execution stays disabled. A native request stays with T3. Account revocation clears the view.
+
+The [review plan test](../../app/%28main%29/dearbuild/owner-chat-plan.browser.test.ts) runs at 390 pixels. It checks the quoted excerpt, an exact retry, edition and product isolation, new source replies and preservation of two drafts. The task reaches **Approve plan and models** without an edit. Both tests use disposable PostgreSQL, local Chrome, simulated authentication and simulated T3 replies.
 
 Run the following command with DEARBUILD_TEST_PG_BIN set to the private PostgreSQL binary directory.
 

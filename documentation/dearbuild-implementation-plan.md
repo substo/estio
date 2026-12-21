@@ -4,7 +4,9 @@
 
 DearBuild helps a team explain a decision once. A later agent can find the goal, the applicable decisions, the last verified behavior and the open work. A person can give feedback on the real product and see where it went. The first proof is Studio Library → Add source. The first host is Estio at `/dearbuild`. No new domain is required.
 
-## Candidate checkpoint · 21 December 2026
+## Candidate checkpoint · 22 December 2026
+
+The [Ask AI workflow](2026-12-21-dearbuild/task-questions.md) supports ordinary questions inside a read-only conversation. The owner can reuse the latest answer in a separate review plan. The task retains its own checkout and thread through implementation and verification. The fourth additive migration stores pending Ask-only input. The [Mac upgrade check](2026-12-21-dearbuild/relay-rollout.md) requires this migration.
 
 See the [owner audit](2026-12-21-dearbuild/implementation-audit.md) and [implementation and acceptance record](2026-12-21-dearbuild/implementation-progress.md). The [second-project rehearsal](2026-12-21-dearbuild/project-rehearsal.md) uses isolated repositories. The original production pilot restriction remains in force.
 

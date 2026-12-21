@@ -44,3 +44,9 @@ The full build at `ef1a402e8` generated all 103 pages. The [compiled listener te
 The first version of the test used a browser HTML navigation for the version read. The development Clerk middleware returned 307 in the disposable fixture. The repeated test used the Mac fetch default Accept header. It received 200 without following redirects. No middleware or public access policy changed.
 
 The Next build skips type validation. The separate checks and earlier repository-wide limitations still apply. The test used synthetic credentials, no live T3 and a private database. The archive and its build output were removed. See the [operator procedure](relay-rollout.md) for a real deployment.
+
+## Ask-only clarification and review plan · 22 December 2026
+
+At `c5ccb7f6b`, the isolated build generated 103 of 103 pages. The compiled listener passed the private access and task-only heartbeat test. The authenticated preflight verified `supportsAskInput: true` on a migrated PostgreSQL fixture. The separate database test withheld preflight success before the migration. The run did not send a real prompt or change the installed Mac service.
+
+The targeted strict TypeScript check covered 189 changed files and their imports with a private Prisma client. The build covered the instrumentation entry separately. The existing protobuf dependency warning, outdated Browserslist data and Prisma SetNull warning remain. The isolated test has no production secrets. This check does not resolve the earlier repository-wide type diagnostics.

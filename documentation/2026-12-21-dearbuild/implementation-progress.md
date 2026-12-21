@@ -2,6 +2,8 @@
 
 This record follows the [owner audit](implementation-audit.md). It covers local changes after release 0eb3d9889. The serving application and Mac services still need a separate rollout. No test below can grant production access.
 
+The [conversation workflow](task-questions.md) lets the owner answer a clarification in Ask-only mode. **Plan from this answer** carries reviewed research into a separate task. Edits require approval. Native command permissions still belong to T3.
+
 The [Mac upgrade check](relay-rollout.md) compares both web build IDs, available models and unfinished work. A previous relay can still serve questions. New tasks need a compatible planner heartbeat.
 
 The [relay restart rehearsal](relay-restart.md) interrupts a real relay process after a simulated T3 send. The replacement recovers the original run without a second send. The server must support the new read before the Mac upgrade.
@@ -213,7 +215,7 @@ The [independent project service](project-service.md) uses a separate database, 
 
 ### Release sequence
 
-1. Integrate the reviewed candidate through the canonical release workflow. Verify the three additive migrations and the release guard. Keep new optional features off. Preserve accepted history on rollback.
+1. Integrate the reviewed candidate through the canonical release workflow. Verify the four additive migrations for account defaults, Review ingress, routing dispatch and [chat input](../../prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql). Check the release guard. Keep new optional features off. Preserve accepted history on rollback.
 2. Run the [read-only preflight](relay-rollout.md) after the web switch. Upgrade the idle relay. Check the real model catalog. Run a separately authorized phone task through clarification, plan revision, approval and verification. Verify the selected model and the child result. Keep native permissions and release approval separate.
 3. Before opening Library capture, verify the original request evidence at the public edge, database privileges, signing keys and deployment admission. Test a retry and confirm one original. Open filing, sharing and approval separately.
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
@@ -226,6 +228,8 @@ Run the following command from a clean task checkout with the repository depende
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py
 ```
 
+At `c5ccb7f6b`, 91 focused tests passed with zero skips. They used five isolated Prisma clients. The [Ask AI checks](task-questions.md) include ordinary questions, separate review plans and source validation. The first run failed one autonomous phone test. The server could report a completed step and still show the Mac as busy. A controlled database test reproduced that ordering. The server now checks availability after reading the latest turn. The two affected phone tests passed separately and in the full focused rerun. No confirmation condition changed.
+
 The combined run on `51e21a472` passed all 1,963 tests in 213 files with zero skips. The run covered the restored private records, immutable filing history, Platform layout, proxy rules and owner workflow. The existing Prisma `SetNull` warning remains.
 
 After the stale notification fix, the focused run at `2aedcb088` passed 101 tests with zero skips. Those tests overlap the combined run. The focused run repeated the affected dashboard, phone, relay, handler, restore and host cases. Strict TypeScript passed for 163 changed files and their imports with a private generated client. The instrumentation entry and relay bundled separately with esbuild.
@@ -237,12 +241,12 @@ The earlier full repository typecheck exhausted its heap. That focused run inclu
 The combined run passed all 75 tests with zero skips. It covered the owner dashboard, chat, relay, lookup, pilot setup and separate projects. It used offline Chrome, disposable PostgreSQL, simulated sign-in and simulated T3 responses. The scoped strict TypeScript check passed for 156 changed files and their imports with a temporary Prisma client. The instrumentation entry compiled separately with esbuild. The earlier full repository typecheck exceeded the available heap. A full application build remains outstanding.
 
 ```zsh
-NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/{chat-*,t3-mcp}.test.ts lib/build/owner-chat.db.test.ts 'app/(main)/dearbuild/'{owner-dashboard,pilot-setup,owner-panels,owner-chat,owner-chat-journey,owner-chat-tasks,owner-lookup,owner-lookup-journey}.browser.test.ts scripts/build/projects/*.test.ts
+NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/{chat-*,t3-mcp}.test.ts lib/build/owner-chat.db.test.ts 'app/(main)/dearbuild/'{owner-dashboard,pilot-setup,owner-panels,owner-chat,owner-chat-journey,owner-chat-plan,owner-chat-tasks,owner-lookup,owner-lookup-journey}.browser.test.ts scripts/build/projects/*.test.ts
 node --test scripts/postgres/backup.test.mjs
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 18 node scripts/test-dearbuild-project-migration.cjs
 ```
 
-The previous migration rehearsal stopped six migrations early. Prisma reported four missing tables. The [updated rehearsal](../../scripts/test-dearbuild-project-migration.cjs) checks the ordered list of all 24 DearBuild migrations. Empty, populated, repeated and restored fixtures passed. It checked the sole administrator condition, revocation, old chat permissions, transaction rollback, private functions and current and legacy Prisma clients. Both schemas retained the existing SetNull warning.
+The previous migration rehearsal stopped six migrations early. Prisma reported four missing tables. The [updated rehearsal](../../scripts/test-dearbuild-project-migration.cjs) checks the ordered list of all 25 DearBuild migrations including the new Ask-only column. Empty, populated, repeated and restored fixtures passed. It checked the sole administrator condition, revocation, old chat permissions, transaction rollback, private functions and current and legacy Prisma clients. Both schemas retained the existing SetNull warning.
 
 ### Restore a pilot backup
 
