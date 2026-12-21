@@ -16,6 +16,18 @@ CREATE TABLE build_connection.profile (
   retention_days int NOT NULL DEFAULT 30 CHECK (retention_days BETWEEN 1 AND 365),
   FOREIGN KEY(project,repository) REFERENCES public."BuildRepository"("projectId",identity)
 );
+CREATE TABLE build_connection.feature (
+  project text NOT NULL REFERENCES build_connection.profile(project),
+  id uuid NOT NULL,
+  version int NOT NULL CHECK (version > 0),
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+  purpose text NOT NULL CHECK (length(purpose) BETWEEN 1 AND 500),
+  route text,
+  actor text NOT NULL,
+  recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (project,id,version),
+  FOREIGN KEY(project,actor) REFERENCES public."BuildProjectMember"("projectId","userId")
+);
 CREATE TABLE build_connection.device (
   project text REFERENCES build_connection.profile(project),
   id uuid NOT NULL,

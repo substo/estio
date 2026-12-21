@@ -10,10 +10,24 @@ const permissions = ["read-context","register-work","receive-event","report-evid
 const field = "block w-full min-w-0 mt-1 rounded-lg border p-2 bg-transparent";
 const group = "grid min-w-0 gap-3 rounded-xl border p-4";
 
-function OwnerSettings({controls:c,change}:{controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void}) {
+function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void}) {
   const [pending,setPending] = useState<Manage>();
   const [device,setDevice] = useState("");
   return <>
+    <form className={group} onSubmit={event=>{
+      event.preventDefault();
+      const f=new FormData(event.currentTarget);
+      setPending({action:"feature",name:String(f.get("name")).trim(),purpose:String(f.get("purpose")).trim(),
+        route:String(f.get("route"))||null,previous:detail.target?{id:detail.target.id,version:detail.target.version}:null});
+    }}>
+      <h3>{detail.target?"Edit feature":"Add feature"}</h3>
+      <label>Feature name<input className={field} name="name" required maxLength={100} defaultValue={detail.target?.name}/></label>
+      <label>Purpose<input className={field} name="purpose" required maxLength={500} defaultValue={detail.target?.purpose}/></label>
+      <label>Page<select className={field} name="route" defaultValue={detail.target?.route??detail.selected?.route??""}>
+        <option value="">No page</option>{detail.pages.map(p=><option key={p.id}>{p.route}</option>)}
+      </select></label>
+      <FormButton type="submit">Review feature</FormButton>
+    </form>
     <h3 className="text-lg font-semibold">Connections · {c.paused?"Paused":"Active"}</h3>
     <p>{c.repository}</p>
     <form className={group} onSubmit={event=>{
@@ -58,6 +72,7 @@ function OwnerSettings({controls:c,change}:{controls:NonNullable<Detail["control
       <FormButton onClick={()=>setPending({action:"disconnect"})}>Disconnect all devices</FormButton>
     </section>
     {pending && <section className={group} role="region" aria-label="Confirm change" ref={element=>element?.focus()} tabIndex={-1}>
+      {pending.action==="feature" && <p>{pending.previous?"Update":"Add"} {pending.name} · {pending.purpose} · {pending.route??"No page"}. Members and authorized readers will see this.</p>}
       {pending.action==="policy" && <p>{pending.paused?"Pause":"Activate"} connections with {pending.dailyLimit} requests per day. Keep text for {pending.retentionDays} days. Expired text will be removed.</p>}
       {pending.action==="reviewer" && <p>{pending.enabled?"Grant":"Remove"} review access for {c.reviewers.find(r=>r.id===pending.subject)?.name}?</p>}
       {pending.action==="revoke" && <p>Revoke {pending.id}?</p>}
@@ -93,15 +108,20 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
     }
   }
   useEffect(()=>{
-    void send({action:"list"});
-    return ()=>{++active.current;};
+    const navigate=()=>{
+      const match=/^#(project-[a-f0-9-]{36})\/feature\/([a-f0-9-]{36})$/.exec(location.hash);
+      void send(match?{action:"open",project:match[1],feature:match[2]}:{action:"list"});
+    };
+    navigate();
+    window.addEventListener("hashchange",navigate);
+    return ()=>{++active.current;window.removeEventListener("hashchange",navigate);};
   },[request]);
   useEffect(()=>{ if(view||failed) heading.current?.focus(); },[view,failed]);
   return <section className="mx-auto grid max-w-2xl min-w-0 gap-4 p-4 [overflow-wrap:anywhere]" aria-busy={busy}>
     <h2 className="text-xl font-semibold" tabIndex={-1} ref={heading}>{view?.kind==="detail"?view.detail.brief.name:"Projects"}</h2>
     {busy && <p role="status">Checking access…</p>}
     {failed && <p role="alert">Cannot confirm this request. Check access and reopen the project before trying again.</p>}
-    {!busy && view?.kind!=="list" && <FormButton onClick={()=>send({action:"list"})}>All projects</FormButton>}
+    {!busy && view?.kind!=="list" && <FormButton onClick={()=>{if(location.hash) history.replaceState(null,"",location.pathname); void send({action:"list"});}}>All projects</FormButton>}
     {view?.kind==="list" && <>
       {view.projects.map(p=><FormButton key={p.project} onClick={()=>send({action:"open",project:p.project})}>{p.name} · {p.role}</FormButton>)}
       {!view.projects.length && <p>No projects available.</p>}
@@ -130,10 +150,16 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
     </>}
     {view?.kind==="detail" && <>
       <p>{view.detail.brief.audience} · {view.detail.brief.outcome} · {view.detail.brief.success}</p>
+      <h3>Confirmed features</h3>
+      {view.detail.features.map(f=><a key={f.id} className="underline" href={"#"+view.detail.project+"/feature/"+f.id}
+        onClick={e=>{if(e.currentTarget.hash===location.hash) void send({action:"open",project:view.detail.project,feature:f.id});}}>
+        {f.name} · {f.purpose}
+      </a>)}
+      {view.detail.target && <p>Feature revision {view.detail.target.version} · {view.detail.target.route??"No page"}</p>}
       <h3>Proposed pages</h3>
       {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
       {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}
-      {view.detail.controls && <OwnerSettings controls={view.detail.controls} change={command=>send({
+      {view.detail.controls && <OwnerSettings detail={view.detail} controls={view.detail.controls} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>}
     </>}

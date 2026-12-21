@@ -53,7 +53,15 @@ export async function expireProjectData(db:PrismaClient,project:string) {
   });
 }
 
+type Feature = {id:string;version:number;name:string;purpose:string;route:string|null};
+async function features(tx:Tx,project:string) {
+  return tx.$queryRaw<Feature[]>`SELECT DISTINCT ON (id) id,version,name,purpose,route FROM build_connection.feature
+    WHERE project=${project} ORDER BY id,version DESC`;
+}
+
 export const command = z.discriminatedUnion("action",[
+  z.object({action:z.literal("feature"),name:text.max(100),purpose:text,route:text.nullable(),
+    previous:z.object({id:uuid,version:z.number().int().positive()}).strict().nullable()}).strict(),
   z.object({action:z.literal("reviewer"),subject:text,enabled:z.boolean()}).strict(),
   z.object({action:z.literal("pair"),device:pair}).strict(),
   z.object({action:z.literal("rotate"),id:uuid,device:pair}).strict(),
@@ -75,6 +83,17 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
     requireAccess(owner);
     // A longer policy cannot restore content past the old deadline.
     await redactExpired(tx,project);
+    let featureId:string|null=null;
+    if (c.action === "feature") {
+      const current=await features(tx,project);
+      featureId=c.previous?.id ?? randomUUID();
+      const last=current.find(item=>item.id===featureId);
+      requireAccess(c.previous ? last?.version===c.previous.version : current.length<500);
+      requireAccess(c.route===null || z.array(z.object({route:text})).parse(profile.pages).some(p=>p.route===c.route));
+      requireAccess(!current.some(item=>item.id!==featureId && item.name===c.name && item.purpose===c.purpose && item.route===c.route));
+      await tx.$executeRaw`INSERT INTO build_connection.feature(project,id,version,name,purpose,route,actor)
+        VALUES (${project},${featureId}::uuid,${(last?.version??0)+1},${c.name},${c.purpose},${c.route},${actor})`;
+    }
     if (c.action === "reviewer") {
       requireAccess(c.subject !== actor);
       const changed = c.enabled
@@ -108,12 +127,12 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
     if (c.action === "rotate") await tx.$executeRaw`INSERT INTO build_connection.audit (project,actor,action,device)
       VALUES(${project},${actor},'replace',${c.id}::uuid)`;
     await tx.$executeRaw`INSERT INTO build_connection.audit (project,actor,action,device,subject)
-      VALUES(${project},${actor},${action},${id}::uuid,${c.action === "reviewer" ? c.subject : null})`;
+      VALUES(${project},${actor},${action},${id}::uuid,${c.action === "reviewer" ? c.subject : featureId})`;
     if (c.action === "policy") await redactExpired(tx,project);
     const current = await lock(tx,project);
     const records = c.action === "export" ? await tx.$queryRaw`SELECT event,operation,observed,payload FROM build_connection.entry
       WHERE project=${project} ORDER BY observed,event` : undefined;
-    return {project,device:id,generation:current.generation,...(records ? {profile:{...profile,generation:current.generation},records} : {})};
+    return {project,device:id,featureId,generation:current.generation,...(records ? {features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
   });
 }
 
@@ -165,7 +184,7 @@ export async function exchange(db:PrismaClient, value:unknown) {
     }
     return {version:1, event:m.event,operation:b.operation,
       ...(b.operation==="negotiate" ? {capabilities:b.capabilities} : {}),
-      ...(b.operation==="read-context" ? {brief:p.brief,revision:p.revision,proposedPages:p.pages} : {})};
+      ...(b.operation==="read-context" ? {brief:p.brief,revision:p.revision,proposedPages:p.pages,features:await features(tx,m.project)} : {})};
   });
 }
 
@@ -178,7 +197,7 @@ export async function listProjects(db: PrismaClient, actor: string) {
     JOIN "BuildProjectMember" u ON u."projectId"=p.project
     WHERE u."userId"=${actor} AND u."revokedAt" IS NULL ORDER BY b.name,p.project`;
 }
-export async function readProject(db: PrismaClient, actor: string, project: string, selection?: string) {
+export async function readProject(db: PrismaClient, actor: string, project: string, selection?: string, feature?:string) {
   const [record] = await db.$queryRaw<{pages:unknown;revision:string}[]>`
     SELECT pages,revision FROM build_connection.profile p JOIN "BuildProjectMember" u ON u."projectId"=p.project
     WHERE p.project=${projectId.parse(project)} AND u."userId"=${actor} AND u."revokedAt" IS NULL`;
@@ -188,5 +207,9 @@ export async function readProject(db: PrismaClient, actor: string, project: stri
   }));
   const selected = selection === undefined ? undefined : pages.find(p=>p.id === selection);
   requireAccess(selection === undefined || selected);
-  return {project, revision:record.revision, pages, selected};
+  const confirmed=await features(db,project);
+  const target=feature===undefined?undefined:confirmed.find(item=>item.id===feature);
+  requireAccess(feature===undefined || target);
+  requireAccess((await listProjects(db,actor)).some(item=>item.project===project));
+  return {project, revision:record.revision, pages, selected, features:confirmed, target};
 }

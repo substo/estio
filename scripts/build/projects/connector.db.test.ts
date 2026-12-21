@@ -53,6 +53,15 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   await assert.rejects(administer(db,first,"reviewer",{action:"export"}));
   await administer(db,first,"alice",{...reviewer,enabled:false});
   await assert.rejects(readProject(db,"reviewer",first,link));
+  const feature={action:"feature",name:"Upload",purpose:"Save one copy",route:"/library",previous:null} as const;
+  const {featureId}=await administer(db,first,"alice",feature);
+  assert.ok(featureId);
+  const rename={...feature,name:"Add source",previous:{id:featureId,version:1}};
+  await administer(db,first,"alice",rename);
+  await assert.rejects(administer(db,first,"alice",rename));
+  await assert.rejects(administer(db,second,"beth",rename));
+  await assert.rejects(readProject(db,"beth",second,undefined,featureId));
+  await assert.rejects(administer(db,second,"beth",{...feature,route:"/unknown"}));
   const [server,client] = InMemoryTransport.createLinkedPair();
   const api = projectMcp(db);
   await api.connect(server);
@@ -90,7 +99,9 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     negotiation=(await call(request({operation:"negotiate",capabilities:["read-context"]}))).event;
     const work={operation:"register-work",thread:"same-thread",outcome:"Check Library"};
     await assert.rejects(exchange(db,request(work,sharedWork)));
-    assert.equal((await call(request({operation:"read-context"}))).brief.name,owner);
+    const context=await call(request({operation:"read-context"}));
+    assert.equal(context.brief.name,owner);
+    assert.deepEqual(context.features,owner==="alice"?[{id:featureId,name:"Add source",purpose:"Save one copy",version:2,route:"/library"}]:[]);
     negotiation=null;
     negotiation=(await call(request({operation:"negotiate",capabilities}))).event;
     const record=request(work,sharedWork);

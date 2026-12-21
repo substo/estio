@@ -11,7 +11,7 @@ type Session = {
   // A directory maintained by the host. Clients cannot nominate arbitrary accounts.
   reviewers:readonly {id:string;name:string}[];
 };
-const select = z.object({action:z.literal("open"),project:projectId,page:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
+const select = z.object({action:z.literal("open"),project:projectId,feature:z.string().uuid().optional(),page:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 const request = z.discriminatedUnion("action",[
   select,
   z.object({action:z.literal("list")}).strict(),
@@ -35,8 +35,8 @@ export async function projectConsole(db:PrismaClient,authorize:()=>Promise<Sessi
   }
   type Preview=ReturnType<typeof previewProject>;
   let proposal:{token:string;draft:Preview;at:number;checkout:string}|undefined;
-  async function open(session:Session,project:string,page?:string) {
-    const map=await readProject(db,user,project,page);
+  async function open(session:Session,project:string,page?:string,feature?:string) {
+    const map=await readProject(db,user,project,page,feature);
     const [record]=await db.$queryRaw<{brief:unknown;role:string;repository:string;generation:string;paused:boolean;daily:number;days:number}[]>`
       SELECT p.brief,m.role::text AS role,p.repository,p.generation,p.paused,p.daily_limit AS daily,p.retention_days AS days
       FROM build_connection.profile p JOIN "BuildProjectMember" m ON m."projectId"=p.project
@@ -97,7 +97,7 @@ export async function projectConsole(db:PrismaClient,authorize:()=>Promise<Sessi
       await current();
       if(change.action==="export") return {kind:"export",data:JSON.stringify(result,null,2)} as const;
     }
-    const detail=await open(session,value.project,value.action==="open"?value.page:undefined);
+    const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:undefined);
     await current();
     return {kind:"detail",detail} as const;
   };
