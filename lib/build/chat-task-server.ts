@@ -92,10 +92,13 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail) {
   const tasks = rows.flatMap(row => {
     const w = workflow.parse(row.workflow);
     if (!w.result?.ok || !w.head) return [];
-    if (!newest.has(w.head)) newest.set(w.head, w.stage);
+    // Two conversations can start from the same head. Only the matching
+    // task can attest a branch push or a request to release that change.
+    const taskKey = row.threadId + "/" + w.head;
+    if (!newest.has(taskKey)) newest.set(taskKey, w.stage);
     if (w.stage !== "implement") return [];
     const { what, why, how, checks } = w.result;
-    const verified = observed.get(w.head), state = newest.get(w.head);
+    const verified = observed.get(w.head), state = newest.get(taskKey);
     return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : row.updated.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
       revision: w.head, what, why, how, checks,

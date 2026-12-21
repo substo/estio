@@ -357,7 +357,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       if (item && latest.guidance.version !== await guidanceVersion(tx, project, item.app, item.productId))
         latest.guidanceChanged = true;
     }
-    const recent = config.tasks ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
+    // A long T3 run can have hundreds of status reads. Rebuild the release
+    // history on explicit list refreshes and when the task settles.
+    const pendingRead = input.action==="read" && (newest?.status==="queued" || newest?.status==="sending");
+    const recent = config.tasks && !pendingRead ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
       SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
         AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
         ORDER BY updated DESC LIMIT 96`) : undefined;

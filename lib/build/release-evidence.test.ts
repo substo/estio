@@ -371,8 +371,9 @@ test("task publication survives two newer releases and distinguishes merged task
   vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:{}});
   const branch = "d".repeat(40);
   const other = {...green,revision:"c".repeat(40),at:"2026-12-20T14:00:00+00:00"};
+  const threadId=randomUUID();
   const rows = ["ship","push","implement"].map(stage=>({
-    app:"estio" as const,threadId:randomUUID(), updated:new Date(), workflow:{
+    app:"estio" as const,threadId, updated:new Date(), workflow:{
       stage, options:{models:task.defaults, mode:"review",push:false,execution:"adaptive"},
       route:"sol-high",index:0,steps:[],automatic:false,head:branch,
       result:{ok:true,what:"Test",why:"Test",how:"Test",checks:"Test",steps:[]}
@@ -393,6 +394,10 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(exact.find(c=>c.revision===branch)?.state,"published");
   const missing = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map(),partial:true});
   assert.equal(missing.find(c=>c.revision===branch)?.state,"requested");
+  const separate={...rows[2],threadId:randomUUID()};
+  const sharedHead=api.projectChanges([...rows,separate],{releases:[other,green,blue],parents:new Map(),partial:true});
+  assert.equal(sharedHead.find(c=>c.thread===separate.threadId)?.state,"committed");
+  assert.equal(sharedHead.find(c=>c.thread===threadId)?.state,"requested");
   const history=Array.from({length:48},(_,index)=>({...other,revision:index.toString(16).padStart(40,"0")}));
   const full=api.projectChanges(rows,{releases:history,parents:new Map(),partial:true});
   assert.equal(full.length,24);

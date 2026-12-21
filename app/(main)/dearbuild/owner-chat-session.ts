@@ -69,7 +69,11 @@ export function useOwnerChatSession() {
   }, [denyAccess, isDenied]);
 
   const apply = useCallback((data: ChatSnapshot, id?: string) => {
-    setSnapshot(data);
+    // An authorized pending read intentionally omits the release graph.
+    // Carry only the last list for this same authorized conversation.
+    setSnapshot(previous => data.routes && !data.changes && data.thread && isOngoing(data.thread.turns.at(-1)) &&
+        previous?.changes && previous.threads.some(t=>t.id===data.thread!.id)
+      ? {...data,changes:previous.changes,releaseHistoryPartial:previous.releaseHistoryPartial} : data);
     setAvailability("ready");
     if (id) setThreads(current => ({ ...current, [id]: data.thread }));
   }, []);

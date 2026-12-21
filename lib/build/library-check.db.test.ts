@@ -94,6 +94,9 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.equal(plan.options.mode,"review");
   assert.equal(plan.options.push,false);
   assert.equal((await ask(input)).thread!.turns.length,1);
+  const queuedRead=await ask({action:"read",threadId});
+  assert.equal(queuedRead.changes,undefined);
+  assert.ok((await ask({action:"list"})).changes);
   const ticket=await relayChat(poll,config);
   assert.ok(ticket && "claim" in ticket);
   const claim={thread:"thread",claim:ticket.claim,id:ticket.id};
@@ -107,7 +110,9 @@ test("Ask AI checks an independently signed Library observation against the appr
   await relayChat({...claim,action:"finish",run:"run",completion:{head:release.revision,result},answer:reportText(result)},config);
   assert.equal(await relayChat(poll,config),null);
   const read={action:"read",threadId} as const;
-  const saved=(await ask(read)).thread!.turns[0];
+  const settled=await ask(read);
+  assert.ok(settled.changes);
+  const saved=settled.thread!.turns[0];
   assert.deepEqual(saved.guidance?.check,valid.result);
   const plain={action:"send",previous:null,threadId:randomUUID(),turnId:randomUUID(),app:input.app,
     question:input.question,model,product:input.product} as const;
