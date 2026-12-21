@@ -10,14 +10,14 @@ The [full application rehearsal](full-application.md) built all 103 static pages
 2. Open the approved guidance under a reply. Inspect either the decision or its original feedback. A name match is advisory. Ambiguous scope requires clarification. Private comments and pending proposals stay outside the briefing.
 3. Answer a question or request a revision in the same conversation. The new plan needs fresh approval. Revisions retain the original checkout and comparison base. They clear automatic push.
 4. Cancel a queued step before the Mac claims it. Pause a running sequence after the current step. Reopen pending tasks from Home or Work. Use **Explain and replan** after a failed check.
-5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. Refresh the feed after an external release. Check behavior separately.
+5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. The open feed checks pending publication requests. Refresh the feed after an external release. Check behavior separately.
 6. On Platform, use the directory at phone width. Use an exact email to locate memberships in the selected edition. The action checks administrator access. The email stays out of URLs and response data.
 
 The [Library check](library-check.md) can compare signed operator observations with owner-confirmed criteria. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
 
 ## Phone approval and relay verification
 
-The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The test stops at **Push task branch**.
+The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The relay stops at **Push task branch** until the owner acts. The test then approves a simulated push. It separately confirms the exact task commit for the release keeper. The same conversation receives evidence of a merge and a later rollback. See the [release follow-up checks](release-follow-up.md).
 
 The test uses the real private handler, disposable PostgreSQL, the relay and a temporary Git repository. It simulates sign-in, T3 and the model replies. The simulated planner picks Astra low for implementation and Sol high for verification. The local commit changes a test component only. No live task runs.
 
@@ -155,7 +155,7 @@ Verify the owner dashboard and relay as the first release. Keep all additional s
 
 Both views show each implemented step and the verification model and checks. Expand **Release steps and risk** for the task branch, base revision, canonical branch, command and operational effects. The checkbox applies to one task commit. The release keeper still owns the canonical merge and deployment. The owner must see the actual integration evidence if the scope changes. A request never proves publication.
 
-The server checks consecutive successful implementation, verification and push receipts before queuing a release request. It repeats that check before releasing the prompt. The receipts must identify one owner, account version, policy, edition and T3 thread. Each operation requires its own run. The verified and pushed commits must match the final edit. The relay still checks the remote task reference.
+The server checks consecutive successful implementation, verification and push receipts before queuing a release request. It repeats that check before releasing the prompt. The receipts must identify one owner, account version, policy, edition and T3 thread. Each operation requires its own run. The verified and pushed commits must match the final edit. The relay checks the remote task reference after push, before releasing the prompt and again after T3 model selection. The keeper must still verify the approved commit.
 
 The focused run passed 33 tests and strict TypeScript for five changed files and imports. At 390 px, Chrome displayed both implementation steps and the skipped device check. The real handler refused a verification receipt from another T3 thread and a receipt for another commit. The test used disposable PostgreSQL and a simulated relay. No real release was requested.
 
@@ -165,7 +165,7 @@ The pilot Product detail now shows the current state, proposed work, ideas, cite
 
 A plan could survive a change in related work while its Product revision and decision journal stayed the same. The new check compares the applicable work in the same transaction. The owner must review affected guidance before continuing. An unrelated job leaves the plan valid. Earlier replies retain their original citations.
 
-The selected task can show its first observed publication even after it leaves the recent list. Use **Refresh** to check for publication or rollback. The selected commit must match the successful release request. The first publication and current inclusion use separate observations. A historical publication remains visible after a rollback. A missing graph can leave inclusion unknown. No release observation proves current behavior.
+The selected task can show its first observed publication even after it leaves the recent list. The open task checks an outstanding publication request every minute for up to 45 minutes. Use **Refresh task** to check a later rollback. The selected commit must match the successful release request. The first publication and current inclusion use separate observations. A historical publication remains visible after a rollback. A missing graph can leave inclusion unknown. No release observation proves current behavior.
 
 The combined run passed 466 checks with zero skips before the final related-work and publication changes. The related-work run passed 45 tests. The broader follow-up passed 84, including the phone journey through merge and rollback. These suites overlap. The scoped TypeScript check passed for 65 files and their imports before the proxy changes. These tests used local observations, simulated T3 replies, disposable PostgreSQL and offline Chrome.
 
