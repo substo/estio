@@ -48,6 +48,12 @@ export const workflow = z.object({
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
   // Absent on existing tasks. Never expand an earlier step-only approval.
   declined: z.literal(true).optional(),
+  guidance: z.object({
+    version: z.string().regex(/^[a-f0-9]{64}$/), label: z.string().max(512).optional(),
+    match: z.enum(["explicit","advisory","none"]), count: z.number().int().nonnegative(),
+    review: z.boolean()
+  }).strict().optional(),
+  guidanceChanged: z.literal(true).optional(),
   revising: z.literal(true).optional(), waiting: z.literal(true).optional(), paused: z.literal(true).optional(),
   candidates: z.array(route).min(1).max(6).optional(), modelPlan: modelPlan.optional(),
   base: revision.optional(), head: revision.optional(), result: report.optional(), automatic: z.boolean(),
@@ -88,7 +94,7 @@ export function canAutomate(w: Workflow, command: Command) {
 }
 
 export function nextCommand(w: Workflow): Command | undefined {
-  if (w.declined || w.paused || !w.result?.ok || !w.head) return;
+  if (w.declined || w.paused || w.guidanceChanged || w.guidance?.review || !w.result?.ok || !w.head) return;
   const { head, options: { models }, steps, index, modelPlan } = w;
   if (w.candidates && (!modelPlan || modelPlan.steps.length !== steps.length)) return;
   if (w.stage === "plan" || w.stage === "implement" && index + 1 < steps.length) {

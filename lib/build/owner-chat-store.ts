@@ -99,8 +99,27 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
   return w;
 }
 
+// An explicit selection depends on its own journal. A free-text search depends
+// on every candidate in this edition. The journal is append-only. Read only
+// the last positions and identities, never private note contents.
+async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: Turn["app"], product: string | null) {
+  const versions = await tx.$queryRaw<{id:string; revision:number; scope:string; latest:string|null}[]>`
+    SELECT n.id,n.revision,s.scope,(
+      SELECT e."eventId" FROM "BuildMemoryEvent" e
+      WHERE e."projectId"=n."projectId" AND e."subjectId"=n.id AND e.app=s.scope
+      ORDER BY e.position DESC LIMIT 1
+    ) AS latest
+    FROM "BuildNode" n CROSS JOIN (VALUES (${app}::text), ('both')) AS s(scope)
+    WHERE n."projectId"=${project} AND n.spec ? 'productIdentity'
+      AND n.spec->>'app' IN (${app}, 'both') AND (s.scope <> 'both' OR n.spec->>'app'='both')
+      AND (${product}::text IS NULL OR n.id=${product})
+    ORDER BY n.id COLLATE "C", s.scope LIMIT 257`;
+  requireCurrent(versions.length <= 256);
+  return createHash("sha256").update(JSON.stringify([app, versions, studioNavigationPreference])).digest("hex");
+}
+
 type Send = Extract<ChatRequest, { action: "send" }>;
-async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false) {
+async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"]) {
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
   if (last?.id === input.turnId) {
@@ -121,6 +140,13 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   }
   requireCurrent(input.previous === (last?.id ?? null));
   const task = transition(input, last, choices, automatic);
+  if (task?.stage === "plan") {
+    requireCurrent(guidance);
+    task.guidance = guidance;
+  }
+  if (task?.guidance) {
+    requireCurrent(task.guidance.version === await guidanceVersion(tx, o.projectId, input.app, last?.productId ?? input.product?.id ?? null));
+  }
   if (last) requireCurrent(last.status === "answered" && last.ordinal < 50 && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
     (!input.product || (last.productId === input.product.id && last.revision === input.product.revision)));
@@ -138,25 +164,42 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy) {
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
+  let guidance: Workflow["guidance"];
   if (input.action === "send") {
     // Resolve continuations from this membership only. Never infer a different product for a reply.
-    const [prior] = !input.previous ? [] : await db.$queryRaw<Pick<Turn, "productId" | "revision">[]>`
-      SELECT t."productId",t.revision FROM "BuildChatTurn" t JOIN "BuildProjectMember" m
+    const [prior] = !input.previous ? [] : await db.$queryRaw<Pick<Turn, "productId" | "revision" | "evidence" | "workflow">[]>`
+      SELECT t."productId",t.revision,t.evidence,t.workflow FROM "BuildChatTurn" t JOIN "BuildProjectMember" m
         ON t."projectId"=m."projectId" AND t."userId"=m."userId" AND t."ownerVersion"=m."reviewVersion"
       WHERE t.id=${input.previous}::uuid AND t."threadId"=${input.threadId}::uuid AND t."userId"=${actor.internalUserId}
         AND t."projectId"=${project} AND m.role='OWNER' AND m."revokedAt" IS NULL`;
     requireCurrent(!input.previous || prior);
     const selected = prior ? prior.productId && prior.revision ? { id: prior.productId, revision: prior.revision } : null : input.product;
-    if (selected) {
+    if (input.task && input.task.stage !== "plan") {
+      // A button label such as "Verify" is never a new search question.
+      evidence = prior?.evidence ?? "";
+    } else {
+      const version = input.task ? await guidanceVersion(db, project, input.app, selected?.id ?? null) : undefined;
+      // Preserve the original question for a correction like "keep step two".
+      const [original] = prior && input.task ? await db.$queryRaw<{question:string}[]>`
+        SELECT question FROM "BuildChatTurn" WHERE "projectId"=${project} AND "userId"=${actor.internalUserId}
+        AND "threadId"=${input.threadId}::uuid AND ordinal=1` : [];
+      const question = prior?.workflow?.guidance?.review ? input.question : original?.question ?? input.question;
       const read = await readAgentBriefing({
-        app: input.app, question: input.question.length <= 512 ? input.question : "Selected feature",
-        selection: { ...selected, app: input.app }
+        app: input.app, question: selected && question.length > 512 ? "Selected feature" : question,
+        ...(selected ? { selection: { ...selected, app: input.app } } : {})
       }, actor);
       if (read.status === "denied") throw new BuildForbidden();
-      requireCurrent("subject" in read && read.subject.id === selected.id && read.subject.revision === selected.revision);
-      // A suggestion is for the owner to inspect, never a silent binding.
-      requireCurrent(read.match === "explicit");
+      if (selected) requireCurrent("subject" in read && read.subject.id === selected.id &&
+        read.subject.revision === selected.revision && read.match === "explicit");
+      // Advisory matches provide evidence only. They never assign a product.
       evidence = read.promptBlock;
+      if (version) guidance = {
+        version, match: read.match,
+        ...("subject" in read ? { label: read.subject.name } : {}),
+        count: "scopes" in read ? read.scopes.reduce((n, s) => n + s.accepted.length, 0) : 0,
+        review: read.status === "unavailable" || read.reason === "ambiguous" ||
+          read.reason === "shared-overlap" || read.reason === "omissions",
+      };
     }
   }
   return db.$transaction(async tx => {
@@ -165,7 +208,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const {models, choices} = await available(tx, project, config);
     if (input.action === "send") {
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
-      await enqueue(tx, o, config, input, evidence, choices);
+      await enqueue(tx, o, config, input, evidence, choices, false, guidance);
     }
     if (input.action === "pause") {
       // Serialize with finish. A late pause cannot cancel an already started successor.
@@ -196,7 +239,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     const selected = input.action !== "list" ? input.threadId : null;
-    const threads = await tx.$queryRaw<{ id: string; title: string; app: string; model: string; productId: string | null; updated: Date }[]>`
+    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated FROM (
         SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last
         FROM "BuildChatTurn" WHERE ${scope(o)}
@@ -208,6 +251,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ELSE status END AS status FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${selected}::uuid ORDER BY ordinal LIMIT 50`;
     requireCurrent(!selected || turns.length);
+    const latest = turns.at(-1)?.workflow;
+    if (latest?.guidance && latest.result && latest.stage !== "ship") {
+      const item = threads.find(t => t.id === selected);
+      if (item && latest.guidance.version !== await guidanceVersion(tx, project, item.app, item.productId))
+        latest.guidanceChanged = true;
+    }
     const recent = config.tasks ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
       SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
         AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
@@ -288,6 +337,8 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     }
     if (input.action === "release") {
       requireCurrent(!turn.t3Thread);
+      const guidance = turn.workflow?.guidance;
+      if (guidance) requireCurrent(guidance.version === await guidanceVersion(tx, project, turn.app, turn.productId));
       if (turn.ordinal > 1) {
         const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
           WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=${turn.ordinal - 1}
@@ -317,6 +368,9 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       if (w.stage !== "plan" || w.revising) requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
       completed = { ...w, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
+    if (completed?.guidance && completed.stage !== "ship" &&
+        completed.guidance.version !== await guidanceVersion(tx, project, turn.app, turn.productId))
+      completed.guidanceChanged = true;
     await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', answer=${input.answer},workflow=${completed ? JSON.stringify(completed) : null}::jsonb,
       "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
     if (completed) {

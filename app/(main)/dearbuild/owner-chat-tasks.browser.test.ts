@@ -27,7 +27,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     "x-forwarded-port": "443", "x-studio-tenant": null, cookie: "__session=fixture"
   };
   const prepare = (input: unknown) => setup.POST(request({ url: origin + "/api/build/pilot-setup", headers, body: JSON.stringify(input) }));
-  const { digest } = await (await prepare({ action: "preview" })).json();
+  const { digest, decisions } = await (await prepare({ action: "preview" })).json();
   assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
   async function relay(input: unknown) {
     const response = await worker.POST(new Request(origin + "/api/build/chat-relay", {
@@ -68,6 +68,13 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     const delivery = { id, claim, thread };
     const { prompt } = await relay({ ...delivery, action: "release" });
     assert.match(prompt, /Only this phase grants authority/);
+    if (thread === "memory-fixture") {
+      assert.match(prompt, /"match":"advisory"/);
+      assert.match(prompt, /"feedbackCitation"/);
+      assert.match(prompt, /Keep one workspace for each business/);
+      if (ticket.workflow.revising) assert.match(prompt, /Keep the two accounts separate/);
+      assert.equal(ticket.workflow.guidance.match,"advisory");
+    }
     if (thread === "pause-fixture") {
       sql("-c", `UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '2 minutes'`);
       await relay({ action:"heartbeat", id, claim, waiting:true });
@@ -278,6 +285,33 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.getByText(/Paused. Request a revised plan/).waitFor();
   assert.equal(await relay(poll),null);
   assert.equal((await post({action:"pause",threadId:paused.conversation,turnId:paused.id})).status,409);
+  const decide = async (index: number, text: string) => {
+    const response = await prepare({action:"approve-decision", digest, decisionId:decisions[index].id, text,
+      reason:"Keep business access consistent across the customer workspace."});
+    assert.equal(response.status,200);
+  };
+  await decide(0,"Keep one workspace for each business.");
+  await combo("Task mode").selectOption("review");
+  await question.fill("Account and Location access");
+  await button("Create plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  thread = "memory-fixture";
+  prior = "";
+  const memoryPlan = await complete("plan",a);
+  await page.clock.runFor(3500);
+  await button("Approve plan and models").waitFor();
+  await decide(1,"Keep the two accounts separate.");
+  assert.equal((await post({...approval,threadId:memoryPlan.conversation,previous:memoryPlan.id,turnId:randomUUID()})).status,409);
+  await button("Continue in Chats").click();
+  await button("Refresh task").click();
+  await page.getByText(/Product guidance changed/).waitFor();
+  await button("Request changes").click();
+  await page.getByLabel("What should change?").fill("Use the latest decision.");
+  await button("Revise plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const updated = await complete("plan",a);
+  assert.equal(updated.workflow.guidance.count,2);
+  assert.equal(await relay(poll),null);
   const read = {action:"read", threadId:third.conversation};
   const recorded = await (await post(read)).json();
   assert.deepEqual(recorded.thread.turns.map((t: {workflow:{stage:string}}) => t.workflow.stage), ["plan","implement","verify","push"]);

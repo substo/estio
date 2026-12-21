@@ -40,6 +40,11 @@ export function TaskReport({ w }: { w: Workflow }) {
     {result && <>
       {w.declined && <strong>Plan declined. No changes started.</strong>}
       {!result.ok && <strong>Stopped for review</strong>}
+      {w.guidanceChanged ? <p role="alert">Product guidance changed. Request a revised plan before continuing.</p>
+        : w.guidance?.review ? <p role="alert">Check product guidance before continuing. Clarify the feature in a revised plan.</p>
+        : w.stage === "plan" && w.guidance?.label && <p className="text-form-muted">
+          {w.guidance.match === "advisory" ? "Suggested feature" : "Selected feature"} · {w.guidance.label} · {w.guidance.count} approved
+        </p>}
       {w.paused && <p role="status">Paused. Request a revised plan to continue.</p>}
       <p>{result.what}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
