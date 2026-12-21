@@ -21,6 +21,8 @@ The [Library check](library-check.md) can compare signed operator observations w
 
 The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The relay stops at **Push task branch** until the owner acts. The test then approves a simulated push. It separately confirms the exact task commit for the release keeper. The same conversation receives evidence of a merge and a later rollback. See the [release follow-up checks](release-follow-up.md).
 
+The [phone recovery test](../../app/%28main%29/dearbuild/owner-task-recovery.browser.test.ts) adds a requested plan revision, a failed check and a fresh approval before the correction. Work shows verification per commit. See [change history](change-history.md).
+
 The [Autonomous test](../../app/%28main%29/dearbuild/owner-task-autonomous.browser.test.ts) starts with branch push unchecked. The owner selects push for this task. The relay implements, checks and pushes the change. It waits for separate deployment approval. The [lost-reply test](../../app/%28main%29/dearbuild/owner-task-lost-reply.browser.test.ts) shows publication and rollback even when the owner cannot confirm delivery of the deployment request. No second send occurs.
 
 The test suite uses the real private handler, disposable PostgreSQL, the relay and a temporary Git repository. It simulates sign-in, T3 and the model replies. The simulated planner picks Astra low for implementation and Sol high for verification. The local commit changes a test component only. No live task runs.
@@ -191,7 +193,7 @@ The [proxy test](reported-runtime.md#signed-requests-through-the-proxy) now cove
 
 Keep deployment approval separate from task approval. A T3 permission can still need the native application. The pilot has no implicit permission to use a second project or to send a saved comment. Never substitute example approvals or measured results for an owner decision.
 
-An earlier scoped TypeScript run used the 137 changed TypeScript files after 0eb3d9889 except instrumentation.ts. It included their imports and a private generated Prisma client. The check passed. The separate instrumentation server bundle compiled with esbuild. The complete application build and full repository typecheck remain unverified. Only the test fixture used a production Next build.
+An earlier scoped TypeScript run used the 137 changed TypeScript files after 0eb3d9889 except instrumentation.ts. It included their imports and a private generated Prisma client. The check passed. The separate instrumentation server bundle compiled with esbuild. At this checkpoint only the test fixture used a production Next build. The [later full build](full-application.md) passed. The repository typecheck reported errors outside the changed files.
 
 ## Owner controls and remaining production work
 
