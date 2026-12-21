@@ -27,13 +27,18 @@ function project({ revision, buildId, fingerprint, slot, at }: Publication): Pub
   return { revision, buildId, fingerprint, slot, at };
 }
 
-function parseCurrent(raw: string) {
+function parseManifest(raw: string) {
   const value = committed.parse(JSON.parse(raw));
   // JSON.parse collapses duplicate names, including escaped spellings.
   const fields = (json: string) => json.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length;
   if (fields(raw) !== fields(JSON.stringify(value)) || value.slot === value.previous.slot ||
       ("token" in value.previous && value.token === value.previous.token)) return;
-  return { current: project(value), previous: project(value.previous) };
+  return value;
+}
+
+function parseCurrent(raw: string) {
+  const value = parseManifest(raw);
+  if (value) return { current: project(value), previous: project(value.previous) };
 }
 
 function unchanged(a: BigIntStats, b: BigIntStats) {
@@ -112,4 +117,72 @@ export async function readLocalReleaseEvidence(): Promise<LocalReleaseEvidence> 
   } catch {
     return unknown;
   }
+}
+
+export type ReleaseTrail = {
+  releases: Publication[];
+  parents: Map<string, string[]>;
+  partial: boolean;
+};
+
+// Only follow the links from the committed publication. A history file can
+// exist before a failed switch and must never establish a release by itself.
+export async function readReleaseTrail(): Promise<ReleaseTrail> {
+  const empty = { releases: [], parents: new Map<string,string[]>(), partial: true };
+  const evidence = await readLocalReleaseEvidence();
+  if (evidence.status !== "local-match") return empty;
+  const { current } = evidence;
+  try {
+    const record = await sample(join(state, "current-release.json"), 4096);
+    const head = parseManifest(record.raw);
+    if (!head || JSON.stringify(project(head)) !== JSON.stringify(current)) return empty;
+    const releases = [current];
+    let cursor = head.previous;
+    const seen = new Set([head.token]);
+    const history = join(state, "history");
+    let partial = false;
+    const deadline = Date.now() + 300;
+    while ("token" in cursor) {
+      if (seen.has(cursor.token) || releases.length >= 128 || Date.now() > deadline) { partial = true; break; }
+      seen.add(cursor.token);
+      releases.push(project(cursor));
+      try {
+        if (!(await lstat(history)).isDirectory()) throw Error();
+        const previous = await sample(join(history, cursor.token + ".json"), 4096);
+        const value = parseManifest(previous.raw);
+        if (!value || value.token !== cursor.token ||
+            JSON.stringify(project(value)) !== JSON.stringify(project(cursor)) || !await sameFile(previous)) throw Error();
+        cursor = value.previous;
+      } catch {
+        partial = true;
+        break;
+      }
+    }
+    const parents = new Map<string,string[]>();
+    try {
+      const file = await sample(join(root, "estio-app-" + current.slot, ".next", "dearbuild-parents.json"), 5*1024*1024);
+      const data = JSON.parse(file.raw);
+      if (data.head !== current.revision || data.buildId !== current.buildId || data.fingerprint !== current.fingerprint ||
+          !await sameFile(file)) throw Error();
+      const lines = data.parents.split("\n") as string[];
+      if (lines[0].split(" ")[0] !== current.revision || lines.length > 50000) throw Error();
+      // Reverse topological order proves closure and excludes cycles.
+      for (const line of lines.reverse()) {
+        const [id,...ids] = line.split(" ");
+        if (!/^[a-f0-9]{40}$/.test(id) || parents.has(id) || ids.some(p => !parents.has(p))) throw Error();
+        parents.set(id,ids);
+      }
+      const pending = [current.revision], reachable = new Set<string>();
+      while (pending.length) {
+        const id = pending.pop()!;
+        if (reachable.has(id)) continue;
+        reachable.add(id);
+        for (const parent of parents.get(id) ?? []) pending.push(parent);
+      }
+      if (reachable.size !== parents.size) throw Error();
+    } catch { parents.clear(); }
+    const checked = await readLocalReleaseEvidence();
+    if (checked.status !== "local-match" || !await sameFile(record)) return empty;
+    return { releases, parents, partial };
+  } catch { return empty; }
 }

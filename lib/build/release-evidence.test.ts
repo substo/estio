@@ -87,7 +87,7 @@ async function fixture(t: TestContext) {
     return structuredClone(result);
   }
   return { root, state, current, live, slot, other, build, source, marker, drain, point, record, replace,
-    publish, env, runtime, hooks, read };
+    publish, env, runtime, hooks, read, trail: async () => structuredClone(await api.readReleaseTrail()) };
 }
 
 test("actual guard bootstrap, first publish and republication retain only exact identities", async t => {
@@ -306,4 +306,61 @@ test("a drain, slot switch, process change or read error during observation give
     };
     assert.deepEqual(await f.read(), unknown);
   }
+});
+
+test("the owner feed follows only committed predecessors, including a rollback", async t => {
+  const f = await fixture(t);
+  const old = { ...green, token: randomUUID(), at:"2026-12-17T13:00:00+00:00" };
+  const predecessor = { ...f.record.previous, previous:old };
+  const history = join(f.state,"history");
+  await f.publish();
+  await fs.writeFile(join(history, predecessor.token+".json"),JSON.stringify(predecessor));
+  await fs.writeFile(join(history,randomUUID()+".json"),JSON.stringify({...f.record,revision:"c".repeat(40)}));
+  const graph = {head:green.revision, buildId:green.buildId, fingerprint:green.fingerprint,
+    parents:green.revision+" "+blue.revision+"\n"+blue.revision};
+  const file = join(f.slot,".next","dearbuild-parents.json");
+  await fs.writeFile(file,JSON.stringify(graph));
+  const trail = await f.trail();
+  assert.deepEqual(trail.releases.map(r=>r.at), [green.at, blue.at, old.at]);
+  assert.deepEqual(trail.parents.get(green.revision),[blue.revision]);
+  assert.equal(trail.partial,true);
+  assert.ok(!JSON.stringify(trail).includes(old.token));
+  for (const change of [{buildId:"other"}, {parents:green.revision+" "+green.revision},
+    {parents:graph.parents+"\n"+"c".repeat(40)}, {parents:green.revision+" "+blue.revision}]) {
+    await f.replace(file,JSON.stringify({...graph,...change}));
+    assert.equal((await f.trail()).parents.size,0);
+  }
+  await f.replace(join(history,predecessor.token+".json"),JSON.stringify({...predecessor,buildId:"other"}));
+  assert.equal((await f.trail()).releases.length,2);
+  await fs.rm(f.marker);
+  assert.equal((await f.trail()).releases.length,0);
+});
+
+test("task publication survives two newer releases and distinguishes merged tasks from the serving release", async () => {
+  const server = ts.transpileModule(readFileSync("lib/build/chat-task-server.ts","utf8"), {
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}
+  }).outputText;
+  const api = {} as typeof import("./chat-task-server");
+  const task = require("./chat-task");
+  vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:{}});
+  const branch = "d".repeat(40);
+  const other = {...green,revision:"c".repeat(40),at:"2026-12-20T14:00:00+00:00"};
+  const rows = ["ship","push","implement"].map(stage=>({
+    app:"estio" as const,threadId:randomUUID(), updated:new Date(), workflow:{
+      stage, options:{models:task.defaults, mode:"review",push:false,execution:"adaptive"},
+      route:"sol-high",index:0,steps:[],automatic:false,head:branch,
+      result:{ok:true,what:"Test",why:"Test",how:"Test",checks:"Test",steps:[]}
+    }
+  }));
+  const parents = new Map([[other.revision,[green.revision]],[green.revision,[blue.revision]],[blue.revision,[branch]],[branch,[]]]);
+  const entries = api.projectChanges(rows,{releases:[other,green,blue],parents,partial:false});
+  const entry = entries.find(c=>c.revision===branch)!;
+  assert.equal(entry.state,"published");
+  assert.equal(entry.at,new Date(blue.at).toISOString());
+  assert.ok("serving" in entry && entry.serving && entry.publishedIn===blue.revision);
+  assert.ok(entries.some(c=>c.revision===other.revision && c.thread===null));
+  const exact = api.projectChanges(rows,{releases:[other,green,{...blue,revision:branch}],parents:new Map(),partial:true});
+  assert.equal(exact.find(c=>c.revision===branch)?.state,"published");
+  const missing = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map(),partial:true});
+  assert.equal(missing.find(c=>c.revision===branch)?.state,"requested");
 });

@@ -30,7 +30,7 @@ const summary = z.object({
 }).strict();
 export const chatSnapshot = z.object({
   routes: z.array(route).max(6).optional(),
-  changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both"]), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),
+  changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]), serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({ id: uuid, turns: z.array(turn).min(1).max(50) }).strict().nullable(),
 }).strict();

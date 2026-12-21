@@ -205,7 +205,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       if (chat) { focusDetail.current = true; setSelection(chat); navigate?.("chats"); void session.read(id); }
       else {
         const change = session.snapshot?.changes?.find(c => c.thread === id);
-        if (!change || change.app === "both") return;
+        if (!change || change.app === "both" || change.app === "platform") return;
         focusDetail.current = true;
         setSelection({ id, title: change.what, app: change.app, model: "", productId: null, updated: change.at });
         navigate?.("chats");

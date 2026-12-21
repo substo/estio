@@ -398,6 +398,10 @@ else
 fi
 rm -f .env.production.local
 
+# Include revision links only. The owner feed accepts them only for this exact
+# artifact after publication. A missing graph leaves ancestry unknown.
+node scripts/dearbuild-release-graph.cjs "$RELEASE_REVISION"
+
 check_server_disk --check-only
 
 # Recheck canonical/live ancestry and exact build inputs before slot deletion.

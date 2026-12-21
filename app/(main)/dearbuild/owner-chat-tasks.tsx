@@ -143,11 +143,12 @@ export function RecentChanges({ changes, open }: {changes: NonNullable<ChatSnaps
   return <section className="mb-4 min-w-0 rounded-2xl bg-form-surface p-4">
     <h2 className="font-semibold">Recent changes</h2>
     {!changes.length && <p className="mt-2 text-sm text-form-muted">Completed Ask AI changes will appear here.</p>}
-    <div className="divide-y divide-form-line">{changes.map(c => <details key={c.revision} className="py-3 text-sm [overflow-wrap:anywhere]">
+    <div className="divide-y divide-form-line">{changes.map(c => <details key={[c.thread,c.revision,c.at].join("-")} className="py-3 text-sm [overflow-wrap:anywhere]">
       <summary className="cursor-pointer"><span className="font-medium">{c.what}</span>
-        <span className="mt-1 block text-xs text-form-muted">{states[c.state]} · {c.app === "both" ? "Both editions" : c.app === "estio" ? "Estio" : "Substo"} · {new Date(c.at).toLocaleString()} · {c.revision.slice(0,9)}</span>
+        <span className="mt-1 block text-xs text-form-muted">{states[c.state]} · {c.app === "platform" ? "Platform" : c.app === "both" ? "Both editions" : c.app === "estio" ? "Estio" : "Substo"} · {new Date(c.at).toLocaleString()} · {c.revision.slice(0,9)}{c.serving === true && " · In current release"}</span>
       </summary>
       <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {c.publishedIn && c.publishedIn !== c.revision && <><dt>Release</dt><dd>{c.publishedIn.slice(0,12)}</dd></>}
         <dt>Why</dt><dd>{c.why}</dd><dt>How</dt><dd>{c.how}</dd><dt>Checks</dt><dd>{c.checks}</dd>
       </dl>
       {c.thread && <FormButton size="sm" onClick={() => c.thread && open(c.thread)}>Open task</FormButton>}

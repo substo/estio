@@ -1,5 +1,5 @@
 import "server-only";
-import { readLocalReleaseEvidence } from "./release-evidence";
+import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
 export function taskPrompt(w: Workflow, conversation: string) {
@@ -65,22 +65,45 @@ const accepted = [
 ];
 type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown };
 export async function changes(rows: Row[]) {
-  const evidence = await readLocalReleaseEvidence();
-  const publications = evidence.status === "local-match" ? [evidence.current, evidence.previous] : [];
-  const observed = new Map(publications.slice().reverse().map(p => [p.revision, new Date(p.at).toISOString()]));
-  const newest = new Map<string, string>();
-  for (const row of rows) {
-    const w = workflow.parse(row.workflow);
-    if (w.result?.ok && w.head && !newest.has(w.head)) newest.set(w.head, w.stage);
+  return projectChanges(rows, await readReleaseTrail());
+}
+
+export function projectChanges(rows: Row[], trail: ReleaseTrail) {
+  const { releases, parents } = trail;
+  // Visit each ancestor once, oldest release first. A rollback to a different
+  // lineage does not erase the earlier publication.
+  const observed = new Map<string,ReleaseTrail["releases"][number]>();
+  for (const release of [...releases].reverse()) {
+    const stack = [release.revision];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (observed.has(id)) continue;
+      observed.set(id,release);
+      for (const parent of parents.get(id) ?? []) stack.push(parent);
+    }
   }
+  const newest = new Map<string, string>();
   const tasks = rows.flatMap(row => {
     const w = workflow.parse(row.workflow);
-    if (w.stage !== "implement" || !w.head || !w.result?.ok) return [];
+    if (!w.result?.ok || !w.head) return [];
+    if (!newest.has(w.head)) newest.set(w.head, w.stage);
+    if (w.stage !== "implement") return [];
     const { what, why, how, checks } = w.result;
-    const at = observed.get(w.head), state = newest.get(w.head);
-    return [{ thread: row.threadId, app: row.app, at: at ?? row.updated.toISOString(), revision: w.head,
-      what, why, how, checks, state: at ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];
+    const verified = observed.get(w.head), state = newest.get(w.head);
+    return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : row.updated.toISOString(),
+      ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
+      revision: w.head, what, why, how, checks,
+      state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];
   });
-  const records = [...tasks, ...accepted.filter(c => !tasks.some(t => t.revision === c.revision))];
-  return records.sort((a,b) => Number(b.state === "published") - Number(a.state === "published") || b.at.localeCompare(a.at)).slice(0,24);
+  const historical = accepted.filter(c => !tasks.some(t => t.revision === c.revision));
+  const others = releases.flatMap((release,i) => {
+    if (tasks.some(t => t.publishedIn === release.revision && t.at === new Date(release.at).toISOString())) return [];
+    if (historical.some(c => c.revision === release.revision && c.at === new Date(release.at).toISOString())) return [];
+    return [{ thread:null, app:"platform", at:new Date(release.at).toISOString(), revision:release.revision,
+      what:"Platform release · " + release.revision.slice(0,9), why:"No linked task summary for this release.",
+      how:"Published through the canonical release workflow.", checks:"The release record confirms publication. Feature behavior requires a separate check.",
+      state:"published", serving:i===0, publishedIn:release.revision }];
+  });
+  return [...tasks,...historical,...others].sort((a,b) =>
+    Number(b.state === "published") - Number(a.state === "published") || b.at.localeCompare(a.at)).slice(0,24);
 }
