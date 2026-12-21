@@ -129,6 +129,7 @@ type Destination = { task?: boolean; priorModel?: string; thread: string; run: s
 async function inspect(config: Connection, call: Call, dest: Destination, answer = false) {
   const interaction = dest.task ? "default" : "plan";
   let cursor: number | null = 0, matched = false;
+  let reported = true;
   for (let page = 0; page < 20 && cursor !== null; page++) {
     const result: z.infer<typeof list> = list.parse(await call("t3_thread_list", { projectId: config.projectId, limit: 100, cursor }));
     const found = result.threads.find(t => t.threadId === dest.thread);
@@ -156,12 +157,16 @@ async function inspect(config: Connection, call: Call, dest: Destination, answer
         executedModel:z.string().nullish(),status:z.literal("completed")
       }).parse(result.recentRuns[0]);
       const expected = dest.priorModel ?? dest.model;
-      verify(last.runId===dest.run && last.model===expected && (!last.executedModel || last.executedModel===expected));
+      verify(last.runId===dest.run && last.model===expected && (last.executedModel==null || last.executedModel===expected));
+      reported &&= last.executedModel===expected;
     }
     return result.items;
   }
   const items=await read();
-  if (answer && dest.run) return completedText(dest.thread,dest.run,items,read);
+  if (answer && dest.run) {
+    const text=await completedText(dest.thread,dest.run,items,read);
+    return {text,executedModel:reported ? dest.model : undefined};
+  }
 }
 
 async function destination(config: Connection, call: Call, task: Assignment, binding: ReturnType<typeof checkoutBinding>) {
@@ -401,9 +406,10 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
     },call,running.children) : undefined;
     const delegation=await confirmChild?.(run);
     const finalRead=resultReader(call,()=>{ preserve=!!active; });
-    const text = await inspect(project, finalRead, completed, true);
+    const observed = await inspect(project, finalRead, completed, true);
     const end = checkoutBinding(project, w ? start.branch : undefined);
-    verify(text && JSON.stringify({ ...end, head: start.head }) === JSON.stringify(start));
+    verify(observed && JSON.stringify({ ...end, head: start.head }) === JSON.stringify(start));
+    const {text,executedModel}=observed;
     if (w) await verifySelection(finalRead, thread, w.route);
     else verify(end.head === start.head);
     const completion = w ? taskResult(w, project.checkout, start.branch, start.head, end.head, text) : undefined;
@@ -412,7 +418,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       ...completed, binding: JSON.stringify(end), ...(w ? { checkout: project.checkout } : {})
     }, "replace");
     const finish = { action: "finish", ...ticket, thread, run, answer,
-      ...(completion ? { completion:{ ...completion, delegation } } : {}) } as const;
+      ...(completion ? { completion:{ ...completion, delegation, ...(executedModel ? {executedModel} : {}) } } : {}) } as const;
     // Only the exact result acknowledgement can be retried, never the T3 send.
     store?.save(finish);
     preserve = !!store;

@@ -618,7 +618,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,recent?.wasPublished) : undefined })),
       thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
-        canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, directOnly:undefined} : undefined, created: t.created.toISOString(),
+        canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),
         guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?
           displayedGuidance(evidence,app,project) : undefined })) } : null
     });
@@ -718,6 +718,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     if (input.action === "finish" && turn.status === "answered") {
       requireCurrent(input.thread === turn.t3Thread && input.run === turn.t3Run && input.answer === turn.answer);
       requireCurrent(turn.workflow ? input.completion && input.completion.head === turn.workflow.head &&
+        input.completion.executedModel === (turn.workflow.modelReported ? turn.model : undefined) &&
         (input.completion.delegation ?? "unconfirmed") === (turn.workflow.delegation ?? "unconfirmed") &&
         JSON.stringify(input.completion.result) === JSON.stringify(workflow.parse(turn.workflow).result) : !input.completion);
       return { ok: true };
@@ -809,12 +810,13 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       const {pendingReply: _unused, ...stored} = turn.workflow as Workflow & {pendingReply?:unknown};
       const w = workflow.parse(stored);
       requireCurrent(input.completion && reportText(input.completion.result) === input.answer);
-      const { result, head } = input.completion;
+      const { result, head, executedModel } = input.completion;
+      requireCurrent(executedModel === undefined || executedModel === turn.model);
       requireCurrent(validatePlan(w, result));
       if (w.stage !== "plan" || w.revising) requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
       requireCurrent(needsChild(w) || !input.completion.delegation);
       const delegation = needsChild(w) ? input.completion.delegation ?? "unconfirmed" : undefined;
-      completed = { ...w, directOnly:undefined, delegation, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
+      completed = { ...w, directOnly:undefined, modelReported:executedModel ? true : undefined, delegation, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     if (completed?.guidance && completed.stage !== "ship" &&
         !await currentContext(tx, project, turn.app, turn.productId, turn.evidence, completed.guidance.version))

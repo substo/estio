@@ -50,6 +50,7 @@ export type Command = z.infer<typeof taskCommand>;
 export const delegation = z.enum(["confirmed","unconfirmed"]);
 export const workflow = z.object({
   directOnly: z.literal(true).optional(),
+  modelReported: z.literal(true).optional(),
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
   // Absent on existing tasks. Never expand an earlier step-only approval.
   declined: z.literal(true).optional(), cancelled: z.literal(true).optional(),
@@ -176,7 +177,7 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
       JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
   if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
     throw Error("Model differs from the plan");
-  return { ...prior, directOnly:undefined, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
+  return { ...prior, modelReported:undefined, directOnly:undefined, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
     route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
 export function taskText(w: Workflow) {

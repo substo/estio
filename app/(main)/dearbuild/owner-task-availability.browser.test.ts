@@ -59,7 +59,15 @@ test("a direct-only relay keeps questions usable and preserves the owner's verif
   const finish=()=>({...delivery,action:"finish",run:"plan-run",completion:{head,result},answer:reportText(result)});
   await relay(finish(),409);
   result.modelPlan!.steps[0].delegate=false;
-  await relay(finish());
+  const reported=(executedModel:string)=>({...finish(),completion:{...finish().completion,executedModel}});
+  await relay(reported("gpt-6.3-astra"),409);
+  await relay(reported(model));
+  await relay(reported(model));
+  await relay(finish(),409);
+  await relay(reported("gpt-6.3-astra"),409);
+  const read={action:"read", threadId:send.threadId};
+  assert.equal((await (await post(read,"v2")).json()).thread.turns[0].workflow.modelReported,true);
+  assert.ok(!("modelReported" in (await (await post(read)).json()).thread.turns[0].workflow));
   assert.equal(await db.buildChatTurn.count(),1);
 
   // The reviewer is required even if every implementation step runs directly.
@@ -75,6 +83,7 @@ test("a direct-only relay keeps questions usable and preserves the owner's verif
   assert.equal(await relay(direct),null);
   const snapshot=await (await post({action:"read", threadId:second.threadId},"v2")).json();
   const prior=snapshot.thread.turns[0].workflow;
+  assert.equal(prior.modelReported,undefined);
   const task=nextCommand(prior)!;
   assert.equal(task.stage,"implement");
   const edit={action:"send",threadId:second.threadId,turnId:randomUUID(),previous:ticket.id,

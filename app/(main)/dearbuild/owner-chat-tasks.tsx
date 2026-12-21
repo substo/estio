@@ -39,6 +39,11 @@ export function TaskReport({ w }: { w: Workflow }) {
   return <div className="space-y-2 text-sm">
     <p className="font-semibold">{labels[w.stage]} · {routeLabel(w.route)}{w.automatic && " · Automatic"}</p>
     {result && <>
+      <details className="text-form-muted">
+        <summary className="cursor-pointer">{w.modelReported ? "T3 reported the requested model" : "Requested model only"}</summary>
+        <p>{w.modelReported ? "The completed run reports the same model as this step." :
+          "This task record has no confirmation of the model that ran."} The reasoning level shows the requested setting.</p>
+      </details>
       {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent with the planned model. Further steps stopped. Request a revised plan.</p>}
       {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
       {w.declined && <strong>Plan declined. No changes started.</strong>}

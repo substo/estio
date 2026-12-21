@@ -86,7 +86,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       case "t3_thread_read":
         assert.equal(args.threadId,threadId);
         return {thread,recentRuns:run?[{runId:run,status:"completed",model:sent[count-1].model,
-          executedModel:sent[count-1].model,providerInstanceId:"codex"}]:[],
+          executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
           items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",
             status:"completed",text:JSON.stringify(results[count-1]),textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
@@ -156,6 +156,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(await poll(),false);
     await page.clock.runFor(3500);
     await page.getByText("One shared table needs a wrapper.").waitFor();
+    const evidence=page.getByText(lostReply ? "Requested model only" : "T3 reported the requested model",{exact:true});
+    await evidence.focus();
+    await evidence.press("Enter");
+    await page.getByText(/The reasoning level shows the requested setting/).waitFor();
     await button("Continue in Chats").click();
     if (recovery) {
       const revise = async (label: string, instruction: string, head: string) => {
@@ -207,6 +211,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     stage==="plan" ? [models[0],"medium"] : stage==="verify" ? [models[0],"high"] : [models[1],"low"]));
   const result = chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
   const allTurns = result.thread!.turns;
+  const detailed = chatSnapshot.parse(await (await post({action:"read", threadId:id},"v2")).json());
+  assert.deepEqual(detailed.thread!.turns.map(turn=>turn.workflow?.modelReported),
+    allTurns.map((turn,i)=>turn.status!=="answered" || (lostReply && i===0) ? undefined : true));
+  assert.ok(allTurns.every(turn=>!turn.workflow?.modelReported));
   if (recovery) {
     assert.equal(allTurns[3].workflow?.result?.ok,false);
     assert.equal(allTurns[4].workflow?.revising,true);
@@ -247,6 +255,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   }
   assert.equal(await poll(),true);
   assert.deepEqual(origin.reads(),["refs/heads/"+branch]);
+  const pushed = chatSnapshot.parse(await (await post({action:"read", threadId:id},"v2")).json());
+  assert.equal(pushed.thread!.turns.at(-1)?.workflow?.modelReported,true);
   assert.equal(await poll(),false);
   await page.clock.runFor(3500);
   const release = button("Request deployment");

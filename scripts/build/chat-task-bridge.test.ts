@@ -58,6 +58,7 @@ test("Automatic work follows only the approved sequence and stops at release or 
   assert.throws(() => advance({stage:"push",head:prior.head}, prior));
   const step = advance(nextCommand(prior)!,prior,true);
   assert.equal(step.route,"astra-medium");
+  assert.equal(advance(nextCommand(prior)!,{...prior,modelReported:true},true).modelReported,undefined);
   const second = advance(nextCommand({...step,result:response})!,{...step,result:response},true);
   assert.equal(second.route,"sol-medium");
   assert.equal(second.index,1);
@@ -261,6 +262,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       assert.equal(input.thread,threadId);
       assert.equal(input.run,run);
       assert.ok(input.completion);
+      assert.equal(input.completion.executedModel,undefined);
       assert.equal(input.completion.delegation,count===3 ? "confirmed":undefined);
       const {head,result}=input.completion;
       const done={...current,head,result,delegation:input.completion.delegation,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
