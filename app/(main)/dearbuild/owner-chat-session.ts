@@ -129,10 +129,10 @@ export function useOwnerChatSession() {
   // The Mac processes one turn at a time. A long T3 run can outlast the
   // heartbeat, and the answer can arrive before the next availability poll.
   useEffect(() => {
-    if (!snapshot || snapshot.online || snapshot.thread?.turns.at(-1)?.status !== "answered") return;
+    if (!snapshot || watch || (!snapshot.busy && (snapshot.online || snapshot.thread?.turns.at(-1)?.status !== "answered"))) return;
     const timer = window.setTimeout(() => { void refresh(); }, 12_000);
     return () => window.clearTimeout(timer);
-  }, [snapshot, refresh]);
+  }, [snapshot, refresh, watch]);
 
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
     if (isOngoing(thread?.turns.at(-1))) setWatch({ id, until: Date.now() + (thread?.turns.at(-1)?.workflow ? 90 * 60_000 : pollWindow) });
@@ -155,6 +155,20 @@ export function useOwnerChatSession() {
         setNotice("Couldn’t open this conversation. Check it again.");
       }
     }, id);
+  }
+
+  function pause(threadId: string, turnId: string) {
+    return run("pause", async signal => {
+      setNotice("");
+      try {
+        const data = await request({ action: "pause", threadId, turnId }, signal);
+        apply(data, threadId);
+        watchAnswer(threadId, data.thread);
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        setNotice("Couldn’t confirm the pause. Refresh this task to see which step is active.");
+      }
+    }, threadId);
   }
 
   function decline(threadId: string, turnId: string, head: string) {
@@ -257,5 +271,5 @@ export function useOwnerChatSession() {
   }, [apply, disabled, isDenied, request, run, watch]);
 
   return { snapshot, availability, threads, busy, recovery: !!recovery, notice,
-    watching: watch?.id, refresh, read, send, decline, checkSend };
+    watching: watch?.id, refresh, read, send, decline, pause, checkSend };
 }

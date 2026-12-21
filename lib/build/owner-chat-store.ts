@@ -83,7 +83,7 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
     requireCurrent(!previous?.workflow);
     return null;
   }
-  requireCurrent(!previous || previous.workflow);
+  requireCurrent((!previous || previous.workflow) && (input.task.stage !== "plan" || !input.task.reviseFrom || !input.product));
   let w: Workflow;
   try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic); }
   catch { throw new ChatConflict(); }
@@ -167,6 +167,15 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
       await enqueue(tx, o, config, input, evidence, choices);
     }
+    if (input.action === "pause") {
+      // Serialize with finish. A late pause cannot cancel an already started successor.
+      const count = await tx.$executeRaw`UPDATE "BuildChatTurn"
+        SET workflow=workflow || '{"paused":true}'::jsonb
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
+          AND policy=${config.policy} AND status='sending'
+          AND workflow->>'stage' IN ('plan','implement','verify')`;
+      requireCurrent(count === 1);
+    }
     if (input.action === "decline") {
       // Serialize against approval of this exact plan. Recheck for a later turn after taking the lock.
       const [plan] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
@@ -182,6 +191,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         requireCurrent(updated === 1);
       }
     }
+    const [active] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
+      WHERE "projectId"=${project} AND policy=${config.policy}
+        AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
+          OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     const selected = input.action !== "list" ? input.threadId : null;
     const threads = await tx.$queryRaw<{ id: string; title: string; app: string; model: string; productId: string | null; updated: Date }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated FROM (
@@ -202,7 +215,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
-      online: !!models.length, models, ...(config.tasks ? { routes: choices, changes: recent } : {}),
+      online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent } : {}),
       threads: threads.map(t => ({ ...t, updated: t.updated.toISOString() })),
       thread: selected ? { id: selected, turns: turns.map(t => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString() })) } : null
     });
@@ -265,8 +278,12 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     }
     requireCurrent(await authorized(tx, turn, config));
     if (input.action === "heartbeat") {
-      requireCurrent(turn.t3Thread && turn.workflow);
-      await tx.$executeRaw`UPDATE "BuildChatTurn" SET updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
+      requireCurrent(turn.t3Thread && (turn.workflow || input.waiting === undefined));
+      await tx.$executeRaw`UPDATE "BuildChatTurn" SET updated=clock_timestamp(),
+        workflow=CASE WHEN ${!!input.waiting} THEN workflow || '{"waiting":true}'::jsonb ELSE workflow - 'waiting' END
+        WHERE id=${turn.id}::uuid`;
+      await tx.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()
+        WHERE "projectId"=${project} AND policy=${config.policy}`;
       return { ok: true };
     }
     if (input.action === "release") {
@@ -297,8 +314,8 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       requireCurrent(input.completion && reportText(input.completion.result) === input.answer);
       const { result, head } = input.completion;
       requireCurrent(validatePlan(w, result));
-      if (w.stage !== "plan") requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
-      completed = { ...w, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
+      if (w.stage !== "plan" || w.revising) requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
+      completed = { ...w, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', answer=${input.answer},workflow=${completed ? JSON.stringify(completed) : null}::jsonb,
       "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid`;

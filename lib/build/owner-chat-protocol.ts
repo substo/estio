@@ -9,7 +9,7 @@ export const chatRelayRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("poll"), planner: z.literal(true).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({ action: z.literal("release"), ...ticket, thread: remote }).strict(),
   z.object({ action: z.literal("finish"), completion: z.object({ head: revision, result: report }).strict().optional(), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
-  z.object({ action: z.literal("heartbeat"), ...ticket }).strict(),
+  z.object({ action: z.literal("heartbeat"), waiting: z.boolean().optional(), ...ticket }).strict(),
   z.object({ action: z.literal("stop"), ...ticket }).strict(),
 ]);
 export type RelayRequest = z.infer<typeof chatRelayRequest>;

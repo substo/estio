@@ -211,7 +211,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
         await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
           ...(w && delegatedStep(w) ? { untilDelegatedWorkSettled: true } : {}) }));
       if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
-        if (w) await relay({ action: "heartbeat", ...ticket });
+        await relay({ action: "heartbeat", ...ticket, ...(w ? { waiting: result.status === "waiting" } : {}) });
         if (!result.timedOut) await sleep(10000);
         continue;
       }

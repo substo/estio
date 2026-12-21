@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
-import { labels, nextCommand, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -40,6 +40,7 @@ export function TaskReport({ w }: { w: Workflow }) {
     {result && <>
       {w.declined && <strong>Plan declined. No changes started.</strong>}
       {!result.ok && <strong>Stopped for review</strong>}
+      {w.paused && <p role="status">Paused. Request a revised plan to continue.</p>}
       <p>{result.what}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-form-muted">Why</dt><dd>{result.why}</dd>
@@ -70,6 +71,35 @@ export function TaskReport({ w }: { w: Workflow }) {
 }
 
 export function TaskAction({ w, choices, disabled, submit, decline }: {
+  w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string) => void; decline: (head: string) => void;
+}) {
+  const [editing, edit] = useState(false);
+  const [note, setNote] = useState("");
+  const request = revisionRequest(w);
+  if (!request) return <NextAction {...{w, choices, disabled, submit, decline}} />;
+  if (!editing) return <div className="space-y-2">
+    <NextAction {...{w, choices, disabled, submit, decline}} />
+    <FormButton size="sm" onClick={() => edit(true)}>{w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
+  </div>;
+  const available = choices.includes(w.options.models.plan);
+  return <form className="space-y-3 rounded-xl bg-form-soft p-3 text-sm" onSubmit={event => {
+    event.preventDefault();
+    if (available && !disabled && note.trim()) submit(request, note);
+  }}>
+    <label className="fm-label">What should change?
+      <textarea className="fm-field mt-1 min-h-24 w-full" value={note} maxLength={8000}
+        onChange={event => setNote(event.target.value)} autoFocus />
+    </label>
+    <p>AI will revise the plan in this chat. Review the new steps and models before any further edits.</p>
+    {!available && <p role="status">The original planning model is unavailable.</p>}
+    <div className="flex flex-wrap gap-2">
+      <FormButton variant="primary" type="submit" size="sm" disabled={disabled || !available || !note.trim()}>Revise plan</FormButton>
+      <FormButton type="button" size="sm" onClick={() => edit(false)}>Cancel</FormButton>
+    </div>
+  </form>;
+}
+
+function NextAction({ w, choices, disabled, submit, decline }: {
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command) => void; decline: (head: string) => void;
 }) {
   const next = nextCommand(w);

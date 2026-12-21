@@ -68,6 +68,18 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     const delivery = { id, claim, thread };
     const { prompt } = await relay({ ...delivery, action: "release" });
     assert.match(prompt, /Only this phase grants authority/);
+    if (thread === "pause-fixture") {
+      sql("-c", `UPDATE "BuildChatRelay" SET "seenAt"=now()-interval '2 minutes'`);
+      await relay({ action:"heartbeat", id, claim, waiting:true });
+      await page.clock.runFor(3500);
+      await page.getByText(/T3 is waiting for input/).waitFor();
+      const busy = await (await post({ action:"list" })).json();
+      assert.equal(busy.online,true);
+      assert.equal(busy.busy,true);
+      await button("Pause after this step").click();
+      await page.getByText(/This step can finish/).waitFor();
+      await relay({ action:"heartbeat", id, claim, waiting:false });
+    }
     const result: Report = { ok, what: "Completed " + stage, why: "Benefit", how: "Method", checks: "Tests",
       steps: [] };
     if (stage === "plan") {
@@ -147,6 +159,16 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await relay({...poll,routes:routeIds.filter(r=>r!=="sol-high")});
   assert.equal((await post(approval)).status,409);
   assert.equal(await relay(poll),null);
+  await button("Request changes").click();
+  await page.getByLabel("What should change?").fill("Keep the existing navigation and simplify step two.");
+  await button("Revise plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const revised = await complete("plan",a);
+  assert.equal(revised.workflow.revising,true);
+  assert.equal(revised.conversation,first.conversation);
+  assert.equal((await post(approval)).status,409);
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
   await button("Approve plan and models").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   assert.equal((await complete("implement","e".repeat(40))).workflow.route,"astra-low");
@@ -199,6 +221,18 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
   await page.getByText("Stopped for review").waitFor();
+  await button("Continue in Chats").click();
+  await button("Explain and replan").click();
+  await page.getByLabel("What should change?").fill("Fix the failed check.");
+  await button("Revise plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const recovery = await complete("plan","c".repeat(40));
+  assert.equal(recovery.workflow.base,a);
+  assert.equal(recovery.workflow.options.mode,"review");
+  assert.equal(recovery.workflow.options.push,false);
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
+  await button("Approve plan and models").waitFor();
   await button("Settings").click();
   await combo("Default task mode").selectOption("auto");
   await page.reload();
@@ -233,6 +267,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await button("Approve plan and models").count(),0);
   assert.equal((await post({...approval,threadId:fourth.conversation,previous:fourth.id,turnId:randomUUID()})).status,409);
   assert.equal(await relay(poll),null);
+  await combo("Task mode").selectOption("auto");
+  await question.fill("Pause this test");
+  await button("Start autonomous task").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  thread = "pause-fixture";
+  prior = "";
+  const paused = await complete("plan",a);
+  await page.clock.runFor(3500);
+  await page.getByText(/Paused. Request a revised plan/).waitFor();
+  assert.equal(await relay(poll),null);
+  assert.equal((await post({action:"pause",threadId:paused.conversation,turnId:paused.id})).status,409);
   const read = {action:"read", threadId:third.conversation};
   const recorded = await (await post(read)).json();
   assert.deepEqual(recorded.thread.turns.map((t: {workflow:{stage:string}}) => t.workflow.stage), ["plan","implement","verify","push"]);

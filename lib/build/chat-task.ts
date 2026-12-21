@@ -37,7 +37,7 @@ export const report = z.object({
 }).strict();
 export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
-  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions }).strict(),
+  z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional() }).strict(),
   z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
   z.object({ stage: z.literal("verify"), head: revision, route: route }).strict(),
   z.object({ stage: z.literal("push"), head: revision }).strict(),
@@ -48,6 +48,7 @@ export const workflow = z.object({
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
   // Absent on existing tasks. Never expand an earlier step-only approval.
   declined: z.literal(true).optional(),
+  revising: z.literal(true).optional(), waiting: z.literal(true).optional(), paused: z.literal(true).optional(),
   candidates: z.array(route).min(1).max(6).optional(), modelPlan: modelPlan.optional(),
   base: revision.optional(), head: revision.optional(), result: report.optional(), automatic: z.boolean(),
 }).strict();
@@ -70,7 +71,16 @@ export function delegatedStep(w: Workflow) {
   return w.stage === "implement" && (w.modelPlan ? w.modelPlan.steps[w.index].delegate : w.options.execution === "agents");
 }
 
+// A correction preserves the checkout and original comparison base. It grants no
+// permission to repeat a push, a deployment or any previously approved edits.
+export function revisionRequest(w: Workflow): Command | undefined {
+  if (!w.head || !w.result || w.declined || w.stage === "ship" || w.stage === "push") return;
+  return { stage: "plan", planner: true, reviseFrom: w.head,
+    options: { ...w.options, mode: "review", execution: "adaptive", push: false } };
+}
+
 export function canAutomate(w: Workflow, command: Command) {
+  if (w.paused) return false;
   if (command.stage === "ship" || command.stage === "plan") return false;
   if (command.stage === "push") return w.options.mode === "auto" && w.options.push;
   // The only way into a new reviewed implementation is the owner's full plan approval.
@@ -78,7 +88,7 @@ export function canAutomate(w: Workflow, command: Command) {
 }
 
 export function nextCommand(w: Workflow): Command | undefined {
-  if (w.declined || !w.result?.ok || !w.head) return;
+  if (w.declined || w.paused || !w.result?.ok || !w.head) return;
   const { head, options: { models }, steps, index, modelPlan } = w;
   if (w.candidates && (!modelPlan || modelPlan.steps.length !== steps.length)) return;
   if (w.stage === "plan" || w.stage === "implement" && index + 1 < steps.length) {
@@ -91,6 +101,15 @@ export function nextCommand(w: Workflow): Command | undefined {
   if (w.stage === "push") return { stage: "ship", head };
 }
 export function advance(command: Command, prior?: Workflow, automatic = false): Workflow {
+  if (command.stage === "plan" && !automatic && command.reviseFrom) {
+    const expected = prior && revisionRequest(prior);
+    if (!prior || !expected || expected.stage !== "plan" || command.reviseFrom !== expected.reviseFrom ||
+        command.options.mode !== "review" || command.options.push || command.options.execution !== "adaptive" ||
+        Object.keys(defaults).some(k => command.options.models[k as keyof Preferences] !== prior.options.models[k as keyof Preferences]))
+      throw Error("Revision needs the current task and a new review");
+    return { stage: "plan", revising: true, base: prior.base, head: prior.head, route: prior.options.models.plan,
+      index: 0, steps: [], options: command.options, automatic: false };
+  }
   if (!prior && command.stage === "plan" && !automatic) {
     if (command.options.execution !== "adaptive") throw Error("The planner selects the steps");
     if (command.options.mode === "review" && command.options.push) throw Error("Push needs separate approval");
@@ -105,7 +124,7 @@ export function advance(command: Command, prior?: Workflow, automatic = false): 
       JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
   if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
     throw Error("Model differs from the plan");
-  return { ...prior, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
+  return { ...prior, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
     route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
 export function taskText(w: Workflow) {

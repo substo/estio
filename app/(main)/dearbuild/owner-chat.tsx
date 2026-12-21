@@ -103,7 +103,8 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
   const chatModel = models.includes(preferredModel) ? preferredModel : "";
   const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
-  const canSend = online && !session.busy && !session.recovery;
+  const occupied = online && !!session.snapshot?.busy;
+  const canSend = online && !occupied && !session.busy && !session.recovery;
   const readingSelection = session.busy?.action === "read" && session.busy.threadId === selection?.id;
   const thread = selection ? session.threads[selection.id] : undefined;
   const latest = thread?.turns.at(-1);
@@ -145,7 +146,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     });
   }
 
-  function proceed(command: Command, id = selection?.id) {
+  function proceed(command: Command, id = selection?.id, correction?: string) {
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
     const summary = session.snapshot?.threads.find(t => t.id === id);
@@ -153,7 +154,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     const w = advance(command, latest.workflow);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
-      app: summary.app, model: routes[w.route][0], task: command, question: taskText(w), product: null }, () => {});
+      app: summary.app, model: routes[w.route][0], task: command, question: correction ?? taskText(w), product: null }, () => {});
   }
 
   function reply() {
@@ -174,11 +175,12 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     : session.availability === "disabled" ? "Pilot setup required"
     : session.availability === "error" ? "Connection status unavailable"
     : !online && session.watching ? "Waiting for an answer…"
-    : online ? "Mac online" : "Mac offline";
+    : occupied ? "Mac busy" : online ? "Mac online" : "Mac offline";
   const guidance = session.availability === "checking" ? "Checking whether Ask AI is ready."
     : session.availability === "disabled" ? "Ask AI needs pilot setup. See Settings."
     : !online && session.watching ? "Waiting for the current answer."
     : !online ? "Check the Mac connection in Settings."
+    : occupied ? "The Mac is working on another step. You can keep writing here."
     : !models.length ? "No pilot models are available. See Settings."
     : task && !plannerAvailable ? "Planning is unavailable. Check your connection and planning model in Settings."
     : !edition ? "Choose Estio or Substo, or paste a link to one app."
@@ -275,9 +277,10 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
         <Turn turn={homeLatest} />
       </div>
-      {homeLatest.workflow?.stage === "plan" && homeLatest.workflow.modelPlan && homeLatest.status === "answered" &&
+      <PauseTask turn={homeLatest} disabled={!!session.busy} pause={() => void session.pause(homeThread, homeLatest.id)} />
+      {homeLatest.workflow?.stage === "plan" && homeLatest.status === "answered" &&
         <TaskAction key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
-          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={command => proceed(command, homeThread)} />}
+          decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
       {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
@@ -367,8 +370,9 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.workflow ? <>
+          <PauseTask turn={latest} disabled={!!session.busy} pause={() => void session.pause(selection.id, latest.id)} />
           {latest.status === "answered" && <TaskAction key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
-            decline={head => void session.decline(selection.id, latest.id, head)} submit={proceed} />}
+            decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
         </> : <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
@@ -436,6 +440,12 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   blocked: "The Mac could not answer this question.",
 };
 
+function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolean; pause: () => void }) {
+  if (turn.status !== "sending" || !turn.workflow || turn.workflow.paused ||
+      !["plan","implement","verify"].includes(turn.workflow.stage)) return null;
+  return <FormButton size="sm" disabled={disabled} onClick={pause}>Pause after this step</FormButton>;
+}
+
 function Turn({ turn }: { turn: ChatTurn }) {
   return <article className="space-y-3 [overflow-wrap:anywhere]">
     <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
@@ -450,8 +460,10 @@ function Turn({ turn }: { turn: ChatTurn }) {
         <p className="text-xs font-medium text-form-muted">Ask AI</p>
         {turn.answer === null ? <div className="space-y-1 text-sm text-form-muted">
           {turn.workflow && <p className="font-medium">{labels[turn.workflow.stage]} · {routeLabel(turn.workflow.route)}</p>}
-          <p>{turnStatus[turn.status]}</p>
-          {turn.workflow && turn.status === "sending" && <p>Check T3 on the Mac for any permission requests.</p>}
+          <p>{turn.workflow?.waiting && turn.status === "sending"
+            ? "T3 is waiting for input. Open T3 on the Mac to handle the request."
+            : turnStatus[turn.status]}</p>
+          {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
           {turn.workflow && turn.status === "uncertain" && <p>Check the original T3 task before starting any further work.</p>}
         </div>
           : turn.workflow ? <TaskReport w={turn.workflow} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-form-body">{turn.answer}</p>}

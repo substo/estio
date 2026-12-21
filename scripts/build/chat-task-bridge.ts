@@ -72,10 +72,10 @@ export async function prepareTask(config: Connection, call: Call, task: Assignme
   const file = path.join(config.directory, task.conversation + ".json");
   if (task.prior) {
     const receipt = saved.parse(readPrivateJson(file));
-    check(w.stage !== "plan" && receipt.thread === task.prior.thread && receipt.run === task.prior.run && receipt.checkout !== config.checkout);
+    check((w.stage !== "plan" || w.revising) && receipt.thread === task.prior.thread && receipt.run === task.prior.run && receipt.checkout !== config.checkout);
     return { ...receipt, branch };
   }
-  check(w.stage === "plan");
+  check(w.stage === "plan" && !w.revising);
   // Run the trusted project's budget check before asking T3 for a new checkout.
   execFileSync("python3", ["scripts/worktree-budget.py", "1"], {
     cwd: config.root, timeout: 10000, stdio: "ignore", env: { NODE_ENV: "production", PATH: process.env.PATH, HOME: process.env.HOME }

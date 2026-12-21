@@ -12,6 +12,7 @@ export const chatAnswer = prose(32000);
 export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
+  z.object({ action: z.literal("pause"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
@@ -30,7 +31,7 @@ const summary = z.object({
 export const chatSnapshot = z.object({
   routes: z.array(route).max(6).optional(),
   changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both"]), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),
-  online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
+  busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({ id: uuid, turns: z.array(turn).min(1).max(50) }).strict().nullable(),
 }).strict();
 export type ChatSnapshot = z.infer<typeof chatSnapshot>;

@@ -10,7 +10,8 @@ export function taskPrompt(w: Workflow, conversation: string) {
   const [model, effort] = routes[w.route];
   const planning = w.stage === "plan" && w.candidates;
   const rules = {
-    plan: "Research only. Do not edit, commit, push or delegate. Propose a testable plan. " +
+    plan: (w.revising ? "Revise the plan in this conversation. Use the owner's latest correction and previous findings. Account for committed changes. Replace all remaining steps and wait for fresh approval. " : "") +
+      "Research only. Do not edit, commit, push or delegate. Propose a testable plan. " +
       (w.options.execution === "single" ? "Give one implementation step." : "Give one to six sequential implementation steps.") +
       " Choose easy, standard or hard for each step based on risk, scope and ambiguity. Use hard for security and data changes. State the reason. " +
       (planning ? [
