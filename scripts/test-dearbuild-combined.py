@@ -22,6 +22,8 @@ previous = {
     "pre-consent": "85a7e224256218be3ef5370099b8d7306b19e80d",
 }
 suites = [
+    "app/(main)/admin/platform-entry.test.ts", "scripts/caddyfile-contract.test.mjs",
+    "tests/dearbuild-ingress/classification.test.ts",
     "app/(main)/dearbuild/*.test.ts", "tests/dearbuild-picker/*.browser.test.ts",
     "tests/dearbuild-capture/*.browser.test.ts", "lib/build/*.test.ts",
     "scripts/build/*.test.ts", "scripts/build/projects/*.test.ts", "scripts/deploy-review-admission.db.test.ts",
@@ -37,7 +39,7 @@ with tempfile.TemporaryDirectory(dir="/tmp", prefix="dearbuild-suite.") as folde
     root = Path(folder).resolve(strict=True)
     archive = subprocess.check_output([*git, "archive", head, "--", "tests/dearbuild-*", "lib", "app",
         "components", "prisma", "scripts", "package.json", "tsconfig.json", "documentation", "middleware.ts",
-        "instrumentation.ts", "deploy-local-build.sh", "design/taste/form", "next.config.js", "tailwind.config.ts"])
+        "instrumentation.ts", "deploy-local-build.sh", "Caddyfile", "design/taste/form", "next.config.js", "tailwind.config.ts"])
     subprocess.run(["tar", "-xf", "-"], cwd=root, input=archive, check=True)
     (root / "public").symlink_to(Path("public").resolve(strict=True))
     (root / "home").mkdir()
