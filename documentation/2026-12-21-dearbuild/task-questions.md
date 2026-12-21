@@ -4,6 +4,12 @@ Open the active task in Home or Chats. **Answer in DearBuild** means that the as
 
 The dashboard distinguishes storage from Mac collection. Collection does not prove that T3 accepted the answer. After a lost browser response, DearBuild reads the conversation once. It never submits the answer again. After a lost T3 response, check the original T3 thread. The relay never retries that response.
 
+## When the answer form is missing
+
+A current T3 request can require native input. DearBuild shows the original task title, such as **DearBuild task · 1234abcd**. Open that task in T3 Code. Check the command or request before you respond. No pilot setup proposal or external work result can authorize that command.
+
+If the Mac sends no update for 45 seconds, DearBuild removes the question and its native input notice on the next read. **Waiting for a Mac update** means that the latest status is old. Wait for a fresh update. An uncertain delivery still requires checking the original task. Never repeat the instruction to find out if it arrived.
+
 ## Boundaries
 
 - The relay uses the existing local authorization. It reads a single ordinary question during planning, implementation or verification. Native approvals, unsupported forms and multiple requests stay in T3. The text filter is a precaution. It cannot classify every sensitive question.

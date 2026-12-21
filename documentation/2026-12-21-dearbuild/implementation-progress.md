@@ -13,6 +13,20 @@ This record follows the [owner audit](implementation-audit.md). It covers local 
 
 The [Library check](library-check.md) can compare signed operator observations with owner-confirmed criteria. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
 
+## Phone approval and relay verification
+
+The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The test stops at **Push task branch**.
+
+The test uses the real private handler, disposable PostgreSQL, the relay and a temporary Git repository. It simulates sign-in, T3 and the model replies. The simulated planner picks Astra low for implementation and Sol high for verification. The local commit changes a test component only. No live task runs.
+
+The relay waits for delegated work and outstanding background work to finish before advancing. A response from the parent alone cannot confirm completion.
+
+## Ask AI availability
+
+A Mac can supply planning and implementation models while the ordinary chat model is offline. **Ask only** stays unavailable in this case. Choose **Review plan** or **Autonomous**. If the selected planner is unavailable, choose an available planning model in Settings. The relay never substitutes another model.
+
+Use **Check connection** on Home to refresh the Mac status without losing your draft. This action reads availability and saved defaults. It never sends your question. The [task question guide](task-questions.md) explains when an owner can answer in DearBuild.
+
 ## Account defaults
 
 In Settings, choose a chat model, task mode, reasoning preferences, step limit and reviewer preference. Select **Save defaults for all devices**. New sessions load that profile. An existing tab keeps its choices until you load the saved settings. Old browser settings cannot enable autonomous tasks. Push and deployment permissions are never part of a profile.
@@ -171,7 +185,7 @@ The [proxy test](reported-runtime.md#signed-requests-through-the-proxy) now cove
 
 Keep deployment approval separate from task approval. A T3 permission can still need the native application. The pilot has no implicit permission to use a second project or to send a saved comment. Never substitute example approvals or measured results for an owner decision.
 
-The final scoped TypeScript run used the 137 changed TypeScript files after 0eb3d9889 except instrumentation.ts. It included their imports and a private generated Prisma client. The check passed. The separate instrumentation server bundle compiled with esbuild. The complete application build and full repository typecheck remain unverified. Only the test fixture used a production Next build.
+An earlier scoped TypeScript run used the 137 changed TypeScript files after 0eb3d9889 except instrumentation.ts. It included their imports and a private generated Prisma client. The check passed. The separate instrumentation server bundle compiled with esbuild. The complete application build and full repository typecheck remain unverified. Only the test fixture used a production Next build.
 
 ## Owner controls and remaining production work
 
@@ -193,6 +207,20 @@ The [independent project service](project-service.md) uses a separate database, 
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
 
 ## Current combined verification
+
+Run the following command from a clean task checkout with the repository dependencies, Chrome and PostgreSQL 17 installed. The runner tests committed HEAD in a temporary archive. It builds five private Prisma clients. It ignores uncommitted changes. Pass exact test paths after the script name to repeat a subset.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py
+```
+
+The combined run on `51e21a472` passed all 1,963 tests in 213 files with zero skips. The run covered the restored private records, immutable filing history, Platform layout, proxy rules and owner workflow. The existing Prisma `SetNull` warning remains.
+
+After the stale notification fix, the focused run at `2aedcb088` passed 101 tests with zero skips. Those tests overlap the combined run. The focused run repeated the affected dashboard, phone, relay, handler, restore and host cases. Strict TypeScript passed for 163 changed files and their imports with a private generated client. The instrumentation entry and relay bundled separately with esbuild.
+
+The earlier full repository typecheck exhausted its heap. No full application build, signed-in phone run, Mac installation or production rollout took place. Follow the [release sequence](#release-sequence) before enabling any new access.
+
+### Earlier combined verification
 
 The combined run passed all 75 tests with zero skips. It covered the owner dashboard, chat, relay, lookup, pilot setup and separate projects. It used offline Chrome, disposable PostgreSQL, simulated sign-in and simulated T3 responses. The scoped strict TypeScript check passed for 156 changed files and their imports with a temporary Prisma client. The instrumentation entry compiled separately with esbuild. The earlier full repository typecheck exceeded the available heap. A full application build remains outstanding.
 
