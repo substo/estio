@@ -172,3 +172,47 @@ The [proxy test](reported-runtime.md#signed-requests-through-the-proxy) now cove
 Keep deployment approval separate from task approval. A T3 permission can still need the native application. The pilot has no implicit permission to use a second project or to send a saved comment. Never substitute example approvals or measured results for an owner decision.
 
 The final scoped TypeScript run used the 137 changed TypeScript files after 0eb3d9889 except instrumentation.ts. It included their imports and a private generated Prisma client. The check passed. The separate instrumentation server bundle compiled with esbuild. The complete application build and full repository typecheck remain unverified. Only the test fixture used a production Next build.
+
+## Owner controls and remaining production work
+
+On Home, open the Ask AI task that says **Review plan and models**. The plan explains the steps, models and verification. **Approve plan and models** starts only that plan. A revised plan needs a fresh approval. Home puts actions that need the owner before running tasks.
+
+**Product rules → View suggestions** opens an optional collection on Home, Playbook or Settings. The count excludes recorded rules. Two suggestions for one feature show separate opening sentences. After approval, the screen identifies the original suggestion. Product shows the owner's actual decision. An external work result describes work in another workflow. Neither the work result nor a suggested rule can grant task approval.
+
+A relay test reproduced an unavailable task route when T3 returned a short model list. A provider with null options could also stop the relay. The Mac now checks exact search results for configured models. It uses only explicitly advertised effort levels for that provider. Before each send it checks the catalog again. The relay needs a local upgrade after web integration. No test changed the running relay.
+
+The [conditional routing implementation](conditional-routing.md) adds a third additive migration, 20261221160000_dearbuild_routing_dispatch. The owner can confirm a reference for a separately enrolled receiver. Recovery reads a signed receipt. It cannot send another message. A normal T3 send has no atomic comparison with the expected previous run. There is no live receiver. Keep delivery off.
+
+The [independent project service](project-service.md) uses a separate database, directory, console and connector identity. The phone and desktop fixtures use local Chrome. Each scoped client negotiates its own permissions. A separate read-guidance grant can return the current owner rule, its reason and source. An owner can correct or withdraw a rule. The restore check retained both revisions and revoked the devices. The independent database scripts never run in Estio migrations.
+
+### Release sequence
+
+1. Integrate the reviewed candidate through the canonical release workflow. Verify the three additive migrations and the release guard. Keep new optional features off. Preserve accepted history on rollback.
+2. Upgrade the idle relay after the web switch. Check the real model catalog. Run a separately authorized phone task through clarification, plan revision, approval and verification. Verify the selected model and the child result. Keep native permissions and release approval separate.
+3. Before opening Library capture, verify the original request evidence at the public edge, database privileges, signing keys and deployment admission. Test a retry and confirm one original. Open filing, sharing and approval separately.
+4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
+
+## Current combined verification
+
+The combined run passed all 75 tests with zero skips. It covered the owner dashboard, chat, relay, lookup, pilot setup and separate projects. It used offline Chrome, disposable PostgreSQL, simulated sign-in and simulated T3 responses. The scoped strict TypeScript check passed for 156 changed files and their imports with a temporary Prisma client. The instrumentation entry compiled separately with esbuild. The earlier full repository typecheck exceeded the available heap. A full application build remains outstanding.
+
+```zsh
+NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/{chat-*,t3-mcp}.test.ts lib/build/owner-chat.db.test.ts 'app/(main)/dearbuild/'{owner-dashboard,pilot-setup,owner-panels,owner-chat,owner-chat-journey,owner-chat-tasks,owner-lookup,owner-lookup-journey}.browser.test.ts scripts/build/projects/*.test.ts
+node --test scripts/postgres/backup.test.mjs
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 18 node scripts/test-dearbuild-project-migration.cjs
+```
+
+The previous migration rehearsal stopped six migrations early. Prisma reported four missing tables. The [updated rehearsal](../../scripts/test-dearbuild-project-migration.cjs) checks the ordered list of all 24 DearBuild migrations. Empty, populated, repeated and restored fixtures passed. It checked the sole administrator condition, revocation, old chat permissions, transaction rollback, private functions and current and legacy Prisma clients. Both schemas retained the existing SetNull warning.
+
+### Restore a pilot backup
+
+The unified export already captures the private schemas. The earlier restore selected only public and Studio. A restored ledger could therefore report a complete migration history while the private records were missing.
+
+The [server restore](../../scripts/postgres/restore.sh) and [local drill](../../scripts/drill-unified-restore.sh) now use the same [DearBuild recovery procedure](../../scripts/postgres/dearbuild-restore.sh). Install the matching helper beside the server restore script. Review any separate maintenance copy before use. A web release alone cannot update a private maintenance copy.
+
+1. Keep all clients and workers stopped. Verify the archive checksums, erasure status and retained verification keys. Use the existing restore procedure on a new isolated database. Never run the helper against a serving database.
+2. Recover the private guidance evidence and publication observations from that same archive. Restore the release gate definition only. Start with a closed gate and no original launch tickets, release challenge or ingress nonces. The helper rejects partial pilot history, unexpected private permissions or missing evidence. Keep a failed target isolated for diagnosis.
+3. Treat queued and sending chats as uncertain. The restored database cannot prove what T3 received after the snapshot. The procedure removes outstanding claims and the old relay heartbeat. Reconcile those conversations and any external deliveries against independent receipts before allowing new work. Never resend automatically.
+4. Compare the restored histories with the trusted source. Expect the deliberate differences in temporary authorizations and unfinished chats. Verify retained signatures, login privileges, policies, membership changes and service identity before enabling any reader. Replace expired keys and permissions under separate authority. Keep Review closed through release verification.
+
+The four backup tests passed. A PostgreSQL 17.10 fixture exercised the actual helper with a private socket and a separate non-login owner. It checked a missing contents entry, missing data in the dump, a connected target permission, repeat recovery, stale admission and two unfinished chats. It preserved an answered conversation, owner settings, private issuance and claim records and a publication observation. The test data do not establish production signatures. The full root-only server procedure, production backups, active roles and live credentials remain unverified. No production service or data changed.
