@@ -4,6 +4,8 @@ This is the short source of truth. It was written 2026-10-26 after the CRM went 
 
 Estio platform administrators use [System Health](system-health.md) to check both sites, shared resources and recovery gaps. They monitor the shared database under [Backups & recovery](platform-recovery.md). The admin action can queue a fixed backup request. Recovery stays outside the web runtime.
 
+The [multi-Location Companion guide](2026-12-20-dearbuild/mac-connections.md) covers the shared Platform entry, per-Location Mac approvals and independent DearBuild relay. These changes require the updated application and Mac software.
+
 ## The product in one paragraph
 
 One Next.js codebase serves two apps, chosen by the domain. **Estio** (estio.co) is the real-estate edition. **Substo** (substo.com) is the generic edition for anyone. Each app has the same two products:

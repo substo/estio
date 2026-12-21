@@ -8,6 +8,9 @@ import { writeFile, readFile } from "node:fs/promises";
 import { appOrigin, saveConfig, loadConfig, defaultConfigDir, type CompanionConfig } from "./config";
 import { createDeviceStudioQueue, deviceFailureDetails, postCommandStatus, type HeartbeatState } from "./http-queue";
 import { createKeychainStore, keychainService, loadCredentials, type DeviceTokenStore } from "./keychain";
+import { loadSubscriptionProfile, subscriptionProfile } from "./profiles";
+import { subscriptionQueue } from "./subscription-worker";
+import { safeDeviceCapabilities } from "../devices-policy";
 import { pairDevice } from "./pairing";
 import { parseDf, parseGpu, parseMemoryGb, parseOsVersion, parsePmset, versionOf, discoverHardware, discoverLocalModels, discoverRuntimes } from "./discovery";
 import { applyDesiredConfig, DeviceSettings, localGate, withinWorkingHours } from "./settings";
@@ -239,7 +242,7 @@ function fakeKeychain() {
     if (op === "delete-generic-password") { items.delete(key); return { stdout: "", stderr: "" }; }
     throw new Error("unexpected");
   };
-  return { items, calls, store: createKeychainStore(run) };
+  return { items, calls, run, store: createKeychainStore(run) };
 }
 test("Keychain wrapper never puts the token in argv and verifies the write", async () => {
   const { items, calls, store } = fakeKeychain();
@@ -596,4 +599,98 @@ test("heartbeat applies Location pacing independently of legacy Mac setup and ig
   await queue.claim("mac:test", 1, 120, "normal");
   const result = await queue.fail(id, "mac:test", { code: "automation_hourly_limit", message: "Local limit", retryable: true }, id);
   assert.equal(result, "deferred");
+});
+
+test("separate browser approvals preserve the primary and isolate two same-site Location credentials", async t => {
+  const root = await mkdtemp(join(tmpdir(), "studio-connections-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { run, store, items } = fakeKeychain();
+  const primary = { ...config, origin: "https://substo.com" };
+  await saveConfig(primary, root);
+  await store.save(primary.origin, token);
+  const original = await readFile(join(root, "config.json"), "utf8");
+  const origin = "https://estio.co";
+  const request = { name: "Team Mac", platform: "darwin", origin };
+  const denied = { configDir: root, fetcher: async () => { throw Error("unexpected network"); } };
+  await assert.rejects(pairDevice(request, denied), /already_paired/);
+  await assert.rejects(pairDevice({ ...request, additional: true, replace: true }, denied), /invalid_arguments/);
+  await assert.rejects(pairDevice({ ...request, additional: true, origin: "https://estio.co.example.org" }, denied), /invalid_app_origin/);
+  for (const n of ["2", "3"]) {
+    const deviceId = id.slice(0, -1) + n;
+    const secret = "studio_device_" + n.repeat(43);
+    const lines: string[] = [];
+    await pairDevice({ ...request, additional: true }, {
+      configDir: root, keychainRunner: run, sleep: async () => {}, print: value => lines.push(value),
+      openUrl: url => assert.equal(url, origin + "/settings/computer?code=ABCD-EF23"),
+      fetcher: async url => String(url).endsWith("/pair/start")
+        ? envelope({ pairingId: deviceId, deviceCode: "d".repeat(43), userCode: "ABCD-EF23",
+          verificationUrl: origin + "/settings/computer?code=ABCD-EF23", expiresAt: new Date(Date.now()+60_000).toISOString(), intervalSeconds: 5 })
+        : envelope({ status: "approved", deviceId, token: secret, businessName: "Example" }),
+    });
+    assert.ok(lines.at(-1)?.endsWith("install --profile " + deviceId));
+    assert.ok(!lines.join("").includes(secret));
+    assert.ok(!(await readFile(join(root,"profiles",deviceId,"config.json"), "utf8")).includes(secret));
+  }
+  assert.equal(items.size, 3);
+  assert.equal(await readFile(join(root,"config.json"), "utf8"), original);
+  assert.equal((await loadCredentials(store, root)).credentials.token, token);
+  for (const n of ["2","3"]) {
+    const pair = await loadSubscriptionProfile(id.slice(0,-1)+n, root, run);
+    assert.deepEqual(pair.credentials, { origin, token: "studio_device_" + n.repeat(43) });
+  }
+  await assert.rejects(subscriptionProfile("../config.json", root, run));
+  const { dir } = await subscriptionProfile(id, root, run);
+  await saveConfig({ ...primary, deviceId: id.slice(0,-1)+"3" }, dir);
+  await assert.rejects(loadSubscriptionProfile(id, root, run), /not_paired/);
+  await saveConfig(config, dir);
+  await assert.rejects(loadSubscriptionProfile(id, root, run), /invalid_app_origin/);
+});
+
+test("subscription queues isolate site authorization, settings, pause and job eligibility", async () => {
+  const make = (origin: string, key: string) => {
+    let paused = false;
+    const secret = "studio_device_" + key.repeat(43);
+    const claims: Record<string,boolean>[] = [];
+    const declined: string[] = [];
+    const connection = subscriptionQueue({ origin, token: secret },
+      () => ({ power: { source: "ac" }, freeDiskGb: 80, totalDiskGb: 200 }), () => ({}), "worker", async (url, init) => {
+        assert.equal(new URL(String(url)).origin, origin);
+        assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + secret);
+        assert.equal(init?.redirect, "error");
+        const body = JSON.parse(String(init?.body));
+        if (String(url).endsWith("/heartbeat")) {
+          assert.equal(safeDeviceCapabilities(body.report).subscriptionProfile, true);
+          return envelope({ processingEnabled: true, paused, commands: [{ id, kind: "provider_logout", provider: "codex" }],
+            config: { version: 1, value: { ...defaultDeviceConfig, textProvider: "codex", features: { text: true, transcription: false } } } });
+        }
+        if (String(url).endsWith("/command")) {
+          assert.equal(body.commandId, id);
+          declined.push(body.status);
+          return envelope(true);
+        }
+        claims.push(body);
+        return envelope({ jobs: [], maintenanceAllowed: true });
+      });
+    const check = async (value: boolean) => {
+      paused = value;
+      await connection.queue.heartbeat("worker", null, new Date());
+      await connection.queue.claim("worker", 1, 120, "normal");
+      assert.equal(declined.pop(), "failed");
+      const claim = claims.at(-1)!;
+      assert.equal(claim.textReady, !paused);
+      assert.equal(claim.summaryReady, !paused);
+      for (const name of ["videoReady","youtubeReady","researchReady","assembleReady","sheetReady","sourceDetailsReady","backgroundAutomationReady","videoMediaReady"])
+        assert.equal(claim[name], false);
+      assert.equal(claim.knowledgeAgentReady, undefined);
+    };
+    return { check, enabled: connection.enabled };
+  };
+  const first = make("https://estio.co","a"), second = make("https://substo.com","b");
+  assert.equal(first.enabled(), false);
+  await first.check(false);
+  assert.equal(second.enabled(), false);
+  await second.check(false);
+  await first.check(true);
+  assert.equal(first.enabled(), false);
+  assert.equal(second.enabled(), true);
 });

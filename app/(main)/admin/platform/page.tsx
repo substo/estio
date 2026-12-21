@@ -10,11 +10,12 @@ const PAGE_SIZE = 20;
 
 export const metadata: Metadata = { title: "Platform overview" };
 
-export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
+export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; edition?: string }> }) {
   const params = await searchParams;
   const query = String(params.q || "").trim().slice(0, 100);
   const requestedPage = Math.max(1, Number.parseInt(params.page || "1", 10) || 1);
-  const where = query ? { name: { contains: query, mode: "insensitive" as const } } : {};
+  const edition: "estio" | "substo" | undefined = params.edition === "substo" || params.edition === "estio" ? params.edition : undefined;
+  const where = { authRealm: edition, ...(query ? { name: { contains: query, mode: "insensitive" as const } } : {}) };
 
   const [totalLocations, totalMemberships, totalContacts, totalProperties, filteredLocations] = await Promise.all([
     db.location.count(),
@@ -33,6 +34,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
     select: {
       id: true,
       name: true,
+      authRealm: true,
       isPlatformMaster: true,
       ghlLocationId: true,
       whatsappPhoneNumberId: true,
@@ -68,7 +70,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
     _max: { lastSeenAt: true },
   }) : [];
   const activityByLocation = new Map(activities.map((entry) => [entry.locationId, entry._max.lastSeenAt]));
-  const pageHref = (target: number) => `/admin/platform?page=${target}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+  const pageHref = (target: number) => `/admin/platform?page=${target}${edition ? "&edition=" + edition : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
   const stats = [
     { label: "Locations", value: totalLocations, icon: Building2 },
     { label: "Memberships", value: totalMemberships, icon: UsersRound },
@@ -109,15 +111,18 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
           <h2 id="location-breakdown-heading" className="fm-h2">Locations</h2>
           <p className="fm-meta">Review linked users and tenant-data counts before removing an unused location.</p>
         </div>
-        <form method="get" className="flex max-w-xl gap-2" role="search">
+        <form method="get" className="flex max-w-xl flex-wrap gap-2" role="search">
+          <select aria-label="Filter locations by edition" className="fm-field" name="edition" defaultValue={edition ?? ""}>
+            <option value="">All editions</option><option value="estio">Estio</option><option value="substo">Substo</option>
+          </select>
           <label htmlFor="platform-location-search" className="fm-sr">Search locations</label>
-          <input id="platform-location-search" name="q" type="search" defaultValue={query} placeholder="Search locations" className="fm-field flex-1" />
+          <input id="platform-location-search" name="q" type="search" defaultValue={query} placeholder="Search locations" className="fm-field min-w-0 flex-[1_1_12rem]" />
           <button type="submit" className="fm-btn">Search</button>
-          {query ? <FormButtonLink variant="ghost" href="/admin/platform">Clear</FormButtonLink> : null}
+          {query || edition ? <FormButtonLink variant="ghost" href="/admin/platform">Clear</FormButtonLink> : null}
         </form>
         {locations.length === 0 ? (
-          <EmptyState title={query ? "No locations match" : "No locations yet"}>
-            {query ? `Nothing matches "${query}". Try a shorter name.` : "Locations appear here once they are created."}
+          <EmptyState title={query || edition ? "No locations match" : "No locations yet"}>
+            {query ? `Nothing matches "${query}". Try a shorter name.` : edition ? "Choose another edition to see other locations." : "Locations appear here once they are created."}
           </EmptyState>
         ) : (
           <div className="fm-table-wrap">
@@ -134,6 +139,7 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
                     <tr key={location.id}>
                       <td className="font-medium">
                         {locationName}
+                        <span className="fm-tag ml-2">{location.authRealm === "substo" ? "Substo" : "Estio"}</span>
                         {location.isPlatformMaster ? <span className="fm-tag ml-2">Master</span> : null}
                       </td>
                       <td className="tabular-nums">{location._count.users.toLocaleString()}</td>

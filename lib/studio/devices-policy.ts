@@ -161,6 +161,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   for (const key of ["instanceId", "platform", "arch", "version"])
     if (typeof v[key] === "string" && /^[A-Za-z0-9._:/ -]{1,100}$/.test(v[key])) result[key] = v[key];
   for (const key of ["healthy", "draining"]) if (typeof v[key] === "boolean") result[key] = v[key];
+  if (v.subscriptionProfile === true) result.subscriptionProfile = true;
   if (v.videoTemplateVersion === 1) result.videoTemplateVersion = 1;
   if (v.slidesVersion === 1) result.slidesVersion = 1;
   if (v.sourceAssistVersion === 1) result.sourceAssistVersion = 1;

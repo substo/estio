@@ -42,7 +42,7 @@ export default async function DevicesPage({ searchParams }: {
     content = <>
       <TrendsDeviceSettings key={JSON.stringify([app, locationId, access.userId])} locationId={locationId} tenantWord={tenantWord}
         macs={macs} initiallyOpen={trends === "1" && !code} />
-      <CompanionSettings devices={devices.devices} canManage={devices.canManage} origin={profile?.origin ?? "https://substo.com"}
+      <CompanionSettings devices={devices.devices} canManage={devices.canManage && profile?.brand === app} origin={profile?.origin ?? (app === "estio" ? "https://estio.co" : "https://substo.com")}
         businessName={access.locationName} code={code} computersHref={computersHref} />
     </>;
   }

@@ -26,7 +26,7 @@ function DashboardTile({ href, icon, title, text }: { href: string; icon: React.
 
 export default async function Dashboard() {
   const realm = await getRequestAuthRealm();
-  const [{ userId }, location, platformAdmin] = await Promise.all([
+  const [{ userId, actor }, location, platformAdmin] = await Promise.all([
     auth(),
     getLocationContext(),
     getPlatformAdminContext(),
@@ -34,7 +34,7 @@ export default async function Dashboard() {
   const isLocationAdmin = Boolean(
     userId &&
     location?.id &&
-    await verifyUserIsLocationAdmin(userId, location.id)
+    await verifyUserIsLocationAdmin(userId, location.id, realm)
   );
   // Until the business profile is finished, an admin lands on onboarding ("Later" defers it for the session).
   const onboarding = location?.id && isLocationAdmin ? await onboardingRedirectFor(location.id, "crm") : null;
@@ -54,6 +54,17 @@ export default async function Dashboard() {
           {isLocationAdmin && realm === "estio" ? (
             <DashboardTile href="/admin/analytics" icon={<BarChart3 style={{ width: "1.4rem", height: "1.4rem" }} />} title="Analytics"
               text="Visitors, sessions, listing views, traffic sources, leads and team usage." />
+          ) : null}
+          {realm === "substo" && isLocationAdmin && !actor ? (
+            <a href="https://estio.co/admin/platform" target="_blank" rel="noopener noreferrer" className="fm-panel"
+              style={{ gridTemplateColumns: "auto 1fr auto", alignItems: "start", gap: "0.9rem", padding: "1.1rem 1.25rem", textDecoration: "none", color: "inherit" }}>
+              <ShieldCheck aria-hidden="true" size={22} />
+              <span className="grid gap-1">
+                <span className="fm-h3">Open Estio Platform</span>
+                <span className="fm-meta">Manage Estio and Substo in one place. Requires an Estio platform administrator sign-in. Opens in a new tab.</span>
+              </span>
+              <ArrowRight aria-hidden="true" size={16} />
+            </a>
           ) : null}
           {platformAdmin ? (
             <DashboardTile href="/admin/platform" icon={<ShieldCheck style={{ width: "1.4rem", height: "1.4rem" }} />} title="Platform overview"

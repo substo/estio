@@ -1,10 +1,14 @@
+import type { ProcessRunner } from "./process";
+import { subscriptionOrigin, subscriptionProfile } from "./profiles";
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { appOrigin, configSchema, defaultConfigDir, saveConfig } from "./config";
 import { pollPairing, startPairing, type DeviceCallOptions } from "./http-queue";
 import { createKeychainStore, type DeviceTokenStore } from "./keychain";
 
 export interface PairingDeps extends DeviceCallOptions {
-  store?: DeviceTokenStore; configDir?: string; now?: () => number;
+  store?: DeviceTokenStore; keychainRunner?: ProcessRunner; configDir?: string; now?: () => number;
   /** Open the approval page on this Mac (no shell). */
   openUrl?: (url: string) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -16,8 +20,16 @@ export const openInBrowser = (url: string) => {
 };
 const printable = (value: string) => value.replace(/[^\p{L}\p{N} .,'&()_-]/gu, "").slice(0, 100);
 /** Device-initiated, browser-approved pairing. The token goes straight to Keychain; config keeps origin/deviceId/name. */
-export async function pairDevice(input: { origin: string; name: string; platform: string }, deps: PairingDeps = {}) {
-  const origin = appOrigin(input.origin);
+export async function pairDevice(input: { origin: string; name: string; platform: string; additional?: boolean; replace?: boolean }, deps: PairingDeps = {}) {
+  const origin = input.additional ? subscriptionOrigin(input.origin) : appOrigin(input.origin);
+  if (input.additional && input.replace) throw Error("invalid_arguments");
+  if (!input.additional && !input.replace) {
+    const current = await lstat(join(deps.configDir ?? defaultConfigDir(), "config.json")).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (current) throw Error("already_paired");
+  }
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const print = deps.print ?? (line => console.log(line));
@@ -37,11 +49,12 @@ export async function pairDevice(input: { origin: string; name: string; platform
     catch { continue; } // Transient network/rate-limit failure: keep polling until expiry.
     if (result.status === "pending") continue;
     if (result.status !== "approved") throw new Error(`pairing_${result.status}`);
-    const store = deps.store ?? createKeychainStore();
+    const profile = input.additional ? await subscriptionProfile(result.deviceId, deps.configDir, deps.keychainRunner) : undefined;
+    const store = profile?.store ?? deps.store ?? createKeychainStore();
     await store.save(origin, result.token);
-    await saveConfig({ version: 2, origin, name, deviceId: result.deviceId }, deps.configDir ?? defaultConfigDir());
+    await saveConfig({ version: 2, origin, name, deviceId: result.deviceId }, profile?.dir ?? deps.configDir ?? defaultConfigDir());
     const business = printable(result.businessName);
-    print(`Paired with ${business || "your Business"}. Keep it running in the background: bash scripts/studio-companion-launchagent.sh install`);
+    print(`Paired with ${business || "your Business"}. Keep it running in the background: bash scripts/studio-companion-launchagent.sh install${profile ? " --profile " + result.deviceId : ""}`);
     return { deviceId: result.deviceId, businessName: business };
   }
   throw new Error("pairing_expired");

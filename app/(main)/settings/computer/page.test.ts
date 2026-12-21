@@ -95,7 +95,7 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
     "./trends-device-settings": { TrendsDeviceSettings: () => null },
     "@/lib/branding/crm-vocabulary": { crmVocabulary },
     "@/lib/studio/trends/devices/companion": { companionAllows: () => false },
-    "@/lib/platform/profile": { getPlatformProfile: async () => ({ origin: `https://${app}.example` }) },
+    "@/lib/platform/profile": { getPlatformProfile: async () => impersonating ? null : ({ brand: app, origin: app === "estio" ? "https://estio.co" : "https://substo.com" }) },
     "@/lib/studio/devices": {
       getStudioDevices: async (id: string) => {
         assert.ok(type !== "mobile" || code, "mobile view skips Mac inventory");
@@ -223,4 +223,24 @@ test("A Mac pairing code opens Computers when the mobile filter is also present"
   const html = await renderSettings({ app: "substo", role: "ADMIN", devices: [], type: "mobile", code: "TEST-1234" });
   assert.match(html, /TEST-1234/);
   assert.match(html, /aria-current="page" href="\/settings\/computer\?from=crm"/);
+});
+
+test("subscription-only Mac shows the independent start command and hides global device controls", async () => {
+  const device = { ...offline, capabilities: { subscriptionProfile: true } };
+  const html = await renderSettings({ app: "estio", role: "ADMIN", devices: [device] });
+  const text = html.replace(/<[^>]*>/g, "");
+  assert.match(text, /Subscription connection/);
+  assert.ok(text.includes("install --profile " + device.id));
+  assert.match(text, /pair --additional --origin https:\/\/estio.co/);
+  assert.match(text, /separate T3 Code relay/);
+  assert.doesNotMatch(text, /Video transcription \(YouTube|Sign out of Claude|Local models|Video assembly|Business research|Model storage budget/);
+});
+
+test("the pairing guide is scoped to the current edition and administrator", async () => {
+  const substo = await renderSettings({ app:"substo", role:"ADMIN", devices:[] });
+  assert.ok(substo.includes("pair --additional --origin https://substo.com"));
+  assert.ok(!substo.includes("pair --additional --origin https://estio.co"));
+  const member = await renderSettings({ app:"substo", role:"MEMBER", devices:[] });
+  const actor = await renderSettings({ app:"estio", role:"ADMIN", impersonating:true, devices:[] });
+  for (const html of [member, actor]) assert.doesNotMatch(html, /pair --additional/);
 });

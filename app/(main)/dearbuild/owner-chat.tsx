@@ -293,6 +293,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     <div className="grid gap-3 md:grid-cols-2">
       <div className="fm-panel content-start">
         <h3 className="flex items-center gap-2 font-semibold"><Radio className="size-4 shrink-0" aria-hidden="true" /> T3 Code connection</h3>
+        <p className="text-sm text-form-muted">Ask AI uses its own Mac relay. You can use it without pairing Studio on either site.</p>
         <p role="status" className="flex items-center gap-2 text-sm text-form-body">
           <span className={`size-2 shrink-0 rounded-full ${online ? "bg-form-added" : "bg-form-muted"}`} aria-hidden="true" />{status}
         </p>

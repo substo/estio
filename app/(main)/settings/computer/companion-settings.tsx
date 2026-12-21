@@ -149,11 +149,13 @@ function Capabilities({ device }: { device: StudioDeviceSummary }) {
   const allowed = DEVICE_WORK_KINDS.filter(kind => device.allowed_kinds.includes(kind)).map((kind: DeviceWorkKind) => deviceWorkLabels[kind]);
   return <div className="space-y-1">
     <p><span className="font-medium">Subscriptions:</span> {(["codex", "claude"] as const).map(p => `${providerName(p)} ${ready(p) ? "ready" : "not ready"}`).join(" · ")}</p>
-    <p><span className="font-medium">Allowed work:</span> {allowed.join(", ")}{device.processingEnabled ? "" : " (turn processing on to allow research and summaries)"}</p>
-    <p><span className="font-medium">Business research:</span> {device.research.ready ? `Ready on ${device.research.providers.map(providerName).join(" and ")}` : `Not available: ${device.research.reason}`}</p>
-    <p><span className="font-medium">Video assembly:</span> {videoAssemblySetup(device)}</p>
-    <VideoSetupGuide device={device} />
-    <YoutubeSearchStatus device={device} />
+    {device.capabilities.subscriptionProfile === true ? <p>Enable processing and Text work to run summaries and text requests.</p> : <>
+      <p><span className="font-medium">Allowed work:</span> {allowed.join(", ")}{device.processingEnabled ? "" : " (turn processing on to allow research and summaries)"}</p>
+      <p><span className="font-medium">Business research:</span> {device.research.ready ? `Ready on ${device.research.providers.map(providerName).join(" and ")}` : `Not available: ${device.research.reason}`}</p>
+      <p><span className="font-medium">Video assembly:</span> {videoAssemblySetup(device)}</p>
+      <VideoSetupGuide device={device} />
+      <YoutubeSearchStatus device={device} />
+    </>}
   </div>;
 }
 
@@ -205,7 +207,7 @@ function ProviderConnection({ device, provider, canManage }: { device: StudioDev
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p><span className="font-medium">{providerName(provider)}:</span> {state}</p>
       {usable && report.installed !== false && !active ? report.authenticated
-        ? <ActionButton label={`Disconnect ${providerName(provider)}`} pendingLabel="Sending…" command={{ action: "provider_logout", deviceId: device.id, provider, requestId: crypto.randomUUID() }} confirm={`Sign ${providerName(provider)} out on ${device.name}?`} />
+        ? <ActionButton label={`Disconnect ${providerName(provider)}`} pendingLabel="Sending…" command={{ action: "provider_logout", deviceId: device.id, provider, requestId: crypto.randomUUID() }} confirm={`Sign ${providerName(provider)} out on ${device.name}? This affects every Location using this Mac sign-in.`} />
         : <ActionButton label={`Connect ${providerName(provider)}`} pendingLabel="Sending…" command={{ action: "provider_login", deviceId: device.id, provider, requestId: crypto.randomUUID() }} /> : null}
     </div>
     {report.installed === false ? <p className="text-form-muted">Install the {providerName(provider)} CLI on this Mac first.</p> : null}
@@ -301,6 +303,7 @@ function RecentWork({ device }: { device: StudioDeviceSummary }) {
 }
 
 function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canManage: boolean }) {
+  const subscription = device.capabilities.subscriptionProfile === true;
   const id = `computer-${device.id}`;
   const setupId = `setup-${device.id}`;
   const setup = useRef<HTMLDivElement>(null);
@@ -337,6 +340,7 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
       : device.last_seen_at
         ? `No recent heartbeat · last seen ${sinceText(device.last_seen_at)} (${when(device.last_seen_at)})`
         : "Paired, but the companion has never connected"}</p>
+    {subscription && <p>Subscription connection · Text work and Library summaries only. Manage Codex and Claude sign-ins on the Mac.</p>}
     <p>Processing: <span className="font-medium">{device.processingEnabled ? "On" : "Off"}</span>{device.paused ? " · Paused" : device.busy ? " · Busy" : ""}</p>
     <div id={`knowledge-cli-${device.id}`} className="scroll-mt-4">
       {(Array.isArray(device.capabilities.knowledgeCliChecks) ? device.capabilities.knowledgeCliChecks : [])
@@ -356,21 +360,23 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
       <summary className="cursor-pointer font-medium">Setup and checks</summary>
       {!device.online && device.processingEnabled ? <div id={`companion-${device.id}`} role="status" className="scroll-mt-4 rounded-md bg-form-notice-bg p-3">
         <p className="font-medium">Processing is on, but work waits until the Studio companion reconnects.</p>
-        <p className="text-form-muted">If the companion is stopped, start it from this app&apos;s source checkout on the Mac: <code className="rounded bg-form-soft px-1">{companionRunCommand}</code>.</p>
+        <p className="text-form-muted">If the companion is stopped, start it from this app&apos;s source checkout on the Mac: <code className="break-all rounded bg-form-soft px-1">{companionRunCommand}{subscription ? " --profile " + device.id : ""}</code>.</p>
       </div> : null}
-      <TaskChecklist device={device} canManage={canManage} />
+      {!subscription && <TaskChecklist device={device} canManage={canManage} />}
       {canManage ? <div className="flex flex-wrap gap-2">
         <ActionButton label={device.processingEnabled ? "Turn processing off" : "Turn processing on"} pendingLabel="Saving…" className={device.processingEnabled ? buttonClass : primaryButtonClass}
           command={{ action: "set_processing", deviceId: device.id, enabled: !device.processingEnabled }}
           confirm={device.processingEnabled ? undefined : `Use ${device.name} to process this Business's work?`} />
         <ActionButton label={device.paused ? "Resume" : "Pause"} pendingLabel="Saving…" command={{ action: "set_paused", deviceId: device.id, paused: !device.paused }} />
       </div> : null}
-      <div id={`providers-${device.id}`} className="scroll-mt-4 space-y-2">
-        <h5 className="font-medium">Codex and Claude</h5>
-        <p className="text-form-muted">The CLI sign-in runs on this Mac and keeps credentials there.</p>
-        {(["codex", "claude"] as const).map(provider => <ProviderConnection key={provider} device={device} provider={provider} canManage={canManage} />)}
-      </div>
-      <div id={`models-${device.id}`} className="scroll-mt-4"><LocalModels device={device} canManage={canManage} /></div>
+      {!subscription && <>
+        <div id={`providers-${device.id}`} className="scroll-mt-4 space-y-2">
+          <h5 className="font-medium">Codex and Claude</h5>
+          <p className="text-form-muted">Credentials stay on this Mac. Changing a sign-in affects all connections that use it.</p>
+          {(["codex", "claude"] as const).map(provider => <ProviderConnection key={provider} device={device} provider={provider} canManage={canManage} />)}
+        </div>
+        <div id={`models-${device.id}`} className="scroll-mt-4"><LocalModels device={device} canManage={canManage} /></div>
+      </>}
       <div ref={setup} id={setupId} tabIndex={-1} role="group" aria-label={`Setup for ${device.name}`}
         className="scroll-mt-4 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-form-accent">
         <DeviceSetupForm device={device} canManage={canManage} />
@@ -418,7 +424,7 @@ function PairingApproval({ code, businessName, canManage, computersHref }: { cod
       : lookup.error ? <p role="alert" className="text-form-danger">{lookup.error}</p>
       : pairing ? pairing.status !== "pending" ? <p className="text-form-muted">{pairing.status === "approved" || pairing.status === "consumed" ? "This computer is already approved." : `This code is ${pairing.status}. Run pairing on the Mac again.`}</p> : <>
         <p>{pairing.name}{pairing.platform ? ` · ${pairing.platform}` : ""} · expires {when(pairing.expiresAt)}</p>
-        <p className="text-form-muted">Approving lets this Mac connect to {businessName} only. Once it reports in, you choose which tasks it runs itself (voices, transcription) and install models under Local models.</p>
+        <p className="text-form-muted">Approving lets this Mac connect to {businessName} only. Enable processing and choose tasks separately for this connection.</p>
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={processing} onChange={event => setProcessing(event.target.checked)} disabled={decide.pending} />
           <span>Also turn processing on: this Mac may run Business research and Library summaries on its own Codex or Claude subscription. You can turn it off at any time.</span></label>
         <div className="flex flex-wrap gap-2">
@@ -480,6 +486,15 @@ export function CompanionSettings({ canManage, devices, origin, businessName, co
     <section className="fm-set-card" aria-labelledby="pair-heading">
       <h2 id="pair-heading" className="fm-set-title">Connect a Mac</h2>
       <p>Run this Business&apos;s research, summaries and checks on your own Mac and its Codex or Claude subscription. Mac jobs use eligible subscriptions. Onboarding can continue with another connection in the Location AI order when a subscription cannot start.</p>
+      <p className="text-form-muted">DearBuild uses a separate T3 Code relay. Pairing Studio does not change Ask AI.</p>
+      {canManage && (origin === "https://estio.co" || origin === "https://substo.com") && <details className="space-y-2">
+        <summary className="cursor-pointer font-medium">Use an existing Mac for another Location</summary>
+        <p>Keep the original pairing. Run this command on the Mac to add text work and Library summaries for {businessName}.</p>
+        <pre className="whitespace-pre-wrap break-all rounded-md bg-form-soft p-3 text-xs">npm run start:studio-companion -- pair --additional --origin {origin} --name &apos;My Mac&apos;</pre>
+        <p>Check the site, business and code before approval. Run the install command printed on the Mac. It includes this connection’s ID.</p>
+        <p>Select a text provider. Enable Text work and processing for this connection. Each Location has its own access and AI settings. Eligible subscriptions share the Mac’s sign-in and provider limits.</p>
+      </details>}
+      <h3 className="font-medium">First connection on this Mac</h3>
       <ol className="list-decimal space-y-1 pl-5">
         <li>In this app&apos;s source checkout on your Mac, run:
           <pre className="my-2 overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-form-soft p-3 text-xs">npm run start:studio-companion -- pair --origin {origin} --name &apos;My Mac&apos;</pre></li>

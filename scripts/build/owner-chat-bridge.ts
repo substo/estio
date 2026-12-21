@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { chatAnswer, chatModel } from "../../lib/build/owner-chat-api";
 import { chatAssignment, chatPrompt, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
+import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
@@ -194,11 +195,12 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay) 
       await inspect(project, call, dest);
       await verifySelection(call, dest.thread, w.route);
     }
+    const message = w?.stage === "plan" ? planningContext(start, prompt) : prompt;
     verify(JSON.stringify(checkoutBinding(project, expectedBranch)) === JSON.stringify(start));
     const receipt = path.join(config.directory, "turn-" + task.id + ".json");
     writePrivateJson(receipt, { thread: dest.thread, turn: task.id }, "create");
     const sent = z.object({ threadId: key, runId: key, delivery: z.literal("started") }).parse(await call("t3_thread_send", {
-      threadId: dest.thread, clientRequestId: "dearbuild-turn-" + task.id, mode: "queue", message: prompt,
+      threadId: dest.thread, clientRequestId: "dearbuild-turn-" + task.id, mode: "queue", message,
     }));
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
     writePrivateJson(receipt, sent, "replace");

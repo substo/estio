@@ -17,6 +17,7 @@ const configStatus: Record<StudioDeviceSummary["config"]["status"], string> = {
 export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSummary; canManage: boolean }) {
   const router = useRouter();
   const command = useStudioCommand(endpoint);
+  const subscription = device.capabilities.subscriptionProfile === true;
   const saved = device.config.version > 0 ? device.config.value as StudioDeviceConfig : defaultDeviceConfig;
   const [config, setConfig] = useState<StudioDeviceConfig>(saved);
   const [languages, setLanguages] = useState(saved.languages.join(", "));
@@ -45,9 +46,9 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
     <fieldset disabled={!canManage || command.pending} className="space-y-4">
       <fieldset className="space-y-1">
         <legend className="font-medium">Features</legend>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={config.features.transcription} onChange={event => set({ features: { ...config.features, transcription: event.target.checked } })} />Video transcription (YouTube audio, captions fallback, slides)</label>
+        {!subscription && <label className="flex items-center gap-2"><input type="checkbox" checked={config.features.transcription} onChange={event => set({ features: { ...config.features, transcription: event.target.checked } })} />Video transcription (YouTube audio, captions fallback, slides)</label>}
         <label className="flex items-center gap-2"><input type="checkbox" checked={config.features.text} onChange={event => set({ features: { ...config.features, text: event.target.checked } })} />Text work (summaries, reviews)</label>
-        <p className="text-form-muted">{laterReason}.</p>
+        <p className="text-form-muted">{subscription ? "Only subscription text work and Library summaries are available" : laterReason}.</p>
       </fieldset>
       <label className="block">Languages<input className={inputClass} value={languages} onChange={event => setLanguages(event.target.value)} placeholder="en, el" autoComplete="off" /></label>
       <label className="block">Translate into (optional)<input className={inputClass} value={targets} onChange={event => setTargets(event.target.value)} placeholder="en-GB" autoComplete="off" /></label>
@@ -61,11 +62,11 @@ export function DeviceSetupForm({ device, canManage }: { device: StudioDeviceSum
         {config.textModel && !models.includes(config.textModel) ? <option value={config.textModel}>{config.textModel}</option> : null}</select></label>
       <fieldset className="space-y-2">
         <legend className="font-medium">Resources</legend>
-        <label className="block">Model storage budget (GB)<input className={inputClass} type="number" min={1} max={500} step={1} value={config.resources.modelBudgetGb} onChange={event => setResources({ modelBudgetGb: Number(event.target.value) })} required /></label>
+        {!subscription && <label className="block">Model storage budget (GB)<input className={inputClass} type="number" min={1} max={500} step={1} value={config.resources.modelBudgetGb} onChange={event => setResources({ modelBudgetGb: Number(event.target.value) })} required /></label>}
         <label className="block">Keep at least this much disk free (GB)<input className={inputClass} type="number" min={5} max={500} step={1} value={config.resources.minFreeDiskGb} onChange={event => setResources({ minFreeDiskGb: Number(event.target.value) })} required /></label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={config.resources.allowOnBattery} onChange={event => setResources({ allowOnBattery: event.target.checked })} />Allow work on battery</label>
-        <p className="text-form-muted">One job at a time.</p>
-        <label className="flex items-center gap-2 text-form-muted"><input type="checkbox" checked={config.resources.launchAtLogin} disabled />Start at login — {launchReason}</label>
+        <p className="text-form-muted">One job at a time per connection.</p>
+        {!subscription && <label className="flex items-center gap-2 text-form-muted"><input type="checkbox" checked={config.resources.launchAtLogin} disabled />Start at login — {launchReason}</label>}
         <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(hours)} onChange={event => setResources({
           workingHours: event.target.checked ? { start: "09:00", end: "18:00", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })} />Only during working hours</label>
         {hours ? <div className="grid gap-2 sm:grid-cols-3">

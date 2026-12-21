@@ -34,6 +34,8 @@ import { createLocalTextAdapter, type LocalProvider } from "../lib/studio/compan
 import { TEXT_ROUTE_VERSION, type ReportLocalRoute } from "../lib/studio/companion/route";
 import { discover, discoverPowerAndDisk, type Discovery } from "../lib/studio/companion/discovery";
 import { loadCredentials } from "../lib/studio/companion/keychain";
+import { loadSubscriptionProfile } from "../lib/studio/companion/profiles";
+import { runSubscriptionWorker } from "../lib/studio/companion/subscription-worker";
 import { pairDevice, type PairingDeps } from "../lib/studio/companion/pairing";
 import { DeviceSettings, localGate } from "../lib/studio/companion/settings";
 import { executeProviderCommand } from "../lib/studio/companion/commands";
@@ -75,9 +77,9 @@ import { createTrendsDeviceApi } from "../lib/studio/companion/trends-browser-ap
 import { runTrendsRelay } from "../lib/studio/companion/trends-relay-command";
 import { TRENDS_RELAY_PROTOCOL_VERSION } from "../lib/studio/trends/devices/relay-policy";
 
-const version = "studio-companion-114";
+const version = "studio-companion-115";
 const rediscoverMs = 10 * 60_000;
-const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login | youtube-resume --verified | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
+const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] [--additional | --replace] | start [--once] [--profile <device-id>] | readiness | youtube-login | youtube-resume --verified | trends-browser | trends-send [--url <https link>] | trends-relay --lease <lease id>\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
   youtube_browser_missing: "Google Chrome was not found on this Mac. Install it, then run youtube-login again.",
   trends_browser_missing: "Google Chrome was not found on this Mac. Install it, then run trends-browser again.",
@@ -90,6 +92,7 @@ const messages: Record<string, string> = {
   pairing_consumed: "This pairing was already used. Run pair again.", invalid_pairing_url: "The app returned an unexpected approval link. Pairing stopped.",
   device_pair_start_failed: "Could not start pairing. Check the origin and your connection.",
   keychain_write_failed: "Could not save the device key to macOS Keychain.",
+  already_paired: "This Mac already has a primary pairing. Use --additional for another Location or --replace to replace the primary pairing.",
   not_paired: "This Mac is not paired yet. Run: npm run start:studio-companion -- pair --origin <https origin> --name 'My Mac'",
 };
 
@@ -97,7 +100,8 @@ function parseArgs(args: string[]) {
   const flags = new Map<string, string>(); let once = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--once" && !once) { once = true; continue; }
-    if (!["--origin", "--name"].includes(args[i]) || flags.has(args[i]) || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("invalid_arguments");
+    if (["--additional", "--replace"].includes(args[i]) && !flags.has(args[i])) { flags.set(args[i], "yes"); continue; }
+    if (!["--origin", "--name", "--profile"].includes(args[i]) || flags.has(args[i]) || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("invalid_arguments");
     flags.set(args[i], args[++i]);
   }
   return { flags, once };
@@ -148,17 +152,23 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     return;
   }
   const { flags, once } = parseArgs(rest);
-  if (command === "youtube-login") { await openYoutubeLogin(); return; }
+  if (command === "youtube-login") { if (flags.size || once) throw Error("invalid_arguments"); await openYoutubeLogin(); return; }
   if (command === "pair") {
-    if (once || !flags.has("--origin")) throw new Error("invalid_arguments");
-    await pairDevice({ origin: appOrigin(flags.get("--origin")!), name: flags.get("--name") ?? os.hostname().replace(/\.local$/, ""), platform: os.platform() }, deps.pairing);
+    if (once || !flags.has("--origin") || flags.has("--profile")) throw new Error("invalid_arguments");
+    await pairDevice({ replace: flags.has("--replace"), additional: flags.has("--additional"), origin: appOrigin(flags.get("--origin")!), name: flags.get("--name") ?? os.hostname().replace(/\.local$/, ""), platform: os.platform() }, deps.pairing);
     return;
   }
+  const profile = flags.get("--profile");
+  if (command === "start") flags.delete("--profile");
   if (flags.size || !["start", "readiness"].includes(command) || command === "readiness" && once) throw new Error("invalid_arguments");
   const controller = new AbortController();
   const shutdown = () => controller.abort();
   process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);
   try {
+    if (profile) {
+      const connection = await loadSubscriptionProfile(profile).catch(() => { throw Error("not_paired"); });
+      return await runSubscriptionWorker(connection, controller.signal, once, version);
+    }
     const pairing = command === "start" ? await loadCredentials().catch(error => {
       throw error instanceof Error && error.message === "keychain_write_failed" ? error : new Error("not_paired");
     }) : undefined;

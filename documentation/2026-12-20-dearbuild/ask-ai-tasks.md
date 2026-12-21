@@ -98,3 +98,9 @@ It tests one approval across multiple steps, refusal of modified plans, explicit
 The bridge test uses a disposable Git repository and simulated T3 service. It checks sequential commits, model changes and destination mismatch.
 The live Mac catalog check reads models only. It does not launch a new task or change a conversation.
 Live task checkout creation, agent delegation, push and release handoff require an authorized pilot trial.
+
+## Automatic planning checks
+
+The updated relay reuses the repository, branch and clean checkout checks it already performs for each new plan. For Platform, Library, DearBuild and Companion topics it looks for known markers in a fixed list of tracked files at the checked commit. The prompt receives file names, marker names and line numbers. No file contents, owner-supplied paths or shell commands enter the scan. The relay preserves the original prompt when there is insufficient space.
+
+These markers guide research. They cannot establish runtime behavior. The relay checks the checkout again before dispatch. Plan approval, other phases and T3 permissions remain unchanged. Other tool requests can still require approval on the Mac.
