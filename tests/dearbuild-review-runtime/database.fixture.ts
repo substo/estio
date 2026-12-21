@@ -21,6 +21,10 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
   const fixture = build(t, browser === "reported" ? browser : browser ? "browser" : "review");
   const { db, sql, url } = await reviewFixture(t, bin, "admission");
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
+  if (browser === "reported") {
+    sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/20261221150000_dearbuild_review_ingress/migration.sql");
+    sql("-c", "GRANT EXECUTE ON FUNCTION review_admission.claim_ingress(text,text,bigint) TO estio_review_app");
+  }
   sql("-c", member + `; UPDATE "BuildProjectMember" SET role='OWNER';
     GRANT USAGE ON SCHEMA studio TO estio_review_app;
     GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser" TO estio_review_app;

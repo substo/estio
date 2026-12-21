@@ -15,7 +15,7 @@ import { renderLibraryReviewLaunch } from "./review-authority";
 import { getReviewHostHint, type LibraryReviewPage } from "./review-host-gate";
 import { reservedHost } from "./review-launch-evidence";
 import { handleReviewPost } from "./review-post";
-import { readReviewPublication } from "./review-publication-admission";
+import { consumeIngressProof, readReviewPublication } from "./review-publication-admission";
 import { bindReviewListener, originalReviewHeaders, servingReviewEvidence } from "./serving-review-evidence";
 
 type Wire = NonNullable<ReturnType<typeof claimReportedRequest>>;
@@ -32,7 +32,8 @@ async function opening(wire:Wire) {
     return active.status==="local-match" ? active.current : null;
   });
   if (!gate || wire.signal.aborted || gate.generation!==wire.record.generation ||
-      !samePublication(gate.serving,wire.record.routed)) return null;
+      !samePublication(gate.serving,wire.record.routed) ||
+      !await consumeIngressProof(wire.record) || wire.signal.aborted) return null;
   return {gate,key:createSecretKey(Buffer.from(secret,"hex"))};
 }
 

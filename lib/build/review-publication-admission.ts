@@ -1,4 +1,5 @@
 import "server-only";
+import type { Wire } from "../auth/review-wire";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import db from "../db";
@@ -26,4 +27,14 @@ export async function readReviewPublication(readServing: () => Promise<Publicati
   } catch {
     return null;
   }
+}
+
+// Commit consumption before issuing a launch or entering the Note transaction.
+// A network retry needs fresh ingress evidence, even for an identical Note.
+export async function consumeIngressProof({generation, nonce, issued}: Wire) {
+  try {
+    const rows = await db.$queryRaw<{ claimed: boolean }[]>`
+      SELECT review_admission.claim_ingress(${generation}, ${nonce}, ${BigInt(issued)}) AS claimed`;
+    return rows.length === 1 && rows[0].claimed === true;
+  } catch { return false; }
 }

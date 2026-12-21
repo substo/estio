@@ -31,11 +31,18 @@ test("the actual page and POST require a signed request for this release", { ski
   process.env[enabled] = "1";
   const run = (query: string) => sql("-Atc", query).toString().trim();
   assert.equal(run("SHOW listen_addresses"), "");
+  sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/20261221150000_dearbuild_review_ingress/migration.sql");
+  const claim="review_admission.claim_ingress(text,text,bigint)";
+  for(const role of ["estio_review_app","estio_review_operator","serving"]) {
+    assert.equal(run(`SELECT has_table_privilege('${role}','review_admission.ingress','SELECT,INSERT,UPDATE,DELETE')
+      OR has_function_privilege('${role}','${claim}','EXECUTE')`),"f");
+  }
   run(`${member}; GRANT USAGE ON SCHEMA studio TO estio_review_app;
     GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser" TO estio_review_app;
     GRANT UPDATE ON "Location" TO estio_review_app;
     GRANT USAGE ON SCHEMA review_admission TO estio_review_app, estio_review_operator;
     GRANT EXECUTE ON FUNCTION review_admission.sample(boolean) TO estio_review_app;
+    GRANT EXECUTE ON FUNCTION review_admission.claim_ingress(text,text,bigint) TO estio_review_app;
     GRANT EXECUTE ON FUNCTION review_admission.close_gate(), review_admission.open_gate(uuid,text) TO estio_review_operator`);
   const operator = new PrismaClient({ datasourceUrl: url.replace("estio_review_app@", "estio_review_operator@") });
   t.after(() => operator.$disconnect());
@@ -58,7 +65,8 @@ test("the actual page and POST require a signed request for this release", { ski
   const {reportedObserver}=await import("./reported-ingress");
   const {reportedDocument}=await import("./reported-runtime");
   const {POST}=await import("../../app/api/build/review/route");
-  const observe=reportedObserver(publicKey, record=>record.routed.buildId===current.buildId);
+  const listener=()=>reportedObserver(publicKey, record=>record.routed.buildId===current.buildId);
+  let observe=listener();
   const oldMode=process.env.DEARBUILD_REPORTED_SELECTION_ENABLED;
   const oldSecret=process.env.DEARBUILD_REPORTED_LAUNCH_KEY;
   process.env.DEARBUILD_REPORTED_SELECTION_ENABLED="1";
@@ -111,6 +119,43 @@ test("the actual page and POST require a signed request for this release", { ski
     assert.equal(await reportedDocument(dashboard),null);
     incoming("open","",{token});
     assert.equal(await reportedDocument(dashboard),null);
+    // A restart loses the process replay cache, but the original signature
+    // remains within its 15-second acceptance window.
+    observe=listener();
+    incoming("open","",{token});
+    assert.equal(await reportedDocument(dashboard),null);
+    incoming("open","");
+    assert.equal((await reportedDocument(dashboard))?.hint.location,locationId);
+  });
+  await t.test("only one process consumes a current proof, with exact privileges and generation",async()=>{
+    const {consumeIngressProof}=await import("./review-publication-admission");
+    const fresh=()=>wireRecord.parse({target:"GET https://estio.co/dearbuild",generation,routed:current,
+      nonce:random().slice(0,32),issued:Date.now(),fields:hash("fields"),content:hash("")});
+    const same=fresh();
+    const results=await Promise.all(Array.from({length:8},()=>consumeIngressProof(same)));
+    assert.equal(results.filter(Boolean).length,1);
+    assert.equal(await consumeIngressProof({...fresh(),issued:Date.now()-20000}),false);
+    assert.equal(await consumeIngressProof({...fresh(),issued:Date.now()+10000}),false);
+    assert.equal(await consumeIngressProof({...fresh(),generation:random().slice(0,32)}),false);
+    const count=()=>Number(run("SELECT count(*) FROM review_admission.ingress"));
+    const before=count();
+    run("INSERT INTO review_admission.ingress SELECT gen_random_uuid(),now()-interval '10 minutes' FROM generate_series(1,40)");
+    assert.equal(await consumeIngressProof(fresh()),true);
+    assert.equal(count(),before+9);
+    assert.equal(await consumeIngressProof(fresh()),true);
+    assert.equal(count(),before+2);
+    assert.equal(await consumeIngressProof(same),false);
+    run(`GRANT EXECUTE ON FUNCTION ${claim} TO PUBLIC`);
+    assert.equal(await consumeIngressProof(fresh()),false);
+    run(`REVOKE EXECUTE ON FUNCTION ${claim} FROM PUBLIC;
+      GRANT SELECT(nonce) ON review_admission.ingress TO serving`);
+    assert.equal(await consumeIngressProof(fresh()),false);
+    run("REVOKE SELECT(nonce) ON review_admission.ingress FROM serving");
+    assert.equal(count(),before+2);
+    run(`REVOKE EXECUTE ON FUNCTION ${claim} FROM estio_review_app`);
+    incoming("open","");
+    assert.equal(await reportedDocument({path:"/dearbuild",searchParams:{}}),null);
+    run(`GRANT EXECUTE ON FUNCTION ${claim} TO estio_review_app`);
   });
   const seed=random(), commitment=hash("library-v1:"+seed), start="library-v1:"+commitment;
   await t.test("wrong original, changed bytes and stale generation deny Begin",async()=>{
