@@ -109,7 +109,24 @@ test("Ask AI checks an independently signed Library observation against the appr
   const read={action:"read",threadId} as const;
   const saved=(await ask(read)).thread!.turns[0];
   assert.deepEqual(saved.guidance?.check,valid.result);
+  const plain={action:"send",previous:null,threadId:randomUUID(),turnId:randomUUID(),app:input.app,
+    question:input.question,model,product:input.product} as const;
+  await ask(plain);
+  const queued=await relayChat(poll,config);
+  assert.ok(queued && "claim" in queued);
+  const ticket2={claim:queued.claim,id:queued.id};
   await fs.unlink(file);
+  await assert.rejects(relayChat({...ticket2,thread:"ordinary",action:"release"},config),
+    (await import("./owner-chat-store")).ChatConflict);
+  await relayChat({...ticket2,action:"stop"},config);
+  assert.equal((await ask({action:"read",threadId:plain.threadId})).thread!.turns[0].status,"blocked");
+  await ask({...plain,threadId:randomUUID(),turnId:randomUUID()});
+  const fresh=await relayChat(poll,config);
+  assert.ok(fresh && "claim" in fresh);
+  const prompt=await relayChat({action:"release",claim:fresh.claim,id:fresh.id,thread:"updated"},config);
+  assert.ok(prompt && "prompt" in prompt);
+  assert.doesNotMatch(prompt.prompt!,/dearbuild-read-v1|library-video-import/);
+  assert.match(prompt.prompt!,/Use a separate source/);
   assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,true);
   assert.equal(await db.buildMemoryEvent.count(),3);
 });

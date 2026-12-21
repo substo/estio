@@ -96,11 +96,11 @@ export function checkedBriefing(read:Briefing, observation:ReturnType<typeof che
   const {result,mapping:m} = observation;
   if (read.subject.id!==m.feature || read.subject.revision!==m.revision || read.subject.app!==m.edition) return;
   const decisions = read.scopes.flatMap(scope=>scope.accepted).filter(item=>item.kind==="decision");
-  if (decisions.length!==1) return;
-  const unit=decisions[0];
-  const matches = (ref:typeof unit.citation, target:typeof m.decision) => ref.projectId===m.project &&
+  const matches = (ref:typeof decisions[number]["citation"], target:typeof m.decision) => ref.projectId===m.project &&
     ref.subjectId===m.feature && ref.app===m.scope && ref.recordId===target.recordId && ref.revision===target.revision;
-  if (!matches(unit.citation,m.decision) || !matches(unit.feedbackCitation,m.feedback) || digest(unit.text)!==m.textDigest) return;
+  const selected=decisions.filter(unit=>matches(unit.citation,m.decision) &&
+    matches(unit.feedbackCitation,m.feedback) && digest(unit.text)===m.textDigest);
+  if (selected.length!==1) return;
   const changes = differences(result);
   // Only an already projected decision can receive a check. No signed text,
   // URLs, account identifiers or original feedback are copied into the prompt.
@@ -108,6 +108,8 @@ export function checkedBriefing(read:Briefing, observation:ReturnType<typeof che
   if (promptBlock!==renderAgentEvidence(data)) return;
   const evidence = "Cite the dated release and test for this one sample. Flag differences. Do not infer current behavior beyond it.\n"+
     renderAgentEvidence({...data, release:result, differences:changes});
-  if (Buffer.byteLength(evidence)>briefingLimits.evidenceBytes) return;
-  return {evidence,conflict:changes.length>0};
+  // A full block must never erase the need for review. Keep complete original
+  // citations and prevent progression until the owner can review the check.
+  const oversize=Buffer.byteLength(evidence)>briefingLimits.evidenceBytes;
+  return {evidence:oversize ? promptBlock : evidence,conflict:changes.length>0,oversize};
 }

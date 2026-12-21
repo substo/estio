@@ -175,6 +175,9 @@ async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: T
     ...(probe?.version ? [probe.version] : [])])).digest("hex");
 }
 
+// Read-only chat has no workflow column. Keep the freshness stamp outside
+// the prompt and strip it before release. Earlier answers remain readable.
+const chatStamp = /^dearbuild-read-v1 ([0-9a-f]{64})\n/;
 type Send = Extract<ChatRequest, { action: "send" }>;
 async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"]) {
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
@@ -255,7 +258,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       evidence = prior?.evidence ?? "";
     } else {
       const sample = await currentLibraryCheck(input.app, selected?.id ?? null);
-      const version = input.task ? await guidanceVersion(db, project, input.app, selected?.id ?? null, sample ?? {}) : undefined;
+      const version = await guidanceVersion(db, project, input.app, selected?.id ?? null, sample ?? {});
       // Preserve the original question for a correction like "keep step two".
       const [original] = prior && input.task ? await db.$queryRaw<{question:string}[]>`
         SELECT question FROM "BuildChatTurn" WHERE "projectId"=${project} AND "userId"=${actor.internalUserId}
@@ -271,11 +274,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       // Advisory matches provide evidence only. They never assign a product.
       const checked = checkedBriefing(read,sample);
       evidence = checked?.evidence ?? read.promptBlock;
-      if (version) guidance = {
+      if (!input.task) evidence = "dearbuild-read-v1 " + version + "\n" + evidence;
+      else guidance = {
         version, match: read.match, ...(checked?.conflict ? {difference:true} : {}),
         ...("subject" in read ? { label: read.subject.name } : {}),
         count: "scopes" in read ? read.scopes.reduce((n, s) => n + s.accepted.length, 0) : 0,
-        review: read.status === "unavailable" || read.reason === "ambiguous" ||
+        review: !!checked?.oversize || read.status === "unavailable" || read.reason === "identity" || read.reason === "ambiguous" ||
           read.reason === "shared-overlap" || read.reason === "omissions",
       };
     }
@@ -440,7 +444,9 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     if (input.action === "release") {
       requireCurrent(!turn.t3Thread);
       const guidance = turn.workflow?.guidance;
-      if (guidance) requireCurrent(guidance.version === await guidanceVersion(tx, project, turn.app, turn.productId));
+      const stamp = !turn.workflow && chatStamp.exec(turn.evidence);
+      if (guidance || stamp) requireCurrent((guidance?.version ?? (stamp && stamp[1])) ===
+        await guidanceVersion(tx, project, turn.app, turn.productId));
       if (turn.ordinal > 1) {
         const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
           WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
@@ -458,7 +464,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
           turn.workflow ? taskPrompt(workflow.parse(turn.workflow), turn.threadId) : "DearBuild Ask AI. Research and planning only. Do not edit files, start jobs, change settings, merge, spend or deploy.",
           "Answer in plain language. Keep private customer data and credentials out of the reply.",
           "Studio navigation preference: " + studioNavigationPreference,
-          "Edition: " + turn.app, turn.evidence, "--- Owner message ---", turn.question,
+          "Edition: " + turn.app, turn.evidence.replace(chatStamp,""), "--- Owner message ---", turn.question,
         ].join("\n")
       };
     }
