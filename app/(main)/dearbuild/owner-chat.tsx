@@ -6,12 +6,15 @@ import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { chatRequest } from "@/lib/build/owner-chat-api";
 import { advance, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
+import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
 import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
 type OwnerChatProps = {
+  products?: LookupProduct[];
+  refreshProducts?: () => void;
   contextRequest?: number;
   navigate?: (view: "chats" | "settings" | "work") => void;
   view: "home" | "chats" | "settings" | "work";
@@ -55,7 +58,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const session = useOwnerChatSession();
   const [mode, setMode] = useState<Mode>("ask");
   const [defaultMode, setDefaultMode] = useState<Mode>("ask");
@@ -310,9 +313,9 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">
       <h3 className="font-semibold">Latest question</h3>
       <div role="log" aria-label="Latest question and reply" className={homeLatest.workflow?.stage === "plan" ? "min-w-0" : "max-h-80 space-y-3 overflow-auto p-0.5"}>
-        <Turn turn={homeLatest} />
+        <Turn turn={homeLatest} products={products} refresh={refreshProducts} />
       </div>
-      <PauseTask turn={homeLatest} disabled={!!session.busy} pause={() => void session.pause(homeThread, homeLatest.id)} />
+      <PauseTask turn={homeLatest} disabled={!!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow?.stage === "plan" && homeLatest.status === "answered" &&
         <TaskAction key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
@@ -413,12 +416,12 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         onClick={() => void session.read(selection.id)}>Check conversation</FormButton>}
       {thread && <>
         <div role="log" aria-label="Questions and answers" className="space-y-5">
-          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} />)}
+          {thread.turns.map(turn => <Turn key={turn.id} turn={turn} products={products} refresh={refreshProducts} />)}
         </div>
         {isOngoing(latest) && session.watching !== selection.id && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.workflow ? <>
-          <PauseTask turn={latest} disabled={!!session.busy} pause={() => void session.pause(selection.id, latest.id)} />
+          <PauseTask turn={latest} disabled={!!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {latest.status === "answered" && <TaskAction key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
@@ -488,13 +491,43 @@ const turnStatus: Record<ChatTurn["status"], string> = {
   blocked: "The Mac could not answer this question.",
 };
 
-function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolean; pause: () => void }) {
+function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolean; pause: (action:"pause" | "cancel") => void }) {
+  if (turn.status === "queued" && turn.workflow)
+    return <FormButton size="sm" disabled={disabled} onClick={() => pause("cancel")}>Cancel queued step</FormButton>;
   if (turn.status !== "sending" || !turn.workflow || turn.workflow.paused ||
       !["plan","implement","verify"].includes(turn.workflow.stage)) return null;
-  return <FormButton size="sm" disabled={disabled} onClick={pause}>Pause after this step</FormButton>;
+  return <FormButton size="sm" disabled={disabled} onClick={() => pause("pause")}>Pause after this step</FormButton>;
 }
 
-function Turn({ turn }: { turn: ChatTurn }) {
+type SourceProps = {products?: LookupProduct[]; refresh?: () => void};
+function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNullable<ChatTurn["guidance"]>}) {
+  const [selected,select] = useState<{visit:HistoryVisit; opener: HTMLButtonElement}>();
+  const product = products?.find(p => p.id === source.id && p.revision === source.revision &&
+    p.name === source.name && isInEdition(p,source.app));
+  return <details className="mt-2 text-sm" onToggle={event => { if (!event.currentTarget.open) select(undefined); }}>
+    <summary className="cursor-pointer font-medium">Guidance used · {source.name}</summary>
+    <p className="text-form-muted">{source.match === "advisory" ? "Suggested match" : "Selected product"} · At the time of this request</p>
+    {source.rules.map((rule,i) => <div key={i} className="my-2 rounded-lg bg-form-soft p-3">
+      <p>{rule.text}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{rule.app === "both" ? "Shared" : editionName[rule.app]}</span>
+        {(["decision","feedback"] as const).map(key => {
+          const label = key === "feedback" ? "Feedback" : rule.kind === "goal" ? "Goal" : "Decision";
+          const citation = {...rule[key],subjectId:source.id,app:rule.app};
+          return <FormButton key={key} size="sm" disabled={!product || !refresh}
+            onClick={event => select({visit:{scope:rule.app,citation},opener:event.currentTarget})}>
+            {label} · revision {citation.revision}
+          </FormButton>;
+        })}
+      </div>
+    </div>)}
+    {!product && <p>Product details changed. Open Product for current guidance.</p>}
+    {product && refresh && selected && <LookupHistory key={JSON.stringify(selected.visit)} product={product}
+      visit={selected.visit} refresh={refresh} close={() => { selected.opener.focus(); select(undefined); }} />}
+  </details>;
+}
+
+function Turn({ turn,products,refresh }: { turn: ChatTurn } & SourceProps) {
   return <article className="space-y-3 [overflow-wrap:anywhere]">
     <div className="ml-auto w-fit max-w-full rounded-2xl bg-form-soft px-3 py-2 sm:max-w-[85%]">
       <p className="text-xs font-medium text-form-muted">{turn.workflow?.automatic ? "Automatic step" : "You"}</p>
@@ -506,9 +539,10 @@ function Turn({ turn }: { turn: ChatTurn }) {
       </span>
       <div className="min-w-0 space-y-1">
         <p className="text-xs font-medium text-form-muted">Ask AI</p>
+        {turn.guidance && <GuidanceSources source={turn.guidance} products={products} refresh={refresh} />}
         {turn.answer === null ? <div className="space-y-1 text-sm text-form-muted">
           {turn.workflow && <p className="font-medium">{labels[turn.workflow.stage]} · {routeLabel(turn.workflow.route)}</p>}
-          <p>{turn.workflow?.waiting && turn.status === "sending"
+          <p>{turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : turn.workflow?.waiting && turn.status === "sending"
             ? "T3 is waiting for input. Open T3 on the Mac to handle the request."
             : turnStatus[turn.status]}</p>
           {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}

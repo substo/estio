@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { taskCommand, route, workflow, revision } from "./chat-task";
-import { id } from "./contract";
+import { id, productName } from "./contract";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
 const edition = z.enum(["estio", "substo"]);
@@ -12,6 +12,7 @@ export const chatAnswer = prose(32000);
 export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
+  z.object({ action: z.literal("cancel"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("pause"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({
@@ -20,7 +21,17 @@ export const chatRequest = z.discriminatedUnion("action", [
   }).strict(),
 ]);
 export type ChatRequest = z.infer<typeof chatRequest>;
+const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
+export const chatGuidance = z.object({
+  name:productName, id, revision:z.number().int().positive(), match:z.enum(["explicit","advisory"]),
+  app:edition,
+  rules:z.array(z.object({
+    app:z.enum(["estio","substo","both"]), kind:z.enum(["decision","goal"]), text:prose(8192),
+    decision:cited, feedback:cited,
+  }).strict()).min(1).max(16)
+}).strict().refine(value => value.rules.every(rule => rule.app === value.app || rule.app === "both"));
 const turn = z.object({
+  guidance:chatGuidance.optional(),
   id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null));

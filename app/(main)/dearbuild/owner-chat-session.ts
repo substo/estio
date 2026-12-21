@@ -157,16 +157,17 @@ export function useOwnerChatSession() {
     }, id);
   }
 
-  function pause(threadId: string, turnId: string) {
-    return run("pause", async signal => {
+  function pause(threadId: string, turnId: string, action: "pause" | "cancel" = "pause") {
+    return run(action, async signal => {
       setNotice("");
       try {
-        const data = await request({ action: "pause", threadId, turnId }, signal);
+        const data = await request({ action, threadId, turnId }, signal);
         apply(data, threadId);
         watchAnswer(threadId, data.thread);
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
-        setNotice("Couldn’t confirm the pause. Refresh this task to see which step is active.");
+        setNotice(action === "cancel" ? "Couldn’t confirm cancellation. Check whether the Mac already started this step."
+          : "Couldn’t confirm the pause. Refresh this task to see which step is active.");
       }
     }, threadId);
   }

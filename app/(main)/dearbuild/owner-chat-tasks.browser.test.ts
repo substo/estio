@@ -44,6 +44,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await relay(poll);
   const routes = new Map<string, (r: Request) => Promise<Response>>([
     ["GET /api/build", catalog.GET], ["GET /api/build/owner-panels", panels.GET],
+    ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],
     ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
   ]);
   const { page } = await open(t, {
@@ -81,6 +82,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       await page.clock.runFor(3500);
       await page.getByText(/T3 is waiting for input/).waitFor();
       const busy = await (await post({ action:"list" })).json();
+      assert.equal((await post({action:"cancel",threadId:ticket.conversation,turnId:id})).status,409);
       assert.equal(busy.online,true);
       assert.equal(busy.busy,true);
       await button("Pause after this step").click();
@@ -303,6 +305,11 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const memoryPlan = await complete("plan",a);
   await page.clock.runFor(3500);
   await button("Approve plan and models").waitFor();
+  await page.getByText(/Guidance used · Account and Location access/).click();
+  await page.getByText("Keep one workspace for each business.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:/^Feedback · revision/}).click();
+  await page.getByText("Cited revision",{exact:true}).waitFor();
+  await button("Close history").click();
   await decide(1,"Keep the two accounts separate.");
   assert.equal((await post({...approval,threadId:memoryPlan.conversation,previous:memoryPlan.id,turnId:randomUUID()})).status,409);
   await button("Continue in Chats").click();
@@ -347,6 +354,13 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await button("Work").click();
   await active.getByRole("button",{name:/Make a verified change.*Review deployment request/}).waitFor();
   assert.equal(await active.getByText("Research something else").count(),0);
+  assert.equal(await relay(poll),null);
+  await button("Home").click();
+  await combo("Edition").selectOption("estio");
+  await question.fill("Cancel this one");
+  await button("Start autonomous task").click();
+  await button("Cancel queued step").click();
+  await page.getByText("Cancelled before delivery. No further steps will start.").waitFor();
   assert.equal(await relay(poll),null);
   const release = { ...stale, threadId: third.conversation, turnId:randomUUID(),
     previous:recorded.thread.turns.at(-1).id, question:"Request deployment · "+d.slice(0,9), task:{stage:"ship",head:d} };

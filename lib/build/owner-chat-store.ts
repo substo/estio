@@ -7,7 +7,7 @@ import db from "../db";
 import { adminProject, BuildForbidden, ownerMode, projectIdOf, validBuildCredential, type BuildAdmin } from "./project-access";
 import { readAgentBriefing } from "./agent-briefing";
 import { confirmedProductSubject } from "./product-identity-store";
-import { chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
+import { chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
 import { advance, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
@@ -73,6 +73,7 @@ function taskStatus(value: Turn["workflow"], status: string) {
   if (!value) return;
   const w = workflow.parse(value);
   const attention = (label: string) => ({state:"attention", label});
+  if (w.cancelled) return {state:"done", label:"Cancelled before delivery"};
   if (status === "blocked") return attention("Stopped before delivery");
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
@@ -93,6 +94,28 @@ function taskStatus(value: Turn["workflow"], status: string) {
   if (w.stage === "verify") return attention("Review branch push");
   if (w.stage === "plan") return attention("Review plan and models");
   return attention("Review the next step");
+}
+
+// Only disclose approved rules that actually reached the agent. Do not send the
+// raw prompt, work identifiers, unapproved records or the project key.
+function displayedGuidance(evidence: string, app: Turn["app"], project: string) {
+  const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
+  if (!block) return;
+  try {
+    const {subject,scopes,match} = JSON.parse(block[1]);
+    if (subject?.app !== app || !Array.isArray(scopes)) return;
+    const rules = [];
+    for (const scope of scopes) {
+      for (const {kind,text,citation,feedbackCitation} of scope.accepted) {
+        if (![citation,feedbackCitation].every(ref => ref.projectId === project &&
+            ref.subjectId === subject.id && ref.app === scope.app)) return;
+        rules.push({kind,text,app:scope.app,
+          decision:{recordId:citation.recordId,revision:citation.revision},
+          feedback:{recordId:feedbackCitation.recordId,revision:feedbackCitation.revision}});
+      }
+    }
+    return chatGuidance.parse({name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
+  } catch { return; }
 }
 
 function scope(o: Identity) {
@@ -237,6 +260,14 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
       await enqueue(tx, o, config, input, evidence, choices, false, guidance);
     }
+    if (input.action === "cancel") {
+      // The relay claims with FOR UPDATE. Never report a running turn as cancelled.
+      const count = await tx.$executeRaw`UPDATE "BuildChatTurn"
+        SET workflow=workflow || '{"cancelled":true}'::jsonb, status='blocked', updated=clock_timestamp()
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
+          AND policy=${config.policy} AND status='queued' AND claim IS NULL AND workflow IS NOT NULL`;
+      requireCurrent(count === 1);
+    }
     if (input.action === "pause") {
       // Serialize with finish. A late pause cannot cancel an already started successor.
       const count = await tx.$executeRaw`UPDATE "BuildChatTurn"
@@ -277,8 +308,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         FROM "BuildChatTurn" WHERE ${scope(o)}
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1 ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 50`;
-    const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow">[]>`
-      SELECT id,question,answer,created,workflow,CASE
+    const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "evidence" | "app">[]>`
+      SELECT id,question,answer,created,workflow,evidence,app,CASE
         WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
         WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
         ELSE status END AS status FROM "BuildChatTurn"
@@ -300,7 +331,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery) : undefined })),
-      thread: selected ? { id: selected, turns: turns.map(t => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString() })) } : null
+      thread: selected ? { id: selected, turns: turns.map(({evidence,app,...t}) => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString(),
+        guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?
+          displayedGuidance(evidence,app,project) : undefined })) } : null
     });
   }, { timeout: 8000 }).catch(error => {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === "23505") throw new ChatConflict();

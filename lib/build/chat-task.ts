@@ -49,7 +49,7 @@ export type Command = z.infer<typeof taskCommand>;
 export const workflow = z.object({
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
   // Absent on existing tasks. Never expand an earlier step-only approval.
-  declined: z.literal(true).optional(),
+  declined: z.literal(true).optional(), cancelled: z.literal(true).optional(),
   guidance: z.object({
     version: z.string().regex(/^[a-f0-9]{64}$/), label: z.string().max(512).optional(),
     match: z.enum(["explicit","advisory","none"]), count: z.number().int().nonnegative(),
@@ -84,7 +84,7 @@ export function delegatedStep(w: Workflow) {
 // A correction preserves the checkout and original comparison base. It grants no
 // permission to repeat a push, a deployment or any previously approved edits.
 export function revisionRequest(w: Workflow): Command | undefined {
-  if (!w.head || !w.result || w.declined || w.stage === "ship" || w.stage === "push") return;
+  if (!w.head || !w.result || w.cancelled || w.declined || w.stage === "ship" || w.stage === "push") return;
   return { stage: "plan", planner: true, reviseFrom: w.head,
     options: { ...w.options, mode: "review", execution: "adaptive", push: false } };
 }
@@ -98,7 +98,7 @@ export function canAutomate(w: Workflow, command: Command) {
 }
 
 export function nextCommand(w: Workflow): Command | undefined {
-  if (w.declined || w.paused || w.guidanceChanged || w.guidance?.review || !w.result?.ok || !w.head) return;
+  if (w.cancelled || w.declined || w.paused || w.guidanceChanged || w.guidance?.review || !w.result?.ok || !w.head) return;
   const { head, options: { models }, steps, index, modelPlan } = w;
   if (w.candidates && (!modelPlan || modelPlan.steps.length !== steps.length)) return;
   if (w.stage === "plan" || w.stage === "implement" && index + 1 < steps.length) {
