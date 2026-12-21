@@ -21,7 +21,12 @@ export async function GET(request: Request) {
       return await withOwnerLookup(request, "GET", async actor => {
         if (requestParams(request).size) return response({ error: "Invalid Product lookup" }, 400);
         const { lookupProducts } = await import("@/lib/build/owner-lookup");
-        return response(await lookupProducts(actor));
+        const comparison = process.env.DEARBUILD_OWNER_COMPARISON_ENABLED === "1" && !request.url.includes("?")
+          ? await import("@/lib/build/publication-owner")
+            .then(({pinPublicationAvailability}) => pinPublicationAvailability(request,async () => actor))
+            .catch(() => null) : null;
+        const catalog = await lookupProducts(actor);
+        return response(comparison && await comparison() ? {...catalog,publicationComparison:true} : catalog);
       });
     } catch (error) { return failure(error); }
   }

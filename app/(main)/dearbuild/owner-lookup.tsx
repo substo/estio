@@ -9,6 +9,7 @@ import { parseProductHash, productLinkQuery, productLinkResult, type ProductLink
 import type { OverviewCitation } from "@/lib/build/product-overview-api";
 import { UnexpectedBuildStatus, useBuildRequests } from "./access-boundary";
 import { scopeName } from "./memory-citation";
+import { PublicationSummaryView, type PublicationSummaryReader } from "./publication-summary";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
@@ -95,6 +96,19 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
     }
   });
   const { result, clear, run } = useLookupRead<ProductLinkResult>(refresh);
+
+  const compare = useCallback<PublicationSummaryReader>(async (edition,signal) => {
+    if (isDenied() || !catalog.publicationComparison) return {kind:"denied"};
+    signal.throwIfAborted();
+    try {
+      const value = await productMemory({action:"publication-summary",edition});
+      signal.throwIfAborted();
+      return isDenied() ? {kind:"denied"} : {kind:"summary",value};
+    } catch (error) {
+      if (isDenied()) return {kind:"denied"};
+      throw error;
+    }
+  },[catalog,isDenied,productMemory]);
 
   const products = catalog.products;
   const selectionEdition = product && (product.app === "both" ? app : product.app);
@@ -248,6 +262,7 @@ export function OwnerLookupView({ initial, pilotSetup }: { initial: OwnerLookup;
               {listed.length} confirmed {listed.length === 1 ? "record" : "records"}
             </p>}
           </div>
+          {view === "product" && mapReady && catalog.publicationComparison && <PublicationSummaryView read={compare} />}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
             <SavedComments historyOnly session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&

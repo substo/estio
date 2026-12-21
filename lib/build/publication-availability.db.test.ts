@@ -159,7 +159,19 @@ test("Workspace advertises only an optional comparison for its original owner", 
 
   await t.test("conflicting switches preserve the lookup and closed contracts", async () => {
     process.env[lookup] = "1";
-    ownerLookup.parse(await read());
+    assert.equal(ownerLookup.parse(await read()).publicationComparison,undefined);
+    await post(403);
+    try {
+      delete process.env[memory];
+      process.env.DEARBUILD_OWNER_COMPARISON_ENABLED = "1";
+      assert.equal(ownerLookup.parse(await read()).publicationComparison,true);
+      await post(200);
+      await read(get({"x-project":"other"}),400);
+      assert.equal(ownerLookup.parse(await read(get({"x-earlier-id":"other"}))).publicationComparison,undefined);
+    } finally {
+      delete process.env.DEARBUILD_OWNER_COMPARISON_ENABLED;
+      process.env[memory] = "1";
+    }
     await post(403);
     process.env[lookup] = "invalid";
     assert.deepEqual(await read(get(), 403), { error: "Forbidden" });

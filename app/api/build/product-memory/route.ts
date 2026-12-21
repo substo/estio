@@ -70,10 +70,16 @@ export async function POST(request: Request) {
   try {
     if (ownerMode() !== "normal") {
       return await withOwnerLookup(request, "POST", async (actor, check) => {
+        const comparison = process.env.DEARBUILD_OWNER_COMPARISON_ENABLED === "1" ?
+          await pinPublicationOwner({request,actor,sessionId:(await activeOwnerSession()).sessionId}) : null;
         let input: OwnerMemoryRequest;
         try { input = await readOwnerRequest(request, ownerMemoryRequest); }
         catch { return failure(400, "Invalid product memory request"); }
         await check();
+        if (input.action === "publication-summary" && comparison) {
+          const summary = await comparison(input.edition);
+          return summary ? Response.json(summary,{headers}) : failure(503,"Product memory unavailable");
+        }
         if (input.action === "recent-review-notes" || input.action === "read-review-note") {
           if (!await lookupHistoryAvailable(actor)) throw new BuildForbidden();
           const entry = {request, actor, sessionId:(await activeOwnerSession()).sessionId};

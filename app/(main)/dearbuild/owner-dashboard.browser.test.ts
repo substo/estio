@@ -36,8 +36,8 @@ const setup: SetupPreview = {
   approved: [],
 };
 
-async function dashboard(t: TestContext, width: number, items = products, history = false) {
-  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items, ...(history ? {savedComments:true} : {}) });
+async function dashboard(t: TestContext, width: number, items = products, history = false, comparison = false) {
+  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items, ...(history ? {savedComments:true} : {}), ...(comparison ? {publicationComparison:true} : {}) });
   const calls: { path: string; input: unknown }[] = [];
   const browser = await open(t, {
     width, search: "?pilot-setup-fixture", ownerDashboard: true,
@@ -74,6 +74,11 @@ async function dashboard(t: TestContext, width: number, items = products, histor
           }
         }
         case "/api/build/product-memory": {
+          if (comparison) {
+            assert.deepEqual(input,{action:"publication-summary",edition:"estio"});
+            return route.fulfill({ json:{edition:"estio", status:"missing-comparison",deployment:"unknown",behavior:"unknown",
+              linksAtPublication:"unknown",ownerIntent:"unassessed"} });
+          }
           assert.ok(history);
           const eventId = "abcdef01-2345-4678-9abc-000000000001";
           if ((input as {action:string}).action === "recent-review-notes")
@@ -96,6 +101,18 @@ async function dashboard(t: TestContext, width: number, items = products, histor
   await page.getByRole("heading", { name: "Needs you", level: 2 }).waitFor();
   return { page, calls };
 }
+
+test("An authorized pilot owner can check earlier source observations in Product on request",async t => {
+  const {page,calls} = await dashboard(t,390,products,false,true);
+  await button(page,"Product").click();
+  await button(page,"Compare source changes").click();
+  const dialog = page.getByRole("dialog",{name:"Compare source changes"});
+  await dialog.getByRole("combobox").selectOption("estio");
+  assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,0);
+  await button(page,"Read comparison").click();
+  await dialog.getByText(/We could not compare these observations/).waitFor();
+  assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,1);
+});
 
 test("A separate history grant shows only the original on the Estio dashboard", async t => {
   const {page,calls} = await dashboard(t,390,products,true);

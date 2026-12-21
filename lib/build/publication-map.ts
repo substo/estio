@@ -6,7 +6,7 @@ import db from "../db";
 import { pageRoute } from "./experience";
 import { inventoryRepository } from "./inventory-evidence";
 import { removedObservation } from "./pages";
-import { adminProject, getAdminProject, projectIdOf, type BuildAdmin } from "./project-access";
+import { adminProject, getAdminProject, refreshReadAdmin, projectIdOf, type BuildAdmin } from "./project-access";
 import { observationId, validatePublicationRecord, type PublicationRecord } from "./publication-map-evidence";
 import { publicationEdition, publicationName, publicationSummaryFor, type ObservedFeature,
   type PublicationEdition, type PublicationGap, type PublicationSummary } from "./publication-summary-api";
@@ -32,9 +32,9 @@ type Capture = {
 // Only this module can issue a handle. Never persist one or accept a caller-supplied map.
 const captures = new WeakMap<Observation, Capture>();
 
-async function authorize(actor: BuildAdmin) {
+async function authorize(actor: BuildAdmin, historical = false) {
   const projectId = projectIdOf(adminProject(actor, "read"));
-  const fresh = await getAdminProject();
+  const fresh = historical ? await refreshReadAdmin(actor) : await getAdminProject();
   if (!fresh || fresh.project !== actor.project || fresh.internalUserId !== actor.internalUserId ||
       fresh.clerkUserId !== actor.clerkUserId) throw new Error();
   return projectId;
@@ -244,7 +244,7 @@ export function retainPublicationMap(actor: BuildAdmin, keys: EvidenceKeys, id: 
 /** Read history by ID, even after a switch. Never consult today's Product, pin or gate. */
 export async function loadPublicationMap(actor: BuildAdmin, keys: EvidenceKeys, id: string): Promise<Observation | null> {
   try {
-    const projectId = await authorize(actor);
+    const projectId = await authorize(actor,true);
     observationId.parse(id);
     const data = await db.$transaction(async tx => {
       await checkOperator(tx, actor, "before");
@@ -255,7 +255,7 @@ export async function loadPublicationMap(actor: BuildAdmin, keys: EvidenceKeys, 
       await storageAccess(tx);
       return record;
     }, { isolationLevel: "ReadCommitted" });
-    await authorize(actor);
+    await authorize(actor,true);
     return data && issue(data);
   } catch {
     return null;
@@ -266,7 +266,7 @@ export async function loadPublicationMap(actor: BuildAdmin, keys: EvidenceKeys, 
 export async function previewPublicationMaps(actor: BuildAdmin, previous: Observation | null, current: Observation | null) {
   const unknown = { status: "unknown" } as const;
   try {
-    const projectId = await authorize(actor);
+    const projectId = await authorize(actor,true);
     const before = previous && captures.get(previous), after = current && captures.get(current);
     if (!before || !after || before.projectId !== projectId || after.projectId !== projectId ||
         before.generation === after.generation || !isDeepStrictEqual(previous.publication, after.previous) ||
@@ -278,7 +278,7 @@ export async function previewPublicationMaps(actor: BuildAdmin, previous: Observ
         release: { status: "local-match", environment: "production", previous: after.previous, current: current.publication },
         previous: before.snapshot, current: after.snapshot });
     }, { isolationLevel: "ReadCommitted" });
-    await authorize(actor);
+    await authorize(actor,true);
     if (result.status !== "source-comparison") return unknown;
     return { ...result, linksAtPublication: "unknown",
       previous: { ...result.previous, observedAt: previous.observedAt },

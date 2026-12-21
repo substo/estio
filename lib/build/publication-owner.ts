@@ -25,11 +25,19 @@ function selection() {
 
 const override = /^x(?:dearbuild|build|estio|publication|observation|earlier|later|edition|project|session|actor|source|key|apikey|credential|token)/;
 
+function publicationAccess() {
+  const mode = ownerMode();
+  if (mode === "normal" && process.env.DEARBUILD_OWNER_MEMORY_ENABLED === "1") return "normal";
+  if (mode === "lookup" && process.env.DEARBUILD_OWNER_COMPARISON_ENABLED === "1") return "lookup";
+  return null;
+}
+
 // GET can omit Origin. Next can supply its listener port because the proxy
 // only sets the public port for selected POSTs. Neither form grants access.
 export async function pinPublicationAvailability(request: Request, issue: () => Promise<BuildAdmin | null>) {
   const selected = selection();
-  if (!selected || ownerMode() !== "normal" || process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1") return null;
+  const mode = publicationAccess();
+  if (!selected || !mode) return null;
   const h = request.headers, { port } = new URL(request.url);
   const listener = port && request.url === "https://localhost:" + port + "/api/build";
   const forwarded = h.get("x-forwarded-port");
@@ -43,7 +51,7 @@ export async function pinPublicationAvailability(request: Request, issue: () => 
   const { check } = await pinOwnerLookup(request, issue);
   return async () => {
     await check();
-    return ownerMode() === "normal" && process.env.DEARBUILD_OWNER_MEMORY_ENABLED === "1" &&
+    return mode === publicationAccess() &&
       isDeepStrictEqual(selected, selection());
   };
 }
@@ -64,11 +72,12 @@ function checkRequest(request: Request) {
 // this pin or its failure. The authority statements commit before streaming.
 export async function pinPublicationOwner({ request, actor, sessionId }: ReviewHistoryEntry) {
   const selected = selection();
-  if (!selected) return null;
+  const mode = publicationAccess();
+  if (!selected || !mode) return null;
   let check: () => Promise<void>;
   try {
     checkRequest(request);
-    adminProject(actor, "write");
+    adminProject(actor, mode === "lookup" ? "read" : "write");
     ({ check } = await pinOwnerLookup(request, async () => actor, sessionId));
   } catch (error) {
     return async () => { throw error; };
@@ -76,7 +85,7 @@ export async function pinPublicationOwner({ request, actor, sessionId }: ReviewH
 
   async function authorize() {
     await check();
-    if (process.env.DEARBUILD_OWNER_MEMORY_ENABLED !== "1") throw new BuildForbidden();
+    if (publicationAccess() !== mode) throw new BuildForbidden();
   }
 
   return async (edition: PublicationEdition) => {
