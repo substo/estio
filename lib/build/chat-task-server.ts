@@ -69,12 +69,22 @@ const accepted = [
     checks: "Signed-in dashboard and access controls passed. Two healthy samples after the switch.", state: "published" },
 ];
 type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown };
-export async function changes(rows: Row[]) {
+export async function changes(rows: Row[], head?: string) {
   const trail = await readReleaseTrail();
-  return { entries: projectChanges(rows,trail), partial: trail.partial || !trail.parents.size || rows.length >= 96 };
+  const observed = publishedCommits(trail);
+  // Inspect the selected task independently of the 24-entry display limit.
+  const published = head && observed.get(head);
+  const publication = head && published ? {
+    head, revision: published.revision, at: new Date(published.at).toISOString(),
+    included: trail.releases[0]?.revision === head || trail.parents.has(head) ? "yes"
+      : trail.parents.size ? "no" : "unknown",
+  } : undefined;
+  return { entries: projectChanges(rows, trail, observed), publication,
+    wasPublished: (commit: string) => observed.has(commit),
+    partial: trail.partial || !trail.parents.size || rows.length >= 96 };
 }
 
-export function projectChanges(rows: Row[], trail: ReleaseTrail) {
+function publishedCommits(trail: ReleaseTrail) {
   const { releases, parents } = trail;
   // Visit each ancestor once, oldest release first. A rollback to a different
   // lineage does not erase the earlier publication.
@@ -88,6 +98,11 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail) {
       for (const parent of parents.get(id) ?? trail.historical?.get(id) ?? []) stack.push(parent);
     }
   }
+  return observed;
+}
+
+export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publishedCommits(trail)) {
+  const { releases, parents } = trail;
   const newest = new Map<string, string>();
   const tasks = rows.flatMap(row => {
     const w = workflow.parse(row.workflow);

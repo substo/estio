@@ -65,6 +65,15 @@ export const chatSnapshot = z.object({
   releaseHistoryPartial: z.literal(true).optional(),
   changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]), serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
-  thread: z.object({ id: uuid, turns: z.array(turn).min(1).max(50) }).strict().nullable(),
+  thread: z.object({
+    id: uuid, turns: z.array(turn).min(1).max(50),
+    publication: z.object({ head:revision, revision, at:z.string().datetime(),
+      included:z.enum(["yes","no","unknown"]) }).strict().optional(),
+  }).strict().refine(value => {
+    if (!value.publication) return true;
+    const latest = value.turns.at(-1);
+    return latest?.status === "answered" && latest.workflow?.stage === "ship" &&
+      latest.workflow.result?.ok && latest.workflow.head === value.publication.head;
+  }).nullable(),
 }).strict();
 export type ChatSnapshot = z.infer<typeof chatSnapshot>;

@@ -91,6 +91,22 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread}} />;
+  if (w.stage === "ship" && w.result?.ok) {
+    const record = thread.publication;
+    return <section aria-label="Release status" className="space-y-1 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
+      {record ? <>
+        <h4 className="font-semibold">Published in {record.revision.slice(0, 12)}</h4>
+        <p><time dateTime={record.at}>{new Date(record.at).toLocaleString()}</time></p>
+        <p>{record.included === "yes" ? "This commit is in the current release history." :
+          record.included === "no" ? "This commit is outside the current release history." :
+            "Current release history is incomplete."}</p>
+        <p className="text-form-muted">Publication confirms the commit. The user outcome needs a separate check.</p>
+      </> : <>
+        <h4 className="font-semibold">Release requested</h4>
+        <p>No matching publication is visible yet. Refresh this task to check again.</p>
+      </>}
+    </section>;
+  }
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   if (!editing) return <div className="space-y-2">

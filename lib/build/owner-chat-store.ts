@@ -73,7 +73,7 @@ async function productCurrent(tx: Tx, t: Pick<Turn, "projectId" | "productId" | 
   return p.app === t.app || p.app === "both";
 }
 // List items describe the last turn. Only a fresh read can authorize an action.
-function taskStatus(value: Turn["workflow"], status: string) {
+function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (commit: string) => boolean) {
   if (!value) return;
   const w = workflow.parse(value);
   const attention = (label: string) => ({state:"attention", label});
@@ -96,7 +96,7 @@ function taskStatus(value: Turn["workflow"], status: string) {
   if (missingChildEvidence(w)) return attention("Check the subagent model");
   if (w.guidanceChanged || w.guidance?.review) return attention("Check product guidance");
   if (!w.result?.ok) return attention(w.stage === "verify" ? "Check failed · Review findings" : "Check the stopped task");
-  if (w.stage === "ship") return {state:"done",label:"Release requested"};
+  if (w.stage === "ship") return {state:"done",label: w.head && wasPublished?.(w.head) ? "Published" : "Release requested"};
   if (w.stage === "push") return attention("Review deployment request");
   if (w.stage === "verify") return attention("Review branch push");
   if (w.stage === "plan") return attention("Review plan and models");
@@ -472,14 +472,15 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const recent = config.tasks && !pendingRead ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
       SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
         AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
-        ORDER BY updated DESC LIMIT 96`) : undefined;
+        ORDER BY updated DESC LIMIT 96`,
+      latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head : undefined) : undefined;
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
       preferences, online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
-        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery) : undefined })),
-      thread: selected ? { id: selected, turns: turns.map(({evidence,app,...t}) => ({ ...t,
+        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,recent?.wasPublished) : undefined })),
+      thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,...t}) => ({ ...t,
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ?? undefined, created: t.created.toISOString(),
         guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?
           displayedGuidance(evidence,app,project) : undefined })) } : null

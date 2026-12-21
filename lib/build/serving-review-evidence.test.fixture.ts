@@ -49,5 +49,13 @@ export async function webFixture(t: TestContext) {
     }) + "\n");
     await fs.writeFile(artifact("estio-published"), current.revision + "\n");
   }
-  return { env, publish, artifact };
+  async function archivePreviousGraph(raw: string) {
+    const {previous} = JSON.parse(await fs.readFile(join(state,"current-release.json"),"utf8"));
+    const {head,buildId,fingerprint} = JSON.parse(raw);
+    assert.deepEqual([head,buildId,fingerprint],[previous.revision,previous.buildId,previous.fingerprint]);
+    const history=join(state,"history");
+    await fs.mkdir(history,{recursive:true});
+    await fs.writeFile(join(history,previous.token+".parents"),raw,{flag:"wx"});
+  }
+  return { env, publish, artifact, archivePreviousGraph };
 }

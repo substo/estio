@@ -1,4 +1,7 @@
 import test from "node:test";
+import { readFile, writeFile } from "node:fs/promises";
+import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
+import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
@@ -9,6 +12,7 @@ import { open } from "./offline-browser";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Plan approval, same-thread execution, verification, release gate and automatic work", { skip: !bin }, async t => {
+  const web = await webFixture(t);
   const { request, sql, db } = await reviewFixture(t, bin!);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
@@ -348,6 +352,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.getByText("Waiting for the Mac…").waitFor();
   await complete("ship",b);
   await page.clock.runFor(3500);
+  const publication = page.getByRole("region", {name:"Release status"});
+  await publication.getByText("Release requested", {exact:true}).waitFor();
   await button("Work").click();
   await page.getByText(/Release requested · Estio/).waitFor();
   await page.getByText("Aligned Studio headers and kept the full Ask AI plan").waitFor();
@@ -356,6 +362,32 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.doesNotMatch(await row.innerText(), /Published/);
   await row.click();
   await button("Open task").waitFor();
+  // A keeper can merge the approved task into a different revision. The owner
+  // checks that release from the same chat, even after a later rollback.
+  const shipped = {revision:"7".repeat(40),buildId:"published",fingerprint:"8".repeat(64),slot:"blue",
+    at:"2026-12-21T11:00:00+00:00"} as const;
+  const previous = {...shipped,revision:a,slot:"green",at:"2026-12-21T10:00:00+00:00"} as const;
+  await web.publish(shipped,previous);
+  const graph = (release:typeof shipped | typeof previous, parents:string) => writeFile(web.artifact("dearbuild-parents.json"),
+    JSON.stringify({head:release.revision, buildId:release.buildId, fingerprint:release.fingerprint, parents}));
+  await graph(shipped, [shipped.revision+" "+a+" "+b,b+" "+a,a].join("\n"));
+  await button("Open task").click();
+  await publication.getByText("Published in 777777777777").waitFor();
+  await publication.getByText("This commit is in the current release history.").waitFor();
+  const response = await (await post({action:"read", threadId:deploy.threadId})).json();
+  assert.equal(response.thread.publication.head,b);
+  assert.equal(chatSnapshot.parse(response).threads.find(t=>t.id===deploy.threadId)?.task?.label,"Published");
+  response.thread.publication.head=a;
+  assert.equal(chatSnapshot.safeParse(response).success,false);
+  const rollback = {...previous,at:"2026-12-21T12:00:00+00:00"} as const;
+  const archived=await readFile(web.artifact("dearbuild-parents.json"),"utf8");
+  await web.publish(rollback,shipped);
+  await web.archivePreviousGraph(archived);
+  await graph(previous, a);
+  await button("Refresh task").click();
+  await publication.getByText("This commit is outside the current release history.").waitFor();
+  await publication.getByText("Published in 777777777777").waitFor();
+  assert.equal(await relay(poll),null);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await button("Home").click();

@@ -348,6 +348,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
       {homeLatest.workflow && (homeLatest.canReplan || homeLatest.status === "answered") &&
         <TaskAction thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
+      {homeLatest.workflow?.stage === "ship" && homeLatest.workflow.result?.ok &&
+        <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(homeThread)}>Refresh task</FormButton>}
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
       {navigate ? <FormButton size="sm" disabled={!!session.busy} onClick={() => {
