@@ -28,7 +28,10 @@ test("Automatic work follows only the approved sequence and stops at release or 
   const second = advance(nextCommand({...step,result:response})!,{...step,result:response},true);
   assert.equal(second.route,"sol-medium");
   assert.equal(second.index,1);
-  const review = advance(nextCommand({...second,result:response})!,{...second,result:response},true);
+  assert.equal(nextCommand({...second,result:response}),undefined);
+  const observed:Workflow={...second,result:response,delegation:"confirmed"};
+  const review = advance(nextCommand(observed)!,observed,true);
+  assert.equal(review.delegation,undefined);
   assert.equal(review.route,"astra-low");
   assert.equal(nextCommand({...review,result:{...response,ok:false}}),undefined);
   const push = advance(nextCommand({...review,result:response})!,{...review,result:response},true);
@@ -51,7 +54,7 @@ test("A reviewed plan needs exact consent before any automatic work", () => {
   assert.throws(()=>advance({...proposal,approve:{...proposal.approve!,steps:proposal.approve!.steps.map(s=>({...s,delegate:true}))}},prior));
   const first = {...advance(proposal,prior),result:response};
   assert.equal(delegatedStep(first),false);
-  const second = {...advance(nextCommand(first)!,first,true),result:response};
+  const second:Workflow = {...advance(nextCommand(first)!,first,true),result:response,delegation:"confirmed"};
   assert.equal(delegatedStep(second),true);
   const verify = {...advance(nextCommand(second)!,second,true),result:response};
   assert.equal(verify.route,"astra-low");
@@ -125,6 +128,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       interactionMode:"default",parentThreadId:null,settled:false,snoozed:false,latestRunId:run,
       status:run?"completed":"idle",itemCount:count*2,runCount:count,archived:false,activeRunId:null,
       pendingRequestCount:0,worktreePath:tree,branch:mismatch?"wrong":branch};
+    const at=(i:number)=>new Date(i*1000).toISOString();
+    const child={...thread,parentThreadId:threadId,threadId:"child",createdBy:"agent",createdAt:at(2),
+      relationshipToParent:"subagent",runCount:1,latestRunId:"child-run"};
     switch(tool) {
       case "t3_project_list": return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
       case "orchestrator_capabilities":return {providers:[{providerInstanceId:"codex",models:config.models.map(id=>({id,options:[{id:"reasoningEffort",values:["low","medium","high"]}]}))}]};
@@ -135,7 +141,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         assert.equal(args.interactionMode,"default");
         git("-C",root,"worktree","add","-b",branch,tree);
         return {threadId,projectId,runId:null};
-      case "t3_thread_list":return {threads:[thread],nextCursor:null};
+      case "t3_thread_list":return {threads:args.includeSubagents && count===3 ? [thread,child] : [thread],nextCursor:null};
       case "t3_thread_configure":
         assert.equal(args.threadId,threadId);
         if(args.modelSelection) selected=args.modelSelection as typeof selected;
@@ -157,6 +163,8 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         waiting=false;
         return {sequence:12};
       case "t3_thread_read":
+        if (args.threadId==="child") return {thread:child,recentRuns:[{runId:"child-run",status:"completed",
+          requestedAt:at(3),completedAt:at(4),providerInstanceId:"codex",model:selected.model,executedModel:selected.model}]};
         if (waiting) return {thread:{...thread,status:"waiting",activeRunId:run,
           pendingRequestCount:1,pendingQuestionRequestIds:["private-request"]}};
         if (preparing > 0) {
@@ -168,7 +176,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
           // its background Git operation has not attached a worktree yet.
           return {thread:{...thread,status:preparing ? "preparing" : "idle",worktreePath:null}};
         }
-        return {thread,recentRuns:run?[{runId:run,model:previousModel,providerInstanceId:"codex",status:"completed"}]:[],
+        return {thread,recentRuns:run?[{runId:run,requestedAt:at(1),completedAt:at(5),model:previousModel,providerInstanceId:"codex",status:"completed"}]:[],
         items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",status:"completed",
           text:JSON.stringify(count===1 ? response : {...response,steps:[],modelPlan:undefined}),textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
@@ -208,8 +216,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       assert.equal(input.thread,threadId);
       assert.equal(input.run,run);
       assert.ok(input.completion);
+      assert.equal(input.completion.delegation,count===3 ? "confirmed":undefined);
       const {head,result}=input.completion;
-      const done={...current,head,result,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
+      const done={...current,head,result,delegation:input.completion.delegation,modelPlan:result.modelPlan??current.modelPlan,steps:current.stage==="plan"?result.steps:current.steps};
       current=advance(nextCommand(done)!,done,true);
     }
     return {ok:true};

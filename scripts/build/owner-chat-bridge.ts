@@ -1,3 +1,4 @@
+import { watchDelegation } from "./chat-delegation";
 import { inspectInquiry } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -11,7 +12,7 @@ import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics"
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
 import { allowedRoutes, prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
-import { delegatedStep, reportText } from "../../lib/build/chat-task";
+import { needsChild, reportText } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
@@ -205,6 +206,9 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       await inspect(project, call, dest);
       await verifySelection(call, dest.thread, w.route);
     }
+    const confirmChild=w && needsChild(w) ? await watchDelegation({
+      projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model,
+    },call) : undefined;
     const message = w?.stage === "plan" ? planningContext(start, prompt) : prompt;
     verify(JSON.stringify(checkoutBinding(project, expectedBranch)) === JSON.stringify(start));
     const receipt = path.join(config.directory, "turn-" + task.id + ".json");
@@ -220,7 +224,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
-          ...(w && (delegatedStep(w) || (w.stage === "verify" && w.options.independent)) ? { untilDelegatedWorkSettled: true } : {}) }));
+          ...(confirmChild ? { untilDelegatedWorkSettled: true } : {}) }));
       if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
         const waiting=result.status==="waiting" && result.runId===sent.runId;
         const question=waiting && w && ["plan","implement","verify"].includes(w.stage)
@@ -241,6 +245,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       verify(result.runId === sent.runId && result.status === "completed");
       break;
     }
+    const delegation=await confirmChild?.(sent.runId);
     const completed = { ...dest, priorModel: undefined, run: sent.runId, count: dest.count + 1 };
     const text = await inspect(project, call, completed, true);
     const end = checkoutBinding(project, expectedBranch);
@@ -253,7 +258,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       ...completed, binding: JSON.stringify(end), ...(w ? { checkout: project.checkout } : {})
     }, "replace");
     const finish = { action: "finish", ...ticket, thread: dest.thread, run: completed.run, answer,
-      ...(completion ? { completion } : {}) } as const;
+      ...(completion ? { completion:{ ...completion, delegation } } : {}) } as const;
     // Only the exact result acknowledgement can be retried, never the T3 send.
     store?.save(finish);
     checkpointed = !!store;

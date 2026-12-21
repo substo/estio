@@ -2,7 +2,7 @@
 
 The one place to read before working on Estio's software factory. It explains what it is, how it works, what the system decides, and where it is heading. DearBuild shows a short version under Settings › How DearBuild works, from `lib/build/factory-guide.ts`; keep the two in step. Operational setup, safety fences and test evidence are in [Build workspace](build-workspace.md). Current release state is in [current status](current-status.md).
 
-The private pilot uses [Ask AI tasks](2026-12-20-dearbuild/ask-ai-tasks.md) for new owner-authorized tasks. The task setting defaults to off. Original Ask only chats stay in plan mode. This workflow has its own isolated checkout and never enqueues a duplicate Build job. The [owner question flow](2026-12-21-dearbuild/task-questions.md) supports choices and text in the active conversation. T3 keeps permission requests. The [account defaults](2026-12-21-dearbuild/implementation-progress.md#account-defaults) apply to new sessions. Only an explicit task request can start work.
+The private pilot uses [Ask AI tasks](2026-12-20-dearbuild/ask-ai-tasks.md) for new owner-authorized tasks. The task setting defaults to off. Original Ask only chats stay in plan mode. This workflow has its own isolated checkout and never enqueues a duplicate Build job. The [owner question flow](2026-12-21-dearbuild/task-questions.md) supports choices and text in the active conversation. T3 keeps permission requests. The [account defaults](2026-12-21-dearbuild/implementation-progress.md#account-defaults) apply to new sessions. Only an explicit task request can start work. A delegated step stops when T3 cannot confirm the fresh subagent and its model.
 
 ## Agreed execution direction — 2026-11-07
 

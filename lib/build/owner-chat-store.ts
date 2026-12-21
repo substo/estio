@@ -12,7 +12,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
-import { advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -92,6 +92,7 @@ function taskStatus(value: Turn["workflow"], status: string) {
   if (w.declined) return {state:"done", label:"Plan declined"};
   if (w.result?.question) return attention("Answer a question");
   if (w.paused) return attention("Paused · Revise the plan");
+  if (missingChildEvidence(w)) return attention("Check the subagent model");
   if (w.guidanceChanged || w.guidance?.review) return attention("Check product guidance");
   if (!w.result?.ok) return attention(w.stage === "verify" ? "Check failed · Review findings" : "Check the stopped task");
   if (w.stage === "ship") return {state:"done",label:"Release requested"};
@@ -489,6 +490,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     if (input.action === "finish" && turn.status === "answered") {
       requireCurrent(input.thread === turn.t3Thread && input.run === turn.t3Run && input.answer === turn.answer);
       requireCurrent(turn.workflow ? input.completion && input.completion.head === turn.workflow.head &&
+        (input.completion.delegation ?? "unconfirmed") === (turn.workflow.delegation ?? "unconfirmed") &&
         JSON.stringify(input.completion.result) === JSON.stringify(workflow.parse(turn.workflow).result) : !input.completion);
       return { ok: true };
     }
@@ -572,7 +574,9 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       const { result, head } = input.completion;
       requireCurrent(validatePlan(w, result));
       if (w.stage !== "plan" || w.revising) requireCurrent(w.stage === "implement" && result.ok ? head !== w.head : head === w.head);
-      completed = { ...w, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
+      requireCurrent(needsChild(w) || !input.completion.delegation);
+      const delegation = needsChild(w) ? input.completion.delegation ?? "unconfirmed" : undefined;
+      completed = { ...w, delegation, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     if (completed?.guidance && completed.stage !== "ship" &&
         completed.guidance.version !== await guidanceVersion(tx, project, turn.app, turn.productId))

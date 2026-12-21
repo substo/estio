@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
-import { advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { missingChildEvidence, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -38,6 +38,8 @@ export function TaskReport({ w }: { w: Workflow }) {
   return <div className="space-y-2 text-sm">
     <p className="font-semibold">{labels[w.stage]} · {routeLabel(w.route)}{w.automatic && " · Automatic"}</p>
     {result && <>
+      {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent with the planned model. Further steps stopped. Request a revised plan.</p>}
+      {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
       {w.declined && <strong>Plan declined. No changes started.</strong>}
       {result.question ? <div className="rounded-xl bg-form-soft p-3"><strong>AI needs your answer</strong>
         <p>{result.question}</p></div> : !result.ok && <strong>Stopped for review</strong>}

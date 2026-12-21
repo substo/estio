@@ -27,7 +27,7 @@ The combined [question tests](task-questions.md) and library-check.db.test.ts pa
 - The relay advertises task protocol 2. Drain existing work before an upgrade. Install the web release first. Replace the idle relay next. An old Mac cannot claim a new task. Check the Mac connection and submit a supervised test after authorization.
 - A lost reply can leave an encrypted completion on the Mac. The next poll verifies the project and resubmits only the acknowledged work result. A fresh completion can advance a workflow only once. The local receipt expires after 15 minutes. A crash before completion capture still requires reconciliation. Never resend an uncertain action.
 - Recheck product guidance at approval and prompt release. Stop automatic progression when the approved journal changes. Free-text searches conservatively depend on every eligible product in the edition. Named selections depend on their own revision and journal.
-- T3 retains command approval authority. The [owner question flow](task-questions.md) returns supported live questions and plan clarifications to the dashboard. Native permission prompts can still require the Mac. The reviewer request waits for delegated work. The parent model can be checked independently. The child's actual model and verification result still depend on T3 reporting.
+- T3 retains command approval authority. The [owner question flow](task-questions.md) returns supported live questions and plan clarifications to the dashboard. Native permission prompts can still require the Mac. The reviewer request waits for delegated work. The [relay](../../scripts/build/chat-delegation.ts) checks the fresh child and its executed model separately from the parent’s answer. The checks still depend on T3 metadata. They cannot establish the child’s reasoning effort or prove its conclusions.
 - Review mode requires a separate push. Autonomous mode can push a task branch when selected. Both require a fresh guarded deployment request. No owner preference in this change authorizes unattended production releases.
 - Publication evidence follows committed predecessor records. The candidate builds a Git parent graph with no file names, subjects or authors. It archives the graph only for a matching publication. The display checks up to 128 releases, four additional graphs and 96 recent task events. It shows at most 24 changes. Missing evidence can leave a task at its last confirmed step.
 - Preserve the new workflow reader on rollback. Older parsers can reject newer workflow records. Disable tasks and drain the relay before changing versions. Keep completed receipts and the release history.
@@ -117,6 +117,16 @@ The focused PostgreSQL run passed 49 tests, including the two new deployment cas
 ```bash
 node --import tsx --test --test-concurrency=1 scripts/deploy-review-admission.db.test.ts lib/build/{review-publication-admission,review-reserved-note,review-launch,review-launch-http}.db.test.ts
 python3 -B scripts/deploy-server-guard.test.py
+```
+
+## Delegated implementation and verification
+
+The relay checks project membership of the thread, the direct parent, one new child, the approved model, the checkout and the branch. It checks the completed child run against the parent time interval. The service records only the confirmation status. It never uses the model's own prose as proof. Incomplete pages, stale runs and missing executed-model data withhold confirmation. Earlier unconfirmed work cannot advance automatically or by a manual push. Request a revised plan. No approval follows the revision.
+
+The final combined run passed 82 tests with zero skips. Strict TypeScript passed for 90 files and their imports. The relay bundle compiled without installation. Chrome confirmed that an autonomous task with the push option selected could not push after the missing reviewer observation. A real T3 instance must expose the required child metadata. The tests used fixtures. They cannot establish provider support, the content of a review or the actual effort level. Check the real provider before enabling delegated tasks.
+
+```bash
+node --import tsx --test --test-concurrency=1 scripts/build/chat-task-bridge.test.ts lib/build/owner-chat.db.test.ts 'app/(main)/dearbuild/owner-chat-tasks.browser.test.ts' scripts/build/chat-inquiry.test.ts scripts/build/t3-mcp.test.ts 'app/(main)/dearbuild/'{owner-dashboard,owner-chat,owner-chat-journey}.browser.test.ts scripts/build/chat-delegation.test.ts lib/build/library-check.db.test.ts scripts/deploy-review-admission.db.test.ts lib/build/{review-publication-admission,review-reserved-note,review-launch,review-launch-http}.db.test.ts
 ```
 
 ## Release handoff

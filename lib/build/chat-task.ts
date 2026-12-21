@@ -47,6 +47,7 @@ export const taskCommand = z.discriminatedUnion("stage", [
   z.object({ stage: z.literal("ship"), head: revision }).strict(),
 ]);
 export type Command = z.infer<typeof taskCommand>;
+export const delegation = z.enum(["confirmed","unconfirmed"]);
 export const workflow = z.object({
   stage, options: taskOptions, route, index: z.number().int().min(0).max(5), steps: z.array(step).max(6),
   // Absent on existing tasks. Never expand an earlier step-only approval.
@@ -56,7 +57,7 @@ export const workflow = z.object({
     match: z.enum(["explicit","advisory","none"]), count: z.number().int().nonnegative(),
     review: z.boolean(), difference:z.literal(true).optional(), requestedAutomaticPush:z.boolean().optional()
   }).strict().optional(),
-  inquiry: inquiryView.optional(),
+  inquiry: inquiryView.optional(), delegation:delegation.optional(),
   guidanceChanged: z.literal(true).optional(),
   revising: z.literal(true).optional(), waiting: z.literal(true).optional(), paused: z.literal(true).optional(),
   candidates: z.array(route).min(1).max(6).optional(), modelPlan: modelPlan.optional(),
@@ -83,6 +84,14 @@ export function delegatedStep(w: Workflow) {
   return w.stage === "implement" && (w.modelPlan ? w.modelPlan.steps[w.index].delegate : w.options.execution === "agents");
 }
 
+export function needsChild(w: Workflow) {
+  return delegatedStep(w) || (w.stage === "verify" && w.options.independent === true);
+}
+
+export function missingChildEvidence(w: Workflow) {
+  return !!w.result?.ok && needsChild(w) && w.delegation!=="confirmed";
+}
+
 // A correction preserves the checkout and original comparison base. It grants no
 // permission to repeat a push, a deployment or any previously approved edits.
 export function revisionRequest(w: Workflow, stopped = false): Command | undefined {
@@ -92,7 +101,7 @@ export function revisionRequest(w: Workflow, stopped = false): Command | undefin
 }
 
 export function canAutomate(w: Workflow, command: Command) {
-  if (w.paused) return false;
+  if (w.paused || missingChildEvidence(w)) return false;
   if (command.stage === "ship" || command.stage === "plan") return false;
   if (command.stage === "push") return w.options.mode === "auto" && w.options.push;
   // The only way into a new reviewed implementation is the owner's full plan approval.
@@ -100,7 +109,7 @@ export function canAutomate(w: Workflow, command: Command) {
 }
 
 export function nextCommand(w: Workflow): Command | undefined {
-  if (w.cancelled || w.declined || w.paused || w.guidanceChanged || w.guidance?.review || !w.result?.ok || !w.head) return;
+  if (missingChildEvidence(w) || w.cancelled || w.declined || w.paused || w.guidanceChanged || w.guidance?.review || !w.result?.ok || !w.head) return;
   const { head, options: { models }, steps, index, modelPlan } = w;
   if (w.candidates && (!modelPlan || modelPlan.steps.length !== steps.length)) return;
   if (w.stage === "plan" || w.stage === "implement" && index + 1 < steps.length) {
@@ -149,7 +158,7 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
       JSON.stringify(command.approve) !== JSON.stringify(expected.approve)) throw Error("Plan approval mismatch");
   if (prior.modelPlan && "route" in command && "route" in expected && command.route !== expected.route)
     throw Error("Model differs from the plan");
-  return { ...prior, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
+  return { ...prior, delegation:undefined, revising: undefined, waiting: undefined, stage: command.stage, index: prior.index + Number(prior.stage === "implement" && command.stage === "implement"),
     route: "route" in command ? command.route : prior.route, result: undefined, automatic };
 }
 export function taskText(w: Workflow) {

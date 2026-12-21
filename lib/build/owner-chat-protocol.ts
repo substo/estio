@@ -1,6 +1,6 @@
 import { inquiryOffer } from "./chat-inquiry";
 import { z } from "zod";
-import { route, workflow, revision, report } from "./chat-task";
+import { delegation, route, workflow, revision, report } from "./chat-task";
 import { chatAnswer, chatModel } from "./owner-chat-api";
 
 const uuid = z.string().uuid();
@@ -9,7 +9,7 @@ const ticket = { id: uuid, claim: uuid };
 export const chatRelayRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("poll"), planner: z.literal(true).optional(), taskProtocol: z.literal(2).optional(), routes: z.array(route).max(6).optional(), models: z.array(chatModel).min(1).max(16) }).strict(),
   z.object({ action: z.literal("release"), ...ticket, thread: remote }).strict(),
-  z.object({ action: z.literal("finish"), completion: z.object({ head: revision, result: report }).strict().optional(), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
+  z.object({ action: z.literal("finish"), completion: z.object({ head: revision, result: report, delegation:delegation.optional() }).strict().optional(), ...ticket, thread: remote, run: remote, answer: chatAnswer }).strict(),
   z.object({ action: z.literal("heartbeat"), waiting: z.boolean().optional(), inquiry: inquiryOffer.optional(), ...ticket }).strict(),
   z.object({ action: z.literal("stop"), ...ticket }).strict(),
 ]);

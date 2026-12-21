@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
 import { randomUUID } from "node:crypto";
-import { reportText, routeIds, type Report } from "@/lib/build/chat-task";
+import { needsChild, reportText, routeIds, type Report } from "@/lib/build/chat-task";
 import { inspectInquiry } from "../../../scripts/build/chat-inquiry";
 import { open } from "./offline-browser";
 
@@ -197,7 +197,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       if (ticket.workflow.index===1) assert.match(prompt,/one implementation subagent.*gpt-6.2-sol and medium/);
       else assert.match(prompt,/without a subagent/);
     }
-    const receipt = { ...delivery, action: "finish", run: randomUUID(), answer: reportText(result), completion: { head, result } };
+    const receipt = { ...delivery, action: "finish", run: randomUUID(), answer: reportText(result), completion: { head, result, ...(needsChild(ticket.workflow) && thread!=="unconfirmed-child" ? {delegation:"confirmed"} : {}) } };
     prior = receipt.run;
     await relay(receipt);
     await relay(receipt);
@@ -538,6 +538,26 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal((await post(read)).status,200);
   process.env.DEARBUILD_CHAT_TASKS_ENABLED = "1";
   await button("Home").click();
+  await button("Settings").click();
+  await page.getByRole("checkbox",{name:/fresh review agent/}).check();
+  await button("Home").click();
+  await question.fill("Account and Location access");
+  await autoPush.check();
+  await button("Start autonomous task").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  thread="unconfirmed-child";
+  prior="";
+  const supervised=await complete("plan",a);
+  assert.equal(supervised.workflow.options.mode,"auto");
+  assert.equal(supervised.workflow.guidance.review,false);
+  await complete("implement",b);
+  const missingModel=await complete("verify",b);
+  assert.equal(missingModel.workflow.options.independent,true);
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
+  await page.getByText(/could not confirm a fresh subagent/).waitFor();
+  assert.equal((await post({...stale,turnId:randomUUID(),previous:missingModel.id,threadId:supervised.conversation,
+    task:{stage:"push",head:b}})).status,409);
   await question.fill("Check lost access");
   await button("Start autonomous task").click();
   await page.getByText("Waiting for the Mac…").waitFor();
