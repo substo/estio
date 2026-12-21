@@ -4,12 +4,8 @@ import { LibraryBrowse } from "@/app/(main)/studio/_components/library-browse";
 import { getStudioAccess } from "@/lib/studio/access";
 export const dynamic = "force-dynamic";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
-  const path = "FIXTURE_PATH" as "/dearbuild" | "/studio/library";
+  const path = "/studio/library";
   const query = await searchParams;
-  if (path === "/dearbuild") {
-    const entry = await reviewDocument({ path, searchParams: query });
-    return <main>{entry ?? "Ordinary dashboard"}</main>;
-  }
   const locationId = "private-location";
   const access = await getStudioAccess(locationId);
   const entry =

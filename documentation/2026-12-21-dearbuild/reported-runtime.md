@@ -87,3 +87,37 @@ Stage the candidate changes first. Set CADDY_BIN to the verified absolute execut
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 18 python3 -B tests/dearbuild-review-runtime/run.py --reported-proxy
 NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 lib/build/{reported-runtime,review-authority,review-endpoint,review-launch,review-launch-http,review-reserved-note,review-host-gate,review-publication-admission,serving-review-evidence,owner-lookup}.db.test.ts tests/dearbuild-ingress/classification.test.ts scripts/build/review-wire.test.ts scripts/deploy-review-admission.db.test.ts
 ```
+
+## Chrome through the signed listener
+
+The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) connects Chrome to a private HTTPS listener. The listener signs complete requests before forwarding them to a production-mode Next server. The test uses the DearBuild page, owner dashboard, LibraryBrowse, editor, Location handler, Review handler and Product memory handler. It uses simulated Clerk identities and a small Studio page with an empty source list. Each slot uses a separate browser profile and a temporary signing key.
+
+This test found two failures that separate server and browser tests missed.
+
+- Chrome sent `Sec-Fetch-Site: none` for direct navigation. The owner check rejected the dashboard after the listener had verified the request. The exception now requires a verified initial GET for the exact DearBuild document. It checks navigation, destination, origin and referrer. The exception cannot authorize an API request.
+- Chrome sent `Cache-Control: max-age=0` on the launch form. Next merged the response policy into the page headers. The page now accepts this one change to `private, no-store`. Authorization still uses the original signed fields. Changes to other cache policies or the Location cookie failed the check.
+
+### Acceptance
+
+Both slots passed. The first used 390 × 844 and the second used 1360 × 940.
+
+1. Chrome selected Add source and showed the reviewer-reported label and the warning about tab closure.
+2. The listener held the complete submission. The test closed the tab and checked the database before forwarding the submission. The database gained one original after forwarding.
+3. The owner found the original through recent history and exact lookup. Saved comments displayed the original comment, goal and selection source. Locate in Library marked the header control. The new Library document contained none of the private prose or original event ID.
+4. A separate submission committed, but the listener replaced the receipt with HTTP 502. Try again reused identical request bytes. The retry recovered the receipt without adding another row. End returned HTTP 204.
+5. The test revoked membership or closed release admission after the final Check and before forwarding Save. Each submission returned HTTP 403. The dashboard still offered Saved comments after closure. It no longer offered Review Library.
+6. No jobs, discussions, Product memory events, filings, sharing consent or routing records appeared.
+
+The browser suite passed 11 checks. The listener regression passed three. The focused service, admission and ingress suite passed 123. All ran without skips. The first two commands use the staged source tree. Run them in sequence.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B tests/dearbuild-review-runtime/run.py --reported
+NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 lib/build/{reported-runtime,review-authority,review-endpoint,review-launch,review-launch-http,review-reserved-note,review-host-gate,review-publication-admission,serving-review-evidence,owner-lookup}.db.test.ts tests/dearbuild-ingress/classification.test.ts scripts/build/review-wire.test.ts scripts/deploy-review-admission.db.test.ts
+```
+
+### Limits
+
+The CONNECT tunnel permits only estio.co on port 443 and directs it to loopback. The runner changes the expected listener port only in the temporary signer copy. It uses an ephemeral local port. The production signer still requires port 443. The browser test uses the release startup arguments and restricts the listening socket to loopback. The temporary web role can read notes for history and cannot insert, change or delete them. The Review role performs the actual save.
+
+This checks a completed browser submission. It cannot guarantee delivery during network loss or process termination. The fixture uses disposable PostgreSQL, a local operator and synthetic releases. It excludes public Cloudflare forwarding, Caddy, real sign-in, physical phones and live credentials. Keep live capture disabled until the edge, database and operator requirements above pass independently.

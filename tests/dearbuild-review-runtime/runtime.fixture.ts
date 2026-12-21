@@ -61,12 +61,14 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
       cpSync(ownerDir,join(cwd,ownerDir),{recursive:true,
         filter:path=>path===ownerDir || (dirname(path)===ownerDir && !/^(?:page|layout)\.|\.test\./.test(basename(path)) && /\.tsx?$/.test(path))});
       for (const path of [
+          "app/(main)/dearbuild/page.tsx", "app/api/build/route.ts",
           "app/(main)/studio/(tenant)/library/item-actions.ts","app/api/studio/tenant-context/route.ts","app/api/build/product-memory/route.ts"]) {
         write(path,readFileSync(path));
       }
       write("clerk-client.ts",readFileSync(join(root,"clerk-client.fixture.ts")));
     }
     for (const path of ["/dearbuild","/studio/library"]) {
+      if (signedBrowser && path === "/dearbuild") continue;
       write("app"+path+"/page.tsx", readFileSync(join(root,signedBrowser?"signed.page.tsx":"reported.page.tsx"),"utf8").replace("FIXTURE_PATH",path));
     }
   } else if (mode === "lookup") {
@@ -118,7 +120,7 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
     }
   }`);
   write("base.json", readFileSync("tsconfig.json"));
-  const inputs = signedBrowser ? ["app/api/**/*.ts", "app/dearbuild/page.tsx", "app/studio/library/page.tsx"] : ["app/**/*.ts"];
+  const inputs = signedBrowser ? ["app/api/**/*.ts", "app/(main)/dearbuild/page.tsx", "app/studio/library/page.tsx"] : ["app/**/*.ts"];
   write("tsconfig.json", JSON.stringify({ extends: "./base.json", include: ["middleware.ts", "instrumentation.ts", ...inputs] }));
   const environment = () => ({
     HOME: cwd, TMPDIR: cwd, PATH: dirname(process.execPath) + ":/usr/bin:/bin",

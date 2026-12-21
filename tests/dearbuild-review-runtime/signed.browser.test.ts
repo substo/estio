@@ -164,9 +164,7 @@ async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
 
 async function begin(page: Page) {
   await page.goto(home);
-  assert.equal(await page.getByText("Ordinary dashboard").count(), 0, "No server entry");
-  await page.getByRole("button", { name: "Review Library" }).waitFor();
-  await page.waitForSelector("button:enabled");
+  await page.getByRole("button", { name: "Review Library", disabled: false }).waitFor();
   const [tab] = await Promise.all([page.waitForEvent("popup"), button(page, "Review Library").press("Enter")]);
   await tab.waitForURL("https://estio.co/studio/library");
   await tab.waitForLoadState();
@@ -259,6 +257,23 @@ test("signed browser Review through stock Next", async (t) => {
         events.filter((e) => e.startsWith("note ")),
         ["note 200"],
       );
+      await t.test("the owner reopens the original and locates only its placement", async () => {
+        await button(opener, "Saved comments").press("Enter");
+        const dialog = opener.getByRole("dialog", { name: "Saved comments" });
+        await dialog.getByRole("button", { name: /Add source in the Library header/ }).first().press("Enter");
+        await dialog.getByText(original.comment, { exact: true }).waitFor();
+        await dialog.getByText(original.goal!, { exact: true }).waitFor();
+        await dialog.getByText("Reviewer-reported", { exact: true }).waitFor();
+        await dialog.getByRole("button", { name: "Locate in Library", disabled: false }).waitFor();
+        const [located] = await Promise.all([opener.waitForEvent("popup"),button(opener, "Locate in Library").press("Enter")]);
+        await located.getByText("Saved Library control marked.").waitFor();
+        assert.equal(await located.locator('[data-dearbuild-placement="studio.library.add-source"] [data-review-marker]').count(),1);
+        assert.equal(await located.locator("textarea").count(),0);
+        const document = await located.content();
+        assert.ok(!document.includes(original.comment) && !document.includes(original.goal!) && !document.includes(original.eventId));
+        await located.close();
+        assert.equal(await db.buildReviewNote.count(), before+1);
+      });
       await opener.close();
       assert.deepEqual(
         events.filter((e) => e.startsWith("visit ")),
@@ -316,7 +331,7 @@ test("signed browser Review through stock Next", async (t) => {
         });
       const blocked = await context.newPage();
       await blocked.goto(home);
-      await blocked.getByText("Ordinary dashboard").waitFor();
+      await button(blocked, "Saved comments").waitFor();
       assert.equal(await blocked.getByRole("button", { name: "Review Library" }).count(), 0);
       assert.deepEqual(await db.buildReviewNote.findFirst({ where: { eventId: original.eventId } }), original);
       assert.deepEqual(
