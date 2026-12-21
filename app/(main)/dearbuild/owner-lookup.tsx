@@ -354,6 +354,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
               }}>Close product</FormButton>
             </div>
             {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}`}
+              clearPreview={() => { setHistory(undefined); setPreviewVersion(version=>version+1); }}
               product={product} app={selectionEdition} refresh={refresh} openCitation={citation => openCitation(citation, product)} /> :
               <div className="flex flex-wrap items-center gap-2">
                 <p>Choose an edition for this shared product.</p>

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { FormButton, FormPage, FormScope } from "@/components/form";
 import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build/product-identity-api";
+import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "@/lib/build/routing-clarification-api";
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
@@ -22,6 +23,7 @@ type BuildRequests = {
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
+  productEvidence: (input: Extract<OwnerMemoryRequest,{action:"overview"|"preview"}>) => Promise<unknown>;
   routing: (input: RoutingCommand) => Promise<unknown>;
   association: (input: LibraryAssociationRequest) => Promise<unknown>;
   guidance: (input: GuidanceRequest) => Promise<unknown>;
@@ -126,9 +128,12 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const productIdentity = useCallback((input: OwnerIdentityRequest | PageFeatureReviewRequest) =>
     request<unknown>("/product-identity", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
-  const productMemory = useCallback((input: OwnerMemoryRequest) =>
+  const memoryRequest = useCallback((input: OwnerMemoryRequest, includeCheck: boolean) =>
     request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-      headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
+      headers: { "content-type": "application/json", ...(includeCheck ? { [libraryReadHeader]: "v1" } : {}) },
+      body: JSON.stringify(input) }), [request]);
+  const productMemory = useCallback((input:OwnerMemoryRequest) => memoryRequest(input,false), [memoryRequest]);
+  const productEvidence = useCallback<BuildRequests["productEvidence"]>(input => memoryRequest(input,true), [memoryRequest]);
   const routing = useCallback(async (input: RoutingCommand) => {
     const value = await request<unknown>("/review-note-association", {
       method:"POST", cache:"no-store", mode:"same-origin", redirect:"error",
@@ -168,7 +173,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (closed) return <AccessClosed current={current} showNavigation={showNavigation && closed === "denied"} reason={closed} />;
-  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, association, routing, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, productEvidence, association, routing, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessClosed({ current, showNavigation, reason }: {

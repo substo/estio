@@ -1,63 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
-import { buildTestAdmin, buildTestDatabase } from "./test-postgres";
-import { webFixture } from "./serving-review-evidence.test.fixture";
-import { pilotCatalog, pilotNodeSpec } from "./pilot/setup-catalog";
+import { libraryFixture } from "./library-check.test.fixture";
 import { defaults, reportText, routeIds, type Report } from "./chat-task";
+import { libraryReadHeader, readWithLibraryCheck } from "./library-owner-check-api";
+import { ownerOverview } from "./product-overview-api";
+import { ownerBriefingPreview } from "./briefing-preview-api";
 import { differences } from "./library-check-api";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Ask AI checks an independently signed Library observation against the approved pair", {skip:!bin}, async t=>{
-  const fixture = await buildTestDatabase(t,bin!);
-  const {db,sql,dir} = fixture;
-  const {admin} = await buildTestAdmin(t,fixture);
-  const web = await webFixture(t);
-  const now=Date.now();
-  const release = {revision:"a".repeat(40),buildId:"sample_1",fingerprint:"1".repeat(64),slot:"green",
-    at:new Date(now-30000).toISOString().replace(/\.\d+Z$/,"+00:00")} as const;
-  const previous = {...release,revision:"b".repeat(40),slot:"blue",at:"2026-01-01T12:00:00+00:00"} as const;
-  await web.publish(release,previous);
-  sql("-f","prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
-  sql("-f","prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
-  sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
-  sql("-c",`INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','owner','OWNER')`);
-  const item=pilotCatalog.features.find(f=>f.name==="Import video")!;
-  const spec = pilotNodeSpec(item,"owner",new Date().toISOString());
-  await db.buildNode.create({data:{id:item.id,projectId:admin.project.projectId,revision:1,spec:JSON.parse(JSON.stringify(spec))}});
-  process.env.DEARBUILD_OWNER_MEMORY_ENABLED="1";
-  const { POST }=await import("../../app/api/build/product-memory/route");
-  const target={subjectId:item.id,app:"estio",kind:"feature",nodeRevision:1};
-  const text="Use a separate source for each new request.";
-  async function write(command:object) {
-    const response=await POST(new Request("https://estio.co/api/build/product-memory",{
-      method:"POST",headers:{host:"estio.co",origin:"https://estio.co","content-type":"application/json"},
-      body:JSON.stringify({action:"write",target,command})
-    }));
-    assert.equal(response.status,200,await response.text());
-  }
-  await write({action:"feedback",recordId:"feedback",eventId:"capture",submissionId:"entry",
-    expectedRevision:0,text:"Private project feedback",reason:"Original"});
-  await write({action:"draft",recordId:"rule",eventId:"draft",expectedRevision:0,
-    feedbackRecordId:"feedback",feedbackRevision:1,kind:"decision",text,reason:"Draft"});
-  await write({action:"accept",eventId:"accept",recordId:"rule",expectedRevision:1,activeRevision:null,
-    draftEventId:"draft",reason:"Separate research records."});
-  const owner=generateKeyPairSync("ed25519"),operator=generateKeyPairSync("ed25519");
-  const key=(pair:typeof owner)=>pair.publicKey.export({format:"der",type:"spki"}).toString("base64url");
-  const scope={project:"estio-pilot",feature:item.id,revision:1,edition:"estio",scenario:"library-video-import"};
-  const mapping={...scope,kind:"owner-criteria-v1",decision:{recordId:"rule",revision:2},feedback:{recordId:"feedback",revision:1},
-    scope:"estio",textDigest:createHash("sha256").update(text).digest("hex"),
-    criteria:{source:"separate",notes:"retained",retry:"unspecified"}};
-  const sample={...scope,kind:"serving-test-v1",release,checkedAt:new Date(now).toISOString(),test:"c".repeat(40),
-    activeSources:1,returnedOriginal:true,notesRetained:true,retryReturnedSame:true,retryRowsUnchanged:true};
-  const proof=(input:object,pair:typeof owner)=>sign(null,Buffer.from(JSON.stringify(input)),pair.privateKey).toString("base64url");
-  const raw=JSON.stringify({mapping,ownerSignature:proof(mapping,owner),sample,testSignature:proof(sample,operator)});
-  const file=dir+"/observation.json";
-  await fs.writeFile(file,raw,{mode:0o600});
-  const open=fs.open;
-  t.mock.method(fs,"open",(path:string,...args:Parameters<typeof fs.open> extends [unknown,...infer A]?A:never)=>
-    open(path==="/home/martin/.deploy-state/dearbuild-checks/estio.json"?file:path,...args));
+  const {db,write,release,previous,item,now,file,raw,owner,operator,key,mapping,sample,proof,model,POST}=await libraryFixture(t,bin!);
   const {checkBundle}=await import("./library-check");
   const valid=checkBundle(raw,key(owner),key(operator),"estio",release,now);
   assert.ok(valid);
@@ -69,11 +23,6 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.equal(checkBundle(raw,key(owner),key(operator),"estio",previous,now),undefined);
   assert.equal(checkBundle(raw,key(owner),key(operator),"estio",release,now+86400001),undefined);
 
-  const model="gpt-6.2-sol";
-  Object.assign(process.env,{DEARBUILD_OWNER_MEMORY_ENABLED:"0",DEARBUILD_OWNER_LOOKUP_ONLY:"1",
-    DEARBUILD_OWNER_CHAT_ENABLED:"1",DEARBUILD_CHAT_TASKS_ENABLED:"1",DEARBUILD_CHAT_MODELS:model,
-    DEARBUILD_CHAT_RELAY_SECRET:randomBytes(32).toString("hex"),DEARBUILD_LIBRARY_CHECKS_ENABLED:"1",
-    DEARBUILD_CRITERIA_PUBLIC_KEY:key(owner),DEARBUILD_TEST_PUBLIC_KEY:key(operator)});
   const {chatPolicy,ownerChat,relayChat}=await import("./owner-chat-store");
   const config=chatPolicy()!;
   const {withOwnerLookup}=await import("./project-access");
@@ -90,6 +39,45 @@ test("Ask AI checks an independently signed Library observation against the appr
       options:{mode:"auto",execution:"adaptive",push:true,models:defaults}}} as const;
   const observation=await (await import("./library-check")).currentLibraryCheck("estio",item.id);
   assert.ok(observation,"The probe must match the web slot");
+  const selected={...input.product,app:"estio"};
+  const overview={action:"overview",target:selected};
+  const preview={action:"preview",selection:selected,app:"estio",question:input.question};
+  const memory=async (body:object,version="v1")=>{
+    const response=await POST(new Request("https://estio.co/api/build/product-memory",{
+      method:"POST",headers:{...headers,"content-type":"application/json",...(version ? {[libraryReadHeader]:version} : {})},
+      body:JSON.stringify(body),
+    }));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    return response.json();
+  };
+  const old=ownerOverview.parse(await memory(overview,""));
+  assert.equal(old.status,"found");
+  assert.deepEqual(await memory(overview,"v2"),old);
+  const envelope=await memory(overview);
+  const evidence=readWithLibraryCheck(ownerOverview,envelope);
+  assert.deepEqual(evidence.guidance,old);
+  assert.deepEqual(evidence.check,valid.result);
+  assert.doesNotMatch(JSON.stringify(envelope),/Private project feedback|textDigest|Signature|fingerprint|buildId|private-admin/);
+  const seen=readWithLibraryCheck(ownerBriefingPreview,await memory(preview));
+  assert.deepEqual(seen.check,valid.result);
+  assert.deepEqual(seen.guidance,await memory(preview,""));
+  for (const sample of [
+    {...envelope.sample,revision:2},{...envelope.sample,feature:"wrong"},
+    ...[{edition:"substo",scope:"substo"},{feedback:{recordId:"other",revision:1}},
+      {decision:{recordId:"rule",revision:3}},{scope:"both"},{unexpected:true}]
+      .map(change=>({...envelope.sample,check:{...valid.result,...change}})),
+  ]) assert.throws(()=>readWithLibraryCheck(ownerOverview,{guidance:old,sample}));
+  assert.equal(readWithLibraryCheck(ownerOverview,await memory({...overview,target:{...selected,app:"substo"}})).check,undefined);
+  await fs.writeFile(file,raw.replace('"activeSources":1','"activeSources":2'));
+  assert.deepEqual(await memory(overview),old);
+  await fs.writeFile(file,raw);
+  const changed={...mapping,textDigest:"0".repeat(64)};
+  await fs.writeFile(file,JSON.stringify({mapping:changed,ownerSignature:proof(changed,owner),sample,testSignature:proof(sample,operator)}));
+  assert.deepEqual(await memory(overview),old);
+  await fs.writeFile(file,raw);
+  assert.equal(await db.buildChatTurn.count(),0);
+  assert.equal(await db.buildJob.count(),0);
   const plan=(await ask(input)).thread!.turns[0].workflow!;
   assert.equal(plan.guidance?.difference,true,JSON.stringify(plan.guidance));
   assert.equal(plan.options.mode,"review");
@@ -139,6 +127,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.ok(another && "claim" in another);
   const ticket3={claim:another.claim,id:another.id};
   await fs.unlink(file);
+  assert.equal(readWithLibraryCheck(ownerOverview,await memory(overview)).check,undefined);
   await assert.rejects(relayChat({...ticket3,thread:"ordinary",action:"release"},config),
     (await import("./owner-chat-store")).ChatConflict);
   await relayChat({...ticket3,action:"stop"},config);
@@ -152,4 +141,24 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.match(prompt.prompt!,/Use a separate source/);
   assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,true);
   assert.equal(await db.buildMemoryEvent.count(),3);
+
+  // The same subject revision and feedback can have a new accepted rule.
+  // Never reuse the previous measurement for a replacement decision.
+  await fs.writeFile(file,raw,{mode:0o600});
+  assert.ok(readWithLibraryCheck(ownerOverview,await memory(overview)).check);
+  const updated="Reuse the existing source and keep the notes.";
+  process.env.DEARBUILD_OWNER_LOOKUP_ONLY="0";
+  process.env.DEARBUILD_OWNER_MEMORY_ENABLED="1";
+  await write({action:"edit",eventId:"replace-draft",recordId:"rule",expectedRevision:2,
+    feedbackRecordId:"feedback",feedbackRevision:1,text:updated,reason:"Keep the original."});
+  await write({action:"supersede",eventId:"replace",recordId:"rule",expectedRevision:3,activeRevision:2,
+    draftEventId:"replace-draft",reason:"Keep a single record."});
+  process.env.DEARBUILD_OWNER_MEMORY_ENABLED="0";
+  process.env.DEARBUILD_OWNER_LOOKUP_ONLY="1";
+  const replaced=readWithLibraryCheck(ownerOverview,await memory(overview));
+  assert.equal(replaced.guidance.subject.revision,1);
+  assert.equal(replaced.guidance.scopes[0].accepted[0].text,updated);
+  assert.equal(replaced.check,undefined);
+  assert.equal(readWithLibraryCheck(ownerBriefingPreview,await memory(preview)).check,undefined);
+  assert.deepEqual((await ask(read)).thread!.turns[0].guidance?.check,valid.result);
 });

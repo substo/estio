@@ -1,6 +1,6 @@
 import { inquiryRef, inquiryAnswers, inquiryView } from "./chat-inquiry";
 import { z } from "zod";
-import { libraryCheck } from "./library-check-api";
+import { libraryCheck, matchesLibraryRule } from "./library-check-api";
 import { unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
 
@@ -70,9 +70,7 @@ export const chatGuidance = z.object({
   }).strict()).min(1).max(16)
 }).strict().refine(value => value.rules.every(rule => rule.app === value.app || rule.app === "both") &&
   (!value.check || (value.id==="pilot-20261220-studio-source-import" && value.check.edition===value.app &&
-    value.rules.some(rule => rule.kind==="decision" && rule.app===value.check!.scope &&
-      rule.decision.recordId===value.check!.decision.recordId && rule.decision.revision===value.check!.decision.revision &&
-      rule.feedback.recordId===value.check!.feedback.recordId && rule.feedback.revision===value.check!.feedback.revision))));
+    value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));
 const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
 const turn = z.object({
   askInput:askInput.optional(),

@@ -3,6 +3,7 @@
 import { useCallback, useEffect } from "react";
 import { FormButton } from "@/components/form";
 import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreview } from "@/lib/build/briefing-preview-api";
+import { readWithLibraryCheck, type CheckedRead } from "@/lib/build/library-owner-check-api";
 import { briefingLimits } from "@/lib/build/briefing-query";
 import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview } from "@/lib/build/product-overview-api";
 import { useBuildRequests } from "./access-boundary";
@@ -11,27 +12,36 @@ import { OverviewSections } from "./product-overview";
 import { PreviewEvidence } from "./talk-preview";
 import { editionName } from "./talk-selection";
 
-export function LookupOverview({ product, app, refresh, openCitation }: {
+export function LookupOverview({ product, app, refresh, openCitation, clearPreview }: {
+  clearPreview: () => void;
   product: LookupProduct; app: LookupEdition; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
 }) {
-  const { productMemory } = useBuildRequests();
-  const { result, run } = useLookupRead<OwnerOverview>(refresh);
+  const { productEvidence } = useBuildRequests();
+  const { result, run } = useLookupRead<CheckedRead<OwnerOverview>>(refresh);
   const load = useCallback(() => run(async () => {
     const request = ownerOverviewRequest.parse({ action: "overview", target: { id: product.id, revision: product.revision, app } });
-    const overview = ownerOverview.parse(await productMemory(request));
-    if (!matchesProduct(overview.subject, product, app)) throw new Error("Unusable Product overview");
+    const overview = readWithLibraryCheck(ownerOverview, await productEvidence(request));
+    if (!matchesProduct(overview.guidance.subject, product, app)) throw new Error("Unusable Product overview");
     return overview;
-  }), [app, product, productMemory, run]);
+  }), [app, product, productEvidence, run]);
   useEffect(() => { void load(); }, [load]);
 
   return <section aria-label="Product overview" className="space-y-2">
-    <h4 className="font-semibold">Product overview · {editionName[app]}</h4>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 className="font-semibold">Product overview · {editionName[app]}</h4>
+      {product.id === "pilot-20261220-studio-source-import" && <FormButton size="sm" variant="ghost"
+        aria-disabled={result?.status === "loading"} onClick={() => {
+          if (result?.status === "loading") return;
+          clearPreview();
+          void load();
+        }}>Refresh overview</FormButton>}
+    </div>
     {result?.status === "loading" && <p role="status">Loading product overview…</p>}
     {result?.status === "error" && <>
       <p role="alert">Couldn’t load the product overview.</p>
       <FormButton size="sm" onClick={() => void load()}>Retry overview</FormButton>
     </>}
-    {result?.status === "ready" && <OverviewSections overview={result.value} openCitation={openCitation} />}
+    {result?.status === "ready" && <OverviewSections overview={result.value.guidance} check={result.value.check} openCitation={openCitation} />}
   </section>;
 }
 
@@ -40,13 +50,14 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
   draft: string; setDraft: (draft: string) => void; refresh: () => void; clearPreviewHistory: () => void;
   openCitation: (citation: OverviewCitation, product: LookupProduct) => void; selectSuggestion: (product: LookupProduct) => void;
 }) {
-  const { productMemory } = useBuildRequests();
-  const { result, run, clear } = useLookupRead<OwnerBriefingPreview>(refresh);
+  const { productEvidence } = useBuildRequests();
+  const { result, run, clear } = useLookupRead<CheckedRead<OwnerBriefingPreview>>(refresh);
   const request = ownerBriefingPreviewRequest.safeParse({
     action: "preview", app, question: draft,
     ...(product && { selection: { id: product.id, revision: product.revision, app } }),
   });
-  const evidence = result?.status === "ready" ? result.value : undefined;
+  const current = result?.status === "ready" ? result.value : undefined;
+  const evidence = current?.guidance;
   const suggestion = app && !product && evidence?.match === "advisory" ?
     products.find(item => matchesProduct(evidence.subject, item, app)) : undefined;
   const citedProduct = product ?? suggestion;
@@ -55,7 +66,8 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
     if (!app || !request.success || result?.status === "loading") return;
     clearPreviewHistory();
     void run(async () => {
-      const evidence = ownerBriefingPreview.parse(await productMemory(request.data));
+      const response = readWithLibraryCheck(ownerBriefingPreview, await productEvidence(request.data));
+      const evidence = response.guidance;
       if (evidence.match === "none") {
         if (product && evidence.status !== "unavailable") throw new Error("Unusable guidance preview");
       } else {
@@ -63,7 +75,7 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
         if (!subject || evidence.match !== (product ? "explicit" : "advisory") || !matchesProduct(evidence.subject, subject, app))
           throw new Error("Unusable guidance preview");
       }
-      return evidence;
+      return response;
     });
   }
 
@@ -84,7 +96,7 @@ export function LookupPreview({ app, product, products, draft, setDraft, refresh
       onClick={preview}>Preview guidance</FormButton>
     {result?.status === "loading" && <p role="status">Checking guidance…</p>}
     {result?.status === "error" && <p role="alert">Couldn’t load the guidance preview. Try again.</p>}
-    {app && evidence && <PreviewEvidence preview={evidence} app={app}
+    {app && evidence && <PreviewEvidence preview={evidence} check={current?.check} app={app}
       openCitation={citedProduct && (citation => openCitation(citation, citedProduct))} />}
     {suggestion && <FormButton size="sm" onClick={() => selectSuggestion(suggestion)}>Select suggested product</FormButton>}
   </section>;

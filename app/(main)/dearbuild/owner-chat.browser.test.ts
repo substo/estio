@@ -464,3 +464,37 @@ test("the release timer expires without a write and revocation also closes an au
   await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
   assert.equal(await region.count(),0);
 });
+
+test("Only the cited decision shows its dated import check in a phone chat", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send(snapshot());
+  await page.getByRole("combobox",{name:"Chat edition"}).selectOption("estio");
+  await button(/^Remove product context/).click();
+  await page.getByRole("combobox",{name:"Ask AI model"}).selectOption(models[0]);
+  await page.getByRole("textbox",{name:"Question"}).fill(firstQuestion);
+  await button("Send question").click();
+  const {input,send}=await next("send");
+  assert.equal(input.product,null);
+  const decision={recordId:"duplicates",revision:2}, feedback={recordId:"original",revision:1};
+  const guidance:NonNullable<Turn["guidance"]>={
+    id:"pilot-20261220-studio-source-import",name:"Import video",app:"estio",match:"advisory",revision:1,
+    rules:[
+      {app:"estio",kind:"decision",text:"Review unrelated material.",decision:{...decision,recordId:"another"},feedback},
+      {app:"estio",kind:"decision",text:"Reuse the original source.",decision,feedback},
+    ],
+    check:{scenario:"library-video-import",status:"sampled",checkedAt:timestamp,edition:"estio",scope:"estio",
+      release:"a".repeat(40),test:"b".repeat(40),decision,feedback,
+      criteria:{source:"reuse",notes:"unspecified",retry:"unspecified"},
+      observed:{source:"reuse",notes:"retained",retry:"unchanged"}},
+  };
+  await send(snapshot(input,[{...turn(input,"Read the linked decision."),guidance}]));
+  await page.getByText("Guidance used · Import video").press("Enter");
+  const check=page.getByRole("region",{name:"Library import check"});
+  await check.getByText("Matches the specified criteria").waitFor();
+  assert.equal(await check.count(),1);
+  assert.ok(await check.evaluate(el=>el.parentElement?.firstElementChild?.textContent==="Reuse the original source."));
+  await check.getByText("Compare rule and result").press("Enter");
+  await check.getByText("Result · Reused the source").waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  assert.equal(count(),2);
+});

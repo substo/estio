@@ -187,8 +187,10 @@ for (const width of [390, 1440]) test(`lookup opens a renamed product and previe
   assert.deepEqual(await page.evaluate(() => window.dearBuildFixture.calls.map(({ url, method, mode, cache, redirect, headers }) =>
     ({ url, method, mode, cache, redirect, headers }))), [
     { url: "/api/build", method: "GET", mode: "same-origin", cache: "no-store", redirect: "error", headers: {} },
-    ...[link, ...Array<string>(6).fill(memory)].map(url => ({
-      url, method: "POST", mode: "same-origin", cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
+    // Only overview and preview request the optional Library observation.
+    ...[link, memory, memory, memory, memory, memory, memory].map((url, index) => ({
+      url, method: "POST", mode: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "content-type": "application/json", ...([1, 4, 5, 6].includes(index) ? { "x-dearbuild-library-read": "v1" } : {}) },
     })),
   ]);
 });

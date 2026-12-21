@@ -1,5 +1,9 @@
 "use client";
 
+import type { LibraryCheck } from "@/lib/build/library-check-api";
+import { checkedRule } from "@/lib/build/library-owner-check-api";
+import { LibrarySample } from "./library-sample";
+
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreview } from "@/lib/build/briefing-preview-api";
 import { briefingLimits } from "@/lib/build/briefing-query";
@@ -202,7 +206,8 @@ const stages = {
   blocked: "Blocked", "awaiting-review": "Awaiting review",
 };
 
-export function PreviewEvidence({ preview, app, shortQuestion, review, openCitation }: {
+export function PreviewEvidence({ preview, app, shortQuestion, review, openCitation, check }: {
+  check?: LibraryCheck;
   preview: OwnerBriefingPreview; app: Edition; shortQuestion?: string;
   review?: (id: string) => void; openCitation?: (citation: OverviewCitation) => void;
 }) {
@@ -236,6 +241,7 @@ export function PreviewEvidence({ preview, app, shortQuestion, review, openCitat
           <li key={unit.citation.recordId} className="space-y-1 rounded-md bg-form-surface p-2">
             <p className="text-xs text-muted-foreground">{unit.kind === "decision" ? "Decision" : "Goal"}</p>
             <p className={prose}>{unit.text}</p>
+            {check && checkedRule(unit, check) && <LibrarySample check={check} />}
             <details>
               <summary className={detail}>Reason and citations</summary>
               <p className={prose}>{unit.reason}</p>
@@ -259,6 +265,6 @@ export function PreviewEvidence({ preview, app, shortQuestion, review, openCitat
       </li>)}</ul>}
     </div>
     {preview.incomplete && <p className="font-medium">This preview is incomplete.</p>}
-    <p className="text-muted-foreground">Release status is unknown. Implementation is unverified.</p>
+    {!check && <p className="text-muted-foreground">Release status is unknown. Implementation is unverified.</p>}
   </div>;
 }

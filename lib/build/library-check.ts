@@ -4,6 +4,7 @@ import { constants, open } from "node:fs/promises";
 import { renderAgentEvidence, type readAgentBriefing } from "./agent-briefing";
 import { briefingLimits } from "./briefing-query";
 import { differences } from "./library-check-api";
+import { pairedRule, type OwnerRead } from "./library-owner-check-api";
 import { checkBundle } from "./library-proof";
 import { readLocalReleaseEvidence } from "./release-evidence";
 
@@ -33,6 +34,18 @@ export async function currentLibraryCheck(edition:Edition, product:string|null) 
         owner,operator,edition,release.current,Date.now());
     } finally { await file.close(); }
   } catch { return; }
+}
+
+// Project only the measured criteria for the exact decision visible in this
+// read. Do not fetch extra journal records to fill omissions or expose keys.
+export async function ownerLibraryReading(guidance:OwnerRead) {
+  if (guidance.status!=="found" && guidance.status!=="advisory") return guidance;
+  const observation=await currentLibraryCheck(guidance.subject.app,guidance.subject.id);
+  if (!observation) return guidance;
+  const {mapping, result:check}=observation;
+  const sample={feature:mapping.feature,revision:mapping.revision,check};
+  const rule=pairedRule(guidance,sample);
+  return rule && digest(rule.text)===mapping.textDigest ? {guidance,sample} : guidance;
 }
 
 export function checkedBriefing(read:Briefing, observation:ReturnType<typeof checkBundle>) {

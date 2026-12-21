@@ -20,6 +20,14 @@ export const libraryCheck = z.object({
   }).strict(),
 }).strict().refine(c => c.scope === "both" || c.scope === c.edition);
 export type LibraryCheck = z.infer<typeof libraryCheck>;
+export function matchesLibraryRule(check: LibraryCheck, rule: {
+  kind:string; app:string; decision:LibraryCheck["decision"]; feedback:LibraryCheck["feedback"];
+}) {
+  return rule.kind==="decision" && rule.app===check.scope &&
+    rule.decision.recordId===check.decision.recordId && rule.decision.revision===check.decision.revision &&
+    rule.feedback.recordId===check.feedback.recordId && rule.feedback.revision===check.feedback.revision;
+}
+
 export function differences(check: LibraryCheck) {
   return (["source","notes","retry"] as const).filter(key =>
     comparisonStatus(check.criteria[key],check.observed[key]) === "conflict");

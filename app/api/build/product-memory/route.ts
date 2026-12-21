@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
+import { ownerLibraryReading } from "@/lib/build/library-check";
 import { readBriefingPreview } from "@/lib/build/briefing-preview";
 import { ownerBriefingPreviewRequest } from "@/lib/build/briefing-preview-api";
 import { readProductOverview } from "@/lib/build/briefing-work";
@@ -45,7 +47,7 @@ function failure(status: number, error: string) {
 
 type LookupRequest = Extract<OwnerMemoryRequest, { action: "read" | "overview" | "preview" }>;
 
-async function lookup(input: LookupRequest, actor: BuildAdmin) {
+async function lookup(input: LookupRequest, actor: BuildAdmin, includeCheck = false) {
   if (input.action === "preview") {
     const { app, question, selection } = input;
     if (selection && selection.app !== app) return failure(400, "Invalid product memory request");
@@ -53,14 +55,15 @@ async function lookup(input: LookupRequest, actor: BuildAdmin) {
     if (result.status === "denied") throw new BuildForbidden();
     if (result.status === "unavailable" && result.reason === "read-failed") return failure(503, "Product memory unavailable");
     if (selection && result.reason === "identity") return failure(409, "Product memory conflict");
-    return Response.json(result, { headers });
+    return Response.json(includeCheck ? await ownerLibraryReading(result) : result, { headers });
   }
   if (input.action === "overview") {
     const overview = await readProductOverview(input.target, actor);
     if (overview.status === "denied") throw new BuildForbidden();
     if (overview.status === "unavailable") return failure(503, "Product memory unavailable");
     if (!("openWork" in overview)) return failure(409, "Product memory conflict");
-    return Response.json(ownerOverview.parse(overview), { headers });
+    const value = ownerOverview.parse(overview);
+    return Response.json(includeCheck ? await ownerLibraryReading(value) : value, { headers });
   }
   const page = await readOwnerMemory({ ...input.target, afterPosition: input.afterPosition }, actor);
   return Response.json(ownerMemoryPage.parse(page), { headers });
@@ -123,7 +126,7 @@ export async function POST(request: Request) {
         }
         if (input.action !== "read" && input.action !== "overview" && input.action !== "preview")
           throw new BuildForbidden();
-        return lookup(input, actor);
+        return lookup(input, actor, request.headers.get(libraryReadHeader) === "v1");
       });
     }
     // The action is still unknown. Pin the Clerk session across the account

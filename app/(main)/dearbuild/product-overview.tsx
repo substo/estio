@@ -1,5 +1,9 @@
 "use client";
 
+import type { LibraryCheck } from "@/lib/build/library-check-api";
+import { checkedRule } from "@/lib/build/library-owner-check-api";
+import { LibrarySample } from "./library-sample";
+
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
 import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
@@ -178,7 +182,8 @@ export function ProductOverview({ node, app, session, openJob }: {
   </div>;
 }
 
-export function OverviewSections({ overview, node, openJob, openCitation, level = 5 }: {
+export function OverviewSections({ overview, node, openJob, openCitation, check, level = 5 }: {
+  check?: LibraryCheck;
   overview: OwnerOverview;
   node?: WorkspaceNode;
   openJob?: (id: string) => void;
@@ -195,7 +200,7 @@ export function OverviewSections({ overview, node, openJob, openCitation, level 
   return <div className="space-y-3">
     <div className={section}>
       <Heading className="font-semibold">Current</Heading>
-      <OverviewGuidance overview={overview} heading={Subheading} openCitation={openCitation} />
+      <OverviewGuidance overview={overview} check={check} heading={Subheading} openCitation={openCitation} />
       <div className="space-y-1">
         {node && <Subheading className="font-medium">Implementation evidence</Subheading>}
         {evidence && <details>
@@ -203,7 +208,7 @@ export function OverviewSections({ overview, node, openJob, openCitation, level 
           {observed && <p className={prose}>{observed}</p>}
           {sources.length > 0 && <ul className="space-y-0.5 font-mono text-xs">{sources.map((source, i) => <li key={i}>{source}</li>)}</ul>}
         </details>}
-        <p className={muted}>{node && (evidence ? "The Product record can contain unverified observations. " : "No implementation evidence is available here. ")}Release status is unknown.</p>
+        {!check && <p className={muted}>{node && (evidence ? "The Product record can contain unverified observations. " : "No implementation evidence is available here. ")}Release status is unknown.</p>}
       </div>
     </div>
     <div className={section}>
@@ -230,7 +235,8 @@ export function OverviewSections({ overview, node, openJob, openCitation, level 
   </div>;
 }
 
-export function OverviewGuidance({ overview, heading: Heading, openCitation }: {
+export function OverviewGuidance({ overview, heading: Heading, openCitation, check }: {
+  check?: LibraryCheck;
   overview: OwnerOverview; heading: "h3" | "h4" | "h5" | "h6"; openCitation?: (citation: OverviewCitation) => void;
 }) {
   return <>
@@ -245,6 +251,7 @@ export function OverviewGuidance({ overview, heading: Heading, openCitation }: {
           <li key={unit.citation.recordId} className="space-y-1 rounded-md bg-form-soft p-2">
             <p className="text-xs font-medium text-muted-foreground">{unit.kind === "decision" ? "Decision" : "Goal"}</p>
             <p className={prose}>{unit.text}</p>
+            {check && checkedRule(unit, check) && <LibrarySample check={check} />}
             <details>
               <summary className={detail}>Reason and citations</summary>
               <div className="space-y-1 pt-1">
