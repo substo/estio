@@ -36,3 +36,11 @@ A first test passed an explicit hostname of `127.0.0.1` to Next. Anonymous chat 
 The [release script](../../deploy-local-build.sh) passes PORT and leaves the hostname unset. The test passed with those arguments. Keep that distinction when diagnosing the service. No application, proxy, authentication or deployment setting changed to make the test pass.
 
 A signed-in phone task still needs a real owner, the upgraded relay and the canonical release. This check provides no evidence of real T3 permission handling, production identity, public forwarding or external model execution.
+
+## Repeat with the Mac compatibility check
+
+The full build at `ef1a402e8` generated all 103 pages. The [compiled listener test](../../tests/dearbuild-built/relay.smoke.ts) verified that the public version and authenticated preflight matched the actual build file. The request created no relay row. A separate compatible poll established a task-only connection. The test confirmed zero chat turns, Build jobs and Talk records. It rejected anonymous requests and requests with cookies.
+
+The first version of the test used a browser HTML navigation for the version read. The development Clerk middleware returned 307 in the disposable fixture. The repeated test used the Mac fetch default Accept header. It received 200 without following redirects. No middleware or public access policy changed.
+
+The Next build skips type validation. The separate checks and earlier repository-wide limitations still apply. The test used synthetic credentials, no live T3 and a private database. The archive and its build output were removed. See the [operator procedure](relay-rollout.md) for a real deployment.

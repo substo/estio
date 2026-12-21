@@ -2,6 +2,8 @@
 
 This record follows the [owner audit](implementation-audit.md). It covers local changes after release 0eb3d9889. The serving application and Mac services still need a separate rollout. No test below can grant production access.
 
+The [Mac upgrade check](relay-rollout.md) compares both web build IDs, available models and unfinished work. A previous relay can still serve questions. New tasks need a compatible planner heartbeat.
+
 The [relay restart rehearsal](relay-restart.md) interrupts a real relay process after a simulated T3 send. The replacement recovers the original run without a second send. The server must support the new read before the Mac upgrade.
 
 The [owner change history](change-history.md) covers edition filtering, older releases, original tasks and repeat publications. Settings includes a short guide to plan approval, external reports and Product rules.
@@ -212,7 +214,7 @@ The [independent project service](project-service.md) uses a separate database, 
 ### Release sequence
 
 1. Integrate the reviewed candidate through the canonical release workflow. Verify the three additive migrations and the release guard. Keep new optional features off. Preserve accepted history on rollback.
-2. Upgrade the idle relay after the web switch. Check the real model catalog. Run a separately authorized phone task through clarification, plan revision, approval and verification. Verify the selected model and the child result. Keep native permissions and release approval separate.
+2. Run the [read-only preflight](relay-rollout.md) after the web switch. Upgrade the idle relay. Check the real model catalog. Run a separately authorized phone task through clarification, plan revision, approval and verification. Verify the selected model and the child result. Keep native permissions and release approval separate.
 3. Before opening Library capture, verify the original request evidence at the public edge, database privileges, signing keys and deployment admission. Test a retry and confirm one original. Open filing, sharing and approval separately.
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
 

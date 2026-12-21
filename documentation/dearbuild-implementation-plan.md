@@ -12,6 +12,19 @@ The [independent project console](2026-12-21-dearbuild/project-service.md) now s
 
 The [relay restart test](2026-12-21-dearbuild/relay-restart.md) stops the Mac process after T3 acknowledges an edit. The replacement continues the same run without another send. The [phone approval rehearsal](2026-12-21-dearbuild/release-follow-up.md) follows the Platform example in one simulated thread. Review mode separates push and release approvals. Autonomous mode allows an optional push. Both require explicit release approval. A failed check requires a fresh plan approval before a correction. The dashboard can check publication after a lost reply without sending the request again. The [owner history](2026-12-21-dearbuild/change-history.md) distinguishes publication from current inclusion after rollback. Native permissions remain in T3 Code. The [full build and HTTP rehearsal](2026-12-21-dearbuild/full-application.md) tested the private dashboard boundary and task-only relay with the deployed listener arguments.
 
+### Acceptance still required
+
+The last public version check returned `0eb3d9889`. The table describes local candidate evidence. Keep the optional capabilities closed until each has its own acceptance.
+
+| Owner outcome | Candidate evidence | Next proof |
+| --- | --- | --- |
+| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md) | Check the [Mac upgrade](2026-12-21-dearbuild/relay-rollout.md) against the authorized web build. Verify one owner task with the real provider. T3 still owns native permissions. |
+| Explain a rule once | [Consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
+| Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
+| Reach the right discussion once | [Conditional delivery and receipt recovery](2026-12-21-dearbuild/conditional-routing.md) | Enroll a receiver that can atomically check the previous run. A normal thread send cannot substitute for this check. |
+| Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library checks](2026-12-21-dearbuild/library-check.md) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
+| Use an independent project | [Separate accounts, databases, connectors and recovery](2026-12-21-dearbuild/project-service.md) | Enroll a real owner, a second repository and an independent harness. Verify revocation and restore before opening onboarding. |
+
 ## Local pilot checkpoint · 20 December 2026
 
 The [Library owner test](2026-12-19-dearbuild/library-owner-flow.md) follows a decision through an owner review and a feature rename. The [Talk preview](2026-12-19-dearbuild/talk-preview.md) shows which decision applies before the owner sends a question. Live agent delivery remains disabled.

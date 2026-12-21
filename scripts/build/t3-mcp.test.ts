@@ -369,7 +369,8 @@ test("Bundled Mac preflight reads T3 metadata and checks the web release without
   const secret=randomBytes(32).toString("hex");
   const {stdout,stderr}=await promisify(childProcess.execFile)(process.execPath,
     ["--require",stub,bundle,"--preflight","fixture-release"],{
-      cwd:scratch,timeout:20000,env:{
+      cwd:scratch,timeout:20000,encoding:"utf8",env:{
+        NODE_ENV:"test",
         PATH:process.env.PATH,HOME:home,GIT_ALLOW_PROTOCOL:"",DEARBUILD_CHAT_RELAY_SECRET:secret,
         DEARBUILD_CHAT_TASKS_ENABLED:"1",DEARBUILD_CHAT_MODELS:"gpt-6.2-sol",
         DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",DEARBUILD_T3_PROJECT:"fixture",

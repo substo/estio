@@ -24,7 +24,7 @@ The Mac checks the original project, checkout directories, Git metadata, branch,
 
 ## Operator checks
 
-1. Deploy the web handler with the read-only `resume` action before updating the relay. Keep the existing private directory, key and dedicated checkout. Preserve the previous launcher. Follow the [relay update procedure](../2026-12-20-dearbuild/owner-dashboard-chat.md).
+1. Deploy the web handler with the read-only `resume` action before updating the relay. Keep the existing private directory, key and dedicated checkout. Preserve the previous launcher. Follow the [relay upgrade checks](relay-rollout.md).
 2. Drain the queue and verify that no run or result is outstanding. Do this before switching versions, rotating keys, moving storage or restoring data. Keep the relay stopped during database restore. Reconcile any uncertain turn and preserve its evidence.
 3. Use a Node runtime that supports `node:sqlite`. The rehearsal used Node 26.6.0. SQLite holds one operating system lock in the profile during a poll. It stores no application data. Do not remove the lock file during an active run. A process exit releases the lock.
 4. Verify the approved bundle, project and models. Start only one relay per private profile. Check live behavior with a separately approved task. Do not infer T3 access or an installed upgrade from the offline checks.
