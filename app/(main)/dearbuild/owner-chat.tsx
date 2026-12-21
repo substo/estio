@@ -144,6 +144,8 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
   const chatModel = models.includes(preferredModel) ? preferredModel : "";
   const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
+  const upgrade = online && session.snapshot?.relayIssue === "upgrade"
+    ? "Questions work. Update or enable tasks on the Mac relay." : null;
   const occupied = online && !!session.snapshot?.busy;
   const canSend = (!profile || loadedVersion!==undefined) && online && !occupied && !session.busy && !session.recovery;
   const readingSelection = session.busy?.action === "read" && session.busy.threadId === selection?.id;
@@ -308,7 +310,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       </span>
       <div>
         <h2 className={heading}>Ask AI</h2>
-        <p className="text-sm text-form-muted">{choices.length && !models.length ? "Start a supervised T3 task." : choices.length || task ? "Ask a question or start a supervised T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat."}</p>
+        <p className="text-sm text-form-muted">{upgrade ?? (choices.length && !models.length ? "Start a supervised T3 task." : choices.length || task ? "Ask a question or start a supervised T3 task." : session.snapshot?.routes ? "Task planning is unavailable. Check the Mac connection in Settings." : "Explore product decisions and plans in a read-only chat.")}</p>
       </div>
       {navigate && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs font-medium text-form-ink hover:underline"
         aria-label="T3 Code connection settings" onClick={() => navigate("settings")}>
@@ -353,7 +355,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       </Chip>}
     </Composer>
     {!session.watching && (session.availability === "error" ||
-      session.availability === "ready" && (!online || task && !plannerAvailable || !task && !models.length)) &&
+      session.availability === "ready" && (upgrade || !online || task && !plannerAvailable || !task && !models.length)) &&
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
         onClick={() => void session.refresh()}>Check connection</FormButton>}
     {notices}
@@ -404,7 +406,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         </p>
         <p className="text-sm text-form-muted">{session.availability === "disabled"
           ? "To launch Ask AI, enable pilot owner chat, set the allowed models, and start the chat relay on the pilot Mac. Then check the connection."
-          : choices.length ? "New tasks use an isolated checkout. T3 can ask for approval on the Mac." : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
+          : upgrade ? upgrade : choices.length ? "New tasks use an isolated checkout. T3 can ask for approval on the Mac." : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
         <FormButton size="sm" className="justify-self-start" icon={<RefreshCw aria-hidden="true" />}
           disabled={!!session.busy} onClick={() => void session.refresh()}>Check connection</FormButton>
       </div>

@@ -13,7 +13,27 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await relay({...poll,taskProtocol:undefined});
   const oldList = await post({action:"list"});
   assert.deepEqual((await oldList.json()).routes,[]);
+  // The earlier app stored all routes with the chat policy. They can still be
+  // fresh when a new release takes traffic before the Mac updates.
+  await db.$executeRaw`UPDATE "BuildChatRelay" SET routes=${[...routeIds]}::text[]`;
+  const legacy = await (await post({ action:"list" })).json();
+  assert.deepEqual(legacy.routes, []);
+  assert.deepEqual(legacy.models, [model]);
+  assert.ok(!("relayIssue" in legacy));
+  const upgrade = await (await post({ action:"list" }, "v2")).json();
+  assert.equal(upgrade.relayIssue, "upgrade");
+  const { page: old } = await session(390);
+  await old.getByText("Questions work. Update or enable tasks on the Mac relay.").waitFor();
+  const draft = old.getByRole("textbox", { name: "Question", exact: true });
+  await draft.fill("https://estio.co/admin/platform");
+  assert.ok(await old.getByRole("button", { name:"Send question" }).isEnabled());
+  assert.equal(await old.getByRole("combobox", { name:"Task mode" }).count(),0);
   await relay(poll);
+  await old.getByRole("button", { name:"Check connection" }).click();
+  await old.getByRole("combobox", { name:"Task mode" }).selectOption("review");
+  assert.equal(await draft.inputValue(), "https://estio.co/admin/platform");
+  assert.ok(await old.getByRole("button", { name:"Create plan" }).isEnabled());
+  await old.close();
   // A task-only Mac must still support the owner’s review flow. The older
   // protocol cannot advertise task routes and must not enable chat instead.
   const onlyTask = { ...poll, models: ["gpt-6.3-astra"] };

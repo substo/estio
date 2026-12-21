@@ -32,7 +32,10 @@ export function chatPolicy() {
   // Keep the legacy conversation policy stable when task-only models are enabled.
   const allowed = z.array(chatModel).min(1).max(16).safeParse(process.env.DEARBUILD_CHAT_TASK_MODELS?.split(",") ?? models.data);
   const taskModels = process.env.DEARBUILD_CHAT_TASKS_ENABLED === "1" && allowed.success ? allowed.data : [];
-  return { policy, models: models.data, key, tasks: taskModels.length > 0, taskModels };
+  // Old releases cached routes against the conversation policy. Only a
+  // compatible planner poll can attest to the current task model set.
+  const taskPolicy = createHash("sha256").update(JSON.stringify(["task-relay", 2, policy, taskModels])).digest("hex");
+  return { policy, taskPolicy, models: models.data, key, tasks: taskModels.length > 0, taskModels };
 }
 type Policy = NonNullable<ReturnType<typeof chatPolicy>>;
 export function relayAllowed(req: Request, config: Policy) {
@@ -154,11 +157,14 @@ function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app
 }
 
 async function available(tx: Tx, project: string, config: Policy) {
-  const [current] = await tx.$queryRaw<{ models: string[]; routes: Route[] }[]>`
-    SELECT models,routes FROM "BuildChatRelay" WHERE "projectId" = ${project} AND policy = ${config.policy}
+  const [current] = await tx.$queryRaw<{ policy: string; models: string[]; routes: Route[] }[]>`
+    SELECT policy,models,routes FROM "BuildChatRelay" WHERE "projectId" = ${project}
+    AND policy IN (${config.policy}, ${config.taskPolicy})
     AND "seenAt" > clock_timestamp() - interval '45 seconds'`;
   const models = config.models.filter(m => current?.models.includes(m));
-  return { models, choices: config.tasks ? current?.routes.filter(r => routes[r] && config.taskModels.includes(routes[r][0])) ?? [] : [] };
+  const choices = config.tasks && current?.policy === config.taskPolicy
+    ? current.routes.filter(r => routes[r] && config.taskModels.includes(routes[r][0])) : [];
+  return { models, choices, legacy: config.tasks && current?.policy === config.policy };
 }
 function transition(input: Send, previous: Turn | undefined, choices: Route[], automatic: boolean) {
   if (!input.task) {
@@ -402,7 +408,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   return db.$transaction(async tx => {
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
-    const {models, choices} = await available(tx, project, config);
+    const {models, choices, legacy} = await available(tx, project, config);
     if (input.action === "changes") {
       requireCurrent(config.tasks);
       // Filter the owner and edition before imposing a query bound. Read only
@@ -537,6 +543,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
+      ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
       page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
@@ -574,7 +581,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       // A Mac can provide a verified planner even when Ask only has no model.
       requireCurrent(models.length || choices.length);
       await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
-        VALUES (${project},${config.policy},${models}::text[],${choices}::text[],clock_timestamp())
+        VALUES (${project},${config.tasks && input.planner && input.taskProtocol === 2 ? config.taskPolicy : config.policy},${models}::text[],${choices}::text[],clock_timestamp())
         ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
@@ -657,7 +664,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
         workflow=(workflow - 'waiting' - 'inquiry' - 'pendingReply') || ${JSON.stringify(fields)}::jsonb
         WHERE id=${turn.id}::uuid`;
       await tx.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()
-        WHERE "projectId"=${project} AND policy=${config.policy}`;
+        WHERE "projectId"=${project} AND policy IN (${config.policy}, ${config.taskPolicy})`;
       return answers && offer ? { ok:true, ref:offer.ref, answers } : { ok: true };
     }
     if (input.action === "release") {
@@ -710,13 +717,12 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       const command = nextCommand(completed);
       if (command && canAutomate(completed, command)) {
         const child = advance(command, completed, true);
-        const [device] = await tx.$queryRaw<{ routes: Route[] }[]>`SELECT routes FROM "BuildChatRelay"
-          WHERE "projectId"=${project} AND policy=${config.policy}`;
+        const { choices } = await available(tx, project, config);
         const needed = completed.stage === "plan" && completed.modelPlan ? plannedRoutes(completed.modelPlan) : [child.route];
-        if (turn.ordinal + turnsNeeded(child) <= conversationLimit && needed.every(r => device?.routes.includes(r) && config.taskModels.includes(routes[r][0]))) {
+        if (turn.ordinal + turnsNeeded(child) <= conversationLimit && needed.every(r => choices.includes(r))) {
           await enqueue(tx, turn, config, { action: "send", threadId: turn.threadId, previous: turn.id, turnId: randomUUID(),
             question: taskText(child), model: routes[child.route][0], app: turn.app, product: null, task: command },
-            turn.evidence, device.routes, true);
+            turn.evidence, choices, true);
         }
       }
     }

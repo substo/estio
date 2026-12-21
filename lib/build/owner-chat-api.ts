@@ -86,6 +86,7 @@ export const chatSnapshot = z.object({
   routes: z.array(route).max(6).optional(),
   releaseHistoryPartial: z.literal(true).optional(),
   changes: z.array(change).max(24).optional(),
+  relayIssue: z.literal("upgrade").optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({
     id: uuid, turns: z.array(turn).min(1).max(50),
