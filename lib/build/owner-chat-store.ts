@@ -555,7 +555,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
             THEN workflow - 'pendingReply' - 'inquiry' - 'waiting' ELSE workflow - 'pendingReply' END) OVER latest AS "currentTask",
           first_value(CASE
             WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
-            WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
+            WHEN status='sending' AND updated <= clock_timestamp()-interval '15 minutes' THEN 'uncertain'
             WHEN status='sending' AND updated <= clock_timestamp()-interval '45 seconds' THEN 'delayed'
             ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
@@ -577,7 +577,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         CASE WHEN updated <= clock_timestamp()-interval '45 seconds' THEN workflow - 'inquiry' - 'pendingReply' - 'waiting'
           ELSE workflow - 'pendingReply' END AS workflow,evidence,app,CASE
         WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
-        WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
+        WHEN status='sending' AND updated <= clock_timestamp()-interval '15 minutes' THEN 'uncertain'
         ELSE status END AS status FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${selected}::uuid ORDER BY ordinal LIMIT 50`;
     requireCurrent(!selected || turns.length);
@@ -752,10 +752,11 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       // Clear any reply when the live question changes. Consume before
       // returning bytes to the Mac. Never resend after an uncertain result.
       const fields = {waiting:input.waiting || undefined,inquiry:prompt};
-      await tx.$executeRaw`UPDATE "BuildChatTurn" SET updated=clock_timestamp(),
+      const count = await tx.$executeRaw`UPDATE "BuildChatTurn" SET updated=clock_timestamp(),
         "askInput"=${!turn.workflow && input.waiting ? JSON.stringify(fields) : null}::jsonb,
         workflow=(workflow - 'waiting' - 'inquiry' - 'pendingReply') || ${JSON.stringify(fields)}::jsonb
-        WHERE id=${turn.id}::uuid`;
+        WHERE id=${turn.id}::uuid AND updated > clock_timestamp()-interval '15 minutes'`;
+      requireCurrent(count === 1);
       await tx.$executeRaw`UPDATE "BuildChatRelay" SET "seenAt"=clock_timestamp()
         WHERE "projectId"=${project} AND policy IN (${config.policy}, ${config.taskPolicy})`;
       return answers && offer ? { ok:true, ref:offer.ref, answers } : { ok: true };
@@ -802,9 +803,17 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     if (completed?.guidance && completed.stage !== "ship" &&
         !await currentContext(tx, project, turn.app, turn.productId, turn.evidence, completed.guidance.version))
       completed.guidanceChanged = true;
-    await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', "askInput"=NULL, answer=${input.answer},workflow=${completed ? JSON.stringify(completed) : null}::jsonb,
-      "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
-    if (completed) {
+    // A verified result can arrive after the Mac sleeps. Store the receipt,
+    // but do not renew authority to edit, verify or push from an expired claim.
+    const [receipt] = await tx.$queryRaw<{paused:boolean | null}[]>`
+      UPDATE "BuildChatTurn" SET status='answered', "askInput"=NULL, answer=${input.answer},
+        workflow=${completed ? JSON.stringify(completed) : null}::jsonb ||
+          CASE WHEN workflow->>'stage' IN ('plan','implement','verify')
+                    AND updated <= clock_timestamp()-interval '15 minutes'
+               THEN '{"paused":true}'::jsonb ELSE '{}'::jsonb END,
+        "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid
+      RETURNING workflow @> '{"paused":true}'::jsonb AS paused`;
+    if (completed && !receipt.paused) {
       const command = nextCommand(completed);
       if (command && canAutomate(completed, command)) {
         const child = advance(command, completed, true);

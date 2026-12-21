@@ -290,6 +290,10 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.deepEqual(await db.buildChatTurn.findUnique({where:{id}}),original);
   sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '16 minutes' WHERE id='${id}'`);
   assert.deepEqual(await relay(resume),{ok:false});
+  const expired = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
+  assert.equal((await worker(relayRequest({action:"heartbeat",id,claim,waiting:true}))).status,409);
+  assert.deepEqual(await db.buildChatTurn.findUnique({where:{id}}),expired);
+  assert.deepEqual(await relay(resume),{ok:false});
   sql("-c", `UPDATE "BuildChatTurn" SET updated=now() WHERE id='${id}'`);
   const offer={action:"heartbeat",id,claim,waiting:true,inquiry:{ref:"a".repeat(64),fields:[
     {title:"Scope",question:"Which screen?",multiple:false,custom:true,options:[]},
