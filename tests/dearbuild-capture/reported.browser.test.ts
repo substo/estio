@@ -15,7 +15,7 @@ test("only an explicit Save on the current reported selection can dispatch", { t
     });
     assert.equal(await tab.getByRole("textbox", { name: "Comment" }).isEditable(), true);
     await tab.keyboard.press("Escape");
-    await tab.getByText("Stopped").waitFor();
+    await tab.getByText(/Review stopped/).waitFor();
     assert.equal(sends(tab), 0);
     assert.equal(f.checks.length, before);
     const draft = await f.edit();

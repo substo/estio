@@ -22,7 +22,7 @@ test("first-party report, frozen retry and private owner history", { timeout: 60
         document.body.dataset.render = original;
       });
       check.release();
-      await draft.tab.getByText("Stopped").waitFor();
+      await draft.tab.getByText(/Review stopped/).waitFor();
       delete f.hooks.check;
       assert.equal(sends(draft.tab), 0);
       assert.equal(f.wire.length, 0);

@@ -126,13 +126,13 @@ export async function serverFixture(t: TestContext, client: "reported" | "observ
   const main = client === "reported" ? "tests/dearbuild-capture/client.fixture.tsx"
     : "tests/dearbuild-ingress/delivery/reserved-library.fixture.tsx";
   const files = await bundleFiles(false, { main,
-    opener: "tests/dearbuild-ingress/delivery/reserved.fixture.ts" });
+    opener: "tests/dearbuild-capture/launcher.fixture.tsx" });
   const css = await pageStyles();
   const reply = (type: string, value: string) => ({ status: 200, body: Buffer.from(value),
     headers: { "content-type": type + ";charset=utf-8", "cache-control": "private, no-store" } });
   const server = await loopback(t, async (path, method, headers, bytes) => {
     if (method === "GET") {
-      if (path === "/dearbuild") return reply("text/html", '<!doctype html><button disabled>Open</button><button id="cancel">Cancel</button><script type="module" src="/opener.js"></script>');
+      if (path === "/dearbuild") return reply("text/html", '<!doctype html><main></main><script type="module" src="/opener.js"></script>');
       const bundle = files.get(origin + path);
       if (bundle) return reply("text/javascript", bundle);
     }

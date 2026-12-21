@@ -53,7 +53,9 @@ export async function browserFixture(t: TestContext, client: "reported" | "obser
   async function edit() {
     const opener = await context.newPage();
     await opener.goto(origin + "/dearbuild");
-    const [tab] = await Promise.all([opener.waitForEvent("popup"), button(opener, "Open").press("Enter")]);
+    const trigger = button(opener, "Review Library");
+    await opener.locator("button:enabled").waitFor();
+    const [tab] = await Promise.all([opener.waitForEvent("popup"), trigger.press("Enter")]);
     const target = button(tab, "Add source in the Library header");
     await target.waitFor();
     // Only now choose the placement, words and goal. The editor owns its event ID.

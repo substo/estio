@@ -11,7 +11,7 @@ test("a switch races a Save in both lock orders", { timeout: 60000 }, async t =>
       await draft.save();
       await f.waiting("app");
     });
-    await draft.tab.getByText("Stopped").waitFor();
+    await draft.tab.getByText(/Review stopped/).waitFor();
     assert.equal(f.responses.length, 1);
     await denied(Promise.resolve(f.responses[0]));
     await denied(f.proposed(f.wire[0]));
