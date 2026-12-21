@@ -6,7 +6,7 @@ import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "nod
 import { advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { runChatPoll } from "./owner-chat-bridge";
-import { taskResult, verifySelection } from "./chat-task-bridge";
+import { taskResult, verifySelection, waitForCheckout } from "./chat-task-bridge";
 
 const planned = (): Workflow => ({
   ...advance({stage:"plan",planner:true,options:{ mode:"auto", models:defaults, push:true, execution:"adaptive" }}),
@@ -94,7 +94,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   git("-C",root,"worktree","add","-b","build/ask-test",checkout);
   const conversation = randomUUID(), branch=taskBranch(conversation), threadId="test-thread", projectId="test-project";
   const config={root,checkout,directory,projectId,tasks:true,models:["gpt-6.2-sol","gpt-6.3-astra"]};
-  let run:string|null=null, opens=0, count=0, released=0, mismatch=false;
+  let run:string|null=null, opens=0, count=0, released=0, mismatch=false, preparing=2;
   let previousModel="", current=planned();
   let selected={instanceId:"codex",model:"gpt-6.2-sol",options:{reasoningEffort:"medium"}};
   let task: Assignment;
@@ -119,7 +119,15 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         assert.equal(args.threadId,threadId);
         if(args.modelSelection) selected=args.modelSelection as typeof selected;
         return {...thread,modelSelection:selected};
-      case "t3_thread_read": return {thread,recentRuns:run?[{runId:run,model:previousModel,providerInstanceId:"codex",status:"completed"}]:[],
+      case "t3_thread_read":
+        if (preparing > 0) {
+          assert.equal(count, 0);
+          assert.equal(released, 0);
+          assert.equal(args.threadId, threadId);
+          preparing--;
+          return {thread:{...thread,status:"preparing",branch:null,worktreePath:null}};
+        }
+        return {thread,recentRuns:run?[{runId:run,model:previousModel,providerInstanceId:"codex",status:"completed"}]:[],
         items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",status:"completed",
           text:JSON.stringify(count===1 ? response : {...response,steps:[],modelPlan:undefined}),textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
@@ -165,4 +173,19 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   await assert.rejects(poll(current));
   assert.equal(released,4);
   assert.equal(count,4);
+});
+
+test("Checkout preparation stops on a changed owner, activity, failure or wrong final branch", async () => {
+  const empty = { threadId:"bound", projectId:"pilot", status:"preparing", branch:null, worktreePath:null,
+    runCount:0, itemCount:0, activeRunId:null, latestRunId:null };
+  for (const change of [{ threadId:"other" }, {projectId:"other"}, {runCount:1}, {itemCount:1},
+    {activeRunId:"other"}, {latestRunId:"other"}, {status:"failed"},
+    {status:"idle", branch:"wrong", worktreePath:"/tmp/other"}]) {
+    let calls = 0;
+    await assert.rejects(waitForCheckout(async () => {
+      calls++;
+      return { thread: { ...empty, ...change } };
+    }, "bound", "pilot", "expected"));
+    assert.equal(calls, 1);
+  }
 });

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { report, validatePlan, revision, routeIds, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
@@ -41,6 +42,28 @@ export async function verifySelection(call: Call, threadId: string, id: Route, c
 }
 const saved = z.object({ checkout: z.string(), binding: z.string(), thread: remote, run: remote, model: z.string(), count: z.number().int().positive() });
 
+// T3 returns the thread before Git finishes creating the worktree. Only wait
+// for the same empty reservation. Never repeat launch, release or send.
+const reservation = z.object({
+  threadId: remote, projectId: remote, status: z.enum(["preparing", "idle"]),
+  runCount: z.literal(0), itemCount: z.literal(0), activeRunId: z.null(), latestRunId: z.null(),
+  branch: z.string().nullable(), worktreePath: z.string().nullable(),
+});
+export async function waitForCheckout(call: Call, threadId: string, projectId: string, branch: string) {
+  const deadline = performance.now() + 45_000;
+  for (let attempt = 0; attempt < 46; attempt++) {
+    const { thread } = z.object({ thread: reservation }).parse(
+      await call("t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1, runLimit: 1 }));
+    check(thread.threadId === threadId && thread.projectId === projectId && performance.now() < deadline);
+    if (thread.status === "idle") {
+      check(thread.branch === branch && thread.worktreePath && path.isAbsolute(thread.worktreePath));
+      return thread.worktreePath;
+    }
+    await sleep(Math.min(1000, 250 * (attempt + 1)));
+  }
+  throw Error("T3 checkout did not become ready");
+}
+
 export async function prepareTask(config: Connection, call: Call, task: Assignment) {
   const w = task.workflow;
   check(config.tasks && w && task.model === routes[w.route][0]);
@@ -63,13 +86,8 @@ export async function prepareTask(config: Connection, call: Call, task: Assignme
     workspaceStrategy: { type: "worktree", branch, baseRef: base, startFromOrigin: true },
   }));
   check(launch.projectId === config.projectId);
-  const { thread } = z.object({ thread: z.object({
-    threadId: remote, projectId: remote, branch: z.string(), worktreePath: z.string(), status: z.literal("idle"),
-    runCount: z.literal(0), itemCount: z.literal(0), activeRunId: z.null(), latestRunId: z.null(),
-  }) }).parse(await call("t3_thread_read", { threadId: launch.threadId, limit: 1, maxCharsPerItem: 1, runLimit: 1 }));
-  const checkout = thread.worktreePath;
-  check(thread.threadId === launch.threadId && thread.projectId === config.projectId && thread.branch === branch &&
-    path.isAbsolute(checkout) && checkout !== config.checkout && checkout !== config.root);
+  const checkout = await waitForCheckout(call, launch.threadId, config.projectId, branch);
+  check(checkout !== config.checkout && checkout !== config.root);
   const start = localGit(config.root, "rev-parse", base + "^{commit}").trim();
   return { checkout, thread: launch.threadId, run: null, model: task.model, count: 0, branch, start };
 }
