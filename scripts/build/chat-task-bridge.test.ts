@@ -1,3 +1,4 @@
+import { taskRepo } from "./chat-task-repo.test.fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -121,19 +122,7 @@ test("Changed effort, runtime or invalid evidence stops the task",async () => {
 });
 
 test("T3 task keeps one isolated checkout and conversation when the planner, writer and reviewer change", async t => {
-  const directory = realpathSync(mkdtempSync("/tmp/task-bridge-"));
-  t.after(()=>rmSync(directory,{recursive:true,force:true}));
-  const root = directory + "/root", checkout = directory + "/legacy", tree = directory + "/task";
-  const git = (...args: string[]) => execFileSync("git",args,{cwd:directory,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
-  const commit = (dir:string)=>git("-C",dir,"-c","user.name=fixture","-c","user.email=test@example.invalid","commit","-m","fixture");
-  git("init",root);
-  git("-C",root,"remote","add","origin","https://github.com/substo/estio.git");
-  mkdirSync(root+"/scripts");
-  writeFileSync(root+"/scripts/worktree-budget.py","import sys\nassert sys.argv[1:] == ['1']\n");
-  git("-C",root,"add",".");
-  commit(root);
-  git("-C",root,"update-ref","refs/remotes/origin/release/studio-go-live","HEAD");
-  git("-C",root,"worktree","add","-b","build/ask-test",checkout);
+  const {root,checkout,tree,directory,git,commit}=taskRepo(t);
   const conversation = randomUUID(), branch=taskBranch(conversation), threadId="test-thread", projectId="test-project";
   const config={root,checkout,directory,projectId,tasks:true,models:["gpt-6.2-sol","gpt-6.3-astra"]};
   let run:string|null=null, opens=0, count=0, released=0, mismatch=false, preparing=2;

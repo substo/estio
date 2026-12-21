@@ -1,82 +1,24 @@
 import test from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
-import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
+import { taskWorkspace } from "./owner-task.test.fixture";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
 import { randomUUID } from "node:crypto";
 import { needsChild, reportText, routeIds, type Report } from "@/lib/build/chat-task";
 import { inspectInquiry } from "../../../scripts/build/chat-inquiry";
-import { open } from "./offline-browser";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Plan approval, same-thread execution, verification, release gate and automatic work", { skip: !bin }, async t => {
-  const web = await webFixture(t);
-  const { request, sql, db } = await reviewFixture(t, bin!);
-  sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
-  sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
-  sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
-  sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
-  const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");
-  Object.assign(process.env, {
-    DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_PILOT_SETUP_ENABLED: "1",
-    DEARBUILD_CHAT_RELAY_SECRET: secret, DEARBUILD_CHAT_MODELS: model, DEARBUILD_CHAT_TASK_MODELS: model + ",gpt-6.3-astra", DEARBUILD_CHAT_TASKS_ENABLED: "1", DEARBUILD_OWNER_CHAT_ENABLED: "1"
-  });
-  const catalog = await import("../../api/build/route");
-  const chat = await import("../../api/build/owner-chat/route");
-  const panels = await import("../../api/build/owner-panels/route");
-  const setup = await import("../../api/build/pilot-setup/route");
-  const worker = await import("../../api/build/chat-relay/route");
-  const headers = {
-    "sec-fetch-site": "same-origin", "x-forwarded-host": "estio.co", "x-forwarded-proto": "https",
-    "x-forwarded-port": "443", "x-studio-tenant": null, cookie: "__session=fixture"
-  };
-  const prepare = (input: unknown) => setup.POST(request({ url: origin + "/api/build/pilot-setup", headers, body: JSON.stringify(input) }));
-  const { digest, decisions } = await (await prepare({ action: "preview" })).json();
-  assert.equal((await prepare({ action: "confirm-features", digest })).status, 200);
-  async function relay(input: unknown, status=200) {
-    const response = await worker.POST(new Request(origin + "/api/build/chat-relay", {
-      method: "POST",
-      headers: { host: "estio.co", authorization: "Bearer " + secret, "content-type": "application/json" }, body: JSON.stringify(input)
-    }));
-    assert.equal(response.status, status);
-    return response.json();
-  }
-  const poll = { action: "poll", planner:true, taskProtocol:2, models: [model, "gpt-6.3-astra"], routes: routeIds };
+  const {attempts, web, session, post, relay, poll, model, sql, db, prepare, digest, decisions} = await taskWorkspace(t, bin!);
   await relay({...poll,taskProtocol:undefined});
-  const oldList = await chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify({action:"list"}) }));
+  const oldList = await post({action:"list"});
   assert.deepEqual((await oldList.json()).routes,[]);
   await relay(poll);
-  const routes = new Map<string, (r: Request) => Promise<Response>>([
-    ["GET /api/build", catalog.GET], ["GET /api/build/owner-panels", panels.GET],
-    ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],
-    ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
-  ]);
-  let answerPosts=0, settingsPosts=0;
-  const session=(width:number)=>open(t, {
-    width, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
-      const incoming = route.request(), url = new URL(incoming.url());
-      const handler = routes.get(incoming.method() + " " + url.pathname);
-      assert.ok(handler, url.pathname);
-      const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(), headers, body: incoming.postData() }));
-      if (incoming.postDataJSON()?.action==="save-preferences" && ++settingsPosts===1) {
-        assert.equal(response.status,200);
-        return route.abort("connectionreset");
-      }
-      if (incoming.postDataJSON()?.action==="answer-question" && ++answerPosts===1) {
-        assert.equal(response.status,200);
-        return route.abort("connectionreset");
-      }
-      await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
-    }
-  });
   // A task-only Mac must still support the owner’s review flow. The older
   // protocol cannot advertise task routes and must not enable chat instead.
   const onlyTask = { ...poll, models: ["gpt-6.3-astra"] };
   await relay({ ...onlyTask, taskProtocol: undefined }, 409);
   await relay(onlyTask);
-  const post = (body: unknown) => chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify(body) }));
   const partialList = chatSnapshot.parse(await (await post({ action: "list" })).json());
   assert.equal(partialList.online, true);
   assert.deepEqual(partialList.models, []);
@@ -162,7 +104,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       await send.click();
       await page.getByText(/Answer saved/).waitFor();
-      assert.equal(answerPosts,1);
+      assert.equal(attempts.answers,1);
       assert.equal((await post(answer)).status,409);
       const snapshot=await (await post({action:"read",threadId:ticket.conversation})).text();
       assert.doesNotMatch(snapshot,/pendingReply|The Platform overview only|private-request|private-mobile/);
@@ -247,7 +189,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const saved=page.getByText("Saved for new sessions on your devices.");
   await save.click();
   await saved.waitFor();
-  assert.equal(settingsPosts,1);
+  assert.equal(attempts.settings,1);
   const initial=await getProfile();
   assert.equal(initial.settings.mode,"review");
   assert.notEqual(initial.version,empty.version);
