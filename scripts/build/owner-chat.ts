@@ -3,15 +3,20 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { chatModel } from "../../lib/build/owner-chat-api";
-import type { RelayRequest } from "../../lib/build/owner-chat-protocol";
+import { checkRelay, PreflightError } from "./chat-preflight";
+import { buildId, type RelayRequest, type PreflightRequest } from "../../lib/build/owner-chat-protocol";
 import { privateDirectory, workerStorage } from "../../lib/build/worker-storage";
 import { approvedCatalog, checkoutBinding, inspectProject, runChatPoll } from "./owner-chat-bridge";
 import { connectT3, openT3, T3ConsentError } from "./t3-mcp";
 
 async function main() {
   const [mode, ...extra] = process.argv.slice(2);
-  if (extra.length || !["--connect", "--check", "--once", "--run"].includes(mode))
-    throw new Error("Specify --connect, --check, --once or --run.");
+  if (mode === "--preflight") {
+    if (extra.length !== 1 || !buildId.safeParse(extra[0]).success)
+      throw new PreflightError("Specify --preflight followed by the expected Next build ID.");
+  } else if (extra.length || !["--connect", "--check", "--once", "--run"].includes(mode)) {
+    throw new Error("Specify --connect, --check, --preflight BUILD_ID, --once or --run.");
+  }
   const directory = path.join(workerStorage(process.env).checkpointDir, "ask-ai");
   privateDirectory(directory);
   if (mode === "--connect") {
@@ -41,7 +46,7 @@ async function main() {
       return;
     }
     const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);
-    const relay = async (input: RelayRequest) => {
+    const relay = async (input: RelayRequest | PreflightRequest) => {
       const response = await fetch("https://estio.co/api/build/chat-relay", {
         method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
         headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
@@ -51,6 +56,19 @@ async function main() {
       if (input.action === "stop" || input.action === "finish") z.object({ ok: z.literal(true) }).strict().parse(data);
       return data;
     };
+    if (mode === "--preflight") {
+      const result = await checkRelay(extra[0], directory, allowed, taskModels, { models, choices }, async () => {
+        const response = await fetch("https://estio.co/api/version", {
+          redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
+        });
+        if (response.status !== 200) throw new PreflightError("Cannot check the public version.");
+        return z.object({buildId}).parse(await response.json()).buildId;
+      }, relay);
+      console.log("Build", result.buildId, "matches. No active or queued work at this check.");
+      console.log("Chat models", result.models.join(", "), "Task routes", result.routes.join(", "));
+      if (result.expired) console.warn("Expired entries require separate review. Count", result.expired);
+      return;
+    }
     do {
       const handled = await runChatPoll({ ...config, tasks, taskModels }, local.call, relay, key);
       if (mode === "--once") return;
@@ -60,7 +78,10 @@ async function main() {
 }
 
 main().catch(error => {
-  if (process.argv[2] === "--connect") {
+  if (process.argv[2] === "--preflight") {
+    console.error(error instanceof PreflightError ? error.message :
+      "Cannot verify the Mac, T3 connection and private relay. Check the build, credentials and installed versions.");
+  } else if (process.argv[2] === "--connect") {
     if (error instanceof T3ConsentError) console.error(error.message);
     else console.error("T3 Code did not confirm the connection. Check that T3 Code is running and repeat --connect when ready.");
   } else console.error("Ask AI stopped. Check local authorization, the dedicated checkout, model access and relay settings. Verify any outstanding turn before sending again.");

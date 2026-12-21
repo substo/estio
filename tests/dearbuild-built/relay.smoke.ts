@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import test from "node:test";
 import { taskRepo } from "../../scripts/build/chat-task-repo.test.fixture";
@@ -81,6 +81,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   const relay = "/api/build/chat-relay";
   const bearer = {authorization:"Bearer " + secret};
   const poll = {action:"poll",planner:true,taskProtocol:2,models:["gpt-6.3-astra"],routes:["astra-high"]};
+  const preflight = {...poll,action:"preflight"};
   const access = {"sec-fetch-site":"same-origin",origin:"https://" + site};
   const listing = await visit("/api/build/owner-chat",site,{action:"list"},access);
   assert.equal(listing.status,403,"anonymous owner lookup");
@@ -94,6 +95,18 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal((await visit(relay,"substo.com",poll,bearer)).status,404);
   assert.equal((await visit(relay,site,poll,{...bearer,...access})).status,404);
   assert.equal((await visit(relay,site,{...poll,planner:undefined},bearer)).status,409);
+  assert.equal((await visit(relay,site,preflight)).status,404);
+  assert.equal((await visit(relay,site,preflight,{...bearer,cookie:"fixture"})).status,404);
+  const version = await visit("/api/version",site);
+  assert.equal(version.status,200);
+  const buildId = readFileSync(".next/BUILD_ID","utf8").trim();
+  assert.equal(JSON.parse(version.data).buildId,buildId);
+  const readiness = await visit(relay,site,preflight,bearer);
+  assert.equal(readiness.status,200);
+  assert.match(readiness.cache ?? "",/no-store/);
+  assert.deepEqual(JSON.parse(readiness.data),{
+    buildId,taskProtocol:2,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
+  });
   assert.equal(await db.buildChatRelay.count(),0);
   // Use the Mac poller with a short catalog. Only a task model is online.
   const { root, checkout, directory } = taskRepo(t);

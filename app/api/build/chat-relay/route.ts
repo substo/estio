@@ -1,5 +1,6 @@
-import { chatRelayRequest } from "@/lib/build/owner-chat-protocol";
-import { ChatConflict, chatPolicy, relayAllowed, relayChat } from "@/lib/build/owner-chat-store";
+import { getRuntimeBuildId } from "@/lib/runtime/build-id";
+import { relayHttpRequest, preflightResult } from "@/lib/build/owner-chat-protocol";
+import { ChatConflict, chatPolicy, relayAllowed, relayChat, inspectRelay } from "@/lib/build/owner-chat-store";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 
 export const runtime = "nodejs";
@@ -11,8 +12,12 @@ export async function POST(request: Request) {
   const config = chatPolicy();
   if (!config || !relayAllowed(request, config)) return fail(404);
   try {
-    const input = await readOwnerRequest(request, chatRelayRequest).catch(() => null);
+    const input = await readOwnerRequest(request, relayHttpRequest).catch(() => null);
     if (!input) return fail(400);
+    if (input.action === "preflight") {
+      const result = await inspectRelay(input, config);
+      return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });
+    }
     return Response.json(await relayChat(input, config), { headers });
   } catch (error) {
     return fail(error instanceof ChatConflict ? 409 : 503);

@@ -45,7 +45,15 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   const poll = { action: "poll", models: [model] }, list = { action: "list" };
   assert.equal((await POST(req(list))).status, 404);
   assert.equal((await worker(relayRequest(poll))).status, 404);
+  const probe = { action:"preflight", planner:true, taskProtocol:2, models:[model], routes:["sol-low"] };
+  assert.equal((await worker(relayRequest(probe))).status,404);
   process.env.DEARBUILD_OWNER_CHAT_ENABLED = "1";
+  assert.equal((await worker(relayRequest(probe,"bad"))).status,404);
+  for (const bad of [{taskProtocol:1},{planner:false},{claim:randomUUID()},{question:"private"},{routes:["unknown"]}])
+    assert.equal((await worker(relayRequest({...probe,...bad}))).status,400);
+  const idle = await relay(probe);
+  assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,models:[model],routes:[],queued:0,sending:0,expired:0});
+  assert.equal(await db.buildChatRelay.count(),0);
   assert.equal((await worker(relayRequest(poll, "bad"))).status, 404);
   assert.equal((await POST(req({ ...list, projectId: "outside" }))).status, 400);
   assert.equal((await query(list)).online, false);
@@ -62,6 +70,15 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal((await POST(req({ ...send, product: { id: feature.id, revision: 2 } }))).status, 409);
   const first = await query(send);
   assert.equal(first.thread?.turns[0].status, "queued");
+  const snapshot = async () => ({ device:await db.buildChatRelay.findMany(), turns:await db.buildChatTurn.findMany() });
+  const queued = await snapshot();
+  sql("-c", `UPDATE "BuildChatTurn" SET created=now()-interval '3 minutes'`);
+  const aged = await snapshot();
+  assert.deepEqual(await relay(probe), {...idle,expired:1});
+  assert.deepEqual(await snapshot(),aged);
+  await db.buildChatTurn.updateMany({data:{created:queued.turns[0].created}});
+  assert.deepEqual(await relay(probe), {...idle,queued:1});
+  assert.deepEqual(await snapshot(),queued);
   assert.equal((await query(send)).thread?.turns.length, 1);
   assert.equal((await POST(req({ ...send, question: "changed" }))).status, 409);
   const dir = realpathSync(mkdtempSync("/tmp/ask-ai-fixture-"));
@@ -126,6 +143,9 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
     }
     return relay(input);
   },secret),/lost heartbeat/);
+  const inFlight = await snapshot();
+  assert.deepEqual(await relay(probe), {...idle,sending:1});
+  assert.deepEqual(await snapshot(),inFlight);
   assert.equal((await query(read)).thread?.turns[0].status,"sending");
   await runChatPoll(config, call, async input => {
     assert.ok(input.action==="resume" || input.action==="finish");

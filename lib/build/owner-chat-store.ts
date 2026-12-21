@@ -12,7 +12,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
-import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
+import { chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { delayedTaskLabel, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
@@ -565,6 +565,28 @@ async function authorized(tx: Tx, turn: Turn, config: Policy) {
     config.policy === turn.policy && (turn.workflow ? config.taskModels : config.models).includes(turn.model) && await productCurrent(tx, turn);
 }
 
+function admittedCatalog(input: PreflightRequest | Extract<RelayRequest, {action:"poll"}>, config: Policy) {
+  const models = config.models.filter(m => input.models.includes(m));
+  const compatible = config.tasks && input.planner && input.taskProtocol === 2;
+  const choices = compatible ? (input.routes ?? []).filter(r =>
+    config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+  return { models, choices, policy: compatible ? config.taskPolicy : config.policy };
+}
+
+// Never enter the polling transaction. Include pending work under earlier
+// policies while switching deployments. Do not fetch any conversation data.
+export async function inspectRelay(input: PreflightRequest, config: Policy) {
+  const { models, choices } = admittedCatalog(input, config);
+  const [counts] = await db.$queryRaw<{queued:number; sending:number; expired:number}[]>`
+    SELECT
+      count(*) FILTER (WHERE status='queued' AND created > now()-interval '2 minutes')::int AS queued,
+      count(*) FILTER (WHERE status='sending' AND updated > now()-interval '15 minutes')::int AS sending,
+      count(*) FILTER (WHERE (status='queued' AND created <= now()-interval '2 minutes')
+                       OR (status='sending' AND updated <= now()-interval '15 minutes'))::int AS expired
+    FROM "BuildChatTurn" WHERE "projectId"='estio-pilot' AND status IN ('queued','sending')`;
+  return { taskProtocol: 2, models, routes: choices, ...counts };
+}
+
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
 export async function relayChat(input: RelayRequest, config: Policy) {
@@ -576,12 +598,11 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET workflow=workflow - 'inquiry' - 'pendingReply'
         WHERE "projectId"=${project} AND status='sending' AND workflow ? 'pendingReply'
           AND updated <= clock_timestamp()-interval '45 seconds'`;
-      const models = config.models.filter(m => input.models.includes(m));
-      const choices = config.tasks && input.planner && input.taskProtocol === 2 ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+      const { models, choices, policy } = admittedCatalog(input, config);
       // A Mac can provide a verified planner even when Ask only has no model.
       requireCurrent(models.length || choices.length);
       await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
-        VALUES (${project},${config.tasks && input.planner && input.taskProtocol === 2 ? config.taskPolicy : config.policy},${models}::text[],${choices}::text[],clock_timestamp())
+        VALUES (${project},${policy},${models}::text[],${choices}::text[],clock_timestamp())
         ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
