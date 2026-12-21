@@ -536,10 +536,6 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         requireCurrent(updated === 1);
       }
     }
-    const [active] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
-      WHERE "projectId"=${project} AND policy=${config.policy}
-        AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
-          OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     const preferences=await ownerDefaults(tx,o,config,input,choices,models);
     const selected = "threadId" in input ? input.threadId : null;
     // Apply the owner boundary before grouping. A keyset only narrows that
@@ -601,6 +597,13 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const recent = config.tasks && !pendingRead && !activeOnly ? await changes(await changeRows(tx, o, releaseRead === "v2"),
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) : undefined) : undefined;
+    // A Mac completion can commit between READ COMMITTED statements. Read
+    // occupancy after the turn detail so a completed step cannot inherit its
+    // own earlier busy flag. Other queued or active turns still take priority.
+    const [active] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
+      WHERE "projectId"=${project} AND policy=${config.policy}
+        AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
+          OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({

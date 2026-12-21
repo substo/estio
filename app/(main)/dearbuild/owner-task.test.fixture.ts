@@ -9,7 +9,7 @@ import { open } from "./offline-browser";
 
 export async function taskWorkspace(t: TestContext, bin: string) {
   const web = await webFixture(t);
-  const { request, sql, db } = await reviewFixture(t, bin);
+  const { request, sql, db, blocked } = await reviewFixture(t, bin);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
@@ -67,5 +67,5 @@ export async function taskWorkspace(t: TestContext, bin: string) {
   });
   const post = (body: unknown, capability?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
     headers:{...headers, [releaseReadHeader]:capability ?? null}, body: JSON.stringify(body) }));
-  return { attempts, web, session, post, relay, poll, model, secret, sql, db, prepare, digest, decisions };
+  return { attempts, blocked, web, session, post, relay, poll, model, secret, sql, db, prepare, digest, decisions };
 }
