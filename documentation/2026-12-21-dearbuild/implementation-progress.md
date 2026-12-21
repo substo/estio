@@ -19,7 +19,9 @@ The [Library check](library-check.md) can compare signed operator observations w
 
 The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The relay stops at **Push task branch** until the owner acts. The test then approves a simulated push. It separately confirms the exact task commit for the release keeper. The same conversation receives evidence of a merge and a later rollback. See the [release follow-up checks](release-follow-up.md).
 
-The test uses the real private handler, disposable PostgreSQL, the relay and a temporary Git repository. It simulates sign-in, T3 and the model replies. The simulated planner picks Astra low for implementation and Sol high for verification. The local commit changes a test component only. No live task runs.
+The [Autonomous test](../../app/%28main%29/dearbuild/owner-task-autonomous.browser.test.ts) starts with branch push unchecked. The owner selects push for this task. The relay implements, checks and pushes the change. It waits for separate deployment approval. The [lost-reply test](../../app/%28main%29/dearbuild/owner-task-lost-reply.browser.test.ts) shows publication and rollback even when the owner cannot confirm delivery of the deployment request. No second send occurs.
+
+The test suite uses the real private handler, disposable PostgreSQL, the relay and a temporary Git repository. It simulates sign-in, T3 and the model replies. The simulated planner picks Astra low for implementation and Sol high for verification. The local commit changes a test component only. No live task runs.
 
 The relay waits for delegated work and outstanding background work to finish before advancing. A response from the parent alone cannot confirm completion.
 

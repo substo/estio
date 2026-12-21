@@ -11,6 +11,14 @@ Keep the task or **Work** open to follow the request. DearBuild checks the curre
 - An observed publication shows the release revision and time. **Refresh task** checks for later changes, including rollback. Historical publication and inclusion in the current Git history describe different facts. Neither establishes that the feature works.
 - Work uses the latest successful action time for pending changes. Before the fix a change implemented at 11:00 and handed off at 13:00 showed 11:00 as the request time. The receipt for a matching publication takes precedence.
 
+## If the Mac loses the reply
+
+Open the task in **Chats**. **Release request unconfirmed** means that the relay could not confirm what happened to that request. Leave the task open or choose **Refresh task**. Do not send it again. The release card can still identify the first observed publication of the approved commit and show whether the current release includes it. A different operator could have published that same commit.
+
+The task remains in the attention list. A publication record cannot close the delivery question or change the turn. If no publication appears, expand **If the release stays unconfirmed** to find the original T3 task title. Native permissions may still need a decision there.
+
+The browser adds `x-dearbuild-release-read: v1` on reads only. The JSON request stays unchanged across deployment and rollback. Older clients receive the original response shape. A missing or unrecognized header withholds the extra evidence. Only the original authorized reader can request it. The server and browser both check the completed edits, verification and push against the approved commit and base. An incomplete history cannot provide an unconfirmed release card with a publication. The check never creates a receipt, changes a turn or starts work.
+
 ## Relay checks
 
 The [relay](../../scripts/build/owner-chat-bridge.ts) checks the expected branch before releasing a deployment prompt and again after model setup. A synthetic branch change during prompt release reached the simulated T3 send before the fix. After the fix, the second comparison stopped it. A stopped request can have uncertain delivery status if the server already released the prompt. Never resubmit automatically.
@@ -31,4 +39,16 @@ At `4c3576956`, all 52 checks passed with zero skips. The runner generated five 
 
 ```sh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-chat-journey}.browser.test.ts lib/build/owner-chat.db.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
+```
+
+### Recovery and Autonomous mode
+
+The [lost reply case](../../app/%28main%29/dearbuild/owner-task-lost-reply.browser.test.ts) failed before the change. The phone showed uncertain delivery without a release card. The [shared test](../../app/%28main%29/dearbuild/owner-task-relay.test.fixture.ts) now checks all five turns and one release send. It reads a matching publication and a later rollback. The original delivery stays uncertain. A changed head or missing push invalidates the response. A legacy read or duplicate header withholds the additional publication. Revoking membership returns 403 and clears the private view.
+
+The [Autonomous case](../../app/%28main%29/dearbuild/owner-task-autonomous.browser.test.ts) starts from the same mobile request on Home. The checkbox for push starts clear. After explicit selection, the relay advances through implementation, verification and the branch push. Another poll finds no task. The phone still requires a separate approval to request deployment.
+
+At `3ac6db11f` the first combined run passed 53 checks. Chrome stalled at `browser.newContext` before the lost reply case loaded the dashboard. I stopped its isolated browser process. The full rerun on unchanged code passed all 54 checks with zero skips. Strict TypeScript passed for 176 changed files and their imports, excluding `instrumentation.ts`. These checks do not replace the [full application results and limits](full-application.md).
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/owner-chat.db.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
 ```
