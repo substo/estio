@@ -123,7 +123,16 @@ for (const width of [390, 1440]) test(`lookup opens a renamed product and previe
   await call(page, 2, memory, overviewRequest("estio"));
   const heading = page.getByRole("heading", { name: product.name, exact: true });
   assert.ok(await heading.evaluate(el => el === document.activeElement));
-  await reply(page, 2, 200, overview("estio"));
+  await reply(page, 2, 200, { ...overview("estio"), openWork: { status:"verified",
+    tasks:[{ jobId:"job-notes", revision:2, title:"Keep original notes", state:"working", stage:"in-progress" }],
+    proposals:[{ jobId:"job-sources", revision:1, title:"Compare sources", state:"proposed", stage:"proposal" }],
+  } });
+  const selected = page.getByRole("region", {name:"Product overview"});
+  for (const name of ["Current", "Next", "Ideas"]) await selected.getByRole("heading", { name, exact:true }).waitFor();
+  await selected.getByText("Keep original notes").waitFor();
+  await selected.getByText("Compare sources").waitFor();
+  assert.equal(await selected.getByText("job-sources").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   await page.getByText(rule.estio, { exact: true }).waitFor();
   const reason = page.locator("summary").filter({ hasText: "Reason and citations" });
   await reason.press("Enter");
@@ -162,6 +171,9 @@ for (const width of [390, 1440]) test(`lookup opens a renamed product and previe
   assert.equal(await page.getByText(rule.estio, { exact: true }).count(), 0);
   await button(page, /^Import playlist/).waitFor();
   await reply(page, 6, 200, overview("substo"));
+  await selected.getByText("Open work is unknown.").waitFor();
+  assert.equal(await selected.getByText("Keep original notes").count(), 0);
+  assert.equal(await selected.getByText("Compare sources").count(), 0);
   await page.getByText(rule.substo, { exact: true }).waitFor();
   await button(page, "Preview guidance").press("Enter");
   await call(page, 7, memory, previewRequest("substo"));

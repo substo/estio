@@ -16,11 +16,16 @@ const titles = { home: "Home", work: "Work", playbook: "Playbook", settings: "Se
 const editions = { estio: "Estio", substo: "Substo", both: "Both editions" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function OwnerPanels({ view, app }: PanelRequest) {
-  return <PanelReader key={`${view}/${app ?? "all"}`} view={view} app={app} />;
+type PilotTools = {
+  history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean;
+};
+type PanelProps = PanelRequest & { tools?: PilotTools };
+
+export function OwnerPanels({ view, app, tools }: PanelProps) {
+  return <PanelReader key={`${view}/${app ?? "all"}`} view={view} app={app} tools={tools} />;
 }
 
-function PanelReader({ view, app }: PanelRequest) {
+function PanelReader({ view, app, tools }: PanelProps) {
   const titleId = useId();
   const { denyAccess, isDenied } = useBuildRequests();
   const [attempt, setAttempt] = useState(0);
@@ -65,7 +70,7 @@ function PanelReader({ view, app }: PanelRequest) {
   </p> : state === "failed" ? <div role="alert" className="rounded-form-block bg-form-surface p-3 text-sm">
     <p>{view === "home" ? "Couldn’t check work that needs you." : `Couldn’t load ${titles[view]}.`}</p>
     {view === "home" && <FormButton className="mt-2" size="sm" onClick={refresh}>Retry</FormButton>}
-  </div> : <PanelContent data={state} />;
+  </div> : <PanelContent data={state} tools={tools} />;
 
   if (view === "home") return content;
   return <section aria-labelledby={titleId} className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
@@ -80,7 +85,7 @@ function PanelReader({ view, app }: PanelRequest) {
   </section>;
 }
 
-function PanelContent({ data }: { data: OwnerPanel }) {
+function PanelContent({ data, tools }: { data: OwnerPanel; tools?: PilotTools }) {
   switch (data.view) {
     case "home": {
       const review = data.attention.items.length > 0;
@@ -101,7 +106,7 @@ function PanelContent({ data }: { data: OwnerPanel }) {
     case "playbook":
       return <Playbook data={data} />;
     case "settings":
-      return <Settings data={data} />;
+      return <Settings data={data} tools={tools} />;
   }
 }
 
@@ -283,7 +288,7 @@ function reading(value: string | null | undefined, maxAge: number, labels: [stri
   return age < 0 ? "Time unconfirmed" : age < maxAge ? labels[0] : labels[1];
 }
 
-function Settings({ data }: { data: Extract<OwnerPanel, { view: "settings" }> }) {
+function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings" }>; tools?: PilotTools }) {
   const { project, permissions, inventory, worker } = data;
   return <div className="grid items-start gap-3 md:grid-cols-2">
     <Tile title="Project" icon={GitBranch}>
@@ -317,12 +322,23 @@ function Settings({ data }: { data: Extract<OwnerPanel, { view: "settings" }> })
     </Tile>
     <Tile title="Pilot permissions" icon={LockKeyhole} theme="bg-form-tile-blue text-form-accent">
       <dl className="divide-y divide-form-line text-sm">
-        <Field name="Access">Owner · Lookup only</Field>
+        <Field name="Product catalog">Owner · Lookup only</Field>
         <Field name="Pilot setup">{permissions.pilotSetup === "available" ? "Available" : "Off"}</Field>
         <Field name="External work reports">{savedSwitch[permissions.externalReports]}</Field>
-        <Field name="Review capture and sharing">{savedSwitch[permissions.reviewCapture]}</Field>
-        <Field name="Merge and deploy actions">{savedSwitch[permissions.workflowActions]}</Field>
+        <Field name="Direct merge and deployment">{savedSwitch[permissions.workflowActions]}</Field>
+        <Field name="Compare source changes">{tools?.comparison ? "Available" : "Off"}</Field>
       </dl>
+      <p className="mt-3 text-xs text-form-muted">Ask AI uses a separate Mac relay. A release request still needs approval.</p>
+    </Tile>
+    <Tile title="Estio Library tools" icon={ClipboardCheck}>
+      <dl className="divide-y divide-form-line text-sm">
+        <Field name="Saved comments">{tools?.history ? "Available" : "Off"}</Field>
+        <Field name="Review and locate">{tools?.review ? "Available" : "Off"}</Field>
+        <Field name="File a comment">{tools?.filing ? "Available" : "Off"}</Field>
+        <Field name="Check delivery">{tools?.delivery ? "Read only" : "Off"}</Field>
+        <Field name="Propose and review guidance">{tools?.guidance ? "Available" : "Off"}</Field>
+      </dl>
+      <p className="mt-3 text-xs text-form-muted">These tools depend on your current workspace. Each action checks access again.</p>
     </Tile>
   </div>;
 }

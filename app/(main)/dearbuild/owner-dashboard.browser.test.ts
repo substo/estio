@@ -70,7 +70,12 @@ async function dashboard(t: TestContext, width: number, items = products, histor
                 repositoryGuidance: [] } satisfies OwnerPanel });
             default:
               assert.equal(view, "settings");
-              return route.fulfill({ status: 404 });
+              if (!routing) return route.fulfill({ status: 404 });
+              return route.fulfill({ json: { ...base, view:"settings", queue:"paused", dailyReview:"off", autopilot:"off",
+                worker:{lastSeenAt:null}, inventory:null,
+                project:{ name:"Estio", editions:["estio","substo"], repositories:[] },
+                permissions:{role:"owner", execution:"off", externalReports:"off", reviewCapture:"off",
+                  workflowActions:"off", pilotSetup:"available"} } satisfies OwnerPanel });
           }
         }
         case "/api/build/product-memory": {
@@ -231,5 +236,14 @@ test("Lookup routing checks historical delivery without starting work", async t=
   await button(page,"Preview routing").press("Enter");
   await dialog.getByText(/Which feature does this comment concern/).waitFor();
   assert.equal(await dialog.getByRole("button",{name:/file|send|share|approve/i}).count(),0);
+  await page.keyboard.press("Escape");
+  await button(page, "Settings").press("Enter");
+  const tools = page.getByRole("region", {name: "Estio Library tools"});
+  await tools.waitFor();
+  assert.match(await tools.innerText(), /Saved comments\s+Available/);
+  assert.match(await tools.innerText(), /Check delivery\s+Read only/);
+  assert.match(await tools.innerText(), /File a comment\s+Off/);
+  assert.match(await tools.innerText(), /Propose and review guidance\s+Off/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,4);
 });

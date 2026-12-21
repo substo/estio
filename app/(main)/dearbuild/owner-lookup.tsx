@@ -251,7 +251,12 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
             </span>
             <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
           </div>}
-          {workView && <OwnerPanels view={workView} app={app} />}
+          {workView && <OwnerPanels view={workView} app={app} tools={{
+            history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
+            delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
+            guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
+            comparison: !!catalog.publicationComparison,
+          }} />}
           {pilotSetup && <div hidden={view !== "home" && view !== "settings"}>
             <div className="rounded-form-field border border-form-line bg-form-soft px-3 py-2 has-[section>button:only-child]:flex has-[section>button:only-child]:flex-wrap has-[section>button:only-child]:items-center has-[section>button:only-child]:justify-between has-[section>button:only-child]:gap-2">
               <h3 className="text-sm font-medium">{products.length ? "Pilot proposals" : "Pilot setup"}</h3>

@@ -7,7 +7,7 @@ import { briefingLimits } from "@/lib/build/briefing-query";
 import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview } from "@/lib/build/product-overview-api";
 import { useBuildRequests } from "./access-boundary";
 import { matchesProduct, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
-import { OverviewGuidance } from "./product-overview";
+import { OverviewSections } from "./product-overview";
 import { PreviewEvidence } from "./talk-preview";
 import { editionName } from "./talk-selection";
 
@@ -31,7 +31,7 @@ export function LookupOverview({ product, app, refresh, openCitation }: {
       <p role="alert">Couldn’t load the product overview.</p>
       <FormButton size="sm" onClick={() => void load()}>Retry overview</FormButton>
     </>}
-    {result?.status === "ready" && <OverviewGuidance overview={result.value} heading="h5" openCitation={openCitation} />}
+    {result?.status === "ready" && <OverviewSections overview={result.value} openCitation={openCitation} />}
   </section>;
 }
 

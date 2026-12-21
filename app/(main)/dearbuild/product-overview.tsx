@@ -178,10 +178,11 @@ export function ProductOverview({ node, app, session, openJob }: {
   </div>;
 }
 
-export function OverviewSections({ overview, node, openJob, level = 5 }: {
+export function OverviewSections({ overview, node, openJob, openCitation, level = 5 }: {
   overview: OwnerOverview;
   node?: WorkspaceNode;
   openJob?: (id: string) => void;
+  openCitation?: (citation: OverviewCitation) => void;
   level?: 4 | 5;
 }) {
   const { openWork } = overview;
@@ -194,7 +195,7 @@ export function OverviewSections({ overview, node, openJob, level = 5 }: {
   return <div className="space-y-3">
     <div className={section}>
       <Heading className="font-semibold">Current</Heading>
-      <OverviewGuidance overview={overview} heading={Subheading} />
+      <OverviewGuidance overview={overview} heading={Subheading} openCitation={openCitation} />
       <div className="space-y-1">
         {node && <Subheading className="font-medium">Implementation evidence</Subheading>}
         {evidence && <details>
