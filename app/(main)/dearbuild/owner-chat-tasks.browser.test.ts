@@ -37,8 +37,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     assert.equal(response.status, 200);
     return response.json();
   }
-  const poll = { action: "poll", planner:true, models: [model, "gpt-6.3-astra"], routes: routeIds };
-  await relay({...poll,planner:undefined});
+  const poll = { action: "poll", planner:true, taskProtocol:2, models: [model, "gpt-6.3-astra"], routes: routeIds };
+  await relay({...poll,taskProtocol:undefined});
   const oldList = await chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify({action:"list"}) }));
   assert.deepEqual((await oldList.json()).routes,[]);
   await relay(poll);
@@ -145,6 +145,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await relay(poll), null);
   await button("Create plan").click();
   await page.getByText("Waiting for the Mac…").waitFor();
+  assert.equal(await relay({...poll,taskProtocol:undefined}),null, "old Mac cannot claim or block a new plan");
   const first = await complete("plan",a);
   assert.equal(await relay(poll), null);
   const stale = { action: "send", previous: first.id, threadId: first.conversation, turnId: randomUUID(),

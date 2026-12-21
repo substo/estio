@@ -171,7 +171,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
   await inspectProject(config, call);
   const models = await approvedModels(config, call);
   const choices = config.tasks ? await allowedRoutes(models.filter(m => !config.taskModels || config.taskModels.includes(m)), call) : undefined;
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true } : {}) }));
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2 } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
   let checkpointed = false;

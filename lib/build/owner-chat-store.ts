@@ -356,12 +356,12 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     if (input.action === "poll") {
       const models = config.models.filter(m => input.models.includes(m));
       requireCurrent(models.length);
-      const choices = config.tasks && input.planner ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
+      const choices = config.tasks && input.planner && input.taskProtocol === 2 ? (input.routes ?? []).filter(r => config.taskModels.includes(routes[r][0]) && input.models.includes(routes[r][0])) : [];
       await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
         VALUES (${project},${config.policy},${models}::text[],${choices}::text[],clock_timestamp())
         ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
-        WHERE "projectId"=${project} AND status='queued' AND created > clock_timestamp()-interval '2 minutes'
+        WHERE "projectId"=${project} AND status='queued' AND (workflow IS NULL OR ${choices.length > 0}) AND created > clock_timestamp()-interval '2 minutes'
         ORDER BY created LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!turn) return null;
       if ((turn.workflow ? !choices.includes(turn.workflow.route) : !models.includes(turn.model)) || !await authorized(tx, turn, config)) {
