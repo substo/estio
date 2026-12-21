@@ -1,4 +1,12 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import { featureId, id } from "./contract";
+
+export const gapRequest = z.object({
+  app: z.enum(["estio","substo"]), page: id, feature: featureId, source: id,
+  question: z.string().trim().min(1).max(400).regex(/^[^\x00-\x1f]+$/),
+}).strict();
+
 /**
  * Watch list: external inspiration (repos, apps, videos, features) linked to the screens it could improve. GitHub
  * repositories are checked daily for new releases/commits with plain API calls (no model). Other links are one-off.

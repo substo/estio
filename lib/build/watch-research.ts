@@ -1,15 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { edgeSpec, featureId, id, nodeSpec } from "./contract";
+import { edgeSpec, nodeSpec } from "./contract";
 import { confirmedResearchLink } from "./release-impact-associations";
+import { watchId, type gapRequest } from "./watch";
 import { readLocalReleaseEvidence } from "./release-evidence";
-import { watchId } from "./watch";
 
-export const gapRequest = z.object({
-  app: z.enum(["estio","substo"]), page: id, feature: featureId, source: id,
-  question: z.string().trim().min(1).max(400).regex(/^[^\x00-\x1f]+$/),
-}).strict();
 type Gap = z.infer<typeof gapRequest>;
 type Tx = Prisma.TransactionClient;
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");

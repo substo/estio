@@ -7,8 +7,7 @@ import { z } from "zod";
 import { inventoryEvidence, inventoryRepository } from "./inventory-evidence";
 import { experienceFor } from "./experience";
 import { activePage, removedObservation } from "./pages";
-import { describeUrl, watchId } from "./watch";
-import { gapRequest, researchInput } from "./watch-research";
+import { describeUrl, watchId, gapRequest } from "./watch";
 import { watchLimit, watchProtocol, watchResults } from "./watch-receipts";
 import { validateScopeEntry } from "./delivery";
 import { screenDraft, screenInstruction, undescribed } from "./contract";
@@ -653,6 +652,7 @@ async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectCon
     const gap = grant.gap;
     const target = pages.find(p=>p.id === gap.page);
     if (!target || !grant.ownerVersion) return;
+    const { researchInput } = await import("./watch-research");
     const research = await researchInput(tx,projectId,grant.actor,gap,meta.head!,now);
     if (!research || research.ownerVersion !== grant.ownerVersion ||
         await tx.buildJob.findFirst({where:{projectId,key:"research-"+research.key},select:{id:true}})) return;
@@ -752,6 +752,7 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
   if (approval.research || (approval.standingGrantId && policy.success && policy.data.gap)) {
     if (!approval.standingGrantId || !policy.success || !policy.data.gap || !approval.research ||
         policy.data.gap.page !== spec.nodeIds[0] || spec.baseRevision !== meta.head || control.paused) return null;
+    const { researchInput } = await import("./watch-research");
     const evidence = await researchInput(tx,projectId,approval.actor,policy.data.gap,spec.baseRevision,new Date());
     if (!evidence || evidence.ownerVersion !== policy.data.ownerVersion || evidence.binding !== approval.research ||
         job.key !== "research-"+evidence.key || spec.outcome !== evidence.outcome ||
