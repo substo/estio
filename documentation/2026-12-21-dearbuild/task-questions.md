@@ -29,3 +29,33 @@ node --import tsx --test --test-concurrency=1 scripts/build/chat-task-bridge.tes
 All 30 checks passed with zero skips. The 390 px Chrome test used real HTTP handlers and disposable PostgreSQL. It returned two choices and a custom answer through the Mac adapter to a simulated T3 service. It dropped the first browser response. One browser write and one collector succeeded. Stale questions, mismatched runs, access loss, missing heartbeats and a lost provider acknowledgement could not cause a second send.
 
 The test used simulated sign-in. No production prompt, deployment or installation ran. A real supervised run is still required for live acceptance.
+
+## Find a task after leaving the phone
+
+A dot on **Work** means an Ask AI task on the current active task list needs attention. The description is also available to screen readers. Open **Work** to see the action. Select the task to check its current state. Use **Jump to latest step** in a long task. The shortcut moves keyboard focus to the result. It cannot approve or send anything.
+
+- Home shows up to two active tasks in the selected edition, in addition to the latest question. Work shows up to 50 at a time. Use **Older tasks** and **Newer tasks** for the other pages. Home returns to the newest tasks.
+- Chats includes both editions. Use **Older chats** for earlier conversations, including finished tasks. Return from the detail to the same page. Each page uses the latest authorized data. A task that changes during browsing can move to a newer page.
+- DearBuild checks again when the page becomes visible or the browser returns online. It does not repeat an approval, answer or prompt. A pending send with an unknown receipt still requires an explicit check.
+- After an interrupted status read, the dashboard retries after six, twelve and twenty-four seconds within the existing time limit. Client errors stop automatic retries. Use **Check latest update** to recover manually. An access denial closes the private workspace.
+- The indicator describes the loaded task page. It does not send system notifications. When the dashboard is closed, no browser check runs.
+
+### Storage and compatibility
+
+The private owner-chat POST accepts a read-only browse request. It checks the current administrator and project membership before selecting summaries. The SQL applies that membership before grouping turns. It checks the last turn for active work before taking the page. A boundary contains the last update time and thread UUID. It can only narrow an authorized read. It grants no action. Equal update times use the UUID in ascending order. The service reads one extra row to establish whether more results exist.
+
+Ordinary lists and exact thread reads keep their existing response shape. A full list triggers a separate browse request. The browser checks the requested page, order, edition and task state before display. The owner must open a task for a current detail read. This change needs no migration or relay installation.
+
+### Phone and relay checks at d0e3f7bfa
+
+```bash
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-chat-journey}.browser.test.ts \
+  lib/build/owner-chat.db.test.ts scripts/build/{chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
+```
+
+All 37 tests passed with zero skips. The 390 px test found one older approval behind 51 newer chats. It excluded a previous membership and tested matching timestamps. It then tested another page of active work, one cancellation, the edition filter and retained input. Another test disconnected a status read, recovered the answer, checked an update from another device and cleared the workspace on denial. A separate phone journey checked keyboard focus on the last task result and stopped before push.
+
+Tests used offline Chrome, disposable PostgreSQL and simulated sign-in and T3. They made no production changes. Physical phone behavior, production query performance and live delivery still require verification.
+
+The focused TypeScript check passed for 172 changed TypeScript sources and their imports, with a private generated Prisma client. It excluded instrumentation.ts. See the [full application checks](full-application.md) for the earlier repository diagnostics.
