@@ -2,7 +2,7 @@ import "server-only";
 import type { BriefingSearchQuery } from "./briefing-search";
 import { briefingLimits } from "./briefing-query";
 import type { BuildAdmin } from "./project-access";
-import { readBriefingWithWork } from "./briefing-work";
+import { openWork, readBriefingWithWork } from "./briefing-work";
 
 type Read = Awaited<ReturnType<typeof readBriefingWithWork>>;
 type Resolved = Extract<Read, { openWork: unknown }>;
@@ -63,16 +63,26 @@ function guidance({ kind, text, reason, citation: decision, feedback }: Unit) {
   return { kind, text, reason, citation: citation(decision), feedbackCitation: citation(feedback.citation) };
 }
 
-function project(read: Resolved, match: "explicit" | "advisory") {
-  const { subject, openWork } = read;
-  const { id, revision, app, kind, scope, name } = subject;
+function projectWork(openWork: Resolved["openWork"]) {
   const items = openWork.items.filter(item => !sensitive(item.jobId))
     .map(({ stage, jobId, revision }) => ({ stage, jobId, revision }));
   const hiddenJobs = items.length !== openWork.items.length;
-  const work = {
+  return {
     status: hiddenJobs ? "review" as const : openWork.status,
     reason: openWork.reason ?? (hiddenJobs ? "withheld" as const : null), items,
   };
+}
+
+// Reuse the same scope checks and redaction rules before a queued prompt
+// leaves DearBuild. No job title, transcript or private owner data is returned.
+export async function currentAgentWork(...args: Parameters<typeof openWork>) {
+  return projectWork(await openWork(...args));
+}
+
+function project(read: Resolved, match: "explicit" | "advisory") {
+  const { subject, openWork } = read;
+  const { id, revision, app, kind, scope, name } = subject;
+  const work = projectWork(openWork);
   const scopes = read.scopes.map(s => ({
     app: s.app, accepted: [] as NonNullable<ReturnType<typeof guidance>>[], omitted: s.omitted + s.accepted.length,
   }));

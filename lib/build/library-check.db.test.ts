@@ -120,10 +120,27 @@ test("Ask AI checks an independently signed Library observation against the appr
   const queued=await relayChat(poll,config);
   assert.ok(queued && "claim" in queued);
   const ticket2={claim:queued.claim,id:queued.id};
-  await fs.unlink(file);
+  await db.buildJob.create({data:{
+    projectId:"estio-pilot", key:"other-task", spec:{nodeIds:["unrelated"],title:"Other task"},
+  }});
+  assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged, undefined);
+  const competing = await db.buildJob.create({data:{
+    projectId:"estio-pilot", key:"new-import-task", spec:{nodeIds:[item.id],title:"Private competing work"},
+  }});
+  assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,true);
   await assert.rejects(relayChat({...ticket2,thread:"ordinary",action:"release"},config),
     (await import("./owner-chat-store")).ChatConflict);
   await relayChat({...ticket2,action:"stop"},config);
+  await db.buildJob.update({where:{id:competing.id},data:{state:"revoked"}});
+  assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,undefined);
+  await ask({...plain,threadId:randomUUID(),turnId:randomUUID()});
+  const another=await relayChat(poll,config);
+  assert.ok(another && "claim" in another);
+  const ticket3={claim:another.claim,id:another.id};
+  await fs.unlink(file);
+  await assert.rejects(relayChat({...ticket3,thread:"ordinary",action:"release"},config),
+    (await import("./owner-chat-store")).ChatConflict);
+  await relayChat({...ticket3,action:"stop"},config);
   assert.equal((await ask({action:"read",threadId:plain.threadId})).thread!.turns[0].status,"blocked");
   await ask({...plain,threadId:randomUUID(),turnId:randomUUID()});
   const fresh=await relayChat(poll,config);

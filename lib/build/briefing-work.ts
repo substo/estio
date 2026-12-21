@@ -150,7 +150,7 @@ export async function verifyPlanCards(tx: Tx, projectId: string, subject: TalkSu
   return { verified, byKey, specs, unresolved };
 }
 
-async function openWork(tx: Tx, projectId: string, subject: TalkSubject) {
+export async function openWork(tx: Tx, projectId: string, subject: TalkSubject) {
   // Scope before limiting. A subject ID alone can flag unresolved work but
   // cannot supply its edition. Never use a workspace read (it can archive).
   const rows = await tx.$queryRaw<Candidate[]>`

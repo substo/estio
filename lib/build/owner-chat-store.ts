@@ -7,7 +7,8 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import db from "../db";
 import { adminProject, BuildForbidden, ownerMode, projectIdOf, validBuildCredential, type BuildAdmin } from "./project-access";
-import { readAgentBriefing } from "./agent-briefing";
+import { talkSubject } from "./talk-subject";
+import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
@@ -179,6 +180,30 @@ async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: T
     ...(probe?.version ? [probe.version] : [])])).digest("hex");
 }
 
+const storedContext = z.object({
+  subject: talkSubject.strip().optional(),
+  match: z.enum(["explicit", "advisory", "none"]),
+  openWork: z.object({ status: z.string() }).passthrough(),
+});
+
+// The memory journal can remain unchanged while a related task starts,
+// finishes or loses its verified link. Recheck the exact projection that
+// reached the model. Never infer a new subject from a workflow button.
+async function currentContext(tx: Tx, project: string, app: Turn["app"], product: string | null,
+  evidence: string, version: string) {
+  if (version !== await guidanceVersion(tx, project, app, product)) return false;
+  const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
+  if (!block) return false;
+  let data: unknown;
+  try { data = JSON.parse(block[1]); } catch { return false; }
+  const parsed = storedContext.safeParse(data);
+  if (!parsed.success) return false;
+  const { subject, match, openWork } = parsed.data;
+  if (!subject) return !product && match === "none" && openWork.status === "unknown";
+  if (subject.app !== app || (product ? product !== subject.id || match !== "explicit" : match !== "advisory")) return false;
+  return isDeepStrictEqual(await currentAgentWork(tx, project, subject), openWork);
+}
+
 // Read-only chat has no workflow column. Keep the freshness stamp outside
 // the prompt and strip it before release. Earlier answers remain readable.
 const chatStamp = /^dearbuild-read-v1 ([0-9a-f]{64})\n/;
@@ -246,8 +271,12 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       task.options = {...task.options, mode:"review", push:false};
     }
   }
-  if (task?.guidance) {
-    requireCurrent(task.guidance.version === await guidanceVersion(tx, o.projectId, input.app, last?.productId ?? input.product?.id ?? null));
+  if (task?.guidance && !await currentContext(tx, o.projectId, input.app, last?.productId ?? input.product?.id ?? null,
+    evidence, task.guidance.version)) {
+    // A concurrent job can start after the previous result was recorded.
+    // Preserve that receipt. The next read will require a new review.
+    if (automatic) return;
+    throw new ChatConflict();
   }
   if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && task?.revising) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
@@ -432,9 +461,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const canReplan = newest?.status === "blocked" && latest && revisionRequest(latest, true) &&
       !!(await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn" WHERE id=${newest.id}::uuid
         AND "t3Thread" IS NULL AND "t3Run" IS NULL AND status IN ('queued','blocked')`).length;
-    if (latest?.guidance && latest.result && latest.stage !== "ship") {
+    if (newest && latest?.guidance && latest.result && latest.stage !== "ship") {
       const item = threads.find(t => t.id === selected);
-      if (item && latest.guidance.version !== await guidanceVersion(tx, project, item.app, item.productId))
+      if (item && !await currentContext(tx, project, item.app, item.productId, newest.evidence, latest.guidance.version))
         latest.guidanceChanged = true;
     }
     // A long T3 run can have hundreds of status reads. Rebuild the release
@@ -540,8 +569,8 @@ export async function relayChat(input: RelayRequest, config: Policy) {
             } else {
               answers = inquiryAnswers.parse((turn.workflow as {pendingReply?: unknown}).pendingReply);
               requireCurrent(validAnswers(previous.fields,answers));
-              if (turn.workflow.guidance) requireCurrent(turn.workflow.guidance.version ===
-                await guidanceVersion(tx,project,turn.app,turn.productId));
+              if (turn.workflow.guidance) requireCurrent(await currentContext(tx, project, turn.app, turn.productId,
+                turn.evidence, turn.workflow.guidance.version));
               prompt = {...previous,status:"released"};
             }
           }
@@ -562,9 +591,8 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       if (turn.workflow?.stage === "ship")
         await requireReleaseHistory(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow.head, input.thread);
       const guidance = turn.workflow?.guidance;
-      const stamp = !turn.workflow && chatStamp.exec(turn.evidence);
-      if (guidance || stamp) requireCurrent((guidance?.version ?? (stamp && stamp[1])) ===
-        await guidanceVersion(tx, project, turn.app, turn.productId));
+      const expected = turn.workflow ? guidance?.version : chatStamp.exec(turn.evidence)?.[1];
+      if (expected) requireCurrent(await currentContext(tx, project, turn.app, turn.productId, turn.evidence, expected));
       if (turn.ordinal > 1) {
         const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
           WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
@@ -600,7 +628,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       completed = { ...w, delegation, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     if (completed?.guidance && completed.stage !== "ship" &&
-        completed.guidance.version !== await guidanceVersion(tx, project, turn.app, turn.productId))
+        !await currentContext(tx, project, turn.app, turn.productId, turn.evidence, completed.guidance.version))
       completed.guidanceChanged = true;
     await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='answered', answer=${input.answer},workflow=${completed ? JSON.stringify(completed) : null}::jsonb,
       "t3Run"=${input.run},updated=clock_timestamp() WHERE id=${turn.id}::uuid`;
