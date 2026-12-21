@@ -339,6 +339,15 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.deepEqual(recorded.thread.turns.map((t: {workflow:{stage:string}}) => t.workflow.stage), ["plan","implement","verify","push"]);
   assert.deepEqual(recorded.models, [model]);
   assert.equal(recorded.changes.find((row:{revision:string}) => row.revision === d).state,"pushed");
+  await page.reload();
+  await button("Home").click();
+  const active = page.getByRole("region",{name:"Active tasks"});
+  await active.getByRole("button",{name:/Update the layout.*Review plan and models/}).click();
+  await button("Approve plan and models").waitFor();
+  await button("Work").click();
+  await active.getByRole("button",{name:/Make a verified change.*Review deployment request/}).waitFor();
+  assert.equal(await active.getByText("Research something else").count(),0);
+  assert.equal(await relay(poll),null);
   const release = { ...stale, threadId: third.conversation, turnId:randomUUID(),
     previous:recorded.thread.turns.at(-1).id, question:"Request deployment · "+d.slice(0,9), task:{stage:"ship",head:d} };
   process.env.DEARBUILD_CHAT_TASKS_ENABLED = "0";

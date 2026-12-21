@@ -13,7 +13,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 type OwnerChatProps = {
   contextRequest?: number;
-  navigate?: (view: "chats" | "settings") => void;
+  navigate?: (view: "chats" | "settings" | "work") => void;
   view: "home" | "chats" | "settings" | "work";
   app?: Edition;
   product?: LookupProduct;
@@ -203,7 +203,33 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
   </>;
 
-  if (view === "work") return session.snapshot?.changes ? <RecentChanges
+  const tasks = (session.snapshot?.threads ?? []).filter(t => t.task && t.task.state !== "done" &&
+    (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
+    .sort((a,b) => b.updated.localeCompare(a.updated));
+  const taskList = navigate && tasks.length > 0 && <section aria-label="Active tasks" className={view === "work" ? panel : "border-t border-form-line pt-3"}>
+    <h3 className="font-semibold">Active tasks</h3>
+    <ul className="divide-y divide-form-line" aria-live="polite">
+      {tasks.slice(0, view === "home" ? 2 : 50).map(t => <li key={t.id}>
+        <button type="button" className="flex w-full flex-wrap items-center justify-between gap-x-3 py-2 text-left text-sm"
+          disabled={!!session.busy} onClick={() => {
+            focusDetail.current = true;
+            setSelection(t);
+            navigate("chats");
+            void session.read(t.id);
+          }}>
+          <span className="min-w-0 grow basis-36 truncate text-left">{t.title}</span>
+          <span className={t.task?.state === "attention" ? "font-semibold text-form-accent" : "text-form-muted"}>
+            {t.task?.label}
+          </span>
+        </button>
+      </li>)}
+    </ul>
+    {view === "home" && tasks.length > 2 && <FormButton size="sm" onClick={() => navigate("work")}>
+      See all {tasks.length} active tasks
+    </FormButton>}
+  </section>;
+
+  if (view === "work") return <>{taskList}{session.snapshot?.changes && <RecentChanges
     changes={session.snapshot.changes.filter(c => !app || c.app === "both" || c.app === app)}
     open={id => {
       const chat = session.snapshot?.threads.find(t => t.id === id);
@@ -216,7 +242,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
         navigate?.("chats");
         void session.read(id);
       }
-    }} /> : null;
+    }} />}</>;
 
   if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
     <div className="flex items-start gap-2.5 sm:gap-3">
@@ -270,7 +296,8 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
       </Chip>}
     </Composer>
     {notices}
-    {navigate && !homeLatest && !!session.snapshot?.threads.length &&
+    {taskList}
+    {navigate && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <span className="text-form-muted">Recent chats</span>
         {session.snapshot.threads.filter(t => !app || t.app === app).slice(0, 3).map(t =>
@@ -410,7 +437,7 @@ export function OwnerChat({ contextRequest = 0, navigate, view, app, product, dr
     {conversations.length > 0 ? <ul ref={chatList} role="list" className="divide-y divide-form-line">
       {conversations.map(chat => <li key={chat.id}>
         <ListRowButton className="w-full text-left" symbol={<MessageSquare aria-hidden="true" />} title={chat.title}
-          sub={`${editionName[chat.app]} · ${chat.model}`}
+          sub={`${editionName[chat.app]} · ${chat.task?.label ?? chat.model}`}
           time={<time dateTime={chat.updated} className="hidden sm:inline">{dateFormat.format(new Date(chat.updated))}</time>}
           disabled={!!session.busy}
           onClick={() => {

@@ -26,6 +26,7 @@ const turn = z.object({
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null));
 const summary = z.object({
   id: uuid, title: z.string().min(1).max(200), app: edition, productId: id.nullable(),
+  task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]) }).strict().optional(),
   model: chatModel, updated: z.string().datetime(),
 }).strict();
 export const chatSnapshot = z.object({

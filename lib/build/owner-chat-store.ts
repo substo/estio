@@ -68,6 +68,33 @@ async function productCurrent(tx: Tx, t: Pick<Turn, "projectId" | "productId" | 
   const p = confirmedProductSubject(t.projectId, row);
   return p.app === t.app || p.app === "both";
 }
+// List items describe the last turn. Only a fresh read can authorize an action.
+function taskStatus(value: Turn["workflow"], status: string) {
+  if (!value) return;
+  const w = workflow.parse(value);
+  const attention = (label: string) => ({state:"attention", label});
+  if (status === "blocked") return attention("Stopped before delivery");
+  if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
+  if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
+  if (status === "sending") {
+    if (w.waiting) return attention("Check T3 on the Mac for input");
+    if (w.paused) return {state:"running",label:"Pausing after this step"};
+    const step = w.stage === "implement" ? "Implementing step " + (w.index+1) + " of " + w.steps.length
+      : ({plan:"Planning",verify:"Verifying",push:"Pushing branch",ship:"Requesting release"})[w.stage];
+    return {state:"running", label:step};
+  }
+  if (w.declined) return {state:"done", label:"Plan declined"};
+  if (w.result?.question) return attention("Answer a question");
+  if (w.paused) return attention("Paused · Revise the plan");
+  if (w.guidanceChanged || w.guidance?.review) return attention("Check product guidance");
+  if (!w.result?.ok) return attention(w.stage === "verify" ? "Check failed · Review findings" : "Check the stopped task");
+  if (w.stage === "ship") return {state:"done",label:"Release requested"};
+  if (w.stage === "push") return attention("Review deployment request");
+  if (w.stage === "verify") return attention("Review branch push");
+  if (w.stage === "plan") return attention("Review plan and models");
+  return attention("Review the next step");
+}
+
 function scope(o: Identity) {
   return Prisma.sql`"projectId" = ${o.projectId} AND "userId" = ${o.userId} AND "ownerVersion" = ${o.ownerVersion}::uuid`;
 }
@@ -239,10 +266,16 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
     const selected = input.action !== "list" ? input.threadId : null;
-    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date }[]>`
-      SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated FROM (
-        SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last
+    const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date; currentTask: Turn["workflow"]; delivery: string }[]>`
+      SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated, "currentTask", delivery FROM (
+        SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
+          first_value(workflow) OVER latest AS "currentTask",
+          first_value(CASE
+            WHEN status='queued' AND created < clock_timestamp()-interval '2 minutes' THEN 'blocked'
+            WHEN status='sending' AND updated < clock_timestamp()-interval '15 minutes' THEN 'uncertain'
+            ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
+        WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1 ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 50`;
     const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow">[]>`
       SELECT id,question,answer,created,workflow,CASE
@@ -265,7 +298,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
       online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent } : {}),
-      threads: threads.map(t => ({ ...t, updated: t.updated.toISOString() })),
+      threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
+        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery) : undefined })),
       thread: selected ? { id: selected, turns: turns.map(t => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString() })) } : null
     });
   }, { timeout: 8000 }).catch(error => {

@@ -85,7 +85,7 @@ function PanelContent({ data }: { data: OwnerPanel }) {
     case "home": {
       const review = data.attention.items.length > 0;
       const blocked = data.blockers.items.length > 0;
-      if (!review && !blocked) return <p className="text-sm text-form-muted">No work needs your attention.</p>;
+      if (!review && !blocked) return <p className="text-sm text-form-muted">No other results or blockers to review.</p>;
       return <div className={`grid min-w-0 items-start gap-3 [overflow-wrap:anywhere] ${review && blocked ? "md:grid-cols-2" : ""}`}>
         {review && <WorkLane lane="attention" data={data.attention} home />}
         {blocked && <WorkLane lane="blockers" data={data.blockers} home />}
@@ -115,7 +115,7 @@ const lanes = {
 const workLabels: Record<PanelWorkItem["status"], string> = {
   proposed: "Proposal to review",
   review: "Result to review",
-  "external-review": "External result to review",
+  "external-review": "External work · View result",
   approved: "Queued",
   working: "Recorded as running",
   stopping: "Stop requested",
@@ -159,7 +159,7 @@ function WorkLane({ lane, data, home }: {
   lane: keyof typeof lanes; data: { items: PanelWorkItem[]; more: boolean }; home?: boolean;
 }) {
   const { title, icon, empty, theme } = lanes[lane];
-  return <Tile title={lane === "attention" && home ? "Ready for review" : title} icon={icon} theme={theme}>
+  return <Tile title={lane === "attention" && home ? "Work results and proposals" : title} icon={icon} theme={theme}>
     {data.items.length ? <ul className="space-y-2">
       {data.items.map((item, index) => <li key={index}><WorkDetails item={item} /></li>)}
     </ul> : <p className="py-1 text-sm text-form-muted">{empty}</p>}

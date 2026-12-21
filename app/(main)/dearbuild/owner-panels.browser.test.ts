@@ -96,7 +96,7 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
     });
 
     await page.goto(origin + "/dearbuild");
-    await page.getByText("No work needs your attention.").waitFor();
+    await page.getByText("No other results or blockers to review.").waitFor();
     assert.equal(await page.getByRole("heading", { name: "Home", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Refresh", exact: true }).count(), 0);
 
