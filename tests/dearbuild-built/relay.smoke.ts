@@ -19,7 +19,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.ok(existsSync(".next/BUILD_ID"));
   const { db, sql, url } = await buildTestDatabase(t, "/opt/homebrew/opt/postgresql@17/bin");
   for (const migration of ["20261220120000_dearbuild_owner_chat","20261220130000_dearbuild_chat_tasks",
-      "20261221140000_dearbuild_task_preferences"]) {
+      "20261221140000_dearbuild_task_preferences","20261221170000_dearbuild_chat_input"]) {
     sql("-f", "prisma/migrations/" + migration + "/migration.sql");
   }
 
@@ -106,7 +106,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal(readiness.status,200);
   assert.match(readiness.cache ?? "",/no-store/);
   assert.deepEqual(JSON.parse(readiness.data),{
-    buildId,taskProtocol:2,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
+    buildId,taskProtocol:2,supportsAskInput:true,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
   });
   assert.equal(await db.buildChatRelay.count(),0);
   // Use the Mac poller with a short catalog. Only a task model is online.

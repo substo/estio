@@ -531,6 +531,15 @@ function installOwnerWorkflow(db, all) {
         SELECT "projectId","userId","reviewVersion",'{"mode":"review"}' FROM "BuildProjectMember"`);
     }
   }
+  const input = migration("20261221170000_dearbuild_chat_input");
+  if (db === "populated") {
+    const before = snapshot(db, all, false);
+    rejected(db, fs.readFileSync(input,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+    assert.deepEqual(snapshot(db, all, false),before);
+  }
+  apply(db,input);
+  assert.equal(sql(db, 'SELECT count(*) FROM "BuildChatTurn" WHERE "askInput" IS NOT NULL'),"0");
+  if(db === "populated") rejected(db, `UPDATE "BuildChatTurn" SET "askInput"='{}'`, "violates check constraint");
   checkCandidate(db);
 }
 
@@ -657,7 +666,9 @@ function recoveryDrill() {
       model,policy,question,evidence,status,claim)
     SELECT gen_random_uuid(),"projectId","userId","reviewVersion",'fixture',gen_random_uuid(),1,'estio',
       'model','fixture','question','evidence',state,CASE WHEN state='sending' THEN gen_random_uuid() END
-      FROM "BuildProjectMember" CROSS JOIN (VALUES ('queued'),('sending')) AS s(state)`);
+      FROM "BuildProjectMember" CROSS JOIN (VALUES ('queued'),('sending')) AS s(state);
+    UPDATE "BuildChatTurn" SET "askInput"='{"waiting":true,"pendingReply":["temporary"]}' WHERE status='sending';
+    UPDATE "BuildChatTurn" SET workflow='{"waiting":true,"pendingReply":["temporary"],"stage":"plan"}' WHERE status='queued'`);
   run("pg_dump", "-Fc", "-f", "database.dump", "archived");
   const toc = run("pg_restore", "--list", "database.dump") + "\n";
   const list = path.join(root, "database.toc");
@@ -696,6 +707,8 @@ function recoveryDrill() {
     assert.equal(sql("recovery", "SELECT count(*) FROM " + table), "0");
   }
   assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE status='uncertain' AND claim IS NULL`), "2");
+  assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE "askInput" IS NOT NULL OR workflow ? 'pendingReply'`),"0");
+  assert.equal(sql("recovery", `SELECT count(*) FROM "BuildChatTurn" WHERE workflow='{"stage":"plan"}'`),"1");
   expectFailure("already exists");
   console.log("Private restore retained history, closed grants and suppressed replay");
 }

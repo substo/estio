@@ -1,4 +1,4 @@
-import { inquiryRef, inquiryAnswers } from "./chat-inquiry";
+import { inquiryRef, inquiryAnswers, inquiryView } from "./chat-inquiry";
 import { z } from "zod";
 import { libraryCheck } from "./library-check-api";
 import { unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
@@ -6,6 +6,7 @@ import { id, productName } from "./contract";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
 const edition = z.enum(["estio", "substo"]);
+export function askLaunchTitle(conversation:string) { return "DearBuild · " + conversation.slice(0,8); }
 export const chatModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 export const chatProduct = z.object({ id, revision: z.number().int().positive().max(2147483647) }).strict();
 const prose = (limit: number) => z.string().max(limit).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s));
@@ -61,13 +62,17 @@ export const chatGuidance = z.object({
     value.rules.some(rule => rule.kind==="decision" && rule.app===value.check!.scope &&
       rule.decision.recordId===value.check!.decision.recordId && rule.decision.revision===value.check!.decision.revision &&
       rule.feedback.recordId===value.check!.feedback.recordId && rule.feedback.revision===value.check!.feedback.revision))));
+const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
 const turn = z.object({
+  askInput:askInput.optional(),
   canReplan: z.literal(true).optional(),
   guidance:chatGuidance.optional(),
   id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),
-}).strict().refine(t => (t.status === "answered") === (t.answer !== null));
+}).strict().refine(t => (t.status === "answered") === (t.answer !== null) &&
+  (!t.askInput || (!t.workflow && t.status === "sending")));
 const summary = z.object({
+  askWaiting:z.enum(["answer","native","submitted"]).optional(),
   id: uuid, title: z.string().min(1).max(200), app: edition, productId: id.nullable(),
   task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]) }).strict().optional(),
   model: chatModel, updated: z.string().datetime(),

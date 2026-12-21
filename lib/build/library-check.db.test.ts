@@ -21,6 +21,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   await web.publish(release,previous);
   sql("-f","prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f","prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
+  sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-c",`INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','owner','OWNER')`);
   const item=pilotCatalog.features.find(f=>f.name==="Import video")!;
   const spec = pilotNodeSpec(item,"owner",new Date().toISOString());

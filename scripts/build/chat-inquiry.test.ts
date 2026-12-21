@@ -31,7 +31,7 @@ function setup() {
 test("a native approval, extra request or another assignment never discloses a question", async()=>{
   for (const mismatch of [{pendingQuestionRequestIds:undefined},{pendingRequestCount:2},{activeRunId:"other"},
     {latestRunId:"other"},{projectId:"other"},{threadId:"other"},{branch:"other"},{worktreePath:"other"},
-    {model:"other"},{runCount:1},{runtimeMode:"full-access"},{status:"completed"},{settled:true}]) {
+    {interactionMode:"plan"},{model:"other"},{runCount:1},{runtimeMode:"full-access"},{status:"completed"},{settled:true}]) {
     const {open,values}=setup();
     Object.assign(values.thread,mismatch);
     assert.equal(await open(),undefined);

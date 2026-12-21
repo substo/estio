@@ -26,7 +26,7 @@ export const relayHttpRequest = z.union([chatRelayRequest, preflightRequest]);
 export const buildId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const count = z.number().int().nonnegative();
 export const preflightResult = z.object({
-  buildId: buildId.nullable(), taskProtocol: z.literal(2),
+  buildId: buildId.nullable(), taskProtocol: z.literal(2), supportsAskInput: z.literal(true),
   models: z.array(chatModel).max(16), routes: z.array(route).max(6),
   queued: count, sending: count, expired: count,
 }).strict();

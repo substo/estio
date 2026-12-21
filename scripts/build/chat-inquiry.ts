@@ -5,14 +5,14 @@ import { inquiryAnswers, inquiryOffer, validAnswers } from "../../lib/build/chat
 type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
 type Target = {
   thread:string; run:string; model:string; count:number; branch:string;
-  checkout:string; projectId:string; turn:string;
+  checkout:string; projectId:string; turn:string; askOnly?:true;
 };
 
 const key = z.string().regex(/^[^\s\x00-\x1f]{1,500}$/);
 const detail = z.object({
   thread:z.object({
     threadId:key, projectId:key, activeRunId:key, latestRunId:key, model:key,
-    runtimeMode:z.literal("approval-required"), interactionMode:z.literal("default"),
+    runtimeMode:z.literal("approval-required"), interactionMode:z.enum(["default","plan"]),
     providerInstanceId:z.literal("codex"), parentThreadId:z.null(), status:z.literal("waiting"),
     archived:z.literal(false), settled:z.literal(false), snoozed:z.literal(false),
     worktreePath:z.string(), branch:z.string(), runCount:z.number().int(),
@@ -38,7 +38,7 @@ async function observe(target:Target, call:Call) {
   const {thread:t}=detail.parse(await call("t3_thread_read",{
     threadId, view:"messages", limit:1, runLimit:1, maxCharsPerItem:1,
   }));
-  if (t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==target.run ||
+  if (t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==target.run ||
       t.latestRunId!==target.run || t.model!==target.model || t.runCount!==target.count ||
       t.worktreePath!==target.checkout || t.branch!==target.branch) return;
   const [requestId]=t.pendingQuestionRequestIds;

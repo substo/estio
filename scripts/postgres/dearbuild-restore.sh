@@ -87,6 +87,15 @@ BEGIN
  -- A restored snapshot cannot prove whether T3 accepted later work.
  IF to_regclass('public."BuildChatTurn"') IS NOT NULL THEN
    UPDATE public."BuildChatTurn" SET status='uncertain', claim=NULL WHERE status IN ('queued','sending');
+   IF EXISTS (SELECT FROM pg_attribute WHERE attrelid='public."BuildChatTurn"'::regclass
+              AND attname='askInput' AND NOT attisdropped) THEN
+     UPDATE public."BuildChatTurn" SET "askInput"=NULL WHERE "askInput" IS NOT NULL;
+   END IF;
+   IF EXISTS (SELECT FROM pg_attribute WHERE attrelid='public."BuildChatTurn"'::regclass
+              AND attname='workflow' AND NOT attisdropped) THEN
+     UPDATE public."BuildChatTurn" SET workflow=workflow-'inquiry'-'pendingReply'-'waiting'
+       WHERE status='uncertain' AND workflow IS NOT NULL;
+   END IF;
    DELETE FROM public."BuildChatRelay";
  END IF;
  DELETE FROM public."BuildReviewTicket";

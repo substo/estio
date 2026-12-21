@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { chatAnswer, chatModel } from "../../lib/build/owner-chat-api";
+import { askLaunchTitle, chatAnswer, chatModel } from "../../lib/build/owner-chat-api";
 import { chatAssignment, chatPrompt, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
@@ -176,7 +176,7 @@ async function destination(config: Connection, call: Call, task: Assignment, bin
   writePrivateJson(file, { reserved: task.id }, "create");
   const launch = z.object({ projectId: key, threadId: key, runId: z.null(), modelSelection: z.object({ instanceId: z.literal(provider), model: chatModel }) })
     .parse(await call("t3_thread_launch", {
-      ...modes, clientRequestId: "dearbuild-open-" + task.conversation, title: "DearBuild · " + task.conversation.slice(0, 8),
+      ...modes, clientRequestId: "dearbuild-open-" + task.conversation, title: askLaunchTitle(task.conversation),
       projectId: config.projectId, modelSelection: { instanceId: provider, model },
       workspaceStrategy: { type: "existing_worktree", worktreePath: config.checkout },
     }));
@@ -345,19 +345,22 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
         await observe(call("t3_thread_wait", { threadId: thread, runId: run, timeoutMs: 10000,
           untilDelegatedWorkSettled: true })));
-      if (result.timedOut || (w && result.runId === run && result.status === "waiting")) {
+      if (result.timedOut || (result.runId === run && result.status === "waiting")) {
         const waiting=result.status==="waiting" && result.runId===run;
-        const question=waiting && w && ["plan","implement","verify"].includes(w.stage)
+        if (waiting && !w) verify(JSON.stringify(checkoutBinding(project)) === JSON.stringify(start));
+        const question=waiting && (!w || ["plan","implement","verify"].includes(w.stage))
           ? await inspectInquiry({turn:ticket.id,thread,run,model:task.model,count,
+              ...(w ? {} : {askOnly:true}),
               checkout:project.checkout,branch:start.branch,projectId:project.projectId},call) : undefined;
-        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w ? {waiting} : {}),
+        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w || waiting ? {waiting} : {}),
           ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) }));
         if (question && receipt && typeof receipt==="object" && "answers" in receipt &&
             !attempted.has(question.offer.ref)) {
           attempted.add(question.offer.ref);
           active?.save({...running,attempted:[...attempted]});
           // Never send a second response, even if the acknowledgement is lost.
-          const matched=await verifySelection(call,thread,w!.route).then(()=>true,()=>false);
+          const matched=w ? await verifySelection(call,thread,w.route).then(()=>true,()=>false)
+            : JSON.stringify(checkoutBinding(project)) === JSON.stringify(start);
           if (matched && await question.respond(receipt).catch(()=>false)) continue;
         }
         if (!result.timedOut) await sleep(10000);

@@ -4,7 +4,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { reviewFixture, origin } from "./review-authority.test.fixture";
-import { chatSnapshot } from "./owner-chat-api";
+import { chatSnapshot,releaseReadHeader } from "./owner-chat-api";
 import { runChatPoll } from "../../scripts/build/owner-chat-bridge";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -51,8 +51,10 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal((await worker(relayRequest(probe,"bad"))).status,404);
   for (const bad of [{taskProtocol:1},{planner:false},{claim:randomUUID()},{question:"private"},{routes:["unknown"]}])
     assert.equal((await worker(relayRequest({...probe,...bad}))).status,400);
+  assert.equal((await worker(relayRequest(probe))).status,409);
+  sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   const idle = await relay(probe);
-  assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,models:[model],routes:[],queued:0,sending:0,expired:0});
+  assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,supportsAskInput:true,models:[model],routes:[],queued:0,sending:0,expired:0});
   assert.equal(await db.buildChatRelay.count(),0);
   assert.equal((await worker(relayRequest(poll, "bad"))).status, 404);
   assert.equal((await POST(req({ ...list, projectId: "outside" }))).status, 400);
@@ -162,8 +164,48 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   assert.equal((await POST(req({ ...follow, previous: null }))).status, 409);
   assert.equal((await query(follow)).thread?.turns.length, 2);
   const checkpoint = dir + "/pending-chat-finish.json";
-  let attempts = 0;
-  await assert.rejects(runChatPoll(config,call,async input => {
+  let attempts = 0, responses = 0, offered = false;
+  const questionId = "private-phone-choice";
+  const waitingCall = async (tool:string,args:Record<string,unknown>)=>{
+    if(tool==="t3_thread_wait" && !responses) return {timedOut:true,status:"waiting",runId:run};
+    if(tool==="t3_thread_read" && prompts.length===2 && !responses) {
+      const current = await call(tool,args) as {thread:object};
+      return {thread:{...current.thread,status:"waiting",activeRunId:run,pendingRequestCount:1,
+        pendingQuestionRequestIds:[questionId]}};
+    }
+    if(tool==="t3_pending_request") {
+      assert.equal(args.threadId,remote);
+      assert.equal(args.requestId,questionId);
+      if (args.action==="read") return {requestId:questionId,questions:[{
+        header:"Focus",id:"private-field",question:"Which part?",allowCustomAnswer:false,
+        options:[{label:"Import video",description:"",value:"private-value"}],
+      }]};
+      assert.equal(args.action,"respond");
+      assert.deepEqual(args.answers,{"private-field":"private-value"});
+      assert.equal(++responses,1);
+      return {sequence:3};
+    }
+    return call(tool,args);
+  };
+  await assert.rejects(runChatPoll(config,waitingCall,async input => {
+    if(input.action==="heartbeat"){
+      assert.ok(input.inquiry);
+      assert.doesNotMatch(JSON.stringify(input),/private-/);
+      const ack=await relay(input);
+      if (!offered) {
+        offered=true;
+        const answer=req({action:"answer-question",threadId,turnId:follow.turnId,ref:input.inquiry.ref,answers:[[0]]});
+        answer.headers.set(releaseReadHeader,"v2");
+        const response=await POST(answer);
+        assert.equal(response.status,200);
+        const snapshot=chatSnapshot.parse(await response.json());
+        const current=snapshot.thread?.turns.at(-1);
+        assert.equal(current?.askInput?.inquiry?.status,"queued");
+        assert.equal(current?.workflow,undefined);
+        assert.doesNotMatch(JSON.stringify(snapshot),/pendingReply|private-field|private-value/);
+      }
+      return ack;
+    }
     if (input.action !== "finish") {
       assert.notEqual(input.action,"stop");
       return relay(input);
@@ -172,6 +214,9 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
     throw Error("interrupted");
   },secret),/interrupted/);
   assert.equal(attempts,2);
+  assert.equal(responses,1);
+  assert.equal(prompts.length,2);
+  assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:follow.turnId}})).askInput,null);
   assert.equal(readFileSync(checkpoint,"utf8").includes("Answer 2"),false);
   const noCall = async () => { throw Error("Unexpected T3 call during receipt recovery"); };
   await assert.rejects(runChatPoll({...config,projectId:"another-project"},noCall,relay,secret));
@@ -209,7 +254,30 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '16 minutes' WHERE id='${id}'`);
   assert.deepEqual(await relay(resume),{ok:false});
   sql("-c", `UPDATE "BuildChatTurn" SET updated=now() WHERE id='${id}'`);
+  const offer={action:"heartbeat",id,claim,waiting:true,inquiry:{ref:"a".repeat(64),fields:[
+    {title:"Scope",question:"Which screen?",multiple:false,custom:true,options:[]},
+  ]}};
+  const reply=async(ref:string,conversation=original.threadId)=>{
+    const payload=req({action:"answer-question",threadId:conversation,turnId:id,ref,answers:["Library"]});
+    payload.headers.set(releaseReadHeader,"v2");
+    return (await POST(payload)).status;
+  };
+  await relay(offer);
+  assert.equal(await reply(offer.inquiry.ref,threadId),409);
+  assert.equal(await reply(offer.inquiry.ref),200);
+  const changed={...offer,inquiry:{...offer.inquiry,ref:"c".repeat(64)}};
+  assert.deepEqual(await relay(changed),{ok:true});
+  assert.equal(await reply(offer.inquiry.ref),409);
+  assert.equal(await reply(changed.inquiry.ref),200);
+  sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '46 seconds' WHERE id='${id}'`);
+  assert.equal(await reply(changed.inquiry.ref),409);
+  assert.deepEqual(await relay(changed),{ok:true});
+  assert.equal(await reply(changed.inquiry.ref),200);
   sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+  assert.equal(await reply(changed.inquiry.ref),403);
+  assert.equal((await worker(relayRequest(changed))).status,409);
+  await relay({action:"stop",id,claim});
+  assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id}})).askInput,null);
   assert.deepEqual(await relay(resume),{ok:false});
   assert.equal((await POST(req(read))).status, 403);
   assert.equal((await worker(relayRequest({ action: "finish", id, claim, thread: "other", run: "r", answer: "late" }))).status, 409);

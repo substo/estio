@@ -12,6 +12,7 @@ export async function taskWorkspace(t: TestContext, bin: string) {
   const { request, sql, db } = await reviewFixture(t, bin);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
+  sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");

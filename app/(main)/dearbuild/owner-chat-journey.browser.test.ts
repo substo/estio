@@ -2,13 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
+import { releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { open } from "./offline-browser";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
-test("Home sends a question, reload resumes the same chat and revocation clears the workspace", { skip: !bin }, async t => {
+test("Ask only receives one clarification across phone and desktop and clears on revocation", { skip: !bin }, async t => {
   const { request, sql, db } = await reviewFixture(t, bin!);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
+  sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   const model = "test-model", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {
@@ -41,15 +43,23 @@ test("Home sends a question, reload resumes the same chat and revocation clears 
     ["GET /api/build", catalog.GET], ["GET /api/build/owner-panels", panels.GET],
     ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
   ]);
-  const { page } = await open(t, {
-    width: 1366, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
+  let writes = 0;
+  const device = (width:number)=>open(t, {
+    width, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
-      const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(), headers, body: incoming.postData() }));
+      const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
+        headers:{...headers,[releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+      if(incoming.postDataJSON()?.action==="answer-question"){
+        assert.equal(response.status,200);
+        assert.equal(++writes,1);
+        return route.abort("connectionreset");
+      }
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
+  const {page} = await device(390);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Settings").click();
   await page.getByRole("combobox", { name: "Model for new chats" }).selectOption(model);
@@ -63,9 +73,48 @@ test("Home sends a question, reload resumes the same chat and revocation clears 
   const delivery = { id, claim, thread: "fixture-thread" };
   const { prompt } = await relay({ ...delivery, action: "release" });
   assert.match(prompt, /How does the Studio Library work\?$/);
+  const waiting = { id, claim, action:"heartbeat",waiting:true, inquiry:{
+    ref:"b".repeat(64),fields:[{title:"Library",question:"Which part should I explain?",multiple:false,
+      custom:true,options:[{label:"Import video",description:""}]}]
+  }};
+  const answer = {action:"answer-question", threadId:ticket.conversation,turnId:id,
+    ref:waiting.inquiry.ref,answers:[[0]]};
+  const action = (input:unknown,legacy=false)=>chat.POST(request({url:origin+"/api/build/owner-chat",
+    headers:{...headers,[releaseReadHeader]:legacy?null:"v2"},body:JSON.stringify(input)}));
+  await relay(waiting);
+  const old = await action({action:"read",threadId:ticket.conversation},true);
+  assert.doesNotMatch(await old.text(),/askWaiting|askInput|Which part/);
+  assert.equal((await action(answer,true)).status,409);
+  await page.clock.runFor(3500);
+  await page.getByText("Which part should I explain?").waitFor();
+  const {page:desktop} = await device(1366);
+  await desktop.getByRole("button",{name:"Chats",exact:true}).click();
+  await desktop.getByRole("button",{name:/How does the Studio Library/}).click();
+  await desktop.getByText("Which part should I explain?").waitFor();
+  await page.reload();
+  await page.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).click();
+  await page.getByRole("radio",{name:"Import video"}).check();
+  await button("Send answer to T3").press("Enter");
+  await page.getByText(/Answer saved/).waitFor();
+  await desktop.clock.runFor(3500);
+  await desktop.getByText(/Answer saved/).waitFor();
+  assert.equal(await desktop.getByRole("button",{name:"Send answer to T3"}).count(),0);
+  await desktop.close();
+  assert.equal(writes,1);
+  assert.equal((await action(answer)).status,409);
+  assert.doesNotMatch(await (await action({action:"read",threadId:ticket.conversation})).text(),/pendingReply/);
+  assert.deepEqual(await relay(waiting),{ok:true,ref:waiting.inquiry.ref,answers:[[0]]});
+  assert.deepEqual(await relay(waiting),{ok:true});
+  assert.equal((await db.buildChatTurn.findFirstOrThrow()).workflow,null);
+  await relay({action:"heartbeat",id,claim,waiting:true});
+  await page.clock.runFor(3500);
+  await page.getByText("DearBuild · "+ticket.conversation.slice(0,8),{exact:true}).waitFor();
+  assert.equal(await button("Send answer to T3").count(),0);
   await relay({ ...delivery, action: "finish", run: "test-run", answer: "Check the source first." });
   await page.clock.runFor(3500);
   await page.getByText("Check the source first.", { exact: true }).waitFor();
+  assert.equal((await db.buildChatTurn.findFirstOrThrow()).askInput,null);
+  assert.equal(await db.buildChatTurn.count(),1);
   await page.reload();
   await button("Chats").click();
   await page.getByRole("button", { name: /How does the Studio Library/ }).click();

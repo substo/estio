@@ -4802,6 +4802,7 @@ model BuildChatPreference {
 }
 
 model BuildChatTurn {
+  askInput       Json?
   workflow       Json?
   id             String   @id @db.Uuid
   projectId      String

@@ -248,13 +248,14 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           const data = await request({action:"read", threadId},signal);
           apply(data,threadId);
           watchAnswer(threadId,data.thread);
-          const inquiry = data.thread?.turns.at(-1)?.workflow?.inquiry;
+          const latest = data.thread?.turns.at(-1);
+          const inquiry = latest?.workflow?.inquiry ?? latest?.askInput?.inquiry;
           if (inquiry?.ref!==ref || inquiry.status==="open")
-            setNotice("The task changed or your answer was not confirmed. Check the latest question.");
+            setNotice("The conversation changed or your answer was not confirmed. Check the latest question.");
         } catch (readError) {
           if (signal.aborted || isDenied() || disabled(readError)) return;
           setThreads(current=>({...current,[threadId]:null}));
-          setNotice("Couldn’t confirm your answer. Check the task before answering again.");
+          setNotice("Couldn’t confirm your answer. Check the conversation before answering again.");
         }
       }
     },threadId);
