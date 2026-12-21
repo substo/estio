@@ -134,3 +134,11 @@ node --import tsx --test --test-concurrency=1 scripts/build/chat-task-bridge.tes
 The implementation branch is test/dearbuild-phase-1. The release baseline is 0eb3d9889. Review all candidate commits after that baseline. Keep the checkout until reviewed integration. No release, live write or Mac installation is part of these runs.
 
 Verify the owner dashboard and relay as the first release. Keep all additional switches off. Check the phone task and restart path before connecting any new writer. The remaining trust decisions require separate evidence from the running system. In particular, current T3 permissions do not let the relay answer native approval prompts. Keep the canonical keeper in control of deployment.
+
+## Review a release from Home or Chats
+
+Both views show each implemented step and the verification model and checks. Expand **Release steps and risk** for the task branch, base revision, canonical branch, command and operational effects. The checkbox applies to one task commit. The release keeper still owns the canonical merge and deployment. The owner must see the actual integration evidence if the scope changes. A request never proves publication.
+
+The server checks consecutive successful implementation, verification and push receipts before queuing a release request. It repeats that check before releasing the prompt. The receipts must identify one owner, account version, policy, edition and T3 thread. Each operation requires its own run. The verified and pushed commits must match the final edit. The relay still checks the remote task reference.
+
+The focused run passed 33 tests and strict TypeScript for five changed files and imports. At 390 px, Chrome displayed both implementation steps and the skipped device check. The real handler refused a verification receipt from another T3 thread and a receipt for another commit. The test used disposable PostgreSQL and a simulated relay. No real release was requested.

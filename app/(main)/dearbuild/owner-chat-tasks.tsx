@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
-import { missingChildEvidence, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { releaseCheck, taskBranch, missingChildEvidence, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -79,17 +79,18 @@ export function TaskReport({ w }: { w: Workflow }) {
   </div>;
 }
 
-export function TaskAction({ w, choices, disabled, submit, decline, used, stopped }: {
-  used: number; stopped?: boolean;
+type Thread = NonNullable<ChatSnapshot["thread"]>;
+export function TaskAction({ w, choices, disabled, submit, decline, thread, stopped }: {
+  thread: Thread; stopped?: boolean;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string) => void; decline: (head: string) => void;
 }) {
   const [editing, edit] = useState(false);
   const [note, setNote] = useState("");
   const request = revisionRequest(w, stopped);
   const next = stopped ? undefined : nextCommand(w);
-  const hasRoom = (command: Command) => used + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
+  const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
-  const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline}} />;
+  const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread}} />;
   if (!request) return action;
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   if (!editing) return <div className="space-y-2">
@@ -116,7 +117,27 @@ export function TaskAction({ w, choices, disabled, submit, decline, used, stoppe
   </form>;
 }
 
-function NextAction({ w, choices, disabled, submit, decline }: {
+function ReleaseSummary({ thread, proof }: { thread: Thread; proof: NonNullable<ReturnType<typeof releaseCheck>> }) {
+  return <section aria-label="Release review" className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+    <h4 className="font-semibold">Ready to request deployment</h4>
+    <ul className="list-disc space-y-1 pl-4">{proof.edits.map((edit,i) => <li key={i}>{edit.what}</li>)}</ul>
+    <p><strong>{proof.fresh ? "Fresh reviewer" : "Verification"} · {routeLabel(proof.route)}</strong></p>
+    <p className="whitespace-pre-wrap">{proof.checks}</p>
+    <details>
+      <summary className="cursor-pointer">Release steps and risk</summary>
+      <div className="space-y-2 pt-2">
+        <p>Task branch <code>{taskBranch(thread.id)}</code> from <code>{proof.base}</code>.</p>
+        <p>The release keeper checks the exact task commit and integrates it into <code>release/studio-go-live</code>. Other changes may require another approval.</p>
+        <code className="block whitespace-pre-wrap">PRISMA_SCHEMA_SYNC_MODE=migrate-only ./deploy-local-build.sh</code>
+        <p>The script backs up production, builds, uploads and applies pending migrations. Migrations can lock tables. It switches Caddy traffic and checks or restarts PM2 services.</p>
+        <p>A request can stop before publication. Check Recent changes for the serving release. A failed deployment requires a new approval.</p>
+      </div>
+    </details>
+  </section>;
+}
+
+function NextAction({ w, choices, disabled, submit, decline, thread }: {
+  thread: Thread;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command) => void; decline: (head: string) => void;
 }) {
   const next = nextCommand(w);
@@ -126,6 +147,9 @@ function NextAction({ w, choices, disabled, submit, decline }: {
     ? <p role="status">Release requested. Check Recent changes for publication evidence.</p> : null;
   const model = picked ?? ("route" in next ? next.route : w.route);
   const deploying = next.stage === "ship";
+  const proof = deploying ? releaseCheck(thread.turns) : undefined;
+  if (deploying && (!proof || proof.head !== next.head))
+    return <p role="status">This chat lacks matching implementation, verification or push results. Deployment is unavailable.</p>;
   const approvePlan = next.stage === "implement" && !!next.approve;
   const available = choices.includes(model) && (w.stage !== "plan" || !w.modelPlan ||
     plannedRoutes(w.modelPlan).every(r => choices.includes(r)));
@@ -137,6 +161,7 @@ function NextAction({ w, choices, disabled, submit, decline }: {
     {approvePlan && <p>Approve all listed steps, local commits and verification. Push and deployment each need separate approval.</p>}
     {!approvePlan && next.stage === "implement" && <p>Run tests and commit the approved step locally.</p>}
     {next.stage === "verify" && <p>Review the complete change with {routeLabel(model)} in this conversation.</p>}
+    {proof && <ReleaseSummary thread={thread} proof={proof} />}
     {deploying && <label className="flex items-start gap-2"><input type="checkbox" checked={approved}
       onChange={e => approve(e.target.checked)} />
       <span className="min-w-0 [overflow-wrap:anywhere]">I approve one guarded production release request for <code>{next.head}</code>.</span>

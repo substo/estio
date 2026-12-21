@@ -175,7 +175,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       await page.getByText(/This step can finish/).waitFor();
       await relay({ action:"heartbeat", id, claim, waiting:false });
     }
-    const result: Report = { ok, what: "Completed " + stage, why: "Benefit", how: "Method", checks: "Tests",
+    const result: Report = { ok, what: "Completed " + stage, why: "Benefit", how: "Method",
+      checks: stage === "verify" ? "Phone and desktop passed. Physical device check skipped." : "Tests",
       steps: [] };
     if (stage === "plan" && !ok) {
       assert.match(prompt, /one short question/);
@@ -323,9 +324,25 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.getByText("Waiting for the Mac…").waitFor();
   const push = await complete("push",b);
   await page.clock.runFor(3500);
+  const releaseReview = page.getByRole("region", {name:"Release review"});
+  await releaseReview.getByText("Phone and desktop passed. Physical device check skipped.").waitFor();
+  assert.equal(await releaseReview.getByText("Completed implement").count(),2);
+  await releaseReview.locator("summary").press("Enter");
+  await releaseReview.getByText("PRISMA_SCHEMA_SYNC_MODE=migrate-only ./deploy-local-build.sh").waitFor();
+  assert.ok((await releaseReview.innerText()).includes("t3/dearbuild-" + first.conversation));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.equal(await button("Request deployment").isDisabled(), true);
   assert.equal(await relay(poll), null);
   assert.equal((await post({...stale,previous:push.id,task:{stage:"ship",head:a}})).status,409);
+  // An old browser can still submit a previously displayed request. Recheck
+  // the exact receipt and T3 thread on the server before creating any turn.
+  const deploy = { ...stale, previous: push.id, question: "Request deployment · " + b.slice(0,9), task: {stage:"ship",head:b} };
+  sql("-c", `UPDATE "BuildChatTurn" SET "t3Thread"='unrelated' WHERE id='${review.id}'`);
+  assert.equal((await post(deploy)).status,409);
+  sql("-c", `UPDATE "BuildChatTurn" SET "t3Thread"='${thread}', workflow=jsonb_set(workflow,'{head}','"${a}"') WHERE id='${review.id}'`);
+  assert.equal((await post(deploy)).status,409);
+  sql("-c", `UPDATE "BuildChatTurn" SET workflow=jsonb_set(workflow,'{head}','"${b}"') WHERE id='${review.id}'`);
+  assert.equal(await relay(poll),null);
   await page.getByRole("checkbox", { name: /I approve one guarded/ }).check();
   await button("Request deployment").click();
   await page.getByText("Waiting for the Mac…").waitFor();

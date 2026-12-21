@@ -168,6 +168,28 @@ export function taskText(w: Workflow) {
     labels[w.stage] + " · " + w.head?.slice(0, 9);
 }
 export function taskBranch(conversation: string) { return "t3/dearbuild-" + conversation; }
+// Use the last uninterrupted implementation sequence. A revision or another
+// attempt must never borrow a previous verification or push receipt.
+type Receipt = { status: string; workflow?: Workflow | null };
+export function releaseCheck(turns: readonly Receipt[]) {
+  const pushed = turns.at(-1)?.workflow;
+  const verified = turns.at(-2)?.workflow;
+  if (!pushed?.head || !pushed.base || pushed.stage !== "push" || !pushed.steps.length ||
+      verified?.stage !== "verify" || turns.length < pushed.steps.length + 2 ||
+      nextCommand(pushed)?.stage !== "ship" || nextCommand(verified)?.stage !== "push") return;
+  const tail = turns.slice(-pushed.steps.length - 2);
+  if (tail.some(({ status, workflow: w }) => status !== "answered" || !w?.result?.ok ||
+      w.base !== pushed.base || w.guidance?.version !== pushed.guidance?.version ||
+      w.steps.length !== pushed.steps.length || w.steps.some((step,i) =>
+        step.title !== pushed.steps[i].title || step.difficulty !== pushed.steps[i].difficulty))) return;
+  const edits = tail.slice(0, -2).map(t => t.workflow!);
+  if (verified.head !== pushed.head || edits.at(-1)?.head !== pushed.head ||
+      edits.some((w,i) => w.stage !== "implement" || w.index !== i || !w.head ||
+        nextCommand(w)?.stage !== (i === edits.length - 1 ? "verify" : "implement"))) return;
+  return { head: pushed.head, base: pushed.base, edits: edits.map(w => w.result!),
+    route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
+}
+
 export function reportText(result: Report) {
   return [result.what, result.why, result.how, result.checks, ...(result.question ? [result.question] : []), ...result.steps.map((s, i) => (i + 1) + ". " + s.title)].join("\n");
 }

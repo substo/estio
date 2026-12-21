@@ -12,7 +12,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
-import { missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { releaseCheck, missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -182,6 +182,23 @@ async function guidanceVersion(tx: Pick<Tx,"$queryRaw">, project: string, app: T
 // Read-only chat has no workflow column. Keep the freshness stamp outside
 // the prompt and strip it before release. Earlier answers remain readable.
 const chatStamp = /^dearbuild-read-v1 ([0-9a-f]{64})\n/;
+async function requireReleaseHistory(tx: Tx, owner: Identity, threadId: string, last: number,
+  policy: string, app: Turn["app"], head: string | undefined, remote?: string) {
+  const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow">[]>`
+    SELECT ordinal,"t3Thread","t3Run",status,workflow FROM "BuildChatTurn"
+    WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
+      AND app=${app} AND policy=${policy} AND ordinal<=${last}
+    ORDER BY ordinal DESC LIMIT 8 FOR SHARE`;
+  const count = (rows[0]?.workflow?.steps.length ?? 0) + 2;
+  const tail = rows.slice(0, count);
+  const thread = remote ?? rows[0]?.t3Thread;
+  requireCurrent(head && thread && count <= 8 && tail.length === count &&
+    tail.every((row,i) => row.ordinal === last-i && row.t3Thread === thread && row.t3Run) &&
+    new Set(tail.map(row => row.t3Run)).size === count);
+  const proof = releaseCheck(tail.reverse().map(row => ({ status: row.status, workflow: workflow.parse(row.workflow) })));
+  requireCurrent(proof && proof.head === head);
+}
+
 type Send = Extract<ChatRequest, { action: "send" }>;
 async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"]) {
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
@@ -217,6 +234,8 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     last.status = "blocked";
   }
   const task = transition(input, last, choices, automatic);
+  if (task?.stage === "ship")
+    await requireReleaseHistory(tx, o, input.threadId, last.ordinal, config.policy, input.app, task.head);
   if (task) requireCurrent((last?.ordinal ?? 0) + turnsNeeded(task) <= conversationLimit);
   if (task?.stage === "plan") {
     requireCurrent(guidance);
@@ -540,6 +559,8 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     }
     if (input.action === "release") {
       requireCurrent(!turn.t3Thread);
+      if (turn.workflow?.stage === "ship")
+        await requireReleaseHistory(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow.head, input.thread);
       const guidance = turn.workflow?.guidance;
       const stamp = !turn.workflow && chatStamp.exec(turn.evidence);
       if (guidance || stamp) requireCurrent((guidance?.version ?? (stamp && stamp[1])) ===

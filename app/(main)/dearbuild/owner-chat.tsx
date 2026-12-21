@@ -345,8 +345,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         <OwnerInquiry key={homeLatest.workflow.inquiry.ref} inquiry={homeLatest.workflow.inquiry}
           disabled={!!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeLatest.workflow!.inquiry!.ref,answers)} />}
       <PauseTask turn={homeLatest} disabled={!!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
-      {homeLatest.workflow && (homeLatest.canReplan || homeLatest.workflow.stage === "plan" && homeLatest.status === "answered") &&
-        <TaskAction used={session.threads[homeThread]!.turns.length} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
+      {homeLatest.workflow && (homeLatest.canReplan || homeLatest.status === "answered") &&
+        <TaskAction thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
@@ -463,7 +463,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
             <OwnerInquiry key={latest.workflow.inquiry.ref} inquiry={latest.workflow.inquiry}
               disabled={!!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latest.workflow!.inquiry!.ref,answers)} />}
           <PauseTask turn={latest} disabled={!!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {(latest.status === "answered" || latest.canReplan) && <TaskAction used={thread.turns.length} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
+          {(latest.status === "answered" || latest.canReplan) && <TaskAction thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
         </> : <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
