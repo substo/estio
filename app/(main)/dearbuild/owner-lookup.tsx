@@ -61,6 +61,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [ruleVersion, setRuleVersion] = useState(0);
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
+  const [taskAttention, setTaskAttention] = useState(false);
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
   const [invalidLink, setInvalidLink] = useState(false);
@@ -234,10 +235,10 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
     }} />;
   const linkState = result?.status === "ready" ? result.value.kind : undefined;
   const workView = view === "home" || view === "work" || view === "playbook" || view === "settings" ? view : undefined;
-  return <OwnerDashboardShell view={view} setView={navigate} app={app} setApp={filter}>
+  return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
+        <OwnerChat onAttention={setTaskAttention} products={products} refreshProducts={refresh} contextRequest={contextRequest} navigate={navigate} view={chatView} app={app} product={product} draft={draft} setDraft={value => {
           if (value === draft) return;
           clearPreviewHistory();
           setPreviewVersion(version => version + 1);

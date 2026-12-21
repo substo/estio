@@ -44,12 +44,13 @@ export function useChatPages(
   read: Read,
   kind: BrowseChats["kind"] | undefined,
   app?: Row["app"],
+  allowOlder = true,
 ) {
   const enabled = snapshot?.threads.length === 50 && kind && (kind === "chats" || !!snapshot.routes);
   const scope = enabled ? kind + "/" + (app ?? "all") : "";
   const [navigation, setNavigation] = useState<{ scope: string; stack: Anchor[] }>({ scope: "", stack: [] });
   const stack = navigation.scope === scope ? navigation.stack : [];
-  const before = stack.at(-1) ?? null;
+  const before = allowOlder ? stack.at(-1) ?? null : null;
   const [result, setResult] = useState<{
     scope: string;
     before: Anchor;
@@ -62,12 +63,12 @@ export function useChatPages(
   const focus = useRef(false);
 
   useEffect(() => {
-    if (scope !== navigation.scope) {
+    if (scope !== navigation.scope || (!allowOlder && navigation.stack.length)) {
       focus.current = false;
       setNavigation({ scope, stack: [] });
       setResult(undefined);
     }
-  }, [scope, navigation.scope]);
+  }, [scope, navigation, allowOlder]);
 
   useEffect(() => {
     if (!scope || !snapshot || !kind) return;

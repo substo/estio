@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
 type Thread = NonNullable<ChatSnapshot["thread"]>;
@@ -30,7 +31,8 @@ class ChatStatus extends Error {
   }
 }
 
-export function useOwnerChatSession() {
+export function useOwnerChatSession(displayed?: string) {
+  const [interrupted, setInterrupted] = useState<string>();
   const { denyAccess, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<ChatSnapshot>();
   const [defaults, setDefaults]=useState<ChatSnapshot["preferences"]>();
@@ -60,7 +62,8 @@ export function useOwnerChatSession() {
       signal.throwIfAborted();
       deadline.signal.throwIfAborted();
       if (isDenied()) throw new Error("DearBuild access denied");
-      if (data.thread && (!("threadId" in input) || data.thread.id !== input.threadId)) {
+      if ((input.action === "browse") !== !!data.page ||
+          (data.thread && (!("threadId" in input) || data.thread.id !== input.threadId))) {
         throw new Error("Unexpected Ask AI conversation");
       }
       return data;
@@ -77,7 +80,10 @@ export function useOwnerChatSession() {
         previous?.changes && previous.threads.some(t=>t.id===data.thread!.id)
       ? {...data,changes:previous.changes,releaseHistoryPartial:previous.releaseHistoryPartial} : data);
     setAvailability("ready");
-    if (id) setThreads(current => ({ ...current, [id]: data.thread }));
+    if (id) {
+      setInterrupted(current => current === id ? undefined : current);
+      setThreads(current => ({ ...current, [id]: data.thread }));
+    }
   }, []);
 
   const disabled = useCallback((error: unknown) => {
@@ -87,6 +93,7 @@ export function useOwnerChatSession() {
     setDefaults(undefined);
     setThreads({});
     setWatch(undefined);
+    setInterrupted(undefined);
     return true;
   }, []);
 
@@ -133,11 +140,31 @@ export function useOwnerChatSession() {
     };
   }, [refresh]);
 
+  // Resume with an authorized read. Returning to the phone must never replay
+  // a send, approval or answer. Explicit actions always take priority.
+  const resume = useCommittedCallback(() => {
+    if (document.hidden || running.current || recovery || availability === "disabled") return;
+    const id = displayed ?? watch?.id;
+    if (id) void read(id);
+    else void refresh();
+  });
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) resume(); };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("online", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", restored);
+      window.removeEventListener("online", resume);
+    };
+  }, [resume]);
+
   // The Mac processes one turn at a time. A long T3 run can outlast the
   // heartbeat, and the answer can arrive before the next availability poll.
   useEffect(() => {
     if (!snapshot || watch || (!snapshot.busy && (snapshot.online || snapshot.thread?.turns.at(-1)?.status !== "answered"))) return;
-    const timer = window.setTimeout(() => { void refresh(); }, 12_000);
+    const timer = window.setTimeout(() => { if (!document.hidden) void refresh(); }, 12_000);
     return () => window.clearTimeout(timer);
   }, [snapshot, refresh, watch]);
 
@@ -156,7 +183,9 @@ export function useOwnerChatSession() {
         if (!data.thread) setNotice("This conversation is unavailable.");
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
+        setInterrupted(id);
         if (error instanceof ChatStatus && error.status === 409) {
+          setWatch(current => current?.id === id ? undefined : current);
           setThreads(current => ({ ...current, [id]: null }));
         }
         setNotice("Couldn’t open this conversation. Check it again.");
@@ -306,21 +335,33 @@ export function useOwnerChatSession() {
     const { id, until } = watch;
     let timer: number;
     let stopped = false;
-    const stop = () => setWatch(current => current === watch ? undefined : current);
+    let failures = 0;
+    const stop = () => {
+      stopped = true;
+      setWatch(current => current === watch ? undefined : current);
+    };
     const tick = async () => {
       if (Date.now() >= until) return stop();
+      if (document.hidden) {
+        timer = window.setTimeout(tick, 12_000);
+        return;
+      }
       await run("poll", async signal => {
         try {
           const data = await request({ action: "read", threadId: id }, signal);
           if (stopped) return;
+          failures = 0;
           apply(data, id);
           if (!isOngoing(data.thread?.turns.at(-1))) stop();
         } catch (error) {
           if (signal.aborted || stopped || isDenied() || disabled(error)) return;
-          stop();
+          setInterrupted(id);
+          if (error instanceof ChatStatus && error.status === 409)
+            setThreads(current => ({...current, [id]:null}));
+          if ((error instanceof ChatStatus && error.status < 500) || ++failures > 3) stop();
         }
       });
-      if (!stopped) timer = window.setTimeout(tick, pollInterval);
+      if (!stopped) timer = window.setTimeout(tick, pollInterval * 2 ** failures);
     };
     timer = window.setTimeout(tick, pollInterval);
     return () => {
@@ -329,6 +370,6 @@ export function useOwnerChatSession() {
     };
   }, [apply, disabled, isDenied, request, run, watch]);
 
-  return { snapshot, request, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
+  return { snapshot, request, interrupted, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend };
 }

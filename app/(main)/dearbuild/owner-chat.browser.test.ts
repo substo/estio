@@ -316,3 +316,41 @@ test("a completed plan rechecks an expired heartbeat once without sending anothe
   assert.equal(count(), 4);
   assert.ok(await page.getByText("Studio header plan", { exact: true }).isVisible());
 });
+
+test("the phone recovers a dropped status read and rechecks access on return without another send", async t => {
+  const { page, button, next, count } = await openChat(t, 390);
+  await (await next("list")).send(snapshot());
+  await page.getByRole("combobox", { name: "Chat edition" }).selectOption("estio");
+  await page.getByRole("combobox", { name: "Ask AI model" }).selectOption(models[0]);
+  const question = page.getByRole("textbox", { name: "Question" });
+  await question.fill(firstQuestion);
+  await button("Send question").click();
+  const sent = await next("send");
+  await sent.send(snapshot(sent.input, [turn(sent.input, null)]));
+  await page.getByText("Waiting for the Mac…").waitFor();
+  await question.fill("Keep this draft");
+  await page.clock.runFor(3500);
+  await (await next("read")).disconnect();
+  await button("Check latest update").waitFor();
+  await page.clock.runFor(4000);
+  assert.equal(count(), 3);
+  await page.clock.runFor(2500);
+  const retry = await next("read");
+  assert.equal(retry.input.threadId, sent.input.threadId);
+  await retry.send(snapshot(sent.input, [turn(sent.input, "The original answer")]));
+  await page.getByText("The original answer", {exact:true}).waitFor();
+  assert.equal(await button("Check latest update").count(), 0);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const back = await next("read");
+  assert.equal(back.input.threadId, sent.input.threadId);
+  await back.send(snapshot(sent.input, [turn(sent.input,"The original answer"),
+    { ...turn(sent.input, "Another device continued"), id: crypto.randomUUID() }]));
+  await page.getByText("Another device continued", {exact:true}).waitFor();
+  assert.equal(await question.inputValue(), "Keep this draft");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await (await next("read")).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await question.count(), 0);
+  assert.equal(await page.getByText("Another device continued").count(), 0);
+  assert.equal(count(), 6);
+});

@@ -86,6 +86,9 @@ test(
     const { page } = await session(390);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.getByRole("textbox", { name: "Question", exact: true }).fill("Do not send this draft");
+    await page.getByText("An Ask AI task needs your attention in Work.").waitFor();
+    assert.match(await button("Work").getAttribute("aria-describedby") ?? "", /.+/);
+    await button("Work").click();
     await page
       .getByRole("region", { name: "Active tasks" })
       .getByRole("button", { name: /Review plan and models/ })

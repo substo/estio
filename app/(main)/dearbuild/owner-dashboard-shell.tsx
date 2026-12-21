@@ -1,7 +1,7 @@
 "use client";
 
 import { BookOpen, Boxes, BriefcaseBusiness, House, Layers3, MessageSquare, Settings } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { FormScope } from "@/components/form";
 import type { LookupEdition } from "./owner-lookup-read";
 import { editionName } from "./talk-selection";
@@ -18,13 +18,15 @@ const destinations = [
 
 export type OwnerView = typeof destinations[number]["id"] | "settings";
 
-export function OwnerDashboardShell({ view, setView, app, setApp, children }: {
+export function OwnerDashboardShell({ view, setView, app, setApp, children, taskAttention }: {
+  taskAttention?: boolean;
   view: OwnerView;
   setView: (view: OwnerView) => void;
   app?: LookupEdition;
   setApp: (app?: LookupEdition) => void;
   children: ReactNode;
 }) {
+  const taskNotice = useId();
   return <FormScope frame className="min-h-dvh bg-form-soft text-form-ink">
     <header className="border-b border-form-line bg-form-surface">
       <div className="mx-auto max-w-7xl px-3 sm:px-7 lg:px-10">
@@ -54,11 +56,15 @@ export function OwnerDashboardShell({ view, setView, app, setApp, children }: {
             </button>
           </div>
         </div>
+        <span className="sr-only" role="status" id={taskNotice}>{taskAttention ? "An Ask AI task needs your attention in Work." : ""}</span>
         <nav aria-label="DearBuild" className="grid grid-cols-5 sm:flex sm:gap-3">
           {destinations.map(({ id, label, icon: Icon }) =>
-            <button key={id} type="button" onClick={() => setView(id)} aria-current={view === id ? "page" : undefined}
+            <button key={id} type="button" aria-describedby={id === "work" && taskAttention ? taskNotice : undefined} onClick={() => setView(id)} aria-current={view === id ? "page" : undefined}
               className="flex min-h-12 flex-col items-center justify-center gap-0.5 border-b-2 border-transparent px-1 text-xs font-medium text-form-muted hover:bg-form-soft hover:text-form-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-form-accent aria-[current=page]:border-form-accent aria-[current=page]:text-form-accent sm:flex-row sm:gap-2 sm:rounded-t-md sm:px-3 sm:text-sm">
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="relative shrink-0" aria-hidden="true">
+                <Icon className="size-4" />
+                {id === "work" && taskAttention && <span className="absolute -right-2 -top-1 size-2.5 rounded-full bg-form-accent ring-2 ring-form-surface" />}
+              </span>
               {label}
             </button>)}
         </nav>

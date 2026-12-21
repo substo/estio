@@ -16,6 +16,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
 type OwnerChatProps = {
+  onAttention?: (needed:boolean) => void;
   products?: LookupProduct[];
   refreshProducts?: () => void;
   contextRequest?: number;
@@ -60,8 +61,12 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
-  const session = useOwnerChatSession();
+export function OwnerChat({ onAttention, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+  const [homeThread, setHomeThread] = useState<string>();
+  const [selection, setSelection] = useState<ChatSummary>();
+  const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
+  const session = useOwnerChatSession(displayed);
+  const staleDetail = !!displayed && session.interrupted === displayed;
   const [mode, setMode] = useState<Mode>("ask");
   const [defaultMode, setDefaultMode] = useState<Mode>("ask");
   const [maxSteps, setMaxSteps] = useState(6);
@@ -74,8 +79,6 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
   const [chosenModel, setChosenModel] = useState("");
   const [localEdition, setLocalEdition] = useState<Edition>();
   const [removedProduct, setRemovedProduct] = useState("");
-  const [homeThread, setHomeThread] = useState<string>();
-  const [selection, setSelection] = useState<ChatSummary>();
   const [replies, setReplies] = useState<Record<string, string>>({});
   const headingRef = useRef<HTMLHeadingElement>(null);
   const chatList = useRef<HTMLUListElement>(null);
@@ -228,6 +231,11 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     : `New chat uses ${currentModel}.`;
 
   const notices = <>
+    {staleDetail && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
+      <p>{session.watching === displayed ? "Connection interrupted. Checking again shortly." :
+        "Couldn’t confirm the latest update. Check again before continuing."}</p>
+      <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(displayed)}>Check latest update</FormButton>
+    </div>}
     {session.recovery && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-form-soft p-3">
       <p role="status" className="text-sm">The send result is unknown. Check the conversation before sending again.</p>
       <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.checkSend()}>Check sent question</FormButton>
@@ -235,9 +243,12 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     {session.notice && <p role="status" className="rounded-xl bg-form-soft p-3 text-sm text-form-body">{session.notice}</p>}
   </>;
 
-  const pages = useChatPages(session.snapshot, session.request,
-    view === "settings" ? undefined : view === "chats" ? "chats" : "active", view === "chats" ? undefined : app);
-  const tasks = pages.rows.filter(t => t.task && t.task.state !== "done" &&
+  const active = useChatPages(session.snapshot, session.request, "active", app, view === "work");
+  const history = useChatPages(session.snapshot, session.request, view === "chats" ? "chats" : undefined);
+  const pages = view === "chats" ? history : active;
+  const needsOwner = active.rows.some(t => (!app || app === t.app) && t.task?.state === "attention");
+  useEffect(() => { onAttention?.(needsOwner); }, [needsOwner, onAttention]);
+  const tasks = active.rows.filter(t => t.task && t.task.state !== "done" &&
     (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
     .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
       b.updated.localeCompare(a.updated));
@@ -357,10 +368,10 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
       </div>
       {homeLatest.status==="sending" && homeLatest.workflow?.inquiry &&
         <OwnerInquiry key={homeLatest.workflow.inquiry.ref} inquiry={homeLatest.workflow.inquiry}
-          disabled={!!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeLatest.workflow!.inquiry!.ref,answers)} />}
-      <PauseTask turn={homeLatest} disabled={!!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
+          disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeLatest.workflow!.inquiry!.ref,answers)} />}
+      <PauseTask turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (homeLatest.canReplan || homeLatest.status === "answered") &&
-        <TaskAction thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
+        <TaskAction thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {homeLatest.workflow?.stage === "ship" && homeLatest.workflow.result?.ok &&
         <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(homeThread)}>Refresh task</FormButton>}
@@ -478,14 +489,14 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         {latest?.workflow ? <>
           {latest.status==="sending" && latest.workflow.inquiry &&
             <OwnerInquiry key={latest.workflow.inquiry.ref} inquiry={latest.workflow.inquiry}
-              disabled={!!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latest.workflow!.inquiry!.ref,answers)} />}
-          <PauseTask turn={latest} disabled={!!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {(latest.status === "answered" || latest.canReplan) && <TaskAction thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
+              disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latest.workflow!.inquiry!.ref,answers)} />}
+          <PauseTask turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
+          {(latest.status === "answered" || latest.canReplan) && <TaskAction thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
         </> : <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}
-          ready={canSend && canReply && replyModelAvailable}
+          ready={!staleDetail && canSend && canReply && replyModelAvailable}
           busy={session.busy?.action === "send" && session.busy.threadId === selection.id} submit={reply} hint={replyHint} />}
       </>}
     </section>;
