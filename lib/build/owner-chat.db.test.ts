@@ -114,11 +114,25 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   }
   const read = { action: "read", threadId };
   let lost = true;
+  // The provider accepted this run before the first heartbeat was lost.
+  // Recovery must not request another prompt, even for an Ask-only chat.
+  await assert.rejects(runChatPoll(config, async(tool,args) => {
+    if(tool==="t3_thread_wait") return {timedOut:true,runId:run,status:"running"};
+    return call(tool,args);
+  }, async input => {
+    if(input.action==="heartbeat") {
+      await relay(input);
+      throw Error("lost heartbeat");
+    }
+    return relay(input);
+  },secret),/lost heartbeat/);
+  assert.equal((await query(read)).thread?.turns[0].status,"sending");
   await runChatPoll(config, call, async input => {
+    assert.ok(input.action==="resume" || input.action==="finish");
     const result = await relay(input);
     if (input.action === "finish" && lost) { lost = false; throw new Error("lost acknowledgement"); }
     return result;
-  });
+  },secret);
   assert.equal((await query(read)).thread?.turns[0].answer, "Answer 1");
   assert.ok(prompts[0].endsWith(question));
   assert.match(prompts[0], /Import video/);
@@ -163,9 +177,20 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
   const release = { action: "release", id, claim, thread: "other" };
   assert.equal((await worker(relayRequest({ ...release, claim: randomUUID() }))).status, 409);
   assert.equal((await worker(relayRequest({ ...release, thread: remote }))).status, 409);
+  const resume = {...release, action:"resume"};
+  assert.deepEqual(await relay(resume),{ok:false});
   await relay(release);
   assert.equal((await worker(relayRequest(release))).status, 409);
+  const original = await db.buildChatTurn.findUniqueOrThrow({where:{id}});
+  assert.deepEqual(await relay({...resume,claim:randomUUID()}),{ok:false});
+  assert.deepEqual(await relay({...resume,thread:remote}),{ok:false});
+  assert.deepEqual(await relay(resume),{ok:true});
+  assert.deepEqual(await db.buildChatTurn.findUnique({where:{id}}),original);
+  sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '16 minutes' WHERE id='${id}'`);
+  assert.deepEqual(await relay(resume),{ok:false});
+  sql("-c", `UPDATE "BuildChatTurn" SET updated=now() WHERE id='${id}'`);
   sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
+  assert.deepEqual(await relay(resume),{ok:false});
   assert.equal((await POST(req(read))).status, 403);
   assert.equal((await worker(relayRequest({ action: "finish", id, claim, thread: "other", run: "r", answer: "late" }))).status, 409);
   assert.equal(await db.buildJob.count(), 0);

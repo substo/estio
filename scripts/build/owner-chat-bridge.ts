@@ -1,4 +1,5 @@
-import { settledWork, watchDelegation } from "./chat-delegation";
+import { activeChat, exclusivePoll, type ActiveChat } from "./chat-active";
+import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
 import { inspectInquiry } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -12,7 +13,7 @@ import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics"
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
 import { prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
-import { needsChild, reportText, routeIds, routes } from "../../lib/build/chat-task";
+import { taskBranch, needsChild, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
@@ -24,7 +25,7 @@ const modes = { runtimeMode: "approval-required", interactionMode: "plan" } as c
 function verify(ok: unknown): asserts ok {
   if (!ok) throw new Error("Unverified DearBuild connection or result");
 }
-function identity(dir: string) {
+function identity(dir: string): [string,string] {
   const stat = lstatSync(dir, { bigint: true });
   verify(stat.isDirectory() && realpathSync(dir) === dir);
   return [String(stat.dev), String(stat.ino)];
@@ -32,6 +33,12 @@ function identity(dir: string) {
 
 // Bind a dedicated existing checkout. Never put prompts in the shared or deployment checkout.
 export function checkoutBinding(config: Connection, taskBranch?: string) {
+  const binding = readBinding(config,taskBranch);
+  verify(!localGit(config.checkout, "status", "--porcelain", "--untracked-files=normal"));
+  return binding;
+}
+
+function readBinding(config: Connection, taskBranch?: string) {
   const { root, checkout, projectId } = config;
   verify(root !== checkout && !checkout.startsWith(root + path.sep) && isPilotRepository(root) && isPilotRepository(checkout));
   const common = (dir: string) => localGit(dir, "rev-parse", "--path-format=absolute", "--git-common-dir").trim();
@@ -41,7 +48,6 @@ export function checkoutBinding(config: Connection, taskBranch?: string) {
   verify(branch !== "release/studio-go-live" && (taskBranch ? branch === taskBranch : branch.startsWith("build/ask-")));
   const head = localGit(checkout, "rev-parse", "HEAD^{commit}").trim();
   verify(/^[a-f0-9]{40}$/.test(head));
-  verify(!localGit(checkout, "status", "--porcelain", "--untracked-files=normal"));
   return { root, checkout, projectId, branch, head, rootIdentity: identity(root), treeIdentity: identity(checkout), git: identity(common(root)) };
 }
 
@@ -180,12 +186,81 @@ async function destination(config: Connection, call: Call, task: Assignment, bin
 
 export async function runChatPoll(config: Connection, call: Call, relay: Relay, receiptKey?: string) {
   privateDirectory(config.directory, false);
+  return exclusivePoll(config.directory,()=>poll(config,call,relay,receiptKey));
+}
+
+async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:string) {
+  if (!receiptKey) {
+    for (const name of ["active-chat.json","pending-chat-finish.json"])
+      verify(!lstatSync(path.join(config.directory,name),{throwIfNoEntry:false}));
+  }
+  const active = receiptKey ? activeChat(config.directory,config.projectId,receiptKey) : undefined;
   const store = receiptKey ? chatReceipt(config.directory, config.projectId, receiptKey) : undefined;
   const saved = store?.read();
+  const pending = active?.read();
   if (saved) {
+    // A crash between saving the result and retiring the active run can
+    // leave both checkpoints. Only the exact finish may take precedence.
+    if (pending) {
+      verify(pending.task.id===saved.id && pending.task.claim===saved.claim &&
+        pending.thread===saved.thread && pending.run===saved.run);
+      active!.clear();
+    }
     await relay(saved);
     store!.clear();
     return true;
+  }
+  if (pending) {
+    const {task,thread,run,start,deadline} = pending;
+    const ticket = {id:task.id,claim:task.claim};
+    if (deadline <= Date.now()) {
+      await relay({action:"stop",...ticket}).catch(()=>undefined);
+      active!.clear();
+      throw Error("Expired DearBuild run");
+    }
+    const permit=z.object({ok:z.boolean()}).strict().parse(await relay({action:"resume",...ticket,thread}));
+    if (!permit.ok) {
+      active!.clear();
+      throw Error("DearBuild run no longer authorized");
+    }
+    try {
+      verify(start.projectId===config.projectId && start.root===config.root);
+      const w=task.workflow;
+      verify(w ? config.tasks && start.checkout!==config.checkout && start.branch===taskBranch(task.conversation)
+        : start.checkout===config.checkout);
+      const project={...config,checkout:start.checkout};
+      // Edits can be in progress. This read only checks the physical
+      // checkout. The final clean diff and head checks still run below.
+      const current=readBinding(project,w ? start.branch : undefined);
+      verify(JSON.stringify({...current,head:start.head})===JSON.stringify(start));
+      verify(w?.stage==="implement" || current.head===start.head);
+      const sent=readPrivateJson(path.join(config.directory,"turn-"+task.id+".json"));
+      const prior=z.object({threadId:key,runId:key,delivery:z.literal("started")}).strict().parse(sent);
+      verify(prior.threadId===thread && prior.runId===run);
+      // The conversation can still point at its reservation or previous
+      // turn. It can also name this exact run if the process died between
+      // updating the conversation and writing the final acknowledgement.
+      const binding=readPrivateJson(path.join(config.directory,task.conversation+".json"));
+      const previous=z.object({thread:key,run:key,count:z.number().int(),binding:z.string()}).safeParse(binding);
+      if (previous.success) {
+        const last=previous.data;
+        verify(last.thread===thread && (
+          (last.run===run && last.count===pending.count && last.binding===JSON.stringify(current)) ||
+          (last.run===task.prior?.run && last.count===pending.count-1 && last.binding===JSON.stringify(start))
+        ));
+      } else {
+        verify(!task.prior && pending.count===1 &&
+          z.object({reserved:z.literal(task.id)}).strict().safeParse(binding).success);
+      }
+      await inspectProject(config,call);
+      const catalog=await approvedCatalog(config,call);
+      verify(catalog.models.includes(task.model) && (!w || catalog.choices?.includes(w.route)));
+    } catch (error) {
+      await relay({action:"stop",...ticket}).catch(()=>undefined);
+      active!.clear();
+      throw error;
+    }
+    return followRun(config,call,relay,pending,store,active);
   }
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
@@ -193,7 +268,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
   const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2 } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
-  let checkpointed = false;
+  let running:ActiveChat;
   try {
     verify(models.includes(task.model));
     const w = task.workflow;
@@ -223,9 +298,9 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
       await inspect(project, call, dest);
       await verifySelection(call, dest.thread, w.route);
     }
-    const confirmChild=w && needsChild(w) ? await watchDelegation({
+    const children=w && needsChild(w) ? await delegationBaseline({
       projectId:project.projectId, thread:dest.thread, branch:dest.branch, checkout:project.checkout, model:task.model,
-    },call) : undefined;
+    },call) : null;
     const message = w?.stage === "plan" ? planningContext(start, prompt) : prompt;
     // The branch can change during prompt release or model setup. Recheck
     // both heads before dispatch. The keeper must still pin the exact SHA.
@@ -239,54 +314,86 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
     writePrivateJson(receipt, sent, "replace");
     const deadline = Date.now() + (w ? 90 : 12) * 60_000;
-    const attempted = new Set<string>();
+    running={task,start,thread:dest.thread,run:sent.runId,count:dest.count+1,deadline,children,attempted:[]};
+    active?.save(running);
+  } catch (error) {
+    await relay({ action: "stop", ...ticket }).catch(() => undefined);
+    throw error;
+  }
+  return followRun(config,call,relay,running,store,active);
+}
+
+// No launch, prompt release, send or model change is available on restart.
+async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveChat,
+  store?:ReturnType<typeof chatReceipt>,active?:ReturnType<typeof activeChat>) {
+  const {task,start,deadline,thread,run,count}=running;
+  const ticket={id:task.id,claim:task.claim};
+  const w=task.workflow;
+  const project={...config,checkout:start.checkout};
+  const completed={thread,run,count,model:task.model,branch:start.branch,...(w ? {task:true} : {})};
+  const attempted = new Set(running.attempted);
+  let preserve=false;
+  // When the transport fails, keep watching this acknowledged run on
+  // restart. Validation errors and uncertain writes are never retried.
+  async function observe(request:Promise<unknown>) {
+    try { return await request; }
+    catch (error) { preserve=!!active; throw error; }
+  }
+  try {
     while (true) {
       verify(Date.now() < deadline);
       const result = z.object({ timedOut: z.boolean(), runId: key.nullish(), status: z.string().nullish() }).parse(
-        await call("t3_thread_wait", { threadId: dest.thread, runId: sent.runId, timeoutMs: 10000,
-          untilDelegatedWorkSettled: true }));
-      if (result.timedOut || (w && result.runId === sent.runId && result.status === "waiting")) {
-        const waiting=result.status==="waiting" && result.runId===sent.runId;
+        await observe(call("t3_thread_wait", { threadId: thread, runId: run, timeoutMs: 10000,
+          untilDelegatedWorkSettled: true })));
+      if (result.timedOut || (w && result.runId === run && result.status === "waiting")) {
+        const waiting=result.status==="waiting" && result.runId===run;
         const question=waiting && w && ["plan","implement","verify"].includes(w.stage)
-          ? await inspectInquiry({turn:ticket.id,thread:dest.thread,run:sent.runId,model:task.model,count:dest.count+1,
-              checkout:project.checkout,branch:dest.branch,projectId:project.projectId},call) : undefined;
-        const receipt=await relay({ action: "heartbeat", ...ticket, ...(w ? {waiting} : {}),
-          ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) });
+          ? await inspectInquiry({turn:ticket.id,thread,run,model:task.model,count,
+              checkout:project.checkout,branch:start.branch,projectId:project.projectId},call) : undefined;
+        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w ? {waiting} : {}),
+          ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) }));
         if (question && receipt && typeof receipt==="object" && "answers" in receipt &&
             !attempted.has(question.offer.ref)) {
           attempted.add(question.offer.ref);
+          active?.save({...running,attempted:[...attempted]});
           // Never send a second response, even if the acknowledgement is lost.
-          const matched=await verifySelection(call,dest.thread,w!.route).then(()=>true,()=>false);
+          const matched=await verifySelection(call,thread,w!.route).then(()=>true,()=>false);
           if (matched && await question.respond(receipt).catch(()=>false)) continue;
         }
         if (!result.timedOut) await sleep(10000);
         continue;
       }
-      verify(result.runId === sent.runId && result.status === "completed");
+      verify(result.runId === run && result.status === "completed");
       break;
     }
-    const delegation=await confirmChild?.(sent.runId);
-    const completed = { ...dest, priorModel: undefined, run: sent.runId, count: dest.count + 1 };
+    const confirmChild=w && needsChild(w) ? await watchDelegation({
+      projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,
+    },call,running.children) : undefined;
+    const delegation=await confirmChild?.(run);
     const text = await inspect(project, call, completed, true);
-    const end = checkoutBinding(project, expectedBranch);
+    const end = checkoutBinding(project, w ? start.branch : undefined);
     verify(text && JSON.stringify({ ...end, head: start.head }) === JSON.stringify(start));
-    if (w) await verifySelection(call, dest.thread, w.route);
+    if (w) await verifySelection(call, thread, w.route);
     else verify(end.head === start.head);
-    const completion = w ? taskResult(w, project.checkout, dest.branch, start.head, end.head, text) : undefined;
+    const completion = w ? taskResult(w, project.checkout, start.branch, start.head, end.head, text) : undefined;
     const answer = completion ? reportText(completion.result) : text;
     writePrivateJson(path.join(config.directory, task.conversation + ".json"), {
       ...completed, binding: JSON.stringify(end), ...(w ? { checkout: project.checkout } : {})
     }, "replace");
-    const finish = { action: "finish", ...ticket, thread: dest.thread, run: completed.run, answer,
+    const finish = { action: "finish", ...ticket, thread, run, answer,
       ...(completion ? { completion:{ ...completion, delegation } } : {}) } as const;
     // Only the exact result acknowledgement can be retried, never the T3 send.
     store?.save(finish);
-    checkpointed = !!store;
+    preserve = !!store;
+    active?.clear();
     await relay(finish).catch(() => relay(finish));
     store?.clear();
     return true;
   } catch (error) {
-    if (!checkpointed) await relay({ action: "stop", ...ticket }).catch(() => undefined);
+    if (!preserve) {
+      await relay({ action: "stop", ...ticket }).catch(() => undefined);
+      active?.clear();
+    }
     throw error;
   }
 }

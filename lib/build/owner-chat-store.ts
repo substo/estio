@@ -598,6 +598,16 @@ export async function relayChat(input: RelayRequest, config: Policy) {
     }
     const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn" WHERE "projectId"=${project}
       AND id=${input.id}::uuid AND claim=${input.claim}::uuid AND policy=${config.policy} FOR UPDATE`;
+    if (input.action === "resume") {
+      // Read only. Do not refresh a heartbeat or collect an outstanding answer
+      // until the Mac has inspected the acknowledged run again.
+      if (!turn || turn.status !== "sending" || turn.t3Thread !== input.thread ||
+          !await authorized(tx, turn, config)) return {ok:false};
+      const [row] = await tx.$queryRaw<{fresh:boolean}[]>`
+        SELECT updated > clock_timestamp()-interval '15 minutes' AS fresh
+        FROM "BuildChatTurn" WHERE id=${turn.id}::uuid`;
+      return {ok:row.fresh};
+    }
     requireCurrent(turn);
     if (input.action === "finish" && turn.status === "answered") {
       requireCurrent(input.thread === turn.t3Thread && input.run === turn.t3Run && input.answer === turn.answer);

@@ -1,9 +1,9 @@
 import { offlineTaskRef, taskRepo } from "./chat-task-repo.test.fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { turnsNeeded, revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
@@ -246,7 +246,45 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     task={workflow:w,id:randomUUID(),claim:randomUUID(),conversation,model:routes[w.route][0],prior:run?{thread:threadId,run}:null};
     return runChatPoll(config,call,relay);
   }
-  for(let i=0;i<4;i++) await poll(current);
+  // Lose the first wait after the owner has answered. A new monitor can
+  // observe the exact same question, but cannot offer or answer it twice.
+  const key=randomBytes(32).toString("hex");
+  const file=directory+"/active-chat.json";
+  task={workflow:current,id:randomUUID(),claim:randomUUID(),conversation,model:routes[current.route][0],prior:null};
+  await assert.rejects(runChatPoll(config, async(tool,args)=>{
+    if (tool==="t3_thread_wait" && replies) throw Error("wait connection lost");
+    return call(tool,args);
+  },relay,key),/wait connection lost/);
+  assert.equal(replies,1);
+  assert.doesNotMatch(readFileSync(file,"utf8"),/private-|compact|approved|test-thread/);
+  const resumed:string[]=[];
+  waiting=true;
+  const observed=await runChatPoll(config,async(tool,args)=>{
+    if (tool==="t3_thread_wait" && waiting) return {timedOut:true,status:"waiting",runId:run};
+    return call(tool,args);
+  },async input=>{
+    resumed.push(input.action);
+    if(input.action==="heartbeat"){
+      assert.equal(input.inquiry,undefined);
+      assert.equal(input.waiting,true);
+      waiting=false;
+      return {ok:true};
+    }
+    return relay(input);
+  },key);
+  assert.equal(observed,true);
+  assert.deepEqual(resumed,["resume","heartbeat","finish"]);
+  assert.equal(existsSync(file),false);
+  await poll(current);
+  // A reviewer created before the restart is still new relative to the
+  // actual send, not a fresh snapshot taken at restart.
+  task={workflow:current,id:randomUUID(),claim:randomUUID(),conversation,model:routes[current.route][0],prior:{thread:threadId,run:run!}};
+  await assert.rejects(runChatPoll(config, async(tool,args)=>{
+    if (tool==="t3_thread_wait") throw Error("restart during delegated step");
+    return call(tool,args);
+  },relay,key),/restart during delegated step/);
+  assert.equal(await runChatPoll(config,call,relay,key),true);
+  await poll(current);
   assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
   assert.equal(replies,1);
   assert.equal(opens,1);

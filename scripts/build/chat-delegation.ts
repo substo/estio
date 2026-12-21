@@ -55,8 +55,13 @@ async function children(target:Target, call:Call) {
   return found;
 }
 
-export async function watchDelegation(target:Target,call:Call) {
-  const prior=await children(target,call).then(rows=>new Set(rows.keys()),()=>null);
+export async function delegationBaseline(target:Target,call:Call) {
+  return children(target,call).then(rows=>[...rows.keys()],()=>null);
+}
+
+export async function watchDelegation(target:Target,call:Call,baseline?:string[]|null) {
+  const ids = baseline === undefined ? await delegationBaseline(target,call) : baseline;
+  const prior = ids && new Set(ids);
   return async (run:string):Promise<"confirmed"|"unconfirmed">=>{
     if(!prior) return "unconfirmed";
     try {
