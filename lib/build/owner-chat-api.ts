@@ -1,7 +1,7 @@
 import { inquiryRef, inquiryAnswers } from "./chat-inquiry";
 import { z } from "zod";
 import { libraryCheck } from "./library-check-api";
-import { taskCommand, route, workflow, revision } from "./chat-task";
+import { preferences, taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
@@ -11,8 +11,17 @@ export const chatProduct = z.object({ id, revision: z.number().int().positive().
 const prose = (limit: number) => z.string().max(limit).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s));
 const question = prose(8000);
 export const chatAnswer = prose(32000);
+// These defaults never authorize work. The command still carries a fresh
+// selection for the owner, model, approval and optional branch push.
+export const taskDefaults = z.object({
+  mode:z.enum(["ask","review","auto"]), models:preferences, independent:z.boolean(),
+  maxSteps:z.number().int().min(1).max(6), chatModel:chatModel.nullable(),
+}).strict();
+const settingsVersion = z.string().regex(/^[a-f0-9]{64}$/);
+export type TaskDefaults = z.infer<typeof taskDefaults>;
 export const chatRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("list") }).strict(),
+  z.object({ action: z.literal("list"), preferences:z.literal(true).optional() }).strict(),
+  z.object({ action:z.literal("save-preferences"), version:settingsVersion, settings:taskDefaults }).strict(),
   z.object({ action: z.literal("read"), threadId: uuid }).strict(),
   z.object({ action: z.literal("cancel"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("answer-question"), threadId: uuid, turnId: uuid,
@@ -51,6 +60,7 @@ const summary = z.object({
   model: chatModel, updated: z.string().datetime(),
 }).strict();
 export const chatSnapshot = z.object({
+  preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
   routes: z.array(route).max(6).optional(),
   releaseHistoryPartial: z.literal(true).optional(),
   changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]), serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),

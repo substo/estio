@@ -13,6 +13,14 @@ This record follows the [owner audit](implementation-audit.md). It covers local 
 
 The [Library check](library-check.md) can compare signed operator observations with owner-confirmed criteria. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
 
+## Account defaults
+
+In Settings, choose a chat model, task mode, reasoning preferences, step limit and reviewer preference. Select **Save defaults for all devices**. New sessions load that profile. An existing tab keeps its choices until you load the saved settings. Old browser settings cannot enable autonomous tasks. Push and deployment permissions are never part of a profile.
+
+Apply the [additive migration](../../prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql) before using the new dashboard. It creates a separate table with a restricted membership reference. It changes no current grants or task records. On rollback retain that table and use the earlier reader. The old list response stays unchanged. A new enrollment receives a different profile. Do not copy preferences across owner versions.
+
+The combined [question tests](task-questions.md) and library-check.db.test.ts passed 31 checks with zero skips. The phone saved settings through a lost browser response. A fresh desktop context loaded them. Concurrent saves admitted one revision. Access loss blocked further writes. Re-enrollment had no prior settings. The test rejected invalid models, limits and persistent push or deployment choices. Focused TypeScript passed for 87 files plus imports with a temporary generated client. These tests overlap the previous run.
+
 ## Authority and recovery
 
 - When delivery stops before the Mac receives the prompt, an owner can request a new plan against the last real answer. The stopped turn stays in the journal. An uncertain delivery after release cannot use this action. The service reserves room for the planned steps, verification, push and release within 50 turns.

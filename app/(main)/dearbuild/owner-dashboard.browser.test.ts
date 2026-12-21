@@ -51,7 +51,7 @@ async function dashboard(t: TestContext, width: number, items = products, histor
           assert.equal(request.method(), "GET");
           return route.fulfill({ json: catalog });
         case "/api/build/owner-chat":
-          assert.deepEqual(input, { action: "list" });
+          assert.deepEqual(input, { action: "list", preferences: true });
           return route.fulfill({ json: { online: true, models: ["gpt-6"], threads: [], thread: null } });
         case "/api/build/owner-panels": {
           assert.equal(request.method(), "GET");

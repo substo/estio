@@ -33,6 +33,7 @@ class ChatStatus extends Error {
 export function useOwnerChatSession() {
   const { denyAccess, isDenied } = useBuildRequests();
   const [snapshot, setSnapshot] = useState<ChatSnapshot>();
+  const [defaults, setDefaults]=useState<ChatSnapshot["preferences"]>();
   const [availability, setAvailability] = useState<"checking" | "ready" | "disabled" | "error">("checking");
   const [threads, setThreads] = useState<Record<string, Thread | null>>({});
   const [watch, setWatch] = useState<{ id: string; until: number }>();
@@ -59,7 +60,7 @@ export function useOwnerChatSession() {
       signal.throwIfAborted();
       deadline.signal.throwIfAborted();
       if (isDenied()) throw new Error("DearBuild access denied");
-      if (input.action !== "list" && data.thread && data.thread.id !== input.threadId) {
+      if (data.thread && (!("threadId" in input) || data.thread.id !== input.threadId)) {
         throw new Error("Unexpected Ask AI conversation");
       }
       return data;
@@ -69,6 +70,7 @@ export function useOwnerChatSession() {
   }, [denyAccess, isDenied]);
 
   const apply = useCallback((data: ChatSnapshot, id?: string) => {
+    if (data.preferences) setDefaults(data.preferences);
     // An authorized pending read intentionally omits the release graph.
     // Carry only the last list for this same authorized conversation.
     setSnapshot(previous => data.routes && !data.changes && data.thread && isOngoing(data.thread.turns.at(-1)) &&
@@ -82,6 +84,7 @@ export function useOwnerChatSession() {
     if (!(error instanceof ChatStatus) || error.status !== 404) return false;
     setAvailability("disabled");
     setSnapshot(undefined);
+    setDefaults(undefined);
     setThreads({});
     setWatch(undefined);
     return true;
@@ -113,7 +116,7 @@ export function useOwnerChatSession() {
   const refresh = useCallback(() => run("list", async signal => {
     setNotice("");
     try {
-      apply(await request({ action: "list" }, signal));
+      apply(await request({ action: "list", preferences:true }, signal));
     } catch (error) {
       if (signal.aborted || isDenied() || disabled(error)) return;
       setAvailability("error");
@@ -159,6 +162,30 @@ export function useOwnerChatSession() {
         setNotice("Couldn’t open this conversation. Check it again.");
       }
     }, id);
+  }
+
+  function saveDefaults(input:Extract<ChatRequest,{action:"save-preferences"}>) {
+    return run(input.action, async signal=>{
+      setNotice("");
+      try {
+        const data=await request(input,signal);
+        if (!data.preferences?.settings || data.preferences.version===input.version ||
+            JSON.stringify(data.preferences.settings)!==JSON.stringify(input.settings)) throw Error();
+        apply(data);
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        // A competing save or lost reply requires a read, never an automatic write.
+        try {
+          const data=await request({action:"list",preferences:true},signal);
+          apply(data);
+          if (JSON.stringify(data.preferences?.settings)===JSON.stringify(input.settings)) return;
+          setNotice("Could not save these defaults. Check your saved settings before trying again.");
+        } catch (readError) {
+          if (signal.aborted || isDenied() || disabled(readError)) return;
+          setNotice("Could not confirm your settings. Check the connection before trying again.");
+        }
+      }
+    });
   }
 
   function answer(threadId:string, turnId:string, ref:string, answers:Extract<ChatRequest,{action:"answer-question"}>["answers"]) {
@@ -302,6 +329,6 @@ export function useOwnerChatSession() {
     };
   }, [apply, disabled, isDenied, request, run, watch]);
 
-  return { snapshot, availability, threads, busy, recovery: !!recovery, notice,
+  return { snapshot, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend };
 }

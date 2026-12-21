@@ -4407,6 +4407,7 @@ model BuildProjectMember {
   role      BuildMemberRole
   reviewVersion String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   chatTurns BuildChatTurn[]
+  chatPreferences BuildChatPreference[]
   createdAt DateTime        @default(now())
   revokedAt DateTime?
   project   BuildProject    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4773,6 +4774,18 @@ model BuildChatRelay {
   models    String[]
   seenAt    DateTime @db.Timestamptz(3)
   project   BuildProject @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model BuildChatPreference {
+  projectId    String
+  userId       String
+  ownerVersion String   @db.Uuid
+  revision     String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  settings     Json
+  updated      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  owner        BuildProjectMember @relation(fields: [projectId, userId], references: [projectId, userId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, userId, ownerVersion])
 }
 
 model BuildChatTurn {

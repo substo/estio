@@ -3,7 +3,7 @@
  * both with every factory change. Client-safe: no Node imports.
  */
 export const loop: { step: string; who: string; text: string }[] = [
-  { step: "Talk", who: "You and the agent", text: "Start a conversation in DearBuild or T3. Open Design to check the project’s design system. Find ready tasks in Product. In Ask AI, answer supported task questions in Home or Chats. T3 handles permission requests." },
+  { step: "Talk", who: "You and the agent", text: "Start a conversation in DearBuild or T3. Open Design to check the project’s design system. Find ready tasks in Product. In Ask AI, answer supported task questions in Home or Chats. T3 handles permission requests. Save task defaults in Settings to use them on another device." },
   { step: "Notice", who: "System", text: "If enabled, the daily review checks one screen a day and suggests improvements." },
   { step: "Start", who: "You or autopilot", text: "Start a saved plan or task on the page. In T3, a new exact Start or Start it after the saved plan approves it too. Start before a plan only asks for planning; autopilot can start small, safe suggestions." },
   { step: "Implement", who: "System", text: "Started tasks continue their planning conversation and branch. Pausing blocks new claims and requests a stop at the next task heartbeat. Check T3 to confirm the task stopped. Conversations and approved merge or deploy actions can continue. Track owner-authorized T3 work as external work to avoid a duplicate. External reports record progress and evidence. Verification, merge and deploy have separate checks." },

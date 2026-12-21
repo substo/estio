@@ -12,6 +12,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const { request, sql, db } = await reviewFixture(t, bin!);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
+  sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   sql("-c", `INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','private-admin','OWNER')`);
   const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {
@@ -48,13 +49,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     ["POST /api/build/product-memory",(await import("../../api/build/product-memory/route")).POST],
     ["POST /api/build/owner-chat", chat.POST], ["POST /api/build/pilot-setup", setup.POST],
   ]);
-  let answerPosts=0;
-  const { page } = await open(t, {
-    width: 390, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
+  let answerPosts=0, settingsPosts=0;
+  const session=(width:number)=>open(t, {
+    width, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(), headers, body: incoming.postData() }));
+      if (incoming.postDataJSON()?.action==="save-preferences" && ++settingsPosts===1) {
+        assert.equal(response.status,200);
+        return route.abort("connectionreset");
+      }
       if (incoming.postDataJSON()?.action==="answer-question" && ++answerPosts===1) {
         assert.equal(response.status,200);
         return route.abort("connectionreset");
@@ -62,6 +67,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
+  const {page}=await session(390);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const combo = (name: string) => page.getByRole("combobox", { name, exact: true });
   const a = "a".repeat(40), b = "b".repeat(40);
@@ -200,10 +206,49 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await button("Settings").click();
   await combo("Verification").selectOption("sol-medium");
   await combo("Default task mode").selectOption("review");
+  const getProfile=async()=> (await (await post({action:"list",preferences:true})).json()).preferences;
+  const empty=await getProfile();
+  assert.equal(empty.settings,null);
+  assert.equal((await (await post({action:"list"})).json()).preferences,undefined);
+  const save=button("Save defaults for all devices");
+  const saved=page.getByText("Saved for new sessions on your devices.");
+  await save.click();
+  await saved.waitFor();
+  assert.equal(settingsPosts,1);
+  const initial=await getProfile();
+  assert.equal(initial.settings.mode,"review");
+  assert.notEqual(initial.version,empty.version);
+  const change={action:"save-preferences",version:initial.version,settings:initial.settings};
+  assert.equal((await post({...change,version:empty.version})).status,409);
+  for(const entry of [{push:true},{ship:true},{maxSteps:8}]) {
+    assert.equal((await post({...change,settings:{...change.settings,...entry}})).status,400);
+  }
+  assert.equal((await post({...change,settings:{...change.settings,chatModel:"unavailable"}})).status,409);
+  assert.equal(await relay(poll),null);
+  await page.evaluate(()=>localStorage.clear());
   await page.reload();
   await button("Settings").click();
   await page.waitForFunction(() => Array.from(document.querySelectorAll("select")).some(s => s.value === "sol-medium"));
   assert.equal(await combo("Verification").inputValue(), "sol-medium");
+  const {page:desktop}=await session(1440);
+  await desktop.getByRole("button",{name:"Settings",exact:true}).click();
+  await desktop.getByText("Saved for new sessions on your devices.").waitFor();
+  assert.equal(await desktop.getByRole("combobox",{name:"Default task mode"}).inputValue(),"review");
+  assert.equal(await desktop.getByRole("combobox",{name:"Verification"}).inputValue(),"sol-medium");
+  await desktop.close();
+  // A concurrent device may win only one save. Do not silently replace the tab.
+  const concurrentEdit={...change,settings:{...change.settings,maxSteps:4}};
+  const racing=await Promise.all([post(concurrentEdit),post(concurrentEdit)]);
+  assert.deepEqual(racing.map(r=>r.status).sort(),[200,409]);
+  await combo("Verification").selectOption("sol-high");
+  await save.click();
+  await page.getByText(/Another device changed/).waitFor();
+  assert.equal(await combo("Verification").inputValue(),"sol-high");
+  await button("Load saved defaults").click();
+  assert.equal(await combo("Verification").inputValue(),"sol-medium");
+  await combo("Maximum implementation steps per plan").selectOption("6");
+  await save.click();
+  await saved.waitFor();
   await button("Home").click();
   const question = page.getByRole("textbox", { name: "Question", exact: true });
   const platform = "https://estio.co/admin/platform\n\nThe platform overview is not mobile friendly.";
@@ -328,6 +373,9 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await button("Approve plan and models").waitFor();
   await button("Settings").click();
   await combo("Default task mode").selectOption("auto");
+  await save.click();
+  await saved.waitFor();
+  await page.evaluate(()=>localStorage.clear());
   await page.reload();
   await button("Home").click();
   await combo("Edition").selectOption("estio");
@@ -505,6 +553,14 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal((await post(reply)).status,403);
   assert.deepEqual(await relay(beat,409),{error:"Relay unavailable"});
   assert.equal((await post(release)).status,403);
+  assert.equal((await post(change)).status,403);
+  sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=NULL`);
+  const renewed=await getProfile();
+  assert.equal(renewed.settings,null);
+  assert.notEqual(renewed.version,empty.version);
+  assert.equal((await post({...change,version:empty.version})).status,409);
+  assert.equal((await post({...change,version:renewed.version})).status,200);
+  assert.equal((await getProfile()).settings.mode,"review");
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);
 });

@@ -10,7 +10,7 @@ import { adminProject, BuildForbidden, ownerMode, projectIdOf, validBuildCredent
 import { readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
+import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
 import { advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
@@ -243,6 +243,32 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       ${productId},${revision},${input.question},${evidence},${task ? JSON.stringify(task) : null}::jsonb)`;
 }
 
+// Bind first save and all updates to the exact membership and revision seen.
+// No membership ID, grant or credential appears in the browser response.
+async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatRequest, choices: Route[], models: string[]) {
+  const write=input.action==="save-preferences";
+  if (!write && (input.action!=="list" || !input.preferences || !config.tasks)) return;
+  requireCurrent(config.tasks);
+  const version=(revision:string|null)=>createHash("sha256")
+    .update(JSON.stringify([o.projectId,o.userId,o.ownerVersion,revision])).digest("hex");
+  const [record]=await tx.$queryRaw<{revision:string;settings:unknown}[]>`
+    SELECT revision, settings FROM "BuildChatPreference" WHERE ${scope(o)}`;
+  const current=version(record?.revision ?? null);
+  if (!write) return {version:current,settings:record ? taskDefaults.parse(record.settings) : null};
+  const {settings}=input;
+  requireCurrent(current===input.version && Object.values(settings.models).every(route=>choices.includes(route)) &&
+    (settings.chatModel===null || models.includes(settings.chatModel)));
+  const revision=randomUUID();
+  const body=JSON.stringify(settings);
+  const count=record
+    ? await tx.$executeRaw`UPDATE "BuildChatPreference" SET settings=${body}::jsonb, revision=${revision}::uuid,
+        updated=clock_timestamp() WHERE ${scope(o)} AND revision=${record.revision}::uuid`
+    : await tx.$executeRaw`INSERT INTO "BuildChatPreference" ("projectId","userId","ownerVersion",revision,settings)
+        VALUES (${o.projectId},${o.userId},${o.ownerVersion}::uuid,${revision}::uuid,${body}::jsonb) ON CONFLICT DO NOTHING`;
+  requireCurrent(count===1);
+  return {version:version(revision),settings};
+}
+
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy) {
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
@@ -358,7 +384,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       WHERE "projectId"=${project} AND policy=${config.policy}
         AND ((status='sending' AND updated > clock_timestamp()-interval '45 seconds')
           OR (status='queued' AND created > clock_timestamp()-interval '2 minutes')) LIMIT 1`;
-    const selected = input.action !== "list" ? input.threadId : null;
+    const preferences=await ownerDefaults(tx,o,config,input,choices,models);
+    const selected = "threadId" in input ? input.threadId : null;
     const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productId: string | null; updated: Date; currentTask: Turn["workflow"]; delivery: string }[]>`
       SELECT "threadId" AS id, left(question,90) AS title, app,model,"productId",last AS updated, "currentTask", delivery FROM (
         SELECT "threadId",question,app,model,"productId",ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
@@ -400,7 +427,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({
-      online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
+      preferences, online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery) : undefined })),
       thread: selected ? { id: selected, turns: turns.map(({evidence,app,...t}) => ({ ...t,

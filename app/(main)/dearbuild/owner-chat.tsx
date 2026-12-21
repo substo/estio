@@ -4,8 +4,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { differences } from "@/lib/build/library-check-api";
-import { chatRequest } from "@/lib/build/owner-chat-api";
-import { advance, conversationLimit, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { chatRequest, type TaskDefaults } from "@/lib/build/owner-chat-api";
+import { advance, conversationLimit, defaults, labels, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { OwnerInquiry } from "./owner-chat-inquiry";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
@@ -81,23 +81,47 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
   const returnRow = useRef<string>(null);
   const focusDetail = useRef(false);
 
-  useEffect(() => {
-    try {
-      const limit = Number(localStorage.getItem("dearbuild.stepLimit"));
-      if (Number.isInteger(limit) && limit >= 1 && limit <= 6) setMaxSteps(limit);
-      setIndependent(localStorage.getItem("dearbuild.independent") === "1");
-      const parsed = preferences.safeParse(JSON.parse(localStorage.getItem("dearbuild.reasoning") ?? "null"));
-      if (parsed.success) saveModels(parsed.data);
-    } catch { /* No durable storage. */ }
-    try {
-      const preferred = localStorage.getItem("dearbuild.taskMode");
-      if (preferred === "auto" || preferred === "review") {
-        setDefaultMode(preferred);
-        setMode(preferred);
-      }
-    } catch { /* Start in Ask only when storage is disabled. */ }
-    try { setChosenModel(window.localStorage.getItem(modelKey) ?? ""); } catch { /* The preference can stay in this tab. */ }
-  }, []);
+  const [loadedVersion,setLoadedVersion]=useState<string>();
+  const profile=session.defaults;
+  const settings:TaskDefaults={mode:defaultMode,models:savedModels,independent,maxSteps,chatModel:chosenModel || null};
+  const matches=profile?.settings && JSON.stringify(profile.settings)===JSON.stringify(settings);
+  const stale=!!profile && loadedVersion!==profile.version && !matches;
+  const supported=Object.values(savedModels).every(r=>choices.includes(r)) &&
+    (!chosenModel || !!session.snapshot?.models.includes(chosenModel));
+  const loadDefaults=useCommittedCallback((account:NonNullable<typeof profile>)=>{
+    const value=account.settings;
+    setLoadedVersion(account.version);
+    if (!value) {
+      setDefaultMode("ask");
+      setMode("ask");
+      setPush(false);
+      setMaxSteps(6);
+      setIndependent(false);
+      saveModels(defaults);
+      setChosenModel("");
+      return;
+    }
+    setDefaultMode(value.mode);
+    setMode(value.mode);
+    setPush(false);
+    setMaxSteps(value.maxSteps);
+    setIndependent(value.independent);
+    saveModels(value.models);
+    setChosenModel(value.chatModel ?? "");
+  });
+
+  // Refreshes from another device cannot silently change a plan in progress.
+  // Never restore autonomous mode or push from an unscoped browser key.
+  useEffect(()=>{
+    if (!profile || profile.version===loadedVersion) return;
+    if (loadedVersion===undefined || !profile.settings) loadDefaults(profile);
+    else if (matches) setLoadedVersion(profile.version);
+  },[profile,loadedVersion,loadDefaults,matches]);
+  const browserOnly=!!session.snapshot && !profile;
+  useEffect(()=>{
+    if (!browserOnly) return;
+    try { setChosenModel(window.localStorage.getItem(modelKey) ?? ""); } catch { /* Tab only. */ }
+  },[browserOnly]);
 
   const clearHomeDraft = useCommittedCallback((sent: string) => {
     if (draft === sent) setDraft("");
@@ -113,7 +137,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
   const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
   const occupied = online && !!session.snapshot?.busy;
-  const canSend = online && !occupied && !session.busy && !session.recovery;
+  const canSend = (!profile || loadedVersion!==undefined) && online && !occupied && !session.busy && !session.recovery;
   const readingSelection = session.busy?.action === "read" && session.busy.threadId === selection?.id;
   const thread = selection ? session.threads[selection.id] : undefined;
   const latest = thread?.turns.at(-1);
@@ -136,7 +160,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
 
   function chooseModel(model: string) {
     setChosenModel(model);
-    try { window.localStorage.setItem(modelKey, model); } catch { /* The preference can stay in this tab. */ }
+    if (!profile) try { window.localStorage.setItem(modelKey, model); } catch { /* The preference can stay in this tab. */ }
   }
 
   function start() {
@@ -359,7 +383,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
             {models.map(model => <option key={model} value={model}>{model}</option>)}
           </select>
         </label>
-        <p className="text-sm text-form-muted">This browser remembers your choice. Ask only conversations keep their original model.</p>
+        <p className="text-sm text-form-muted">{profile ? "Save this choice with your task defaults." : "This browser remembers your choice."} Ask only conversations keep their original model.</p>
       </div>
     </div>
     {session.snapshot?.routes && <section className="fm-panel">
@@ -370,16 +394,14 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
           setDefaultMode(value);
           setMode(value);
           setPush(false);
-          try { localStorage.setItem("dearbuild.taskMode", value); } catch { /* This session only. */ }
         }}><ModeOptions /></select>
       </label>
       {defaultMode === "auto" && <p>Starting an autonomous task authorizes edits, local commits and verification. Push stays off unless selected for that task.</p>}
       <h3 className="font-semibold">Reasoning preferences</h3>
-      <p className="text-sm text-form-muted">This browser saves your preferences. The planning model chooses the steps, subagents and available models for each task.</p>
+      <p className="text-sm text-form-muted">Changes apply to new tasks in this tab. The planning model chooses the steps, subagents and available models for each task.</p>
       <label className="fm-label">Maximum implementation steps per plan
         <select className="fm-field" value={maxSteps} onChange={event => {
           setMaxSteps(Number(event.target.value));
-          try { localStorage.setItem("dearbuild.stepLimit",event.target.value); } catch { /* Tab only. */ }
         }}>
           {[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}</option>)}
         </select>
@@ -387,12 +409,23 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1"
         checked={independent} onChange={event => {
           setIndependent(event.target.checked);
-          try { localStorage.setItem("dearbuild.independent",event.target.checked ? "1" : "0"); } catch { /* Tab only. */ }
         }} />Request a fresh review agent for verification. This uses an extra model call.</label>
-      <ModelGrid choices={choices} models={savedModels} set={models => {
-        saveModels(models);
-        try { localStorage.setItem("dearbuild.reasoning", JSON.stringify(models)); } catch { /* This session only. */ }
-      }} />
+      <ModelGrid choices={choices} models={savedModels} set={saveModels} />
+      {profile && <div className="space-y-2 border-t border-form-line pt-3">
+        <p className="text-sm text-form-muted" role="status">{stale ?
+          "Another device changed your defaults. Load those settings before saving again." : matches ?
+          "Saved for new sessions on your devices." :
+          "Save these defaults for your account. Push and deployment permissions are never saved."}</p>
+        {!supported && <p className="text-sm">Select available models before saving.</p>}
+        <div className="flex flex-wrap gap-2">
+          <FormButton size="sm" disabled={!!matches || stale || !supported || !!session.busy}
+            onClick={()=>void session.saveDefaults({action:"save-preferences",version:profile.version,settings})}>
+            Save defaults for all devices
+          </FormButton>
+          {profile.settings && !matches && <FormButton size="sm" disabled={!!session.busy}
+            onClick={()=>loadDefaults(profile)}>Load saved defaults</FormButton>}
+        </div>
+      </div>}
     </section>}
     {notices}
   </section>;
