@@ -1,29 +1,13 @@
 import { createHash, createPublicKey, randomUUID, verify } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
-import { projectId, repository, revision, type CheckSession } from "./onboard";
+import { projectId, type CheckSession } from "./onboard";
 
+import { envelope, pair, signingBytes } from "./device-contract";
+export { envelope, signingBytes };
 const uuid = z.string().uuid();
-const harness = z.enum(["t3","external"]);
-const capabilities = z.array(z.enum(["read-context","register-work","receive-event","report-evidence"]))
-  .min(1).max(4).refine(list => new Set(list).size === list.length);
+const capabilities = pair.shape.capabilities;
 const text = z.string().trim().min(1).max(500).regex(/^[^\x00-\x1f]+$/);
-const body = z.discriminatedUnion("operation",[
-  z.object({operation:z.literal("negotiate"), capabilities}).strict(),
-  z.object({operation:z.literal("read-context")}).strict(),
-  z.object({operation:z.literal("register-work"), thread:text, outcome:text}).strict(),
-  z.object({operation:z.literal("receive-event"), work:uuid, feedback:text}).strict(),
-  z.object({operation:z.literal("report-evidence"), work:uuid, commit:revision, check:text, passed:z.boolean()}).strict(),
-]);
-const signed = z.object({
-  version:z.literal(1), project:projectId, repository, device:uuid, harness, event:uuid,
-  generation:uuid, negotiation:uuid.nullable(), issued:z.number().int().safe(), body,
-}).strict();
-export const envelope = z.object({ message:signed, signature:z.string().regex(/^[a-zA-Z0-9_-]{86}$/) }).strict();
-export function signingBytes(value:unknown) {
-  return Buffer.from("dearbuild/connector/v1\n" + JSON.stringify(signed.parse(value)));
-}
-const pair = z.object({harness, capabilities, publicKey:z.string().max(120)}).strict();
 type Tx = Prisma.TransactionClient;
 type Profile = {repository:string; generation:string; paused:boolean; daily_limit:number; brief:unknown; pages:unknown; revision:string};
 function requireAccess(ok:unknown): asserts ok {

@@ -45,8 +45,8 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     requireValid(record);
     const base={...map,brief:brief.parse(record.brief)};
     if(record.role!=="OWNER") return {...base,controls:null};
-    const devices=await db.$queryRaw<{id:string;harness:string;capabilities:string[]}[]>`
-      SELECT id,harness,capabilities FROM build_connection.device WHERE project=${project} AND revoked IS NULL ORDER BY id`;
+    const devices=await db.$queryRaw<{id:string;harness:string;capabilities:string[];publicKey:string}[]>`
+      SELECT id,harness,capabilities,public_key AS "publicKey" FROM build_connection.device WHERE project=${project} AND revoked IS NULL ORDER BY id`;
     const members=await db.$queryRaw<{id:string}[]>`
       SELECT "userId" AS id FROM "BuildProjectMember" WHERE "projectId"=${project} AND role='REVIEWER' AND "revokedAt" IS NULL`;
     const {repository,generation,paused,daily,days}=record;

@@ -29,8 +29,8 @@ function stopSignal() {
 async function main() {
   const mode=process.argv[2];
   const socket=process.env.DEARBUILD_PROJECT_SOCKET;
-  if (process.argv.length!==3 || !socket || !["console","sweep","http","mcp"].includes(mode)) throw Error();
-  const db=await connectProjects(mode==="http"||mode==="mcp"?"connector":"console",
+  if (process.argv.length!==3 || !socket || !["console","sweep","http","socket","mcp"].includes(mode)) throw Error();
+  const db=await connectProjects(mode==="http"||mode==="socket"||mode==="mcp"?"connector":"console",
     socket,Number(process.env.DEARBUILD_PROJECT_PORT??5432));
   try {
     if(mode==="sweep") {
@@ -40,10 +40,10 @@ async function main() {
       const window=await desktopConsole(db,await login());
       await Promise.race([window.closed,stopSignal()]);
       await window.close();
-    } else if(mode==="http") {
+    } else if(mode==="http"||mode==="socket") {
       const port=Number(process.env.DEARBUILD_CONNECTOR_PORT??0);
       if(!Number.isInteger(port) || port<0 || port>65535) throw Error();
-      const listener=await listenProjects(db,port);
+      const listener=await listenProjects(db,mode==="socket"?process.env.DEARBUILD_DEVICE_SOCKET??"":port);
       console.error("Private project connector",listener.url);
       await stopSignal();
       await listener.close();

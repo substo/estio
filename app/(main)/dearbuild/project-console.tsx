@@ -51,6 +51,14 @@ function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNul
       <h3>Devices</h3>
       {c.devices.map(d=><div key={d.id}>
         <p>{d.harness} · {d.id}</p><p>{d.capabilities.join(", ")}</p>
+        {!c.paused && <details className="my-2 min-w-0">
+          <summary className="cursor-pointer">Device setup</summary>
+          <p>Check the public key. Save this profile as profile.json in the device’s private folder. Replace it after a policy change.</p>
+          <textarea className={field} readOnly aria-label={"Connection profile for "+d.id} rows={5}
+            onFocus={event=>event.currentTarget.select()}
+            value={JSON.stringify({version:1,project:detail.project,repository:c.repository,generation:c.generation,
+              device:d.id,harness:d.harness,publicKey:d.publicKey,capabilities:d.capabilities},null,2)}/>
+        </details>}
         <FormButton onClick={()=>setPending({action:"revoke",id:d.id})}>Revoke device</FormButton>
       </div>)}
       <form className="grid min-w-0 gap-3" onSubmit={event=>{

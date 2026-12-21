@@ -1,18 +1,22 @@
+import { chmod } from "node:fs/promises";
+import { trustedSocket } from "./device-socket";
 import { createServer } from "node:http";
 import type { PrismaClient } from "@prisma/client";
 import { projectPost } from "./transport";
 
 // Only signed connector packets. No console login, cookies or public listener.
-export async function listenProjects(db:PrismaClient,port=0) {
+export async function listenProjects(db:PrismaClient,port:number|string=0) {
+  const local=typeof port==="string";
+  if(local) await trustedSocket(port,process.getuid!());
   const path="/dearbuild/v1/connector";
   const server=createServer({maxHeaderSize:4096,requestTimeout:10000,headersTimeout:5000}, async(req,res)=>{
     res.setHeader("Cache-Control","private, no-store");
     const deny=()=>{res.writeHead(403,{"Connection":"close"});res.end();};
     try {
-      const host="127.0.0.1:"+req.socket.localPort;
+      const host=local?"localhost":"127.0.0.1:"+req.socket.localPort;
       const h=req.headers;
       const length=Number(h["content-length"]);
-      if (req.url!==path || req.method!=="POST" || h.host!==host || req.socket.remoteAddress!=="127.0.0.1" ||
+      if (req.url!==path || req.method!=="POST" || h.host!==host || (!local && req.socket.remoteAddress!=="127.0.0.1") ||
           h["content-type"]!=="application/json" || h["transfer-encoding"]!==undefined || h["content-encoding"]!==undefined ||
           h.cookie!==undefined || h.origin!==undefined || h.authorization!==undefined || h["proxy-authorization"]!==undefined ||
           Object.values(req.headersDistinct).some(group=>group?.length!==1) ||
@@ -36,10 +40,16 @@ export async function listenProjects(db:PrismaClient,port=0) {
   server.setTimeout(10000,socket=>socket.destroy());
   await new Promise<void>((resolve,reject)=>{
     server.once("error",reject);
-    server.listen(port,"127.0.0.1",()=>{server.off("error",reject);resolve();});
+    const ready=()=>{server.off("error",reject);resolve();};
+    if(local) server.listen(port,ready);
+    else server.listen(port,"127.0.0.1",ready);
   });
   const address=server.address();
-  if (!address || typeof address==="string") { server.close(); throw Error("No private listener"); }
-  return {url:"http://127.0.0.1:"+address.port+path,
+  if (!address) { server.close(); throw Error("No private listener"); }
+  if(typeof address==="string") {
+    try { await chmod(address,0o660); }
+    catch (error) { server.close(); throw error; }
+  }
+  return {url:typeof address==="string"?address:"http://127.0.0.1:"+address.port+path,
     close:()=>new Promise<void>(resolve=>{server.close(()=>resolve());server.closeIdleConnections();})};
 }

@@ -120,6 +120,12 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Review limits");
   await press("Confirm change");
   await page.getByText("Connections · Active").waitFor();
+  await page.getByText("Device setup").click();
+  const profile=JSON.parse(await page.getByLabel(/Connection profile/).inputValue());
+  assert.deepEqual(profile,{version:1,project,repository,publicKey:key,harness:"t3",capabilities:["read-context"],
+    device:sql("-Atc","SELECT id FROM build_connection.device").toString().trim(),
+    generation:sql("-Atc","SELECT generation FROM build_connection.profile").toString().trim()});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await press("Review limits");
   await administer(db,project,"alice",{action:"disconnect"});
   await press("Confirm change");
