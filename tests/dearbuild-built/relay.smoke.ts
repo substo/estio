@@ -117,12 +117,12 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   const handled = await runChatPoll(config, async tool => {
     if (tool === "t3_project_list") return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
     assert.equal(tool,"orchestrator_capabilities");
-    return {providers:[{providerInstanceId:"codex",models:[
+    return {features:{appOwnedSubagents:true},providers:[{providerInstanceId:"codex",canRunChildTask:true,models:[
       {id:"gpt-6.3-astra",options:[{id:"reasoningEffort",values:["high"]}]}
     ]}]};
   }, async payload => {
     assert.equal(++requests,1);
-    assert.deepEqual(payload,poll);
+    assert.deepEqual(payload,{...poll,subagents:true});
     const response = await visit(relay,site,payload,bearer);
     assert.equal(response.status,200,"planner heartbeat");
     assert.match(response.cache ?? "",/no-store/);
@@ -135,6 +135,12 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   const row = await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
   assert.deepEqual(row.models,[]);
   assert.deepEqual(row.routes,["astra-high"]);
+  const direct = await visit(relay,site,poll,bearer);
+  assert.equal(direct.status,200);
+  assert.equal(JSON.parse(direct.data),null);
+  const updated = await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
+  assert.notEqual(updated.policy,row.policy);
+  assert.deepEqual(updated.routes,row.routes);
   assert.equal(await db.buildChatTurn.count(),0);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildTalk.count(),0);
