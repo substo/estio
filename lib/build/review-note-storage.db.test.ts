@@ -36,7 +36,7 @@ test("original Library observations on disposable PostgreSQL", { skip: !bin }, a
     CREATE ROLE mutation_test LOGIN;
     GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "BuildReviewNote" TO mutation_test;
     GRANT TRUNCATE ON "BuildReviewNoteAssociation" TO mutation_test;
-    GRANT TRUNCATE ON "BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt", "BuildReviewGuidanceConsent", "BuildReviewGuidanceReview" TO mutation_test`);
+    GRANT TRUNCATE ON "BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt", "BuildRoutingDispatch", "BuildReviewGuidanceConsent", "BuildReviewGuidanceReview" TO mutation_test`);
   const client = (role: string, database = "postgres") => {
     const connection = new PrismaClient({ datasourceUrl: url.replace("fixture@", role + "@").replace("/postgres?", "/" + database + "?") });
     t.after(() => connection.$disconnect());
@@ -259,7 +259,7 @@ test("original Library observations on disposable PostgreSQL", { skip: !bin }, a
       // The new referencing table blocks a single-table truncate before the
       // statement trigger. Include the referencing tables to exercise the trigger too.
       await assert.rejects(privileged.$executeRawUnsafe('TRUNCATE "BuildReviewNote"'), /foreign key constraint/);
-      await assert.rejects(privileged.$executeRawUnsafe('TRUNCATE "BuildReviewNote", "BuildReviewNoteAssociation", "BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt", "BuildReviewGuidanceConsent", "BuildReviewGuidanceReview"'), /append only/);
+      await assert.rejects(privileged.$executeRawUnsafe('TRUNCATE "BuildReviewNote", "BuildReviewNoteAssociation", "BuildRoutingInbox", "BuildRoutingAttempt", "BuildRoutingReceipt", "BuildRoutingDispatch", "BuildReviewGuidanceConsent", "BuildReviewGuidanceReview"'), /append only/);
       await assert.rejects(limited.buildReviewNote.create({ data: first }), unique);
       await assert.rejects(limited.buildReviewNote.create({ data: { ...first, eventId: randomUUID(), reviewerId: "outsider" } }),
         /Invalid review scope/);
