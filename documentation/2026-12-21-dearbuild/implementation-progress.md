@@ -23,6 +23,8 @@ The [full application rehearsal](full-application.md) built all 103 static pages
 
 Product, unsent preview and Ask AI show the [Library check](library-check.md) with its approved rule. **Compare rule and result** separates duplicate sources, human notes and retries. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
 
+The [first coding prompt](first-question-evidence.md) can include that same signed check and a separately authorized list of open work. It checks both sources again before installation. The local supervisor records each one-use grant across restarts. A real destination and independent enrollment issuer still require verification.
+
 ## Phone approval and relay verification
 
 The [phone approval test](../../app/%28main%29/dearbuild/owner-task-relay.browser.test.ts) starts from a 390 px Chrome window. It submits the Estio Platform URL and a mobile layout request in **Review plan**. The first relay poll after planning leaves the temporary repository unchanged. **Approve plan and models** authorizes implementation and verification in the same simulated T3 thread. The relay stops at **Push task branch** until the owner acts. The test then approves a simulated push. It separately confirms the exact task commit for the release keeper. The same conversation receives evidence of a merge and a later rollback. See the [release follow-up checks](release-follow-up.md).

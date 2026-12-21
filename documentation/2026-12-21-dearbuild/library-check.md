@@ -25,6 +25,8 @@ Candidate `1b7c3173d` passed 175 checks with zero skips. They included the owner
 - Require the complete publication identity, including slot and publication time. Check freshness within 24 hours. Select the same feature and one current approved decision with the same feedback. Missing evidence leaves behavior unknown.
 - A signed statement identifies its issuer. The issuer must independently check the test and serving environment. A file alone cannot prove execution. The measured result applies at the stated time. Do not equate it with continuous behavior.
 
+A separately enrolled [first coding prompt](first-question-evidence.md) can use the same observation when the owner authorizes that exact version. A read of Product or a conversation in Ask AI does not grant this permission.
+
 ## Failure and recovery
 
 A difference sends even an autonomous plan to the owner for review. Automatic push stays off. A changed or removed check invalidates a plan that depends on it. Earlier answers keep their dated sample. Remove the active file or withdraw the verification key to stop new use. Test a new issuance after key rotation. Do not replay an old observation after rollback.
