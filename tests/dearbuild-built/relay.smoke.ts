@@ -97,7 +97,8 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal((await visit(relay,site,{...poll,planner:undefined},bearer)).status,409);
   assert.equal((await visit(relay,site,preflight)).status,404);
   assert.equal((await visit(relay,site,preflight,{...bearer,cookie:"fixture"})).status,404);
-  const version = await visit("/api/version",site);
+  // Node fetch sends */*. An HTML navigation triggers the Clerk development handshake.
+  const version = await visit("/api/version",site,undefined,{accept:"*/*"});
   assert.equal(version.status,200);
   const buildId = readFileSync(".next/BUILD_ID","utf8").trim();
   assert.equal(JSON.parse(version.data).buildId,buildId);
