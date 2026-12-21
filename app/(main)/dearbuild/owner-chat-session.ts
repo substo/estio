@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { unconfirmedReleaseHead } from "@/lib/build/chat-task";
+import { releaseReadHeader, chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -23,6 +24,13 @@ function sameQuestion(first: Send, second: Send) {
   return (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
     first.previous === second.previous && first.question === second.question && first.app === second.app &&
     first.model === second.model && first.product?.id === second.product?.id && first.product?.revision === second.product?.revision;
+}
+
+function publicationHead(thread: Thread) {
+  const turn = thread.turns.at(-1);
+  if (turn?.workflow?.stage !== "ship") return;
+  return turn.status === "answered" && turn.workflow.result?.ok
+    ? turn.workflow.head : unconfirmedReleaseHead(thread.turns);
 }
 
 class ChatStatus extends Error {
@@ -57,7 +65,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+        headers: { "content-type": "application/json", ...(input.action === "read" ? {[releaseReadHeader]:"v1"} : {}) },
+        body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
       if (response.status === 401 || response.status === 403) denyAccess();
@@ -375,20 +384,20 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     };
   }, [apply, disabled, isDenied, request, run, watch]);
 
-  // A successful keeper handoff ends the T3 turn, but says nothing about
-  // publication. Follow only the displayed task or the visible Work feed.
+  // A handoff can lose its reply. Publication is independent of delivery.
+  // Follow only the displayed task or the visible Work feed.
   // Never reuse a send, renewal, approval or deployment command.
   const detail = displayed ? threads[displayed] : undefined;
   const last = detail?.turns.at(-1);
-  const target = releaseView === "task" && detail && !detail.publication &&
-      last?.status === "answered" && last.workflow?.stage === "ship" && last.workflow.result?.ok && last.workflow.head
-    ? {thread:detail.id, turn:last.id, head:last.workflow.head} : undefined;
+  const head = detail && !detail.publication ? publicationHead(detail) : undefined;
+  const target = releaseView === "task" && detail && last && head
+    ? {thread:detail.id, turn:last.id, head, status:last.status} : undefined;
   const requested = releaseView && releaseView !== "task" && snapshot?.changes?.find(change =>
     change.state === "requested" && change.thread && (releaseView === "all" || change.app === releaseView));
   const follow = !watch && !recovery && availability === "ready" && snapshot?.routes ?
     target ? target.thread + "/" + target.turn : requested ? releaseView + "/" + requested.thread + "/" + requested.revision : undefined
     : undefined;
-  const followThread = target?.thread, followTurn = target?.turn, followHead = target?.head;
+  const followThread = target?.thread, followTurn = target?.turn, followHead = target?.head, followStatus = target?.status;
   useEffect(() => {
     setFollowMessage("");
     if (!follow) return;
@@ -408,8 +417,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           const data = await request(followThread ? {action:"read", threadId:followThread} : {action:"list"}, combined);
           if (combined.aborted) return;
           const turn = data.thread?.turns.at(-1);
-          if (followThread && (turn?.id !== followTurn || turn?.workflow?.head !== followHead ||
-              turn?.workflow?.stage !== "ship" || !turn.workflow.result?.ok || turn.status !== "answered"))
+          if (followThread && (!data.thread || !turn || turn.id !== followTurn || turn.status !== followStatus ||
+              publicationHead(data.thread) !== followHead))
             throw new ChatStatus(409);
           if (!data.changes) throw new ChatStatus(409);
           failures = 0;
@@ -426,7 +435,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     };
     timer = window.setTimeout(tick, publicationInterval);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  },[apply, disabled, follow, followHead, followThread, followTurn, isDenied, request, run]);
+  },[apply, disabled, follow, followHead, followStatus, followThread, followTurn, isDenied, request, run]);
   const releaseNotice = follow ? followMessage || "Checking for publication every minute while this view is open." : undefined;
 
   return { snapshot, request, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,

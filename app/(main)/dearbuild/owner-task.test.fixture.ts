@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
+import { releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { routeIds } from "@/lib/build/chat-task";
 import { open } from "./offline-browser";
 
@@ -50,7 +51,8 @@ export async function taskWorkspace(t: TestContext, bin: string) {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
-      const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(), headers, body: incoming.postData() }));
+      const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
+        headers:{...headers, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
       if (incoming.postDataJSON()?.action==="save-preferences" && ++attempts.settings===1) {
         assert.equal(response.status,200);
         return route.abort("connectionreset");
@@ -62,6 +64,7 @@ export async function taskWorkspace(t: TestContext, bin: string) {
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
-  const post = (body: unknown) => chat.POST(request({ url: origin + "/api/build/owner-chat", headers, body: JSON.stringify(body) }));
+  const post = (body: unknown, capability?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
+    headers:{...headers, [releaseReadHeader]:capability ?? null}, body: JSON.stringify(body) }));
   return { attempts, web, session, post, relay, poll, model, secret, sql, db, prepare, digest, decisions };
 }

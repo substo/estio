@@ -13,7 +13,7 @@ import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
-import { releaseCheck, missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -79,6 +79,8 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   const attention = (label: string) => ({state:"attention", label});
   if (w.cancelled) return {state:"done", label:"Cancelled before delivery"};
   if (status === "blocked") return attention("Stopped before delivery");
+  if (status === "uncertain" && w.stage === "ship")
+    return attention(w.head && wasPublished?.(w.head) ? "Commit published · Request unconfirmed" : "Release request unconfirmed");
   if (status === "uncertain") return attention("Delivery uncertain · Check before retrying");
   if (status === "delayed") return {state:"running", label:"Waiting for a Mac update"};
   if (status === "queued") return {state:"running", label:"Waiting for the Mac"};
@@ -319,7 +321,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:version(revision),settings};
 }
 
-export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy) {
+export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, checkUnconfirmed = false) {
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
   let guidance: Workflow["guidance"];
@@ -490,7 +492,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
         AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
         ORDER BY updated DESC, ordinal DESC, id LIMIT 96`,
-      latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head : undefined) : undefined;
+      latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
+        input.action === "read" && checkUnconfirmed ? unconfirmedReleaseHead(turns) : undefined) : undefined;
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({

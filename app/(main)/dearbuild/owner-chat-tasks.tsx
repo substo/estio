@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
-import { releaseCheck, taskBranch, missingChildEvidence, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { taskLaunchTitle, unconfirmedReleaseHead, releaseCheck, taskBranch, missingChildEvidence, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -92,9 +92,20 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
   const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread}} />;
-  if (w.stage === "ship" && w.result?.ok) {
+  const unconfirmed = thread.turns.at(-1)?.status === "uncertain";
+  if (unconfirmed && !unconfirmedReleaseHead(thread.turns))
+    return <p role="status">The approval history is incomplete. Check the original task before requesting another release.</p>;
+  if (w.stage === "ship" && (w.result?.ok || unconfirmed)) {
     const record = thread.publication;
     return <section aria-live="polite" aria-label="Release status" className="space-y-1 rounded-xl bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
+      {unconfirmed && <>
+        <h4 className="font-semibold">Release request unconfirmed</h4>
+        <p>Do not send the request again. Publication of <code>{w.head?.slice(0,12)}</code> does not confirm delivery of this request.</p>
+        {!record && <details>
+          <summary className="cursor-pointer">If the release stays unconfirmed</summary>
+          <p>Check <strong>{taskLaunchTitle(thread.id)}</strong> in T3 Code for a pending permission or a release result.</p>
+        </details>}
+      </>}
       {record ? <>
         <h4 className="font-semibold">Published in {record.revision.slice(0, 12)}</h4>
         <p><time dateTime={record.at}>{new Date(record.at).toLocaleString()}</time></p>
@@ -103,7 +114,7 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
             "Current release history is incomplete."}</p>
         <p className="text-form-muted">Publication confirms the commit. The user outcome needs a separate check.</p>
       </> : <>
-        <h4 className="font-semibold">Release requested</h4>
+        {!unconfirmed && <h4 className="font-semibold">Release requested</h4>}
         <p>No matching publication is visible yet.</p>
         <p>{releaseNotice ?? "Refresh this task to check again."}</p>
       </>}

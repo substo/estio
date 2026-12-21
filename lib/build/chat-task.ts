@@ -192,6 +192,17 @@ export function releaseCheck(turns: readonly Receipt[]) {
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
 }
 
+// Only display publication for the exact release the owner approved. The
+// existence of that commit in a release cannot acknowledge a lost T3 reply.
+export function unconfirmedReleaseHead(turns: readonly Receipt[]) {
+  const latest = turns.at(-1);
+  const w = latest?.workflow;
+  if (latest?.status !== "uncertain" || w?.stage !== "ship" || !w.head || w.result || w.automatic ||
+      w.cancelled || w.declined) return;
+  const proof = releaseCheck(turns.slice(0, -1));
+  if (proof?.head === w.head && proof.base === w.base) return w.head;
+}
+
 export function reportText(result: Report) {
   return [result.what, result.why, result.how, result.checks, ...(result.question ? [result.question] : []), ...result.steps.map((s, i) => (i + 1) + ". " + s.title)].join("\n");
 }

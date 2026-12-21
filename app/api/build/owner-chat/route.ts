@@ -1,4 +1,4 @@
-import { chatRequest } from "@/lib/build/owner-chat-api";
+import { chatRequest, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { ChatConflict, chatPolicy, ownerChat } from "@/lib/build/owner-chat-store";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
@@ -15,7 +15,8 @@ export async function POST(request: Request) {
     return await withOwnerLookup(request, "POST", async (actor, check) => {
       const input = await readOwnerRequest(request, chatRequest).catch(() => null);
       if (!input) return fail(400);
-      return Response.json(await ownerChat(input, actor, check, config), { headers });
+      const checkUnconfirmed = request.headers.get(releaseReadHeader) === "v1";
+      return Response.json(await ownerChat(input, actor, check, config, checkUnconfirmed), { headers });
     });
   } catch (error) {
     return fail(error instanceof BuildForbidden ? 403 : error instanceof ChatConflict ? 409 : 503);

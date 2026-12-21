@@ -1,7 +1,7 @@
 import { inquiryRef, inquiryAnswers } from "./chat-inquiry";
 import { z } from "zod";
 import { libraryCheck } from "./library-check-api";
-import { preferences, taskCommand, route, workflow, revision } from "./chat-task";
+import { unconfirmedReleaseHead, preferences, taskCommand, route, workflow, revision } from "./chat-task";
 import { id, productName } from "./contract";
 
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
@@ -39,6 +39,8 @@ export const chatRequest = z.discriminatedUnion("action", [
     question, app: edition, product: chatProduct.nullable(), model: chatModel,
   }).strict(),
 ]);
+// Read capability only. Keep the strict JSON body compatible across slot switches.
+export const releaseReadHeader = "x-dearbuild-release-read";
 export type ChatRequest = z.infer<typeof chatRequest>;
 const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
 export const chatGuidance = z.object({
@@ -79,6 +81,7 @@ export const chatSnapshot = z.object({
   }).strict().refine(value => {
     if (!value.publication) return true;
     const latest = value.turns.at(-1);
+    if (latest?.status === "uncertain") return unconfirmedReleaseHead(value.turns) === value.publication.head;
     return latest?.status === "answered" && latest.workflow?.stage === "ship" &&
       latest.workflow.result?.ok && latest.workflow.head === value.publication.head;
   }).nullable(),
