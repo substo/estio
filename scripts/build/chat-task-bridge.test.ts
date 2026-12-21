@@ -125,7 +125,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
           assert.equal(released, 0);
           assert.equal(args.threadId, threadId);
           preparing--;
-          return {thread:{...thread,status:"preparing",branch:null,worktreePath:null}};
+          // Without an initial message, T3 can already report idle while
+          // its background Git operation has not attached a worktree yet.
+          return {thread:{...thread,status:preparing ? "preparing" : "idle",worktreePath:null}};
         }
         return {thread,recentRuns:run?[{runId:run,model:previousModel,providerInstanceId:"codex",status:"completed"}]:[],
         items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",status:"completed",

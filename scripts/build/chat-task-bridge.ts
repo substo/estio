@@ -55,8 +55,9 @@ export async function waitForCheckout(call: Call, threadId: string, projectId: s
     const { thread } = z.object({ thread: reservation }).parse(
       await call("t3_thread_read", { threadId, limit: 1, maxCharsPerItem: 1, runLimit: 1 }));
     check(thread.threadId === threadId && thread.projectId === projectId && performance.now() < deadline);
-    if (thread.status === "idle") {
-      check(thread.branch === branch && thread.worktreePath && path.isAbsolute(thread.worktreePath));
+    // Idle describes the absence of a run. Git can still be provisioning the checkout.
+    if (thread.status === "idle" && thread.worktreePath !== null) {
+      check(thread.branch === branch && path.isAbsolute(thread.worktreePath));
       return thread.worktreePath;
     }
     await sleep(Math.min(1000, 250 * (attempt + 1)));
