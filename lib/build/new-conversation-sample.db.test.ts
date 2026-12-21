@@ -1,3 +1,4 @@
+import { privateLedger } from "./first-question-ledger.test.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -14,6 +15,7 @@ test("one owner-authorized Library check on the first coding question", { skip: 
   const { currentLibraryCheck } = await import("./library-check");
   const { readNewConversationBriefing: read } = await import("./subject-briefing");
   const { serveFirstQuestion } = await import("./new-conversation-bridge");
+  const { generation, ledger } = privateLedger(t);
   const projectId = admin.project.projectId;
   const control = await db.buildControl.update({ where: { id: "build" }, data: pinPolicy });
   const member = await db.buildProjectMember.findFirstOrThrow({ where: { projectId, userId: admin.internalUserId } });
@@ -24,7 +26,7 @@ test("one owner-authorized Library check on the first coding question", { skip: 
   const selection = { id: item.id, revision: 1, app: "estio" };
   function reserve(withSample = true, selected = true) {
     const expiresAtMs = Date.now() + 120_000;
-    const enrollment = { enrollmentId: randomUUID(), harnessId: "private-harness", environmentId: "private-env",
+    const enrollment = { ledgerGeneration: generation, enrollmentId: randomUUID(), harnessId: "private-harness", environmentId: "private-env",
       harnessProjectId: "private-project", threadId: randomUUID(), runId: randomUUID(), profile: pinPolicy.profiles[0],
       projectId, repositoryId: inventoryRepository.id, repository: inventoryRepository.identity,
       base: release.revision, expiresAtMs };
@@ -45,7 +47,7 @@ test("one owner-authorized Library check on the first coding question", { skip: 
       if (chunk.toString().startsWith("ready ")) withdraw();
     });
     const [status, report] = await Promise.all([
-      serveFirstQuestion(child.child, { ...proof, current: () => run, revoked: new AbortController().signal }),
+      serveFirstQuestion(child.child, { ...proof, ledger, current: () => run, revoked: new AbortController().signal }),
       child.command(command),
     ]);
     await child.stop();
@@ -73,7 +75,7 @@ test("one owner-authorized Library check on the first coding question", { skip: 
   const installed = await exchange("sample", true);
   assert.equal(installed.status, "acknowledged");
   assert.equal(installed.report.input, talkPrompt(undefined) + "\n\n" + result.promptBlock + ownerDelimiter + question);
-  for (const secret of [permission.version, member.reviewVersion, admin.clerkUserId, "Private project feedback",
+  for (const secret of [generation, permission.version, member.reviewVersion, admin.clerkUserId, "Private project feedback",
     "ownerSignature", "testSignature", "private-harness", "textDigest"]) assert.ok(!installed.report.input.includes(secret));
 
   for (const mismatch of [await exchange("sample", false), await exchange("start", true)]) {

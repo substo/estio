@@ -1,3 +1,4 @@
+import { privateLedger } from "./first-question-ledger.test.fixture";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -23,7 +24,7 @@ export const pinPolicy = {
   profiles: [profile], worker: { catalog: [{ provider: "fake", model: "fake", name: "Synthetic" }] },
 };
 
-async function exchange(t: TestContext, proof: NewConversationVerifier, question: string, expectedBlock?: string) {
+async function exchange(t: TestContext, proof: NewConversationVerifier & Pick<ReturnType<typeof privateLedger>, 'ledger'>, question: string, expectedBlock?: string) {
   const { serveFirstQuestion } = await import("./new-conversation-bridge");
   const child = spawn(process.execPath, ["--disable-warning=DEP0205", "--import", "tsx",
     "lib/build/pin-first-prompt-harness.test.fixture.ts"], {
@@ -71,9 +72,10 @@ type Owner = { internalUserId: string; clerkUserId: string; projectId: string };
 export async function pinFirstPrompt(t: TestContext, owner: Owner, base: string, policyRevision: number,
   question: string, selection: TalkSubject) {
   const { readNewConversationBriefing: read } = await import("./subject-briefing");
+  const { generation, ledger } = privateLedger(t);
   const questionId = randomUUID();
   function reserve() {
-    return { enrollmentId: randomUUID(), harnessId: "private-harness", environmentId: "private-env",
+    return { ledgerGeneration: generation, enrollmentId: randomUUID(), harnessId: "private-harness", environmentId: "private-env",
       harnessProjectId: "private-project", threadId: randomUUID(), runId: randomUUID(), profile,
       projectId: owner.projectId, repositoryId: inventoryRepository.id, repository: inventoryRepository.identity,
       base, expiresAtMs: Date.now() + 120_000 };
@@ -83,7 +85,7 @@ export async function pinFirstPrompt(t: TestContext, owner: Owner, base: string,
     const intent = { ...owner, questionId, query };
     const grant = structuredClone({ grantId: randomUUID(), operation, enrollment, intent,
       policyRevision: revision, expiresAtMs: Date.now() + 60_000 });
-    return { enrollment: () => enrollment, intent: () => intent, authority: () => grant };
+    return { ledger, enrollment: () => enrollment, intent: () => intent, authority: () => grant };
   }
 
   const search = { app: "estio", question } as const;

@@ -8,26 +8,33 @@ import { verifyQuestionProof, type NewConversationVerifier } from "./new-convers
 import { firstRequest, readyForQuestion, type FirstQuestionState } from "./new-conversation-hook";
 import { readNewConversationBriefing } from "./subject-briefing";
 
+// Synchronous, atomic and durable. The supervisor owns this capability.
+// Enrollment must pin the originally provisioned generation independently.
+export type FirstQuestionLedger = {
+  claim(generation: string, keys: readonly string[]): boolean;
+};
+
 // Private supervisor observations. The opaque reservation must be stable.
 // Abort on any change, including loss followed by reacquisition between checks.
 export type FirstQuestionEnrollment = Pick<NewConversationVerifier, "intent" | "authority"> & {
   current(): (FirstQuestionState & { process: ChildProcess; reservation: object; enrollment: unknown }) | undefined;
+  ledger: FirstQuestionLedger;
   revoked: AbortSignal;
 };
 
-// Local, single-parent lifetime only. Burn an attempt synchronously before
-// waiting for input. A failed or uncertain attempt cannot reopen the pipe.
-const spent = new Set<string>();
+// Spend the grant before waiting for input. A failed or uncertain attempt
+// cannot reopen the pipe, even under a new supervisor process.
 const processes = new WeakSet<ChildProcess>();
 const reservations = new WeakSet<object>();
-function consume(child: ChildProcess, reservation: object, proof: ReturnType<typeof verifyQuestionProof>) {
+function consume(child: ChildProcess, reservation: object, ledger: FirstQuestionLedger,
+  proof: ReturnType<typeof verifyQuestionProof>) {
   const { grantId, enrollment: run } = proof;
   const keys = ["grant:" + grantId, "enrollment:" + run.enrollmentId,
     "run:" + run.runId, "thread:" + run.threadId];
-  check(!processes.has(child) && !reservations.has(reservation) && keys.every(key => !spent.has(key)));
+  check(!processes.has(child) && !reservations.has(reservation) && run.ledgerGeneration);
   processes.add(child);
   reservations.add(reservation);
-  for (const key of keys) spent.add(key);
+  check(ledger.claim(run.ledgerGeneration, keys.map(key => receipt("dearbuild-first-v1/" + key))) === true);
 }
 
 /** Disconnected first-turn adapter. Owner review never runs on this channel. */
@@ -64,7 +71,7 @@ export async function serveFirstQuestion(child: ChildProcess, binding?: FirstQue
       proof.intent.query.selection && proof.intent.query.question === question);
     const sample = !!proof.intent.sample;
     check((librarySample === true) === sample);
-    consume(child, reservation, proof);
+    consume(child, reservation, binding.ledger, proof);
     const source: NewConversationVerifier = {
       ...live,
       authority() {

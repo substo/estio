@@ -1,3 +1,4 @@
+import { privateLedger } from "./first-question-ledger.test.fixture";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test, { type TestContext } from "node:test";
@@ -18,6 +19,7 @@ const paused = { status: "paused", input: null, paused: true, wire: "" };
 test("one empty run and one confirmed first question", { skip: !bin, timeout: 90_000 }, async t => {
   const { db, sql, read, harness, state } = await questionFixture(t, bin!);
   const { serveFirstQuestion } = await import("./new-conversation-bridge");
+  const { generation, ledger } = privateLedger(t);
   const before = await state();
   let serial = 0;
   function issue(query: BriefingSearchQuery = selected, operation: "read-guidance" | "review-selection" = "read-guidance") {
@@ -26,7 +28,7 @@ test("one empty run and one confirmed first question", { skip: !bin, timeout: 90
     grant.operation = operation;
     grant.grantId = "grant-" + n;
     Object.assign(grant.enrollment, { enrollmentId: "enrollment-" + n, runId: "run-" + n, threadId: "thread-" + n });
-    return grant;
+    return { ...grant, enrollment: { ...grant.enrollment, ledgerGeneration: generation } };
   }
   async function connect(t: TestContext, grant = issue(),
     change: (binding: FirstQuestionEnrollment) => FirstQuestionEnrollment | undefined = b => b) {
@@ -35,7 +37,7 @@ test("one empty run and one confirmed first question", { skip: !bin, timeout: 90
     const run = { process: child.child, reservation: {}, reserved: true, empty: true, question,
       idle: true, waitingForInput: false, pendingRequestCount: 0, enrollment: structuredClone(grant.enrollment) };
     const intent = structuredClone(grant.intent);
-    const binding = { current: () => run, intent: () => intent, authority: () => grant, revoked: revoke.signal };
+    const binding = { ledger, current: () => run, intent: () => intent, authority: () => grant, revoked: revoke.signal };
     const sent: string[] = [];
     child.pipe.on("data", chunk => sent.push(chunk.toString()));
     const done = serveFirstQuestion(child.child, change(binding));
@@ -105,6 +107,10 @@ test("one empty run and one confirmed first question", { skip: !bin, timeout: 90
 
   await t.test("no proof, wrong child, missing reservation or mismatched private intent discloses nothing", async t => {
     await (await connect(t, issue(), () => undefined)).deny("start", "unsupported");
+    await (await connect(t, issue(), b => ({ ...b, ledger: { claim: () => false } }))).deny();
+    const wrongLedger = issue();
+    wrongLedger.enrollment.ledgerGeneration = "e4495513-2b64-4e8d-a057-eef6685412b8";
+    await (await connect(t, wrongLedger)).deny();
     const other = await launch(t, "new-conversation");
     for (const patch of [{ process: other.child }, { empty: false }, { reserved: false }, { idle: false },
       { pendingRequestCount: 1 }, { waitingForInput: true }, { question: question.trim() }])

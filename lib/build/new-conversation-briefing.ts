@@ -20,6 +20,8 @@ const enrollment = z.object({
   projectId: z.literal(projectId), repositoryId: z.literal(inventoryRepository.id),
   repository: z.literal(inventoryRepository.identity), base: z.string().regex(/^[a-f0-9]{40}$/),
   profile: profileSpec, expiresAtMs: expiry,
+  // Read-only previews can omit this. Disclosure to a child cannot.
+  ledgerGeneration: z.string().uuid().optional(),
 }).strict();
 const intent = z.object({
   questionId: id, internalUserId: id, clerkUserId: id, projectId: z.literal(projectId), query: briefingQuery,
