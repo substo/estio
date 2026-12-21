@@ -5,8 +5,7 @@ import { z } from "zod";
 import { chatModel } from "../../lib/build/owner-chat-api";
 import type { RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { privateDirectory, workerStorage } from "../../lib/build/worker-storage";
-import { allowedRoutes } from "./chat-task-bridge";
-import { approvedModels, checkoutBinding, inspectProject, runChatPoll } from "./owner-chat-bridge";
+import { approvedCatalog, checkoutBinding, inspectProject, runChatPoll } from "./owner-chat-bridge";
 import { connectT3, openT3, T3ConsentError } from "./t3-mcp";
 
 async function main() {
@@ -35,10 +34,10 @@ async function main() {
   const local = await openT3(directory);
   try {
     await inspectProject(config, local.call);
-    const models = await approvedModels(config, local.call);
+    const {models,choices}=await approvedCatalog({...config,tasks,taskModels}, local.call);
     if (mode === "--check") {
       console.log("T3 Code verified the project. Allowed models:", models.join(", "));
-      if (tasks) console.log("Task routes:", (await allowedRoutes(models.filter(m => taskModels.includes(m)), local.call)).join(", "));
+      if (choices) console.log("Task routes:", choices.join(", "));
       return;
     }
     const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);

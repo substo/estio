@@ -6,8 +6,27 @@ import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "nod
 import { turnsNeeded, revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
-import { runChatPoll } from "./owner-chat-bridge";
+import { approvedCatalog, runChatPoll } from "./owner-chat-bridge";
 import { taskResult, verifySelection, waitForCheckout } from "./chat-task-bridge";
+
+test("A short catalog admits only exact configured models and their explicit effort choices",async()=>{
+  const models=["gpt-6.2-sol","gpt-6.3-astra"];
+  const searches:unknown[]=[];
+  const available=async (tool:string,args:Record<string,unknown>)=>{
+    assert.equal(tool,"orchestrator_capabilities");
+    searches.push(args);
+    const options=[{id:"reasoningEffort",values:["high"]}];
+    return {providers:[
+      {providerInstanceId:"other",models:[{id:models[0],options}]},
+      {providerInstanceId:"codex",models:args.search?[{id:models[1],options},{id:models[0]+"-preview",options}]:[{id:models[0],options:null}]}
+    ]};
+  };
+  assert.deepEqual(await approvedCatalog({models,tasks:true},available),{models,choices:["astra-high"]});
+  assert.deepEqual(searches,[{},{search:models[1]}]);
+  assert.deepEqual(await approvedCatalog({models,tasks:true,taskModels:[models[0]]},available),{models,choices:[]});
+  assert.deepEqual(await approvedCatalog({models,tasks:false},available),{models,choices:undefined});
+  await assert.rejects(approvedCatalog({models:[models[1]+"-other"],tasks:true},available));
+});
 
 const planned = (): Workflow => ({
   ...advance({stage:"plan",planner:true,options:{ mode:"auto", models:defaults, push:true, execution:"adaptive" }}),
@@ -133,7 +152,10 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
       relationshipToParent:"subagent",runCount:1,latestRunId:"child-run"};
     switch(tool) {
       case "t3_project_list": return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
-      case "orchestrator_capabilities":return {providers:[{providerInstanceId:"codex",models:config.models.map(id=>({id,options:[{id:"reasoningEffort",values:["low","medium","high"]}]}))}]};
+      case "orchestrator_capabilities":return {providers:[
+        {providerInstanceId:"codex",models:[{id:args.search??config.models[0],options:[{id:"reasoningEffort",values:["low","medium","high"]}]}]},
+        {providerInstanceId:"other",models:[{id:"unrelated",options:null}]}
+      ]};
       case "t3_thread_launch":
         opens++;
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
@@ -205,7 +227,10 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     }
   }
   async function relay(input: RelayRequest) {
-    if(input.action==="poll")return task;
+    if(input.action==="poll"){
+      assert.deepEqual(input.routes,routeIds);
+      return task;
+    }
     if(input.action==="heartbeat"){
       assert.ok(input.inquiry);
       assert.doesNotMatch(JSON.stringify(input),/private-/);

@@ -11,8 +11,8 @@ import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
 import { privateDirectory, readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 
-import { allowedRoutes, prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
-import { needsChild, reportText } from "../../lib/build/chat-task";
+import { prepareTask, taskResult, verifyRemote, verifySelection } from "./chat-task-bridge";
+import { needsChild, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 type Relay = (request: RelayRequest) => Promise<unknown>;
@@ -64,23 +64,40 @@ export async function inspectProject(config: Connection, call: Call) {
   throw new Error("DearBuild project unavailable");
 }
 
-export async function approvedModels(config: Connection, call: Call) {
-  const catalog = z.object({
-    providers: z.array(z.object({
-      providerInstanceId: z.string(), models: z.array(z.object({ id: z.string() })),
+const catalog = z.object({
+  providers:z.array(z.object({
+    providerInstanceId:z.string(),models:z.array(z.object({
+      id:z.string(),options:z.array(z.object({id:z.string(),values:z.array(z.unknown())})).nullish()
     }))
-  });
-  async function codexModels(args: Record<string, string>) {
-    const caps = catalog.parse(await call("orchestrator_capabilities", args));
-    return caps.providers.find(p => p.providerInstanceId === provider)?.models.map(m => m.id) ?? [];
+  }))
+});
+
+// T3 can omit a configured model from its initial short list. Preserve its
+// exact search result, including effort choices, for this check only.
+export async function approvedCatalog(config:Pick<Connection,"models"|"tasks"|"taskModels">, call:Call) {
+  async function codex(args:Record<string,string>) {
+    const data=catalog.parse(await call("orchestrator_capabilities",args));
+    const matches=data.providers.filter(p=>p.providerInstanceId===provider);
+    verify(matches.length<=1);
+    return matches[0]?.models??[];
   }
-  // The default result is a short list. Check other configured IDs by exact match.
-  const available = await codexModels({});
-  const models: string[] = [];
-  for (const model of config.models) {
-    if (available.includes(model) || (await codexModels({ search: model })).includes(model)) models.push(model);
+  const short=await codex({});
+  const models:string[]=[];
+  const efforts=new Map<string,unknown[]>();
+  for(const id of new Set(config.models)) {
+    let matches=short.filter(model=>model.id===id);
+    if(!matches.length) matches=(await codex({search:id})).filter(model=>model.id===id);
+    if(matches.length!==1) continue;
+    models.push(id);
+    if(!config.tasks || (config.taskModels && !config.taskModels.includes(id))) continue;
+    const options=matches[0].options?.filter(option=>option.id==="reasoningEffort");
+    if(options?.length===1) efforts.set(id,options[0].values);
   }
-  return z.array(chatModel).min(1).max(16).parse(models);
+  const choices=config.tasks?routeIds.filter(route=>{
+    const [model,effort]=routes[route];
+    return efforts.get(model)?.includes(effort);
+  }):undefined;
+  return {models:z.array(chatModel).min(1).max(16).parse(models),choices};
 }
 
 const summary = z.object({
@@ -171,8 +188,7 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
   }
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
-  const models = await approvedModels(config, call);
-  const choices = config.tasks ? await allowedRoutes(models.filter(m => !config.taskModels || config.taskModels.includes(m)), call) : undefined;
+  const {models,choices}=await approvedCatalog(config,call);
   const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2 } : {}) }));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
@@ -195,12 +211,12 @@ export async function runChatPoll(config: Connection, call: Call, relay: Relay, 
     } else dest = await destination(config, call, task, binding);
     await inspect(project, call, dest);
     const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread }));
-    const current = await approvedModels(config, call);
-    verify(current.includes(task.model));
+    const current=await approvedCatalog(config,call);
+    verify(current.models.includes(task.model));
     await inspectProject(config, call);
     await inspect(project, call, dest);
     if (w) {
-      verify((await allowedRoutes(current, call)).includes(w.route));
+      verify(current.choices?.includes(w.route));
       await verifySelection(call, dest.thread, w.route, !!dest.run);
       dest = { ...dest, priorModel: dest.model, model: task.model };
       await inspect(project, call, dest);

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { report, validatePlan, revision, routeIds, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
+import { report, validatePlan, revision, routes, taskBranch, type Route, type Workflow } from "../../lib/build/chat-task";
 import { localGit } from "../../lib/build/worker-diagnostics";
 import { readPrivateJson, writePrivateJson } from "../../lib/build/worker-storage";
 import type { Assignment } from "../../lib/build/owner-chat-protocol";
@@ -14,17 +14,6 @@ const base = "origin/release/studio-go-live";
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error("Unverified DearBuild task");
 }
-export async function allowedRoutes(models: string[], call: Call) {
-  const caps = z.object({ providers: z.array(z.object({ providerInstanceId: z.string(),
-    models: z.array(z.object({ id: z.string(), options: z.array(z.object({ id: z.string(), values: z.array(z.unknown()) })).optional() }))
-  })) }).parse(await call("orchestrator_capabilities", {}));
-  const options = caps.providers.find(p => p.providerInstanceId === "codex")?.models;
-  return routeIds.filter(id => {
-    const [model, effort] = routes[id];
-    return models.includes(model) && options?.find(m => m.id === model)?.options?.find(o => o.id === "reasoningEffort")?.values.includes(effort);
-  });
-}
-
 function selection(id: Route) {
   const [model, reasoningEffort] = routes[id];
   return { instanceId: "codex", model, options: { reasoningEffort } };
