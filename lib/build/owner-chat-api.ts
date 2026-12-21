@@ -31,6 +31,7 @@ export const chatGuidance = z.object({
   }).strict()).min(1).max(16)
 }).strict().refine(value => value.rules.every(rule => rule.app === value.app || rule.app === "both"));
 const turn = z.object({
+  canReplan: z.literal(true).optional(),
   guidance:chatGuidance.optional(),
   id: uuid, workflow: workflow.optional(), question, answer: chatAnswer.nullable(), created: z.string().datetime(),
   status: z.enum(["queued", "sending", "answered", "uncertain", "blocked"]),

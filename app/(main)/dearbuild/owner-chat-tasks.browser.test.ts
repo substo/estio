@@ -342,6 +342,27 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   assert.equal(await relay(poll),null);
   await page.clock.runFor(3500);
   await button("Approve plan and models").waitFor();
+  // A stopped reservation never reached T3. Keep its audit record and replan
+  // against the last real answer. Old approval cannot be reused.
+  await button("Approve plan and models").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const stopped = await relay(poll);
+  const stop = {action:"stop",id:stopped.id,claim:stopped.claim};
+  await relay(stop);
+  await page.clock.runFor(3500);
+  await button("Replan stopped step").waitFor();
+  assert.equal((await post({...approval,threadId:answered.conversation,previous:stopped.id,turnId:randomUUID()})).status,409);
+  await button("Replan stopped step").click();
+  await page.getByLabel("What should change?").fill("Recheck access and keep the original layout.");
+  await button("Revise plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const resumed = await complete("plan",a);
+  assert.equal(resumed.conversation,answered.conversation);
+  assert.equal(resumed.workflow.options.mode,"review");
+  assert.equal(resumed.workflow.options.push,false);
+  assert.equal(await relay(poll),null);
+  await page.clock.runFor(3500);
+  await button("Approve plan and models").waitFor();
   const read = {action:"read", threadId:third.conversation};
   const recorded = await (await post(read)).json();
   assert.deepEqual(recorded.thread.turns.map((t: {workflow:{stage:string}}) => t.workflow.stage), ["plan","implement","verify","push"]);
@@ -352,6 +373,20 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const active = page.getByRole("region",{name:"Active tasks"});
   await active.getByRole("button",{name:/Update the layout.*Review plan and models/}).click();
   await button("Approve plan and models").waitFor();
+  // A release may already have reached T3. Never apply the recovery rule to it.
+  await button("Approve plan and models").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const uncertain = await relay(poll);
+  const ticket = {id:uncertain.id,claim:uncertain.claim};
+  await relay({...ticket,action:"release",thread});
+  await relay({...ticket,action:"stop"});
+  const afterStop = (await (await post({action:"read",threadId:answered.conversation})).json()).thread.turns.at(-1);
+  assert.equal(afterStop.status,"uncertain");
+  assert.equal(afterStop.canReplan,undefined);
+  assert.equal((await post({...stale,threadId:answered.conversation,previous:ticket.id,turnId:randomUUID(),
+    question:"Repeat anyway", task:{stage:"plan",planner:true,reviseFrom:a,options:resumed.workflow.options}})).status,409);
+  await page.clock.runFor(3500);
+  assert.equal(await button("Replan stopped step").count(),0);
   await button("Work").click();
   await active.getByRole("button",{name:/Make a verified change.*Review deployment request/}).waitFor();
   assert.equal(await active.getByText("Research something else").count(),0);

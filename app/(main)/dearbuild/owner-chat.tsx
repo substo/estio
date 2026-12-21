@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { chatRequest } from "@/lib/build/owner-chat-api";
-import { advance, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
+import { advance, conversationLimit, defaults, labels, preferences, routeLabel, routes, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { ModelGrid, RecentChanges, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
@@ -27,7 +27,6 @@ type OwnerChatProps = {
 const editionName = { estio: "Estio", substo: "Substo" };
 const modelKey = "dearbuild.ask-ai.model";
 const questionLimit = 8000;
-const conversationLimit = 50;
 const panel = "min-w-0 rounded-2xl bg-form-surface p-3 sm:p-5";
 const heading = "text-lg font-semibold tracking-tight text-form-ink";
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -158,8 +157,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
     const conversation = id && session.threads[id];
     const latest = conversation ? conversation.turns.at(-1) : undefined;
     const summary = session.snapshot?.threads.find(t => t.id === id);
-    if (!canSend || !summary || !latest?.workflow || latest.status !== "answered") return;
-    const w = advance(command, latest.workflow);
+    if (!canSend || !summary || !latest?.workflow || (latest.status !== "answered" && !latest.canReplan)) return;
+    const w = advance(command, latest.workflow, false, latest.canReplan);
     if (!choices.includes(w.route)) return;
     void session.send({ action: "send", threadId: summary.id, turnId: crypto.randomUUID(), previous: latest.id,
       app: summary.app, model: routes[w.route][0], task: command, question: correction ?? taskText(w), product: null }, () => {});
@@ -317,8 +316,8 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
         <Turn turn={homeLatest} products={products} refresh={refreshProducts} />
       </div>
       <PauseTask turn={homeLatest} disabled={!!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
-      {homeLatest.workflow?.stage === "plan" && homeLatest.status === "answered" &&
-        <TaskAction key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
+      {homeLatest.workflow && (homeLatest.canReplan || homeLatest.workflow.stage === "plan" && homeLatest.status === "answered") &&
+        <TaskAction used={session.threads[homeThread]!.turns.length} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={!canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
       {isOngoing(homeLatest) && session.watching !== homeThread && <FormButton size="sm" disabled={!!session.busy}
         onClick={() => void session.read(homeThread)}>Check for answer</FormButton>}
@@ -423,7 +422,7 @@ export function OwnerChat({ products, refreshProducts, contextRequest = 0, navig
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.workflow ? <>
           <PauseTask turn={latest} disabled={!!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
-          {latest.status === "answered" && <TaskAction key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
+          {(latest.status === "answered" || latest.canReplan) && <TaskAction used={thread.turns.length} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={!canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>
         </> : <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
@@ -545,7 +544,7 @@ function Turn({ turn,products,refresh }: { turn: ChatTurn } & SourceProps) {
           {turn.workflow && <p className="font-medium">{labels[turn.workflow.stage]} · {routeLabel(turn.workflow.route)}</p>}
           <p>{turn.workflow?.cancelled ? "Cancelled before delivery. No further steps will start." : turn.workflow?.waiting && turn.status === "sending"
             ? "T3 is waiting for input. Open T3 on the Mac to handle the request."
-            : turnStatus[turn.status]}</p>
+            : turn.canReplan ? "This step stopped before the Mac received it. Request a new plan to continue." : turnStatus[turn.status]}</p>
           {turn.workflow?.paused && <p role="status">This step can finish. Further steps are paused.</p>}
           {turn.workflow && turn.status === "uncertain" && <p>Check the original T3 task before starting any further work.</p>}
         </div>

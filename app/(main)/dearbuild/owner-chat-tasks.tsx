@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ChatSnapshot } from "@/lib/build/owner-chat-api";
-import { labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, plannedRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -76,16 +76,22 @@ export function TaskReport({ w }: { w: Workflow }) {
   </div>;
 }
 
-export function TaskAction({ w, choices, disabled, submit, decline }: {
+export function TaskAction({ w, choices, disabled, submit, decline, used, stopped }: {
+  used: number; stopped?: boolean;
   w: Workflow; choices: Route[]; disabled: boolean; submit: (command: Command, correction?: string) => void; decline: (head: string) => void;
 }) {
   const [editing, edit] = useState(false);
   const [note, setNote] = useState("");
-  const request = revisionRequest(w);
-  if (!request) return <NextAction {...{w, choices, disabled, submit, decline}} />;
+  const request = revisionRequest(w, stopped);
+  const next = stopped ? undefined : nextCommand(w);
+  const hasRoom = (command: Command) => used + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
+  const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
+  const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline}} />;
+  if (!request) return action;
+  if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   if (!editing) return <div className="space-y-2">
-    <NextAction {...{w, choices, disabled, submit, decline}} />
-    <FormButton size="sm" onClick={() => edit(true)}>{w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
+    {action}
+    <FormButton size="sm" onClick={() => edit(true)}>{stopped ? "Replan stopped step" : w.result?.question ? "Answer question" : w.result?.ok ? "Request changes" : "Explain and replan"}</FormButton>
   </div>;
   const available = choices.includes(w.options.models.plan);
   return <form className="space-y-3 rounded-xl bg-form-soft p-3 text-sm" onSubmit={event => {

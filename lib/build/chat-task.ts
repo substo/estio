@@ -83,8 +83,8 @@ export function delegatedStep(w: Workflow) {
 
 // A correction preserves the checkout and original comparison base. It grants no
 // permission to repeat a push, a deployment or any previously approved edits.
-export function revisionRequest(w: Workflow): Command | undefined {
-  if (!w.head || !w.result || w.cancelled || w.declined || w.stage === "ship" || w.stage === "push") return;
+export function revisionRequest(w: Workflow, stopped = false): Command | undefined {
+  if (!w.head || (!w.result && !(stopped && w.base)) || w.cancelled || w.declined || w.stage === "ship" || w.stage === "push") return;
   return { stage: "plan", planner: true, reviseFrom: w.head,
     options: { ...w.options, mode: "review", execution: "adaptive", push: false } };
 }
@@ -110,9 +110,21 @@ export function nextCommand(w: Workflow): Command | undefined {
   if (w.stage === "verify") return { stage: "push", head };
   if (w.stage === "push") return { stage: "ship", head };
 }
-export function advance(command: Command, prior?: Workflow, automatic = false): Workflow {
+// Include verification, an optional push and a guarded release request. The
+// database bounds the conversation. Never start a plan we cannot finish.
+export const conversationLimit = 50;
+export function turnsNeeded(next: Workflow) {
+  switch (next.stage) {
+    case "plan": return 1 + (next.options.maxSteps ?? 6) + 3;
+    case "implement": return next.steps.length - next.index + 3;
+    case "verify": return 3;
+    case "push": return 2;
+    case "ship": return 1;
+  }
+}
+export function advance(command: Command, prior?: Workflow, automatic = false, stopped = false): Workflow {
   if (command.stage === "plan" && !automatic && command.reviseFrom) {
-    const expected = prior && revisionRequest(prior);
+    const expected = prior && revisionRequest(prior, stopped);
     if (!prior || !expected || expected.stage !== "plan" || command.reviseFrom !== expected.reviseFrom ||
         command.options.independent !== prior.options.independent || command.options.maxSteps !== prior.options.maxSteps ||
         command.options.mode !== "review" || command.options.push || command.options.execution !== "adaptive" ||

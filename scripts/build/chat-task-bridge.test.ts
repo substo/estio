@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
-import { revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
+import { turnsNeeded, revisionRequest, advance, defaults, nextCommand, routeIds, routes, validatePlan, delegatedStep, taskBranch, type Report, type Workflow } from "../../lib/build/chat-task";
 import type { Assignment, RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { runChatPoll } from "./owner-chat-bridge";
@@ -33,6 +33,8 @@ test("Automatic work follows only the approved sequence and stops at release or 
   assert.equal(nextCommand({...review,result:{...response,ok:false}}),undefined);
   const push = advance(nextCommand({...review,result:response})!,{...review,result:response},true);
   assert.equal(push.stage,"push");
+  assert.deepEqual([prior,step,second,review,push,advance(nextCommand({...push,result:response})!,{...push,result:response})]
+    .map(turnsNeeded),[10,5,4,3,2,1]);
   assert.throws(() => advance(nextCommand({...push,result:response})!,{...push,result:response},true));
   assert.throws(() => advance({stage:"push",head:prior.head},{...review,result:response, options:{...review.options,push:false}},true));
 });

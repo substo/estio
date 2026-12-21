@@ -9,7 +9,7 @@ import { readAgentBriefing } from "./agent-briefing";
 import { confirmedProductSubject } from "./product-identity-store";
 import { chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
 import { chatAssignment, type RelayRequest } from "./owner-chat-protocol";
-import { advance, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
+import { advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, plannedRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
@@ -134,8 +134,11 @@ function transition(input: Send, previous: Turn | undefined, choices: Route[], a
     return null;
   }
   requireCurrent((!previous || previous.workflow) && (input.task.stage !== "plan" || !input.task.reviseFrom || !input.product));
+  const stopped = previous?.status === "blocked";
+  if (stopped) requireCurrent(!automatic && !previous.t3Thread && !previous.t3Run &&
+    input.task.stage === "plan" && input.task.reviseFrom);
   let w: Workflow;
-  try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic); }
+  try { w = advance(input.task, previous?.workflow ? workflow.parse(previous.workflow) : undefined, automatic, stopped); }
   catch { throw new ChatConflict(); }
   requireCurrent(choices.includes(w.route) && routes[w.route][0] === input.model);
   if (w.stage === "plan") {
@@ -189,7 +192,17 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     return;
   }
   requireCurrent(input.previous === (last?.id ?? null));
+  // Retire an expired reservation under the same row lock as the relay.
+  // Never recover a released or uncertain turn, even if its heartbeat expired.
+  if (last?.status === "queued" && input.task?.stage === "plan" && input.task.reviseFrom) {
+    const retired = await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='blocked'
+      WHERE id=${last.id}::uuid AND claim IS NULL AND "t3Thread" IS NULL
+        AND created < clock_timestamp()-interval '2 minutes'`;
+    requireCurrent(retired === 1);
+    last.status = "blocked";
+  }
   const task = transition(input, last, choices, automatic);
+  if (task) requireCurrent((last?.ordinal ?? 0) + turnsNeeded(task) <= conversationLimit);
   if (task?.stage === "plan") {
     requireCurrent(guidance);
     task.guidance = guidance;
@@ -197,7 +210,7 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   if (task?.guidance) {
     requireCurrent(task.guidance.version === await guidanceVersion(tx, o.projectId, input.app, last?.productId ?? input.product?.id ?? null));
   }
-  if (last) requireCurrent(last.status === "answered" && last.ordinal < 50 && (task || last.model === input.model) &&
+  if (last) requireCurrent((last.status === "answered" || last.status === "blocked" && task?.revising) && last.ordinal < conversationLimit && (task || last.model === input.model) &&
     last.app === input.app && last.policy === config.policy &&
     (!input.product || (last.productId === input.product.id && last.revision === input.product.revision)));
   const productId = last?.productId ?? input.product?.id ?? null;
@@ -315,7 +328,11 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ELSE status END AS status FROM "BuildChatTurn"
       WHERE ${scope(o)} AND "threadId"=${selected}::uuid ORDER BY ordinal LIMIT 50`;
     requireCurrent(!selected || turns.length);
-    const latest = turns.at(-1)?.workflow;
+    const newest = turns.at(-1);
+    const latest = newest?.workflow;
+    const canReplan = newest?.status === "blocked" && latest && revisionRequest(latest, true) &&
+      !!(await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn" WHERE id=${newest.id}::uuid
+        AND "t3Thread" IS NULL AND "t3Run" IS NULL AND status IN ('queued','blocked')`).length;
     if (latest?.guidance && latest.result && latest.stage !== "ship") {
       const item = threads.find(t => t.id === selected);
       if (item && latest.guidance.version !== await guidanceVersion(tx, project, item.app, item.productId))
@@ -331,7 +348,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       online: !!models.length, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
       threads: threads.map(({currentTask, delivery, ...t}) => ({ ...t, updated: t.updated.toISOString(),
         task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery) : undefined })),
-      thread: selected ? { id: selected, turns: turns.map(({evidence,app,...t}) => ({ ...t, workflow: t.workflow ?? undefined, created: t.created.toISOString(),
+      thread: selected ? { id: selected, turns: turns.map(({evidence,app,...t}) => ({ ...t,
+        canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ?? undefined, created: t.created.toISOString(),
         guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?
           displayedGuidance(evidence,app,project) : undefined })) } : null
     });
@@ -369,13 +387,15 @@ export async function relayChat(input: RelayRequest, config: Policy) {
         return null;
       }
       const claim = randomUUID();
-      const [prior] = await tx.$queryRaw<{ thread: string; run: string }[]>`
-        SELECT "t3Thread" AS thread,"t3Run" AS run FROM "BuildChatTurn"
-        WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND status='answered' AND ordinal=${turn.ordinal - 1}`;
-      requireCurrent(!!prior === (turn.ordinal > 1));
+      const [prior] = await tx.$queryRaw<{ thread: string; run: string; status: string }[]>`
+        SELECT "t3Thread" AS thread,"t3Run" AS run,status FROM "BuildChatTurn"
+        WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal<${turn.ordinal}
+          AND NOT (status='blocked' AND "t3Thread" IS NULL AND "t3Run" IS NULL)
+        ORDER BY ordinal DESC LIMIT 1`;
+      requireCurrent(turn.ordinal > 1 ? prior?.status === "answered" && !!prior.thread && !!prior.run : !prior);
       await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='sending',claim=${claim}::uuid,updated=clock_timestamp()
         WHERE id=${turn.id}::uuid`;
-      return chatAssignment.parse({ id: turn.id, claim, workflow: turn.workflow ?? undefined, conversation: turn.threadId, model: turn.model, prior: prior ?? null });
+      return chatAssignment.parse({ id: turn.id, claim, workflow: turn.workflow ?? undefined, conversation: turn.threadId, model: turn.model, prior: prior ? {thread:prior.thread,run:prior.run} : null });
     }
     const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn" WHERE "projectId"=${project}
       AND id=${input.id}::uuid AND claim=${input.claim}::uuid AND policy=${config.policy} FOR UPDATE`;
@@ -408,7 +428,9 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       if (guidance) requireCurrent(guidance.version === await guidanceVersion(tx, project, turn.app, turn.productId));
       if (turn.ordinal > 1) {
         const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
-          WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=${turn.ordinal - 1}
+          WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
+            SELECT max(ordinal) FROM "BuildChatTurn" WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid
+              AND ordinal<${turn.ordinal} AND NOT (status='blocked' AND "t3Thread" IS NULL AND "t3Run" IS NULL))
             AND "t3Thread"=${input.thread} AND status='answered'`;
         requireCurrent(bound);
       }
@@ -447,7 +469,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
         const [device] = await tx.$queryRaw<{ routes: Route[] }[]>`SELECT routes FROM "BuildChatRelay"
           WHERE "projectId"=${project} AND policy=${config.policy}`;
         const needed = completed.stage === "plan" && completed.modelPlan ? plannedRoutes(completed.modelPlan) : [child.route];
-        if (needed.every(r => device?.routes.includes(r) && config.taskModels.includes(routes[r][0]))) {
+        if (turn.ordinal + turnsNeeded(child) <= conversationLimit && needed.every(r => device?.routes.includes(r) && config.taskModels.includes(routes[r][0]))) {
           await enqueue(tx, turn, config, { action: "send", threadId: turn.threadId, previous: turn.id, turnId: randomUUID(),
             question: taskText(child), model: routes[child.route][0], app: turn.app, product: null, task: command },
             turn.evidence, device.routes, true);
