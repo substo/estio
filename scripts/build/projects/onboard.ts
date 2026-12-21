@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { localGit } from "../../../lib/build/worker-diagnostics";
 import { label, pageRoute } from "../../../lib/build/experience";
 
@@ -47,14 +47,16 @@ export function previewProject(checkout:string, value: Registration) {
     gaps:[...ambiguous]};
 }
 
-// Trusted operator boundary only. The existing pilot-only database constraint
-// rejects registration until a separate reviewed migration permits expansion.
-export async function registerProject(db:PrismaClient, owner:string, checkout:string, approved:ReturnType<typeof previewProject>) {
+// The standalone console rechecks the signed-in directory under lock. The
+// Estio-only database constraint is independent and remains in force.
+export type CheckSession = (tx: Prisma.TransactionClient) => Promise<void>;
+export async function registerProject(db:PrismaClient, owner:string, checkout:string, approved:ReturnType<typeof previewProject>, check?:CheckSession) {
   const {pages,gaps,...definition} = approved;
   const verified = previewProject(checkout,definition);
   if (gaps.length || JSON.stringify(verified.pages)!==JSON.stringify(pages)) throw Error("Review the project map");
   const project = "project-"+randomUUID();
   await db.$transaction(async tx => {
+    await check?.(tx);
     await tx.$executeRaw`INSERT INTO "BuildProject" (id,name) VALUES (${project},${verified.brief.name})`;
     await tx.$executeRaw`INSERT INTO "BuildProjectMember" ("projectId","userId",role) VALUES (${project},${owner},'OWNER')`;
     await tx.$executeRaw`INSERT INTO "BuildRepository" (id,"projectId",identity) VALUES (${randomUUID()},${project},${verified.repository})`;
@@ -64,6 +66,7 @@ export async function registerProject(db:PrismaClient, owner:string, checkout:st
     await tx.$executeRaw`INSERT INTO build_connection.profile (project,repository,brief,pages,revision)
       VALUES (${project},${verified.repository},${JSON.stringify(verified.brief)}::jsonb,${JSON.stringify(verified.pages)}::jsonb,${verified.revision})`;
     await tx.$executeRaw`INSERT INTO build_connection.audit (project,actor,action) VALUES (${project},${owner},'register')`;
+    await check?.(tx);
   });
   return project;
 }

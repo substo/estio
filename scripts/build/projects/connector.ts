@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, randomUUID, verify } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
-import { projectId, repository, revision } from "./onboard";
+import { projectId, repository, revision, type CheckSession } from "./onboard";
 
 const uuid = z.string().uuid();
 const harness = z.enum(["t3","external"]);
@@ -73,9 +73,10 @@ export const command = z.discriminatedUnion("action",[
 ]);
 
 // actor is from a trusted operator session, never from a connector message.
-export async function administer(db:PrismaClient, project:string, actor:string, args:z.infer<typeof command>, expectedGeneration?:string) {
+export async function administer(db:PrismaClient, project:string, actor:string, args:z.infer<typeof command>, expectedGeneration?:string, check?:CheckSession) {
   const c = command.parse(args);
   return db.$transaction(async tx => {
+    await check?.(tx);
     const profile = await lock(tx,project);
     if (expectedGeneration!==undefined) requireAccess(profile.generation===expectedGeneration);
     const [owner] = await tx.$queryRaw<{version:string}[]>`SELECT "reviewVersion" as version FROM "BuildProjectMember"
@@ -132,6 +133,7 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
     const current = await lock(tx,project);
     const records = c.action === "export" ? await tx.$queryRaw`SELECT event,operation,observed,payload FROM build_connection.entry
       WHERE project=${project} ORDER BY observed,event` : undefined;
+    await check?.(tx);
     return {project,device:id,featureId,generation:current.generation,...(records ? {features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
   });
 }

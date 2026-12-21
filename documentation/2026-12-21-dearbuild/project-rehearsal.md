@@ -1,12 +1,12 @@
 # Second project rehearsal
 
-Use [the executable example](../../scripts/build/projects/connector.db.test.ts) on disposable PostgreSQL only. No production migration is included. The fixture checks that PostgreSQL has no TCP listener. It first proves the normal pilot constraint rejects another project. It relaxes that constraint only in the temporary database.
+Use [the independent service](project-service.md) for the current host and acceptance procedure. The isolated fixture keeps the pilot-only database constraint intact. No production migration is included.
 
 ## Private project console
 
 The [console](../../app/%28main%29/dearbuild/project-console.tsx) requires a [session adapter](../../scripts/build/projects/console.ts). The host supplies the approved checkout inventory and reviewer directory. The browser never selects a filesystem path. A five-minute preview token permits one registration attempt. Leaving the preview through All projects discards the token. Each project starts paused. A stale policy cannot reactivate a disconnected project.
 
-The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) uses separate owner and reviewer sessions. It checks the registration state before and after registration, reviewer removal after directory changes, stale policy refusal, public-key pairing and loss of authority before export. The console clears prior content during each request. The host must discard the console on sign-out. This rehearsal has no background revocation signal.
+The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) uses separate owner and reviewer sessions. It checks the registration state before and after registration, reviewer removal after directory changes, stale policy refusal, public-key pairing and loss of authority before export. The console clears prior content during each request. The desktop host checks current access every 15 seconds and discards the console on revocation.
 
 ## Owner checklist
 
@@ -23,7 +23,7 @@ The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) uses 
 
 ## Test coverage and limits
 
-The fixture creates two repositories with the same Library path, thread name and work event ID. One uses HTTP requests. The other uses an in-memory MCP client. It exercises membership removal, stale signatures, capability restrictions, concurrent repeats, budget exhaustion, rotation, disconnect and a full dump and restore. No job or Talk starts.
+The fixture creates two repositories with the same Library path, thread name and work event ID. One uses loopback HTTP. The other uses an MCP subprocess. It exercises membership removal, stale signatures, capability restrictions, concurrent repeats, budget exhaustion, rotation, disconnect and a full dump and restore. No job or Talk starts.
 
 The example uses test identities and caller-supplied operator authorization. It does not expose a public route, register the live T3 server, change database permissions or set up domains. Page suggestions belong to the observed revision. Owners can confirm a feature on a selected page or create one without a page. Each correction appends a version under the permanent project and feature ID. The private link uses only those IDs. Each visit checks membership and resolves the latest version. A read-context grant includes the latest confirmed features. A stale correction, unknown route or cross-project locator fails. Real harness enrollment, credential custody and a signed-in project selector remain separate work.
 

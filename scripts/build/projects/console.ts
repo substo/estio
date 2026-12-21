@@ -1,11 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { administer, command, listProjects, readProject } from "./connector";
 import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
 
 type Source = Omit<Registration,"brief"> & { checkout:string };
-type Session = {
+export type Session = {
   user:string; version:string;
   sources:readonly Source[];
   // A directory maintained by the host. Clients cannot nominate arbitrary accounts.
@@ -23,7 +24,7 @@ export type ProjectCommand=z.infer<typeof request>;
 
 // One console per authenticated host session. Never mount this on the Estio
 // operator endpoint. No browser path, repository URL, role or actor is trusted.
-export async function projectConsole(db:PrismaClient,authorize:()=>Promise<Session>) {
+export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.TransactionClient)=>Promise<Session>) {
   const {user,version}=await authorize();
   function requireValid(value:unknown):asserts value {
     if(!value) throw Error("Project access changed");
@@ -61,11 +62,14 @@ export async function projectConsole(db:PrismaClient,authorize:()=>Promise<Sessi
   return async (input:ProjectCommand)=>{
     const value=request.parse(input);
     const session=await current();
+    const confirmSession=async(tx?:Prisma.TransactionClient)=>{
+      requireValid(isDeepStrictEqual(await authorize(tx),session));
+    };
     if(value.action==="list") {
       proposal=undefined;
       const projects=await listProjects(db,user);
       const sources=session.sources.map(s=>s.repository);
-      await current();
+      await confirmSession();
       return {kind:"list",projects,sources} as const;
     }
     if(value.action==="preview") {
@@ -74,7 +78,7 @@ export async function projectConsole(db:PrismaClient,authorize:()=>Promise<Sessi
       requireValid(source);
       const {checkout,...identity}=source;
       const draft=previewProject(checkout,{...identity,brief:value.brief});
-      await current();
+      await confirmSession();
       const token=randomUUID();
       proposal={token,draft,at:Date.now(),checkout};
       return {kind:"preview",token,draft} as const;
@@ -86,19 +90,19 @@ export async function projectConsole(db:PrismaClient,authorize:()=>Promise<Sessi
       const {draft,checkout}=accepted;
       requireValid(session.sources.some(s=>s.checkout===checkout && s.repository===draft.repository &&
         s.revision===draft.revision && s.origin===draft.origin));
-      const project=await registerProject(db,user,checkout,draft);
+      const project=await registerProject(db,user,checkout,draft,confirmSession);
       await current();
       return {kind:"registered",project} as const;
     }
     if(value.action==="manage") {
       const change=value.command;
       if(change.action==="reviewer" && change.enabled) requireValid(session.reviewers.some(r=>r.id===change.subject));
-      const result=await administer(db,value.project,user,change,value.generation);
+      const result=await administer(db,value.project,user,change,value.generation,confirmSession);
       await current();
       if(change.action==="export") return {kind:"export",data:JSON.stringify(result,null,2)} as const;
     }
     const detail=await open(session,value.project,value.action==="open"?value.page:undefined,value.action==="open"?value.feature:undefined);
-    await current();
+    await confirmSession();
     return {kind:"detail",detail} as const;
   };
 }

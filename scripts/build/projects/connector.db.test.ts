@@ -4,18 +4,18 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync,writeFileSync } from "node:fs";
 import { generateKeyPairSync,sign,randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { buildTestDatabase } from "../../../lib/build/test-postgres";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { authenticatedConsole, connectProjects } from "./host";
+import { listenProjects } from "./listener";
+import { independentDatabase } from "./isolated.test.fixture";
 import { previewProject, registerProject } from "./onboard";
 import { administer, expireProjectData, exchange, signingBytes, listProjects, readProject } from "./connector";
-import { projectMcp, projectPost } from "./transport";
+import { projectPost } from "./transport";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("isolated onboarding, independent devices, signed receipts and revocation", {skip:!bin},async t=>{
-  const {db,sql,dir,pg,socket} = await buildTestDatabase(t,bin!);
-  assert.equal(sql("-Atc","SHOW listen_addresses").toString().trim(),"");
-  sql("-f","scripts/build/projects/registration.sql");
-  sql("-c",`INSERT INTO "User" VALUES ('alice'),('beth'),('reviewer')`);
+  const {db,device:connector,pilot,operator,sql,dir,pg,socket,token}=await independentDatabase(t,bin!);
+  sql("-c",`INSERT INTO build_directory.account(id,label) VALUES ('alice','Alice'),('beth','Beth'),('reviewer','Reviewer')`);
   function repo(name:string) {
     const root = dir+"/"+name;
     mkdirSync(root);
@@ -36,9 +36,7 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     return {root,draft};
   }
   const a=repo("alice"),b=repo("beth");
-  await assert.rejects(registerProject(db,"alice",a.root,a.draft));
-  // Only this disposable, socket-only fixture permits a second project.
-  sql("-c",'ALTER TABLE "BuildProject" DROP CONSTRAINT "BuildProject_pilot_only"');
+  await assert.rejects(registerProject(pilot.db,"alice",a.root,a.draft),/BuildProject_pilot_only/);
   const first = await registerProject(db,"alice",a.root,a.draft);
   const second = await registerProject(db,"beth",b.root,b.draft);
   await assert.rejects(administer(db,second,"alice",{action:"export"}));
@@ -62,12 +60,14 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   await assert.rejects(administer(db,second,"beth",rename));
   await assert.rejects(readProject(db,"beth",second,undefined,featureId));
   await assert.rejects(administer(db,second,"beth",{...feature,route:"/unknown"}));
-  const [server,client] = InMemoryTransport.createLinkedPair();
-  const api = projectMcp(db);
-  await api.connect(server);
+  const listener=await listenProjects(connector);
+  t.after(()=>listener.close());
+  const forbidden:Record<string,string>[]=[{origin:"https://other.invalid"},{cookie:"invalid"},{authorization:"Bearer invalid"}];
+  const client = new StdioClientTransport({command:process.execPath,args:["--import","tsx","scripts/build/projects/service.ts","mcp"],
+    env:{DEARBUILD_PROJECT_SOCKET:dir,DEARBUILD_PROJECT_PORT:"55439",NODE_ENV:"test"}});
   const mcp = new Client({name:"independent",version:"1.0"});
   await mcp.connect(client);
-  t.after(async()=>{ await mcp.close(); await api.close(); });
+  t.after(async()=>{ await mcp.close(); });
   const sharedWork = randomUUID();
   for (const [owner,project,source] of [["alice",first,a],["beth",second,b]] as const) {
     const harness:"t3"|"external" = owner==="alice"?"t3":"external";
@@ -84,9 +84,16 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     };
     const call = async (input:ReturnType<typeof request>)=>{
       if (owner==="alice") {
-        const response = await projectPost(db,new Request("https://isolated.example/dearbuild/v1/connector",{
-          method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(input)
-        }));
+        const options={method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(input)};
+        if (input.message.negotiation===null) for (const extra of forbidden) {
+          const denied=await fetch(listener.url,{...options,headers:{...options.headers,...extra}});
+          assert.equal(denied.status,403);
+        }
+        const response=await fetch(listener.url,options);
+        if(response.status===200) {
+          const replay=await projectPost(connector,new Request("https://isolated.example/dearbuild/v1/connector",options));
+          assert.deepEqual(await replay.json(),await response.clone().json());
+        }
         assert.equal(response.status,200);
         return response.json();
       }
@@ -94,11 +101,11 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
       assert.ok(!result.isError);
       return result.structuredContent;
     };
-    await assert.rejects(exchange(db,request({operation:"read-context"})));
+    await assert.rejects(exchange(connector,request({operation:"read-context"})));
     generation=(await administer(db,project,owner,{action:"policy",dailyLimit:6,paused:false,retentionDays:30})).generation;
     negotiation=(await call(request({operation:"negotiate",capabilities:["read-context"]}))).event;
     const work={operation:"register-work",thread:"same-thread",outcome:"Check Library"};
-    await assert.rejects(exchange(db,request(work,sharedWork)));
+    await assert.rejects(exchange(connector,request(work,sharedWork)));
     const context=await call(request({operation:"read-context"}));
     assert.equal(context.brief.name,owner);
     assert.deepEqual(context.features,owner==="alice"?[{id:featureId,name:"Add source",purpose:"Save one copy",version:2,route:"/library"}]:[]);
@@ -106,15 +113,15 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     const negotiated=request({operation:"negotiate",capabilities});
     negotiation=(await call(negotiated)).event;
     const record=request(work,sharedWork);
-    await assert.rejects(exchange(db,{...record,message:{...record.message,project:project===first?second:first}}));
+    await assert.rejects(exchange(connector,{...record,message:{...record.message,project:project===first?second:first}}));
     const [one,two] = await Promise.all([call(record),call(record)]);
     assert.deepEqual(one,two);
     assert.deepEqual(await call(request(work,sharedWork)),one);
-    await assert.rejects(exchange(db,{...record,signature:"A".repeat(86)}));
-    await assert.rejects(exchange(db,request({...work,outcome:"Changed"},sharedWork)));
+    await assert.rejects(exchange(connector,{...record,signature:"A".repeat(86)}));
+    await assert.rejects(exchange(connector,request({...work,outcome:"Changed"},sharedWork)));
     await call(request({operation:"receive-event",work:sharedWork,feedback:"Recheck title"}));
     await call(request({operation:"report-evidence",work:sharedWork,commit:source.draft.revision,check:"Title visible",passed:true}));
-    await assert.rejects(exchange(db,request({operation:"read-context"})));
+    await assert.rejects(exchange(connector,request({operation:"read-context"})));
     assert.deepEqual(await call(request(work,sharedWork)),one);
     // The limit is exhausted. An old read can only recover the same context.
     // Reusing its ID after a correction must not disclose a new snapshot.
@@ -123,42 +130,69 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     await administer(db,project,owner,owner==="alice"
       ? {...feature,name:"Current sources",previous:{id:featureId,version:2}}
       : {...feature,name:"Saved items"});
-    await assert.rejects(exchange(db,readAgain()));
-    await assert.rejects(exchange(db,request({operation:"read-context"})));
-    await db.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '16 minutes'
+    await assert.rejects(exchange(connector,readAgain()));
+    await assert.rejects(exchange(connector,request({operation:"read-context"})));
+    await operator.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '16 minutes'
       WHERE project=${project} AND event=${negotiation}::uuid`;
-    await assert.rejects(exchange(db,negotiated));
-    await assert.rejects(exchange(db,record));
-    await db.$executeRaw`UPDATE build_connection.entry SET observed=now()
+    await assert.rejects(exchange(connector,negotiated));
+    await assert.rejects(exchange(connector,record));
+    await operator.$executeRaw`UPDATE build_connection.entry SET observed=now()
       WHERE project=${project} AND event=${negotiation}::uuid`;
     const audit=await administer(db,project,owner,{action:"export"});
     assert.ok(Array.isArray(audit.records) && audit.records.length===6);
     // A delayed retry can recover a receipt. It cannot restore text or
     // attach a new event to work whose payload is past retention.
-    await db.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days'
+    await operator.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days'
       WHERE project=${project} AND operation='register-work'`;
     assert.deepEqual(await call(request(work,sharedWork)),one);
-    await assert.rejects(exchange(db,request({operation:"receive-event",work:sharedWork,feedback:"Too late"})));
+    await assert.rejects(exchange(connector,request({operation:"receive-event",work:sharedWork,feedback:"Too late"})));
     const redacted=await administer(db,project,owner,{action:"export"});
     assert.ok(Array.isArray(redacted.records) && redacted.records.find(r=>r.event===sharedWork)?.payload===null);
     const fresh=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
     const replacement=await administer(db,project,owner,{action:"rotate",id:device,device:{...pair,publicKey:fresh}});
     assert.notEqual(replacement.device,device);
-    await assert.rejects(exchange(db,record));
+    await assert.rejects(exchange(connector,record));
     await administer(db,project,owner,{action:"revoke",id:replacement.device!});
     await administer(db,project,owner,{action:"disconnect"});
-    await assert.rejects(exchange(db,record));
-    await assert.rejects(exchange(db,request({operation:"read-context"})));
+    await assert.rejects(exchange(connector,record));
+    await assert.rejects(exchange(connector,request({operation:"read-context"})));
   }
-  await db.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days' WHERE project=${first}`;
+  await operator.$executeRaw`UPDATE build_connection.entry SET observed=now()-interval '31 days' WHERE project=${first}`;
   assert.equal(await expireProjectData(db,first),5);
   assert.equal(await expireProjectData(db,first),0);
   assert.equal(await expireProjectData(db,second),0);
-  assert.equal(await db.buildJob.count(),0);
-  assert.equal(await db.buildTalk.count(),0);
-  pg("pg_dump",...socket,"-d","postgres","-Fc","-f",dir+"/data.dump");
-  pg("createdb",...socket,"restored");
-  pg("pg_restore",...socket,"-d","restored","--exit-on-error",dir+"/data.dump");
-  assert.equal(pg("psql","-X",...socket,"-d","restored","-Atc","SELECT count(*) FROM build_connection.entry WHERE operation='register-work'").toString().trim(),"2");
-  assert.equal(pg("psql","-X",...socket,"-d","restored","-Atc","SELECT count(*) FROM build_connection.device WHERE revoked IS NULL").toString().trim(),"0");
+  assert.equal(await pilot.db.buildJob.count(),0);
+  assert.equal(await pilot.db.buildTalk.count(),0);
+  const login=token("alice");
+  const ownerConsole=await authenticatedConsole(db,login);
+  assert.equal((await ownerConsole({action:"list"})).kind,"list");
+  const freshKey=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
+  await administer(db,first,"alice",{action:"pair",device:{harness:"t3",publicKey:freshKey,capabilities:["read-context"]}});
+  const enabled=await administer(db,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false});
+  assert.throws(()=>sql("-f","scripts/build/projects/recover.sql"),/disconnected clients/);
+  pg("pg_dump",...socket,"-d","dearbuild_projects","--exclude-table-data=build_directory.login","-Fc","-f",dir+"/data.dump");
+  await listener.close();
+  await mcp.close();
+  await Promise.all([db.$disconnect(),connector.$disconnect(),operator.$disconnect()]);
+  pilot.sql("-c","ALTER DATABASE dearbuild_projects RENAME TO before_restore");
+  pg("createdb",...socket,"dearbuild_projects");
+  pg("pg_restore",...socket,"-d","dearbuild_projects","--exit-on-error",dir+"/data.dump");
+  const count=(query:string)=>sql("-Atc",query).toString().trim();
+  assert.equal(count("SELECT count(*) FROM build_directory.login"),"0");
+  assert.equal(count("SELECT count(*) FROM build_connection.device WHERE revoked IS NULL"),"1");
+  sql("-f","scripts/build/projects/recover.sql");
+  assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE operation='register-work'"),"2");
+  assert.equal(count("SELECT count(*) FROM build_connection.device WHERE revoked IS NULL"),"0");
+  assert.equal(count('SELECT count(*) FROM "BuildProjectMember" WHERE "revokedAt" IS NULL'),"0");
+  assert.equal(count("SELECT count(*) FROM build_connection.profile WHERE NOT paused"),"0");
+  assert.notEqual(count("SELECT generation FROM build_connection.profile WHERE project='"+first+"'"),enabled.generation);
+  const reopened=await connectProjects("console",dir,55439);
+  t.after(()=>reopened.$disconnect());
+  await assert.rejects(authenticatedConsole(reopened,login));
+  assert.deepEqual(await listProjects(reopened,"alice"),[]);
+  sql("-c",`UPDATE "BuildProjectMember" SET "revokedAt"=NULL WHERE "projectId"='${first}' AND "userId"='alice'`);
+  const recovered=await authenticatedConsole(reopened,token("alice"));
+  const opened=await recovered({action:"open",project:first,feature:featureId});
+  assert.ok(opened.kind==="detail" && opened.detail.target?.name==="Current sources" && opened.detail.controls?.paused);
+  await assert.rejects(recovered({action:"open",project:second}));
 });
