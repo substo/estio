@@ -1,8 +1,8 @@
 import { guidancePath } from "@/lib/auth/host-routing-policy";
-import { guidanceHandler } from "@/lib/build/review-guidance-http";
+import { guidanceRoute } from "@/lib/build/review-guidance-runtime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Keep disabled until the isolated logins, evidence and ingress have been reviewed.
-export const POST = guidanceHandler(guidancePath);
+// Requires explicit server configuration and isolated database roles.
+export const POST = guidanceRoute(guidancePath);

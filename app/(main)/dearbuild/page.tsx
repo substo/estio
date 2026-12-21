@@ -1,3 +1,4 @@
+import { guidanceAvailable } from "@/lib/build/review-guidance-runtime";
 import { reviewDocument } from "@/app/(main)/_review/document";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -9,7 +10,9 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: { absolute: "DearBuild" }, robots: { index: false, follow: false } };
 
 export default async function DearBuildPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  if (!await getDearBuildAdminContext()) notFound();
+  const actor = await getDearBuildAdminContext();
+  if (!actor) notFound();
+  const guidance = await guidanceAvailable(actor) ? {authority:"owner" as const} : undefined;
   const entry = await reviewDocument({ path: "/dearbuild", searchParams: await searchParams });
-  return <BuildWorkspace pilotSetup={pilotSetupEnabled()}>{entry}</BuildWorkspace>;
+  return <BuildWorkspace guidance={guidance} pilotSetup={pilotSetupEnabled()}>{entry}</BuildWorkspace>;
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { AsyncResource } from "node:async_hooks";
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { build } from "esbuild";
@@ -78,7 +78,7 @@ test("original owner selects, shares and separately reviews through private POST
   const { guidanceHandler } = await import("./review-guidance-http");
   const proofs = fixtureKeys("proof-1");
   const deps = { ...reviewReads, client, proofClient, originals: shareDeps.originals, proofs };
-  const share = guidanceHandler(sharePath, shareDeps), review = guidanceHandler(guidancePath, deps);
+  let share = guidanceHandler(sharePath, shareDeps), review = guidanceHandler(guidancePath, deps);
   const lookup = { action: "pending", eventId };
   const make = (url: string, data: BodyInit, patch: Record<string, string | null> = {}) =>
     new NextRequest(request({ url, body: data, headers: { ...headers, "x-forwarded-port": "443", ...patch } }));
@@ -167,6 +167,41 @@ test("original owner selects, shares and separately reviews through private POST
     }
     assert.equal((await pending()).current, null);
     assert.equal(counts(), "0|0|0|0|0");
+  });
+
+  await t.test("application entry requires separate secrets and restricted roles, and stays closed during lookup", async () => {
+    const encode = (keys:typeof shareDeps.originals) => ({active:{id:keys.active.id,hex:keys.active.key.export().toString("hex")},verifyOnly:[]});
+    const password=()=>randomBytes(32).toString("hex");
+    const keys={share:password(),review:password(),proof:password(),preview:shareDeps.key.export().toString("hex"),
+      originals:encode(shareDeps.originals),proofs:encode(proofs)};
+    const {guidanceAvailable}=await import("./review-guidance-runtime");
+    process.env.DATABASE_URL=fixture.url;
+    process.env.DEARBUILD_GUIDANCE_ENABLED="1";
+    process.env.DEARBUILD_GUIDANCE_KEYS=JSON.stringify({...keys,proof:keys.share});
+    await check(make(guidanceUrl,"{}"),reviewOff,404);
+    process.env.DEARBUILD_GUIDANCE_KEYS=JSON.stringify(keys);
+    process.env.DEARBUILD_OWNER_LOOKUP_ONLY="1";
+    const denied=make(shareUrl,"{}");
+    await check(denied,shareOff,403);
+    assert.equal(denied.bodyUsed,false);
+    delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
+    fixture.sql("-c","SET ROLE fixture_owner","-f","scripts/build/guidance-access.sql");
+    await check(make(guidanceUrl,JSON.stringify(lookup)),reviewOff,403);
+    setup("GRANT EXECUTE ON FUNCTION guidance_evidence.lock_project(),guidance_evidence.lock_owner(text),guidance_evidence.receipt(uuid) TO estio_guidance_review");
+    assert.ok(await guidanceAvailable(fixture.admin));
+    await writeFile(web.artifact("BUILD_ID"), "stale");
+    assert.equal(await guidanceAvailable(fixture.admin),false);
+    await publish();
+    assert.equal(await guidanceAvailable({...fixture.admin,internalUserId:"nobody"}),false);
+    await assert.rejects(shareDeps.client.$queryRaw`SELECT guidance_evidence.lock_project()`,/permission denied/);
+    await assert.rejects(proofClient.$queryRaw`SELECT guidance_evidence.lock_project()`,/permission denied/);
+    const old=process.env.DEARBUILD_GUIDANCE_KEYS;
+    process.env.DEARBUILD_GUIDANCE_KEYS=JSON.stringify({...keys,preview:password()});
+    await check(make(guidanceUrl,"{}"),reviewOff,404);
+    process.env.DEARBUILD_GUIDANCE_KEYS=old;
+    share=shareOff;
+    review=reviewOff;
+    assert.equal((await pending()).current,null);
   });
 
   async function previewShare(page: PendingPage, text: string) {
