@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { differences } from "@/lib/build/library-check-api";
-import { askLaunchTitle, chatRequest, type TaskDefaults } from "@/lib/build/owner-chat-api";
+import { askLaunchTitle, chatRequest, researchExcerpt, type TaskDefaults } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { OwnerInquiry } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
@@ -189,6 +189,37 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       setMode(defaultMode);
       setPush(false);
     });
+  }
+
+  function planFromAnswer(chat?: ChatSummary, turn?: ChatTurn) {
+    if (!chat || !turn?.answer || turn.workflow || turn.status !== "answered" || !choices.length) return null;
+    const source = chat.productId ? products?.find(item => item.id === chat.productId && isInEdition(item,chat.app)) : undefined;
+    const excerpt = researchExcerpt(turn.answer);
+    const unavailable = chat.productId && !source ? "Refresh Product to check the original feature."
+      : !plannerAvailable ? "Choose an available planning model in Settings."
+      : staleDetail ? "Check the latest answer before planning."
+      : occupied ? "The Mac is busy. Wait for the current step to finish."
+      : !online ? "Check the Mac connection in Settings." : undefined;
+    return <ResearchPlan key={turn.id} edition={editionName[chat.app]} product={source?.name}
+      turn={turn} excerpt={excerpt} disabled={!canSend} unavailable={unavailable}
+      submit={question => {
+        if (!canSend || unavailable || !canSubmit(question)) return;
+        const input = chatRequest.safeParse({
+          action: "send", threadId: crypto.randomUUID(), turnId: crypto.randomUUID(), previous: null, question,
+          app: chat.app, model: plannerModel, product: source ? {id:source.id,revision:source.revision} : null,
+          fromChat:{threadId:chat.id,turnId:turn.id,excerpt},
+          task:{stage:"plan",planner:true,options:{execution:"adaptive",models:savedModels,
+            ...(maxSteps < 6 ? {maxSteps} : {}), ...(independent ? {independent:true} : {}), mode:"review", push:false}},
+        });
+        if (!input.success || input.data.action !== "send") return;
+        void session.send(input.data, (id, created) => {
+          if (view === "home" || !created) setHomeThread(id);
+          else {
+            focusDetail.current = true;
+            setSelection(created);
+          }
+        });
+      }} />;
   }
 
   function proceed(command: Command, id = selection?.id, correction?: string) {
@@ -388,6 +419,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       {homeLatest.status==="sending" && homeInquiry &&
         <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry}
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
+      {planFromAnswer(session.snapshot?.threads.find(t => t.id === homeThread), homeLatest)}
       <PauseTask turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (homeLatest.canReplan || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
         <TaskAction releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
@@ -514,6 +546,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         {latest?.status==="sending" && latestInquiry &&
           <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry}
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
+        {planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {(latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
@@ -549,6 +582,36 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
       : <p role="status" className="text-sm text-form-muted">{status} {session.availability !== "checking" && "See Settings for connection details."}</p>}
     {pages.controls}
   </section>;
+}
+
+function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, submit }: {
+  edition: string; product?: string; turn: ChatTurn; excerpt: string; disabled: boolean;
+  unavailable?: string; submit: (goal:string) => void;
+}) {
+  const request = "Plan a change to address this request.\n\n" + turn.question;
+  const [open, setOpen] = useState(false);
+  const [goal, setGoal] = useState(request.length <= questionLimit ? request : turn.question);
+  return <details onToggle={event => setOpen(event.currentTarget.open)} className="rounded-xl border border-form-line p-3 text-sm text-form-body">
+    <summary className="cursor-pointer font-medium text-form-ink">Plan from this answer</summary>
+    {open && <form className="mt-3 space-y-3" onSubmit={event => {
+      event.preventDefault();
+      if (!disabled && !unavailable && canSubmit(goal)) submit(goal);
+    }}>
+      <p className="font-medium">{edition}{product && " · " + product} · Review plan</p>
+      <p>Start a separate task with this research. Review the plan and models here before edits start.</p>
+      <div>
+        <p className="mb-1 text-form-muted">{excerpt === turn.answer?.trim() ? "Answer to include" : "First 2,400 characters to include"}</p>
+        <blockquote tabIndex={0} className="max-h-36 overflow-auto whitespace-pre-wrap rounded-lg bg-form-soft p-2 [overflow-wrap:anywhere]">{excerpt}</blockquote>
+      </div>
+      <label className="block font-medium">What should change?
+        <textarea className="fm-field mt-1 !min-h-24 !text-base" rows={3} maxLength={questionLimit}
+          value={goal} onChange={event => setGoal(event.target.value)} />
+      </label>
+      {unavailable && <p role="status">{unavailable}</p>}
+      <FormButton type="submit" variant="primary" size="sm"
+        disabled={disabled || !!unavailable || !canSubmit(goal)}>Create review plan</FormButton>
+    </form>}
+  </details>;
 }
 
 function Composer({ actionName, label, placeholder, value, setValue, ready, busy, submit, hint, children }: {

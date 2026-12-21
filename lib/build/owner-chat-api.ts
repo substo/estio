@@ -12,6 +12,12 @@ export const chatProduct = z.object({ id, revision: z.number().int().positive().
 const prose = (limit: number) => z.string().max(limit).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s));
 const question = prose(8000);
 export const chatAnswer = prose(32000);
+// The browser shows exactly the excerpt the planner can receive. Keep the
+// source bounded even when an answer is longer than a complete T3 prompt.
+export function researchExcerpt(answer: string) {
+  return Array.from(answer.trim()).slice(0, 2400).join("");
+}
+const fromChat = z.object({ threadId:uuid, turnId:uuid, excerpt:prose(4800) }).strict();
 // These defaults never authorize work. The command still carries a fresh
 // selection for the owner, model, approval and optional branch push.
 export const taskDefaults = z.object({
@@ -42,9 +48,13 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
-    question, app: edition, product: chatProduct.nullable(), model: chatModel,
+    question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(),
   }).strict(),
-]).refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null));
+]).refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
+.refine(input => input.action !== "send" || !input.fromChat ||
+  (input.previous === null && input.threadId !== input.fromChat.threadId && input.task?.stage === "plan" &&
+   !input.task.reviseFrom && input.task.options.mode === "review" && input.task.options.execution === "adaptive" &&
+   !input.task.options.push));
 // Read capability only. Keep the strict JSON body compatible across slot switches.
 export const releaseReadHeader = "x-dearbuild-release-read";
 export type ChatRequest = z.infer<typeof chatRequest>;

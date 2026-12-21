@@ -10,7 +10,7 @@ type Thread = NonNullable<ChatSnapshot["thread"]>;
 export type ChatSummary = ChatSnapshot["threads"][number];
 export type ChatTurn = Thread["turns"][number];
 type Send = Extract<ChatRequest, { action: "send" }>;
-type ReceiptCheck = { input: Send; saved: (threadId: string) => void; conflict: boolean };
+type ReceiptCheck = { input: Send; saved: (threadId: string, summary?: ChatSummary) => void; conflict: boolean };
 
 const requestTimeout = 12_000;
 const pollInterval = 3_000;
@@ -21,7 +21,8 @@ export function isOngoing(turn?: ChatTurn) {
 }
 
 function sameQuestion(first: Send, second: Send) {
-  return (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
+  return JSON.stringify(first.fromChat) === JSON.stringify(second.fromChat) &&
+    (!first.previous || first.threadId === second.threadId) && JSON.stringify(first.task) === JSON.stringify(second.task) &&
     first.previous === second.previous && first.question === second.question && first.app === second.app &&
     first.model === second.model && first.product?.id === second.product?.id && first.product?.revision === second.product?.revision;
 }
@@ -308,7 +309,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       watchAnswer(input.threadId, data.thread);
       if (data.thread?.turns.some(turn => turn.id === input.turnId)) {
         unsaved.current = null;
-        saved(input.threadId);
+        saved(input.threadId, data.threads.find(item=>item.id===input.threadId));
         return;
       }
       unsaved.current = input;
@@ -334,7 +335,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         apply(data, command.threadId);
         watchAnswer(command.threadId, data.thread);
         unsaved.current = null;
-        saved(command.threadId);
+        saved(command.threadId, data.threads.find(item=>item.id===command.threadId));
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
         await checkReceipt({ input: command, saved, conflict: error instanceof ChatStatus && error.status === 409 }, signal);
