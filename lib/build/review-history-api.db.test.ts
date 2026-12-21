@@ -240,12 +240,20 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
       assert.equal((await index()).items[0].eventId,original.eventId);
       assert.equal((await read())?.comment,original.comment);
       await post({action:"suggest-review-note-features",eventId:original.eventId},403);
+      const status = {action:"read-review-note-routing",eventId:original.eventId};
+      await post(status,403);
+      process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED = "1";
+      await post(status);
+      await post({action:"preview-review-note-routing",eventId:original.eventId,classificationRevision:0});
+      await post({action:"suggest-review-note-features",eventId:original.eventId},403);
       process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "0";
+      await post(status,403);
       await post(detail,403);
       assert.deepEqual(await counts(),before);
     } finally {
       delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
       delete process.env.DEARBUILD_OWNER_HISTORY_ENABLED;
+      delete process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED;
       process.env[memory] = "1";
     }
   });

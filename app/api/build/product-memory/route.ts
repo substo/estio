@@ -66,6 +66,18 @@ async function lookup(input: LookupRequest, actor: BuildAdmin) {
   return Response.json(ownerMemoryPage.parse(page), { headers });
 }
 
+async function routing(input: Extract<OwnerMemoryRequest,{action:"preview-review-note-routing" | "read-review-note-routing"}>,
+  entry: Parameters<typeof readRoutingStatus>[1]) {
+  if (input.action === "preview-review-note-routing") {
+    const result = await readRoutingPreview(input, entry);
+    if (result === "busy" || result === "changed") return failure(409, "Product memory conflict");
+    return Response.json(routingPreviewFor(input.eventId, input.classificationRevision).parse(result), { headers });
+  }
+  const result = await readRoutingStatus(input.eventId, entry);
+  if (result === "busy") return failure(409, "Product memory conflict");
+  return Response.json(routingStatusFor(input.eventId).parse(result), { headers });
+}
+
 export async function POST(request: Request) {
   try {
     if (ownerMode() !== "normal") {
@@ -79,6 +91,13 @@ export async function POST(request: Request) {
         if (input.action === "publication-summary" && comparison) {
           const summary = await comparison(input.edition);
           return summary ? Response.json(summary,{headers}) : failure(503,"Product memory unavailable");
+        }
+        if (input.action === "preview-review-note-routing" || input.action === "read-review-note-routing") {
+          if (process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED !== "1" || !await lookupHistoryAvailable(actor))
+            throw new BuildForbidden();
+          const response = await routing(input,{request,actor,sessionId:(await activeOwnerSession()).sessionId});
+          await check();
+          return response;
         }
         if (input.action === "recent-review-notes" || input.action === "read-review-note") {
           if (!await lookupHistoryAvailable(actor)) throw new BuildForbidden();
@@ -118,16 +137,8 @@ export async function POST(request: Request) {
       const schema = input.after === undefined ? featureCommentsFor(input.target) : featureCommentPageFor(input.target, input.after);
       return Response.json(schema.parse(result), { headers });
     }
-    if (input.action === "preview-review-note-routing") {
-      const result = await readRoutingPreview(input, entry);
-      if (result === "busy" || result === "changed") return failure(409, "Product memory conflict");
-      return Response.json(routingPreviewFor(input.eventId, input.classificationRevision).parse(result), { headers });
-    }
-    if (input.action === "read-review-note-routing") {
-      const result = await readRoutingStatus(input.eventId, entry);
-      if (result === "busy") return failure(409, "Product memory conflict");
-      return Response.json(routingStatusFor(input.eventId).parse(result), { headers });
-    }
+    if (input.action === "preview-review-note-routing" || input.action === "read-review-note-routing")
+      return await routing(input,entry);
     if (input.action === "suggest-review-note-features") {
       const result = await readLibraryNoteFeatures(input.eventId, entry);
       return Response.json(reviewNoteFeaturesFor(input.eventId).parse(result), { headers });

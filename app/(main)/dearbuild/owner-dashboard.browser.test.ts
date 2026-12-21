@@ -36,8 +36,8 @@ const setup: SetupPreview = {
   approved: [],
 };
 
-async function dashboard(t: TestContext, width: number, items = products, history = false, comparison = false) {
-  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items, ...(history ? {savedComments:true} : {}), ...(comparison ? {publicationComparison:true} : {}) });
+async function dashboard(t: TestContext, width: number, items = products, history = false, comparison = false, routing = false) {
+  const catalog = ownerLookup.parse({ mode: "lookup-only", products: items, ...(history ? {savedComments:true} : {}), ...(routing ? {commentRouting:true} : {}), ...(comparison ? {publicationComparison:true} : {}) });
   const calls: { path: string; input: unknown }[] = [];
   const browser = await open(t, {
     width, search: "?pilot-setup-fixture", ownerDashboard: true,
@@ -83,6 +83,15 @@ async function dashboard(t: TestContext, width: number, items = products, histor
           const eventId = "abcdef01-2345-4678-9abc-000000000001";
           if ((input as {action:string}).action === "recent-review-notes")
             return route.fulfill({ json:{ items:[{eventId,recordedAt:date,kind:"page",placementKey:null}],partial:false } });
+          const delivery = {state:"unknown",reason:"no-evidence"};
+          if (routing && (input as {action:string}).action==="read-review-note-routing") {
+            assert.deepEqual(input,{action:"read-review-note-routing",eventId});
+            return route.fulfill({json:{eventId,current:null,delivery}});
+          }
+          if (routing && (input as {action:string}).action==="preview-review-note-routing") {
+            assert.deepEqual(input,{action:"preview-review-note-routing",eventId,classificationRevision:0});
+            return route.fulfill({json:{eventId,classificationRevision:0,delivery,advice:"unfiled"}});
+          }
           assert.deepEqual(input,{action:"read-review-note",eventId});
           return route.fulfill({ json:{eventId, recordedAt:date, comment:"Keep the original video notes.",
             edition:"estio",environment:"production",origin:"https://estio.co",
@@ -210,4 +219,17 @@ test("an empty dashboard keeps setup available without an empty search form", as
   assert.equal(await page.getByRole("searchbox").count(), 0);
   await page.getByRole("region", { name: "Needs you" }).getByRole("button", { name: "Set up pilot" }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
+
+test("Lookup routing checks historical delivery without starting work", async t=>{
+  const {page,calls} = await dashboard(t,390,products,true,false,true);
+  await button(page,"Saved comments").press("Enter");
+  const dialog = page.getByRole("dialog",{name:"Saved comments"});
+  await dialog.locator("li button").first().press("Enter");
+  await button(page,"Check delivery").press("Enter");
+  await dialog.getByText(/Delivery is unknown/).waitFor();
+  await button(page,"Preview routing").press("Enter");
+  await dialog.getByText(/Which feature does this comment concern/).waitFor();
+  assert.equal(await dialog.getByRole("button",{name:/file|send|share|approve/i}).count(),0);
+  assert.equal(calls.filter(c=>c.path.endsWith("product-memory")).length,4);
 });

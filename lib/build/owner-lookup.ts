@@ -68,7 +68,8 @@ export async function lookupProducts(actor: BuildAdmin) {
       return { id: row.id, revision: row.revision, name, kind, app, primaryArea };
     });
     return ownerLookup.parse({ mode: "lookup-only", products,
-      ...(await lookupHistoryAvailable(actor) ? { savedComments: true } : {}) });
+      ...(await lookupHistoryAvailable(actor) ? { savedComments: true,
+        ...(process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED === "1" ? {commentRouting:true} : {}) } : {}) });
   } catch {
     // The operator route can echo validation issues. Never send stored fields.
     throw new Error("Invalid Product record");

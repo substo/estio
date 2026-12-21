@@ -26,7 +26,7 @@ const disableOn404 = { disableOn404: true };
 
 export function useCommentDelivery({ eventId, session, filing, visible, comparisonPending, clarification, disable, missing, conflict }: {
   eventId: string;
-  session: ProductMemorySession;
+  session: Pick<ProductMemorySession,'filedComments' | 'request' | 'canRequest'>;
   filing: FilingSession;
   visible: boolean;
   comparisonPending: boolean;

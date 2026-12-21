@@ -9,7 +9,7 @@ import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comm
 import { OriginalReviewTarget, targetName } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
 import { useFilingSession } from "./use-comment-filing";
-import type { RoutingClarificationAdapter } from "./review-note-delivery";
+import { CommentDelivery, useCommentDelivery, type RoutingClarificationAdapter } from "./review-note-delivery";
 import { ReviewNoteFeaturesView } from "./review-note-features-view";
 import { ReviewNoteGuidance, type GuidanceCapability } from "./review-note-guidance";
 import { useGuidanceSession } from "./use-comment-guidance";
@@ -24,7 +24,7 @@ function RecordedTime({ at }: { at: string }) {
 }
 
 type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
-export function SavedComments(props: { historyOnly: true; session: HistorySession } | {
+export function SavedComments(props: { historyOnly: true; session: HistorySession; routing?: ProductMemorySession["filedComments"] } | {
   historyOnly?: false;
   session: ProductMemorySession; savedPin?: SavedPinCapability; guidance?: GuidanceCapability;
   clarification?: RoutingClarificationAdapter;
@@ -109,13 +109,17 @@ export function SavedComments(props: { historyOnly: true; session: HistorySessio
   }
 
   function showOriginal(note: NonNullable<ReviewNoteDetail>) {
-    if (props.historyOnly) return <OriginalComment note={note} />;
     const { eventId } = note;
     const missing = () => {
       cancelLocate.current?.();
       back.current?.focus();
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
+    if (props.historyOnly) return <>
+      <OriginalComment note={note} />
+      {props.routing && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
+        session={{...session,filedComments:props.routing}} missing={missing} disable={disable} />}
+    </>;
     const original = (visible: boolean) => <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
       disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
       <OriginalComment note={note} />
@@ -202,4 +206,9 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
       <p className="fm-meta">Check Product for current behavior and work status.</p>
     </div>
   </>;
+}
+
+function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable">) {
+  const delivery = useCommentDelivery({...props,visible:true,comparisonPending:false,conflict:()=>{}});
+  return <CommentDelivery delivery={delivery} />;
 }

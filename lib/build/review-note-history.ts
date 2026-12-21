@@ -146,11 +146,16 @@ export type SavedNote = LibraryReviewNote & Pick<Scope, "origin" | "environment"
 /** Internal server composition. Finish related reads before the final locked owner checks. */
 export function withLibraryReviewNote<T>(eventId: string, project: (
   tx: Pick<Tx, "$queryRaw">, projectId: string, note: SavedNote, authority: readonly string[],
-) => Promise<T>, entry?: ReviewHistoryEntry) {
+) => Promise<T>, entry?: ReviewHistoryEntry, purpose?: "routing") {
+  const lookup = !!entry && purpose === "routing" && ownerMode() === "lookup";
+  const authorized = () => {
+    if (lookup && process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED !== "1") throw new BuildForbidden();
+  };
+  authorized();
   return readAsAuthor(entry, async (tx, scope, authority) => {
     const note = await savedNote(tx, scope, eventId);
     return note && project(tx, scope.projectId, note, authority);
-  }, "RepeatableRead");
+  }, "RepeatableRead",lookup).then(value=>{ authorized(); return value; });
 }
 
 // Shared filing, comparison, routing and guidance inputs keep their original keys.

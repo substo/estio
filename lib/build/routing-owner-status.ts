@@ -104,5 +104,5 @@ export async function withRoutingStatus<T>(eventId: string, entry: ReviewHistory
     const scope = { projectId, eventId: note.eventId, editionKey: note.edition, authorId: pinned.actor.internalUserId };
     const current = await classification(tx, scope, note);
     return read(tx, scope, note.recordedAt, { eventId, current, delivery: await delivery(tx, scope, current) }, authority);
-  }, pinned);
+  }, pinned, "routing");
 }
