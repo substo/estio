@@ -1,6 +1,18 @@
-# Library behavior checks for Ask AI
+# Library behavior checks for owners and coding agents
 
 This candidate can attach one dated import check to the approved decision and feedback in an owner chat. It does not import a video, issue a decision, authorize a check or change the Playbook. No production evidence has been issued.
+
+## Owner comparison
+
+In Product, open **Import video** for one edition. Choose **Compare rule and result** beside the approved decision. The same disclosure appears in a matching unsent preview and in a conversation that used the evidence. It shows duplicate imports, human notes and request retries separately. An unspecified preference cannot create a conflict. The release and test identifiers refer to one dated sample.
+
+Use **Refresh overview** to check the current evidence again. A new read after withdrawal, replacement of the rule or a release switch withholds the old observation. The open view does not monitor the deployment. Historical answers retain the sample that applied to that answer.
+
+The private lookup browser requests the optional projection with `x-dearbuild-library-read: v1` for overview and preview only. Existing clients receive the original shape. New clients can read the original shape from an older server. No endpoint receives signing keys from the browser. The reader requires the exact feature, revision, edition, scope, approved text and both citations. The browser independently checks the pair and rejects ambiguous or malformed envelopes.
+
+The [phone and desktop test](../../app/%28main%29/dearbuild/owner-library-sample.browser.test.ts) uses simulated sign-in, a private PostgreSQL database, temporary signing keys and the real owner handlers. It checks advisory preview, explicit selection, preserved drafts, changed publication, delayed replies and sign-out. The database snapshots match before and after the reads. The [handler tests](../../lib/build/library-check.db.test.ts) include replacement at the same Product revision. No live behavior or operator trust is established.
+
+Candidate `1b7c3173d` passed 175 checks with zero skips. They included the owner comparison, older response shapes, phone and desktop lookup, chat tasks, relay recovery and publication history. Focused TypeScript passed for 198 changed files and their imports. Two older browser tests expected no negotiation header. They now check the exact headers on every request, including the unchanged alias and history reads.
 
 ## Evidence contract
 

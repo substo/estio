@@ -21,7 +21,7 @@ The [full application rehearsal](full-application.md) built all 103 static pages
 5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. The open feed checks pending publication requests. Refresh the feed after an external release. Check behavior separately.
 6. On Platform, use the directory at phone width. Use an exact email to locate memberships in the selected edition. The action checks administrator access. The email stays out of URLs and response data.
 
-The [Library check](library-check.md) can compare signed operator observations with owner-confirmed criteria. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
+Product, unsent preview and Ask AI show the [Library check](library-check.md) with its approved rule. **Compare rule and result** separates duplicate sources, human notes and retries. The server requires the current publication and exact approved citations. A difference returns an automatic plan to review. Production has no issuer set up by this work.
 
 ## Phone approval and relay verification
 
