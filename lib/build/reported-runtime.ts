@@ -93,7 +93,11 @@ export async function reportedPost(request:Request) {
 
 // Called only by the two actual dynamic page components. No header selects
 // a view. The Library page has already read its authorized saved sources.
-export async function reportedDocument(page:Parameters<typeof getReviewHostHint>[0]) {
+type ReportedDocument = {
+  hint: NonNullable<Awaited<ReturnType<typeof getReviewHostHint>>>;
+  renderId?: string;
+};
+export async function reportedDocument(page: Parameters<typeof getReviewHostHint>[0]): Promise<ReportedDocument | null> {
   const h=await headers();
   if (page.path==="/dearbuild") {
     const wire=claimReportedRequest("GET https://estio.co/dearbuild");

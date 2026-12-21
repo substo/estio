@@ -15,7 +15,7 @@ export async function reviewDocument(page: Parameters<typeof getReviewHostHint>[
       if (!entry) return null;
       const { ReviewEntry } = await import("./entry");
       return <ReviewEntry path={page.path} hint={entry.hint} reported
-        renderId={"renderId" in entry ? entry.renderId : undefined} />;
+        renderId={entry.renderId} />;
     }
     if ((await headers()).get(documentHeader) !== page.path) return null;
     const hint = await getReviewHostHint(page);

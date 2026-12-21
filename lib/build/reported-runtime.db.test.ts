@@ -159,7 +159,7 @@ test("the actual page and POST require a signed request for this release", { ski
     assert.equal(await reportedDocument(page),null);
     incoming("render",form);
     const document=await reportedDocument(page);
-    assert.ok(document && "renderId" in document);
+    assert.ok(document?.renderId);
     assert.match(document.renderId,/^[0-9a-f]{32}$/);
     incoming("render",form);
     assert.equal(await reportedDocument(page),null);
