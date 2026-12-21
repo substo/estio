@@ -18,6 +18,7 @@ import { IdentityProvider, type IdentityRefresh } from "./identity-session";
 import { AppMap, ProductList } from "./product";
 import { PendingDecisions } from "./pending-decisions";
 import { PendingReview, useProductMemory, type ProductMemorySession } from "./product-memory";
+import { useRouteComment } from "./review-note-delivery";
 import { SavedComments } from "./saved-comments";
 import type { GuidanceCapability } from "./review-note-guidance";
 import { useProductNavigation } from "./product-navigation";
@@ -35,7 +36,7 @@ import { publicationSummaryFor } from "@/lib/build/publication-summary-api";
 import type { PublicationSummaryReader } from "./publication-summary";
 
 type Worker = { daily?: { enabled: boolean; profileId: string; lastRunDate?: string; gap?: { app:string; page:string; feature:string; source:string } }; quotaBuckets?: Record<string, { observedAt: string; reset: string }>; catalog?: CatalogModel[]; catalogAt?: string; autoApprove?: { mode: "off" | "record" | "on" }; head?: string; id?: string; lastSeenAt?: string; scannedAt?: string; playbook?: PlaybookEdits; usage?: Usage; memory?: MemoryEntry[]; docs?: { at?: string; files: { path: string; size: number }[] } };
-type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { id?: string; fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[]; publicationComparison?: true };
+type Data = { control: { paused: boolean; revision: number; profiles: Profile[]; worker: Worker } | null; release?: Release | null; nodes: WorkspaceNode[]; edges: { id?: string; fromId: string; toId: string; kind: string }[]; jobs: Job[]; talks?: Talk[]; pastTalks?: PastTalk[]; publicationComparison?: true; conditionalRouting?: true };
 type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
 type Tier = "off" | "routine" | "hard";
@@ -122,6 +123,7 @@ function talksNeedingReview(data: Data) {
 
 function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: Data }) {
   const { readWorkspace, invalidateWorkspace, command, isDenied, productMemory } = useBuildRequests();
+  const routeComment = useRouteComment();
   const [snapshot, setSnapshot] = useState(() => ({
     version: 1, data: initial, receivedAt: Date.now(), failed: false,
     publicationGrant: initial.publicationComparison === true ? 1 : undefined,
@@ -285,7 +287,8 @@ function Workspace({ children, guidance, initial }: WorkspaceProps & { initial: 
           </FormButton>}
         </div>
         {children}
-        <SavedComments session={memory} guidance={guidance} />
+        <SavedComments session={memory} guidance={guidance}
+          clarification={!snapshot.failed && snapshot.data.conditionalRouting === true ? routeComment : undefined} />
         <FormButton ref={settingsButton} size="sm" className="ml-auto" onClick={() => setSettings(!settings)} aria-expanded={settings}
           aria-controls={settings ? "dearbuild-settings" : undefined} icon={<Settings2 aria-hidden className="h-4 w-4" />}>Settings</FormButton>
       </header>

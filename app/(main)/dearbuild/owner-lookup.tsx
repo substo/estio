@@ -13,6 +13,7 @@ import { PublicationSummaryView, type PublicationSummaryReader } from "./publica
 import type { GuidanceCapability } from "./review-note-guidance";
 import { LocateHost, usePilotPins } from "./locate-saved-comment";
 import { FiledComments } from "./filed-comments";
+import { useRouteComment } from "./review-note-delivery";
 import { SavedComments } from "./saved-comments";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
@@ -51,6 +52,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
 
 export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { initial: OwnerLookup; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
+  const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
   const [catalog, setCatalog] = useState(initial);
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
@@ -280,7 +282,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
           {catalog.savedComments && mapReady && review &&
             <LocateHost.Provider value={connect}><div hidden={app === "substo"}>{review}</div></LocateHost.Provider>}
           {catalog.savedComments && mapVisible && mapReady && app !== "substo" &&
-            <SavedComments historyOnly savedPin={review ? capability : undefined} routing={catalog.commentRouting ? filedComments : undefined}
+            <SavedComments historyOnly clarification={catalog.conditionalRouting && catalog.commentRouting && catalog.commentFiling ? routeComment : undefined}
+              savedPin={review ? capability : undefined} routing={catalog.commentRouting ? filedComments : undefined}
               ownerFiling={catalog.commentFiling ? filedComments : undefined} guidance={catalog.commentFiling ? guidance : undefined}
               session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&

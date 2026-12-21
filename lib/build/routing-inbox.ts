@@ -199,7 +199,7 @@ export async function reconcileLibraryRouting(request: Request, eventId: string,
 export async function recoverRoutingReceipt(request: Request, eventId: string, archive: RoutingArchive) {
   try {
     uuid.parse(eventId);
-    const run = await pinRoutingOwner(request);
+    const run = await pinRoutingOwner(request,"receipt");
     const pending = await run(eventId, true, async (tx, note, author, projectId) => {
       const key = event.parse({projectId, editionKey: note.edition, eventId, recordedAt: note.recordedAt});
       const saved = await observe(tx, note, author, projectId, {...key, action:"inspect"});
@@ -231,7 +231,7 @@ export async function stageRoutingReference(request: Request, raw:unknown, autho
   stage:(tx:Tx)=>Promise<boolean>) {
   const op=attemptOperation.parse(raw);
   if(op.history!=="verified-unsent" || op.attempt.previousReceiptId!==null) return false;
-  const run=await pinRoutingOwner(request);
+  const run=await pinRoutingOwner(request,"stage");
   return run(op.eventId,true,async(tx,note,author,project,current)=>{
     if(current!==authority) throw new BuildForbidden();
     const first=await observe(tx,note,author,project,{...op,action:"recover"});

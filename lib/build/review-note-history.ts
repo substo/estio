@@ -3,7 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { associationRequestBound } from "../auth/association-ingress";
-import { assertCommentPath, inOwnerSubmission } from "./owner-filing-access";
+import { assertCommentPath, inOwnerSubmission, ownerRoutingEnabled } from "./owner-filing-access";
 import { associationPath, sharePath, type OwnerPostPath } from "../auth/host-routing-policy";
 import db from "../db";
 import { requestParams } from "./http";
@@ -36,7 +36,11 @@ function lookupHistoryEnabled() {
 }
 
 export async function lookupHistoryAvailable(actor: BuildAdmin) {
-  if (!lookupHistoryEnabled()) return false;
+  return lookupHistoryEnabled() && hasHistoryMembership(actor);
+}
+
+export async function hasHistoryMembership(actor: BuildAdmin) {
+  if (process.env.DEARBUILD_REVIEW_ENVIRONMENT !== library.environment) return false;
   try {
     const projectId = projectIdOf(adminProject(actor,"read"));
     await ownerVersions(db, {...library,projectId,reviewerId:actor.internalUserId},false);
@@ -227,6 +231,7 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
 
   async function session() {
     if (lookup) assertCommentPath(path);
+    if (routingOwners.has(request) && !ownerRoutingEnabled()) throw new BuildForbidden();
     await ownerSession(entry,lookup);
     if (!associationRequestBound(request, path) || JSON.stringify([...request.headers]) !== original) throw new BuildForbidden();
   }
@@ -284,11 +289,27 @@ export async function pinLibraryOwner(request: Request, reader: typeof db, path:
     } else await session();
     return result;
   }
-  return { session, authorize, projectId, actor, authority, readNote, run };
+  return { session, authorize, projectId, actor, authority, readNote, run, entry };
+}
+
+// Only the checked HTTP entry may reuse the pin after consuming the body.
+// The stored runner checks the same account, session and role versions again.
+type PinnedLibraryOwner = Awaited<ReturnType<typeof pinLibraryOwner>>;
+const routingOwners = new WeakMap<Request,PinnedLibraryOwner>();
+export async function withRoutingOwnerRequest<T>(request: Request, read: (owner: PinnedLibraryOwner) => Promise<T>) {
+  if (!ownerRoutingEnabled()) throw new BuildForbidden();
+  const owner = await pinLibraryOwner(request, db);
+  adminProject(owner.actor, ownerMode()==="lookup" ? "read" : "write");
+  if (routingOwners.has(request)) throw new BuildForbidden();
+  routingOwners.set(request, owner);
+  try { return await read(owner); }
+  finally { routingOwners.delete(request); }
 }
 
 // Filing in the pilot grants no authority to alter routing attempts or receipts.
-export async function pinRoutingOwner(request: Request) {
+export async function pinRoutingOwner(request: Request, operation?: "stage" | "receipt") {
+  const pinned = routingOwners.get(request);
+  if (pinned && operation && ownerRoutingEnabled()) return pinned.run;
   if (ownerMode() !== "normal") throw new BuildForbidden();
   const owner = await pinLibraryOwner(request, db);
   adminProject(owner.actor, "write");

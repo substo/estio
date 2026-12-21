@@ -12,6 +12,13 @@ export function ownerFilingEnabled() {
     validBuildCredential(process.env.DEARBUILD_ASSOCIATION_REVIEW_KEY);
 }
 
+// An enrolled receiver is also required. These switches alone grant no access.
+export function ownerRoutingEnabled() {
+  if (process.env.DEARBUILD_OWNER_ROUTING_WRITE_ENABLED!=="1") return false;
+  return ownerMode()==="normal" ? process.env.DEARBUILD_OWNER_MEMORY_ENABLED==="1" :
+    ownerFilingEnabled() && process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED==="1";
+}
+
 export function ownerGuidanceEnabled() {
   return ownerFilingEnabled() && process.env.DEARBUILD_OWNER_GUIDANCE_ENABLED==="1" &&
     process.env.DEARBUILD_GUIDANCE_ENABLED==="1";

@@ -1,3 +1,4 @@
+import type {} from "./routing-clarification.test.fixture";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { associationReviewFor, type LibraryAssociationReview } from "@/lib/build/review-note-association-api";
@@ -266,3 +267,54 @@ for (const result of ["queued","held","lost","revoked"]) {
     assert.equal((await calls()).length,3);
   });
 }
+
+for (const [width,pilot] of [[390,true],[1440,false],[1440,true]] as const) test(`owner sends one reference and only checks its receipt after a lost reply at ${width}px pilot=${pilot}`,async t=>{
+  const {page}=await open(t,{width});
+  const press=(name:string)=>page.getByRole("button",{name,exact:true}).press("Enter");
+  const dialog=page.getByRole("dialog",{name:"Saved comments"});
+  const delivery=dialog.getByRole("region",{name:"Delivery check"});
+  const input=preview();
+  const choice=opaque(5),confirmation=opaque(6),purpose="Retain my chapters";
+  const request={action:"read-review-note-routing",eventId};
+  async function send(index:number,command:unknown){
+    await call(page,index,filing,command);
+    const headers=await page.evaluate(i=>window.dearBuildFixture.calls[i].headers,index);
+    assert.equal(headers["x-dearbuild-routing"],"v1");
+  }
+  await call(page,0);
+  await reply(page,0,200,pilot ? {mode:"lookup-only",products:[],conditionalRouting:true,
+    savedComments:true,commentFiling:true,commentRouting:true} : {control:null,nodes:[],edges:[],jobs:[],conditionalRouting:true});
+  await press("Saved comments");
+  await call(page,1,memory,{action:"recent-review-notes"});
+  await reply(page,1,200,recent);
+  await dialog.getByRole("button",{name:/^Add source in the Library header/}).press("Enter");
+  await call(page,2,memory,{action:"read-review-note",eventId});
+  await reply(page,2,200,original);
+  await press("Check delivery");
+  await call(page,3,memory,request);
+  await reply(page,3,200,status());
+  await delivery.getByText("Current assignment at last check").waitFor();
+  await press("Preview routing");
+  await send(4,{operation:"compare",input});
+  await reply(page,4,200,{advice:"outcome",choices:[{choice,purpose}]});
+  await press(purpose);
+  await send(5,{operation:"choose",input,answer:{choice}});
+  await reply(page,5,200,{advice:"suggest",purpose,confirmation});
+  await press("Confirm and queue reference");
+  await send(6,{operation:"confirm",input,answer:{action:"confirm-reference",confirmation}});
+  await page.evaluate(()=>window.dearBuildFixture.disconnect(6));
+  await delivery.getByText(/Confirmation reply unavailable/).waitFor();
+  await press("Refresh delivery");
+  await call(page,7,memory,request);
+  const old={classificationRevision:1,relation:"superseded",sequence:1};
+  await reply(page,7,200,{...status(2),delivery:{state:"possible-send",...old}});
+  await press("Find receipt");
+  await send(8,{operation:"recover",eventId});
+  await reply(page,8,200,"confirmed");
+  await call(page,9,memory,request);
+  assert.equal(await delivery.getByText(/Delivery was confirmed/).count(),0);
+  await reply(page,9,200,{...status(2),delivery:{state:"confirmed",...old}});
+  await delivery.getByText(/earlier classification 1.*Delivery was confirmed/).waitFor();
+  assert.equal(await delivery.getByRole("button",{name:"Find receipt"}).count(),0);
+  assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),10);
+});

@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "../auth/host-brand";
 import db from "../db";
 import { sameOrigin } from "./contract";
-import { ownerFilingEnabled } from "./owner-filing-access";
+import { ownerFilingEnabled, ownerRoutingEnabled } from "./owner-filing-access";
 import { ownerLookup } from "./owner-lookup-api";
 import { confirmedProductSubject } from "./product-identity-store";
 import { adminProject, BuildForbidden, projectIdOf, type BuildAdmin } from "./project-access";
@@ -70,6 +70,7 @@ export async function lookupProducts(actor: BuildAdmin) {
     });
     return ownerLookup.parse({ mode: "lookup-only", products,
       ...(await lookupHistoryAvailable(actor) ? { savedComments: true,
+        ...(ownerRoutingEnabled() && (await import("./routing-entry")).routingEntry() ? {conditionalRouting:true} : {}),
         ...(ownerFilingEnabled() ? {commentFiling:true} : {}),
         ...(process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED === "1" ? {commentRouting:true} : {}) } : {}) });
   } catch {

@@ -1,0 +1,89 @@
+import "server-only";
+import { readOwnerRequest } from "./owner-request";
+import { ownerRoutingEnabled } from "./owner-filing-access";
+import { BuildForbidden } from "./project-access";
+import { withRoutingOwnerRequest } from "./review-note-history";
+import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "./routing-clarification-api";
+import { conditionalDestination, type ConditionalReceiver, type RoutingArchive } from "./routing-destination";
+import { reviewHandoff } from "./routing-handoff";
+import { recoverRoutingReceipt } from "./routing-inbox";
+import type { ClarificationReaders } from "./routing-outcome-choice";
+
+type Pending = { view:ReturnType<typeof reviewHandoff>; authority:string; expires:number; tokens:string[] };
+export type RoutingEnrollment = {
+  readers: ClarificationReaders;
+  receiver: ConditionalReceiver;
+  archive: RoutingArchive;
+};
+
+// The capability is supplied by an enrolled server host, never by a browser
+// header, environment flag alone, or the ordinary T3 chat relay.
+export function createRoutingEntry(enrollment: RoutingEnrollment) {
+  const destination = conditionalDestination(enrollment.receiver);
+  const pending = new Map<string,Pending>();
+  function consume(item:Pending) {
+    for (const token of item.tokens) pending.delete(token);
+  }
+  function keep(view:Pending["view"],authority:string,tokens:string[]) {
+    const item = {view,authority,tokens,expires:Date.now()+60_000};
+    if (pending.size+tokens.length>512) throw new Error("Too many open comparisons");
+    for (const token of tokens) pending.set(token,item);
+  }
+  return async (request:Request) => withRoutingOwnerRequest(request,async owner=>{
+    if (request.headers.get(routingHeader)!=="v1") throw new BuildForbidden();
+    let command:RoutingCommand;
+    try { command = await readOwnerRequest(request,routingCommand); }
+    catch {
+      await owner.run(null,false,async()=>null);
+      return {invalid:true} as const;
+    }
+    const {entry,authority} = owner;
+    await owner.run(null,false,async()=>null);
+    const now=Date.now();
+    for (const item of pending.values()) if (item.expires<=now) consume(item);
+    async function apply(c:RoutingCommand) {
+      if (c.operation==="recover") return recoverRoutingReceipt(request,c.eventId,enrollment.archive);
+      const {input}=c;
+      if (c.operation==="compare") {
+        const view=reviewHandoff(enrollment.readers,destination);
+        const shown=await view.compare(input,entry);
+        if (shown && typeof shown!=="string" && shown.advice==="outcome") {
+          keep(view,authority,shown.choices.map(row=>row.choice));
+        }
+        return shown;
+      }
+      const token=c.operation==="choose"?c.answer.choice:c.answer.confirmation;
+      const item=pending.get(token);
+      if (!item || item.authority!==authority) return "changed";
+      consume(item);
+      if (c.operation==="confirm") return item.view.confirm(input,entry,c.answer);
+      const result=await item.view.choose(input,entry,c.answer);
+      if (result && typeof result!=="string" && "confirmation" in result) keep(item.view,authority,[result.confirmation]);
+      return result;
+    }
+    const result=routingResponse.parse(await apply(command));
+    await owner.run(null,false,async()=>null);
+    return {result} as const;
+  });
+}
+
+type Handler=ReturnType<typeof createRoutingEntry>;
+const registry=globalThis as typeof globalThis & { dearbuildRoutingEntry?:Handler };
+export function registerRoutingDestination(enrollment:RoutingEnrollment) {
+  if (registry.dearbuildRoutingEntry) throw new Error("Routing destination already registered");
+  const receiver=enrollment.receiver;
+  const handler:Handler=createRoutingEntry({...enrollment,receiver:{
+    receiptKey:receiver.receiptKey,
+    authorize:scope=>routingEntry()===handler ? receiver.authorize(scope) : Promise.resolve(null),
+    compareAndAccept:packet=>{
+      if (routingEntry()!==handler) throw new BuildForbidden();
+      return receiver.compareAndAccept(packet);
+    },
+  }});
+  registry.dearbuildRoutingEntry=handler;
+  return ()=>{ if (registry.dearbuildRoutingEntry===handler) delete registry.dearbuildRoutingEntry; };
+}
+
+export function routingEntry() {
+  return ownerRoutingEnabled() ? registry.dearbuildRoutingEntry : undefined;
+}

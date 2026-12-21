@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { describeRoutingPreview } from "./routing-owner-preview-api";
+import { describeRoutingPreview, routingPreviewRequest } from "./routing-owner-preview-api";
 
-// Offline owner view only. Render the owner's line as plain text.
+// Render the owner's line as plain text.
 export const purposeLine = z.string().min(1).max(160).refine(text =>
   text.trim() === text && !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text));
 export const clarificationAnswer = z.object({ choice: z.string().uuid() }).strict();
@@ -35,3 +35,17 @@ export function describeClarification({ advice }: RoutingClarification) {
     default: return describeRoutingPreview({ advice });
   }
 }
+
+// The association endpoint requires both this marker and an exact routing body.
+// A missing marker cannot turn an ordinary filing request into a confirmation.
+export const routingHeader = "x-dearbuild-routing";
+export const routingCommand = z.discriminatedUnion("operation", [
+  z.object({operation:z.literal("compare"), input:routingPreviewRequest}).strict(),
+  z.object({operation:z.literal("choose"), input:routingPreviewRequest, answer:clarificationAnswer}).strict(),
+  z.object({operation:z.literal("confirm"), input:routingPreviewRequest, answer:confirmReference}).strict(),
+  z.object({operation:z.literal("recover"), eventId:routingPreviewRequest.shape.eventId}).strict(),
+]);
+export type RoutingCommand = z.infer<typeof routingCommand>;
+export const routingResponse = z.union([
+  routingClarification, routingOffer, z.enum(["changed","busy","queued","held","uncertain","confirmed","rejected"]),
+]).nullable();

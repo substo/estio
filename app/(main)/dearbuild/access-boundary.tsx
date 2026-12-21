@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { FormButton, FormPage, FormScope } from "@/components/form";
 import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build/product-identity-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
+import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "@/lib/build/routing-clarification-api";
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
 import type { SetupRequest } from "@/lib/build/pilot/setup-api";
 import type { ProductLinkQuery } from "@/lib/build/product-links";
@@ -21,6 +22,7 @@ type BuildRequests = {
   readProductLink: (query: ProductLinkQuery) => Promise<unknown>;
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
+  routing: (input: RoutingCommand) => Promise<unknown>;
   association: (input: LibraryAssociationRequest) => Promise<unknown>;
   guidance: (input: GuidanceRequest) => Promise<unknown>;
   filedComments: ReturnType<typeof filedCommentObservations>;
@@ -82,6 +84,9 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
         }
         throw new Error("Unexpected guidance response");
       }
+      if (query === "/review-note-association" && new Headers(options.headers).has(routingHeader)) {
+        throw new BuildRequestError(response.status, "Routing check failed");
+      }
       if (query === "/review-note-association") {
         // Only a matching status and strict body can change the recovery action.
         const message = response.status === 404 && associationDisabled.safeParse(error).success
@@ -124,6 +129,14 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
   const productMemory = useCallback((input: OwnerMemoryRequest) =>
     request<unknown>("/product-memory", { method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
       headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), [request]);
+  const routing = useCallback(async (input: RoutingCommand) => {
+    const value = await request<unknown>("/review-note-association", {
+      method:"POST", cache:"no-store", mode:"same-origin", redirect:"error",
+      headers:{"content-type":"application/json", [routingHeader]:"v1"},
+      body:JSON.stringify(routingCommand.parse(input)),
+    }, true);
+    return routingResponse.parse(value);
+  }, [request]);
   const association = useCallback(async (input: LibraryAssociationRequest) => {
     const command = associationRequest.parse(input);
     const change = command.action === "file" || command.action === "unfile";
@@ -155,7 +168,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (closed) return <AccessClosed current={current} showNavigation={showNavigation && closed === "denied"} reason={closed} />;
-  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, association, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, association, routing, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessClosed({ current, showNavigation, reason }: {

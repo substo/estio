@@ -14,6 +14,14 @@ function failure(status: number, error: string) {
 export async function POST(request: Request) {
   try {
     if (!associationRequestBound(request)) throw new BuildForbidden();
+    if (request.headers.has("x-dearbuild-routing")) {
+      const { routingEntry } = await import("@/lib/build/routing-entry");
+      const route = routingEntry();
+      if (!route) return failure(404, "Routing unavailable");
+      const response = await route(request);
+      if ("invalid" in response) return failure(400, "Invalid routing request");
+      return Response.json(response.result, { headers });
+    }
     // The service pins the owner before it reads the original stream.
     const result = await libraryNoteAssociation(request);
     if (result?.status === "invalid") return failure(400, "Invalid review note association");

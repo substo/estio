@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import test from "node:test";
-import type { RoutingPacket } from "./routing-destination";
+import type { RoutingPacket, ConditionalReceiver } from "./routing-destination";
 import { inspectionFixture } from "./routing-inspection.test.fixture";
 import { importVideo } from "./test-fixtures/library-routing.test.data";
 
@@ -29,20 +29,22 @@ test("one committed conditional reference, lost acknowledgement and fresh recove
   const input={action:"preview-review-note-routing",eventId,classificationRevision:1} as const;
   const heard:RoutingPacket[]=[];
   let lifetime=70000;
-  const destination=conditionalDestination({
+  const receiver:ConditionalReceiver={
     receiptKey:publicKey,
     authorize:async()=>({historyProofId:randomUUID(),expires:Date.now()+lifetime,limitPerDay:1}),
     async compareAndAccept(packet){
       heard.push(packet);
       throw new Error("lost reply");
     },
-  });
-  const create=()=>reviewHandoff({
+  };
+  const destination=conditionalDestination(receiver);
+  const readers={
     history:()=>proof("verified-unsent"),coverage:()=>proof({complete:true,open:[work]}),
     eligibility:()=>proof("eligible-online",target),inspection:()=>assigned,
     confirmedPurpose:()=>proof({state:"owner-confirmed",confirmedBy:scope.authorId,revision:1,text:"Retain my chapters"},
       {...target,work,version}),
-  },destination);
+  };
+  const create=()=>reviewHandoff(readers,destination);
   async function prepare(){
     const view=create();
     const shown=await view.compare(input,auth);
@@ -56,9 +58,54 @@ test("one committed conditional reference, lost acknowledgement and fresh recove
   assert.equal(heard.length,0);
   assert.equal(await db.buildRoutingAttempt.count(),0);
   lifetime=10000;
-  const send=await prepare(),other=await prepare();
-  const results=await Promise.all([send(),send(),other()]);
-  assert.deepEqual(results.sort(),["held","held","uncertain"]);
+  const {POST}=await import("../../app/api/build/review-note-association/route");
+  const {registerRoutingDestination}=await import("./routing-entry");
+  const {routingHeader}=await import("./routing-clarification-api");
+  const post=async(command:unknown,status=200)=>{
+    const headers=new Headers(entry.request.headers);
+    headers.set(routingHeader,"v1");
+    const response=await POST(new Request(associationUrl,{method:"POST",headers,body:JSON.stringify(command)}));
+    assert.equal(response.status,status);
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    return response.json();
+  };
+  const compare={operation:"compare",input};
+  const flag="DEARBUILD_OWNER_ROUTING_WRITE_ENABLED";
+  const old=process.env[flag];
+  t.after(()=>{if(old===undefined)delete process.env[flag];else process.env[flag]=old;});
+  process.env[flag]="1";
+  await post(compare,404);
+  let reply:unknown;
+  const unregister=registerRoutingDestination({readers,receiver,archive:{receiptKey:()=>publicKey,lookup:async()=>reply}});
+  t.after(unregister);
+  process.env[flag]="0";
+  await post(compare,404);
+  process.env[flag]="1";
+  await post({...compare,threadId:"override"},400);
+  const flags={DEARBUILD_OWNER_LOOKUP_ONLY:"1",DEARBUILD_OWNER_FILING_ENABLED:"1",DEARBUILD_OWNER_HISTORY_ENABLED:"1",
+    DEARBUILD_OWNER_ROUTING_READ_ENABLED:"1",DEARBUILD_ASSOCIATION_REVIEW_KEY:"a".repeat(64)};
+  const original=Object.keys(flags).map(name=>[name,process.env[name]] as const);
+  function restore(){for(const [name,value] of original) if(value===undefined) delete process.env[name];else process.env[name]=value;}
+  t.after(restore);
+  Object.assign(process.env,flags);
+  process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED="0";
+  await post(compare,404);
+  process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED="1";
+  await assert.rejects(libraryRoutingInbox(auth.request,{...event,recordedAt:receipt.recordedAt,action:"recover"}));
+  const shown=await post(compare);
+  assert.equal(shown.advice,"outcome");
+  const choose={operation:"choose",input,answer:{choice:shown.choices[0].choice}};
+  const offer=await post(choose);
+  assert.equal(offer.purpose,"Retain my chapters");
+  assert.equal(await post(choose),"changed");
+  const approved={operation:"confirm",input,answer:{action:"confirm-reference",confirmation:offer.confirmation}};
+  await post({...approved,answer:{...approved.answer,threadId:"other"}},400);
+  const next=await post(compare);
+  const extra=await post({...choose,answer:{choice:next.choices[0].choice}});
+  const other={...approved,answer:{...approved.answer,confirmation:extra.confirmation}};
+  const results=await Promise.all([post(approved),post(approved),post(other)]);
+  restore();
+  assert.deepEqual(results.sort(),["changed","held","uncertain"]);
   assert.equal(heard.length,1);
   const [packet]=heard;
   assert.equal(packet.condition.previousRun,"run-1");
@@ -98,6 +145,10 @@ test("one committed conditional reference, lost acknowledgement and fresh recove
   const lookup=t.mock.fn(async(key:unknown)=>{assert.deepEqual(key,{projectId,attemptId:packet.attemptId});return signed();});
   const check=()=>recoverRoutingReceipt(auth.request,eventId,{receiptKey:()=>publicKey,lookup});
   assert.deepEqual(await Promise.all([check(),check()]),["confirmed","confirmed"]);
+  reply=signed();
+  Object.assign(process.env,flags);
+  assert.equal(await post({operation:"recover",eventId}),"confirmed");
+  restore();
   const reads=lookup.mock.callCount();
   assert.equal(await check(),"confirmed");
   assert.equal(lookup.mock.callCount(),reads);

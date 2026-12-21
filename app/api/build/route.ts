@@ -50,7 +50,10 @@ export async function GET(request: Request) {
     if (one !== null) return response(browserTalk(await talk(actor.project, one)));
     const [state, conversations, past] = await Promise.all([snapshot(actor.project), talks(actor), pastTalks(actor.project)]);
     const available = await comparison?.().catch(() => false);
-    return response({ ...state, talks: conversations.map(browserTalk), pastTalks: past,
+    const routing = process.env.DEARBUILD_OWNER_ROUTING_WRITE_ENABLED === "1" &&
+      (await import("@/lib/build/routing-entry")).routingEntry() &&
+      await (await import("@/lib/build/review-note-history")).hasHistoryMembership(actor);
+    return response({ ...state, ...(routing ? { conditionalRouting: true } : {}), talks: conversations.map(browserTalk), pastTalks: past,
       ...(available ? { publicationComparison: true } : {}) });
   } catch (error) { return failure(error); }
 }

@@ -10,10 +10,12 @@ export const ownerLookup = z.object({
   mode: z.literal("lookup-only"), savedComments: z.literal(true).optional(),
   commentFiling: z.literal(true).optional(),
   commentRouting: z.literal(true).optional(),
+  conditionalRouting: z.literal(true).optional(),
   publicationComparison: z.literal(true).optional(),
   products: z.array(z.discriminatedUnion("kind", [
     product.extend({ kind: z.literal("feature"), id: featureId }),
     product.extend({ kind: z.literal("process"), id: processId }),
   ])),
-}).strict();
+}).strict().refine(value => !value.conditionalRouting ||
+  !!(value.savedComments && value.commentFiling && value.commentRouting));
 export type OwnerLookup = z.infer<typeof ownerLookup>;

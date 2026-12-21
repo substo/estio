@@ -26,6 +26,7 @@ function RecordedTime({ at }: { at: string }) {
 
 type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRequest">;
 export function SavedComments(props: {
+  clarification?: RoutingClarificationAdapter;
   historyOnly: true; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
@@ -34,7 +35,7 @@ export function SavedComments(props: {
   clarification?: RoutingClarificationAdapter;
 }) {
   const {session,guidance,savedPin} = props;
-  const {clarification} = props.historyOnly ? {} : props;
+  const {clarification} = props;
   const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
@@ -124,7 +125,7 @@ export function SavedComments(props: {
       <OriginalComment note={note} />
       {pin}
       {(props.ownerFiling || props.routing) && <HistoryDelivery key={eventId} eventId={eventId} filing={filing}
-        visible={visible} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
+        visible={visible} clarification={clarification} allowFiling={!!props.ownerFiling} allowDelivery={!!props.routing}
         session={{...session,filedComments:props.ownerFiling ?? props.routing!}} missing={missing} disable={disable} />}
     </> : <ReviewNoteFeaturesView key={eventId} eventId={eventId} session={props.session}
       disable={disable} filing={filing} missing={missing} visible={visible} clarification={clarification}>
@@ -214,7 +215,7 @@ function OriginalComment({ note }: { note: NonNullable<ReviewNoteDetail> }) {
   </>;
 }
 
-function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable"|"visible"> &
+function HistoryDelivery(props: Pick<Parameters<typeof useCommentDelivery>[0],"eventId"|"filing"|"session"|"missing"|"disable"|"visible"|"clarification"> &
   {allowFiling:boolean;allowDelivery:boolean}) {
   const delivery = useCommentDelivery({...props,comparisonPending:false,conflict:()=>{}});
   const status = props.allowDelivery ? <CommentDelivery delivery={delivery} /> : null;

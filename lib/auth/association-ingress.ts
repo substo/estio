@@ -6,7 +6,7 @@ import { associationPath, isOwnerPost, type OwnerPostPath } from "./host-routing
 // The Node observer and route are separate bundles in the same process.
 // Retain only the exact operation and listener port, never a request, session or header value.
 const key = Symbol.for("estio.association.ingress.v1");
-type Binding = { port: number; path: OwnerPostPath };
+type Binding = { port: number; path: OwnerPostPath; routing: boolean };
 const scope = globalThis as typeof globalThis & { [key]?: AsyncLocalStorage<Binding | null> };
 const current = scope[key] ??= new AsyncLocalStorage<Binding | null>();
 
@@ -29,12 +29,13 @@ export function observeAssociation(req: IncomingMessage, res: ServerResponse) {
     const h = new Headers();
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const name = req.rawHeaders[i].toLowerCase();
-      if (!fields.has(name) || h.has(name)) return;
+      const routing = name==="x-dearbuild-routing" && req.url===associationPath && req.rawHeaders[i+1]==="v1";
+      if ((!fields.has(name) && !routing) || h.has(name)) return;
       h.set(name, req.rawHeaders[i + 1]);
     }
     if (!associationAuthority(h) || h.get("x-forwarded-port") !== "443" ||
         (h.has("connection") && !/^(?:close|keep-alive)$/i.test(h.get("connection")!))) return;
-    const binding = { port: localPort, path: req.url };
+    const binding = { port: localPort, path: req.url, routing: h.has("x-dearbuild-routing") };
     res.once("close", () => { binding.port = 0; });
     current.enterWith(binding);
   } catch {
@@ -49,5 +50,6 @@ export function associationRequestBound(request: Request, path: OwnerPostPath = 
     if (path !== associationPath && [...request.headers.keys()].some(name => !fields.has(name))) return false;
     return request.url === "https://estio.co" + path;
   }
-  return !!observation?.port && observation.path === path && request.url === "https://localhost:" + observation.port + path;
+  const marker = request.headers.get("x-dearbuild-routing");
+  return !!observation?.port && observation.path === path && marker===(observation.routing?"v1":null) && request.url === "https://localhost:" + observation.port + path;
 }

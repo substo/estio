@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton } from "@/components/form";
 import type { ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
 import { routingOffer, describeClarification, routingClarification, type RoutingClarification } from "@/lib/build/routing-clarification-api";
@@ -15,13 +15,26 @@ type Check = { state: "loading" | "changed" | "conflict" | "clarification-confli
   | { state: "ready" | "previewing"; data: RoutingStatus; version: number;
       advice?: OwnerRoutingPreview["advice"]; clarification?: RoutingClarification };
 
-// Offline adapter bound to the private owner entry by the caller. Each comparison
+// Owner adapter bound to the private owner entry by the caller. Each comparison
 // opens its own short-lived instance. Denials use BuildRequestError.
-export type RoutingClarificationAdapter = () => {
+export type RoutingClarificationAdapter = (() => {
   compare: (request: RoutingPreviewRequest) => Promise<unknown>;
   confirm?: (request: RoutingPreviewRequest, answer: { action: "confirm-reference"; confirmation: string }) => Promise<unknown>;
   choose: (request: RoutingPreviewRequest, answer: { choice: string }) => Promise<unknown>;
-};
+}) & { recover?: (eventId: string) => Promise<unknown> };
+
+export function useRouteComment() {
+  const {routing} = useBuildRequests();
+  return useMemo(() => {
+    const open: RoutingClarificationAdapter = () => ({
+      compare: input => routing({ operation: "compare", input }),
+      choose: (input, answer) => routing({ operation: "choose", input, answer }),
+      confirm: (input, answer) => routing({ operation: "confirm", input, answer }),
+    });
+    open.recover = eventId => routing({ operation: "recover", eventId });
+    return open;
+  }, [routing]);
+}
 
 const disableOn404 = { disableOn404: true };
 
@@ -56,6 +69,13 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     pending.current = null;
     comparison.current = null;
   }
+  const previousReader = useRef(clarification);
+  useLayoutEffect(() => {
+    if (previousReader.current !== clarification) {
+      previousReader.current = clarification;
+      invalidate();
+    }
+  }, [clarification]);
   useLayoutEffect(() => discard, []);
   useLayoutEffect(() => {
     // Let an existing delivery read update the shared filing floor while guidance is open.
@@ -96,7 +116,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
     }
   }
 
-  async function run(kind: "delivery" | "preview", choice?: string) {
+  async function run(kind: "delivery" | "preview" | "recover", choice?: string) {
     if (check?.state === "staging" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
     if (kind === "preview" && (!previous || pending.current || previous.version !== filedComments.version()
@@ -157,6 +177,11 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
           clarification: deliveryHold, data: { ...previous.data, delivery: result.delivery } });
         return;
       }
+      if (kind === "recover") {
+        offline = true;
+        await clarification?.recover?.(eventId);
+        if (!active()) return;
+      }
       const input = routingStatusRequest.parse({ action: "read-review-note-routing", eventId });
       const value = await session.request(input);
       if (!active()) return;
@@ -186,6 +211,8 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
 
   return { check: stale ? { state: "changed" } as const : check, blocked, filingPending, close, invalidate,
     confirm: !blocked && !stale && offer.current ? confirm : undefined,
+    recover: check?.state === "ready" && check.data.delivery.state === "possible-send" && clarification?.recover
+      ? () => void run("recover") : undefined,
     refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
 
@@ -255,6 +282,10 @@ export function CommentDelivery({ delivery, comparison }: {
       {check.state === "unavailable" && <p role="alert">Couldn’t check delivery. Use Refresh delivery to try again.</p>}
       {check.state === "preview-invalid" && <p role="alert">DearBuild couldn’t request routing advice. Refresh delivery before trying again.</p>}
       {check.state === "preview-unavailable" && <p role="alert">Routing advice is unavailable. Refresh delivery before trying again.</p>}
+      {delivery.recover && <div>
+        <p>Check the destination for a receipt. This cannot send the request again.</p>
+        <FormButton size="sm" aria-disabled={blocked} onClick={delivery.recover}>Find receipt</FormButton>
+      </div>}
       {check.state !== "invalid" && check.state !== "staging" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
     </section>}
   </div>;
