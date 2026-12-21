@@ -7,7 +7,8 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "review" | "lost-reply" | "auto" | "recovery") {
+  const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
   const automatic = scenario === "auto";
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -32,6 +33,23 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     {...base, what:"Wrapped the table", checks:"Checked the fixture diff.", steps:[]},
     {...base, what:"Verified the wrapper", checks:"Inspected the committed component.", steps:[]},
   ];
+  // In recovery the owner requests a revision before approving. The first
+  // edit then fails verification and requires another plan and approval.
+  const correction = "Keep the table on desktop. Use labelled rows at phone width.";
+  const repair = "Fix the labels in the phone layout and check both widths again.";
+  if (recovery) {
+    const [plan, edit, verify] = results;
+    results.splice(1,2,
+      {...plan, what:"Plan a labelled phone layout", steps:[{title:"Use a table and phone rows",difficulty:"standard"}]},
+      {...edit,what:"Added phone rows alongside the table"},
+      {...verify,ok:false,what:"Phone rows lack labels",checks:"The label check failed."},
+      {...plan,what:"Repair missing labels",steps:[{title:"Label the phone rows",difficulty:"standard"}]},
+      {...edit,what:"Added phone labels"},
+      {...verify,what:"Checked the repaired layout",checks:"The label and table checks passed."});
+  }
+  const stages = recovery
+    ? ["plan", "plan", "implement", "verify", "plan", "implement", "verify", "push", "ship"]
+    : ["plan","implement","verify","push","ship"];
   let origin: ReturnType<typeof offlineTaskRef>;
   let selection = {instanceId:"codex",model:models[0],options:{reasoningEffort:"medium"}};
   let branch = "", launches = 0;
@@ -72,17 +90,28 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         assert.equal(args.threadId,threadId);
         assert.ok(count<results.length);
         sent.push({model:selection.model,effort:selection.options.reasoningEffort,message:String(args.message)});
-        if (count===1) {
-          writeFileSync(tree+"/"+file, 'export default () => <div className="overflow-x-auto"><table /></div>;\n');
+        const stage = stages[count];
+        if (stage==="implement") {
+          const content = recovery
+            ? (count===2 ? '<><table /><dl><dd>Location</dd></dl></>' : '<><table /><dl><dt>Name</dt><dd>Location</dd></dl></>')
+            : '<div className="overflow-x-auto"><table /></div>';
+          writeFileSync(tree+"/"+file, "export default () => "+content+";\n");
           git("-C",tree,"add",file);
           commit(tree);
         }
-        if (count===2) assert.match(readFileSync(tree+"/"+file,"utf8"),/overflow-x-auto/);
-        if (count===3) {
+        if (stage==="verify") {
+          const head = git("-C",tree,"rev-parse","HEAD");
+          assert.ok(sent[count].message.includes("Review the full diff from "+baseline+" to "+head));
+          const source = readFileSync(tree+"/"+file,"utf8");
+          assert.match(source, /<table/);
+          if (recovery) assert.equal(source.includes("<dt>Name</dt>"),results[count].ok);
+          else assert.match(source,/overflow-x-auto/);
+        }
+        if (stage==="push") {
           assert.ok(sent[count].message.includes("Push only the reviewed commit "+changed+" to origin refs/heads/"+branch));
           origin.record(changed);
         }
-        if (count===4) {
+        if (stage==="ship") {
           assert.ok(sent[count].message.includes("single guarded release request for "+branch+" at "+changed));
           assert.ok(sent[count].message.includes("Do not retry"));
           if (lostReply) throw Error("Lost deployment reply");
@@ -121,6 +150,34 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await page.clock.runFor(3500);
     await page.getByText("One shared table needs a wrapper.").waitFor();
     await button("Continue in Chats").click();
+    if (recovery) {
+      const revise = async (label: string, instruction: string, head: string) => {
+        await button(label).click();
+        await page.getByLabel("What should change?").fill(instruction);
+        await button("Revise plan").click();
+        await page.getByText("Waiting for the Mac…").waitFor();
+        assert.equal(await poll(),true);
+        assert.equal(await poll(),false);
+        assert.ok(sent.at(-1)!.message.includes(instruction));
+        assert.equal(git("-C",tree,"rev-parse","HEAD"),head);
+        await page.clock.runFor(3500);
+        await button("Approve plan and models").waitFor();
+      };
+      await revise("Request changes",correction,baseline);
+      await button("Approve plan and models").click();
+      await page.getByText("Waiting for the Mac…").waitFor();
+      assert.equal(await poll(),true);
+      assert.equal(await poll(),true);
+      assert.equal(await poll(),false);
+      await page.clock.runFor(3500);
+      await button("Explain and replan").waitFor();
+      assert.equal(await button("Push task branch").count(),0);
+      assert.equal(await button("Request deployment").count(),0);
+      const rejected = git("-C",tree,"rev-parse","HEAD");
+      assert.notEqual(rejected,baseline);
+      await revise("Explain and replan",repair,rejected);
+      assert.equal(sent.length,5);
+    }
     await button("Approve plan and models").click();
     await page.getByText("Waiting for the Mac…").waitFor();
   }
@@ -136,12 +193,22 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(await button("Push task branch").isEnabled(),true);
   }
   assert.equal(launches,1);
-  assert.deepEqual(sent.map(s=>[s.model,s.effort]),[[models[0],"medium"],[models[1],"low"],[models[0],"high"]]);
+  assert.deepEqual(sent.map(s=>[s.model,s.effort]), stages.slice(0,-2).map(stage=>
+    stage==="plan" ? [models[0],"medium"] : stage==="verify" ? [models[0],"high"] : [models[1],"low"]));
   const result = chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
-  const turns = result.thread!.turns;
+  const allTurns = result.thread!.turns;
+  if (recovery) {
+    assert.equal(allTurns[3].workflow?.result?.ok,false);
+    assert.equal(allTurns[4].workflow?.revising,true);
+    assert.equal(allTurns[4].workflow?.base,baseline);
+    assert.equal(allTurns[4].workflow?.head,allTurns[2].workflow?.head);
+    assert.notEqual(allTurns[4].workflow?.head,allTurns[5].workflow?.head);
+  }
+  const turns = recovery ? allTurns.slice(4) : allTurns;
   assert.deepEqual(turns.map(turn=>[turn.status,turn.workflow?.stage]),
     [["answered","plan"],["answered","implement"],["answered","verify"],...(automatic ? [["queued","push"]] : [])]);
-  assert.equal(turns[0].workflow?.head,baseline);
+  assert.equal(turns[0].workflow?.base,baseline);
+  if (!recovery) assert.equal(turns[0].workflow?.head,baseline);
   const changed = git("-C",tree,"rev-parse","HEAD");
   assert.notEqual(changed,baseline);
   assert.equal(turns[1].workflow?.head,changed);
@@ -163,7 +230,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const release = button("Request deployment");
   await release.waitFor();
   assert.ok(await release.isDisabled());
-  assert.equal(sent.length,4);
+  assert.equal(sent.length,stages.length-1);
   results.push({...base,what:"Requested release",checks:"Await publication.",steps:[]});
   await page.getByRole("checkbox",{name:/I approve one guarded/}).check();
   await release.click();
@@ -172,7 +239,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   else assert.equal(await poll(),true);
   assert.equal(await poll(),false);
   assert.equal(launches,1);
-  assert.equal(sent.length,5);
+  assert.equal(sent.length,stages.length);
   assert.deepEqual(origin.reads(),Array(3).fill("refs/heads/"+branch));
   await page.clock.runFor(3500);
   const status=page.getByRole("region",{name:"Release status"});
@@ -218,12 +285,13 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     assert.equal(chatSnapshot.safeParse({...final,thread:{...final.thread,
       turns:final.thread!.turns.filter(turn=>turn.workflow?.stage!=="push")}}).success,false);
   } else assert.deepEqual(final.thread, legacy.thread);
-  assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.stage),["plan","implement","verify","push","ship"]);
-  assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.automatic),[false,automatic,true,automatic,false]);
+  assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.stage),stages);
+  assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.automatic),
+    recovery ? [false,false,false,true,false,false,true,false,false] : [false,automatic,true,automatic,false]);
   assert.equal(final.thread?.publication?.head,changed);
   assert.equal(final.thread?.publication?.included,"no");
   assert.equal(await poll(),false);
-  assert.equal(sent.length,5);
+  assert.equal(sent.length,stages.length);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),changed);
   assert.equal(git("-C",root,"rev-parse","HEAD"),baseline);
   assert.equal(await db.buildJob.count(),0);
@@ -234,6 +302,6 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await button("Refresh task").click();
     await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
     assert.equal(await status.count(),0);
-    assert.equal(sent.length,5);
+    assert.equal(sent.length,stages.length);
   }
 }
