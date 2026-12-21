@@ -387,6 +387,23 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(entry.at,new Date(blue.at).toISOString());
   assert.ok("serving" in entry && entry.serving && entry.publishedIn===blue.revision);
   assert.ok(entries.some(c=>c.revision===other.revision && c.thread===null));
+  // Only a matching verifier can describe this exact edit. A claim of
+  // success with no required reviewer evidence stays unconfirmed.
+  const edit = {...rows[2].workflow,base:"e".repeat(40)};
+  const verify = {...edit,stage:"verify",options:{...edit.options,independent:true}};
+  const outcome = (verifier:unknown) => {
+    const row = {...rows[2],workflow:edit,verifier};
+    const item = api.projectChanges([row],{releases:[other,green,blue],parents,partial:false})
+      .find(c=>c.thread===threadId);
+    return item && "verification" in item ? item.verification?.outcome : undefined;
+  };
+  assert.equal(outcome(verify),"unconfirmed");
+  assert.equal(outcome({...verify,delegation:"confirmed"}),"passed");
+  assert.equal(outcome({...verify,result:{...verify.result,ok:false}}),"failed");
+  assert.equal(outcome({...verify,head:edit.base}),undefined);
+  assert.equal(outcome({...verify,base:branch}),undefined);
+  assert.equal(outcome(edit),undefined);
+  assert.equal(outcome({stage:"verify"}),undefined);
   const previous = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map([[other.revision,[]]]),
     historical:new Map([[blue.revision,[branch]],[branch,[]]]),partial:false}).find(c=>c.revision===branch)!;
   assert.equal(previous.state,"published");

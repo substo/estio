@@ -290,6 +290,35 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     recovery ? [false,false,false,true,false,false,true,false,false] : [false,automatic,true,automatic,false]);
   assert.equal(final.thread?.publication?.head,changed);
   assert.equal(final.thread?.publication?.included,"no");
+  if (recovery) {
+    // Both commits are ancestors of the same release. Only the corrected
+    // commit passed. A single green indicator for the release is misleading.
+    assert.ok(final.changes?.every(c => !("verification" in c)));
+    const mixed = await post({action:"list"}, "v2, v1");
+    assert.ok(chatSnapshot.parse(await mixed.json()).changes?.every(c => !("verification" in c)));
+    const full = chatSnapshot.parse(await (await post({action:"list"}, "v2")).json());
+    const entries = full.changes!.filter(c => c.thread === id);
+    assert.equal(entries.length,2);
+    const failedHead = allTurns[2].workflow!.head;
+    assert.ok(entries.every(c => c.state==="published" && c.serving===false));
+    assert.deepEqual(entries.find(c=>c.revision===failedHead)?.verification,
+      {outcome:"failed", checks:"The label check failed."});
+    assert.deepEqual(entries.find(c=>c.revision===changed)?.verification,
+      {outcome:"passed", checks:"The label and table checks passed."});
+    const history = chatSnapshot.parse(await (await post({action:"changes",app:"estio",index:0,version:null},"v2")).json());
+    assert.deepEqual(history.changes?.filter(c => c.thread===id),entries);
+    await button("Work").click();
+    const historyPanel = page.getByRole("region",{name:"Recent changes"});
+    const old = historyPanel.locator("details").filter({hasText:"Added phone rows alongside the table"});
+    const fixed = historyPanel.locator("details").filter({hasText:"Added phone labels"});
+    await old.locator("summary").getByText(/Verification failed/).waitFor();
+    await old.locator("summary").press("Enter");
+    await old.getByText("The label check failed.",{exact:true}).waitFor();
+    await fixed.locator("summary").press("Enter");
+    await fixed.getByText("The label and table checks passed.",{exact:true}).waitFor();
+    assert.equal(await fixed.getByText(/Verification failed/).count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  }
   assert.equal(await poll(),false);
   assert.equal(sent.length,stages.length);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),changed);

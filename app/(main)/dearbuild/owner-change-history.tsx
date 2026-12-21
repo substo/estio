@@ -139,6 +139,8 @@ export function RecentChanges({
                       ? "Estio"
                       : "Substo"}{" "}
                 · {new Date(c.at).toLocaleString()} · {c.revision.slice(0, 9)}
+                {c.verification?.outcome === "failed" && " · Verification failed"}
+                {c.verification?.outcome === "unconfirmed" && " · Verification unconfirmed"}
                 {c.serving === true && " · In current release"}
                 {c.serving === false && c.thread && " · Outside current release"}
               </span>
@@ -154,8 +156,18 @@ export function RecentChanges({
               <dd>{c.why}</dd>
               <dt>How</dt>
               <dd>{c.how}</dd>
-              <dt>Checks</dt>
+              <dt>{c.thread ? "Edit checks" : "Checks"}</dt>
               <dd>{c.checks}</dd>
+              {c.verification && <>
+                <dt>Verification</dt>
+                <dd>
+                  <span className="block font-medium">
+                    {c.verification.outcome === "passed" ? "Passed" :
+                      c.verification.outcome === "failed" ? "Failed" : "Reviewer unconfirmed"}
+                  </span>
+                  <span>{c.verification.checks}</span>
+                </dd>
+              </>}
             </dl>
             {c.thread && (
               <FormButton size="sm" disabled={busy || loading} onClick={() => c.thread && open(c)}>

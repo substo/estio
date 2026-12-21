@@ -15,8 +15,9 @@ export async function POST(request: Request) {
     return await withOwnerLookup(request, "POST", async (actor, check) => {
       const input = await readOwnerRequest(request, chatRequest).catch(() => null);
       if (!input) return fail(400);
-      const checkUnconfirmed = request.headers.get(releaseReadHeader) === "v1";
-      return Response.json(await ownerChat(input, actor, check, config, checkUnconfirmed), { headers });
+      const version = request.headers.get(releaseReadHeader);
+      const releaseRead = version === "v1" || version === "v2" ? version : undefined;
+      return Response.json(await ownerChat(input, actor, check, config, releaseRead), { headers });
     });
   } catch (error) {
     return fail(error instanceof BuildForbidden ? 403 : error instanceof ChatConflict ? 409 : 503);

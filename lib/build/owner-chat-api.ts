@@ -72,13 +72,20 @@ const summary = z.object({
   task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]) }).strict().optional(),
   model: chatModel, updated: z.string().datetime(),
 }).strict();
+const change = z.object({
+  thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]),
+  serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision,
+  what: prose(500), why: prose(500), how: prose(500), checks: prose(500),
+  verification: z.object({outcome:z.enum(["passed","failed","unconfirmed"]), checks:prose(500)}).strict().optional(),
+  state: z.enum(["committed", "pushed", "requested", "published"]),
+}).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")));
 export const chatSnapshot = z.object({
   history: z.object({app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
   preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
   routes: z.array(route).max(6).optional(),
   releaseHistoryPartial: z.literal(true).optional(),
-  changes: z.array(z.object({ thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]), serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision, what: prose(500), why: prose(500), how: prose(500), checks: prose(500), state: z.enum(["committed", "pushed", "requested", "published"]) }).strict()).max(24).optional(),
+  changes: z.array(change).max(24).optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({
     id: uuid, turns: z.array(turn).min(1).max(50),

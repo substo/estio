@@ -65,7 +65,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", ...(input.action === "read" ? {[releaseReadHeader]:"v1"} : {}) },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v2" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });

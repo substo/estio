@@ -131,6 +131,28 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string) 
 function scope(o: Identity) {
   return Prisma.sql`"projectId" = ${o.projectId} AND "userId" = ${o.userId} AND "ownerVersion" = ${o.ownerVersion}::uuid`;
 }
+// Read only the verifier immediately following this edit. Corrections can
+// produce multiple commits in one chat. Never borrow another commit's checks.
+// The unique (threadId, ordinal) index bounds this lookup to one row.
+function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app: Turn["app"] | null }) {
+  type ChangeRow = Pick<Turn,"threadId" | "updated" | "app" | "workflow"> & { verifier?: unknown };
+  return tx.$queryRaw<ChangeRow[]>`
+    SELECT "threadId", updated, app, workflow
+      ${includeChecks ? Prisma.sql`, CASE WHEN edit.workflow->>'stage'='implement' THEN (
+        SELECT v.workflow FROM "BuildChatTurn" v
+        WHERE v."threadId"=edit."threadId" AND v.ordinal=edit.ordinal+1
+          AND ${scope(o)} AND v."accountVersion"=edit."accountVersion" AND v.app=edit.app
+          AND v.status='answered' AND v.workflow->>'stage'='verify'
+          AND v.workflow->>'head'=edit.workflow->>'head'
+          AND v.workflow->>'base'=edit.workflow->>'base'
+      ) END AS verifier` : Prisma.empty}
+    FROM "BuildChatTurn" edit WHERE ${scope(o)}
+      ${history?.app ? Prisma.sql`AND app=${history.app}` : Prisma.empty}
+      AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
+      ${history ? Prisma.sql`AND workflow @> '{"result":{"ok":true}}'::jsonb` : Prisma.empty}
+      ORDER BY updated DESC, ordinal DESC, id LIMIT ${history ? 512 : 96}`;
+}
+
 async function available(tx: Tx, project: string, config: Policy) {
   const [current] = await tx.$queryRaw<{ models: string[]; routes: Route[] }[]>`
     SELECT models,routes FROM "BuildChatRelay" WHERE "projectId" = ${project} AND policy = ${config.policy}
@@ -321,7 +343,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
   return {version:version(revision),settings};
 }
 
-export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, checkUnconfirmed = false) {
+export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, releaseRead?: "v1" | "v2") {
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
   let guidance: Workflow["guidance"];
@@ -385,12 +407,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(config.tasks);
       // Filter the owner and edition before imposing a query bound. Read only
       // successful steps. Never load a prompt, evidence field or T3 identity.
-      const history = await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
-        SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
-          ${input.app ? Prisma.sql`AND app=${input.app}` : Prisma.empty}
-          AND status='answered' AND workflow->>'stage' IN ('implement','push','ship')
-          AND workflow @> '{"result":{"ok":true}}'::jsonb
-          ORDER BY updated DESC, ordinal DESC, id LIMIT 512`, undefined, input);
+      const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), undefined, input);
       // A release, rollback, access change or new result invalidates the old
       // offsets. The digest never substitutes for the owner and session checks.
       const version = createHash("sha256").update(JSON.stringify([
@@ -514,12 +531,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     // A long T3 run can have hundreds of status reads. Rebuild the release
     // history on explicit list refreshes and when the task settles.
     const pendingRead = input.action==="read" && (newest?.status==="queued" || newest?.status==="sending");
-    const recent = config.tasks && !pendingRead && !activeOnly ? await changes(await tx.$queryRaw<Pick<Turn,"threadId" | "updated" | "app" | "workflow">[]>`
-      SELECT "threadId",updated,app,workflow FROM "BuildChatTurn" WHERE ${scope(o)}
-        AND status='answered' AND workflow IS NOT NULL AND workflow->>'stage' IN ('implement','push','ship')
-        ORDER BY updated DESC, ordinal DESC, id LIMIT 96`,
+    const recent = config.tasks && !pendingRead && !activeOnly ? await changes(await changeRows(tx, o, releaseRead === "v2"),
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
-        input.action === "read" && checkUnconfirmed ? unconfirmedReleaseHead(turns) : undefined) : undefined;
+        input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) : undefined) : undefined;
     await check();
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     return chatSnapshot.parse({

@@ -1,7 +1,7 @@
 import "server-only";
 import { releaseDescription } from "./owner-release-notes";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
-import { delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
+import { missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
 export function taskPrompt(w: Workflow, conversation: string) {
   const branch = taskBranch(conversation);
@@ -69,7 +69,18 @@ const accepted = [
     how: "Added Home, Chats, Work, Playbook and Settings with a supervised Mac relay.",
     checks: "Signed-in dashboard and access controls passed. Two healthy samples after the switch.", state: "published" },
 ];
-type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown };
+type Row = { threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown; verifier?: unknown };
+
+function verificationFor(edit: Workflow, value: unknown) {
+  if (!value) return;
+  const parsed = workflow.safeParse(value);
+  if (!parsed.success) return;
+  const v = parsed.data;
+  if (v.stage !== "verify" || !v.result || !edit.base || v.base !== edit.base || v.head !== edit.head) return;
+  const outcome: "failed" | "unconfirmed" | "passed" = !v.result.ok ? "failed" : missingChildEvidence(v) ? "unconfirmed" : "passed";
+  return { outcome, checks:v.result.checks };
+}
+
 export async function changes(rows: Row[], head?: string, history?: { app: Row["app"] | null }) {
   const trail = await readReleaseTrail();
   const observed = publishedCommits(trail);
@@ -132,7 +143,7 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     if (verified) described.add(verified);
     return [{ thread: row.threadId, app: row.app, at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
-      revision: w.head, what, why, how, checks,
+      revision: w.head, what, why, how, checks, verification:verificationFor(w,row.verifier),
       state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];
   });
   const historical = accepted.filter(c => !tasks.some(t => t.revision === c.revision)).map(c => {
