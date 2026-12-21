@@ -142,3 +142,33 @@ Both views show each implemented step and the verification model and checks. Exp
 The server checks consecutive successful implementation, verification and push receipts before queuing a release request. It repeats that check before releasing the prompt. The receipts must identify one owner, account version, policy, edition and T3 thread. Each operation requires its own run. The verified and pushed commits must match the final edit. The relay still checks the remote task reference.
 
 The focused run passed 33 tests and strict TypeScript for five changed files and imports. At 390 px, Chrome displayed both implementation steps and the skipped device check. The real handler refused a verification receipt from another T3 thread and a receipt for another commit. The test used disposable PostgreSQL and a simulated relay. No real release was requested.
+
+## Product, related work and release checks
+
+The pilot Product detail now shows the current state, proposed work, ideas, cited guidance and linked jobs. Settings lists which Library tools the owner can use. The [Library handoff](reported-runtime.md) describes the permissions for reopening a saved placement, filing, separate sharing and approval.
+
+A plan could survive a change in related work while its Product revision and decision journal stayed the same. The new check compares the applicable work in the same transaction. The owner must review affected guidance before continuing. An unrelated job leaves the plan valid. Earlier replies retain their original citations.
+
+The selected task can show its first observed publication even after it leaves the recent list. Use **Refresh** to check for publication or rollback. The selected commit must match the successful release request. The first publication and current inclusion use separate observations. A historical publication remains visible after a rollback. A missing graph can leave inclusion unknown. No release observation proves current behavior.
+
+The combined run passed 466 checks with zero skips before the final related-work and publication changes. The related-work run passed 45 tests. The broader follow-up passed 84, including the phone journey through merge and rollback. These suites overlap. The scoped TypeScript check passed for 65 files and their imports before the proxy changes. These tests used local observations, simulated T3 replies, disposable PostgreSQL and offline Chrome.
+
+```zsh
+NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 lib/build/{library-check,owner-chat,agent-briefing,briefing-work,briefing-search}.db.test.ts 'app/(main)/dearbuild/'{owner-chat-tasks,owner-chat-journey,one-library-story}.browser.test.ts lib/build/{release-evidence.test,serving-review-evidence.db.test}.ts 'app/(main)/dearbuild/'{owner-dashboard,owner-chat}.browser.test.ts scripts/build/chat-task-bridge.test.ts
+```
+
+## Release conditions for this candidate
+
+The [proxy test](reported-runtime.md#signed-requests-through-the-proxy) now covers the exact opening GET, both signed POST destinations, a separate Review login and both slots. The ordinary proxy regression suite passed all 16 cases. The new private replay table and function require a second additive migration after the account defaults migration. They have no automatic grants. The review admission owner, the runtime logins and the root-only deployment services file require operator verification. The current public edge still has no verified issuer. Keep capture closed.
+
+| Outcome | Local evidence | Outstanding acceptance |
+| --- | --- | --- |
+| Owner task from a hint | Model planning, corrections, questions, checks and release review in one chat | One signed-in phone task with the updated relay, actual child evidence and keeper acceptance |
+| Reusable guidance | Selected or advisory feature, fresh approved evidence, related work checks and paired citations | Real first prompt in each supported external harness |
+| Comment to decision | Reported capture, exact retry, Locate, filing and separate owner consent and approval | Enrolled original request signer, production roles, keys, release gate and live owner test |
+| Discussion and release history | Conditional handoff rehearsal, explicit purpose choice, publication and rollback evidence | Independent destination inventory, verified prior run and a destination that can enforce one conditional acceptance |
+| Second project | Isolated console, repository maps, limited connectors, retention, disconnect and restore | Separate deployment, authenticated directory, live devices and recovery sign-off |
+
+Keep deployment approval separate from task approval. A T3 permission can still need the native application. The pilot has no implicit permission to use a second project or to send a saved comment. Never substitute example approvals or measured results for an owner decision.
+
+The final scoped TypeScript run used the 137 changed TypeScript files after 0eb3d9889 except instrumentation.ts. It included their imports and a private generated Prisma client. The check passed. The separate instrumentation server bundle compiled with esbuild. The complete application build and full repository typecheck remain unverified. Only the test fixture used a production Next build.

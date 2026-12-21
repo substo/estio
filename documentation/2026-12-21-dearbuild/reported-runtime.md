@@ -17,7 +17,7 @@ The pilot uses DEARBUILD_OWNER_LOOKUP_ONLY=1. Each permission requires the origi
 | Capability | Requirements |
 | --- | --- |
 | Read history | DEARBUILD_OWNER_HISTORY_ENABLED and DEARBUILD_REVIEW_ENVIRONMENT=production |
-| Capture | History, DEARBUILD_OWNER_REPORTED_ENABLED, DEARBUILD_REVIEW_ENABLED and DEARBUILD_REPORTED_SELECTION_ENABLED |
+| Capture | History, DEARBUILD_OWNER_REPORTED_ENABLED, DEARBUILD_REVIEW_ENABLED, DEARBUILD_REPORTED_SELECTION_ENABLED, the separate database login and trusted ingress below |
 | File and correct | History, DEARBUILD_OWNER_FILING_ENABLED and an independent 32-byte DEARBUILD_ASSOCIATION_REVIEW_KEY encoded as lowercase hex |
 | Share and decide | Filing, DEARBUILD_OWNER_GUIDANCE_ENABLED, DEARBUILD_GUIDANCE_ENABLED and the [three restricted database logins, keys and admission](guidance-runtime.md) |
 | Preview routing | History and DEARBUILD_OWNER_ROUTING_READ_ENABLED. No send permission. |
@@ -32,7 +32,15 @@ Use a separate private Ed25519 signing key at the trusted first hop. Only the pu
 
 The existing Cloudflare and Caddy route needs a trusted source for the original request before normalization. The direct adapter cannot supply that source behind Cloudflare. Plain forwarding headers cannot grant admission. The application requires an explicit public port for the original GET and both POST targets. The origin must receive a consistent forwarded address. Next supplies its own address when this field is missing. The fixture verifies rejection of that mismatch.
 
-The application consumes a signed envelope before Next processing. Its replay cache covers one process for 15 seconds. The reservation, document exchange and Note event use independent database controls. The cache cannot prove global single use across restarts or processes. Keep admission closed during a switch or rollback. Drain requests before replacing web processes or keys. Retain the journal, correction history, receipts and historical verification keys.
+The application consumes a signed envelope before Next processing. A process cache rejects immediate repeats. The [database claim](../../prisma/migrations/20261221150000_dearbuild_review_ingress/migration.sql) then reserves the random nonce once under the current gate generation. The database checks its own clock against the 15-second window. A fresh signed request can retry identical Note bytes. The retry must still pass all session and release checks.
+
+### Database and rollback
+
+Use a direct database connection. Configure DEARBUILD_REVIEW_DB_PASSWORD for estio_review_app as a separate random 32-byte value encoded as lowercase hex. The [private pool](../../lib/build/review-database.ts) uses the application host and database. It substitutes the Review credentials only for Review operations. Keep the general web login separate. Restart drained processes when changing credentials. Never make the ordinary application account a member of the Review role.
+
+The new migration creates a private table and one restricted operation. It grants no access. Keep the [admission owner and operator separate](../2026-12-20-dearbuild/publication-admission.md). The Review login needs schema usage and direct EXECUTE on review_admission.sample(boolean) and review_admission.claim_ingress(text,text,bigint). It also needs the existing ticket, membership, Location, profile and note permissions. It must have no direct privileges on either admission table. The operator needs no execution rights on the new operation. The fixtures use disposable test permissions. Verify actual service roles separately before activation.
+
+The table contains only a nonce and expiry time. It keeps entries for one minute. Each accepted claim can clear up to 32 expired rows. A filtered restore can omit this schema. Recreate it closed and verify the function grants before enabling Review. Never reopen with a restored generation. Disable capture and drain processes before a rollback to code without database replay protection. Keep admission closed during a switch or rollback. Drain requests before replacing web processes or keys. Retain the journal, correction history, receipts and historical verification keys.
 
 ## Verification
 
@@ -64,3 +72,18 @@ The combined history, Product, lookup and owner journey run passed 87 checks wit
 ## Keep filing separate from routing writes
 
 The shared filing helper originally admitted a private inbox recovery when the pilot filing switch was on. No browser route exposed recovery. The regression test reproduced the unwanted inbox insert on disposable PostgreSQL. Inbox writes, recovery, conditional staging and reconciliation now require the normal operator writer. Pilot history, filing and routing reads cannot grant that authority. All 122 routing and association checks passed with zero skips.
+
+## Signed requests through the proxy
+
+The original TLS test returned the ordinary dashboard. The Caddy rule omitted the public port for the opening GET. After correcting that rule, the request still failed because Caddy adds a Via field. The dashboard now accepts one exact Caddy value for HTTP/1.1 or HTTP/2. Neither a port nor a Via field can attest a request. Separate tests rejected aliases, duplicate headers, unsupported hops, incorrect host names and missing proof.
+
+The [TLS fixture](../../tests/dearbuild-review-runtime/reported.test.ts) verified the checked-in matcher through Caddy 2.10.2. It used the [recorded archive and digest](../2026-12-20-dearbuild/filing-proxy.md#local-verification). Both web slots opened the dashboard and completed Begin, render, Collect, Exchange, Save, exact retry and End. After closure, the fixture returned the ordinary dashboard. Five checks passed with zero skips. The normal web login could neither read admission nor access the three Review tables. A separate restricted login executed the operation. These tests use a locally signed message and synthetic authentication. They do not prove that the public edge can supply the signature.
+
+The previous implementation accepted a recently used signed request after replacing the listener. The new [regression test](../../lib/build/reported-runtime.db.test.ts) rejects it. Only one of eight concurrent claims succeeded. Missing or changed credentials, revoked access, excessive grants, a different generation and expired messages prevented admission. The combined run passed 122 checks with no skips. Strict TypeScript passed for 70 files and imports. Five Caddy configuration tests, seven slot tests and eleven release guard tests passed.
+
+Stage the candidate changes first. Set CADDY_BIN to the verified absolute executable path before starting the private suite.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 18 python3 -B tests/dearbuild-review-runtime/run.py --reported-proxy
+NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 lib/build/{reported-runtime,review-authority,review-endpoint,review-launch,review-launch-http,review-reserved-note,review-host-gate,review-publication-admission,serving-review-evidence,owner-lookup}.db.test.ts tests/dearbuild-ingress/classification.test.ts scripts/build/review-wire.test.ts scripts/deploy-review-admission.db.test.ts
+```
