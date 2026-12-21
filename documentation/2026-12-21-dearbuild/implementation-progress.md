@@ -2,6 +2,8 @@
 
 This record follows the [owner audit](implementation-audit.md). It covers local changes after release 0eb3d9889. The serving application and Mac services still need a separate rollout. No test below can grant production access.
 
+The [full application rehearsal](full-application.md) built all 103 static pages. The compiled application accepted a task-only heartbeat from the Mac polling code. It rejected anonymous chat access. See the listener limitation before changing how Next starts.
+
 ## What the owner can do on this candidate
 
 1. Describe the outcome in Ask AI. Choose Review plan or Autonomous. Settings can limit the plan to one through six steps and request a fresh reviewer. The planner selects each step, model, effort and delegation within the allowed choices.
@@ -218,7 +220,7 @@ The combined run on `51e21a472` passed all 1,963 tests in 213 files with zero sk
 
 After the stale notification fix, the focused run at `2aedcb088` passed 101 tests with zero skips. Those tests overlap the combined run. The focused run repeated the affected dashboard, phone, relay, handler, restore and host cases. Strict TypeScript passed for 163 changed files and their imports with a private generated client. The instrumentation entry and relay bundled separately with esbuild.
 
-The earlier full repository typecheck exhausted its heap. No full application build, signed-in phone run, Mac installation or production rollout took place. Follow the [release sequence](#release-sequence) before enabling any new access.
+The earlier full repository typecheck exhausted its heap. That focused run included no full application build, signed-in phone run, Mac installation or production rollout. The subsequent [full build](full-application.md) used isolated settings. Follow the [release sequence](#release-sequence) before enabling any new access.
 
 ### Earlier combined verification
 

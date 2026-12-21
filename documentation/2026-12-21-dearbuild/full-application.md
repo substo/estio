@@ -1,0 +1,38 @@
+# DearBuild full application rehearsal
+
+## Result on 21 December 2026
+
+The complete Next.js 15.5.10 application built from the committed application sources at `6d01a22a5`. It generated all 103 static pages. The local build ID was `RI1qM-87vcNmIJm49mjY_`. This build used synthetic configuration. Never reuse it for release.
+
+A temporary copy of the dependencies and a new Prisma client kept the shared checkout unchanged. The Mac build gate serialized the build. The application build skipped type validation as configured in next.config.js. Webpack reported a dynamic import warning in @protobufjs/inquire through Google Cloud KMS. The synthetic environment omitted the viewing-session secrets and Google credentials. No checks relied on those services.
+
+## Separate TypeScript results
+
+After the first build I included all tracked TypeScript sources in scope and the generated Next route types. I ran `NODE_OPTIONS=--max-old-space-size=7680 npm run typecheck -- --incremental false --pretty false` under the Mac gate. The typecheck finished and failed. It reported 238 diagnostics across 66 file paths. Examples include device tunnel, the WhatsApp bridge, SIMRelay type declarations, and route signatures in Conversations and SMS relay.
+
+I compared the 165 changed TypeScript sources at `ac1a2758a` with that copy. All matched byte for byte. No diagnostic pointed to a changed source or its generated route. This comparison does not establish that the earlier branch has identical diagnostics. The separate strict check passed for 164 changed TypeScript files and their imports with a private Prisma client. It excluded instrumentation.ts. That file participated in the full typecheck and the Next build.
+
+## Check the compiled app
+
+Run the [rehearsal](../../scripts/test-dearbuild-built.py) from a Mac checkout with the repository dependencies, Node, Git and PostgreSQL 17 installed. The script tests committed HEAD. Keep the Companion reserve in addition to the measured build space.
+
+```sh
+python3 -B scripts/test-dearbuild-built.py
+```
+
+The repeat run at `ac1a2758a` used that command from a fresh archive. It rebuilt all 103 static pages. The compiled listener test passed with zero skips. The script removed the second archive after the test.
+
+The [listener test](../../tests/dearbuild-built/relay.smoke.ts) starts the built server with PORT set and no hostname argument. This matches the web slot arguments. The [test preload](../../tests/dearbuild-built/loopback.cjs) binds the actual socket to a random IPv4 loopback port and rejects outbound Node socket connections. PostgreSQL uses a disposable Unix socket. The test uses no external account or existing session. It never follows an HTTP redirect.
+
+- An anonymous owner chat request received a private 403. The dashboard withheld private content. Substo could not open DearBuild.
+- The disabled Review route stayed closed. A request without a relay credential, a browser request and a Substo request could not send a heartbeat.
+- A task-only heartbeat without planner support failed. No relay record existed after the denials.
+- The real Mac polling code checked a synthetic T3 project and model catalog against a temporary Git repository. The built handler accepted one poll. The database recorded Astra high and no ordinary chat models. The handler returned no assignment. The test found zero chat turns, jobs and conversations in BuildTalk.
+
+## Listener limitation
+
+A first test passed an explicit hostname of `127.0.0.1` to Next. Anonymous chat lookup returned HTTP 500. The installed Clerk middleware produced a rewrite to localhost and Next tried to use TLS on the plain HTTP listener. The earlier [guidance investigation](../2026-12-20-dearbuild/guidance-proxy.md) recorded that difference with a simulated rewrite.
+
+The [release script](../../deploy-local-build.sh) passes PORT and leaves the hostname unset. The test passed with those arguments. Keep that distinction when diagnosing the service. No application, proxy, authentication or deployment setting changed to make the test pass.
+
+A signed-in phone task still needs a real owner, the upgraded relay and the canonical release. This check provides no evidence of real T3 permission handling, production identity, public forwarding or external model execution.

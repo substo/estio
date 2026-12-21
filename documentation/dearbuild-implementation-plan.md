@@ -10,7 +10,7 @@ See the [owner audit](2026-12-21-dearbuild/implementation-audit.md) and [impleme
 
 The [independent project console](2026-12-21-dearbuild/project-service.md) now supports separate project roles, owner decisions and scoped devices. [Conditional routing](2026-12-21-dearbuild/conditional-routing.md) requires a receiver that can check the previous run and accept a reference in one operation. The production T3 connection has no such receiver. See [current verification and restore instructions](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) before release. Earlier checkpoints describe their original test dates.
 
-The [phone approval rehearsal](2026-12-21-dearbuild/implementation-progress.md#phone-approval-and-relay-verification) covers the Platform example through an isolated local commit and verification. It stops before push. Native permissions remain in T3 Code.
+The [phone approval rehearsal](2026-12-21-dearbuild/implementation-progress.md#phone-approval-and-relay-verification) covers the Platform example through an isolated local commit and verification. It stops before push. Native permissions remain in T3 Code. The [full build and HTTP rehearsal](2026-12-21-dearbuild/full-application.md) tested the private dashboard boundary and task-only relay with the deployed listener arguments.
 
 ## Local pilot checkpoint · 20 December 2026
 
