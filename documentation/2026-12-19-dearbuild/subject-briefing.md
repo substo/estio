@@ -37,7 +37,7 @@ Only explicit replayed supersession changes the accepted revision of a record. D
 ## Bounds
 
 - Alias and key lookup permit 128 applicable confirmed rows. Direct ID selection checks only that ID and stops at two rows to detect duplicates.
-- Each journal permits 256 events. Queries request one extra row to detect overflow. Never replay a truncated prefix. The existing snapshot checks cannot detect a missing final suffix or authenticate a privileged rewrite.
+- Each journal permits 512 events. The reader loads pages of 256 events in one snapshot. It checks one extra row for overflow. Never replay a truncated prefix. The existing snapshot checks cannot detect a missing final suffix or authenticate a privileged rewrite.
 - Sort active records by ascending record ID within each scope. Allow eight whole units and 24 KiB of serialized UTF-8 unit content per scope, excluding the envelope. Skip a unit that does not fit. Count it in `omitted`. Never split a reason, original or citation. Count overlap before applying output limits.
 
 ## Local verification

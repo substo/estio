@@ -35,7 +35,7 @@ Check **AI briefing preview** before you approve a decision, goal or correction.
 - If the rule fits, a later request still checks the current product, permissions, approved records and work.
 - If the rule would be omitted, review the text and reason for private details, instructions or excessive length. Edit the draft before approval.
 - A new rule can displace an existing rule. The preview shows the number of other approved rules that would be missing. Each journal contributes at most eight complete entries. The prompt has its own byte limit.
-- If the next three events would exceed the 256-event history limit, the reader cannot load that journal. Approval does not expand the limit.
+- If the next three events would exceed the [512-event history limit](../2026-12-19-dearbuild/briefing-search.md#bounds-and-tradeoffs), the reader cannot load that journal. Approval does not expand the limit.
 - When the shared journal has an approved rule, an edition rule can put tasks on hold. [Review both sets together](../2026-12-21-dearbuild/task-questions.md#review-shared-and-edition-rules-together) only if the task can meet all the rules.
 
 The [preview](../../lib/build/pilot/rule-impact.ts) inserts the proposed acceptance into an in-memory copy in stable record order. It uses the same original feedback, revision numbers, citation lengths, filters and active work as an explicit briefing. Only the proposed entry’s status, shared rule indicator and other omission count return with the draft. The preview cannot predict a future search match or prove that a model will follow a rule.

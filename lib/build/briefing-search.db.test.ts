@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fillFeedback } from "./test-fixtures/long-owner-history.test.fixture";
 import test from "node:test";
 import type { Prisma } from "@prisma/client";
 import { checkPreview } from "./test-fixtures/briefing-preview.test.fixture";
@@ -303,6 +304,8 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     assert.deepEqual(result, await direct({ id: blank.subjectId, app: "estio", revision: blank.nodeRevision }));
   });
 
+  const extra = ["archive-one","archive-two","archive-three","archive-four"];
+  for (const key of extra) await add(key,key);
   // Exercise invalid states on private copies, preserving the migrated schema.
   sql("-c", `ALTER TABLE "BuildNode" RENAME TO fixture_nodes;
     CREATE TABLE "BuildNode" AS TABLE fixture_nodes;
@@ -314,6 +317,52 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
     INSERT INTO "BuildNode" TABLE fixture_nodes;
     INSERT INTO "BuildEdge" TABLE fixture_edges;
     INSERT INTO "BuildMemoryEvent" TABLE fixture_events; ${fault}`);
+  await t.test("long histories still return the current decision and its exact original across both lookup paths", async () => {
+    reset(`DELETE FROM "BuildMemoryEvent" WHERE app = 'both'`);
+    const substo = await ask(question,"substo");
+    const exact = await direct(selected);
+    const fill = (subjectId:string, count:number)=>fillFeedback(db, projectId, subjectId, "estio", count);
+    await fill(id,256);
+    assert.deepEqual(await direct(selected),exact);
+    await fill(id,257);
+    assert.deepEqual(await direct(selected),exact);
+    assert.deepEqual(await search(request),original);
+    for (const key of ["editor",adjacent.subjectId,processId,blank.subjectId]) await fill(key,260);
+    await fill(id,509);
+    await decision({...estio,nodeRevision:3},"tail","Preserve orbital subtitles.","Exact final feedback");
+    const before = await state();
+    const start = performance.now();
+    const result = await ask("orbital subtitles");
+    t.diagnostic("Search of "+before[0].length+" fixture events took "+Math.round(performance.now()-start)+" ms");
+    assert.equal(result.status,"advisory");
+    assert.equal(result.subject.id,id);
+    const latest = result.scopes[0].accepted.find(r=>r.citation.recordId==="tail-duplicate");
+    assert.equal(latest?.feedback.text,"Exact final feedback");
+    assert.equal(latest?.feedback.citation.recordId,"tail-feedback");
+    assert.equal(latest?.citation.revision,2);
+    const final = await direct(selected);
+    assert.equal(final.status,"found");
+    assert.deepEqual(result.scopes,final.scopes);
+    assert.deepEqual(await ask("lunar telescope"),unknown);
+    assert.deepEqual(await ask(question,"substo"),substo);
+    assert.deepEqual(await state(),before);
+    await db.$executeRaw`UPDATE "BuildMemoryEvent" SET text='corrupted' WHERE "eventId"='tail-capture'`;
+    assert.deepEqual(await search(request),failed);
+    assert.deepEqual(await direct(selected),failed);
+    await db.$executeRaw`UPDATE "BuildMemoryEvent" SET text='Exact final feedback' WHERE "eventId"='tail-capture'`;
+    for (const key of ["editor",adjacent.subjectId,processId,blank.subjectId,...extra.slice(0,3)]) await fill(key,512);
+    assert.equal(await db.buildMemoryEvent.count({where:{projectId,app:"estio"}}),4096);
+    const largeStart = performance.now();
+    assert.deepEqual(await ask("orbital subtitles"),result);
+    t.diagnostic("Search of 4096 applicable events took "+Math.round(performance.now()-largeStart)+" ms");
+    await fill(extra[3],1);
+    assert.deepEqual(await ask("orbital subtitles"),{status:"unavailable",reason:"history-limit"});
+    assert.deepEqual(await direct(selected),final);
+    await fill(id,513);
+    assert.deepEqual(await direct(selected),{status:"unavailable",reason:"history-limit"});
+    assert.deepEqual(await search(request),{status:"unavailable",reason:"history-limit"});
+    reset();
+  });
   await t.test("a changed winner requires review and an appended journal waits for the next snapshot", async () => {
     reset();
     assert.deepEqual(await duringWait(tx =>
@@ -360,14 +409,14 @@ test("advisory question search on private PostgreSQL", { skip: !bin }, async t =
       reset(fault);
       assert.deepEqual(await search(request), failed);
     }
-    reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,256)
+    reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,512)
       WHERE e."eventId" = 'estio-capture'`);
     assert.deepEqual(await search(request), { status: "unavailable", reason: "history-limit" });
     await checkPreview(request);
-    // Five applicable journals below the individual limit exceed the batch limit.
+    // Duplicate positions below the budget are corrupt, even across batches.
     reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,205)
       WHERE e."eventId" IN ('estio-capture', 'shared-capture', 'trim-capture', 'collections-capture', 'refresh-capture')`);
-    assert.deepEqual(await search(request), { status: "unavailable", reason: "history-limit" });
+    assert.deepEqual(await search(request), failed);
     reset(`INSERT INTO "BuildNode" SELECT n.* FROM fixture_nodes n, generate_series(1,128) WHERE id = 'editor'`);
     assert.deepEqual(await search(request), { status: "unavailable", reason: "identity-limit" });
     await checkPreview(request);

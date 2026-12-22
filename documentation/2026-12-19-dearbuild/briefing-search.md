@@ -39,7 +39,11 @@ The shared [briefing transaction](../../lib/build/subject-briefing.ts) checks th
 
 ## Bounds and tradeoffs
 
-Search permits 128 identities, 256 events per journal, 1,024 total events, 256 direct link rows and 2 MiB of normalized JSON documents. Row queries fetch one extra row to detect overflow. The batch uses a lateral lookup per exact scope inside one statement. The number of database requests stays fixed as the pilot grows. Ranking requires no persistent index or provider. The database can still scan rows to find applicable identities and links. Full journal replay and English lexical matching suit a small pilot. They can miss paraphrases or return a weak match for a distinctive single word. Measure larger workloads before increasing limits.
+Search permits 128 identities, 512 events per journal, 4,096 applicable events, 256 direct link rows and 2 MiB of normalized JSON documents. The reader counts indexed positions for the authorized subjects and editions before it fetches prose. It checks one extra row at both limits. It groups complete journals into batches of up to 1,024 events. It checks every count and replays every journal in the same database snapshot. Any failure cancels ranking.
+
+An exact selection uses only the applicable journals of the selected product. It can still work when the combined history is too large for a question without a selection. The reader loads up to two pages of 256 events per journal. The briefing still permits eight complete decisions or goals within 24 KiB per scope. The original feedback and both citations count toward that limit. A private observation alone cannot supply search terms.
+
+The [database test](../../lib/build/briefing-search.db.test.ts) reproduces the earlier failure at event 257. It appends a decision at positions 510–512, verifies both citations, and checks that altered evidence invalidates the result. It also checks the 4,096-event boundary. A local search across 4,096 eligible events took 117 ms in one run with short synthetic observations. This result gives no production latency guarantee.
 
 ## Disposable verification
 

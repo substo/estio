@@ -14,45 +14,61 @@ type Tx = Prisma.TransactionClient;
 type Edition = BriefingSearchQuery["app"];
 type Candidate = { subject: ProductSubject; revision: number };
 type Document = { id: string; kind: "label" | "guidance" | "link"; body: string };
-const eventBudget = 1024;
+const eventBudget = 4096;
+const batchSize = 1024;
 const linkBudget = 256;
 const review = { status: "review", reason: "identity" } as const;
 const unknown = { status: "unknown", reason: "no-match" } as const;
 
-// One batch for the exact authorized scopes. Never score a raw event, a
-// truncated journal, the original feedback or a proposal awaiting review.
+// Count indexed positions before fetching private text. Pack complete journals
+// into bounded reads in the same snapshot. Never rank an incomplete set.
 async function guidance(tx: Tx, projectId: string, app: Edition, candidates: Map<string, Candidate>, docs: Document[]) {
   const ids = [...candidates.keys()];
   const shared = ids.filter(id => candidates.get(id)!.subject.app === "both");
-  // Use the journal's (project, subject, app, position) index. Apply both
-  // limits before sorting the batch. Only a complete batch can be replayed.
-  const rows = await tx.$queryRaw<BuildMemoryEvent[]>`
+  type Size = Pick<BuildMemoryEvent, "subjectId" | "app"> & { size: number };
+  const sizes = await tx.$queryRaw<Size[]>`
     WITH targets AS (
       SELECT unnest(${ids}::text[]) AS id, ${app}::text AS app
       UNION ALL SELECT unnest(${shared}::text[]), 'both'
     ), batch AS (
-      SELECT journal.* FROM targets t CROSS JOIN LATERAL (
-        SELECT e.* FROM "BuildMemoryEvent" e
+      SELECT t.id, t.app FROM targets t CROSS JOIN LATERAL (
+        SELECT e.position FROM "BuildMemoryEvent" e
         WHERE e."projectId" = ${projectId} AND e."subjectId" = t.id AND e.app = t.app
         ORDER BY e.position LIMIT ${maxEvents + 1}
       ) journal LIMIT ${eventBudget + 1}
     )
-    SELECT * FROM batch ORDER BY position`;
-  if (rows.length > eventBudget) return false;
-  const journals = new Map<string, BuildMemoryEvent[]>();
-  for (const row of rows) {
-    const key = row.app + "/" + row.subjectId;
-    const journal = journals.get(key) ?? [];
-    journal.push(row);
-    if (journal.length > maxEvents) return false;
-    journals.set(key, journal);
-  }
-  for (const journal of journals.values()) {
-    const { subjectId, app: scope } = journal[0];
-    const { subject } = candidates.get(subjectId)!;
-    if (scope !== app && !(scope === "both" && subject.app === "both")) throw new Error("Invalid scope");
-    const { current } = verifyOwnerJournal({ projectId, app: scope, subjectId, subjects: [subject] }, journal);
-    for (const unit of current) docs.push({ id: subjectId, kind: "guidance", body: unit.text });
+    SELECT id AS "subjectId", app, count(*)::int AS size FROM batch
+    GROUP BY id, app ORDER BY id, app`;
+  if (sizes.some(s => s.size > maxEvents) || sizes.reduce((n, s) => n + s.size, 0) > eventBudget) return false;
+  for (let start = 0; start < sizes.length;) {
+    let end = start, count = 0;
+    while (end < sizes.length && count + sizes[end].size <= batchSize) {
+      count += sizes[end].size;
+      end++;
+    }
+    if (end === start) return false;
+    const batch = sizes.slice(start, end);
+    const rows = await tx.buildMemoryEvent.findMany({
+      where: { projectId, OR: batch.map(({ subjectId, app }) => ({ subjectId, app })) },
+      orderBy: { position: "asc" }, take: count + 1,
+    });
+    if (rows.length !== count) return false;
+    const journals = new Map<string, BuildMemoryEvent[]>();
+    for (const row of rows) {
+      const key = row.app + "/" + row.subjectId;
+      const journal = journals.get(key) ?? [];
+      journal.push(row);
+      journals.set(key, journal);
+    }
+    for (const { subjectId, app: scope, size } of batch) {
+      const journal = journals.get(scope + "/" + subjectId);
+      if (journal?.length !== size) return false;
+      const { subject } = candidates.get(subjectId)!;
+      if (scope !== app && !(scope === "both" && subject.app === "both")) throw new Error("Invalid scope");
+      const { current } = verifyOwnerJournal({ projectId, app: scope, subjectId, subjects: [subject] }, journal);
+      for (const unit of current) docs.push({ id: subjectId, kind: "guidance", body: unit.text });
+    }
+    start = end;
   }
   return true;
 }

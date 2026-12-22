@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readRuleResult, type RuleDraft } from "@/lib/build/pilot/rule-api";
 import { taskWorkspace } from "./owner-task.test.fixture";
+import { fillFeedback } from "@/lib/build/test-fixtures/long-owner-history.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("a pilot owner reviews and corrects one edition's guidance without giving chat write authority",
@@ -242,7 +243,28 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
   assert.deepEqual((await status({...review,draft:substoRule(0)},200)).impact,
     {entry:"included",shared:false,otherOmissions:1});
   assert.equal(await count(),36);
+  // Preview and real approval must agree when the three new events span pages.
+  await fillFeedback(db,"estio-pilot",target.subjectId,"estio",255);
+  const last = await status({...review,draft:{...draft,requestId:randomUUID(),text:"Save the original video title."}},200);
+  assert.equal(last.impact.entry,"included");
+  await status({action:"approve-rule",draft:last.draft,version:last.version},200);
+  const saved = await status({action:"check-rule",draft:last.draft,version:last.version},200);
+  assert.equal(saved.current,true);
+  assert.equal(await count(),258+24);
+  assert.equal(await relay(poll),null);
+  assert.equal((await post({action:"send",threadId:randomUUID(),turnId:randomUUID(),previous:null,
+    model,app:"estio",question,product:{id:target.subjectId,revision:1}})).status,200);
+  const task = await relay(poll);
+  const destination = {id:task.id,claim:task.claim,thread:"fixture-long-history"};
+  const answer = await relay({...destination,action:"release"});
+  for (const value of [last.draft.text,saved.recordId,"direct-original-"+last.draft.requestId,updated.text])
+    assert.ok(answer.prompt.includes(value));
+  assert.doesNotMatch(answer.prompt,/Private lunar telescope|Edition rule/);
+  await relay({...destination,action:"finish",run:"test-long-history",answer:"Understood."});
+  await fillFeedback(db,"estio-pilot",target.subjectId,"estio",510);
+  const over = await status({...review,draft:{...draft,requestId:randomUUID(),text:"Keep the source link."}},200);
+  assert.equal(over.impact.entry,"history-limit");
   await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
   await status(check,403);
-  assert.equal(await count(),36);
+  assert.equal(await count(),510+24);
 });

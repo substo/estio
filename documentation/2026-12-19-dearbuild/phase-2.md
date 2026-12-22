@@ -405,7 +405,7 @@ Included `a0cf2387` as `f78dac05`. The [briefing reader](subject-briefing.md) re
 
 In the Library test, **Add source** found **Import video** after the rename. Estio returned the accepted decision at revision 4 with the exact original feedback at revision 1. The pending alternative at revision 5 did not enter the briefing. Substo returned its own revision 2. A concurrent loss of administrator access returned no content. The test read beyond the first page of the owner view and verified that all stored rows stayed unchanged.
 
-The reader checks up to 128 applicable subjects for a name or key. An exact selection uses its own ID and revision. Each scope permits 256 events and returns at most eight complete decisions or goals within 24 KiB of content. An oversized history returns unavailable. An incomplete result or overlap between active shared and edition guidance requires review. These are initial safeguards. Measure real pilot sizes before setting permanent limits.
+The reader checks up to 128 applicable subjects for a name or key. An exact selection uses its own ID and revision. Each scope permits 512 events and returns at most eight complete decisions or goals within 24 KiB of content. An oversized history returns unavailable. An incomplete result or overlap between active shared and edition guidance requires review. These are initial safeguards. Measure real pilot sizes before setting permanent limits.
 
 At `f78dac05` the [combined suite](combined-checks.md) passed 469 Node tests with no skips, seven Python recovery tests and focused strict TypeScript. The fixture stored 2,449 nodes, 9,230 links and 161 pages. A second reconciliation changed zero records. The service has no application caller. Plain-language search, open work, release evidence and prompt delivery remain separate.
 
@@ -466,7 +466,7 @@ Included `3ad76b8f` as `884db38d`. The [question reader](briefing-search.md) acc
 
 The Library rehearsal asked “Improve how we add videos.” after **Add source** became **Import video**. The search used the approved alias and current name. It distinguished **Trim video**. Estio returned decision 4 to reuse the existing source and preserve human notes, with its review reason and original feedback 1. Substo returned its own decision 2. Neither result included the earlier Estio rule or pending draft 5. A competing match with the same score required review. No candidate text appeared in that response.
 
-The pilot uses PostgreSQL English text search. It handles word order, punctuation and common word forms. It can miss a paraphrase or withhold a distinctive single-word match. Search checks at most 128 confirmed subjects, 256 events per journal, 1,024 events in total, 256 direct links and 2 MiB of normalized documents. An invalid applicable journal or excessive input can prevent a result. A failed search is never evidence that no constraints apply.
+The pilot uses PostgreSQL English text search. It handles word order, punctuation and common word forms. It can miss a paraphrase or withhold a distinctive single-word match. Search checks at most 128 confirmed subjects, 512 events per journal, 4,096 events in total, 256 direct links and 2 MiB of normalized documents. An invalid applicable journal or excessive input can prevent a result. A failed search is never evidence that no constraints apply.
 
 ### Integration check with the owner API
 

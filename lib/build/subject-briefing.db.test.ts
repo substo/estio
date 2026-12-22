@@ -277,7 +277,7 @@ test("server-only subject briefing on a private PostgreSQL socket", { skip: !bin
       UPDATE "BuildNode" SET spec = spec || '{"productIdentity":null}' WHERE spec->>'app' = 'substo'`);
     assert.deepEqual(await read(alias), overlap);
     assert.deepEqual(await read(substo), failed);
-    reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,256)
+    reset(`INSERT INTO "BuildMemoryEvent" SELECT e.* FROM fixture_events e, generate_series(1,512)
       WHERE e."eventId" = 'shared-capture'`);
     assert.deepEqual(await read(estio), { status: "unavailable", reason: "history-limit" });
     await overviewResponse(estio, 503);

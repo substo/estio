@@ -1,5 +1,5 @@
 import "server-only";
-import { Prisma } from "@prisma/client";
+import { type BuildMemoryEvent, Prisma } from "@prisma/client";
 import { z } from "zod";
 import db from "../db";
 import { identityAdditions, nodeSpec, productName } from "./contract";
@@ -23,7 +23,9 @@ export type SubjectBriefingQuery = z.input<typeof query>;
 type Tx = Prisma.TransactionClient;
 type Node = { id: string; spec: unknown; revision: number };
 export const maxCandidates = 128;
-export const maxEvents = 256;
+// At most 255 active decisions can fit here. Each needs a draft and
+// acceptance, and at least one original must precede those revisions.
+export const maxEvents = 512;
 const review = { status: "review", reason: "identity" } as const;
 const unavailable = { status: "unavailable", reason: "read-failed" } as const;
 
@@ -67,10 +69,18 @@ async function identify(tx: Tx, projectId: string, input: SubjectBriefingQuery) 
 
 async function section(tx: Tx, subject: ProductSubject, subjectId: string, app: ProductMemoryScope["app"]) {
   const where = { projectId: subject.projectId, subjectId, app };
-  const rows = await tx.buildMemoryEvent.findMany({
-    where, orderBy: { position: "asc" }, take: maxEvents + 1,
-  });
-  if (rows.length > maxEvents) return null;
+  const rows: BuildMemoryEvent[] = [];
+  const pageSize = 256;
+  // Keep the entire journal in this snapshot. Verify the contiguous positions
+  // together, including sources and decisions on opposite sides of a page.
+  for (;;) {
+    const page = await tx.buildMemoryEvent.findMany({
+      where, orderBy: { position: "asc" }, skip: rows.length, take: pageSize + 1,
+    });
+    rows.push(...page.slice(0, pageSize));
+    if (page.length <= pageSize) break;
+    if (rows.length >= maxEvents) return null;
+  }
   return briefingSection(where,verifyOwnerJournal({ ...where, subjects: [subject] }, rows));
 }
 
