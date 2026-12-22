@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { administer, command, listProjects, readProject } from "./connector";
 import { ownerWork } from "./work";
+import { reviewPageMap } from "./page-map";
 import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
 
 type Source = Omit<Registration,"brief"> & { checkout:string };
@@ -19,6 +20,8 @@ const request = z.discriminatedUnion("action",[
   z.object({action:z.literal("list")}).strict(),
   z.object({action:z.literal("preview"),source:z.string().max(180),brief}).strict(),
   z.object({action:z.literal("confirm"),token:z.string().uuid()}).strict(),
+  z.object({action:z.literal("review-pages"),project:projectId,generation:z.string().uuid()}).strict(),
+  z.object({action:z.literal("update-pages"),project:projectId,token:z.string().uuid()}).strict(),
   z.object({action:z.literal("manage"),project:projectId,generation:z.string().uuid(),command}).strict(),
 ]);
 export type ProjectCommand=z.infer<typeof request>;
@@ -37,6 +40,7 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
   }
   type Preview=ReturnType<typeof previewProject>;
   let proposal:{token:string;draft:Preview;at:number;checkout:string}|undefined;
+  let pageOffer:{token:string;expires:number;review:Awaited<ReturnType<typeof reviewPageMap>>["review"]}|undefined;
   async function open(session:Session,project:string,page?:string,feature?:string) {
     const map=await readProject(db,user,project,page,feature);
     const [record]=await db.$queryRaw<{brief:unknown;role:string;membership:string;repository:string;generation:string;paused:boolean;daily:number;days:number}[]>`
@@ -63,14 +67,28 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
       WHERE p.project=${project} AND p.generation=${generation}::uuid AND m."userId"=${user}
         AND m."reviewVersion"=${record.membership}::uuid AND m.role='OWNER' AND m."revokedAt" IS NULL`;
     requireValid(active?.ok);
-    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work}};
+    const changed=session.sources.some(s=>s.repository===repository && s.revision!==map.revision);
+    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work,changed}};
   }
   return async (input:ProjectCommand)=>{
     const value=request.parse(input);
+    const offered=pageOffer;
+    pageOffer=undefined;
     const session=await current();
     const confirmSession=async(tx?:Prisma.TransactionClient)=>{
       requireValid(isDeepStrictEqual(await authorize(tx),session));
     };
+    if(value.action==="review-pages") {
+      proposal=undefined;
+      const {review,changes}=await reviewPageMap(db,session,value.project,value.generation,confirmSession);
+      const token=randomUUID();
+      if(!changes.linked.length && !changes.gaps.length) pageOffer={token,review,expires:Date.now()+300000};
+      return {kind:"pages",project:value.project,changes,token:pageOffer?.token} as const;
+    }
+    if(value.action==="update-pages") {
+      requireValid(offered && value.token===offered.token && value.project===offered.review.project);
+      await reviewPageMap(db,session,value.project,offered.review.generation,confirmSession,offered);
+    }
     if(value.action==="list") {
       proposal=undefined;
       const projects=await listProjects(db,user);

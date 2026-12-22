@@ -186,7 +186,7 @@ function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNul
         <p>{d.harness} · {d.id}</p><p>{d.capabilities.join(", ")}</p>
         {!c.paused && <details className="my-2 min-w-0">
           <summary className="cursor-pointer">Device setup</summary>
-          <p>Check the public key. Save this profile as profile.json in the device’s private folder. Replace it after a policy change.</p>
+          <p>Check the public key. Save this profile as profile.json in the device’s private folder. Replace it after a policy or page map change.</p>
           <textarea className={field} readOnly aria-label={"Connection profile for "+d.id} rows={5}
             onFocus={event=>event.currentTarget.select()}
             value={JSON.stringify({version:1,project:detail.project,repository:c.repository,generation:c.generation,
@@ -294,6 +294,23 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       {view.draft.gaps.map(route=><p key={route}>Resolve duplicate route {route} before registration.</p>)}
       <FormButton disabled={!!view.draft.gaps.length} onClick={()=>send({action:"confirm",token:view.token})}>Register project</FormButton>
     </>}
+    {view?.kind==="pages" && <section className={group} aria-label="Page changes">
+      <h3>Page changes for {view.changes.name}</h3>
+      <p>{view.changes.repository}</p>
+      <p>Saved commit · {view.changes.previous}</p>
+      <p>Proposed commit · {view.changes.revision}</p>
+      <p>{view.changes.total} proposed pages</p>
+      {!view.changes.added.length && !view.changes.removed.length && <p>The routes are unchanged.</p>}
+      {view.changes.added.map(route=><p key={route}>Added · {route}</p>)}
+      {view.changes.removed.map(route=><p key={route}>Removed · {route}</p>)}
+      {view.changes.gaps.map(route=><p key={route}>Resolve duplicate route {route} before updating.</p>)}
+      {view.changes.linked.map((item,i)=><p key={i}>Review {item.name} first. Its page {item.route} is missing.</p>)}
+      <FormButton onClick={()=>send({action:"open",project:view.project})}>Back to project</FormButton>
+      {view.token && <>
+        <p>Features and decisions stay unchanged. Replace the connection profile on each device after this update.</p>
+        <FormButton onClick={()=>send({action:"update-pages",project:view.project,token:view.token!})}>Update page map</FormButton>
+      </>}
+    </section>}
     {view?.kind==="detail" && <>
       <FeatureDecision detail={view.detail} back={()=>send({action:"open",project:view.detail.project})} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
@@ -306,6 +323,9 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
         {f.name} · {f.purpose}
       </a>)}
       <h3>Proposed pages</h3>
+      <p>Saved commit · {view.detail.revision}</p>
+      {view.detail.controls?.changed && <FormButton onClick={()=>send({action:"review-pages",
+        project:view.detail.project,generation:view.detail.controls!.generation})}>Review page changes</FormButton>}
       {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
       {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}
       {!view.detail.target && <RecentWork detail={view.detail}/>}

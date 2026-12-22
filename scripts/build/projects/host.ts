@@ -31,6 +31,12 @@ export async function connectProjects(role:Role,socket:string,port=5432) {
         AND NOT has_database_privilege(current_database(),'CREATE')
         AND to_regclass('public."User"') IS NULL AND to_regclass('public."BuildJob"') IS NULL
         AND to_regclass('build_connection.profile') IS NOT NULL
+        AND to_regclass('build_connection.page_history') IS NOT NULL
+        AND has_column_privilege('build_connection.profile','pages','UPDATE')=(session_user='dearbuild_console')
+        AND has_column_privilege('build_connection.profile','revision','UPDATE')=(session_user='dearbuild_console')
+        AND has_table_privilege('build_connection.page_history','SELECT')=(session_user='dearbuild_console')
+        AND has_table_privilege('build_connection.page_history','INSERT')=(session_user='dearbuild_console')
+        AND NOT has_table_privilege('build_connection.page_history','UPDATE,DELETE,TRUNCATE')
         AND has_schema_privilege('build_directory','USAGE')=(session_user='dearbuild_console')
         AS ok FROM pg_catalog.pg_roles r WHERE rolname=current_user`;
     if (!row?.ok) throw Error();

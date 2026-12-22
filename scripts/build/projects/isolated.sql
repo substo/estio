@@ -91,6 +91,7 @@ CREATE TABLE public."BuildOrigin" (
 
 \ir tables.sql
 \ir decisions.sql
+\ir page-map.sql
 
 -- PostgreSQL requires an UPDATE privilege even for SELECT ... FOR SHARE.
 -- Only the null guard is writable by the connector on these three tables.

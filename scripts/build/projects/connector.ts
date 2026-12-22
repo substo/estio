@@ -144,8 +144,10 @@ export async function administer(db:PrismaClient, project:string, actor:string, 
       WHERE project=${project} ORDER BY observed,event` : undefined;
     const history=records?await tx.$queryRaw`SELECT feature,feature_version AS version,number,rule,reason,source,recorded
       FROM build_connection.decision WHERE project=${project} ORDER BY feature,number`:undefined;
+    const pageHistory=records?await tx.$queryRaw`SELECT revision,pages,replaced_by AS "replacedBy",recorded
+      FROM build_connection.page_history WHERE project=${project} ORDER BY recorded,generation`:undefined;
     await check?.(tx);
-    return {project,device:id,featureId,generation:current.generation,...(records ? {history,features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
+    return {project,device:id,featureId,generation:current.generation,...(records ? {history,pageHistory,features:await features(tx,project),profile:{...profile,generation:current.generation},records} : {})};
   });
 }
 

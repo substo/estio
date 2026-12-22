@@ -74,7 +74,7 @@ export async function desktopConsole(db:PrismaClient,credential:string,options:{
       const current=++version;
       watching=undefined;
       try {
-        const project=command.action==="open" || command.action==="manage" ? command.project : undefined;
+        const project="project" in command ? command.project : undefined;
         const before=project ? await membership(project) : null;
         const result=await client(command);
         if (project && before) {
