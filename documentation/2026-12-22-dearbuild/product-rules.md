@@ -16,6 +16,8 @@ A general question can show a suggested match. Open **Guidance used** to check t
 
 If the reply is lost, use **Check receipt** in the same editor. This action can only read. If you have closed the editor, use **Check approval** while that editor is still mounted. After navigation or a reload, check **Decisions and feedback** before creating another entry. A missing receipt is not evidence that a write failed.
 
+A correction can stop an earlier plan. [Compare the changed rules](../2026-12-21-dearbuild/task-questions.md#compare-approved-rules-before-replanning) before requesting a revised plan.
+
 ## Access and storage
 
 The existing private Estio pilot setup POST handles three new actions. The page and handler require all three server settings.

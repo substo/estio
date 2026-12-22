@@ -10,7 +10,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 [Release changes in Work, Product and Chats](2026-12-21-dearbuild/change-history.md#exclusions-and-returns--22-december-2026) show when a release dropped or restored a task commit. The original checks stay with the edit. The latest release still needs a separate behavior check.
 
-[Plan changes before approval](2026-12-21-dearbuild/task-questions.md#when-a-plan-changes-before-approval--22-december-2026) show the verified difference in Home and Chats. Update a plan in the original conversation or decline an outdated plan. A changed Product revision requires a new request. The owner can check an uncertain approval without submitting it again.
+[Plan changes before approval](2026-12-21-dearbuild/task-questions.md#when-a-plan-changes-before-approval--22-december-2026) show the verified difference in Home and Chats. [Compare approved rules](2026-12-21-dearbuild/task-questions.md#compare-approved-rules-before-replanning) for the same product and edition. Update a plan in the original conversation or decline an outdated plan. A changed Product revision requires a new request. The owner can check an uncertain approval without submitting it again.
 
 In Product, [open tasks under Next](2026-12-21-dearbuild/change-history.md#open-tasks-on-product--22-december-2026) show the original conversation for a selected feature and edition. Build jobs have separate evidence. Only an explicit selection links an Ask AI task. The [Ask AI briefing](2026-12-21-dearbuild/task-questions.md#related-work-in-ask-ai--22-december-2026) includes related task counts and rechecks the comparison before edits.
 

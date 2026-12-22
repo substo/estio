@@ -178,7 +178,7 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 
 Home and Chats check for an earlier Product revision. An owner can still inspect the conversation. After a rename, choose **Refresh Product**. Open the current feature to select it for your draft. Refresh alone cannot attach the new revision. DearBuild does not transfer the old approval. **Decline outdated plan** closes a plan that no longer applies. In automatic mode, the server must confirm a change in the plan context. A pause alone cannot establish this. This preserves the conversation and any earlier commits. A decline cannot stop a later step that another device already started.
 
-The latest read can identify a changed Build work record, a guidance comparison or different counts of related Ask AI tasks. The counts show the stages at planning time and at the latest check. A replacement can keep every count the same. In that case the server blocks approval and shows a general warning. These comparisons cannot prove that a particular decision changed. A new journal entry or new test evidence can also change the comparison.
+The latest read can identify a changed Build work record, a guidance comparison or different counts of related Ask AI tasks. The counts show the stages at planning time and at the latest check. A replacement can keep every count the same. In that case the server blocks approval and shows a general warning. The automatic warning alone cannot prove that a particular decision changed. A new journal entry or new test evidence can also change the comparison.
 
 The dashboard uses release read v3 with `x-dearbuild-related-work: v2`. Version 1 still receives the original stage counts. Earlier clients receive neither extension. The current comparison is a read of the latest step. It changes no stored workflow, original evidence or task permission.
 
@@ -198,3 +198,13 @@ The final navigation run at `c3097e2b9` passed 39 checks in four files with zero
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-approval-recovery,owner-linked-work,owner-dashboard,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-approval-recovery,owner-product-work,owner-dashboard,owner-lookup}.browser.test.ts
 ```
+
+## Compare approved rules before replanning
+
+When a changed task is on hold, select **Compare approved rules** in Home or Chats. DearBuild checks the product and edition again. It shows new or revised decisions and goals since planning. Open the earlier decision, the latest acceptance or its original feedback for details. Select **Check rules again** for a fresh read. The baseline stays with the plan. A suggested product stays a suggestion.
+
+Each rule belongs to one scope and record. A newer revision can change the reason alone. A duplicate, an omitted rule, a missing earlier record or a contradictory revision prevents comparison. A different product revision requires a new selection. If only related work changed, the approved rules can still match. The owner read cannot establish which guidance a future AI request can use.
+
+The [phone and desktop test](../../app/%28main%29/dearbuild/owner-plan-rules.browser.test.ts) changes an approved decision before approval, checks supersession and original feedback, then replans in the same thread. A second correction changes the reason alone. A late access denial closes the private workspace. The [comparison tests](../../app/%28main%29/dearbuild/plan-rule-comparison.test.ts) cover incomplete journals and separate scopes.
+
+The run at `e0a2bc02e` passed 196 checks with zero skips. Strict TypeScript passed for 277 changed files plus imports, excluding instrumentation.ts. Tests used local PostgreSQL, Chrome, simulated sign-in and simulated T3. No new permission, migration or relay change is required for comparison.
