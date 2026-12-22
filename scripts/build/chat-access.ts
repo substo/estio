@@ -1,9 +1,9 @@
-import { z } from "zod";
+import { taskAccess, type TaskAccess } from "../../lib/build/owner-chat-api";
 
 // Authority comes only from the Mac connection. No owner message, planner
 // output or relay assignment may choose the T3 permission mode.
-export const taskMode = z.enum(["approval-required", "full-access"]);
-export type TaskMode = z.infer<typeof taskMode>;
+export const taskMode = taskAccess;
+export type TaskMode = TaskAccess;
 export const supervised = "approval-required" as const;
 export type BoundMode = { runtimeMode?: TaskMode };
 

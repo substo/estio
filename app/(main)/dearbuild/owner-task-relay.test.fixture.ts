@@ -31,7 +31,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const config = {root, checkout, directory, projectId, tasks:true, models,
+  const full = scenario === "review" || scenario === "auto";
+  const runtimeMode = full ? "full-access" : "approval-required";
+  const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
       stops.push(ids);
       throw Error("T3 lost the stop receipt");
@@ -77,7 +79,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     const count = sent.length;
     const run = count ? "test-run-" + count : null;
     const thread = {threadId, projectId, providerInstanceId:"codex", model:selection.model,
-      runtimeMode:"approval-required",interactionMode:"default",parentThreadId:null,settled:false,
+      runtimeMode,interactionMode:"default",parentThreadId:null,settled:false,
       snoozed:false,latestRunId:run,status:run?"completed":"idle",itemCount:count*2,runCount:count,
       archived:false,activeRunId:null,pendingRequestCount:0,pendingBackgroundTasks:[],worktreePath:tree,branch};
     switch (tool) {
@@ -86,7 +88,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         ({id,options:[{id:"reasoningEffort",values:["low","medium","high"]}]}))}]};
       case "t3_thread_launch":
         assert.equal(++launches,1);
-        assert.equal(args.runtimeMode,"approval-required");
+        assert.equal(args.runtimeMode,runtimeMode);
         assert.equal(args.title, "DearBuild task · " + id.slice(0,8));
         assert.equal(args.message,undefined);
         assert.deepEqual(args.workspaceStrategy,{type:"worktree",baseRef:"origin/release/studio-go-live",branch,startFromOrigin:true});
@@ -182,12 +184,22 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       default: throw Error(tool);
     }
   }
-  const poll = () => runChatPoll(config,call,relay,secret);
+  let checkedAccessConflict = false;
+  const poll = () => runChatPoll(config,call,async (request, access) => {
+    if (scenario==="review" && request.action==="release" && sent.length===1) {
+      assert.equal(access,"full-access");
+      await relay(request,409,"approval-required");
+      await relay(request,409);
+      checkedAccessConflict = true;
+    }
+    return relay(request,access);
+  },secret);
   assert.equal(await poll(),false);
   const { page } = await session(390);
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await page.getByRole("textbox",{name:"Question",exact:true}).fill(question);
   await page.getByRole("combobox",{name:"Task mode"}).selectOption(automatic ? "auto" : "review");
+  await page.getByText("Mac at last check · "+(full?"Full access":"Supervised"),{exact:true}).waitFor({timeout:5000});
   if (automatic) {
     const allow = page.getByRole("checkbox",{name:/Push the task branch/});
     assert.equal(await allow.isChecked(),false);
@@ -202,9 +214,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   if (scenario==="interrupt") {
     // Drop the acknowledgement before the web handler sees it. A new
     // poll must deliver just the observation, even without the stop tool.
-    await assert.rejects(runChatPoll(config,call,async request=>{
+    await assert.rejects(runChatPoll(config,call,async (request,access)=>{
       if(request.action==="stop" && request.interrupted) throw Error("Confirmation offline");
-      return relay(request);
+      return relay(request, access);
     },secret),/Confirmation offline/);
     const replay:string[]=[];
     assert.equal(await runChatPoll({...config,interrupt:undefined},async()=>{throw Error("Unexpected T3 call");},
@@ -285,7 +297,22 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await evidence.press("Enter");
     await page.getByText(/The reasoning level shows the requested setting/).waitFor();
     await button("Continue in Chats").click();
+    await page.getByText("This task · "+(full?"Full access":"Supervised"),{exact:true}).waitFor({timeout:5000});
+    if (scenario==="review") {
+      assert.equal(sent.length,1);
+      assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
+      const old = await (await post({action:"read",threadId:id},"v3")).json();
+      assert.equal(old.newTaskAccess,undefined);
+      assert.equal(old.thread.taskAccess,undefined);
+      assert.equal(old.thread.turns[0].taskAccess,undefined);
+      const record = await db.buildChatTurn.findFirstOrThrow({where:{threadId:id}});
+      assert.equal(record.taskAccess,"full-access");
+    }
     if (recovery) {
+      // A Mac upgrade changes the default for new tasks only.
+      config.fullAccess = true;
+      assert.equal(await poll(),false);
+      assert.equal((await db.buildChatRelay.findFirstOrThrow()).taskAccess,"full-access");
       const revise = async (label: string, instruction: string, head: string) => {
         await button(label).click();
         await page.getByLabel("What should change?").fill(instruction);
@@ -297,6 +324,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
         assert.equal(git("-C",tree,"rev-parse","HEAD"),head);
         await page.clock.runFor(3500);
         await button("Approve plan and models").waitFor();
+        await page.getByText("This task · Supervised",{exact:true}).waitFor({timeout:5000});
       };
       await revise("Request changes",correction,baseline);
       await button("Approve plan and models").click();
@@ -321,6 +349,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   }
   assert.equal(await poll(),true);
   assert.equal(await poll(),true);
+  if (scenario==="review") assert.ok(checkedAccessConflict);
   if (!automatic) {
     assert.equal(await poll(),false);
     await page.clock.runFor(3500);
@@ -448,9 +477,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     // The branch was unpublished when the owner approved it. The release
     // acknowledgement is now visible before the Mac requests the prompt.
     await publish();
-    await assert.rejects(runChatPoll(config,call,async input=>{
-      if (input.action!=="release") return relay(input);
-      await relay(input,409);
+    await assert.rejects(runChatPoll(config,call,async (input,access)=>{
+      if (input.action!=="release") return relay(input,access);
+      await relay(input,409,access);
       throw new Error("Publication already observed");
     },secret),/Publication already observed/);
     await page.clock.runFor(3500);

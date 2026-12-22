@@ -562,6 +562,18 @@ function installOwnerWorkflow(db, all) {
   apply(db,pinMigration);
   assert.deepEqual(snapshot(db, all, false),beforePins);
   all.push("BuildReviewPinCorrection");
+  const access = migration("20261222120000_dearbuild_task_access");
+  if (db === "populated") {
+    const before = snapshot(db, all, false);
+    rejected(db, fs.readFileSync(access,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+    assert.deepEqual(snapshot(db, all, false), before);
+  }
+  apply(db, access);
+  for (const table of ["BuildChatRelay","BuildChatTurn"]) {
+    assert.equal(sql(db, `SELECT count(*) FROM "${table}" WHERE "taskAccess" IS NOT NULL`), "0");
+    if (db === "populated")
+      rejected(db, `UPDATE "${table}" SET "taskAccess"='full-access'`, "violates check constraint");
+  }
   assert.equal(sql(db,'SELECT count(*) FROM "BuildReviewPinCorrection"'),"0");
   checkCandidate(db);
 }

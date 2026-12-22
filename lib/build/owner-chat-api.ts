@@ -9,6 +9,11 @@ import { id, productName } from "./contract";
 const uuid = z.string().uuid().regex(/^[a-f0-9-]+$/);
 const edition = z.enum(["estio", "substo"]);
 export function askLaunchTitle(conversation:string) { return "DearBuild · " + conversation.slice(0,8); }
+// Only the Mac reports command access. Neither task commands nor saved
+// browser preferences accept this field.
+export const taskAccess = z.enum(["approval-required", "full-access"]);
+export type TaskAccess = z.infer<typeof taskAccess>;
+export const taskAccessHeader = "x-dearbuild-task-access";
 export const chatModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 export const chatProduct = z.object({ id, revision: z.number().int().positive().max(2147483647) }).strict();
 // A conflict can point to an existing owner task. It is never a send receipt.
@@ -194,6 +199,7 @@ const change = z.object({
   .refine(c => !c.inclusion || (!!c.thread && !!c.publishedIn && c.state === "published" &&
     (c.app === "estio" || c.app === "substo") && validInclusion(c.inclusion,c.revision,c.at,c.serving)));
 export const chatSnapshot = z.object({
+  newTaskAccess: taskAccess.optional(),
   history: z.object({product:chatProduct.optional(), app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
   preferences:z.object({version:settingsVersion, settings:taskDefaults.nullable()}).strict().optional(),
@@ -204,6 +210,7 @@ export const chatSnapshot = z.object({
   relayIssue: z.literal("upgrade").optional(),
   busy: z.literal(true).optional(), online: z.boolean(), models: z.array(chatModel).max(16), threads: z.array(summary).max(50),
   thread: z.object({
+    taskAccess: taskAccess.optional(),
     productOutdated: z.literal(true).optional(),
     id: uuid, turns: z.array(turn).min(1).max(50),
     publication: z.object({ head:revision, revision, at:z.string().datetime(),
@@ -211,6 +218,7 @@ export const chatSnapshot = z.object({
       .refine(p => !p.inclusion || (p.included !== "unknown" &&
         validInclusion(p.inclusion,p.head,p.at,p.included === "yes"))).optional(),
   }).strict().refine(value => {
+    if (value.taskAccess && value.turns.some(turn => !turn.workflow)) return false;
     if (value.turns.slice(0,-1).some(turn => turn.change)) return false;
     if (!value.publication) return true;
     const latest = value.turns.at(-1);
@@ -222,7 +230,8 @@ export const chatSnapshot = z.object({
     return latest?.status === "answered" && latest.workflow?.stage === "ship" &&
       latest.workflow.result?.ok && latest.workflow.head === value.publication.head;
   }).nullable(),
-}).strict().refine(data=>!data.history || (!data.page && data.thread === null && !data.threads.length &&
+}).strict().refine(data=>!data.newTaskAccess || (data.online && !!data.routes?.length && !data.relayIssue))
+.refine(data=>!data.history || (!data.page && data.thread === null && !data.threads.length &&
   !!data.changes && (!data.history.more || data.changes.length === 24) && (!data.history.index || !!data.changes.length) &&
   data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)))
 .refine(data => {

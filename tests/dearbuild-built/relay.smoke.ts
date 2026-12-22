@@ -19,7 +19,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.ok(existsSync(".next/BUILD_ID"));
   const { db, sql, url } = await buildTestDatabase(t, "/opt/homebrew/opt/postgresql@17/bin");
   for (const migration of ["20261220120000_dearbuild_owner_chat","20261220130000_dearbuild_chat_tasks",
-      "20261221140000_dearbuild_task_preferences","20261221170000_dearbuild_chat_input"]) {
+      "20261221140000_dearbuild_task_preferences","20261221170000_dearbuild_chat_input","20261222120000_dearbuild_task_access"]) {
     sql("-f", "prisma/migrations/" + migration + "/migration.sql");
   }
 

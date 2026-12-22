@@ -12,7 +12,7 @@ import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
 import { reviewScopes } from "./owner-scope-review";
-import { needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { type TaskAccess, taskAccessHeader, needsProduct, revisionMessage, updateProductMessage, selectionMessage, scopeMessage, scopeReviewHeader, linkedCommits, linkedCommitsHeader, inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
@@ -67,6 +67,7 @@ async function owner(tx: Tx, project: string, user: string, clerk?: string) {
 }
 type Turn = Identity & {
   workflow: Workflow | null;
+  taskAccess: TaskAccess | null;
   askInput: { waiting:true; inquiry?:InquiryView } | null;
   id: string; threadId: string; ordinal: number; app: "estio" | "substo"; model: string;
   productId: string | null; revision: number | null; question: string; evidence: string; policy: string;
@@ -197,15 +198,15 @@ function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app
 }
 
 async function available(tx: Tx, project: string, config: Policy) {
-  const [current] = await tx.$queryRaw<{ policy: string; models: string[]; routes: Route[] }[]>`
-    SELECT policy,models,routes FROM "BuildChatRelay" WHERE "projectId" = ${project}
+  const [current] = await tx.$queryRaw<{ policy: string; models: string[]; routes: Route[]; taskAccess: TaskAccess | null }[]>`
+    SELECT policy,models,routes,"taskAccess" FROM "BuildChatRelay" WHERE "projectId" = ${project}
     AND policy IN (${config.policy}, ${config.taskPolicy}, ${config.subagentPolicy})
     AND "seenAt" > clock_timestamp() - interval '45 seconds'`;
   const models = config.models.filter(m => current?.models.includes(m));
   const subagents = current?.policy === config.subagentPolicy;
   const choices = config.tasks && (subagents || current?.policy === config.taskPolicy)
     ? current.routes.filter(r => routes[r] && config.taskModels.includes(routes[r][0])) : [];
-  return { models, choices, subagents, legacy: config.tasks && current?.policy === config.policy };
+  return { models, choices, subagents, newTaskAccess:choices.length ? current?.taskAccess ?? undefined : undefined, legacy: config.tasks && current?.policy === config.policy };
 }
 // Do not offer planning from a filing against an offline or incompatible relay.
 export async function activePlanner(tx:Tx, project:string) {
@@ -674,6 +675,7 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
 
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, version?: "v1" | "v2" | "v3", request?:Request) {
   const follow=version==="v3";
+  const showAccess=follow && config.tasks && request?.headers.get(taskAccessHeader)==="v1";
   const capability = follow && request?.headers.get(activityHeader);
   const activityCheck = capability === "check-v1" && input.action === "list" && !input.preferences;
   const activity = capability === "v1" || activityCheck;
@@ -761,7 +763,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
     const o = await owner(tx, project, actor.internalUserId, actor.clerkUserId);
     if (!o) throw new BuildForbidden();
-    const {models, choices, legacy, subagents} = await available(tx, project, config);
+    const {models, choices, legacy, subagents, newTaskAccess} = await available(tx, project, config);
     // Only an explicit subject selection can link a conversation to Product.
     // The current record authorizes browsing earlier revisions across renames.
     const linked = (input.action === "changes" || input.action === "browse") && input.product;
@@ -941,8 +943,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ORDER BY ("threadId"=${selected}::uuid) DESC,last DESC,"threadId" LIMIT 51`;
     const more = threads.length > 50;
     if (more) threads.pop();
-    const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "askInput" | "evidence" | "app">[]>`
-      SELECT id,question,answer,created,
+    const turns = !selected ? [] : await tx.$queryRaw<Pick<Turn, "id" | "question" | "answer" | "status" | "created" | "workflow" | "askInput" | "taskAccess" | "evidence" | "app">[]>`
+      SELECT id,question,answer,created,"taskAccess",
         CASE WHEN status='sending' AND workflow IS NULL AND updated > clock_timestamp()-interval '45 seconds'
           THEN "askInput" - 'pendingReply' END AS "askInput",
         CASE WHEN updated <= clock_timestamp()-interval '45 seconds' AND workflow->>'interrupt'='available'
@@ -999,7 +1001,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
     if (confirmPlan) requireCurrent(confirmPlan());
     if (confirming) requireCurrent(process.env.DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED==="1");
+    const recorded = new Set(turns.map(t=>t.taskAccess).filter(Boolean));
     return chatSnapshot.parse({
+      ...(showAccess && newTaskAccess ? {newTaskAccess} : {}),
       ...(releaseRead === "v2" && choices.length && !subagents ? {directOnly:true} : {}),
       ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
       page: browse ? {request:browse, more} : undefined,
@@ -1020,8 +1024,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
               ? head => completed.has(head) : statusLookup?.wasPublished, follow, inclusion ? statusLookup?.included : undefined) : undefined,
         };
       }),
-      thread: selected ? { id: selected, productOutdated:productOutdated ? true : undefined,
-        publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
+      thread: selected ? { id: selected,
+        ...(showAccess && recorded.size===1 ? {taskAccess:[...recorded][0]} : {}),
+        productOutdated:productOutdated ? true : undefined,
+        publication: recent?.publication, turns: turns.map(({evidence,app,askInput,taskAccess: _access,...t}) => ({ ...t,
         scopeReview: t.id === newest?.id ? scopeReview : undefined,
         change: t.id === newest?.id ? change : undefined,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
@@ -1057,7 +1063,10 @@ export async function inspectRelay(input: PreflightRequest, config: Policy) {
   const [counts] = await db.$queryRaw<{supportsAskInput:boolean; queued:number; sending:number; expired:number}[]>`
     SELECT
       EXISTS (SELECT FROM pg_attribute WHERE attrelid='"BuildChatTurn"'::regclass
-        AND attname='askInput' AND atttypid='jsonb'::regtype AND NOT attisdropped) AS "supportsAskInput",
+        AND attname='askInput' AND atttypid='jsonb'::regtype AND NOT attisdropped)
+      AND (SELECT count(*) FROM pg_attribute
+        WHERE attrelid IN ('"BuildChatTurn"'::regclass,'"BuildChatRelay"'::regclass)
+        AND attname='taskAccess' AND atttypid='text'::regtype AND NOT attisdropped AND NOT attnotnull) = 2 AS "supportsAskInput",
       count(*) FILTER (WHERE status='queued' AND created > now()-interval '2 minutes')::int AS queued,
       count(*) FILTER (WHERE status='sending' AND updated > now()-interval '15 minutes')::int AS sending,
       count(*) FILTER (WHERE (status='queued' AND created <= now()-interval '2 minutes')
@@ -1069,7 +1078,7 @@ export async function inspectRelay(input: PreflightRequest, config: Policy) {
 
 // Poll discloses only a one-use reservation. The Mac must verify the empty or
 // previously bound T3 destination before release. A lost release never requeues.
-export async function relayChat(input: RelayRequest, config: Policy) {
+export async function relayChat(input: RelayRequest, config: Policy, access?: TaskAccess) {
   const project = "estio-pilot";
   return db.$transaction(async tx => {
     requireCurrent(chatPolicy()?.policy === config.policy && JSON.stringify(chatPolicy()?.taskModels) === JSON.stringify(config.taskModels));
@@ -1081,9 +1090,9 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       const { models, choices, policy } = admittedCatalog(input, config);
       // A Mac can provide a verified planner even when Ask only has no model.
       requireCurrent(models.length || choices.length);
-      await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt")
-        VALUES (${project},${policy},${models}::text[],${choices}::text[],clock_timestamp())
-        ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt"`;
+      await tx.$executeRaw`INSERT INTO "BuildChatRelay" ("projectId",policy,models,routes,"seenAt","taskAccess")
+        VALUES (${project},${policy},${models}::text[],${choices}::text[],clock_timestamp(),${choices.length ? access ?? null : null})
+        ON CONFLICT ("projectId") DO UPDATE SET policy=EXCLUDED.policy,models=EXCLUDED.models,routes=EXCLUDED.routes,"seenAt"=EXCLUDED."seenAt","taskAccess"=EXCLUDED."taskAccess"`;
       const [turn] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
         WHERE "projectId"=${project} AND status='queued' AND ((workflow IS NULL AND ${models.length > 0})
           OR (workflow IS NOT NULL AND ${choices.length > 0})) AND created > clock_timestamp()-interval '2 minutes'
@@ -1194,7 +1203,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       return answers && offer ? { ok:true, ref:offer.ref, answers } : { ok: true };
     }
     if (input.action === "release") {
-      requireCurrent(!turn.t3Thread);
+      requireCurrent(!turn.t3Thread && (!access || turn.workflow));
       // The Mac may narrow an optional plan if it cannot enumerate child threads.
       // It can never remove an independent review or change an approved step.
       if (input.directOnly) {
@@ -1224,10 +1233,11 @@ export async function relayChat(input: RelayRequest, config: Policy) {
           WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
             SELECT max(ordinal) FROM "BuildChatTurn" WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid
               AND ordinal<${turn.ordinal} AND NOT (status='blocked' AND "t3Thread" IS NULL AND "t3Run" IS NULL))
-            AND "t3Thread"=${input.thread} AND status='answered'`;
+            AND "t3Thread"=${input.thread} AND status='answered'
+            AND ("taskAccess" IS NULL OR "taskAccess"=${access ?? null})`;
         requireCurrent(bound);
       }
-      const count = await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Thread"=${input.thread},updated=clock_timestamp(),
+      const count = await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Thread"=${input.thread},"taskAccess"=${access ?? null},updated=clock_timestamp(),
         workflow=CASE WHEN ${!!input.directOnly} THEN workflow || '{"directOnly":true}'::jsonb ELSE workflow END
         WHERE id=${turn.id}::uuid AND created > clock_timestamp()-interval '2 minutes'
           AND NOT EXISTS (SELECT 1 FROM "BuildChatTurn" WHERE "t3Thread"=${input.thread} AND "threadId"<>${turn.threadId}::uuid)`;

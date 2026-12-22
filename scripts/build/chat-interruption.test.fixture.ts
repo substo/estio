@@ -7,7 +7,7 @@ import type { RelayRequest } from "../../lib/build/owner-chat-protocol";
 
 type Args = Parameters<typeof runChatPoll>;
 type Work = {config: Args[0]; key: string};
-type Packet = {tool: string; args: Record<string,unknown>} | {request: RelayRequest};
+type Packet = {tool: string; args: Record<string,unknown>} | {request: RelayRequest; access?: Parameters<Args[2]>[1]};
 
 // The parent owns a disposable database and a fake T3 service. The relay
 // process has no access to live configuration. Kill only this child once
@@ -27,7 +27,7 @@ export async function interruptPoll(config: Args[0], call: Args[1], relay: Args[
         child.kill("SIGKILL");
         return;
       }
-      const result = "tool" in packet ? await call(packet.tool,packet.args) : await relay(packet.request);
+      const result = "tool" in packet ? await call(packet.tool,packet.args) : await relay(packet.request,packet.access);
       child.send({result});
     } catch (error) {
       failure=error;
@@ -47,7 +47,7 @@ if (process.argv[2]==="--fixture" && process.send) {
     process.send!(packet);
   });
   process.once("message",async ({config,key}:Work)=>{
-    await runChatPoll(config,(tool,args)=>invoke({tool,args}),request=>invoke({request}),key);
+    await runChatPoll(config,(tool,args)=>invoke({tool,args}),(request,access)=>invoke({request,access}),key);
     process.disconnect?.();
   });
 }

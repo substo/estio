@@ -1,4 +1,4 @@
-import { boundMode, checkMode, taskMode, type BoundMode } from "./chat-access";
+import { boundMode, checkMode, taskMode, type BoundMode, type TaskMode } from "./chat-access";
 import { activeChat, exclusivePoll, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
 import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
@@ -19,7 +19,7 @@ import type { InterruptRun } from "./t3-mcp";
 import { taskBranch, mayInterrupt, needsChild, requiresSubagents, requiredRoutes, reportText, routeIds, routes } from "../../lib/build/chat-task";
 
 type Call = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
-type Relay = (request: RelayRequest) => Promise<unknown>;
+type Relay = (request: RelayRequest, access?: TaskMode) => Promise<unknown>;
 export type Connection = { fullAccess?: boolean; interrupt?:InterruptRun; directory: string; projectId: string; root: string; checkout: string; models: string[]; tasks?: boolean; taskModels?: string[] };
 const provider = "codex";
 const key = z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
@@ -297,7 +297,8 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
   const binding = checkoutBinding(config);
   await inspectProject(config, call);
   const {models,choices,subagents}=await approvedCatalog(config,call);
-  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, ...(subagents ? {subagents} : {}) } : {}) }));
+  const task = chatAssignment.nullable().parse(await relay({ action: "poll", models, ...(choices ? { routes: choices, planner: true, taskProtocol: 2, ...(subagents ? {subagents} : {}) } : {}) },
+    choices?.length ? (config.fullAccess ? "full-access" : modes.runtimeMode) : undefined));
   if (!task) return false;
   const ticket = { id: task.id, claim: task.claim };
   let running:ActiveChat;
@@ -328,7 +329,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
       await inspect(project,call,dest);
     }
     const { prompt } = chatPrompt.parse(await relay({ action: "release", ...ticket, thread: dest.thread,
-      ...(w?.stage==="plan" && w.directOnly && subagents ? {directOnly:true} : {}) }));
+      ...(w?.stage==="plan" && w.directOnly && subagents ? {directOnly:true} : {}) }, w ? boundMode(dest) : undefined));
     const current=await approvedCatalog(config,call);
     verify(current.models.includes(task.model));
     await inspectProject(config, call);

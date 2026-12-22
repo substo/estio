@@ -1,3 +1,4 @@
+import { taskAccess, taskAccessHeader } from "@/lib/build/owner-chat-api";
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { relayHttpRequest, preflightResult } from "@/lib/build/owner-chat-protocol";
 import { ChatConflict, chatPolicy, relayAllowed, relayChat, inspectRelay } from "@/lib/build/owner-chat-store";
@@ -14,11 +15,13 @@ export async function POST(request: Request) {
   try {
     const input = await readOwnerRequest(request, relayHttpRequest, "authenticated-relay").catch(() => null);
     if (!input) return fail(400);
+    const access = taskAccess.optional().safeParse(request.headers.get(taskAccessHeader) ?? undefined);
+    if (!access.success || (access.data && input.action !== "poll" && input.action !== "release")) return fail(400);
     if (input.action === "preflight") {
       const result = await inspectRelay(input, config);
       return Response.json(preflightResult.parse({ ...result, buildId: await getRuntimeBuildId() }), { headers });
     }
-    return Response.json(await relayChat(input, config), { headers });
+    return Response.json(await relayChat(input, config, access.data), { headers });
   } catch (error) {
     return fail(error instanceof ChatConflict ? 409 : 503);
   }

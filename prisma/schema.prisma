@@ -4824,6 +4824,7 @@ model BuildTalk {
 }
 
 model BuildChatRelay {
+  taskAccess     String?
   routes    String[] @default([])
   projectId String   @id
   policy    String
@@ -4845,6 +4846,7 @@ model BuildChatPreference {
 }
 
 model BuildChatTurn {
+  taskAccess     String?
   askInput       Json?
   workflow       Json?
   id             String   @id @db.Uuid

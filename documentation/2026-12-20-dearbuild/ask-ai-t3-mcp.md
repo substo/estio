@@ -24,6 +24,18 @@ The allowlist contains `t3_project_list`, `t3_thread_list`, `t3_thread_launch`, 
 4. Only new task reservations request Full access. The relay pins the mode in the reservation, active checkpoint and conversation receipt. Older records default to Supervised. Existing tasks keep their mode across model changes and restart. Ask only stays Supervised. The server and browser cannot grant Mac permissions. The relay withholds the prompt if T3 returns a different mode.
 5. For rollback, let active turns finish. Remove the Mac setting and verify the Supervised connection before restarting. Full access tasks require their original mode to continue. Revoke the separate Full access client in T3 if needed. Do not edit receipts or resubmit work to recover a missing result.
 
+## Check task access in DearBuild
+
+Open Settings and select **Check connection**. **New tasks** shows the last Mac report while task routes are available. Home also shows this report when you compose a task. A missing report means the relay has not supplied evidence. It does not imply Supervised access.
+
+Open an existing task in Chats. **This task** shows the mode that the Mac verified for this specific T3 thread. The label can differ from the default for new tasks. Older tasks without a report have no label. Changing a workflow preference cannot change Mac permissions.
+
+Apply [the task access migration](../../prisma/migrations/20261222120000_dearbuild_task_access/migration.sql) before upgrading the web service. It adds two nullable text columns with no backfill or permission grants. The upgrade preflight checks both columns. Keep them during a rollback.
+
+The authenticated Mac sends `x-dearbuild-task-access` on a task-capable poll and on prompt release for a verified task. The server rejects a different or missing mode when the previous turn has a recorded mode. Older relays can still report a heartbeat without the header. Each poll replaces the last report. A read ignores a heartbeat after 45 seconds. An open page shows the last check until it refreshes.
+
+The v3 owner client requests these fields with `x-dearbuild-task-access: v1`. The owner endpoint only uses this header to select response fields. Older clients receive their existing response format. No browser request can authorize a Mac connection.
+
 ## Verification
 
 Run the offline fixture with `node --import tsx --test scripts/build/t3-mcp.test.ts`. It uses a disposable loopback service, a simulated browser opener, and a private temporary directory. The installed T3 service check read public discovery metadata only.

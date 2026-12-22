@@ -2,7 +2,7 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { chatModel } from "../../lib/build/owner-chat-api";
+import { chatModel, taskAccessHeader, type TaskAccess } from "../../lib/build/owner-chat-api";
 import { checkRelay, PreflightError } from "./chat-preflight";
 import { buildId, type RelayRequest, type PreflightRequest } from "../../lib/build/owner-chat-protocol";
 import { privateDirectory, workerStorage } from "../../lib/build/worker-storage";
@@ -52,10 +52,10 @@ async function main() {
       return;
     }
     const key = z.string().regex(/^[a-f0-9]{64}$/).parse(process.env.DEARBUILD_CHAT_RELAY_SECRET);
-    const relay = async (input: RelayRequest | PreflightRequest) => {
+    const relay = async (input: RelayRequest | PreflightRequest, access?: TaskAccess) => {
       const response = await fetch("https://estio.co/api/build/chat-relay", {
         method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
-        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
+        headers: { ...(access ? {[taskAccessHeader]:access} : {}), Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(input),
       });
       if (response.status !== 200) throw new Error("Relay rejected the request");
       const data: unknown = await response.json();

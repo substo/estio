@@ -22,6 +22,7 @@ import { useChatPages, type ProductTaskAccess } from "./owner-chat-pages";
 import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
+const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
@@ -177,6 +178,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
   const chatModel = models.includes(preferredModel) ? preferredModel : "";
   const currentModel = task ? (plannerAvailable ? plannerModel : "") : chatModel;
   const online = session.availability === "ready" && session.snapshot?.online === true;
+  const newTaskAccess = online && choices.length ? session.snapshot?.newTaskAccess : undefined;
   const directOnly = online && !!session.snapshot?.directOnly;
   const reviewerIssue = directOnly && independent
     ? "T3 cannot start your fresh reviewer. Check the connection or change the preference in Settings." : null;
@@ -643,6 +645,9 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       {task && (independent || maxSteps < 6) && <p className="text-sm text-form-muted">
         Up to {maxSteps} implementation {maxSteps === 1 ? "step" : "steps"}{independent && " · Fresh reviewer requested"}
       </p>}
+      {task && newTaskAccess && <p className="text-sm text-form-muted">
+        Mac at last check · {accessLabel[newTaskAccess]}
+      </p>}
       {task && <TaskSettings directOnly={directOnly} auto={mode === "auto"} push={push} setPush={setPush} />}
       {!task && models.length > 0 && <select required aria-label="Ask AI model" className="fm-field max-w-full !w-auto"
         value={currentModel} onChange={event => chooseModel(event.target.value)}>
@@ -714,9 +719,17 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         <p role="status" className="flex items-center gap-2 text-sm text-form-body">
           <span className={`size-2 shrink-0 rounded-full ${online ? "bg-form-added" : "bg-form-muted"}`} aria-hidden="true" />{status}
         </p>
+        {online && choices.length > 0 && !upgrade && <p className="text-sm font-medium">
+          New tasks · {newTaskAccess ? accessLabel[newTaskAccess] : "Access unreported"}
+        </p>}
         <p className="text-sm text-form-muted">{session.availability === "disabled"
           ? "To launch Ask AI, enable pilot owner chat, set the allowed models, and start the chat relay on the pilot Mac. Then check the connection."
-          : upgrade ? upgrade : choices.length ? "New tasks use a separate checkout. The Mac controls command access. Full access can reach files outside that checkout." : "Ask AI uses the pilot Mac’s T3 Code connection for read-only planning."}</p>
+          : upgrade ? upgrade : !online ? "Check the connection to see the latest Mac permissions."
+          : !choices.length ? "Ask AI uses the Mac for read-only planning."
+          : newTaskAccess === "full-access" ? "The Mac allows commands outside the checkout, even during planning. Your plan and release choices still apply."
+          : newTaskAccess === "approval-required" ? "T3 can ask you to approve commands on the Mac."
+          : "This relay did not report command access. Check the Mac before starting a task."}</p>
+        {newTaskAccess && <p className="text-sm text-form-muted">Existing tasks keep their original access. Ask only stays Supervised.</p>}
         <FormButton size="sm" className="justify-self-start" icon={<RefreshCw aria-hidden="true" />}
           disabled={!!session.busy} onClick={() => void session.refresh()}>Check connection</FormButton>
       </div>
@@ -800,7 +813,10 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       <div>
         <h2 ref={headingRef} tabIndex={-1} className={`${heading} [overflow-wrap:anywhere]`}>{summary.title}</h2>
         <p className="mt-1 text-sm text-form-muted [overflow-wrap:anywhere]">
-          {editionName[summary.app]} · {latest?.workflow ? routeLabel(latest.workflow.route) : summary.model}{summary.productId && ` · ${currentRecord ? "Product revision " + originalRevision : "Product context"}`}
+          {editionName[summary.app]} · {latest?.workflow ? routeLabel(latest.workflow.route) : summary.model}
+          {summary.productId && ` · ${currentRecord ? "Product revision " + originalRevision : "Product context"}`}
+          {latest?.workflow && thread?.taskAccess && !staleDetail && !readingSelection &&
+            <span className="block">This task · {accessLabel[thread.taskAccess]}</span>}
         </p>
       </div>
       {notices}

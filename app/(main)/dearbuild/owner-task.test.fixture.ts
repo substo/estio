@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { scopeReviewHeader, linkedCommitsHeader, inclusionHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { taskAccessHeader, type TaskAccess, scopeReviewHeader, linkedCommitsHeader, inclusionHeader, activityHeader, relatedWorkHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { playbookSourcesHeader } from "@/lib/build/owner-panels-api";
 import { routeIds } from "@/lib/build/chat-task";
 import { open } from "./offline-browser";
@@ -25,6 +25,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
+  sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
   sql("-f","prisma/migrations/20261221140000_dearbuild_task_preferences/migration.sql");
   const model = "gpt-6.2-sol", secret = randomBytes(32).toString("hex");
   Object.assign(process.env, {
@@ -41,10 +42,13 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
     "x-forwarded-port": "443", "x-studio-tenant": null, cookie: "__session=fixture"
   };
   const prepare = (input: unknown) => setup.POST(request({ url: origin + "/api/build/pilot-setup", headers, body: JSON.stringify(input) }));
-  async function relay(input: unknown, status=200) {
+  async function relay(input: unknown, statusOrMode: number | TaskAccess=200, reported?: TaskAccess) {
+    const status = typeof statusOrMode === "number" ? statusOrMode : 200;
+    const access = typeof statusOrMode === "string" ? statusOrMode : reported;
+    const mode: Record<string,string> = access ? { [taskAccessHeader]:access } : {};
     const response = await worker.POST(new Request(origin + "/api/build/chat-relay", {
       method: "POST",
-      headers: { host: "estio.co", authorization: "Bearer " + secret, "content-type": "application/json" }, body: JSON.stringify(input)
+      headers: { ...mode, host: "estio.co", authorization: "Bearer " + secret, "content-type": "application/json" }, body: JSON.stringify(input)
     }));
     assert.equal(response.status, status);
     return response.json();
@@ -65,6 +69,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
         headers:{...headers, [playbookSourcesHeader]:incoming.headers()[playbookSourcesHeader] ?? null,
           "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
+          [taskAccessHeader]:incoming.headers()[taskAccessHeader] ?? null,
           [scopeReviewHeader]:incoming.headers()[scopeReviewHeader] ?? null,
           [linkedCommitsHeader]:incoming.headers()[linkedCommitsHeader] ?? null,
           [inclusionHeader]:incoming.headers()[inclusionHeader] ?? null,

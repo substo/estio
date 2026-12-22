@@ -4,7 +4,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { reviewFixture, origin } from "./review-authority.test.fixture";
-import { chatSnapshot,releaseReadHeader } from "./owner-chat-api";
+import { chatSnapshot,releaseReadHeader,taskAccessHeader } from "./owner-chat-api";
 import { runChatPoll } from "../../scripts/build/owner-chat-bridge";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -53,8 +53,20 @@ test("Ask AI with private PostgreSQL, actual handlers and a local T3 protocol fi
     assert.equal((await worker(relayRequest({...probe,...bad}))).status,400);
   assert.equal((await worker(relayRequest(probe))).status,409);
   sql("-f","prisma/migrations/20261221170000_dearbuild_chat_input/migration.sql");
+  assert.equal((await worker(relayRequest(probe))).status,409);
+  sql("-f","prisma/migrations/20261222120000_dearbuild_task_access/migration.sql");
   const idle = await relay(probe);
   assert.deepEqual(idle, {buildId:idle.buildId, taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:[model],routes:[],queued:0,sending:0,expired:0});
+  assert.equal(await db.buildChatRelay.count(),0);
+  for (const [action, access, key, status] of [
+    [poll, "full-access", "bad", 404],
+    [poll, "full-access, approval-required", secret, 400],
+    [probe, "full-access", secret, 400]
+  ] as const) {
+    const invalid = relayRequest(action,key);
+    invalid.headers.set(taskAccessHeader,access);
+    assert.equal((await worker(invalid)).status,status);
+  }
   assert.equal(await db.buildChatRelay.count(),0);
   assert.equal((await worker(relayRequest(poll, "bad"))).status, 404);
   assert.equal((await POST(req({ ...list, projectId: "outside" }))).status, 400);
