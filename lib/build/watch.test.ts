@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkGithub, describeUrl, watchId } from "./watch";
+import { readResearchFinding } from "./watch-finding";
+
+test("only stopped research with clean evidence and exact scoped citations can report a finding", () => {
+  const scope = ["lib/build/watch.ts"];
+  const answer = { finding: "One commit observed.", uncertainty: "Runtime unknown.", files: scope };
+  const result = { status: "completed", stopped: true, text: JSON.stringify(answer) };
+  const evidence = { ok: true, files: [] };
+  assert.deepEqual(readResearchFinding(result, evidence, scope), answer);
+  for (const extra of [{stopped:false}, {status:"failed"}, {textTruncated:true}, {text:"Not JSON"}])
+    assert.equal(readResearchFinding({...result,...extra}, evidence, scope), null);
+  for (const extra of [{ok:false}, {files:scope}])
+    assert.equal(readResearchFinding(result, {...evidence,...extra}, scope), null);
+  for (const extra of [{files:["elsewhere.ts"]}, {files:[...scope,...scope]}, {files:["../file"]},
+    {uncertainty:""}, {finding:"answer\ncommand"}, {proposals:[]}, {app:"substo"}])
+    assert.equal(readResearchFinding({...result,text:JSON.stringify({...answer,...extra})}, evidence, scope), null);
+});
 
 test("links are described and keyed stably", () => {
   assert.deepEqual(describeUrl("https://github.com/deepseek-ai/dsh-superagent-prototype"), { name: "deepseek-ai/dsh-superagent-prototype", area: "GitHub", github: { owner: "deepseek-ai", repo: "dsh-superagent-prototype" } });

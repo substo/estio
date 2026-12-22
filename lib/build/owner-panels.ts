@@ -17,6 +17,7 @@ import { confirmedProductSubject } from "./product-identity-store";
 import { verifyOwnerJournal } from "./product-memory-store";
 import { adminProject, BuildForbidden, ownerMode, projectIdOf, type BuildAdmin } from "./project-access";
 import { storyFrom } from "./story";
+import { researchScope, researchFinding } from "./watch-finding";
 
 type Tx = Prisma.TransactionClient;
 type Group = keyof typeof groups;
@@ -33,15 +34,22 @@ type JobRow = {
   acceptance: unknown;
   story: unknown;
   evidence: unknown;
+  research: boolean;
+  source: unknown;
+  finding: unknown;
+  revision: string | null;
+  files: unknown;
 };
 
-async function readWork(tx: Tx, projectId: string, app: Scope, view: "home" | "work") {
+async function readWork(tx: Tx, projectId: string, app: Scope, view: "home" | "work", findings: boolean) {
   const lanes = view === "home" ? homeGroups : boardGroups;
   const limit = view === "home" ? homeWorkLimit : boardWorkLimit;
   const laneCases = lanes.map(lane => Prisma.sql`WHEN status IN (${Prisma.join(groups[lane])}) THEN ${lane}`);
   const rows = await tx.$queryRaw<JobRow[]>`
     WITH work AS (
       SELECT j.id, j."updatedAt", j.spec,
+        j.approval ? 'research' AS research, j.approval->'researchScope' AS source,
+        CASE WHEN j.approval ? 'research' THEN j.checkpoint->'finding' END AS finding,
         j.checkpoint->'story' AS story, j.checkpoint #> '{evidence,ok}' AS evidence,
         CASE
           WHEN j.state LIKE 'external-%' THEN j.state
@@ -61,6 +69,8 @@ async function readWork(tx: Tx, projectId: string, app: Scope, view: "home" | "w
         END AS status
       FROM "BuildJob" j
       WHERE j."projectId" = ${projectId}
+        AND (${app}::text IS NULL OR NOT COALESCE(j.approval ? 'research',false)
+          OR j.approval #>> '{researchScope,app}'=${app}::text)
         AND jsonb_typeof(j.spec->'nodeIds') = 'array'
         AND (${app}::text IS NULL OR NOT EXISTS (
           SELECT 1
@@ -76,7 +86,8 @@ async function readWork(tx: Tx, projectId: string, app: Scope, view: "home" | "w
       SELECT *, row_number() OVER (PARTITION BY lane ORDER BY "updatedAt" DESC, id) AS rank
       FROM grouped WHERE lane IS NOT NULL
     )
-    SELECT status, lane, "updatedAt", story, evidence, spec->'title' AS title,
+    SELECT status, lane, "updatedAt", story, evidence, research, source, finding,
+      spec->>'baseRevision' AS revision, CASE WHEN research THEN spec->'scope' END AS files, spec->'title' AS title,
       spec->'outcome' AS outcome, spec->'acceptance' AS acceptance
     FROM ranked WHERE rank <= ${limit + 1} ORDER BY lane, rank`;
 
@@ -85,6 +96,21 @@ async function readWork(tx: Tx, projectId: string, app: Scope, view: "home" | "w
     return [lane, {
       more: matches.length > limit,
       items: matches.slice(0, limit).map(row => {
+        if (row.research) {
+          // Do not return the model prompt, watched excerpt, raw response or
+          // worker-supplied story. Keep older results without scope unlabelled.
+          const parsed = researchScope.safeParse(row.source);
+          const source = parsed.success && parsed.data.revision===row.revision ? parsed.data : null;
+          const finding = researchFinding.safeParse(row.finding);
+          const files = Array.isArray(row.files) ? row.files : [];
+          const answer = finding.success && finding.data.files.every(file=>files.includes(file)) ? finding.data : null;
+          return {
+            status:row.status, updatedAt:row.updatedAt.toISOString(), title:row.title,
+            outcome:source?.question ?? "Research question unavailable",
+            acceptance:["Review the saved observation separately from live behavior."],
+            ...(source && findings && view==="work" && row.status==="done" && {research:{...source,answer}}),
+          };
+        }
         const saved = storyFrom({ story: row.story });
         return {
           status: row.status, updatedAt: row.updatedAt.toISOString(), title: row.title,
@@ -235,7 +261,7 @@ async function libraryDifferences(actor: BuildAdmin, app: Scope) {
 }
 
 /** The route supplies an actor pinned to an active lookup session and project owner. */
-export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false, sources = false) {
+export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false, sources = false, findings = false) {
   if (ownerMode() !== "lookup") throw new BuildForbidden();
   const projectId = projectIdOf(adminProject(actor, "read"));
   const app = request.app ?? null;
@@ -245,7 +271,7 @@ export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, i
     switch (request.view) {
       case "home":
       case "work":
-        return { ...base, ...await readWork(tx, projectId, app, request.view) };
+        return { ...base, ...await readWork(tx, projectId, app, request.view, findings) };
       case "playbook":
         return { ...base, ...await readPlaybook(tx, projectId, app, sources) };
       case "settings":

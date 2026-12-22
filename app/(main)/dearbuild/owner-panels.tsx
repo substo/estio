@@ -7,7 +7,7 @@ import {
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
-import { playbookSourcesHeader, type PlaybookRule, parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
+import { playbookSourcesHeader, researchPanelHeader, type PlaybookRule, parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
 import { studioNavigationPreference } from "@/lib/build/studio-preferences";
 import { ownerGuide } from "@/lib/build/factory-guide";
 import { playbookDefaults } from "@/lib/build/playbook";
@@ -48,6 +48,7 @@ function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
         const response = await fetch(`/api/build/owner-panels?${params}`, {
           ...(includeSources && { headers: { [playbookSourcesHeader]: "v1" } }),
           ...(includeLibrary && { headers: { [libraryReadHeader]: "v1" } }),
+          ...(view === "work" && { headers: { [researchPanelHeader]: "v1" } }),
           cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10_000),
         });
         // A denial from a panel the owner just left must still close the workspace.
@@ -213,7 +214,32 @@ function DisclosureArrow() {
 }
 
 function WorkDetails({ item }: { item: PanelWorkItem }) {
-  const { story } = item;
+  const { story, research } = item;
+  if (research) return <details className={disclosure+" [overflow-wrap:anywhere]"}>
+    <summary className={summary}>
+      <span className="min-w-0">
+        <span className="block font-semibold leading-snug">{research.question}</span>
+        <span className="mt-1 block text-xs text-form-muted">
+          {research.app==="estio" ? "Estio" : "Substo"} · {research.answer ? "Research finding" : "Finding unavailable"}
+        </span>
+      </span>
+      <DisclosureArrow />
+    </summary>
+    <div className="space-y-3 px-3 pb-3 text-sm text-form-body">
+      {research.answer ? <>
+        <p>{research.answer.finding}</p>
+        <div><p className="font-semibold text-form-ink">What remains unknown</p><p>{research.answer.uncertainty}</p></div>
+        <DetailList title="Files cited by the model" items={research.answer.files} />
+      </> : <p>The worker returned no usable finding. No change was requested.</p>}
+      <div className="space-y-1 text-xs text-form-muted">
+        <p>Watched source · <Timestamp value={research.checkedAt} /></p>
+        <p>{research.source} · {research.commit}</p>
+        <p>Release · <Timestamp value={research.releasedAt} /></p>
+        <p>{research.revision} · {research.buildId}</p>
+      </div>
+      <p className="text-xs text-form-muted">This review cannot confirm live behavior.</p>
+    </div>
+  </details>;
   return <details className={disclosure}>
     <summary className={summary}>
       <span className="min-w-0">

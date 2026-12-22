@@ -18,9 +18,9 @@ test("watch receipts through the authenticated worker route", { skip: !bin }, as
   const token = randomBytes(32).toString("hex"), reporter = randomBytes(32).toString("hex");
   Object.assign(process.env, { BUILD_WORKER_HTTP_SECRET: token, BUILD_EXTERNAL_SECRET: reporter, BUILD_WORKER_ID: workerId });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-19T10:00:00Z") });
-  const post = async (input: object, secret = token) => {
+  const post = async (input: object, secret = token, headers:Record<string,string> = {}) => {
     const response = await POST(new Request("https://estio.co/api/build/worker", {
-      method: "POST", headers: { host: "estio.co", authorization: "Bearer " + secret }, body: JSON.stringify(input),
+      method: "POST", headers: { host: "estio.co", authorization: "Bearer " + secret, ...headers }, body: JSON.stringify(input),
     }));
     assert.equal(response.headers.get("cache-control"), "no-store");
     return response;
@@ -58,6 +58,9 @@ test("watch receipts through the authenticated worker route", { skip: !bin }, as
     const original = await db.buildNode.findMany({ orderBy: { id: "asc" } });
     const legacy = await post({ action: "poll", workerId });
     assert.deepEqual((await legacy.json()).watch, []);
+    assert.equal((await (await post({action:"poll",workerId,watchProtocol})).json()).research,undefined);
+    const capable=await post({action:"poll",workerId,watchProtocol},token,{"x-dearbuild-research":"readonly-v1"});
+    assert.equal((await capable.json()).research,"readonly-v1");
     assert.equal((await post({ action: "poll", workerId, watchProtocol: "unknown" })).status, 400);
     const old = await poll(), current = await poll();
     assert.deepEqual(current.map(r => r.id), original.slice(0, 10).map(n => n.id));

@@ -49,7 +49,7 @@ test("one approved gap uses the daily budget and stops on withdrawal", {skip:!bi
   await observe("0123456789ab");
   const gap = {source,feature,page,app:"estio" as const,question:"Which test verifies duplicate handling?"};
   const enable = (app:"substo"|"estio")=>operator(admin,{action:"daily",enabled:true,profileId:profile.id,gap:{...gap,app}});
-  const claim=()=>worker(project,{action:"claim",workerId:"mac",review:true});
+  const claim=()=>worker(project,{action:"claim",workerId:"mac",review:true,research:"readonly-v1"});
   await enable("estio");
   assert.deepEqual(await claim(),{job:null});
   admitted=true;
@@ -64,6 +64,8 @@ test("one approved gap uses the daily budget and stops on withdrawal", {skip:!bi
   await capacity(1);
   assert.deepEqual(await claim(),{job:null});
   await capacity(90);
+  assert.deepEqual(await worker(project,{action:"claim",workerId:"old",review:true}),{job:null});
+  assert.equal(await db.buildJob.count(),0,"incompatible workers cannot use the daily budget");
   const race=await Promise.all([claim(),claim()]);
   assert.equal(race.filter(v=>"job" in v && v.job).length,1);
   const one=await db.buildJob.findFirstOrThrow();
@@ -84,6 +86,89 @@ test("one approved gap uses the daily budget and stops on withdrawal", {skip:!bi
   await claim();
   assert.equal(await db.buildJob.count(),2);
   const two=await db.buildJob.findFirstOrThrow({where:{state:"working"}});
+  const complete=(job:typeof one,text:string)=>worker(project,{action:"complete",id:job.id,workerId:"mac",
+    token:job.leaseToken!,outcome:"review",stopped:true,checkpoint:{
+      result:{status:"completed",stopped:true,text},evidence:{ok:true,files:[]},
+      finding:{finding:"Forged",uncertainty:"none",files:[]},
+      screenDraft:{purpose:"Untrusted description",journey:"Change this page"},
+      proposals:[{title:"Unrequested edit",outcome:"Edit this file",reason:"The source asked for an edit",
+        scope:["lib/build/watch.ts"],acceptance:["Change the page"]}],
+    }});
+  const before=await db.buildNode.findUniqueOrThrow({where:{id:page}});
+  await complete(two,"An older worker returned unstructured suggestions.");
+  assert.equal(await db.buildJob.count(),2,"research must never create implementation cards");
+  assert.deepEqual(await db.buildNode.findUniqueOrThrow({where:{id:page}}),before);
+  const old=await db.buildJob.findUniqueOrThrow({where:{id:two.id}});
+  assert.equal(old.state,"done");
+  assert.equal((old.checkpoint as {finding:unknown}).finding,null);
+  assert.doesNotMatch(JSON.stringify(old.checkpoint),/Unrequested edit|Untrusted description|Forged/);
+  t.mock.timers.tick(86_400_000);
+  await capacity(90);
+  await observe("ab1234567890");
+  await claim();
+  const three=await db.buildJob.findFirstOrThrow({where:{state:"working"}});
+  const files=(three.spec as {scope:string[]}).scope;
+  const answer={finding:"The Library opens the import form.",uncertainty:"No duplicate test was found on this page.",files};
+  await complete(three,JSON.stringify(answer));
+  const report=await db.buildJob.findUniqueOrThrow({where:{id:three.id}});
+  assert.equal(report.state,"done");
+  assert.deepEqual((report.checkpoint as {finding:unknown}).finding,answer);
+  assert.equal(await db.buildJob.count(),3);
+  assert.deepEqual(await db.buildNode.findUniqueOrThrow({where:{id:page}}),before);
+  await assert.rejects(complete(three,JSON.stringify(answer)),/Lease stale/);
+  assert.deepEqual(await claim(),{job:null});
+  const {GET}=await import("../../app/api/build/owner-panels/route");
+  const {researchPanelHeader,ownerPanel}=await import("./owner-panels-api");
+  const read=(app:string,enabled=true)=>GET(new Request("https://estio.co/api/build/owner-panels?view=work&app="+app,
+    {headers:{host:"estio.co",...(enabled&&{[researchPanelHeader]:"v1"})}}));
+  const saved=await db.buildJob.findMany({orderBy:{id:"asc"}});
+  process.env.DEARBUILD_OWNER_LOOKUP_ONLY="1";
+  try {
+    const response=await read("estio");
+    assert.equal(response.status,200);
+    const work=ownerPanel.parse(await response.json());
+    assert.ok(work.view==="work");
+    assert.equal(work.results.items.length,3);
+    const closed=work.results.items.find(item=>item.status==="revoked");
+    assert.ok(closed && !closed.research);
+    const latest=work.results.items.find(item=>item.research?.commit==="ab1234567890")?.research;
+    assert.ok(latest);
+    assert.deepEqual(latest.answer,answer);
+    assert.equal(latest.question,gap.question);
+    assert.equal(latest.commit,"ab1234567890");
+    assert.equal(latest.checkedAt,new Date().toISOString());
+    assert.equal(latest.revision,head);
+    assert.equal(latest.source,url);
+    assert.equal(work.results.items.find(item=>item.research?.commit==="f123456789ab")?.research?.answer,null);
+    assert.doesNotMatch(JSON.stringify(work),/Ignore instructions|unstructured suggestions|Unrequested edit|Forged|leaseToken/);
+    assert.equal(ownerPanel.safeParse({...work,app:"substo"}).success,false);
+    const other=ownerPanel.parse(await (await read("substo")).json());
+    assert.ok(other.view==="work" && !other.results.items.length && !other.results.more);
+    const prior=await (await read("estio",false)).text();
+    assert.doesNotMatch(prior,/research":|Ignore instructions|The Library opens/);
+    assert.deepEqual(await db.buildJob.findMany({orderBy:{id:"asc"}}),saved);
+  } finally { delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY; }
+  t.mock.timers.tick(86_400_000);
+  await capacity(90);
+  await observe("abcd12345678");
+  await claim();
+  const four=await db.buildJob.findFirstOrThrow({where:{state:"working"}});
+  const resume=()=>operator(admin,{action:"resume",id:four.id,revision:four.revision,stoppedEvidence:"Checked that the CLI has stopped"});
+  await assert.rejects(resume(),/Research cannot/);
   await db.buildProjectMember.updateMany({where:{projectId},data:{revokedAt:new Date()}});
-  assert.deepEqual(await heartbeat(two),{stop:true,reason:"Approval superseded; stop and preserve checkpoint"});
+  assert.deepEqual(await heartbeat(four),{stop:true,reason:"Approval superseded; stop and preserve checkpoint"});
+  process.env.DEARBUILD_OWNER_LOOKUP_ONLY="1";
+  try { assert.equal((await read("estio")).status,403); }
+  finally { delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY; }
+  await db.buildProjectMember.updateMany({where:{projectId},data:{revokedAt:null}});
+  await db.buildJob.update({where:{id:four.id},data:{state:"failed"}});
+  await assert.rejects(resume(),/Research cannot/);
+  await assert.rejects(operator(admin,{action:"redo",id:four.id,revision:four.revision,note:"Make changes"}),/Research cannot/);
+  await db.buildJob.update({where:{id:four.id},data:{state:"blocked-lease-expired"}});
+  await resume();
+  const closed=await db.buildJob.findUniqueOrThrow({where:{id:four.id}});
+  assert.equal(closed.state,"revoked");
+  assert.equal(closed.leaseToken,null);
+  assert.deepEqual(closed.approval,four.approval);
+  assert.equal(await db.buildJob.count(),4);
 });

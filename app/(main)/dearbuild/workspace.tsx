@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isResearchKey } from "@/lib/build/watch-finding";
 import { DearBuildNavigation } from "./navigation";
 import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
@@ -355,11 +356,24 @@ function NeedsYou({ data, memory, failed, busy, send, status, subjectReviews, jo
     else if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
     else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
   }
-  for (const j of data.jobs.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
+  const needsResult = data.jobs.filter(j => ["failed", "review", ...blockedStates].includes(j.state));
+  for (const j of needsResult.filter(j => isResearchKey(j.key))) {
+    const expired = j.state === "blocked-lease-expired";
+    rows.push(<Row key={j.id} icon={Pause} title={j.spec.title}
+      detail={expired ? "Check that the research worker stopped before closing this attempt." : "This research stopped. Closing it will not start another task."}>
+      {expired ? <ConfirmButton label="Close stopped research" ask title="Has the research worker stopped?"
+        description="Confirm the earlier attempt stopped on the Mac. This closes the attempt without a retry."
+        confirmLabel="It stopped, close attempt" disabled={busy}
+        onConfirm={() => void send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed the research worker stopped" })} />
+        : <button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Close research</button>}
+    </Row>);
+  }
+  const ordinary = needsResult.filter(j => !isResearchKey(j.key));
+  for (const j of ordinary.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
     rows.push(<Row key={j.id} icon={CircleHelp} title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
-  for (const j of data.jobs.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);
-  for (const j of data.jobs.filter(j => j.state === "failed")) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} failed retry={jobNeedsSubjectReview(j) ? undefined : () => void retry(j)} />);
-  for (const j of data.jobs.filter(j => blockedStates.includes(j.state)))
+  for (const j of ordinary.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);
+  for (const j of ordinary.filter(j => j.state === "failed")) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} failed retry={jobNeedsSubjectReview(j) ? undefined : () => void retry(j)} />);
+  for (const j of ordinary.filter(j => blockedStates.includes(j.state)))
     rows.push(<Row key={j.id} icon={Pause} title={`${j.spec.title} is stuck`} detail={plainBlock(j)}>{!jobNeedsSubjectReview(j) && <ConfirmButton label="Try again" ask={j.state === "blocked-lease-expired"} title="Is the earlier attempt stopped?" description={`Check that the T3 thread "Build: ${j.spec.title}" has stopped. Two attempts at once would change the same files.`} confirmLabel="It has stopped, try again" disabled={busy} onConfirm={() => void retry(j)} />}<button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Drop it</button></Row>);
   for (const j of data.jobs.filter(j => j.state === "proposed")) {
     const subjectReview = jobNeedsSubjectReview(j);

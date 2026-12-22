@@ -1,6 +1,6 @@
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { requestParams } from "@/lib/build/http";
-import { panelRequest, playbookSourcesHeader } from "@/lib/build/owner-panels-api";
+import { panelRequest, playbookSourcesHeader, researchPanelHeader } from "@/lib/build/owner-panels-api";
 import { readOwnerPanel } from "@/lib/build/owner-panels";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 
@@ -22,7 +22,8 @@ export async function GET(request: Request) {
       }
       const library = input.view === "home" && request.headers.get(libraryReadHeader) === "v1";
       const sources = input.view === "playbook" && request.headers.get(playbookSourcesHeader) === "v1";
-      return reply(await readOwnerPanel(actor, input, library, sources), 200);
+      const findings = input.view === "work" && request.headers.get(researchPanelHeader) === "v1";
+      return reply(await readOwnerPanel(actor, input, library, sources, findings), 200);
     });
   } catch (error) {
     return error instanceof BuildForbidden

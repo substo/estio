@@ -8,6 +8,7 @@ import { inventoryEvidence, inventoryRepository } from "./inventory-evidence";
 import { experienceFor } from "./experience";
 import { activePage, removedObservation } from "./pages";
 import { describeUrl, watchId, gapRequest } from "./watch";
+import { isResearchKey, researchScope, readResearchFinding } from "./watch-finding";
 import { watchLimit, watchProtocol, watchResults } from "./watch-receipts";
 import { validateScopeEntry } from "./delivery";
 import { screenDraft, screenInstruction, undescribed } from "./contract";
@@ -424,6 +425,7 @@ export async function operator(admin: BuildAdmin, input: z.infer<typeof operator
           update: { evidence: json(evidence) }, select: { id: true } });
       }
       case "propose": {
+        requireCondition(!isResearchKey(input.key), "Reserved research key");
         input.spec = await routed(tx, project, control, input.spec);
         const existing = await tx.buildJob.findUnique({ where: { projectId_key: { projectId, key: input.key } }, select: jobFields });
         if (existing) {
@@ -438,6 +440,18 @@ export async function operator(admin: BuildAdmin, input: z.infer<typeof operator
       default: {
         const job = await currentJob(tx, project, input);
         const workflow = (job.checkpoint as { workflow?: ThreadAction } | null)?.workflow;
+        // A normal resume clears the grant and returns a regular proposal.
+        // Research may only close an expired lease or stop the existing job.
+        if (isResearchKey(job.key) && input.action !== "revoke") {
+          requireCondition(input.action === "resume" && job.state === "blocked-lease-expired",
+            "Research cannot become a regular task");
+          return tx.buildJob.update({ where: jobVersion(project, job), select: jobReceipt, data: {
+            state: "revoked", revision: { increment: 1 }, leaseToken: null, leaseUntil: null,
+            checkpoint: json({ ...(job.checkpoint as object), recovery: {
+              actor, at: new Date().toISOString(), stoppedEvidence: input.stoppedEvidence,
+            } }),
+          } });
+        }
         requireCondition(!workflow || workflow.state === "done" || (workflow.state === "blocked" && workflow.stopped === true), "Conversation action owns this task; check its status first");
         if (input.action === "revise" || input.action === "resume" || input.action === "redo") {
           await lockApprovalPlan(tx, project, job, input.action === "revise" ? input.spec : undefined);
@@ -626,14 +640,15 @@ const dailyGrant = z.object({
   policyRevision: z.number().int(), lastRunDate: z.string().nullish(), lastNodeId: id.nullish(),
 }).refine(value => value.gap ? !value.enabled && !!value.ownerVersion : value.enabled && !value.ownerVersion);
 
-async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectContext, control: BuildControl, now: Date) {
+async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectContext, control: BuildControl, now: Date,
+  researchReady: boolean) {
   const projectId = projectIdOf(project);
   requireCondition(control.projectId === projectId && control.id === "build", "Invalid review policy");
   const meta = control.worker as { head?: string; daily?: unknown };
   const parsed = dailyGrant.safeParse(meta.daily), day = now.toISOString().slice(0, 10);
   if (!parsed.success || !/^[a-f0-9]{40}$/.test(meta.head ?? "")) return;
   const grant = parsed.data;
-  if (grant.policyRevision !== control.revision || grant.lastRunDate === day) return;
+  if (grant.policyRevision !== control.revision || grant.lastRunDate === day || (grant.gap && !researchReady)) return;
   const profiles = profilesSpec.parse(control.profiles);
   const profile = selectProfile(profiles.filter(p => p.id === grant.profileId),
     { profileId: grant.profileId, taskType: "review", tools: ["git-read"], quality: 2 } as import("./contract").JobSpec, routing(meta));
@@ -662,7 +677,8 @@ async function admitDaily(tx: Prisma.TransactionClient, project: BuildProjectCon
       quality:2, tools:["git-read"], owner:"estio-build"});
     await tx.buildJob.create({data:{projectId,key:"research-"+research.key,state:"approved",spec:json(spec),
       approval:json({actor:grant.actor,at:now.toISOString(),revision:1,spec,profile,policyRevision:control.revision,
-        standingGrantId:grant.grantId,research:research.binding,nodes:[{id:target.id,revision:target.revision}]})}});
+        standingGrantId:grant.grantId,research:research.binding,researchScope:research.scope,
+        nodes:[{id:target.id,revision:target.revision}]})}});
     await tx.buildControl.update({where:{...controlKey(project),revision:control.revision,paused:false},
       data:{worker:json({...meta,daily:{...grant,lastRunDate:day}})}});
     return;
@@ -713,6 +729,7 @@ function standingCurrent(control: { revision: number; worker: unknown }, approva
 
 const claimApproval = z.object({
   research: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  researchScope: researchScope.optional(),
   revision: z.number().int(), policyRevision: z.number().int(), actor: z.string().min(1),
   spec: jobSpec, profile: profileSpec, standingGrantId: z.string().min(1).optional(), auto: z.boolean().optional(),
   nodes: z.array(z.object({ id, revision: z.number().int() })).max(30),
@@ -726,6 +743,7 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
   const parsed = claimApproval.safeParse(job.approval);
   if (!parsed.success || job.projectId !== projectId || control.projectId !== projectId) return null;
   const approval = parsed.data, spec = approval.spec;
+  if (isResearchKey(job.key) !== !!approval.research) return null;
   if (approval.revision !== job.revision || approval.policyRevision !== control.revision ||
     canonical(job.spec) !== canonical(spec) || !standingCurrent(control, approval)) return null;
   const approved = profiles.find(p => p.id === approval.profile.id);
@@ -749,12 +767,13 @@ async function claimScope(tx: Prisma.TransactionClient, project: BuildProjectCon
   }
   const meta = control.worker as {daily?:unknown; head?:string};
   const policy = dailyGrant.safeParse(meta.daily);
-  if (approval.research || (approval.standingGrantId && policy.success && policy.data.gap)) {
+  if (approval.research || approval.researchScope || (approval.standingGrantId && policy.success && policy.data.gap)) {
     if (!approval.standingGrantId || !policy.success || !policy.data.gap || !approval.research ||
         policy.data.gap.page !== spec.nodeIds[0] || spec.baseRevision !== meta.head || control.paused) return null;
     const { researchInput } = await import("./watch-research");
     const evidence = await researchInput(tx,projectId,approval.actor,policy.data.gap,spec.baseRevision,new Date());
     if (!evidence || evidence.ownerVersion !== policy.data.ownerVersion || evidence.binding !== approval.research ||
+        (approval.researchScope && canonical(approval.researchScope)!==canonical(evidence.scope)) ||
         job.key !== "research-"+evidence.key || spec.outcome !== evidence.outcome ||
         canonical(spec.acceptance) !== canonical(evidence.acceptance)) return null;
   }
@@ -803,7 +822,8 @@ export const workerCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("merge-update"), workerId: id, id, merge: z.object({ state: z.enum(["merging", "resolving", "merged", "failed"]), sha: z.string().regex(/^[a-f0-9]{40}$/).optional(), reason: z.string().max(500).optional(), threadId: z.string().max(120).optional(), branch: z.string().max(200).optional(), local: z.string().max(300).optional(), targetSha: z.string().regex(/^[a-f0-9]{40}$/).optional(), taskSha: z.string().regex(/^[a-f0-9]{40}$/).optional() }).strict() }).strict(),
   z.object({ action: z.literal("docs"), workerId: id, files: z.array(z.object({ path: z.string().regex(/^[a-zA-Z0-9._/-]{1,200}$/), text: z.string().max(60000) }).strict()).max(20) }).strict(),
   z.object({ action: z.literal("watch-report"), workerId: id, results: watchResults }).strict(),
-  z.object({ action: z.literal("claim"), workerId: id, review: z.boolean().optional(), implementation: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal("claim"), workerId: id, review: z.boolean().optional(), implementation: z.boolean().optional(),
+    research: z.literal("readonly-v1").optional() }).strict(),
   z.object({ action: z.literal("heartbeat"), workerId: id, id, token: z.string().uuid(), checkpoint: checkpointSpec }).strict(),
   z.object({ action: z.literal("complete"), workerId: id, id, token: z.string().uuid(), checkpoint: checkpointSpec, outcome: z.enum(["review", "waiting-for-capacity", "failed", "stopped"]), stopped: z.literal(true) }).strict(),
 ]);
@@ -1039,13 +1059,15 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
           OR (checkpoint #>> '{workflow,state}' = 'blocked' AND checkpoint #> '{workflow,stopped}' IS DISTINCT FROM 'true'::jsonb)
         ) LIMIT 1`;
       if (blockers.length) return { job: null };
-      if (input.review) await admitDaily(tx, project, control, now);
+      const researchReady = !!input.review && input.research === "readonly-v1";
+      if (input.review) await admitDaily(tx, project, control, now, researchReady);
       const jobs = await tx.$queryRaw<BuildJob[]>`
         SELECT * FROM "BuildJob" WHERE "projectId" = ${projectId} AND state = 'approved'
           AND "leaseToken" IS NULL AND "leaseUntil" IS NULL
         ORDER BY "createdAt", id LIMIT 100 FOR UPDATE`;
       const profiles = profilesSpec.parse(control.profiles), observed = routing(control.worker);
       for (const job of jobs) {
+        if (!researchReady && (job.approval as {research?:unknown}|null)?.research) continue;
         const where = { ...jobVersion(project, job), AND: { leaseToken: null, leaseUntil: null } };
         const scope = await claimScope(tx, project, control, job, profiles);
         if (!scope) {
@@ -1109,7 +1131,9 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
       requireCondition(deadline > new Date(), stale);
       return saved;
     };
+    const research = !!(job.approval as {research?:unknown}|null)?.research;
     const finish = (state: string, checkpoint: Record<string, unknown>) => {
+      if (research) return save({ state, checkpoint: json(checkpoint) });
       const told = storyOf(String((checkpoint.result as { text?: unknown } | undefined)?.text ?? ""));
       if (told) checkpoint.story = makeStory({ ...told, area: told.area ?? storyFrom(job.checkpoint)?.area }, "task", now);
       return save({ state, checkpoint: json(checkpoint) });
@@ -1160,6 +1184,15 @@ export async function worker(project: BuildProjectContext, input: z.infer<typeof
         checkpoint: json({ ...checkpoint, stopped: true, exhaustedBuckets, reason: candidate ? "Stopped; qualified approved fallback pending" : "No eligible fallback or attempt limit reached; owner action required" }),
         attempt: json({ ...attempt.data, exhaustedBuckets, nextProfileId: candidate ? candidate.id : null, history: [...history, { profile, outcome: "capacity", stopped: true, at: now.toISOString() }] }),
       });
+    }
+    // Older workers can still submit screen drafts and implementation cards.
+    // A research grant only authorizes recording the finding. Never route
+    // those drafts through the ordinary review or automatic approval path.
+    if (approval.research) {
+      if (input.outcome !== "review") return finish(input.outcome,checkpoint);
+      const finding = readResearchFinding(checkpoint.result,checkpoint.evidence,spec.scope);
+      return finish("done",{ ...checkpoint, finding,
+        nextStep:finding ? "Read the evidence and its limits in Work" : "No usable research finding was returned" });
     }
     // A draft is not approved intent. Only the single approved active page
     // can receive it, without incrementing its revision.
@@ -1223,6 +1256,10 @@ async function leaseCheckpoint(tx: Prisma.TransactionClient, project: BuildProje
   const projectId = projectIdOf(project), { talkId } = jobLinks(job);
   const old = (job.checkpoint ?? {}) as Record<string, unknown>;
   const checkpoint = { ...report };
+  delete checkpoint.finding;
+  if ((job.approval as {research?:unknown}|null)?.research) {
+    for (const key of ["proposals","proposalsDropped","proposalsCreated","proposalsRejected","screenDraft"]) delete checkpoint[key];
+  }
   const spec = jobSpec.parse(job.spec);
   const mismatch = "Checkpoint does not match the leased task";
   requireCondition((report.jobId === undefined || report.jobId === job.id) &&

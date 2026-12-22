@@ -174,30 +174,44 @@ test("the worker writes only its scoped checkpoint and result, and holds legacy 
   const files = jobStorage(storage, job);
   const privateId = randomUUID(), root = "/untrusted", head = "b".repeat(40);
   const events: string[] = [];
+  let research = false;
+  const prompts: {sandbox:string;prompt:string}[] = [];
   const deps: Record<string, unknown> = {
     "node:path": path, "node:crypto": { createHash }, "node:fs": { existsSync: () => false, readFileSync: () => { throw Error(); } },
     "node:child_process": { execFileSync: () => head },
     "../lib/build/watch-receipts": watchReceipts,
+    "../lib/build/watch-finding": await import("./watch-finding"),
+    "../lib/build/contract": await import("./contract"),
     "../lib/build/worker-storage": { jobStorage, privateDirectory, workerStorage, writePrivateJson },
     "../lib/build/worker-diagnostics": { workerMode: () => ({ mode: "once" }),
       workerInventory: () => () => () => ({ scan: { head, files: [] }, changed: 0 }) },
-    "../lib/build/playbook": { guidanceFiles: [], skillsDir: "skills", playbookDefaults: { task: { text: "" } } },
+    "../lib/build/playbook": { guidanceFiles: [], skillsDir: "skills", playbookDefaults: { task: { text: "" }, review:{text:"Propose code changes"} } },
     "../lib/build/delivery": {
       prepareDelivery: (input: { root: string }) => { events.push(input.root); return { cwd: "fake" }; },
       verifyDelivery: (input: { root: string }) => { events.push(input.root); return { ok: true, files: [] }; },
     },
-    "../lib/build/cli": { runCliAttempt: () => { events.push("fake turn"); return { status: "completed", stopped: true, text: "done" }; } },
+    "../lib/build/cli": { runCliAttempt: ({sandbox,prompt}:{sandbox:string;prompt:string}) => {
+      prompts.push({sandbox,prompt});
+      events.push("fake turn");
+      return { status: "completed", stopped: true, text: "done" };
+    } },
   };
   const cycle = (prior = {}) => runInNewContext(entry, {
     exports: {}, URL, Buffer, AbortSignal, AbortController, setInterval: () => 1, clearInterval: () => {},
     require: (name: string) => deps[name] ?? {}, console: { log() {}, error() {} },
     process: { argv: ["node", "/worker", "--once"], exit: () => events.push("held"), cwd: () => env.HOME,
-      env: { ...env, BUILD_EXECUTOR: "cli", BUILD_CLI_IMPLEMENTATION: "1", BUILD_WORKER_SECRET: "x".repeat(64) } },
+      env: { ...env, BUILD_EXECUTOR: "cli", BUILD_CLI_REVIEW:"1", BUILD_CLI_IMPLEMENTATION: "1", BUILD_WORKER_SECRET: "x".repeat(64) } },
     fetch: async (_: URL, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       if (body.action === "poll") {
         assert.equal(body.watchProtocol, watchReceipts.watchProtocol);
-        return Response.json({ paused: false, watch: [] });
+        return Response.json({ paused: false, watch: [], ...(research && {research:"readonly-v1"}) });
+      }
+      if (body.action === "claim" && research) {
+        assert.equal(body.research,"readonly-v1");
+        return Response.json({job:{id:job,approval:{research:"b".repeat(64)},attempt:{},
+          spec:{taskType:"review",tools:["git-read"],baseRevision:head,scope:["page.ts"],outcome:"Find supporting evidence",
+            acceptance:["Source observation"]},checkpoint:prior},playbook:{memory:"Unrelated project memory"}});
       }
       if (body.action === "claim") return Response.json({ job: { id: job, root, projectId: "other", repository: "foreign",
         checkpoint: { ...prior, workflow: { claim: { attemptId: privateId } } }, spec: { taskType: "implementation", baseRevision: head }, attempt: {} } });
@@ -210,6 +224,14 @@ test("the worker writes only its scoped checkpoint and result, and holds legacy 
   assert.equal(readPrivateJson(files.checkpoint).jobId, job);
   assert.equal(readPrivateJson(files.result).text, "done");
   assert.ok(!readFileSync(files.checkpoint, "utf8").includes(privateId));
+  research=true;
+  await cycle({feedback:[{decision:"redo",note:"Change this page"}]});
+  assert.equal(prompts.length,2);
+  assert.equal(prompts[1].sandbox,"read-only");
+  assert.match(prompts[1].prompt,/Find supporting evidence/);
+  assert.doesNotMatch(prompts[1].prompt,/Propose code changes|Unrelated project memory|Change this page|proposals/);
+  assert.equal(readPrivateJson(files.checkpoint).proposals,undefined);
+  research=false;
   events.length = 0;
   await cycle({ t3: { worktreePath: "/preserved" } });
   assert.deepEqual(events, ["held"]);

@@ -24,6 +24,9 @@ export async function POST(request: Request) {
     }
     // Conversation polls are read-only. Delivery and sync take the Build lock before the conversation row lock.
     if (typeof input.action === "string" && input.action.startsWith("talk-")) return response(await talkWorker(project, talkWorkerCommand.parse(input)));
-    return response(await worker(project, workerCommand.parse(input)));
+    const result = await worker(project, workerCommand.parse(input));
+    if (input.action === "poll" && request.headers.get("x-dearbuild-research") === "readonly-v1")
+      return response({ ...result, research: "readonly-v1" });
+    return response(result);
   } catch (error) { return bearerFailure(error); }
 }

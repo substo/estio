@@ -2,6 +2,28 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { open, call, reply, denied } from "./offline-browser";
 
+test("closing expired research sends only stopped evidence and never approves a retry",async t=>{
+  const {page}=await open(t,{width:390});
+  const now=new Date().toISOString();
+  const job={id:"research",key:"research-"+"a".repeat(64),state:"blocked-lease-expired",revision:3,
+    spec:{title:"Check imports",outcome:"One question",scope:[],nodeIds:[],acceptance:[],taskType:"review",tools:["git-read"]},
+    checkpoint:null,attempt:null,createdAt:now,updatedAt:now};
+  const data={jobs:[job],control:{revision:1,paused:true,profiles:[],worker:{}},nodes:[],edges:[]};
+  await call(page,0);
+  await reply(page,0,200,data);
+  const close=page.getByRole("button",{name:"Close stopped research"});
+  await close.waitFor();
+  assert.equal(await page.getByRole("button",{name:/Try again|Request changes|Restart attempt/}).count(),0);
+  await close.press("Enter");
+  await page.getByRole("button",{name:"It stopped, close attempt"}).press("Enter");
+  await call(page,1,"/api/build",{action:"resume",id:job.id,revision:3,stoppedEvidence:"Owner confirmed the research worker stopped"});
+  await reply(page,1,200,{});
+  await call(page,2);
+  await reply(page,2,200,{...data,jobs:[]});
+  await close.waitFor({state:"detached"});
+  assert.equal(await page.evaluate(()=>window.dearBuildFixture.calls.length),3);
+});
+
 for (const width of [390,1440]) test("one watched question uses a selected link at "+width,async t=>{
   const {page}=await open(t,{width});
   const profile={id:"read",enabled:true,model:"test",taskTypes:["review"],tools:["git-read"],quality:2};

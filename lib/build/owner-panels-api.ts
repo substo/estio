@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { ownerMemoryTarget } from "./product-memory-api";
 import { playbookNames } from "./playbook";
+import { researchFinding, researchScope } from "./watch-finding";
+
+export const researchPanelHeader = "x-dearbuild-findings";
 
 export const panelViews = ["home", "work", "playbook", "settings"] as const;
 export const panelEditions = ["estio", "substo"] as const;
@@ -44,6 +47,7 @@ const workItem = z.object({
   updatedAt: panelTime,
   story: story.optional(),
   evidence: z.enum(["passed", "failed"]).optional(),
+  research: researchScope.extend({answer:researchFinding.nullable()}).optional(),
 }).strict();
 
 function workGroup<const T extends readonly [string, ...string[]]>(statuses: T, limit: number) {
@@ -132,6 +136,13 @@ const settingsPanel = base.extend({
 export const ownerPanel = z.discriminatedUnion("view", [homePanel, workPanel, playbookPanel, settingsPanel])
   .superRefine((panel, ctx) => {
     const fail = () => ctx.addIssue({ code: "custom", message: "Invalid panel scope" });
+    if (panel.view==="work" || panel.view==="home") {
+      const lanes = [panel.attention, panel.blockers, ...(panel.view==="work" ? [panel.progress,panel.results] : [])];
+      for (const lane of lanes) for (const item of lane.items) {
+        if (item.research && (panel.view!=="work" || item.status!=="done" || item.story || item.evidence ||
+          (panel.app && item.research.app!==panel.app) || item.outcome!==item.research.question)) fail();
+      }
+    }
     if (panel.view === "home" && panel.libraryDifferences) {
       const editions = panel.libraryDifferences.map(row => row.edition);
       if (new Set(editions).size !== editions.length || (panel.app && editions.some(app => app !== panel.app))) fail();

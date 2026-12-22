@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Route } from "playwright";
 import type { OwnerPanel } from "@/lib/build/owner-panels-api";
+import { researchPanelHeader } from "@/lib/build/owner-panels-api";
 import { origin, prepareWorkspace } from "./offline-browser";
 
 const date = "2026-12-20T08:30:00.000Z";
 const empty = { more: false, items: [] };
+const question="What checks duplicate imports?";
+const observation={
+  app:"estio" as const,feature:"feature-add",question,source:"https://github.com/example/library",commit:"abcdef012345",
+  revision:"a".repeat(40),buildId:"fixture",checkedAt:date,releasedAt:date,
+  answer:{finding:"<b>Only the form was observed.</b>",uncertainty:"Live behavior is unknown.",
+    files:["app/(main)/studio/(tenant)/library/"+ "a".repeat(80) + "/page.tsx"]},
+};
 const result = {
   status: "done" as const, title: "Keep source notes", outcome: "Retain the notes after each import.",
   acceptance: ["Notes stay linked."], updatedAt: date,
@@ -63,6 +71,7 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
         case "home":
           return route.fulfill({ json: { ...base, view, attention: empty, blockers: empty } satisfies OwnerPanel });
         case "work":
+          assert.equal(route.request().headers()[researchPanelHeader],"v1");
           if (app === "substo") {
             delayed = route;
             return;
@@ -73,7 +82,10 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
           }
           return route.fulfill({ json: {
             ...base, view, attention: empty, blockers: empty, progress: empty,
-            results: { more: false, items: [{ ...result, acceptance: [...result.acceptance] }] },
+            results: { more: false, items: [{ ...result, acceptance: [...result.acceptance] },
+              {status:"done",title:"Library",updatedAt:date,outcome:question,acceptance:["Review"],research:observation},
+              {status:"done",title:"Library",updatedAt:date,outcome:"Check source notes",acceptance:["Review"],
+                research:{...observation,question:"Check source notes",answer:null}}] },
           } satisfies OwnerPanel });
         case "playbook":
           return route.fulfill({ json: {
@@ -110,6 +122,17 @@ test("owner panels fit phone and desktop, disclose details by keyboard, and clos
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     await detail.press("Enter");
     assert.equal(await page.getByText("Kept the original notes.", { exact: true }).isVisible(), false);
+    const finding=page.locator("summary").filter({hasText:question});
+    await finding.press("Enter");
+    await page.getByText(observation.answer.finding,{exact:true}).waitFor();
+    await page.getByText(observation.answer.uncertainty,{exact:true}).waitFor();
+    await page.getByText(observation.answer.files[0],{exact:true}).waitFor();
+    await page.getByText(observation.source,{exact:false}).first().waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+    await finding.press("Enter");
+    assert.ok(await finding.evaluate(node=>document.activeElement===node));
+    await page.locator("summary").filter({hasText:"Check source notes"}).press("Enter");
+    await page.getByText(/no usable finding/).waitFor();
 
     await page.getByRole("button", { name: "Playbook", exact: true }).press("Enter");
     await page.getByText("Keep approved notes.", { exact: true }).waitFor();

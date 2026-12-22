@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Watched-source findings](2026-12-23-dearbuild/research-findings.md) show one dated observation, its limits and the supporting files in Work. Research cannot file an implementation proposal or change a page description. The local candidate requires a compatible read-only CLI worker.
+
 [Find latest plan from this filing](2026-12-22-dearbuild/library-feature-work.md#find-the-plan-started-from-a-filing) opens the Ask AI task the owner started from a saved request. The filing revision and first task turn must match. Existing plans have no backfilled links. This change requires an additive migration and remains local.
 
 The [Unfiled only filter](2026-12-22-dearbuild/library-feature-work.md#find-unfiled-comments) finds older Library originals without a current feature assignment. It includes removed assignments and excludes later refilings.
