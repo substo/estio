@@ -88,6 +88,13 @@ test("Use the reviewed Ask AI answer in a separate plan, then wait for approval"
   assert.equal(await field("Question").inputValue(),"Preserve my separate draft");
   await button("Continue in Chats").click();
   assert.equal(await field("Reply").inputValue(),"Keep this reply too");
+  await plan.press("Enter");
+  await field("What should change?").fill(goal);
+  await button("Create review plan").click();
+  await button("Open existing task").press("Enter");
+  await button("Approve plan and models").waitFor();
+  assert.equal(await db.buildChatTurn.count(),2);
+  assert.equal(await relay(poll),null);
   assert.equal((await db.buildChatTurn.findFirstOrThrow({where:{id:ask.id}})).workflow,null);
   // Bind product research to the same selection and revision, even if a
   // later Home draft has a different product.
@@ -107,7 +114,11 @@ test("Use the reviewed Ask AI answer in a separate plan, then wait for approval"
   const scopedPlan = await relay(poll);
   assert.equal(scopedPlan.workflow.guidance.match,"explicit");
   await relay({action:"stop",id:scopedPlan.id,claim:scopedPlan.claim});
-  assert.equal((await post({...attempt,threadId:randomUUID(),turnId:randomUUID()})).status,200);
+  // Returning to the original answer must not start a copy of the pending review.
+  const repeated = await post({...attempt,threadId:randomUUID(),turnId:randomUUID()},"v2");
+  assert.equal(repeated.status,409);
+  assert.equal((await repeated.json()).threadId,next.conversation);
+  assert.equal((await post({...attempt,question:"Adapt the toolbar too.",threadId:randomUUID(),turnId:randomUUID()})).status,200);
   const queued = await relay(poll);
   // A later reply in the source chat must invalidate even an already queued reference.
   assert.equal((await post({action:"send",previous:ask.id,model,app:"estio",product:null,question:"Which table?",

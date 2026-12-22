@@ -71,7 +71,7 @@ test("a direct-only relay keeps questions usable and preserves the owner's verif
   assert.equal(await db.buildChatTurn.count(),1);
 
   // The reviewer is required even if every implementation step runs directly.
-  const second={...send,threadId:randomUUID(),turnId:randomUUID(),task:{...send.task,options:{...options,independent:true,mode:"auto"}}};
+  const second={...send,question:question+" Check both menu states.",threadId:randomUUID(),turnId:randomUUID(),task:{...send.task,options:{...options,independent:true,mode:"auto"}}};
   assert.equal((await post(second,"v2")).status,200);
   const ticket=await relay(poll);
   const next={id:ticket.id,claim:ticket.claim,thread:"new-reviewer"};

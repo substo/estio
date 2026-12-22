@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X }
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
-import { askLaunchTitle, chatRequest, researchExcerpt, type TaskDefaults } from "@/lib/build/owner-chat-api";
+import { askLaunchTitle, chatRequest, researchExcerpt, taskWording, type TaskDefaults } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
@@ -207,6 +207,27 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
     });
   }
 
+  const showOriginal = useCommittedCallback((chat: ChatSummary) => {
+    if (!visible || (view !== "home" && view !== "chats") ||
+        (linked && (chat.productId !== linked.product.id || chat.app !== linked.app))) return;
+    focusDetail.current = true;
+    setSelection(chat);
+    navigate?.("chats");
+  });
+
+  function existingNotice(goal: string, app?: Edition, item?: LookupProduct, source?: ChatTurn) {
+    if (!session.duplicate || !navigate) return null;
+    const { input, existing } = session.duplicate;
+    if (input.fromChat?.turnId !== source?.id || input.app !== app ||
+        input.product?.id !== item?.id || input.product?.revision !== item?.revision ||
+        taskWording(input.question) !== taskWording(goal)) return null;
+    return <div className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
+      <p role="status">This {editionName[existing.app]} request already exists in {existing.mode === "review" ? "Review plan" : "Autonomous"} mode. No new task was created.</p>
+      <FormButton type="button" size="sm" disabled={!!session.busy}
+        onClick={() => void session.openExisting(showOriginal)}>Open existing task</FormButton>
+    </div>;
+  }
+
   function planFromAnswer(chat?: ChatSummary, turn?: ChatTurn) {
     if (!chat || !turn?.answer || turn.workflow || turn.status !== "answered" || !choices.length) return null;
     const source = chat.productId ? products?.find(item => item.id === chat.productId && isInEdition(item,chat.app)) : undefined;
@@ -219,6 +240,7 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
       : !online ? "Check the Mac connection in Settings." : undefined;
     return <ResearchPlan key={turn.id} edition={editionName[chat.app]} product={source?.name}
       turn={turn} excerpt={excerpt} disabled={!canSend} unavailable={unavailable}
+      existing={goal => existingNotice(goal, chat.app, source, turn)}
       submit={question => {
         if (!canSend || unavailable || !canSubmit(question)) return;
         const input = chatRequest.safeParse({
@@ -435,6 +457,7 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
         <span className="min-w-0 truncate">{context.name}</span><X className="size-3.5 shrink-0" aria-hidden="true" />
       </Chip>}
     </Composer>
+    {task && existingNotice(draft, edition, context)}
     {!session.watching && (session.availability === "error" ||
       session.availability === "ready" && (upgrade || !online || task && (!plannerAvailable || directOnly) || !task && !models.length)) &&
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
@@ -663,9 +686,10 @@ export function OwnerChat({ visible = true, onAttention, onAvailable, linked, re
   </section></>;
 }
 
-function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, submit }: {
+function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, submit, existing }: {
   edition: string; product?: string; turn: ChatTurn; excerpt: string; disabled: boolean;
   unavailable?: string; submit: (goal:string) => void;
+  existing: (goal:string) => ReactNode;
 }) {
   const request = "Plan a change to address this request.\n\n" + turn.question;
   const [open, setOpen] = useState(false);
@@ -687,6 +711,7 @@ function ResearchPlan({ edition, product, turn, excerpt, disabled, unavailable, 
           value={goal} onChange={event => setGoal(event.target.value)} />
       </label>
       {unavailable && <p role="status">{unavailable}</p>}
+      {existing(goal)}
       <FormButton type="submit" variant="primary" size="sm"
         disabled={disabled || !!unavailable || !canSubmit(goal)}>Create review plan</FormButton>
     </form>}

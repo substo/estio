@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { releaseReadHeader, chatRunWindow, chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -41,7 +41,7 @@ function publicationHead(thread: Thread) {
 }
 
 class ChatStatus extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly existing?: ExistingTask) {
     super(`Unexpected Ask AI status ${status}`);
   }
 }
@@ -61,6 +61,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const [watch, setWatch] = useState<ReturnType<typeof watchTurn>>();
   const [busy, setBusy] = useState<{ action: ChatRequest["action"]; threadId?: string }>();
   const [recovery, setRecovery] = useState<ReceiptCheck>();
+  const [duplicate, setDuplicate] = useState<{ input: Send; existing: ExistingTask }>();
   const [notice, setNotice] = useState("");
   const lifetime = useRef<AbortController | null>(null);
   const running = useRef<{ action: ChatRequest["action"] | "poll"; controller: AbortController } | null>(null);
@@ -78,6 +79,17 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       });
       if (response.status === 401 || response.status === 403) denyAccess();
       if (isDenied()) throw new Error("DearBuild access denied");
+      if (response.status === 409 && input.action === "send" && !input.previous && input.task?.stage === "plan") {
+        const conflict = existingTask.safeParse(await response.json().catch(() => null));
+        signal.throwIfAborted();
+        deadline.signal.throwIfAborted();
+        if (isDenied()) throw new Error("DearBuild access denied");
+        const existing = conflict.data;
+        if (existing && existing.attempt === input.turnId && existing.threadId !== input.threadId &&
+            existing.firstTurn !== input.turnId && existing.app === input.app &&
+            existing.product?.id === input.product?.id && existing.product?.revision === input.product?.revision)
+          throw new ChatStatus(409, existing);
+      }
       if (response.status !== 200) throw new ChatStatus(response.status);
       const data = chatSnapshot.parse(await response.json());
       signal.throwIfAborted();
@@ -113,6 +125,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const disabled = useCallback((error: unknown) => {
     if (!(error instanceof ChatStatus) || error.status !== 404) return false;
     setAvailability("disabled");
+    setDuplicate(undefined);
     setSnapshot(undefined);
     setDefaults(undefined);
     setThreads({});
@@ -335,6 +348,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     if (recovery) return;
     return run("send", async signal => {
       setNotice("");
+      setDuplicate(undefined);
       const previousAttempt = unsaved.current;
       const command = previousAttempt && sameQuestion(previousAttempt, input) ? previousAttempt : input;
       try {
@@ -346,9 +360,41 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
         saved(command.threadId, data.threads.find(item=>item.id===command.threadId));
       } catch (error) {
         if (signal.aborted || isDenied() || disabled(error)) return;
+        if (error instanceof ChatStatus && error.existing) {
+          unsaved.current = null;
+          setDuplicate({ input: command, existing: error.existing });
+          return;
+        }
         await checkReceipt({ input: command, saved, conflict: error instanceof ChatStatus && error.status === 409 }, signal);
       }
     }, input.previous ? input.threadId : undefined);
+  }
+
+  // The conflict contains a reference only. Reauthorize and read the actual
+  // plan before moving the owner away from their unsent request.
+  function openExisting(open: (summary: ChatSummary) => void) {
+    if (!duplicate) return;
+    const { input, existing } = duplicate;
+    const { threadId } = existing;
+    return run("read", async signal => {
+      setNotice("");
+      try {
+        const data = await request({ action: "read", threadId }, signal);
+        const summary = data.threads.find(item => item.id === threadId);
+        const first = data.thread?.turns[0];
+        if (!summary || summary.app !== input.app || summary.productId !== (input.product?.id ?? null) ||
+            summary.productRevision !== input.product?.revision || !first || first.id !== existing.firstTurn ||
+            first.workflow?.stage !== "plan" || first.workflow.options.mode !== existing.mode ||
+            taskWording(first.question) !== taskWording(input.question)) throw new ChatStatus(409);
+        apply(data, threadId);
+        watchAnswer(threadId, data.thread);
+        setDuplicate(undefined);
+        open(summary);
+      } catch (error) {
+        if (signal.aborted || isDenied() || disabled(error)) return;
+        setNotice("Couldn’t verify the original task. Check Chats before submitting again.");
+      }
+    }, threadId);
   }
 
   function checkSend() {
@@ -460,5 +506,5 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const releaseNotice = follow ? followMessage || "Checking for publication every minute while this view is open." : undefined;
 
   return { snapshot, request, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
-    watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend };
+    watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend, duplicate, openExisting };
 }

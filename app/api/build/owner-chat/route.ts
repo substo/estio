@@ -1,5 +1,5 @@
 import { chatRequest, releaseReadHeader } from "@/lib/build/owner-chat-api";
-import { ChatConflict, chatPolicy, ownerChat } from "@/lib/build/owner-chat-store";
+import { ChatConflict, OpenTaskConflict, chatPolicy, ownerChat } from "@/lib/build/owner-chat-store";
 import { readOwnerRequest } from "@/lib/build/owner-request";
 import { BuildForbidden, withOwnerLookup } from "@/lib/build/project-access";
 
@@ -20,6 +20,7 @@ export async function POST(request: Request) {
       return Response.json(await ownerChat(input, actor, check, config, releaseRead), { headers });
     });
   } catch (error) {
+    if (error instanceof OpenTaskConflict) return Response.json(error.task, { status: 409, headers });
     return fail(error instanceof BuildForbidden ? 403 : error instanceof ChatConflict ? 409 : 503);
   }
 }

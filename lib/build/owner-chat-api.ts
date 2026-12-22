@@ -9,6 +9,16 @@ const edition = z.enum(["estio", "substo"]);
 export function askLaunchTitle(conversation:string) { return "DearBuild · " + conversation.slice(0,8); }
 export const chatModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 export const chatProduct = z.object({ id, revision: z.number().int().positive().max(2147483647) }).strict();
+// A conflict can point to an existing owner task. It is never a send receipt.
+export const existingTask = z.object({
+  error: z.literal("existing-task"), attempt: uuid, threadId: uuid, firstTurn: uuid,
+  app: edition, product: chatProduct.nullable(), mode: z.enum(["review", "auto"]),
+}).strict();
+export type ExistingTask = z.infer<typeof existingTask>;
+// Keep case, indentation inside the request, and punctuation significant.
+export function taskWording(text: string) {
+  return text.replace(/\r\n/g, "\n").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+}
 const prose = (limit: number) => z.string().max(limit).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s));
 const question = prose(8000);
 // The dashboard must still be watching when the Mac receives a late question.

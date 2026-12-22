@@ -8,6 +8,8 @@ In pilot Settings, open **How DearBuild works** for the difference between task 
 
 For one confirmed feature or process, choose its edition in Product. Open [Linked chats and changes](2026-12-21-dearbuild/change-history.md#product-history) to review earlier conversations and checks. The permanent Product ID links work across renames. Only an explicit selection links a chat. **Open in Product** returns to the current record in that edition.
 
+A repeated plan request can show **Open existing task** in Home or **Plan from this answer**. The server checks the original wording, selected product revision, edition, owner membership and any source answer. A different model or mode preserves the first task and its approval state. Reopening it performs a new owner read. Ordinary questions and intentional revisions stay separate. See [task recovery](2026-12-21-dearbuild/task-questions.md#repeated-task-requests).
+
 ## Agreed execution direction — 2026-11-07
 
 Owner correction: **all work goes through the same linked T3 conversation**, from questionnaire/research and planning through implementation, questions, requested changes, merge/conflict resolution and deployment. Dashboard actions are contextual instructions to that thread, not independent Git/deploy dispatchers. This applies to clean merges as well as conflicts. The thread must receive the approved action, execute with the existing context, and report evidence and the next state back to its task card. No duplicate execution/conflict thread by default. A necessary model handoff must preserve context and remain visible.

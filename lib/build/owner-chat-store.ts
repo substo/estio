@@ -11,13 +11,16 @@ import { talkSubject } from "./talk-subject";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest } from "./owner-chat-api";
+import { existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { delayedTaskLabel, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
 export class ChatConflict extends Error { }
+export class OpenTaskConflict extends ChatConflict {
+  constructor(readonly task: ExistingTask) { super(); }
+}
 function requireCurrent(value: unknown): asserts value {
   if (!value) throw new ChatConflict();
 }
@@ -304,7 +307,48 @@ function promptText(task: Workflow | null, threadId: string, app: Turn["app"], e
   ].join("\n");
 }
 
+// A retry within one tab keeps its IDs. A second tab or device creates new
+// IDs. Serialize the latter before looking up the first turn. READ COMMITTED
+// gives the waiting transaction a fresh statement snapshot after the lock.
+async function lockNewTask(tx: Tx, o: Identity, input: Send) {
+  const wording = taskWording(input.question);
+  const source = input.fromChat ? researchKey(input.fromChat) : null;
+  const key = createHash("sha256").update(JSON.stringify([
+    "owner-task-v1", o.projectId, o.userId, o.ownerVersion, input.app,
+    input.product?.id, input.product?.revision, source, wording,
+  ])).digest().readBigInt64BE();
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${key}::bigint)`;
+  return { wording, source };
+}
+
+async function findOpenTask(tx: Tx, o: Identity, input: Send, match: Awaited<ReturnType<typeof lockNewTask>>) {
+  const [row] = await tx.$queryRaw<{threadId:string;firstTurn:string;mode:string}[]>`
+    SELECT initial."threadId", initial.id AS "firstTurn", initial.workflow #>> '{options,mode}' AS mode
+    FROM (
+      SELECT id,"threadId",workflow FROM "BuildChatTurn"
+      WHERE ${scope(o)} AND ordinal=1 AND app=${input.app} AND workflow->>'stage'='plan'
+        AND "productId" IS NOT DISTINCT FROM ${input.product?.id ?? null}::text
+        AND revision IS NOT DISTINCT FROM ${input.product?.revision ?? null}::int
+        AND btrim(replace(question,chr(13)||chr(10),chr(10)), ' '||chr(9)||chr(13)||chr(10))=${match.wording}
+        AND ${match.source ? Prisma.sql`starts_with(evidence, ${match.source})` : Prisma.sql`NOT starts_with(evidence, 'dearbuild-research-v1 ')`}
+    ) initial
+    CROSS JOIN LATERAL (
+      SELECT ordinal, status, workflow, created FROM "BuildChatTurn"
+      WHERE ${scope(o)} AND "threadId"=initial."threadId"
+      -- The Mac can hold a claim across the two-minute boundary. Check
+      -- expiry only after that reservation commits or rolls back.
+      ORDER BY ordinal DESC LIMIT 1 FOR SHARE
+    ) latest
+    WHERE NOT (latest.workflow @> '{"declined":true}' OR latest.workflow @> '{"cancelled":true}'
+      OR (latest.status='answered' AND latest.workflow @> '{"stage":"ship","result":{"ok":true}}')
+      OR (latest.ordinal=1 AND (latest.status='blocked' OR
+        (latest.status='queued' AND latest.created < clock_timestamp()-interval '2 minutes'))))
+    ORDER BY initial."threadId" LIMIT 1`;
+  if (row) return existingTask.parse({ error:"existing-task", attempt:input.turnId, ...row, app:input.app, product:input.product });
+}
+
 async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidence: string, choices: Route[], automatic = false, guidance?: Workflow["guidance"], subagents = false) {
+  const match = input.previous === null && input.task?.stage === "plan" ? await lockNewTask(tx, o, input) : undefined;
   const [last] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
     WHERE ${scope(o)} AND "threadId" = ${input.threadId}::uuid ORDER BY ordinal DESC LIMIT 1 FOR UPDATE`;
   if (last?.id === input.turnId) {
@@ -372,6 +416,10 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
     requireCurrent(chatPrompt.safeParse({prompt:promptText(task,input.threadId,input.app,evidence,input.question,research)}).success);
     evidence = key + evidence;
   } else evidence = evidence.replace(researchStamp,"");
+  if (match) {
+    const duplicate = await findOpenTask(tx, o, input, match);
+    if (duplicate) return duplicate;
+  }
   await tx.$executeRaw`
     INSERT INTO "BuildChatTurn" (id, "projectId","userId","ownerVersion","accountVersion","threadId",ordinal,
       app,model,policy,"productId",revision,question,evidence,workflow)
@@ -497,7 +545,13 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
     if (input.action === "send") {
       requireCurrent(input.task ? choices.some(r => routes[r][0] === input.model) : models.includes(input.model));
-      await enqueue(tx, o, config, input, evidence, choices, false, guidance, subagents);
+      const duplicate = await enqueue(tx, o, config, input, evidence, choices, false, guidance, subagents);
+      if (duplicate) {
+        await check();
+        const current = chatPolicy();
+        requireCurrent(current?.tasks && current.policy === config.policy && releaseRead === "v2");
+        throw new OpenTaskConflict(duplicate);
+      }
     }
     if (input.action === "cancel") {
       // The relay claims with FOR UPDATE. Never report a running turn as cancelled.
