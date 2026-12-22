@@ -187,7 +187,18 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   assert.equal(list.threads.length,1);
   const id: string = list.threads[0].id;
   branch = taskBranch(id);
-  assert.equal(await poll(),true);
+  if (scenario==="interrupt") {
+    // Drop the acknowledgement before the web handler sees it. A new
+    // poll must deliver just the observation, even without the stop tool.
+    await assert.rejects(runChatPoll(config,call,async request=>{
+      if(request.action==="stop" && request.interrupted) throw Error("Confirmation offline");
+      return relay(request);
+    },secret),/Confirmation offline/);
+    const replay:string[]=[];
+    assert.equal(await runChatPoll({...config,interrupt:undefined},async()=>{throw Error("Unexpected T3 call");},
+      async request=>{ replay.push(request.action);return relay(request); },secret),true);
+    assert.deepEqual(replay,["resume","stop"]);
+  } else assert.equal(await poll(),true);
   assert.ok(sent[0].message.includes(question));
   assert.match(sent[0].message,/<table at line 1/);
   assert.equal(git("-C",tree,"rev-parse","HEAD"),baseline);
@@ -205,6 +216,13 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     const copy=scenario==="interrupt" ? /T3 stopped this run/ : /finished before|finished despite|completed before/;
     await page.getByText(copy).first().waitFor({timeout:5000});
     assert.equal(await button("Stop current run").count(),0);
+    if (scenario==="interrupt") {
+      assert.equal(await button("Refresh task").count(),0);
+      await button("Continue in Chats").click();
+      await page.getByText(copy).first().waitFor({timeout:5000});
+      assert.equal(await button("Stop current run").count(),0);
+      assert.equal(await button("Refresh task").count(),0);
+    }
     assert.doesNotMatch(await page.locator("body").innerText(),/private-thread|test-run-1/);
     return;
   }

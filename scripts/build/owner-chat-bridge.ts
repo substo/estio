@@ -220,7 +220,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     // A crash between saving the result and retiring the active run can
     // leave both checkpoints. Only the exact finish may take precedence.
     if (pending) {
-      verify(pending.task.id===saved.id && pending.task.claim===saved.claim &&
+      verify(pending.interrupt!=="observed" && pending.task.id===saved.id && pending.task.claim===saved.claim &&
         pending.thread===saved.thread && pending.run===saved.run);
       active!.clear();
     }
@@ -240,6 +240,14 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     if (!permit.ok) {
       active!.clear();
       throw Error("DearBuild run no longer authorized");
+    }
+    if (pending.interrupt==="observed") {
+      // Only acknowledge the terminal status. Never call T3 on this path.
+      verify(config.tasks && task.workflow && mayInterrupt(task.workflow) &&
+        start.projectId===config.projectId && start.root===config.root && start.branch===taskBranch(task.conversation));
+      await relay({action:"stop",...ticket,interrupted:{thread,run}});
+      active!.clear();
+      return true;
     }
     let interrupted=false;
     const inspectAgain=resultReader(call,()=>{ interrupted=true; });
@@ -358,7 +366,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
 
 // Inspect only the active task. A newer run, different checkout or native
 // child invalidates the grant. The sender must still pin the exact run ID.
-async function interruptTask(config:Connection,call:Call,running:ActiveChat,receipt:unknown,until:number) {
+async function interruptTask(config:Connection,call:Call,running:ActiveChat,receipt:unknown,until:number,beforeSend:()=>void) {
   const {thread,run,start,task,count}=running;
   const w=task.workflow;
   verify(config.interrupt && w && mayInterrupt(w) && config.tasks && start.branch===taskBranch(task.conversation));
@@ -378,6 +386,7 @@ async function interruptTask(config:Connection,call:Call,running:ActiveChat,rece
   const current=readBinding({...config,checkout:start.checkout},start.branch);
   verify(JSON.stringify({...current,head:start.head})===JSON.stringify(start) &&
     (w.stage==="implement" || current.head===start.head) && Date.now()<Math.min(running.deadline,until));
+  beforeSend();
   await config.interrupt(thread,run,task.id);
 }
 
@@ -390,7 +399,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
   const project={...config,checkout:start.checkout};
   const completed={thread,run,count,model:task.model,branch:start.branch,...(w ? {task:true} : {})};
   const attempted = new Set(running.attempted);
-  let interruptCollected=false;
+  let interruptCollected=!!running.interrupt;
   const interruptible=config.interrupt && w && mayInterrupt(w);
   let preserve=false;
   // When the transport fails, keep watching this acknowledged run on
@@ -422,7 +431,10 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
           interruptCollected=true;
           // Even if T3 loses the reply, only the terminal wait can confirm
           // interruption. Never repeat the command. The server paused follow-up.
-          await interruptTask(config,call,running,receipt,until).catch(()=>undefined);
+          await interruptTask(config,call,running,receipt,until,()=>{
+            active?.save({...running,attempted:[...attempted],interrupt:"attempted"});
+            running.interrupt="attempted";
+          }).catch(()=>undefined);
           continue;
         }
         if (question && receipt && typeof receipt==="object" && "answers" in receipt &&
@@ -437,8 +449,10 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
         if (!result.timedOut) await sleep(10000);
         continue;
       }
-      if(interruptible && result.runId===run && (result.status==="interrupted" || result.status==="cancelled")){
-        await relay({action:"stop",...ticket,interrupted:{thread,run}});
+      if(running.interrupt==="attempted" && result.runId===run &&
+          (result.status==="interrupted" || result.status==="cancelled")){
+        active?.save({...running,attempted:[...attempted],interrupt:"observed"});
+        await observe(relay({action:"stop",...ticket,interrupted:{thread,run}}));
         active?.clear();
         return true;
       }
