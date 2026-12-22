@@ -5,7 +5,8 @@ import { once } from "node:events";
 import { recentReviewNotes, reviewNoteDetail } from "../../lib/build/review-history-api";
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
-import { createServer } from "node:https";
+import { request as tlsRequest } from "node:https";
+import { createReviewListener } from "../../scripts/build/review-listener";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -20,7 +21,6 @@ import type { Slot } from "./runtime.fixture";
 
 const home = "https://estio.co/dearbuild";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const targets = new Set(["GET /dearbuild", "POST /studio/library", "POST /api/build/review"]);
 type Runtime = Awaited<ReturnType<typeof setup>>;
 
 async function startBrowser(t: TestContext, runtime: Runtime, slot: Slot) {
@@ -85,6 +85,7 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
   }
   const ca = readFileSync(join(cwd, "test.pem"));
   const events: string[] = [];
+  let ordinaryCount = 0;
   const fingerprints: string[] = [];
   let loseReceipt = false;
   // Delay one fully received browser submission. Never forward a disconnected client.
@@ -103,13 +104,12 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
     };
     return { pending, release };
   };
-  const server = createServer({ key: readFileSync(join(cwd, "test.key")), cert: ca }, async (req, res) => {
-    try {
-      const target = req.method + " " + req.url;
-      const action = String(req.headers["x-dearbuild-review-action"] ?? req.url?.split("?")[0]);
-      if (req.headers.host !== "estio.co" || req.headers[wireHeader]) throw Error("Unexpected route");
-      if (target === "GET /dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
-      if (targets.has(target)) {
+  const listener = createReviewListener({ key: readFileSync(join(cwd, "test.key")), cert: ca }, {
+    close: () => operator.route.close(),
+    async handle(req, res) {
+      const action = String(req.headers["x-dearbuild-review-action"] ?? req.url);
+      if (req.url === "/dearbuild") events.push("visit " + req.headers["sec-fetch-site"]);
+      try {
         if (action !== "note") {
           await operator.route.handle(req, res);
           events.push(action + " " + res.statusCode);
@@ -138,45 +138,78 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
         }
         await relayReviewResponse(reply, res);
         return;
+      } catch {
+        events.push("ingress rejected");
+        res.writeHead(400).end();
       }
-      // Unsigned assets and ordinary application requests stay in the fixture.
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const bytes = Buffer.concat(chunks);
-      const headers = {
-        ...req.headers,
-        connection: "close",
-        "x-forwarded-host": "estio.co",
-        "x-forwarded-proto": "https",
-        "x-forwarded-for": "127.0.0.1",
-        "x-forwarded-port": "443",
-      };
-      const upstream = request(
-        { host: "127.0.0.1", port: slot, method: req.method, path: req.url, headers, agent: false },
-        (response) => {
-          if (action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
-          res.writeHead(response.statusCode!, response.headers);
-          response.pipe(res);
-        },
-      );
-      res.on("close", () => {
-        if (!res.writableFinished) upstream.destroy();
-      });
-      upstream.on("error", () => res.destroy());
-      upstream.end(bytes);
-    } catch {
-      events.push("ingress rejected");
-      res.writeHead(400).end();
-    }
+    },
+  }, async (req, res) => {
+    ordinaryCount++;
+    const action = req.url?.split("?")[0];
+    // Unsigned assets and ordinary application requests stay in the fixture.
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    const headers = {
+      ...req.headers,
+      connection: "close",
+      "x-forwarded-host": "estio.co",
+      "x-forwarded-proto": "https",
+      "x-forwarded-for": "127.0.0.1",
+      "x-forwarded-port": "443",
+    };
+    const upstream = request(
+      { host: "127.0.0.1", port: slot, method: req.method, path: req.url, headers, agent: false },
+      (response) => {
+        if (action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
+        res.writeHead(response.statusCode!, response.headers);
+        response.pipe(res);
+      },
+    );
+    res.on("close", () => {
+      if (!res.writableFinished) upstream.destroy();
+    });
+    upstream.on("error", () => res.destroy());
+    upstream.end(bytes);
   });
+  const { server } = listener;
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const port = (server.address() as AddressInfo).port;
   process.env.REVIEW_TEST_TLS_PORT = String(port);
   t.after(() => {
-    server.close();
+    listener.close();
     server.closeAllConnections();
     delete process.env.REVIEW_TEST_TLS_PORT;
+  });
+  await t.test("the direct listener rejects untrusted requests before selecting a handler", async () => {
+    const probe = (path: string, headers: Record<string, string>, status: number) =>
+      new Promise<void>((resolve, reject) => {
+        const req = tlsRequest({
+          host: "127.0.0.1", port, servername: "estio.co", ca, agent: false, path,
+          headers: { host: "estio.co", ...headers }, timeout: 5000,
+        }, reply => {
+          reply.on("error", reject);
+          reply.on("end", () => {
+            if (reply.statusCode === status && reply.headers["cache-control"] === "private, no-store" &&
+                !reply.headers[wireHeader]) resolve();
+            else reject(Error("Unexpected listener response"));
+          });
+          reply.resume();
+        });
+        req.on("continue", () => reject(Error("Unexpected 100 Continue")));
+        req.on("timeout", () => req.destroy(Error("Probe timeout")));
+        req.on("error", reject);
+        req.end();
+      });
+    for (const path of ["/dearbuild", "/studio/library"]) {
+      await probe(path, { [wireHeader]: "fixture" }, 400);
+      await probe(path, { "x-forwarded-host": "estio.co" }, 400);
+      await probe(path, { host: "substo.com" }, 400);
+      await probe(path, { expect: "100-continue" }, 417);
+    }
+    assert.deepEqual(events, []);
+    assert.equal(ordinaryCount, 0);
   });
   const { browser } = await connectBrowser(t, fixture, { port, ca });
   const context = await browser.newContext({

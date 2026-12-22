@@ -21,20 +21,27 @@ function destination(line: string, port: number) {
   } catch { throw unsupported(); }
 }
 
-function inspect(req:IncomingMessage) {
+// Apply the same origin and internal-header checks before choosing the
+// unsigned handler. The signing path rechecks them after reading the body.
+export function directReviewFields(req: IncomingMessage) {
   const socket=req.socket;
   if (!(socket instanceof TLSSocket) || !socket.encrypted || socket.localPort!==443 ||
       !("servername" in socket) || socket.servername!=="estio.co" || req.aborted ||
       req.httpVersion!=="1.1" || req.rawHeaders.some((field,i)=>i%2===0 &&
-        /^(?:forwarded|x-forwarded-|via$|cf-|cdn-loop$|trailer$|expect$|upgrade$)/i.test(field)))
+        /^(?:forwarded|x-forwarded-|x-real-ip$|via$|cf-|cdn-loop$|trailer$|expect$|upgrade$)/i.test(field)))
     throw unsupported();
+  return wireFields(req.rawHeaders);
+}
+
+function inspect(req:IncomingMessage) {
+  const fields = directReviewFields(req);
   const target=wireRecord.shape.target.parse(req.method+" https://estio.co"+req.url);
   const length=req.headers["content-length"];
   if (req.method==="GET" ? length!==undefined :
       !length || !/^[1-9][0-9]{0,4}$/.test(length) || Number(length)>65536 ||
       (req.url==="/studio/library" && (length!=="75" || req.headers["content-type"]!=="text/plain")))
     throw unsupported();
-  return {target, fields:wireFields(req.rawHeaders), size:Number(length??0)};
+  return {target, fields, size:Number(length??0)};
 }
 
 // Install per independently checked upstream, before middleware or body

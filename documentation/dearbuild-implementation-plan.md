@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [direct HTTPS listener](2026-12-21-dearbuild/reported-runtime.md#direct-https-listener) now selects the three Review requests before application processing. Both local slots passed the signed browser journey. A trusted first connection, live permissions and release admission still require independent verification.
+
 [Review a populated Studio Library](2026-12-21-dearbuild/reported-runtime.md#review-a-populated-library) now exercises the actual Library page and its Location query on both local web slots. Private Save and Locate passed. Ordinary visits received no Review entry. Public Review stays off.
 
 [Include the goal and related work](2026-12-21-dearbuild/project-service.md#include-the-goal-and-related-work) with a question about an approved decision. Independent project owners can preview the exact evidence. The console checks the approved checkout and excludes private feedback. Reported checks do not prove deployment.

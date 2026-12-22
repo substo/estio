@@ -49,6 +49,21 @@ The following contract is for a trusted first TLS listener with control of the o
 
 The observation describes one instant. It cannot certify continued visibility or continued admission. A host must still supply an approved first TLS listener and protected control channel. The existing public deployment has neither. Never install this adapter at an origin behind a normalizing proxy.
 
+### Direct HTTPS listener
+
+The [listener factory](../../scripts/build/review-listener.ts) creates an unbound server. Importing it starts no service. The ordinary handler is optional. Without it, assets and unsigned application routes receive a private 404. A complete dashboard needs its ordinary authenticated routes and assets.
+
+1. Use the supervised session below. Wait for a successful `route.ready`. Keep the TLS private key separate from the signing key.
+2. Call `createReviewListener({cert, key}, route, ordinary)` with the TLS certificate chain and key as buffers. Supply the original supervised route. Give the ordinary handler no signing key or control socket. It must preserve access checks and never retry a request through Review.
+3. Only an authorized operator can bind `listener.server` on a verified first hop. Require direct TLS for estio.co on port 443. Do not mount this behind Cloudflare or Caddy. The current public deployment cannot provide that connection.
+4. Monitor listener errors and `route.closed`. Use `listener.close()` before replacing a listener. It withdraws the route before draining connections. Withdrawal prevents new dispatches. It cannot undo a submitted Save.
+
+The listener rejects forwarded fields and caller-supplied proofs before selecting either handler. It checks the raw method and target against the same three entries as the signer. Failed signed requests never go to the ordinary handler. HTTP upgrades, tunneling and expectations cannot trigger signing.
+
+The [signed browser journey](../../tests/dearbuild-review-runtime/signed.browser.test.ts) used the factory on both loopback slots. Each slot rejected eight requests across the dashboard and ordinary Library paths before either handler ran. Cases covered a supplied proof, forwarded host, wrong host and an expectation. The listener did not offer to receive the body. The browser then exercised launch, Save, lost reply, retry, Locate and withdrawal.
+
+The commands below passed 21 browser checks, nine forwarding and intake checks, and nine operator checks on the local candidate. Focused TypeScript passed. The browser runner used source tree `6c159c9b6c59f1a251024f0529d0fa56da0c44d8`. It substituted an ephemeral local port in the isolated copy of the port check. Certificates, sign-in, ordinary forwarding and operator lease evidence were fixtures. The existing Prisma SetNull, protobufjs and Node module registration warnings remain.
+
 ### Supervised Review window · 22 December 2026
 
 The local candidate adds [supervised forwarding](../../scripts/build/review-supervisor.ts) for a bounded operator session. The one-time pipe above still supports isolated checks. It cannot detect a lost supervisor. Use a supervised session for a listener that must stop on loss of contact.
