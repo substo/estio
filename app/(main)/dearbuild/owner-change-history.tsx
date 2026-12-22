@@ -8,31 +8,6 @@ type Change = NonNullable<ChatSnapshot["changes"]>[number];
 type Cursor = Pick<ChangeRequest, "version" | "index">;
 type Page = { cursor: Cursor; summary: ChatSnapshot["changes"]; result?: ChatSnapshot };
 
-function historyNotice(gaps?: ReleaseGaps) {
-  if (!gaps) return "Release history is incomplete. Some tasks show only their last confirmed step.";
-  const releases = {
-    limit: "History covers the latest 128 releases across all editions.",
-    timeout: "The history check timed out before it reached older releases.",
-    gap: "DearBuild could not verify an earlier release. History stops there.",
-    unavailable: "DearBuild could not verify the current release. Tasks show their last confirmed step.",
-  };
-  const commits = {
-    current: "DearBuild could not check which earlier commits are in the current release.",
-    earlier: "DearBuild could not verify all commits in earlier releases.",
-    limit: "The commit check reached its limit. Some earlier releases may lack task links.",
-    timeout: "The commit check timed out. Some earlier releases may lack task links.",
-  };
-  const tasks = {
-    summary: "This summary checks the latest 96 task steps. Browse history to check more.",
-    history: "This view checks the latest 512 successful task steps.",
-  };
-  return [
-    gaps.releases && releases[gaps.releases],
-    gaps.commits && commits[gaps.commits],
-    gaps.tasks && tasks[gaps.tasks],
-  ].filter(Boolean).join(" ");
-}
-
 export function RecentChanges({
   title,
   snapshot,
@@ -249,4 +224,29 @@ export function RecentChanges({
       )}
     </section>
   );
+}
+
+function historyNotice(gaps?: ReleaseGaps) {
+  if (!gaps) return "Release history is incomplete. Some tasks show only their last confirmed step.";
+  const releases = {
+    limit: "History covers the latest 128 releases across all editions.",
+    timeout: "The history check timed out before it reached older releases.",
+    gap: "DearBuild could not verify an earlier release. History stops there.",
+    unavailable: "DearBuild could not verify the current release. Tasks show their last confirmed step.",
+  };
+  const commits = {
+    current: "DearBuild could not check which earlier commits are in the current release.",
+    earlier: "DearBuild could not verify all commits in earlier releases.",
+    limit: "The commit check reached its limit. Some earlier releases may lack task links.",
+    timeout: "The commit check timed out. Some earlier releases may lack task links.",
+  };
+  const tasks = {
+    summary: "This summary checks the latest 96 task steps. Browse history to check more.",
+    history: "This view checks the latest 512 successful task steps.",
+  };
+  return [
+    gaps.releases && releases[gaps.releases],
+    gaps.commits && commits[gaps.commits],
+    gaps.tasks && tasks[gaps.tasks],
+  ].filter(Boolean).join(" ");
 }
