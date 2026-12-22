@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { Duplex } from "node:stream";
 import { once } from "node:events";
+import { channel } from "node:diagnostics_channel";
+import { ClientRequest } from "node:http";
 import { recentReviewNotes, reviewNoteDetail } from "../../lib/build/review-history-api";
 import { readFileSync } from "node:fs";
-import { request } from "node:http";
 import { request as tlsRequest } from "node:https";
 import { createReviewListener } from "../../scripts/build/review-listener";
 import type { AddressInfo } from "node:net";
@@ -86,6 +87,20 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
   const ca = readFileSync(join(cwd, "test.pem"));
   const events: string[] = [];
   let ordinaryCount = 0;
+  // Observe only route names and proof presence. Never retain cookies, query
+  // values, bodies or proof bytes in the diagnostic channel.
+  const forwards = new Set<string>();
+  const clients = channel("http.client.request.start");
+  function observe(message: unknown) {
+    const { request } = message as { request: ClientRequest };
+    if (!(request instanceof ClientRequest) || request.protocol !== "http:" ||
+        request.host !== "127.0.0.1") return;
+    const name = request.path.split("?")[0];
+    forwards.add([request.hasHeader(wireHeader) ? "signed" : "ordinary", request.method,
+      name.startsWith("/_next/static/") ? "asset" : name].join(" "));
+  }
+  clients.subscribe(observe);
+  t.after(() => { clients.unsubscribe(observe); });
   const fingerprints: string[] = [];
   let loseReceipt = false;
   // Delay one fully received browser submission. Never forward a disconnected client.
@@ -143,34 +158,10 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
         res.writeHead(400).end();
       }
     },
-  }, async (req, res) => {
-    ordinaryCount++;
-    const action = req.url?.split("?")[0];
-    // Unsigned assets and ordinary application requests stay in the fixture.
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const bytes = Buffer.concat(chunks);
-    const headers = {
-      ...req.headers,
-      connection: "close",
-      "x-forwarded-host": "estio.co",
-      "x-forwarded-proto": "https",
-      "x-forwarded-for": "127.0.0.1",
-      "x-forwarded-port": "443",
-    };
-    const upstream = request(
-      { host: "127.0.0.1", port: slot, method: req.method, path: req.url, headers, agent: false },
-      (response) => {
-        if (action === "/api/studio/tenant-context") events.push(action + " " + response.statusCode);
-        res.writeHead(response.statusCode!, response.headers);
-        response.pipe(res);
-      },
-    );
-    res.on("close", () => {
-      if (!res.writableFinished) upstream.destroy();
-    });
-    upstream.on("error", () => res.destroy());
-    upstream.end(bytes);
+    async ordinary(req, res) {
+      ordinaryCount++;
+      await operator.route.ordinary(req, res);
+    },
   });
   const { server } = listener;
   server.listen(0, "127.0.0.1");
@@ -210,6 +201,10 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
     }
     assert.deepEqual(events, []);
     assert.equal(ordinaryCount, 0);
+    await probe("/api/build/review", {}, 400);
+    await probe("/studio/library", { "x-dearbuild-review-action": "note" }, 400);
+    await probe("/api/build/chat-relay", {}, 400);
+    assert.equal(forwards.size, 0);
   });
   const { browser } = await connectBrowser(t, fixture, { port, ca });
   const context = await browser.newContext({
@@ -231,6 +226,7 @@ operator["watch_route"](3, Path(sys.argv[1]), sys.argv[2], lambda:None, query)
   });
   return {
     context,
+    forwards,
     events,
     close,
     publication,
@@ -295,7 +291,7 @@ test("signed browser Review through stock Next", async (t) => {
     sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/" + migration + "/migration.sql");
   }
   // The owner reads Work without a Mac. FOR SHARE needs a column update grant.
-  sql("-c", `GRANT SELECT ON "BuildChatRelay","BuildChatTurn","BuildChatPreference" TO serving;
+  sql("-c", `GRANT SELECT ON "BuildChatRelay","BuildChatTurn","BuildChatPreference","BuildJob","BuildNode" TO serving;
     GRANT UPDATE ("id") ON "User" TO serving;
     GRANT UPDATE ("userId") ON "BuildProjectMember" TO serving`);
   sql("-c", 'GRANT SELECT ON "BuildReviewNote" TO serving');
@@ -307,7 +303,7 @@ test("signed browser Review through stock Next", async (t) => {
   );
   for (const slot of [3001, 3002] as const)
     await t.test("listener " + slot, async (t) => {
-      const { context, events, close, publication, holdNote, fingerprints, lose, restart, withdrawn } = await startBrowser(
+      const { context, forwards, events, close, publication, holdNote, fingerprints, lose, restart, withdrawn } = await startBrowser(
         t,
         runtime,
         slot,
@@ -326,7 +322,13 @@ test("signed browser Review through stock Next", async (t) => {
         await ordinary.close();
         assert.equal(await db.buildReviewNote.count(), before);
       });
-      const tab = await begin(opener);
+      const [tab, panel] = await Promise.all([
+        begin(opener),
+        opener.waitForResponse(response => response.url().startsWith("https://estio.co/api/build/owner-panels?view=home")),
+      ]);
+      assert.equal(panel.status(), 200);
+      assert.equal(panel.headers()["cache-control"], "private, no-store");
+      assert.equal((await panel.json()).view, "home");
       const barrier = holdNote();
       try {
         await button(tab, "Save comment").press("Enter");
@@ -503,7 +505,24 @@ test("signed browser Review through stock Next", async (t) => {
           return [response.status, response.headers.get("cache-control"), await response.text()];
         });
         assert.deepEqual(reply, [503, "private, no-store", ""]);
+        const history = await blocked.evaluate(async () => {
+          const response = await fetch("/api/build/product-memory", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "recent-review-notes" }), cache: "no-store", redirect: "error",
+          });
+          return [response.status, response.headers.get("cache-control"), await response.text()];
+        });
+        assert.deepEqual(history, [503, "private, no-store", ""]);
         assert.equal(await db.buildReviewNote.count(), before+2);
+      });
+      await t.test("only the launcher, private document and Review action receive proofs", () => {
+        assert.deepEqual([...forwards].filter(row => row.startsWith("signed ")).sort(),
+          ["signed GET /dearbuild", "signed POST /api/build/review", "signed POST /studio/library"]);
+        for (const route of ["GET /studio/library", "GET asset", "GET /api/build", "GET /api/build/owner-panels",
+          "GET /api/studio/tenant-context",
+          "POST /api/build/product-memory", "POST /api/build/owner-chat"]) {
+          assert.ok(forwards.has("ordinary " + route), route);
+        }
       });
       assert.deepEqual(await db.buildReviewNote.findFirst({ where: { eventId: original.eventId } }), original);
       assert.deepEqual(

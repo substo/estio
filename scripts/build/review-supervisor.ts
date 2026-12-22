@@ -91,6 +91,13 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
     control.on("data", receive);
     challenge();
   }
+  async function handle(kind: "handle" | "ordinary", req: IncomingMessage, res: ServerResponse) {
+    if (live() && forwarder) return forwarder[kind](req, res);
+    if (res.destroyed || res.writableEnded) return;
+    if (res.headersSent) return res.destroy();
+    res.writeHead(503, { "Cache-Control":"private, no-store", Connection:"close" }).end();
+  }
+
   return {
     ready: ready.promise,
     closed: closed.promise,
@@ -99,11 +106,7 @@ export function supervisedReview(control: Duplex, port: 3001 | 3002, key: KeyObj
       if (!live() || !forwarder) throw unavailable();
       return forwarder.prepare(req, res);
     },
-    async handle(req: IncomingMessage, res: ServerResponse) {
-      if (live() && forwarder) return forwarder.handle(req, res);
-      if (res.destroyed || res.writableEnded) return;
-      if (res.headersSent) return res.destroy();
-      res.writeHead(503, { "Cache-Control":"private, no-store", Connection:"close" }).end();
-    },
+    handle: (req: IncomingMessage, res: ServerResponse) => handle("handle", req, res),
+    ordinary: (req: IncomingMessage, res: ServerResponse) => handle("ordinary", req, res),
   };
 }

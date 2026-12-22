@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [Review dashboard connection](2026-12-21-dearbuild/reported-runtime.md#dashboard-requests-during-review) now serves the Library, owner history, Home and Work on the supervised slot. Only the three exact Review targets received proofs. The two local slots stopped accepting both signed and ordinary requests after withdrawal. The public connection remains unverified.
+
 The [direct HTTPS listener](2026-12-21-dearbuild/reported-runtime.md#direct-https-listener) now selects the three Review requests before application processing. Both local slots passed the signed browser journey. A trusted first connection, live permissions and release admission still require independent verification.
 
 [Review a populated Studio Library](2026-12-21-dearbuild/reported-runtime.md#review-a-populated-library) now exercises the actual Library page and its Location query on both local web slots. Private Save and Locate passed. Ordinary visits received no Review entry. Public Review stays off.

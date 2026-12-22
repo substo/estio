@@ -1,11 +1,10 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { wireRecord } from "../../lib/auth/review-wire";
 import { directReviewFields } from "./review-wire";
 import type { supervisedReview } from "./review-supervisor";
 
-type Route = Pick<ReturnType<typeof supervisedReview>, "handle" | "close">;
-type Ordinary = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>;
+type Route = Pick<ReturnType<typeof supervisedReview>, "handle" | "ordinary" | "close">;
 
 function refuse(res: ServerResponse, status: number) {
   if (res.destroyed || res.writableEnded) return;
@@ -14,9 +13,9 @@ function refuse(res: ServerResponse, status: number) {
 }
 
 // For an independently approved first TLS hop only. The caller owns the
-// listening socket and supplies a separate, unsigned application handler.
+// listening socket. Signed and ordinary requests share the same supervisor.
 // Neither the address nor a destination is read from the environment.
-export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: Route, ordinary?: Ordinary) {
+export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: Route) {
   let stopped = false;
   const server = createServer({
     cert: tls.cert, key: tls.key, minVersion: "TLSv1.2", ALPNProtocols: ["http/1.1"],
@@ -35,8 +34,7 @@ export function createReviewListener(tls: { cert: Buffer; key: Buffer }, route: 
     const target = req.method + " https://estio.co" + req.url;
     try {
       if (wireRecord.shape.target.safeParse(target).success) await route.handle(req, res);
-      else if (ordinary) await ordinary(req, res);
-      else refuse(res, 404);
+      else await route.ordinary(req, res);
     } catch { refuse(res, 502); }
   });
   // Enforce the byte limit without silently discarding fields at Node's

@@ -51,10 +51,10 @@ The observation describes one instant. It cannot certify continued visibility or
 
 ### Direct HTTPS listener
 
-The [listener factory](../../scripts/build/review-listener.ts) creates an unbound server. Importing it starts no service. The ordinary handler is optional. Without it, assets and unsigned application routes receive a private 404. A complete dashboard needs its ordinary authenticated routes and assets.
+The [listener factory](../../scripts/build/review-listener.ts) creates an unbound server. Importing it starts no service. The same supervised route handles the three signed requests and the ordinary dashboard requests.
 
 1. Use the supervised session below. Wait for a successful `route.ready`. Keep the TLS private key separate from the signing key.
-2. Call `createReviewListener({cert, key}, route, ordinary)` with the TLS certificate chain and key as buffers. Supply the original supervised route. Give the ordinary handler no signing key or control socket. It must preserve access checks and never retry a request through Review.
+2. Call `createReviewListener({cert, key}, route)` with the TLS certificate chain and key as buffers. Supply the original supervised route. No additional proxy callback is required.
 3. Only an authorized operator can bind `listener.server` on a verified first hop. Require direct TLS for estio.co on port 443. Do not mount this behind Cloudflare or Caddy. The current public deployment cannot provide that connection.
 4. Monitor listener errors and `route.closed`. Use `listener.close()` before replacing a listener. It withdraws the route before draining connections. Withdrawal prevents new dispatches. It cannot undo a submitted Save.
 
@@ -63,6 +63,18 @@ The listener rejects forwarded fields and caller-supplied proofs before selectin
 The [signed browser journey](../../tests/dearbuild-review-runtime/signed.browser.test.ts) used the factory on both loopback slots. Each slot rejected eight requests across the dashboard and ordinary Library paths before either handler ran. Cases covered a supplied proof, forwarded host, wrong host and an expectation. The listener did not offer to receive the body. The browser then exercised launch, Save, lost reply, retry, Locate and withdrawal.
 
 The commands below passed 21 browser checks, nine forwarding and intake checks, and nine operator checks on the local candidate. Focused TypeScript passed. The browser runner used source tree `6c159c9b6c59f1a251024f0529d0fa56da0c44d8`. It substituted an ephemeral local port in the isolated copy of the port check. Certificates, sign-in, ordinary forwarding and operator lease evidence were fixtures. The existing Prisma SetNull, protobufjs and Node module registration warnings remain.
+
+### Dashboard requests during Review
+
+The [application handler](../../scripts/build/review-forward.ts) sends ordinary requests to the same loopback slot without issuing a proof. It permits GET and HEAD for the Library, dashboard snapshot, owner panels, Location check and static Next files. It permits JSON POSTs to the exact owner chat, Product, setup, filing and guidance paths. The original handlers still check each session, permission and feature switch. The transport does not grant read or write access.
+
+The handler rejects other paths, query strings on POST, Review fields, and bodies above 65,536 bytes. It checks the original request again after the upload. A changed destination or withdrawn route stops dispatch. Responses stay private and cannot pass an internal proof to the browser. Closing the supervised route stops both kinds of traffic through this listener. It does not change ordinary production access through Caddy.
+
+This listener serves an already signed-in owner during a bounded Review session. It does not serve the whole site, run sign-in or expose the Mac relay. Do not send general Estio traffic to it.
+
+The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) removed its own unsigned proxy. It checked the outgoing request methods, paths and presence of the proof header. Only the three Review targets received proofs. The Home panel returned HTTP 200 with private caching. Saved comments reopened the original. Work displayed the serving release. Both the Review action and the history read returned private HTTP 503 after withdrawal.
+
+The commands in the next section passed 23 browser checks, 10 forwarding and intake checks, nine operator checks and 11 guard checks. No test skipped. Source tree `e43bd490527a0c612c27ccb03249bdf04fc4b995` passed focused strict TypeScript. The test used two local slots, disposable PostgreSQL, simulated identity and a temporary TLS port. This run did not exercise the optional setup, filing or guidance writes. No live permissions changed.
 
 ### Supervised Review window · 22 December 2026
 
@@ -92,7 +104,7 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scrip
 
 ### Direct forwarding verification · 22 December 2026
 
-The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) now uses the same forwarder for the three exact requests. It runs a private TLS server on an ephemeral port. The temporary source copy substitutes only that local port in the TLS check. The browser uses port 443 through a private tunnel. The fixture still supplies unrelated resources and simulates sign-in and the release observation.
+The [browser test](../../tests/dearbuild-review-runtime/signed.browser.test.ts) uses the supervised forwarder for both kinds of requests. It runs a private TLS server on an ephemeral port. The temporary source copy substitutes only that local port in the TLS check. The browser uses port 443 through a private tunnel. The fixture simulates sign-in and the release observation.
 
 The forwarder rebuilds transport fields from the actual connection. It sends once to the selected loopback port and sets a 60-second upstream deadline. A lost reply leaves the result uncertain. The browser can check Saved comments or explicitly retry the same event. Each retry needs fresh request evidence. A previously dispatched Save can finish after the tab closes.
 

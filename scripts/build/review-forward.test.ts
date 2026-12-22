@@ -16,7 +16,7 @@ const line = JSON.stringify({ generation: "1".repeat(32), routed: {
   revision: "a".repeat(40), slot: "blue",
 } }) + "\n";
 
-function fixture(extra: string[] = []) {
+function fixture(extra: string[] = [], upload = false) {
   const socket = Object.defineProperties(new TLSSocket(new Socket(), { isServer: true }), {
     localPort: { value: 443 }, servername: { value: "estio.co" }, remoteAddress: { value: "::1" },
   });
@@ -24,7 +24,7 @@ function fixture(extra: string[] = []) {
     method: "GET", url: "/dearbuild", complete: true, httpVersion: "1.1",
     rawHeaders: ["Host", "estio.co", ...extra],
   });
-  req.push(null);
+  if (!upload) req.push(null);
   const res = new ServerResponse(req);
   res.assignSocket(socket);
   return { req, res, socket };
@@ -124,6 +124,34 @@ test("withdrawal, disconnection or changed routing stops a complete submission",
     await assert.rejects(pending.send(), /Unsupported forwarding request/);
     socket.destroy();
     relay.close();
+  }
+});
+
+test("the ordinary handler cannot forward Review requests, unrelated paths or a changed upload", async () => {
+  for (const [path, reason] of [
+    ["/api/build/review", "reserved"], ["/studio/library", "reserved"], ["/api/build/chat-relay", "unrelated"],
+    ["/api/build/product-memory?revision=1", "query"], ["/api/build/product-memory", "withdraw"],
+    ["/api/build/owner-chat", "changed"], ["/api/build/product-memory", "proof"],
+  ]) {
+    const relay = reviewForwarder(line, 3001, privateKey);
+    const { req, res, socket } = fixture(["Content-Length", "2", "Content-Type", "application/json"], true);
+    req.method = "POST";
+    req.url = path;
+    req.headers = { host: "estio.co", "content-length": "2", "content-type": "application/json" };
+    if (reason === "proof") req.rawHeaders.push(wireHeader, "fixture");
+    let status = 0;
+    Object.assign(res, { writeHead(code: number) { status = code; return { end() {} }; } });
+    const finished = relay.ordinary(req, res);
+    const readsBody = reason === "withdraw" || reason === "changed";
+    assert.equal(status, readsBody ? 0 : 400, reason);
+    if (reason === "withdraw") relay.close();
+    if (reason === "changed") req.url = "/api/build/product-memory";
+    req.push(Buffer.from("{}"));
+    req.push(null);
+    await finished;
+    assert.equal(status, reason === "withdraw" ? 503 : 400, reason);
+    relay.close();
+    socket.destroy();
   }
 });
 

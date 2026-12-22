@@ -62,6 +62,7 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
         filter:path=>path===ownerDir || (dirname(path)===ownerDir && !/^(?:page|layout)\.|\.test\./.test(basename(path)) && /\.tsx?$/.test(path))});
       for (const path of [
           "app/(main)/dearbuild/page.tsx", "app/api/build/route.ts", "app/api/build/owner-chat/route.ts",
+          "app/api/build/owner-panels/route.ts",
           "app/(main)/studio/(tenant)/library/page.tsx", "app/(main)/studio/(tenant)/library/item-actions.ts",
           "app/api/studio/tenant-context/route.ts","app/api/build/product-memory/route.ts"]) {
         write(path,readFileSync(path));
