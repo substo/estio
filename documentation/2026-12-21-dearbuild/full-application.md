@@ -1,5 +1,19 @@
 # DearBuild full application rehearsal
 
+## Latest release and Full access · 22 December 2026
+
+The [live replacement task](relay-rollout.md#full-access-verification) stopped at **Push task branch**. The checks below used an isolated copy. They did not resume either chat or change the running relay.
+
+The rehearsal combined local candidate `fa6d388a1` with verified task `a2b2652f4`. Neither branch moved during the rehearsal. Reproduce the input with `git merge-tree --write-tree fa6d388a1 a2b2652f4`. The output was `e3f531cbafd7585dc7ee40a2f02065255d757a40`. Temporary copies of the build and combined test runners used that tree instead of HEAD. The shortcut changed three files. The runner removed the build.
+
+The full build generated 103 of 103 static pages. The [compiled listener check](../../tests/dearbuild-built/relay.smoke.ts) passed on loopback with isolated PostgreSQL. The previous preflight response stayed unchanged. The new Mac check matched the build, chat model and six task routes. It required both model checks and delayed receipt support. An unknown claim returned a denial. No preflight or receipt check published a heartbeat or created a turn.
+
+The Mac poller reported Full access for the simulated task model. A subsequent older poll cleared the permission field. Both polls returned no assignment. The database contained zero chat turns, Build jobs and Talk discussions. The test used simulated authentication and a local T3 catalog.
+
+The separate strict TypeScript check passed on all 76 changed TypeScript files since `65b51f712` and their imports. The combined runner passed 138 tests across 44 files with zero skips. It selected changed `.test.ts` files in app, lib and scripts, plus all DearBuild `owner-task-*.browser.test.ts` files. It used the five private Prisma clients. At 390 and 1440 pixels, **Latest release** opened Work and preserved the Home draft. The tests also covered lost model acknowledgements and delayed verification after Mac sleep. These results overlap the earlier task checks. The separate signed Review environment was outside this run.
+
+Next.js skipped its internal type validation. The existing protobuf import and Prisma SetNull warnings remain. These tests do not clear earlier repository-wide diagnostics. The combined source includes the [guidance ingress migration](../../prisma/migrations/20261222130000_dearbuild_guidance_ingress/migration.sql). It grants no permissions. The [web and Mac rollout order](relay-rollout.md#model-check-compatibility--local-candidate) still applies. No migration ran on a shared database.
+
 ## Mac task permissions and longer decision histories · 22 December 2026
 
 The rehearsal at `618fb3968` generated all 103 static pages. The compiled listener accepted the planner heartbeat and denied anonymous access to the private workspace. One test passed with zero skips. The script removed the isolated archive. The existing protobuf warning remains. Next.js skipped type validation as configured. The separate scoped TypeScript checks passed. The earlier repository-wide errors remain unresolved.

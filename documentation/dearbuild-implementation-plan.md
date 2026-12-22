@@ -76,6 +76,8 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 ### Acceptance still required
 
+The [combined local rehearsal](2026-12-21-dearbuild/full-application.md#latest-release-and-full-access--22-december-2026) verified the Home shortcut and relay changes together. The verified task remains on its own unpublished branch.
+
 The [accepted web release](current-status.md) is `65b51f712`. The Mac relay runs the model readback fix from `3b5350792` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
