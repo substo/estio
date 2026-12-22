@@ -441,6 +441,10 @@ test("task publication survives two newer releases and distinguishes merged task
   const rapid=api.projectChanges(rows,{releases:[second,green,blue],parents,partial:false});
   assert.ok(rapid.some(c=>c.revision===blue.revision && c.what.includes("Published again")));
   assert.equal(rapid.filter(c=>c.thread===threadId).length,1);
+  // A later publication of the same revision comes before the original
+  // task when both timestamps round to the same millisecond.
+  assert.ok(rapid.findIndex(c=>c.revision===blue.revision && !c.thread) <
+    rapid.findIndex(c=>c.thread===threadId));
   const history=Array.from({length:48},(_,index)=>({...other,revision:index.toString(16).padStart(40,"0")}));
   const full=api.projectChanges(rows,{releases:history,parents:new Map(),partial:true});
   assert.equal(full.length,24);

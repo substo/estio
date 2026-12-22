@@ -97,7 +97,7 @@ export async function changes(rows: Row[], {head, history, inclusion=false}: {
   const published = head && observed.get(head);
   const publication = head && published ? {
     head, revision: published.revision, at: new Date(published.at).toISOString(),
-    included: scope.included(head), inclusion:movements?.get(head),
+    included: scope.included(head), inclusion:movements?.get(head)?.change,
   } : undefined;
   // A release can contain unrelated work. Only a task attribution belongs
   // in an individual feature's history.
@@ -149,7 +149,7 @@ export function projectChanges(rows: Row[], trail: ReleaseTrail, inclusion=false
 // can share ancestors with the current one, never the other way round.
 function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, heads: Set<string>) {
   const {releases,parents,historical}=trail;
-  const changes = new Map<string,InclusionChange>();
+  const changes = new Map<string,{position:number;change:InclusionChange}>();
   if (!heads.size || releases.length < 2 || !parents.size) return changes;
   const bits = new Map([...heads].map((id,i)=>[id,BigInt(1)<<BigInt(i)]));
   const masks = new Map<string,bigint>();
@@ -179,8 +179,8 @@ function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publis
       const included = previous.revision === id || !!(mask! & bit);
       if (included === serving) continue;
       if (Date.parse(current.at) >= Date.parse(first.at) && Date.parse(current.at) >= Date.parse(previous.at))
-        changes.set(id, {kind:serving ? "restored" : "excluded", revision:current.revision,
-          previous:previous.revision, at:new Date(current.at).toISOString()});
+        changes.set(id, {position:i-1,change:{kind:serving ? "restored" : "excluded", revision:current.revision,
+          previous:previous.revision, at:new Date(current.at).toISOString()}});
       break;
     }
   }
@@ -206,6 +206,13 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
   // The committed trail contains each occurrence, including repeat builds
   // of a revision. Match the actual occurrence, never a rounded display date.
   const described = new Set<ReleaseTrail["releases"][number]>();
+  // Keep the manifest order private. Different releases can share a
+  // revision and display time, even when their raw timestamps differ.
+  const positions = new Map<object,number>();
+  function atRelease<T extends object>(row:T, position:number) {
+    positions.set(row,position);
+    return row;
+  }
   const tasks = ordered.flatMap(({row, w}) => {
     if (!w.result?.ok || !w.head) return [];
     // Two conversations can start from the same head. Only the matching
@@ -219,39 +226,41 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     const verified = observed.get(w.head), state = action.stage;
     const movement = movements?.get(w.head);
     if (verified) described.add(verified);
-    return [{ thread: row.threadId, app: row.app, ...(row.product ? {product:row.product} : {}), at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
+    return [atRelease({ thread: row.threadId, app: row.app, ...(row.product ? {product:row.product} : {}), at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
-      ...(movement ? {inclusion:movement} : {}),
+      ...(movement ? {inclusion:movement.change} : {}),
       revision: w.head, what, why, how, checks, verification:verificationFor(w,row.verifier),
-      state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];
+      state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" },
+      movement?.position ?? (verified ? releases.indexOf(verified) : releases.length))];
   });
   const historical = accepted.filter(c => !tasks.some(t => t.revision === c.revision)).map(c => {
     // Bootstrap descriptions are tied to the first occurrence. The manual
     // acceptance time can be later than the manifest timestamp.
     const occurrence = releases.findLast(r=>r.revision === c.revision && Date.parse(r.at)<=Date.parse(c.at));
     if (occurrence) described.add(occurrence);
-    return occurrence ? {...c,at:new Date(occurrence.at).toISOString(),publishedIn:c.revision,
-      serving:c.revision===releases[0]?.revision || parents.has(c.revision) ? true : parents.size ? false : undefined} : c;
+    return occurrence ? atRelease({...c,at:new Date(occurrence.at).toISOString(),publishedIn:c.revision,
+      serving:c.revision===releases[0]?.revision || parents.has(c.revision) ? true : parents.size ? false : undefined}, releases.indexOf(occurrence)) : c;
   });
   const others = releases.flatMap((release,i) => {
     if (described.has(release)) return [];
     const repeated = releases.some((prior,j)=>j>i && prior.revision===release.revision);
     const note = releaseDescription(release);
     const title = note?.what ?? "Platform release · " + release.revision.slice(0,9);
-    return [{ thread:null, app:note?.app ?? "platform", at:new Date(release.at).toISOString(), revision:release.revision,
+    return [atRelease({ thread:null, app:note?.app ?? "platform", at:new Date(release.at).toISOString(), revision:release.revision,
       what:repeated ? "Published again · " + title : title,
       why:repeated ? "This revision appeared in an earlier release. The reason for publishing it again is unknown."
         : note?.why ?? "No linked task summary for this release.",
       how:note?.how ?? "Published through the canonical release workflow.",
       checks:!repeated && note ? note.checks : "The release record confirms publication. Feature behavior requires a separate check.",
-      state:"published", serving:i===0, publishedIn:release.revision }];
+      state:"published", serving:i===0, publishedIn:release.revision }, i)];
   });
   // Reserve space for outstanding changes even on a busy release branch.
   const pending = tasks.filter(t=>t.state !== "published" && (!app || t.app === app)).sort((a,b)=>b.at.localeCompare(a.at));
   const changedAt = (row:{at:string;inclusion?:InclusionChange}) => row.inclusion?.at ?? row.at;
   const delivered = [...tasks.filter(t=>t.state === "published"),...historical,...others]
     .filter(row=>!app || row.app === app || row.app === "both")
-    .sort((a,b)=>changedAt(b).localeCompare(changedAt(a)));
+    .sort((a,b)=>changedAt(b).localeCompare(changedAt(a)) ||
+      (positions.get(a) ?? releases.length) - (positions.get(b) ?? releases.length));
   const first = delivered.slice(0,24-Math.min(8,pending.length));
   const room = 24-first.length;
   return {timeline:[...first,...pending.slice(0,room),...delivered.slice(first.length),...pending.slice(room)],movements};

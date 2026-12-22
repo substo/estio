@@ -10,7 +10,7 @@ const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Work and Product date a change by its verified exclusion and return, without repeating an edit",
   {skip:!bin,timeout:90000}, async t => {
   let phase="database setup";
-  t.after(() => { if (!t.passed) t.diagnostic("Last phase: "+phase); });
+  t.after(() => { if (phase) t.diagnostic("Last phase: "+phase); });
   const {web, post, relay, poll, model, session, sql, db} = await taskWorkspace(t,bin!);
   await relay(poll);
   const product = {id:"pilot-20261220-studio-source-import",revision:1};
@@ -112,4 +112,5 @@ test("Work and Product date a change by its verified exclusion and return, witho
     {inclusion:{...valid,at:"2025-01-01T10:00:00.000Z"}},{inclusion:{...valid,buildId:"fixture"}}]) assert.ok(!parse(invalid));
   assert.deepEqual(await records(),before);
   assert.equal(await relay(poll),null);
+  phase="";
 });
