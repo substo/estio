@@ -1,6 +1,6 @@
 # DearBuild owner workflow · 21 December 2026
 
-This record follows the [owner audit](implementation-audit.md). On 22 December the release keeper accepted `4f6b123f7` and the operator updated the idle Mac relay. See [production status](../current-status.md) for the open release history issue. The local checks below do not grant production access.
+This record follows the [owner audit](implementation-audit.md). On 22 December the release keeper accepted `4f6b123f7` and the operator updated the idle Mac relay. The subsequent [release history fix](change-history.md#prebuilt-release-evidence-on-22-december) passed signed-in verification on `a83487859`. The local checks below do not grant production access.
 
 The [conversation workflow](task-questions.md) presents ordinary T3 questions one at a time. An unsent answer survives navigation in the same tab. The dashboard follows each task stage separately. **Plan from this answer** carries reviewed research into a separate task. Edits require approval. Native command permissions still belong to T3.
 

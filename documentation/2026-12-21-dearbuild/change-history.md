@@ -25,6 +25,7 @@ The release keeper reported these historical production results in the owner thr
 | `bc40a98efbd7e7c09313cee4443ef678bfa0670c` | `fF7ZE8Dw1JAXRVP-9n-Zd` | Link-based edition selection. The signed-in dashboard and private chat list passed. |
 | `0eb3d98894f1eb9b2f003e03669774fb1b4b2779` | `5t44mfCZeNpgAW_yyyG24` | Separate Mac profiles and a Substo link to Estio Platform. Companion 115 and the relay both reported recent contact. |
 | `4f6b123f7f0b357e4caafdd955b6c5c7b59cbd12` | `KPmqnkc9wuoTpVNw4FiMB` | DearBuild task preferences, follow-up questions and approvals. The signed-in dashboard fit 390 CSS pixels. The Mac relay reported six reasoning options. |
+| `a83487859f7c973b1f79e759bb852e5731466635` | `po7Xg-LsIFDzqa2NkuVWR` | Restored Work history on the canonical build. Both post-switch health checks passed. |
 
 See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
 
@@ -42,7 +43,11 @@ The [signed browser journey](../../tests/dearbuild-review-runtime/signed.browser
 
 Run `python3 -B scripts/deploy-review-route.test.py` for the operator. Run `python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser` for both slots. The browser runner uses the staged Git tree.
 
-After deployment, check the newest platform release under **All editions**. Check the Estio entry for `4f6b123f7` and its matching build. Verify that the entry stays out of Substo. An incomplete history warning can still be correct if older releases lack archived ancestry. Check the actual rows before diagnosing the warning.
+The release keeper published `a83487859` on blue at 14:03:29 UTC on 22 December. No new migration ran. The backup, health, version, anonymous access checks and both samples passed. The relay stayed idle.
+
+Signed-in **Work → Recent changes** showed the new platform release first under **All editions**. The six pages held 24, 24, 24, 24, 24 and 8 rows. Newer and refresh returned to the latest entry. Estio showed seven rows, including `4f6b123f7`. Substo showed two and excluded that Estio release. The browser fit a 390 CSS pixel viewport without sideways scrolling. The incomplete warning remains appropriate for the bounded history.
+
+The live build displayed a generic title for its own revision. The next local catalog entry supplies a description only for the verified revision and build ID above. It cannot change the published application until a later release.
 
 ## Boundaries and verification
 

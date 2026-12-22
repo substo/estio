@@ -15,6 +15,15 @@ type Note = {
 
 const notes: readonly Note[] = [
   {
+    revision: "a83487859f7c973b1f79e759bb852e5731466635",
+    buildId: "po7Xg-LsIFDzqa2NkuVWR",
+    app: "estio",
+    what: "Restored recent releases in DearBuild",
+    why: "Work showed two older entries and missed the current release.",
+    how: "DearBuild now checks the source fingerprint with or without the final line break used by different builds.",
+    checks: "The signed-in owner saw 128 entries across six pages. The newest release appeared first. Both edition filters worked at phone width.",
+  },
+  {
     revision: "4f6b123f7f0b357e4caafdd955b6c5c7b59cbd12",
     buildId: "KPmqnkc9wuoTpVNw4FiMB",
     app: "estio",

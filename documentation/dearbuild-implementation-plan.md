@@ -50,7 +50,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 ### Acceptance still required
 
-The [accepted release](current-status.md) is `4f6b123f7` with the updated Mac relay. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [accepted release](current-status.md) is `a83487859` with the Mac relay from `4f6b123f7`. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ The [accepted release](current-status.md) is `4f6b123f7` with the updated Mac re
 | Explain a rule once | [Direct owner entry and correction](2026-12-22-dearbuild/product-rules.md) and [consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
 | Pin a problem in Library and find it later | [Direct forwarding, browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
-| Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library differences on Home](2026-12-21-dearbuild/library-check.md#find-a-difference-on-home--22-december-2026) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
+| Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library differences on Home](2026-12-21-dearbuild/library-check.md#find-a-difference-on-home--22-december-2026) | The signed-in owner view matched the serving release. Measure behavior against a confirmed criterion. |
 | Use an independent project | [Separate accounts, databases and recovery](2026-12-21-dearbuild/project-service.md), [linked work](2026-12-21-dearbuild/project-service.md#link-work-to-a-decision) and [Codex reads across conversations](2026-12-21-dearbuild/project-service.md#independent-codex-client-check--22-december-2026) | Enroll a real owner and a second repository. Check the first prompt, revocation and restore before opening onboarding. |
 
 ## Local pilot checkpoint · 20 December 2026

@@ -459,6 +459,15 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.doesNotMatch(JSON.stringify(actual),/KPmqnkc9|fingerprint|token/);
   const rebuild = api.projectChanges([], { releases:[{...taskRelease,buildId:"other"}], parents:new Map(), partial:true });
   assert.equal(rebuild[0].app,"platform");
+  const historyRelease = { ...blue, revision: "a83487859f7c973b1f79e759bb852e5731466635",
+    buildId: "po7Xg-LsIFDzqa2NkuVWR", at: "2026-12-22T14:03:29+00:00" };
+  const restored = api.projectChanges([], { releases:[historyRelease,taskRelease,recorded], parents:new Map(), partial:true });
+  assert.equal(restored[0].app,"estio");
+  assert.match(restored[0].what,/Restored recent releases/);
+  assert.match(restored[0].checks,/128 entries/);
+  assert.doesNotMatch(JSON.stringify(restored),/po7Xg-Ls|fingerprint.*[a-f0-9]{64}|token/);
+  const differentBuild = api.projectChanges([], { releases:[{...historyRelease,buildId:"other"}], parents:new Map(), partial:true });
+  assert.equal(differentBuild[0].app,"platform");
   assert.ok(!entries.some(c=>c.revision===recorded.revision));
   // PostgreSQL and JavaScript may display two separate publications at
   // the same millisecond. Never lose one by joining rounded timestamps.
