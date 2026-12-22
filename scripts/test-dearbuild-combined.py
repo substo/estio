@@ -23,6 +23,7 @@ previous = {
 }
 suites = [
     "app/(main)/admin/platform-entry.test.ts", "scripts/caddyfile-contract.test.mjs",
+    "scripts/combined-release.contract.test.cjs",
     "tests/dearbuild-ingress/classification.test.ts",
     "tests/dearbuild-ingress/delivery/capture-reopen.browser.test.ts",
     "tests/dearbuild-ingress/delivery/saved-pin.browser.test.ts",
