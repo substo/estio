@@ -39,6 +39,12 @@ export async function startReported(t: TestContext, runtime: Awaited<ReturnType<
       }),
       DEARBUILD_REVIEW_DB_PASSWORD: random(),
       DEARBUILD_REPORTED_LAUNCH_KEY: random(),
+      ...(process.env.REVIEW_BROWSER_SIGNED === "1" && {
+        DEARBUILD_OWNER_CHAT_ENABLED: "1",
+        DEARBUILD_CHAT_TASKS_ENABLED: "1",
+        DEARBUILD_CHAT_MODELS: "gpt-6.2-sol",
+        DEARBUILD_CHAT_RELAY_SECRET: random(),
+      }),
     },
     process.env.REVIEW_BROWSER_SIGNED === "1" ? "default" : "127.0.0.1",
   );

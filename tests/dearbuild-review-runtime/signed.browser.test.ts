@@ -198,6 +198,14 @@ async function begin(page: Page) {
 test("signed browser Review through stock Next", async (t) => {
   const runtime = await setup(t, "reported");
   const { db, sql } = runtime;
+  for (const migration of ["20261220120000_dearbuild_owner_chat", "20261220130000_dearbuild_chat_tasks",
+    "20261221140000_dearbuild_task_preferences", "20261221170000_dearbuild_chat_input"]) {
+    sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/" + migration + "/migration.sql");
+  }
+  // The owner reads Work without a Mac. FOR SHARE needs a column update grant.
+  sql("-c", `GRANT SELECT ON "BuildChatRelay","BuildChatTurn","BuildChatPreference" TO serving;
+    GRANT UPDATE ("id") ON "User" TO serving;
+    GRANT UPDATE ("userId") ON "BuildProjectMember" TO serving`);
   sql("-c", 'GRANT SELECT ON "BuildReviewNote" TO serving');
   assert.equal(
     sql("-Atc", `SELECT has_table_privilege('serving','"BuildReviewNote"','INSERT,UPDATE,DELETE')`)
@@ -351,6 +359,14 @@ test("signed browser Review through stock Next", async (t) => {
       await blocked.goto(home);
       await button(blocked, "Saved comments").waitFor();
       assert.equal(await blocked.getByRole("button", { name: "Review Library" }).count(), 0);
+      await t.test("Work shows the serving build after closing Library admission", async () => {
+        await button(blocked, "Work").click();
+        const history = blocked.getByRole("region", { name: "Recent changes" });
+        const title = "Platform release · " + publication.revision.slice(0, 9);
+        await history.getByText("Published again · " + title, { exact: true }).waitFor();
+        assert.ok(!(await history.innerText()).includes(publication.fingerprint));
+        assert.equal(sql("-Atc", 'SELECT count(*) FROM "BuildChatTurn"').toString().trim(), "0");
+      });
       assert.deepEqual(await db.buildReviewNote.findFirst({ where: { eventId: original.eventId } }), original);
       assert.deepEqual(
         await Promise.all([

@@ -24,8 +24,25 @@ The release keeper reported these historical production results in the owner thr
 | `1ea22d8c60710d1272b3afe37faef121f6f76453` | `CvWCQ3aT8l5eXHUuijIrM` | One plan and model approval. The private chat list and access checks passed. |
 | `bc40a98efbd7e7c09313cee4443ef678bfa0670c` | `fF7ZE8Dw1JAXRVP-9n-Zd` | Link-based edition selection. The signed-in dashboard and private chat list passed. |
 | `0eb3d98894f1eb9b2f003e03669774fb1b4b2779` | `5t44mfCZeNpgAW_yyyG24` | Separate Mac profiles and a Substo link to Estio Platform. Companion 115 and the relay both reported recent contact. |
+| `4f6b123f7f0b357e4caafdd955b6c5c7b59cbd12` | `KPmqnkc9wuoTpVNw4FiMB` | DearBuild task preferences, follow-up questions and approvals. The signed-in dashboard fit 390 CSS pixels. The Mac relay reported six reasoning options. |
 
-See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The first three releases changed DearBuild on Estio. The fourth affected both editions. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
+See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
+
+## Prebuilt release evidence on 22 December
+
+The signed-in **Work → Recent changes** list and **Browse history** showed only the two older acceptance records on `4f6b123f7`. The current release was missing. The owner saw the incomplete history warning.
+
+The guarded production inspection matched the canonical green prebuild by revision, build ID and fingerprint. The retained build contained 64 hexadecimal bytes in `.next/estio-source.sha256`. The inline deploy writes one additional LF. The old application, Review listener and operator each required the LF. A direct read of production files was unavailable through the guarded SSH key. We verified the retained artifact against the guard response instead.
+
+Change `2cf927715` accepts the exact recorded digest in either format. Spaces, CR, a second LF and a different digest still fail. The publication marker still requires the complete revision and LF. The fix changes no keys, roles, deployment locks or runtime settings.
+
+The release reader and operator tests reproduced the failure before the correction. Both passed afterwards. A separate local replay copied the canonical prebuild's build ID, fingerprint and ancestry into an isolated slot. With a simulated manifest and process identity the reader found 3,554 commits, including the previous release. The focused run passed 77 tests with zero skips, including release history, owner chat, Review and admission. The operator passed seven tests. Strict TypeScript passed for six changed files and imports with an isolated Prisma client.
+
+The [signed browser journey](../../tests/dearbuild-review-runtime/signed.browser.test.ts) passed 13 tests with zero skips. Chrome opened Work after closing Library admission. Both web slots returned the repeated publication from the synthetic manifest through the actual owner chat handler. Neither created a chat turn. Blue used a final LF. Green used bare bytes. The run used local TLS, simulated sign-in, production-mode Next and disposable PostgreSQL.
+
+Run `python3 -B scripts/deploy-review-route.test.py` for the operator. Run `python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-browser` for both slots. The browser runner uses the staged Git tree.
+
+After deployment, check the newest platform release under **All editions**. Check the Estio entry for `4f6b123f7` and its matching build. Verify that the entry stays out of Substo. An incomplete history warning can still be correct if older releases lack archived ancestry. Check the actual rows before diagnosing the warning.
 
 ## Boundaries and verification
 

@@ -2,13 +2,15 @@
 
 Updated 2026-11-08. This is the task/status source of truth; [architecture and decisions](how-the-app-works.md) owns product rules. Historical checkpoints do not override this page.
 
-## DearBuild private owner workflow (22 December 2026, task branch)
+## DearBuild owner workflow (22 December 2026, production)
 
-The [implementation plan](dearbuild-implementation-plan.md#candidate-checkpoint--22-december-2026) separates local checks from production acceptance. The last public version check returned `0eb3d9889`. The updated workflow remains on `test/dearbuild-phase-1`.
+The release keeper accepted `4f6b123f7` on green with build `KPmqnkc9wuoTpVNw4FiMB`. Both post-switch samples passed. The signed-in owner saw Ask only, Review plan and Autonomous. The updated Mac relay reported all six configured task routes. The checks sent no live AI request.
+
+**Recent changes is incomplete on this release.** The reader rejects the bare fingerprint written by the canonical prebuild. The [release reader correction](2026-12-21-dearbuild/change-history.md#prebuilt-release-evidence-on-22-december) needs a new release and a signed-in check.
 
 The owner can reopen a task on a phone, revise a plan, approve its models and check the result. [Pending chats](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026) shows ordinary T3 questions in Work. Native permissions still need T3 Code. A plan approval cannot authorize deployment.
 
-The candidate adds six migrations after that release. They cover preferences, review ingress, delivery receipts, chat input, routing feedback and [pin correction history](2026-12-22-dearbuild/pin-correction.md). Use the [release checks](2026-12-21-dearbuild/implementation-progress.md#release-conditions-for-this-candidate) and [relay upgrade sequence](2026-12-21-dearbuild/relay-rollout.md). Keep Library capture, sharing, delivery and project onboarding closed until their separate acceptance checks pass.
+All six migrations applied. They cover preferences, review ingress, delivery receipts, chat input, routing feedback and [pin correction history](2026-12-22-dearbuild/pin-correction.md). Use the [release checks](2026-12-21-dearbuild/implementation-progress.md#release-conditions-for-this-candidate) and [relay upgrade sequence](2026-12-21-dearbuild/relay-rollout.md). Keep Library capture, sharing, delivery and project onboarding closed until their separate acceptance checks pass.
 
 ## Studio Trends Phase 4 (18 December 2026, task branch)
 
