@@ -127,7 +127,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
           parsed.data.until<=Date.now() || filedComments.version()!==check.version || filedComments.pending())
         return setCheck({state:"wait-uncertain"});
       comparison.current={view:parsed.data,reader};
-      setCheck({...check,clarification:parsed.data});
+      setCheck({...check,data:{...check.data,queue:undefined},clarification:parsed.data});
     } catch (error) {
       if (error instanceof BuildRequestError && (error.status===401 || error.status===403)) denyAccess();
       else if (pending.current===token) setCheck({state:"wait-uncertain"});
@@ -218,7 +218,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
           }
           if (view.advice !== "delivery") {
             if (view.advice === "outcome" || view.advice==="deferred" || (view.advice==="wait" && view.recheck)) comparison.current = { view, reader };
-            setCheck({ ...previous, state: "ready", advice: undefined, clarification: view });
+            setCheck({ ...previous, data:{...previous.data,queue:undefined},state: "ready", advice: undefined, clarification: view });
             return;
           }
           // Read the receipt through the existing preview. An earlier attempt
@@ -330,7 +330,7 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
         {check.state === "loading" && <p>Checking delivery…</p>}
         {check.state === "previewing" && <p>Checking routing advice…</p>}
         {check.state === "changed" && <p>Refresh delivery to check the latest assignment and delivery evidence.</p>}
-        {check.state === "ready" && <DeliveryResult status={check.data} comparison={comparison} advice={check.advice} />}
+        {check.state === "ready" && <DeliveryResult status={check.data} comparison={comparison} advice={check.advice} pendingWait={clarification?.advice==="deferred"} />}
         {clarification && clarification.advice !== "outcome" && <div>
           {"purpose" in clarification && <>
             <p className="font-medium">Selected purpose</p>
@@ -401,7 +401,8 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
 
 const disposition = { idea: "Idea", request: "Request", undecided: "Undecided" };
 
-function DeliveryResult({ status, comparison, advice }: {
+function DeliveryResult({ status, comparison, advice, pendingWait }: {
+  pendingWait: boolean;
   status: RoutingStatus; comparison?: ReviewNoteFeatures; advice?: OwnerRoutingPreview["advice"];
 }) {
   const { current } = status;
@@ -428,9 +429,16 @@ function DeliveryResult({ status, comparison, advice }: {
       <dt className="font-medium">Routing advice</dt>
       <dd>{describeRoutingPreview({ advice })}</dd>
     </div>}
-    <div>
+    {!pendingWait && <div>
       <dt className="font-medium">Delivery evidence</dt>
-      <dd>{describeRoutingDelivery(status)}</dd>
-    </div>
+      <dd>{status.queue ? <>
+        <p>Queue for filing change {status.queue.revision}</p>
+        {status.queue.state==="waiting" && <p>Waiting until {new Date(status.queue.until).toLocaleTimeString()}. Preview routing to cancel.</p>}
+        {status.queue.state==="cancelled" && <p>You cancelled this instruction.</p>}
+        {status.queue.state==="held" && <p>The checks stopped delivery. Preview routing to review the current options.</p>}
+        {status.queue.state==="expired" && <p>The 10-minute wait ended.</p>}
+        <p>No delivery attempt was recorded.</p>
+      </> : describeRoutingDelivery(status)}</dd>
+    </div>}
   </dl>;
 }

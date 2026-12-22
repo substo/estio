@@ -54,6 +54,36 @@ test("one owner instruction waits for its discussion, survives a restart and del
       VALUES('private-thread','run-1','a1','m1',7,'${permit.purposeDigest}')`);
   assert.equal(await receiver.authorize(permit),null);
   run("UPDATE dearbuild_destination.enrollment SET paused=false,daily_limit=20");
+  // The host can expose only these functions to the queue process.
+  run(`CREATE ROLE wait_writer NOLOGIN;
+    GRANT USAGE ON SCHEMA dearbuild_destination TO wait_writer`);
+  assert.equal(run(`SELECT has_function_privilege('wait_writer','dearbuild_destination.waiting(uuid,uuid)','EXECUTE')`),"f");
+  run(`GRANT EXECUTE ON FUNCTION dearbuild_destination.wait_window(uuid,text,boolean),
+    dearbuild_destination.waiting(uuid,uuid),dearbuild_destination.wait_summary(uuid,uuid,text),
+    dearbuild_destination.wait_once(uuid,text,uuid,uuid,text,text,integer,text,text,text,bigint,text),
+    dearbuild_destination.end_wait(uuid,uuid,text,uuid) TO wait_writer`);
+  await db.$transaction(async tx=>{
+    await tx.$executeRawUnsafe("SET LOCAL ROLE wait_writer");
+    const tableAccess=await tx.$queryRaw<{allowed:boolean}[]>`SELECT
+      has_table_privilege(oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS allowed FROM pg_class
+      WHERE relnamespace='dearbuild_destination'::regnamespace AND relkind='r'`;
+    assert.equal(tableAccess.length,4);
+    assert.ok(tableAccess.every(row=>!row.allowed));
+    const key=randomUUID(),target=randomUUID();
+    const [window]=await tx.$queryRaw<{expires:bigint}[]>`
+      SELECT dearbuild_destination.wait_window(${generation}::uuid,${signer},true) AS expires`;
+    const create=()=>tx.$queryRaw<{ok:boolean}[]>`SELECT dearbuild_destination.wait_once(
+      ${generation}::uuid,${signer},${key}::uuid,${target}::uuid,'test','test',1,repeat('a',64),
+      repeat('b',64),repeat('c',64),${window.expires},repeat('A',86)) AS ok`;
+    assert.deepEqual(await create(),[{ok:true}]);
+    assert.deepEqual(await create(),[{ok:false}]);
+    assert.deepEqual(await tx.$queryRaw`SELECT id FROM dearbuild_destination.waiting(
+      ${generation}::uuid,${target}::uuid)`,[{id:key}]);
+    assert.deepEqual(await tx.$queryRaw`SELECT dearbuild_destination.end_wait(
+      ${generation}::uuid,${key}::uuid,'accepted',gen_random_uuid()) AS ok`,[{ok:false}]);
+    assert.deepEqual(await tx.$queryRaw`SELECT dearbuild_destination.end_wait(
+      ${generation}::uuid,${key}::uuid,'cancelled',NULL) AS ok`,[{ok:true}]);
+  });
   const {POST}=await import("../../app/api/build/review-note-association/route");
   const {registerRoutingDestination,routingEntry}=await import("./routing-entry");
   const {routingHeader}=await import("./routing-clarification-api");
@@ -96,6 +126,19 @@ test("one owner instruction waits for its discussion, survives a restart and del
   }
   const defer=(reservation:string)=>post({operation:"defer",input,answer:{reservation}});
   const cancel=(id:string)=>post({operation:"cancel-wait",input,id});
+  const {POST:memory}=await import("../../app/api/build/product-memory/route");
+  const check=async()=>{
+    const response=await memory(new Request("https://estio.co/api/build/product-memory",{method:"POST",
+      headers:entry.request.headers,body:JSON.stringify({action:"read-review-note-routing",eventId})}));
+    assert.equal(response.status,200);
+    return (await response.json()).queue;
+  };
+  // An old deadline cannot be renewed by reopening the comment.
+  run(`INSERT INTO dearbuild_destination.deferred (id,generation,event,author,revision,talk,authority,session_digest,binding,expires,signature,created)
+    VALUES(gen_random_uuid(),'${generation}','${eventId}','${scope.authorId}',1,'local',repeat('a',64),repeat('b',64),repeat('c',64),
+    floor(extract(epoch FROM clock_timestamp())*1000)-5000,repeat('A',86),clock_timestamp()-interval '10 minutes')`);
+  assert.equal((await check()).state,"expired");
+  await drain();
   const before=await db.buildReviewNote.findFirstOrThrow();
   const invalid=await offer();
   assert.equal(await defer(invalid.recheck),"changed");
@@ -104,21 +147,34 @@ test("one owner instruction waits for its discussion, survives a restart and del
   busy=false;
   assert.equal(await defer(ready.reservation),"changed");
   busy=true;
+  busy=false;
+  const immediate=await post(compare);
+  const immediateOffer=await post({operation:"choose",input,answer:{choice:immediate.choices[0].choice}});
+  assert.equal(immediateOffer.advice,"suggest");
+  busy=true;
   const first=await offer();
   const waiting=await defer(first.reservation);
   assert.equal(waiting.advice,"deferred",JSON.stringify(waiting));
   assert.equal(waiting.revision,1);
   assert.ok(waiting.until>Date.now() && waiting.until<=Date.now()+600000);
   assert.equal(await defer(first.reservation),"changed");
+  busy=false;
+  assert.equal(await post({operation:"confirm",input,answer:{
+    action:"confirm-reference",confirmation:immediateOffer.confirmation}}),"held");
+  assert.equal(await db.buildRoutingAttempt.count(),0);
+  busy=true;
   assert.deepEqual(await post(compare),waiting);
+  assert.deepEqual(await check(),{state:"waiting",revision:1,until:waiting.until});
   assert.equal(await cancel(waiting.id),"cancelled");
   assert.equal(await cancel(waiting.id),"changed");
+  assert.equal((await check()).state,"cancelled");
   const next=await defer((await offer()).reservation);
   assert.equal(await cancel(waiting.id),"changed");
   active=false;
   await drain();
   active=true;
   assert.equal(await cancel(next.id),"changed");
+  assert.equal((await check()).state,"held");
   assert.equal(run("SELECT count(*) FROM dearbuild_destination.deferred_end WHERE state='held'"),"1");
 
   // Pausing, a changed purpose or sign-out must leave no reusable consent.
@@ -139,6 +195,25 @@ test("one owner instruction waits for its discussion, survives a restart and del
   assigned.response.observe=observe;
   active=true;
   assert.equal(run("SELECT count(*) FROM dearbuild_destination.deferred_end WHERE state='held'"),"4");
+  // Cancel while a worker has an outstanding metadata query. Its late
+  // idle answer has no authority to resurrect the cancelled instruction.
+  const interrupted=await defer((await offer()).reservation);
+  let entered!:()=>void,release!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const resume=new Promise<void>(resolve=>{release=resolve;});
+  assigned.response.observe=async()=>{ entered(); await resume; return assigned.metadata; };
+  const probing=drain();
+  await started;
+  assert.equal(await cancel(interrupted.id),"cancelled");
+  release();
+  await probing;
+  assigned.response.observe=observe;
+  assert.equal(await db.buildRoutingAttempt.count(),0);
+  await defer((await offer()).reservation);
+  assigned.response.observe=()=>new Promise<never>(()=>{});
+  await drain();
+  assigned.response.observe=observe;
+  assert.equal((await check()).state,"held");
   const queued=await defer((await offer()).reservation);
   assert.equal(queued.advice,"deferred");
   await assert.rejects(db.$executeRawUnsafe("DELETE FROM dearbuild_destination.deferred"),/append only/);
@@ -161,6 +236,7 @@ test("one owner instruction waits for its discussion, survives a restart and del
   assert.equal(await cancel(queued.id),"changed");
   assert.equal(await post({operation:"recover",eventId}),"confirmed");
   assert.equal(await db.buildRoutingReceipt.count(),1);
+  assert.equal(await check(),undefined);
   assert.deepEqual(await db.buildReviewNote.findFirstOrThrow(),before);
   assert.equal(await db.buildJob.count(),0);
   assert.equal(network.mock.callCount(),0);

@@ -61,7 +61,6 @@ export function reviewHandoff(readers:ClarificationReaders,destination:Condition
       // This callback belongs to one confirmation, never to the shared view.
       const committed:{release?:()=>Promise<void>}={};
       const staged=await stageRoutingReference(entry.request,operation,expected,async tx=>{
-        if(await pending?.(tx,eventId)) return false;
         const current=await currentRoutingSelection(tx,event,authorId);
         if(!current || current.disposition!=="request" || current.selection.revision!==classificationRevision) return false;
         const work=await projectRoutingWork(tx,event,current.selection);
@@ -80,7 +79,7 @@ export function reviewHandoff(readers:ClarificationReaders,destination:Condition
         if(!result || !currentEvidence() || Date.now()>=expires) return false;
         if(result!==true) committed.release=result.release;
         return true;
-      });
+      },pending);
       if(!staged) return "held";
       if(!committed.release) return "queued";
       // From this point on the attempt is durable. Even if the connection

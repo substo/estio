@@ -317,7 +317,8 @@ for (const [width,pilot,scenario] of [
       await delivery.getByText(/Queue status unknown/).waitFor();
       await press("Refresh delivery");
       await call(page,index,memory,request);
-      await reply(page,index++,200,status());
+      await reply(page,index++,200,{...status(),queue:{state:"waiting",revision:1,until:queued.until}});
+      await delivery.getByText(/Preview routing to cancel/).waitFor();
       await delivery.getByText("Current assignment at last check").waitFor();
       await press("Preview routing");
       await send(index,{operation:"compare",input});

@@ -19,8 +19,15 @@ export const routingDelivery = z.union([
   }).strict(),
 ]);
 
-const status = z.object({ eventId: routingStatusRequest.shape.eventId, current, delivery: routingDelivery }).strict()
-  .refine(({ current, delivery }) => {
+export const waitingStatus = z.object({
+  revision, state:z.enum(["waiting","cancelled","held","expired"]),
+  until:z.number().int().positive().safe().max(8640000000000000),
+}).strict();
+const status = z.object({ eventId: routingStatusRequest.shape.eventId, current, delivery: routingDelivery,
+  queue:waitingStatus.optional() }).strict()
+  .refine(({ current, delivery, queue }) => {
+    if (queue && (!current || queue.revision>current.revision || delivery.state!=="unknown" ||
+        delivery.reason==="inconsistent")) return false;
     if (delivery.state === "unknown") return true;
     if (!current) return false;
     return delivery.relation === "superseded" ? delivery.classificationRevision < current.revision :

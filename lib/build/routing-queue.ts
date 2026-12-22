@@ -63,19 +63,15 @@ export function routingQueue(receiver:TransactionalReceiver,policy:QueuePolicy,r
 
   async function outstanding(tx:Tx,event:string) {
     const [row]=await tx.$queryRaw<Row[]>`
-      SELECT d.* FROM dearbuild_destination.deferred d
-      WHERE generation=${generation}::uuid AND event=${event}::uuid
-        AND expires>extract(epoch FROM clock_timestamp())*1000
-        AND NOT EXISTS (SELECT FROM dearbuild_destination.deferred_end e WHERE e.id=d.id)
-      ORDER BY created DESC LIMIT 1`;
+      SELECT * FROM dearbuild_destination.waiting(${generation}::uuid,${event}::uuid)`;
     return row;
   }
 
   async function snapshot(tx:Tx,r:Row) {
     if(!allowed(r) || await tx.buildRoutingAttempt.findFirst({where:{projectId,eventId:r.event},select:{sequence:true}})) return;
-    const gate=await tx.$queryRaw<unknown[]>`SELECT 1 FROM dearbuild_destination.enrollment
-      WHERE generation=${generation}::uuid AND signer=${signer} AND NOT paused FOR SHARE`;
-    if(gate.length!==1) return;
+    const [gate]=await tx.$queryRaw<{expires:bigint|null}[]>`
+      SELECT dearbuild_destination.wait_window(${generation}::uuid,${signer},false) AS expires`;
+    if(!gate?.expires) return;
     const event={projectId,editionKey,eventId:r.event} as const;
     const {versions,note}=await deferredOwner(tx,r.author,r.event);
     if(hash(JSON.stringify(versions))!==r.authority) return;
@@ -113,22 +109,20 @@ export function routingQueue(receiver:TransactionalReceiver,policy:QueuePolicy,r
        comparison.basis.input.snapshot.classificationRevision!==input.classificationRevision) return null;
     return owner.run(input.eventId,true,async(tx,_note,author,project)=>{
       if(author!==comparison.authorId || project!==projectId || await outstanding(tx,input.eventId)) return null;
-      const [gate]=await tx.$queryRaw<{expires:bigint}[]>`
-        SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint+600000 AS expires
-        FROM dearbuild_destination.enrollment WHERE generation=${generation}::uuid AND signer=${signer} AND NOT paused
-          AND (SELECT count(*) FROM dearbuild_destination.deferred WHERE generation=${generation}::uuid
-            AND created>clock_timestamp()-interval '24 hours') < daily_limit FOR SHARE`;
-      if(!gate) return null;
+      const [gate]=await tx.$queryRaw<{expires:bigint|null}[]>`
+        SELECT dearbuild_destination.wait_window(${generation}::uuid,${signer},true) AS expires`;
+      if(!gate?.expires) return null;
       const data={id:randomUUID(),generation,event:input.eventId,author,talk:talkId,revision:input.classificationRevision,
         session_digest:sessionDigest(comparison.sessionId),authority:hash(JSON.stringify(comparison.basis.authority)),
         binding:routingPermitDigest(permit(author,comparison.basis,item)),expires:gate.expires};
       const signature=sign(null,bytes(data),policy.signing).toString("base64url");
       const state=await snapshot(tx,{...data,signature});
       if(!state || !same(item.assignment,state.item.assignment)) return null;
-      await tx.$executeRaw`INSERT INTO dearbuild_destination.deferred
-        (id,generation,event,author,talk,revision,session_digest,authority,binding,expires,signature)
-        VALUES (${data.id}::uuid,${generation}::uuid,${data.event}::uuid,${author},${talkId},${data.revision},
-          ${data.session_digest},${data.authority},${data.binding},${data.expires},${signature})`;
+      const [saved]=await tx.$queryRaw<{ok:boolean}[]>`
+        SELECT dearbuild_destination.wait_once(${generation}::uuid,${signer},${data.id}::uuid,${data.event}::uuid,
+          ${author},${talkId},${data.revision}::integer,${data.session_digest},${data.authority},${data.binding},
+          ${data.expires},${signature}) AS ok`;
+      if(!saved?.ok) return null;
       if(!state.fresh()) throw new Error("Queue enrollment changed");
       return {advice:"deferred" as const,id:data.id,until:Number(data.expires),revision:data.revision};
     });
@@ -149,8 +143,9 @@ export function routingQueue(receiver:TransactionalReceiver,policy:QueuePolicy,r
   }
 
   async function finish(tx:Tx,row:Row,state:"held"|"cancelled"|"accepted",attempt?:string){
-    await tx.$executeRaw`INSERT INTO dearbuild_destination.deferred_end(id,state,attempt)
-      VALUES (${row.id}::uuid,${state},${attempt??null}::uuid)`;
+    const [saved]=await tx.$queryRaw<{ok:boolean}[]>`
+      SELECT dearbuild_destination.end_wait(${generation}::uuid,${row.id}::uuid,${state},${attempt??null}::uuid) AS ok`;
+    if(!saved?.ok) throw new Error("Wait already resolved");
   }
   async function locked(row:Row,run:(tx:Tx)=>Promise<void>){
     await db.$transaction(async tx=>{
@@ -168,11 +163,18 @@ export function routingQueue(receiver:TransactionalReceiver,policy:QueuePolicy,r
     const before=await read();
     if(!before) return locked(row,tx=>finish(tx,row,"held"));
     const {item,scope}=before;
-    const availability=await inspectTalkDestination(item.local,row.talk,async a=>{
+    const inspect=inspectTalkDestination(item.local,row.talk,async a=>{
       const state=await read();
       if(!state || !same(a,state.item.assignment)) throw new Error("Assignment changed");
       return state.inspection;
     },item.probe);
+    // A missing metadata reply must not stall every other owner. This deadline
+    // wraps only the observation. Never race an append against a timer.
+    let timer:ReturnType<typeof setTimeout> | undefined;
+    const timeout=new Promise<"unavailable">(resolve=>{
+      timer=setTimeout(()=>resolve("unavailable"),5000);
+    });
+    const availability=await Promise.race([inspect,timeout]).finally(()=>clearTimeout(timer));
     if(availability==="busy") return;
     if(availability!=="idle") return locked(row,tx=>finish(tx,row,"held"));
     const grant=await destination.authorize(scope);
@@ -203,15 +205,19 @@ export function routingQueue(receiver:TransactionalReceiver,policy:QueuePolicy,r
 
   async function drain() {
     if(!live()) return;
-    const rows=await db.$queryRaw<Row[]>`SELECT d.* FROM dearbuild_destination.deferred d
-      WHERE generation=${generation}::uuid AND expires>extract(epoch FROM clock_timestamp())*1000
-        AND NOT EXISTS (SELECT FROM dearbuild_destination.deferred_end e WHERE e.id=d.id)
-      ORDER BY created LIMIT 100`;
+    const rows=await db.$queryRaw<Row[]>`SELECT * FROM dearbuild_destination.waiting(${generation}::uuid,NULL)`;
     for(const row of rows) {
       if(!live()) return;
       try { await deliver(row); }
       catch { await locked(row,tx=>finish(tx,row,"held")); }
     }
   }
-  return {defer,status,drain,pending:async(tx:Tx,event:string)=>!!await outstanding(tx,event)};
+  async function summary(tx:Pick<Tx,"$queryRaw">,event:string,author:string) {
+    if(!live()) return;
+    const [row]=await tx.$queryRaw<{revision:number;state:string;until_ms:bigint}[]>`
+      SELECT * FROM dearbuild_destination.wait_summary(${generation}::uuid,${event}::uuid,${author})`;
+    if(!row || !live() || row.state==="accepted") return;
+    return {state:row.state,revision:row.revision,until:Number(row.until_ms)};
+  }
+  return {defer,status,drain,summary,pending:async(tx:Tx,event:string)=>!!await outstanding(tx,event)};
 }

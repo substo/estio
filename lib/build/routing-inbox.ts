@@ -228,12 +228,15 @@ export async function recoverRoutingReceipt(request: Request, eventId: string, a
 // Both the inbox and the conditional destination must commit in the same
 // transaction. Never call a remote sender or infer acceptance from a timeout.
 export async function stageRoutingReference(request: Request, raw:unknown, authority:string,
-  stage:(tx:Tx)=>Promise<boolean>) {
+  stage:(tx:Tx)=>Promise<boolean>,pending?:(tx:Tx,event:string)=>Promise<boolean>) {
   const op=attemptOperation.parse(raw);
   if(op.history!=="verified-unsent" || op.attempt.previousReceiptId!==null) return false;
   const run=await pinRoutingOwner(request,"stage");
   return run(op.eventId,true,async(tx,note,author,project,current)=>{
     if(current!==authority) throw new BuildForbidden();
+    // A competing busy instruction is a normal conflict. Check it before
+    // inserting an attempt, so it cannot produce a false access denial.
+    if(await pending?.(tx,op.eventId)) return false;
     return firstReference(tx,note,author,project,op,stage);
   });
 }

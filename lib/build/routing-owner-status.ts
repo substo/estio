@@ -4,7 +4,8 @@ import { BuildForbidden } from "./project-access";
 import { AssociationConflict, associationEvidenceDigest, type AssociationScope } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
 import { withLibraryReviewNote, type ReviewHistoryEntry, type SavedNote } from "./review-note-history";
-import type { RoutingStatus } from "./routing-owner-status-api";
+import { ownerRoutingEnabled } from "./owner-filing-access";
+import { waitingStatus, type RoutingStatus } from "./routing-owner-status-api";
 
 type Tx = Pick<Prisma.TransactionClient, "$queryRaw">;
 type Choice = Pick<BuildReviewNoteAssociation, "revision" | "expectedRevision" | "authorId" | "editionKey" |
@@ -93,7 +94,13 @@ export async function currentRequest(tx: Tx, scope: AssociationScope, note: Save
 }
 
 export function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry) {
-  return withRoutingStatus(eventId, entry, async (_tx, _scope, _recordedAt, status) => status);
+  return withRoutingStatus(eventId, entry, async (tx, scope, _recordedAt, status) => {
+    if (!ownerRoutingEnabled() || !status.current || status.delivery.state!=="unknown" ||
+        status.delivery.reason==="inconsistent") return status;
+    const queue=(await import("./routing-entry")).routingEntry()?.queue;
+    const latest=await queue?.summary(tx,eventId,scope.authorId);
+    return latest ? {...status,queue:waitingStatus.parse(latest)} : status;
+  });
 }
 
 // Keep any advisory read in the same author snapshot as the full comparison
