@@ -6,7 +6,7 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
-[Owner decisions and goals](2026-12-22-dearbuild/product-rules.md) can start in Product or an answered chat linked to the exact product revision. The owner reviews the wording before approval. Corrections preserve earlier versions. A general question can suggest the current product. Selecting it leaves the original conversation unlinked. The new write permission stays off.
+[Owner decisions and goals](2026-12-22-dearbuild/product-rules.md) can start in Product or an answered chat linked to the exact product revision. The owner reviews the wording before approval. Corrections preserve earlier versions. A general question can suggest the current product. Selecting it leaves the original conversation unlinked. The new write permission stays off. [Playbook](2026-12-22-dearbuild/product-rules.md#check-the-source-in-playbook) rechecks the approved revision before showing its reason and source feedback.
 
 [Release changes in Work, Product and Chats](2026-12-21-dearbuild/change-history.md#exclusions-and-returns--22-december-2026) show when a release dropped or restored a task commit. The original checks stay with the edit. The latest release still needs a separate behavior check.
 

@@ -45,3 +45,15 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 ```
 
 At `0a08af635`, all 187 checks in 23 test files passed without skips. Strict TypeScript passed for 271 changed files and their imports, excluding the root instrumentation entry. An earlier dashboard run timed out during the transition from Saved comments to Settings. The rerun passed alone. The fixture now waits for the dialog to close. Both the 169-test and 187-test runs passed after this change. Live access remains unverified.
+
+## Check the source in Playbook
+
+Open **Playbook** and select **View reason and feedback** below a recent decision or goal. The owner sees the reason for the accepted revision and its original project feedback. If both texts and reasons match, the view states this once. Private Library observations stay separate.
+
+The Playbook request can include `x-dearbuild-playbook-sources: v1`. The response adds the confirmed Product target, journal position and accepted revision to each supported rule. The list omits the private author, record IDs, original feedback and reasons. Older clients receive their existing response.
+
+Opening the source uses one authorized Product memory read at the saved position. The browser checks the target, revision, accepted time, type, text, active status and feedback reference against that snapshot. A correction after the list loaded can prevent display. Select **Refresh** to read the new list. An already open result is a snapshot. Close and reopen it to check again. Changing editions closes the source. Reading requires no permission to edit.
+
+The final Playbook run on `6f6a34bcf` passed all 187 checks in 23 files with zero skips. Strict TypeScript passed for 273 changed files and imports, excluding root instrumentation. The phone journey held an earlier list during a correction, withheld its obsolete reason on open, refreshed to revision 4 and cleared the source when the edition changed. The handler test confirmed the legacy list shape and rejected a different edition in the source target.
+
+The [compiled listener test](../2026-12-21-dearbuild/full-application.md#owner-rules-and-playbook-sources--22-december-2026) exercised anonymous requests. It made no production calls.

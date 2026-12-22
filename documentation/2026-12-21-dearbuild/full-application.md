@@ -82,3 +82,9 @@ The clean application sources at `dd1214b7c` built in a private archive. The bui
 The test used temporary PostgreSQL and synthetic settings. The listener fixture applies the chat migrations only. The [ingress checks](reported-runtime.md#direct-intake-verification) exercise Review separately. No production service, DNS record, proxy, signing key, database grant or Mac installation changed.
 
 The Next build skips type validation. A separate TypeScript check passed for 253 changed sources and imports with an isolated Prisma client. It excluded the standalone instrumentation entry, which the build compiled. The earlier repository-wide diagnostics remain unresolved. Existing warnings include the dynamic protobuf import, old Browserslist data and Node test loader deprecation. The synthetic environment omitted live viewing-session and provider secrets. Never deploy this test artifact.
+
+## Owner rules and Playbook sources · 22 December 2026
+
+The isolated build of `df35adf30c2d594c945cbb43c3ce64c961b0990d` generated all 103 static pages. The [compiled listener](../../tests/dearbuild-built/relay.smoke.ts) enabled the pilot setup and owner rule settings only in its temporary child process. Anonymous requests for Playbook sources, rule review, rule approval and receipt lookup returned private HTTP 403 responses with no record data. The memory journal stayed empty. The relay preflight and heartbeat passed. No task, conversation or job started.
+
+The runner removed the archive and database. The build skipped type validation as configured. The separate [focused checks](../2026-12-22-dearbuild/product-rules.md) cover the edited application code. The existing protobuf import warning, old Browserslist data and Node loader deprecation remain. This test does not establish a signed-in production result. It produced no deployable artifact.

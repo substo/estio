@@ -79,12 +79,21 @@ The combined [question tests](task-questions.md) and library-check.db.test.ts pa
 
 ## Access switches
 
-The owner dashboard retains lookup-only authority. The switches below require server configuration. They default to off.
+The pilot uses `DEARBUILD_OWNER_LOOKUP_ONLY=1`. Its standard Build commands stay closed. Each extra action needs its own server permission and a fresh owner check. The table covers the private pilot only. A setting marked as a dependency does not enable its dependent actions by itself.
 
 | Switch | Additional ability | Existing limits |
 | --- | --- | --- |
+| DEARBUILD_OWNER_PILOT_SETUP_ENABLED | Confirm the pilot catalog and explicitly approve a pilot suggestion | Requires the sole eligible owner. It cannot authorize a task. |
+| DEARBUILD_OWNER_PRODUCT_RULES_ENABLED | [Write or correct a decision or goal](../2026-12-22-dearbuild/product-rules.md) | Requires pilot setup. Only owner-authored records in one edition are eligible. Disable this permission to stop direct writes. |
+| DEARBUILD_OWNER_CHAT_ENABLED | Ask AI in DearBuild | Requires the [Mac relay and its own configuration](relay-rollout.md). Task execution and publishing have separate controls. |
 | DEARBUILD_OWNER_HISTORY_ENABLED | Open the author's original Studio Library comments | Requires the production review environment and enrolled owner. No writes. |
+| DEARBUILD_OWNER_REPORTED_ENABLED | Submit a reviewer-reported Library selection | Requires history, [capture settings, independent evidence and admission](reported-runtime.md#operator-controls). |
+| DEARBUILD_OWNER_FILING_ENABLED | File, correct or remove an assignment | Requires history and the separate filing key. No capture permission. |
+| DEARBUILD_OWNER_PIN_CORRECTIONS_ENABLED | [Reattach or restore a pin](../2026-12-22-dearbuild/pin-correction.md) | Requires filing. It preserves the original selection. |
+| DEARBUILD_OWNER_GUIDANCE_ENABLED | Share a separately written proposal and review it | Requires filing and the [guidance service](guidance-runtime.md). Approving a proposal requires a second explicit action. |
 | DEARBUILD_OWNER_ROUTING_READ_ENABLED | Check delivery and preview advice | Requires the history switch and the same original author. No send or permission to act. |
+| DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED | Record owner feedback on routing | Requires filing and routing reads. No delivery permission. |
+| DEARBUILD_OWNER_ROUTING_WRITE_ENABLED | Request [conditional delivery](conditional-routing.md) | Requires filing, routing reads and a separately enrolled receiver. Keep closed without independent destination evidence. |
 | DEARBUILD_OWNER_COMPARISON_ENABLED | Compare two authorized Product observations | Requires the existing server-selected pair and verification key. No behavioral claim. |
 
 The full operator workspace can replace daily rotation with one evidence question. Choose a watched GitHub repository linked to a page and confirmed feature. The owner gives a specific question. All Build administrators can see it. No model runs on configuration. The existing worker must have read-only review capability, current capacity and an approved profile. The queue must be active.
