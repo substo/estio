@@ -6,7 +6,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { executionChecks, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -98,7 +98,7 @@ export function TaskReport({ w, change, outdated, comparison, retryFullRequest }
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-form-muted">Why</dt><dd>{result.why}</dd>
         <dt className="text-form-muted">How</dt><dd>{result.how}</dd>
-        <dt className="text-form-muted">Checks</dt><dd>{result.checks}</dd>
+        <dt className="text-form-muted">{w.stage==="plan" && result.ok ? "Planned checks" : "Checks"}</dt><dd>{result.checks}</dd>
       </dl>
       {w.stage === "plan" && result.ok && <div className="space-y-3 border-t border-form-line pt-3">
         <h4 className="font-semibold">{w.options.mode === "review" ? "Proposed plan and models" : "Implementation plan and models"}</h4>
@@ -190,9 +190,15 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
   if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
   const available = choices.includes(w.options.models.plan);
   const latest=thread.turns.at(-1);
+  const failedChecks = w.stage==="verify" && w.result?.ok===false && latest?.status==="answered"
+    ? executionChecks(thread.turns.slice(0,-1), w) : undefined;
   const unsentWork = stopped && latest?.canReplan && (w.stage === "implement" || w.stage === "verify");
   if (!editing) return <div className="space-y-2">
     {action}
+    {failedChecks && <details className="text-sm [overflow-wrap:anywhere]">
+      <summary className="cursor-pointer">Compare with planned checks</summary>
+      <p className="whitespace-pre-wrap pt-1">{failedChecks}</p>
+    </details>}
     {unsentWork && <>
       <p className="text-sm">Keep the original request and check any completed work. Review the new plan before edits. Automatic push stays off.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
@@ -264,6 +270,10 @@ function HandoffSummary({ thread, proof, deploying }: {
       <ul className="list-disc space-y-1 pl-4">{earlier.map((edit,i) =>
         <li key={i}>{edit.what} · <code>{edit.head.slice(0,12)}</code></li>)}</ul>
     </details>}
+    {proof.planned && <div>
+      <p className="font-semibold">Planned checks</p>
+      <p className="whitespace-pre-wrap">{proof.planned}</p>
+    </div>}
     <p><strong>{proof.fresh ? "Fresh reviewer" : "Verification"} · {routeLabel(proof.route)}</strong></p>
     <p className="whitespace-pre-wrap">{proof.checks}</p>
     {!deploying ? <>
@@ -300,6 +310,8 @@ function NextAction({ w, choices, disabled, submit, decline, thread, directOnly 
   const model = picked ?? ("route" in next ? next.route : w.route);
   const deploying = next.stage === "ship";
   const proof = deploying ? releaseCheck(thread.turns) : next.stage === "push" ? pushCheck(thread.turns) : undefined;
+  if (proof && w.modelPlan && !proof.planned)
+    return <p role="status">The plan does not match the verified steps. Refresh the conversation before continuing.</p>;
   if (next.stage === "push" && (!proof || proof.head !== next.head))
     return <p role="status">Implementation and verification records do not match. Push is unavailable.</p>;
   if (deploying && (!proof || proof.head !== next.head))

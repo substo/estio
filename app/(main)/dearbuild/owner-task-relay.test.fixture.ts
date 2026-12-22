@@ -57,10 +57,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   if (recovery) {
     const [plan, edit, verify] = results;
     results.splice(1,2,
-      {...plan, what:"Plan a labelled phone layout", steps:[{title:"Use a table and phone rows",difficulty:"standard"}]},
+      {...plan, what:"Plan a labelled phone layout", checks:"Compare desktop table and phone rows.", steps:[{title:"Use a table and phone rows",difficulty:"standard"}]},
       {...edit,what:"Added phone rows alongside the table"},
       {...verify,ok:false,what:"Phone rows lack labels",checks:"The label check failed."},
-      {...plan,what:"Repair missing labels",steps:[{title:"Label the phone rows",difficulty:"standard"}]},
+      {...plan,what:"Repair missing labels",checks:"Check each phone label and the original table.",steps:[{title:"Label the phone rows",difficulty:"standard"}]},
       {...edit,what:"Added phone labels"},
       {...verify,what:"Checked the repaired layout",checks:"The label and table checks passed."});
   }
@@ -117,6 +117,14 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
         assert.ok(count<results.length);
         sent.push({model:selection.model,effort:selection.options.reasoningEffort,message:String(args.message)});
         const stage = stages[count];
+        if (stage === "implement" || stage === "verify") {
+          const currentPlan = results[stages.lastIndexOf("plan",count)];
+          const data = sent[count].message.split("\n").find(line=>line.includes(currentPlan.checks));
+          assert.ok(data);
+          assert.deepEqual(JSON.parse(data), stage === "verify" ? {checks:currentPlan.checks} :
+            {step:currentPlan.steps[0].title,checks:currentPlan.checks});
+          assert.doesNotMatch(sent[count].message,/The label check failed|Checked the fixture diff/);
+        }
         if (stage==="plan" && automatic) {
           assert.match(String(args.message), /delegate=false for every step/);
           assert.doesNotMatch(String(args.message), /delegate=true/);
@@ -339,6 +347,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
       assert.equal(await poll(),false);
       await page.clock.runFor(3500);
       await button("Explain and replan").waitFor();
+      const comparison = page.locator("details").filter({has:page.getByText("Compare with planned checks",{exact:true})});
+      await comparison.locator("summary").press("Enter");
+      await comparison.getByText(results[1].checks,{exact:true}).waitFor();
+      assert.ok(!(await comparison.innerText()).includes(results[0].checks));
       assert.equal(await button("Push task branch").count(),0);
       assert.equal(await button("Request deployment").count(),0);
       const rejected = git("-C",tree,"rev-parse","HEAD");
@@ -493,6 +505,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     assert.equal(allTurns[4].workflow?.head,allTurns[2].workflow?.head);
     assert.notEqual(allTurns[4].workflow?.head,allTurns[5].workflow?.head);
     const summary=page.getByRole("region",{name:"Push review"});
+    await summary.getByText(results[4].checks,{exact:true}).waitFor();
+    assert.ok(!(await summary.innerText()).includes(results[1].checks));
     await summary.getByText("Earlier edits in this task (1)").press("Enter");
     await summary.getByText(allTurns[2].workflow!.head!.slice(0,12),{exact:true}).waitFor();
     assert.ok((await summary.innerText()).includes(allTurns[5].workflow!.head!.slice(0,12)));

@@ -203,6 +203,36 @@ export function taskBranch(conversation: string) { return "t3/dearbuild-" + conv
 // Use the last uninterrupted implementation sequence. A revision or another
 // attempt must never borrow a previous verification or push receipt.
 type Receipt = { status: string; workflow?: Workflow | null };
+
+// Only the uninterrupted plan and its own edits describe the checks for
+// this step. A revised plan can reuse a checkout and a comparison base.
+export function executionChecks(previous: readonly Receipt[], task: Workflow) {
+  if (task.stage !== "implement" && task.stage !== "verify") return;
+  const edits = task.stage === "verify" ? task.steps.length : task.index;
+  if (!task.base || !task.head || !task.steps.length || previous.length < edits + 1 ||
+      task.index !== (task.stage === "verify" ? edits - 1 : edits) || task.index >= task.steps.length) return;
+  const sequence = previous.slice(-edits - 1);
+  const plan = sequence[0].workflow;
+  if (plan?.stage !== "plan" || !plan.result?.ok || !validatePlan(plan, plan.result) ||
+      JSON.stringify(plan.result.steps) !== JSON.stringify(plan.steps) ||
+      JSON.stringify(plan.result.modelPlan) !== JSON.stringify(plan.modelPlan)) return;
+  for (const [i, receipt] of sequence.entries()) {
+    const w = receipt.workflow;
+    if (receipt.status !== "answered" || !w || !w.head || w.base !== task.base ||
+        w.guidance?.version !== task.guidance?.version ||
+        JSON.stringify(w.steps) !== JSON.stringify(task.steps) ||
+        JSON.stringify(w.modelPlan) !== JSON.stringify(task.modelPlan) ||
+        JSON.stringify(w.options) !== JSON.stringify(task.options) ||
+        (i > 0 && (w.stage !== "implement" || w.index !== i - 1))) return;
+    const command = nextCommand(w);
+    const next = sequence[i + 1]?.workflow ?? task;
+    if (!command || command.stage !== next.stage || !("route" in command) ||
+        (w.modelPlan && command.route !== next.route)) return;
+  }
+  if (sequence.at(-1)?.workflow?.head !== task.head) return;
+  return plan.result.checks;
+}
+
 function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
   const last = turns.at(-1)?.workflow;
   const afterEdits = stage === "ship" ? 2 : 1;
@@ -222,7 +252,8 @@ function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
       edits.some((w,i) => w.stage !== "implement" || w.index !== i || !w.head ||
         (last.modelPlan && w.route !== last.modelPlan.steps[i].route) ||
         nextCommand(w)?.stage !== (i === edits.length - 1 ? "verify" : "implement"))) return;
-  return { head: last.head, base: last.base, edits: edits.map(w => w.result!),
+  const planned = executionChecks(turns.slice(0,-afterEdits), verified);
+  return { head: last.head, base: last.base, edits: edits.map(w => w.result!), ...(planned && {planned}),
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
 }
 export function pushCheck(turns: readonly Receipt[]) {

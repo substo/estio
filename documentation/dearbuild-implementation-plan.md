@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Planned checks in Ask AI](2026-12-23-dearbuild/plan-checks.md) follow the current plan into each implementation step and verification. The owner can compare the plan with a failed check or review the reported results before push and deployment. Corrections replace the planned checks after fresh approval.
+
 [Watched-source findings](2026-12-23-dearbuild/research-findings.md) show one dated observation, its limits and the supporting files in Work. Research cannot file an implementation proposal or change a page description. The local candidate requires a compatible read-only CLI worker.
 
 [Find latest plan from this filing](2026-12-22-dearbuild/library-feature-work.md#find-the-plan-started-from-a-filing) opens the Ask AI task the owner started from a saved request. The filing revision and first task turn must match. Existing plans have no backfilled links. This change requires an additive migration and remains local.

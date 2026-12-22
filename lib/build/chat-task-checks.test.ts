@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { advance, defaults, executionChecks, nextCommand, pushCheck, releaseCheck,
+  routeIds, workflow, type Report, type Workflow } from "./chat-task";
+
+const first = "a".repeat(40);
+const tests = "Check both layouts and keyboard focus.";
+const result: Report = {
+  ok:true, what:"Responsive table", why:"Keep labels visible", how:"Wrap the actions", checks:tests,
+  steps:[{title:"Wrap actions",difficulty:"easy"},{title:"Update help",difficulty:"standard"}],
+  modelPlan:{
+    steps:[{route:"sol-low",delegate:false,reason:"One wrapper"},{route:"astra-low",delegate:true,reason:"Help copy"}],
+    verify:{route:"sol-high",reason:"Check both widths"},
+  },
+};
+const task = workflow.parse({
+  stage:"plan",options:{models:defaults,execution:"adaptive",mode:"review",push:false},
+  candidates:routeIds,index:0,route:"sol-medium",steps:result.steps,modelPlan:result.modelPlan,
+  base:first,head:first,result,automatic:false,
+});
+const receipt = (w:Workflow) => ({status:"answered",workflow:w});
+const complete = (w:Workflow,head:string) => workflow.parse({
+  ...w,head,delegation:w.stage==="implement" && w.index===1 ? "confirmed":undefined,
+  result:{...result,modelPlan:undefined,steps:[],checks:"Ran the checks."},
+});
+const edit = advance(nextCommand(task)!,task);
+const edited = complete(edit,"b".repeat(40));
+const second = advance(nextCommand(edited)!,edited,true);
+const changed = complete(second,"c".repeat(40));
+const verify = advance(nextCommand(changed)!,changed,true);
+const verified = complete(verify,changed.head!);
+const pushed = complete(advance(nextCommand(verified)!,verified),changed.head!);
+const sequence = [task,edited,changed].map(receipt);
+
+test("the plan supplies checks through two edits, verification and both owner reviews",()=>{
+  assert.equal(executionChecks([receipt(task)],edit),tests);
+  assert.equal(executionChecks(sequence.slice(0,2),second),tests);
+  assert.equal(executionChecks(sequence,verify),tests);
+  const done = [...sequence,receipt(verified)];
+  assert.equal(pushCheck(done)?.planned,tests);
+  assert.equal(releaseCheck([...done,receipt(pushed)])?.planned,tests);
+  assert.equal(releaseCheck([...done,receipt(pushed)])?.checks,"Ran the checks.");
+  assert.equal(executionChecks(sequence,pushed),undefined);
+  assert.equal(executionChecks([],task),undefined);
+});
+
+test("only the current uninterrupted plan can supply checks",()=>{
+  const older = receipt({...task,result:{...result,checks:"Earlier request"}});
+  assert.equal(executionChecks([older,...sequence],verify),tests);
+  for (const bad of [
+    sequence.slice(1),[...sequence,older],sequence.toReversed(),
+    [receipt({...task,paused:true}),...sequence.slice(1)],
+    [receipt({...task,result:{...result,steps:result.steps.slice(1)}}),...sequence.slice(1)],
+    [receipt({...task,base:"e".repeat(40)}),...sequence.slice(1)],
+    [sequence[0],{...sequence[1],status:"uncertain"},sequence[2]],
+    [sequence[0],receipt({...edited,route:"astra-high"}),sequence[2]],
+    [sequence[0],receipt({...edited,steps:[]}),sequence[2]],
+    [sequence[0],sequence[1],receipt({...changed,delegation:"unconfirmed"})],
+    [sequence[0],sequence[1],receipt({...changed,head:first})],
+  ]) assert.equal(executionChecks(bad,verify),undefined);
+  assert.equal(executionChecks(sequence,{...verify,index:0}),undefined);
+  assert.equal(executionChecks(sequence,{...verify,route:"sol-low"}),undefined);
+});
