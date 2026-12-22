@@ -18,6 +18,18 @@ If the reply is lost, use **Check receipt** in the same editor. This action can 
 
 A correction can stop an earlier plan. [Compare the changed rules](../2026-12-21-dearbuild/task-questions.md#compare-approved-rules-before-replanning) before requesting a revised plan.
 
+## Preview the AI briefing
+
+Check **AI briefing preview** before you approve a decision, goal or correction. It uses the selected product and edition. It does not call a model or save a draft.
+
+- If the rule fits, a later request still checks the current product, permissions, approved records and work.
+- If the rule would be omitted, review the text and reason for private details, instructions or excessive length. Edit the draft before approval.
+- A new rule can displace an existing rule. The preview shows the number of other approved rules that would be missing. Each journal contributes at most eight complete entries. The prompt has its own byte limit.
+- If the next three events would exceed the 256-event history limit, the reader cannot load that journal. Approval does not expand the limit.
+- When the shared journal has an approved rule, an edition rule can put tasks on hold. [Review both sets together](../2026-12-21-dearbuild/task-questions.md#review-shared-and-edition-rules-together) only if the task can meet all the rules.
+
+The [preview](../../lib/build/pilot/rule-impact.ts) inserts the proposed acceptance into an in-memory copy in stable record order. It uses the same original feedback, revision numbers, citation lengths, filters and active work as an explicit briefing. Only the proposed entry’s status, shared rule indicator and other omission count return with the draft. The preview cannot predict a future search match or prove that a model will follow a rule.
+
 ## Access and storage
 
 The existing private Estio pilot setup POST handles three new actions. The page and handler require all three server settings.
@@ -30,7 +42,7 @@ Enabling the last setting grants a new write capability. Keep it off pending own
 
 The handler validates the existing session, sole active pilot owner, Estio administrator, target name, kind, ID, revision and edition. The owner supplies up to 4,000 characters in each field. The request accepts no chat, approval or comment reference. The server does not accept a shared target. Pilot proposals and private comment submissions retain their separate approval paths.
 
-- `review-rule` reads the edition journal and applicable shared journal under the project and subject locks. The review version covers the owner, account, draft and journals. A changed review requires a fresh comparison.
+- `review-rule` reads the edition journal and applicable shared journal under the project and subject locks. The review version covers the owner, account, draft, journals and briefing impact. The server checks that impact again before writing. A changed review requires a fresh comparison.
 - `approve-rule` checks the same facts again. A single transaction appends the original feedback, proposal and acceptance. A correction appends feedback, edit and supersession. Each operation uses an immutable request ID. The server rechecks access before commit.
 - `check-rule` validates the complete original request and all three committed events. It reports whether the acceptance remains current. A profile change invalidates a pending approval. A fresh authorized session with the same membership can recover a committed receipt.
 
@@ -59,3 +71,16 @@ Opening the source uses one authorized Product memory read at the saved position
 The final Playbook run on `6f6a34bcf` passed all 187 checks in 23 files with zero skips. Strict TypeScript passed for 273 changed files and imports, excluding root instrumentation. The phone journey held an earlier list during a correction, withheld its obsolete reason on open, refreshed to revision 4 and cleared the source when the edition changed. The handler test confirmed the legacy list shape and rejected a different edition in the source target.
 
 The [compiled listener test](../2026-12-21-dearbuild/full-application.md#owner-rules-and-playbook-sources--22-december-2026) exercised anonymous requests. It made no production calls.
+## Verify the briefing preview
+
+At `cbd7a7ba2`, 210 checks in 28 files passed with zero skips. They used five isolated Prisma clients. Strict TypeScript passed for 282 changed files and imports, excluding instrumentation.ts. These checks overlap earlier runs.
+
+The [owner test](../../app/%28main%29/dearbuild/owner-product-rules.browser.test.ts) tried a draft with an email address. Chrome showed the warning before any approval. Editing the draft restored the preview. A second preview used 3,000 three-byte characters to check the byte limit. Both previews left the database unchanged.
+
+The test then approved eight short Substo entries on a disposable database. It tried two possible ninth entries. A later record ID left the new rule out. An earlier ID displaced another active rule. Neither preview added an event. The [scope test](../../app/%28main%29/dearbuild/owner-scope-review.browser.test.ts) checked that the shared rule warning returned without copying shared text into the approval response.
+
+Run the focused checks from a clean candidate checkout.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-scope-review,owner-product-rules,owner-plan-rules,owner-chat-tasks,owner-linked-work,owner-approval-recovery,pilot-setup,product-overview,one-library-story}.browser.test.ts 'app/(main)/dearbuild/plan-rule-comparison.test.ts' lib/build/{*briefing*,*memory*,owner-lookup.db,owner-chat.db,owner-panels.db,review-guidance-service.db,review-guidance-http.db}.test.ts
+```

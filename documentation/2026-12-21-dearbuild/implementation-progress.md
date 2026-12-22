@@ -86,6 +86,7 @@ The pilot uses `DEARBUILD_OWNER_LOOKUP_ONLY=1`. Its standard Build commands stay
 | DEARBUILD_OWNER_PILOT_SETUP_ENABLED | Confirm the pilot catalog and explicitly approve a pilot suggestion | Requires the sole eligible owner. It cannot authorize a task. |
 | DEARBUILD_OWNER_PRODUCT_RULES_ENABLED | [Write or correct a decision or goal](../2026-12-22-dearbuild/product-rules.md) | Requires pilot setup. Only owner-authored records in one edition are eligible. Disable this permission to stop direct writes. |
 | DEARBUILD_OWNER_CHAT_ENABLED | Ask AI in DearBuild | Requires the [Mac relay and its own configuration](relay-rollout.md). Task execution and publishing have separate controls. |
+| DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED | [Review shared and edition rules for one task](task-questions.md#review-shared-and-edition-rules-together) | Requires owner chat, tasks and an explicit product. This can only request a fresh plan. It cannot grant edit, push or release permission. |
 | DEARBUILD_OWNER_HISTORY_ENABLED | Open the author's original Studio Library comments | Requires the production review environment and enrolled owner. No writes. |
 | DEARBUILD_OWNER_REPORTED_ENABLED | Submit a reviewer-reported Library selection | Requires history, [capture settings, independent evidence and admission](reported-runtime.md#operator-controls). |
 | DEARBUILD_OWNER_FILING_ENABLED | File, correct or remove an assignment | Requires history and the separate filing key. No capture permission. |

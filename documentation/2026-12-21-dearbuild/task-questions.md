@@ -208,3 +208,23 @@ Each rule belongs to one scope and record. A newer revision can change the reaso
 The [phone and desktop test](../../app/%28main%29/dearbuild/owner-plan-rules.browser.test.ts) changes an approved decision before approval, checks supersession and original feedback, then replans in the same thread. A second correction changes the reason alone. A late access denial closes the private workspace. The [comparison tests](../../app/%28main%29/dearbuild/plan-rule-comparison.test.ts) cover incomplete journals and separate scopes.
 
 The run at `e0a2bc02e` passed 196 checks with zero skips. Strict TypeScript passed for 277 changed files plus imports, excluding instrumentation.ts. Tests used local PostgreSQL, Chrome, simulated sign-in and simulated T3. No new permission, migration or relay change is required for comparison.
+
+## Review shared and edition rules together
+
+A plan can stop even when the owner selected the right feature. This happens when both journals have approved rules. DearBuild gives neither journal priority.
+
+1. Open the held task in **Home** or **Chats**. If the guidance changed, select **Update plan** to read it again.
+2. Expand **Review both sets of rules**. Check the edition, product revision, rule texts and reasons. Use **Guidance used** for the original sources.
+3. Leave the task on hold if any rules conflict. **Decline held plan** closes this plan. A decline cannot undo earlier work.
+4. If all the rules can apply together, answer any question and confirm compatibility. Select **Replan with both sets**.
+5. Check the new plan and models. Approve only if it meets all the rules. Automatic push stays off.
+
+This confirmation applies once to one conversation and plan. It cannot change a rule, establish precedence, select a suggested feature or approve edits. The owner message instructs the planner to stop if it finds a conflict. The service verifies the evidence and owner action. It cannot establish that the rule meanings agree.
+
+The new action requires the existing authenticated owner task workflow, a compatible browser and `DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED=1`. Leave this separate setting off until authorized. Turning it off prevents new confirmations. It does not recall an already submitted plan. The browser requests the comparison with `x-dearbuild-scope-review: v1` on the existing v3 chat handler.
+
+The [server check](../../lib/build/owner-scope-review.ts) requires explicit selection and two complete journals. It excludes incomplete work evidence, active Library samples, changed context, suggestions, missing citations and duplicate decision IDs in one journal. The comparison covers the original turn, head, context version and exact evidence. The server compares a fresh briefing with the earlier evidence under the task lock. It also checks the current journals and linked work. It rejects a different question, task, edition or version. Ordinary revisions still pause when both journals contain guidance.
+
+The [Chrome test](../../app/%28main%29/dearbuild/owner-scope-review.browser.test.ts) starts with an automatic plan that permits a branch push. Another rule invalidates the first comparison. The owner refreshes on a phone and reviews three rules. Only a separate approval starts implementation. Verification ends without a push. A second task still needs its own review. The owner declines that task without starting an edit.
+
+At `29b604091`, 85 checks passed in 26 files with zero skips. They used five isolated Prisma clients, private PostgreSQL, Chrome, simulated sign-in and a simulated relay. The checks cover task controls, related work, release holds, stale confirmations, repeated requests and permission loss. This change requires no new database migration.

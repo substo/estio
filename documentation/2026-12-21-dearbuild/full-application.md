@@ -88,3 +88,9 @@ The Next build skips type validation. A separate TypeScript check passed for 253
 The isolated build of `df35adf30c2d594c945cbb43c3ce64c961b0990d` generated all 103 static pages. The [compiled listener](../../tests/dearbuild-built/relay.smoke.ts) enabled the pilot setup and owner rule settings only in its temporary child process. Anonymous requests for Playbook sources, rule review, rule approval and receipt lookup returned private HTTP 403 responses with no record data. The memory journal stayed empty. The relay preflight and heartbeat passed. No task, conversation or job started.
 
 The runner removed the archive and database. The build skipped type validation as configured. The separate [focused checks](../2026-12-22-dearbuild/product-rules.md) cover the edited application code. The existing protobuf import warning, old Browserslist data and Node loader deprecation remain. This test does not establish a signed-in production result. It produced no deployable artifact.
+
+## Joint rule review and briefing preview · 22 December 2026
+
+The isolated build of `ecc9d1e82` generated all 103 static pages. The temporary listener enabled the [joint rule review](task-questions.md#review-shared-and-edition-rules-together) switch. Anonymous requests for a task read and a plan revision sent the new client header. Both returned HTTP 403 with the generic chat error and a private, no-store response. The database had zero chat turns. The existing private route checks, relay preflight and heartbeat passed.
+
+The [briefing tests](../2026-12-22-dearbuild/product-rules.md#verify-the-briefing-preview) check authorized requests separately. The Next build skipped type validation as configured. The existing protobuf import warning, old Browserslist data and Node loader deprecation remain. The runner removed the temporary archive. No signed-in production session, model, Mac service update or deployment participated.
