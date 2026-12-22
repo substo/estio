@@ -18,6 +18,24 @@ The dashboard distinguishes storage from Mac collection. Collection does not pro
 
 See [relay recovery](relay-restart.md) if the Mac restarts during a question. A restart cannot send an attempted answer again.
 
+## Stop a task
+
+On Home or in Chats, select **Stop current run**. Choose **Keep running** to return without sending anything. Escape does the same. **Confirm stop** asks T3 to interrupt that run and pauses later steps. Existing edits and local commits stay in the task checkout. This control does not undo work.
+
+- **Cancel queued step** applies before the Mac claims the step.
+- **Pause after this step** lets the current run finish.
+- **Stop current run** requires an eligible direct plan, edit or verification. It requires an active Mac update within 45 seconds. A delegated step, independent reviewer, push or release cannot use this control. A native T3 permission stays in T3.
+- If the result wins the race, the owner sees the completed result. The task stays paused. A new plan requires approval.
+- A confirmed stop ends the task. The original conversation remains in Chats. A new task can use the same wording. A missing confirmation does not establish that T3 stopped. Check the original task before starting other work.
+
+### Stop delivery and recovery
+
+The browser submits the DearBuild conversation and turn identifiers. The server checks the owner, current membership, product, policy, claim and recent heartbeat. It consumes the request once under a row lock for the bound T3 thread and run. It drops uncollected answers. A late request cannot move to another step. A stale grant cannot start a second interrupt.
+
+The relay checks the project, checkout, branch, model, effort, pending work and live run again. It records the attempt before calling T3 with the exact run ID. It never uses a thread-only interrupt. A command acknowledgement alone leaves the result unconfirmed. A terminal wait for the same run must report interrupted or cancelled.
+
+The Mac records that observation in the encrypted active-run file. If the server misses it, the next poll checks authority again and can deliver just that result. A restore or expired claim can require manual reconciliation. The original turn retains its conservative database status. Only the matching stop evidence closes the task as stopped.
+
 ## Recover an interrupted session
 
 After a restore, pending replies in both chat modes are cleared. Reconcile the original T3 request before continuing. A database restore cannot prove whether T3 collected an answer. Keep the recovered instance disconnected until an operator verifies access.

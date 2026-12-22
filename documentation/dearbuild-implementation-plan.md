@@ -8,6 +8,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 The [Ask AI workflow](2026-12-21-dearbuild/task-questions.md) presents ordinary T3 questions one at a time in chat and during tasks. Unsent answers stay in memory while the owner changes views in the same tab. The owner can reuse the latest answer in a separate review plan. The task retains its own checkout and thread through implementation and verification. The fourth additive migration stores pending Ask-only input. The [Mac upgrade check](2026-12-21-dearbuild/relay-rollout.md) requires this migration.
 
+[Stop a task](2026-12-21-dearbuild/task-questions.md#stop-a-task) distinguishes a queued cancellation, a pause and an interrupt of one direct T3 run. It requires both the upgraded Mac relay and a compatible host. It cannot grant native permissions.
+
 See the [owner audit](2026-12-21-dearbuild/implementation-audit.md) and [implementation and acceptance record](2026-12-21-dearbuild/implementation-progress.md). The [second-project rehearsal](2026-12-21-dearbuild/project-rehearsal.md) uses isolated repositories. The original production pilot restriction remains in force.
 
 The [independent project console](2026-12-21-dearbuild/project-service.md) now supports separate project roles, owner decisions and scoped devices. [Conditional routing](2026-12-21-dearbuild/conditional-routing.md) requires a receiver that can check the previous run and accept a reference in one operation. The production T3 connection has no such receiver. See [current verification and restore instructions](2026-12-21-dearbuild/implementation-progress.md#current-combined-verification) before release. Earlier checkpoints describe their original test dates.
