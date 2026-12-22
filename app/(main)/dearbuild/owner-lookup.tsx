@@ -272,10 +272,13 @@ export function OwnerLookupView({ initial, pilotSetup, productRules, review, gui
     setHistory(previous => previous?.fromPreview ? undefined : previous);
   }
 
-  const ruleRecorded = pilotSetup && productRules ? () => {
+  const refreshRules = pilotSetup && productRules ? () => {
     setRuleVersion(v=>v+1);
     setPreviewVersion(v=>v+1);
     setHistory(undefined);
+  } : undefined;
+  const ruleRecorded = refreshRules ? () => {
+    refreshRules();
     requestAnimationFrame(()=>selectionHeading.current?.focus());
   } : undefined;
   const historyPanel = history && <LookupHistory key={history.version} product={history.product} visit={history.visit}
@@ -290,6 +293,7 @@ export function OwnerLookupView({ initial, pilotSetup, productRules, review, gui
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
         <OwnerChat planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
+          ruleRecorded={mapReady ? refreshRules : undefined}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
             chooseProduct(item);

@@ -436,7 +436,9 @@ export async function runProductRule(value: import("./pilot/rule-api").RuleReque
       // including the reviewed content and owner, even after a later correction.
       const mode = receipt ? "receipt" : "new";
       const { version } = input;
-      const submissionId = hash(["direct-feedback-v1",owner,version,draft]);
+      // The reviewed version already binds the original account row. A profile
+      // update must invalidate a pending approval, but not a committed receipt.
+      const submissionId = hash(["direct-feedback-v1",owner.userId,owner.membership,version,draft]);
       const expectedRevision = replaces?.revision ?? 0;
       await saveEvent(tx,scope,command.parse({action:"feedback",recordId:original,eventId:original,
         submissionId,text,reason,expectedRevision:0}),actorId,mode);

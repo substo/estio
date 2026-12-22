@@ -88,6 +88,8 @@ function HistoryEntry({ row }: { row: MemoryRow }) {
   const kind = { feedback: "Original feedback", decision: "Decision", goal: "Goal" }[row.kind];
   return <div className="space-y-1 rounded-md bg-form-surface p-3 [overflow-wrap:anywhere]">
     <p className="font-medium">{kind} · {row.status} · revision {row.revision}</p>
+    {row.status==="accepted" && row.activeRevision!==null && row.activeRevision>row.revision &&
+      <p className="text-sm text-form-muted">Superseded by revision {row.activeRevision}</p>}
     <p className="font-mono text-xs">Record {row.recordId}</p>
     <p className="whitespace-pre-wrap">{row.text}</p>
     <p className="whitespace-pre-wrap"><span className="font-medium">Reason</span> · {row.reason}</p>

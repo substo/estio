@@ -258,6 +258,7 @@ test("Lookup routing checks historical delivery without starting work", async t=
   await dialog.getByText(/Which feature does this comment concern/).waitFor();
   assert.equal(await dialog.getByRole("button",{name:/file|send|share|approve/i}).count(),0);
   await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
   await button(page, "Settings").press("Enter");
   const tools = page.getByRole("region", {name: "Estio Library tools"});
   await tools.waitFor();

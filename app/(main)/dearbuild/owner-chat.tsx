@@ -11,6 +11,7 @@ import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLa
 import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
+import { ProductRuleEditor } from "./owner-product-rule";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
@@ -19,6 +20,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
 type OwnerChatProps = {
+  ruleRecorded?: () => void;
   planning?: PlanningOffer;
   cancelPlanning?: ()=>void;
   recheckPlanning?: ()=>Promise<boolean>;
@@ -84,7 +86,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -744,6 +746,9 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(currentRecord, summary.app)}>
           <span className="min-w-0 truncate">Open in Product · {currentRecord.name}</span>
         </FormButton>
+        {ruleRecorded && !outdated && latest?.status === "answered" && !latest.workflow &&
+          <ProductRuleEditor key={JSON.stringify([summary.id,currentRecord.id,currentRecord.revision,summary.app])}
+            product={currentRecord} app={summary.app} onRecorded={ruleRecorded} />}
         {draft.trim() && (context?.id !== currentRecord.id || edition !== summary.app) &&
           <span className="text-xs text-form-muted">This selects the product and edition for your unsent question.</span>}
       </div>}
