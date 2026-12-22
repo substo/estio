@@ -1,7 +1,7 @@
 import test from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { inspectDelegatedInquiry, inspectInquiry } from "./chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
 
 const target={thread:"thread",run:"run",model:"gpt-6.2-sol",count:2,projectId:"project",checkout:"/path",turn:"turn",branch:"branch"};
 const thread={threadId:target.thread,projectId:target.projectId,model:target.model,providerInstanceId:"codex",
@@ -28,6 +28,35 @@ function setup() {
   });
   return {values,open};
 }
+
+test("a running task with pending commands reports only a notice for its own active run",async()=>{
+  const run={runId:target.run,model:target.model,providerInstanceId:"codex",status:"running",completedAt:null};
+  for (const askOnly of [true,false]) {
+    const calls:string[]=[];
+    async function notice(change={},span={}) {
+      const observed=await runningInputPending(askOnly?{...target,askOnly:true}:target,async(name,args)=>{
+        calls.push(name);
+        assert.deepEqual(args,{threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1});
+        return {thread:{...thread,status:"running",pendingRequestCount:3,pendingQuestionRequestIds:undefined,
+            interactionMode:askOnly?"plan":"default",...change},recentRuns:[{...run,...span}]};
+      });
+      assert.deepEqual(calls.splice(0),["t3_thread_read"]);
+      return observed;
+    }
+    assert.equal(await notice(),true);
+    for (const change of [{pendingRequestCount:0},{pendingRequestCount:-1},{activeRunId:"other"},
+      {latestRunId:"other"},{projectId:"other"},{threadId:"other"},{branch:"other"},{worktreePath:"other"},
+      {interactionMode:askOnly?"default":"plan"},{model:"other"},{runCount:1},{runtimeMode:"full-access"},
+      {parentThreadId:"parent"},{archived:true},{status:"completed"},{settled:true}]) {
+      assert.equal(await notice(change),false);
+    }
+    for (const change of [{runId:"other"},{model:"other"},{executedModel:"other"},{status:"completed"},
+      {completedAt:new Date().toISOString()},{providerInstanceId:"other"}]) {
+      assert.equal(await notice({},change),false);
+    }
+  }
+  assert.equal(await runningInputPending(target,async()=>{throw Error("transport lost");}),false);
+});
 
 test("the relay preserves existing answer references for both Ask only and task restarts",async()=>{
   const {turn,thread:threadId,run,model,count,checkout,branch,projectId}=target;
@@ -163,6 +192,23 @@ function delegatedFixture() {
   },baseline,role);
   return {state,open};
 }
+
+test("a running child can signal native input without releasing any form or answer",async()=>{
+  const {open,state}=delegatedFixture();
+  Object.assign(state.child,{status:"running",pendingRequestCount:3,pendingQuestionRequestIds:undefined});
+  state.run.status="running";
+  assert.deepEqual(await open(),{question:undefined});
+  state.child.pendingRequestCount=0;
+  assert.equal(await open(),undefined);
+  state.child.pendingRequestCount=1;
+  state.child.worktreePath="/different";
+  assert.equal(await open(),undefined);
+  state.child.worktreePath=target.checkout;
+  state.run.runId="stale";
+  assert.equal(await open(),undefined);
+  assert.equal(state.reads,0);
+  assert.equal(state.writes,0);
+});
 
 test("a question from the one awaited agent stays on its exact child and never grants native permissions",async()=>{
   for(const role of ["implementation","verification"] as const){

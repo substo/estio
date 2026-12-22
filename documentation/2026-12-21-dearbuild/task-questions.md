@@ -44,6 +44,22 @@ After a restore, pending replies in both chat modes are cleared. Reconcile the o
 
 A current T3 request can require native input. DearBuild shows the original task title, such as **DearBuild task · 1234abcd**. Open that task in T3 Code. Check the command or request before you respond. No pilot setup proposal or external work result can authorize that command.
 
+### A running task with pending input · 22 December 2026
+
+The live review exposed a case where T3 reported a running plan and three pending command permissions at the same time. The previous relay checked for input only after an explicit wait. The owner saw **Planning** throughout.
+
+The local relay candidate checks the pending count after each running wait interval. It verifies the project, checkout, branch, model and current run against the original assignment. For delegated work, the relay also checks that the parent awaits exactly one new child and has no competing request. A fresh positive count sends only the existing waiting flag. The relay never opens command details or submits a reply based on that count. The next clear observation removes the notice. Ordinary answer forms still require the separate question checks.
+
+The regression test reproduced the missed notice with three pending requests and then zero. A local replay of the live run metadata also detected the pending input. The tests cover a different checkout, retired run, changed model, stale child and failed observation. A missing or unreadable count cannot establish that the owner needs to act. This check grants no permissions. The installed Mac relay needs a separate idle upgrade.
+
+The local run passed 60 checks with zero skips, focused strict TypeScript and relay bundling. Chrome and disposable PostgreSQL verified the existing notice, its expiry and recovery. T3 replies in the suite were simulated. Run the following in zsh from the candidate checkout.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 12 python3 -B scripts/test-dearbuild-combined.py \
+  scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-preflight,chat-result,t3-mcp}.test.ts \
+  lib/build/owner-chat.db.test.ts 'app/(main)/dearbuild/'{owner-chat-tasks,owner-chat-journey,owner-chat,owner-chat-plan,owner-chat-pages}.browser.test.ts
+```
+
 If the Mac sends no update for 45 seconds, DearBuild removes the question and its native input notice on the next read. **Waiting for a Mac update** means that the latest status is old. Wait for a fresh update. An uncertain delivery still requires checking the original task. Never repeat the instruction to find out if it arrived.
 
 ## Boundaries

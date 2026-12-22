@@ -35,6 +35,34 @@ const childDetail=z.object({
     status:z.literal("waiting"),completedAt:z.null(),requestedAt:z.string().datetime({offset:true}).transform(s=>Date.parse(s)),
   })]),
 });
+// A supervised run can keep running while commands wait for permission.
+// The count is only a notice. Never fetch the command, expose its ID, or
+// turn this signal into an answerable question.
+const activeInput=z.object({
+  thread:detail.shape.thread.omit({pendingQuestionRequestIds:true}).extend({
+    parentThreadId:z.null(), status:z.enum(["running","waiting"]),
+  }),
+  recentRuns:z.tuple([z.object({
+    runId:key,model:key,executedModel:key.nullish(),providerInstanceId:z.literal("codex"),
+    status:z.enum(["running","waiting"]),completedAt:z.null(),
+  })]),
+});
+
+export async function runningInputPending(target:Target,call:Call):Promise<boolean> {
+  try {
+    const {thread:t,recentRuns:[run]}=activeInput.parse(await call("t3_thread_read",{
+      threadId:target.thread,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
+    }));
+    return t.threadId===target.thread && t.projectId===target.projectId &&
+      t.interactionMode===(target.askOnly?"plan":"default") && t.model===target.model &&
+      t.runCount===target.count && t.worktreePath===target.checkout && t.branch===target.branch &&
+      t.activeRunId===target.run && t.latestRunId===target.run && run.runId===target.run &&
+      run.model===target.model && (run.executedModel==null || run.executedModel===target.model);
+  } catch {
+    // A missed observation must not terminate or re-send an acknowledged run.
+    return false;
+  }
+}
 const inquiry = z.object({
   requestId:key,
   questions:z.array(z.object({
@@ -101,7 +129,7 @@ export async function inspectDelegatedInquiry(target:Target,call:Call,baseline:s
   const binding=await waitingDelegate(target,call,baseline).catch(()=>undefined);
   if(!binding) return;
   // A native permission or unsupported question must stay in T3.
-  return {question:binding.readOnly?undefined:await inspect(target,call,{role,baseline,binding})};
+  return {question:binding.readOnly || binding.noticeOnly?undefined:await inspect(target,call,{role,baseline,binding})};
 }
 
 async function inspect(target:Target,call:Call,child?:Delegated) {

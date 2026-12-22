@@ -81,6 +81,15 @@ const waitingChild=assigned.extend({
   status:z.literal("waiting"),waitingForInput:z.literal(true).nullish(),interactionMode:z.literal("default"),
   settled:z.literal(false),snoozed:z.literal(false),readOnly:z.literal(true).nullish(),
 });
+const runningChild=waitingChild.extend({status:z.literal("running"),waitingForInput:z.boolean().nullish()});
+const childWithInput=z.union([waitingChild,runningChild]);
+const activeChildInput=z.object({
+  thread:runningChild.extend({
+    worktreePath:z.string(),branch:z.string(),runCount:z.literal(1),activeRunId:id,
+    pendingRequestCount:z.number().int().positive(),archived:z.literal(false),
+  }),
+  recentRuns:z.tuple([executed.extend({status:z.literal("running"),completedAt:z.null(),executedModel:id.nullish()})]),
+});
 
 export async function waitingDelegate(target:Target & {run:string;count:number},call:Call,baseline:string[]) {
   const {thread:p,recentRuns:[span]}=supervisor.parse(await call("t3_thread_read",{
@@ -95,9 +104,22 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
   const current=await children(target,call);
   if(current.size!==baseline.length+1 || new Set(baseline).size!==baseline.length ||
     !baseline.every(key=>current.has(key))) return;
-  const row=waitingChild.parse(current.get(childThreadId));
+  const row=childWithInput.parse(current.get(childThreadId));
   if(row.model!==target.model || row.createdAt<span.requestedAt || row.latestRunId===target.run) return;
-  return {thread:childThreadId,run:row.latestRunId,taskId,createdAt:row.createdAt,readOnly:row.readOnly===true};
+  if(row.status==="running") {
+    // The list alone cannot prove that a running child needs input. Only
+    // return a notice after a fresh read of the one assigned run.
+    const {thread:c,recentRuns:[r]}=activeChildInput.parse(await call("t3_thread_read",{
+      threadId:childThreadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1,
+    }));
+    if(c.projectId!==target.projectId || c.threadId!==childThreadId || c.parentThreadId!==target.thread ||
+      c.createdAt!==row.createdAt || c.worktreePath!==target.checkout || c.branch!==target.branch ||
+      c.activeRunId!==row.latestRunId || c.latestRunId!==row.latestRunId || r.runId!==row.latestRunId ||
+      r.requestedAt<c.createdAt || c.model!==target.model || r.model!==target.model ||
+      (r.executedModel!=null && r.executedModel!==target.model)) return;
+  }
+  return {thread:childThreadId,run:row.latestRunId,taskId,createdAt:row.createdAt,readOnly:row.readOnly===true,
+    ...(row.status==="running"?{noticeOnly:true}:{})};
 }
 
 export async function watchDelegation(target:Target,call:Call,baseline?:string[]|null) {

@@ -1,6 +1,6 @@
 import { activeChat, exclusivePoll, type ActiveChat } from "./chat-active";
 import { delegationBaseline, settledWork, watchDelegation } from "./chat-delegation";
-import { inspectDelegatedInquiry, inspectInquiry } from "./chat-inquiry";
+import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
 import { chatReceipt } from "./chat-receipt";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -419,18 +419,21 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
         if (waiting && !w) verify(JSON.stringify(checkoutBinding(project)) === JSON.stringify(start));
         const target={turn:ticket.id,thread,run,model:task.model,count,
           checkout:project.checkout,branch:start.branch,projectId:project.projectId};
+        const owner=w?target:{...target,askOnly:true as const};
         const direct=waiting && (!w || ["plan","implement","verify"].includes(w.stage))
-          ? await inspectInquiry(w?target:{...target,askOnly:true},call) : undefined;
+          ? await inspectInquiry(owner,call) : undefined;
+        const pending=result.timedOut && (result.runId==null || result.runId===run) &&
+          (result.status==null || result.status==="running") && await runningInputPending(owner,call);
         // A parent blocked on an awaited child may still report "running".
         // Only the approved delegated step can surface a child request.
-        const child=!direct && result.runId===run && w && needsChild(w) && running.children &&
+        const child=!direct && !pending && result.runId===run && w && needsChild(w) && running.children &&
           (waiting || result.status==="running")
           ? await inspectDelegatedInquiry(target,call,running.children,w.stage==="verify"?"verification":"implementation")
           : undefined;
         const question=direct ?? child?.question;
         // Include transport and metadata checks in the local grant lifetime.
         const until=Date.now()+45_000;
-        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w || waiting ? {waiting:waiting || !!child} : {}),
+        const receipt=await observe(relay({ action: "heartbeat", ...ticket, ...(w || waiting || pending ? {waiting:waiting || pending || !!child} : {}),
           ...(interruptible && result.runId===run ? {active:{thread,run}} : {}),
           ...(question && !attempted.has(question.offer.ref) ? {inquiry:question.offer} : {}) }));
         if (receipt && typeof receipt==="object" && "interrupt" in receipt) {

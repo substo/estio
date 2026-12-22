@@ -336,10 +336,33 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   const key=randomBytes(32).toString("hex");
   const file=directory+"/active-chat.json";
   task={workflow:current,id:randomUUID(),claim:randomUUID(),conversation,model:routes[current.route][0],prior:null};
+  // T3 can report "running" while the owner has three command approvals.
+  // The next heartbeat must clear the notice without sending another prompt.
+  const permissions = [3,0];
+  const notices:boolean[]=[];
   await assert.rejects(runChatPoll(config, async(tool,args)=>{
+    if (tool==="t3_thread_wait" && permissions.length) return {timedOut:true,status:"running",runId:run};
+    if (tool==="t3_thread_read" && run && permissions.length) {
+      assert.deepEqual(args,{threadId,view:"messages",limit:1,runLimit:1,maxCharsPerItem:1});
+      return {thread:{threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode:"approval-required",
+        interactionMode:"default",parentThreadId:null,settled:false,snoozed:false,latestRunId:run,activeRunId:run,
+        status:"running",runCount:count,archived:false,pendingRequestCount:permissions[0],worktreePath:tree,branch},
+        recentRuns:[{runId:run,status:"running",model:selected.model,providerInstanceId:"codex",completedAt:null}],
+        items:[{text:"private-command"}]};
+    }
     if (tool==="t3_thread_wait" && replies) throw Error("wait connection lost");
     return call(tool,args);
-  },relay,key),/wait connection lost/);
+  },async input=>{
+    if (input.action==="heartbeat" && permissions.length) {
+      assert.equal(input.inquiry,undefined);
+      assert.doesNotMatch(JSON.stringify(input),/private-command|pendingRequestCount/);
+      notices.push(!!input.waiting);
+      permissions.shift();
+      return {ok:true};
+    }
+    return relay(input);
+  },key),/wait connection lost/);
+  assert.deepEqual(notices,[true,false]);
   assert.equal(replies,1);
   assert.doesNotMatch(readFileSync(file,"utf8"),/private-|compact|approved|test-thread/);
   const resumed:string[]=[];
