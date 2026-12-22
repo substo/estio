@@ -33,6 +33,7 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:"pk_test_" + Buffer.from("clerk.dearbuild.invalid$").toString("base64"),
       CLERK_SECRET_KEY:"sk_test_synthetic_no_access",
       DEARBUILD_OWNER_LOOKUP_ONLY:"1", DEARBUILD_OWNER_CHAT_ENABLED:"1", DEARBUILD_CHAT_TASKS_ENABLED:"1",
+      DEARBUILD_OWNER_SCOPE_REVIEW_ENABLED:"1",
       DEARBUILD_OWNER_PILOT_SETUP_ENABLED:"1", DEARBUILD_OWNER_PRODUCT_RULES_ENABLED:"1",
       DEARBUILD_CHAT_MODELS:"gpt-6.2-sol", DEARBUILD_CHAT_TASK_MODELS:"gpt-6.2-sol,gpt-6.3-astra",
       DEARBUILD_CHAT_RELAY_SECRET:secret,
@@ -87,6 +88,16 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   const listing = await visit("/api/build/owner-chat",site,{action:"list"},access);
   assert.equal(listing.status,403,"anonymous owner lookup");
   assert.match(listing.cache ?? "",/no-store/);
+  // The new client capability cannot grant a read or a task revision.
+  const scopes={...access,"x-dearbuild-release-read":"v3","x-dearbuild-scope-review":"v1"};
+  for (const body of [{action:"read",threadId:"00000000-0000-4000-8000-000000000001"},
+    {action:"send",task:{stage:"plan",scopeReview:"a".repeat(64)}}]) {
+    const reply=await visit("/api/build/owner-chat",site,body,scopes);
+    assert.equal(reply.status,403,"anonymous scope review");
+    assert.match(reply.cache ?? "",/no-store/);
+    assert.deepEqual(JSON.parse(reply.data),{error:"Forbidden"});
+  }
+  assert.equal(await db.buildChatTurn.count(),0);
   // Requesting Library evidence never grants access to the owner's Home panel.
   const panel = await visit("/api/build/owner-panels?view=home", site, undefined,
     {...access, accept:"*/*", "x-dearbuild-library-read":"v1"});
