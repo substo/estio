@@ -31,6 +31,7 @@ type OwnerChatProps = {
   allChats?: () => void;
   products?: LookupProduct[];
   refreshProducts?: () => void;
+  refreshingProduct?: "loading" | "failed" | "done";
   contextRequest?: number;
   navigate?: (view: "chats" | "settings" | "work") => void;
   view: "home" | "chats" | "settings" | "work";
@@ -83,7 +84,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -184,12 +185,22 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
   const canReply = !!thread && thread.turns.length < conversationLimit && latest?.status === "answered";
   const homeLatest = homeThread ? session.threads[homeThread]?.turns.at(-1) : undefined;
   const homeSummary = session.snapshot?.threads.find(t => t.id === homeThread);
-  const homeOutdated = !!(homeThread && session.threads[homeThread]?.productOutdated) ||
-    !!(homeSummary?.productRevision && products?.some(item => item.id === homeSummary.productId &&
-      isInEdition(item,homeSummary.app) && item.revision > homeSummary.productRevision!));
+  const replacement = homeSummary?.productRevision ? products?.find(item => item.id === homeSummary.productId &&
+    isInEdition(item,homeSummary.app) && item.revision > homeSummary.productRevision!) : undefined;
+  const homeOutdated = !!(homeThread && session.threads[homeThread]?.productOutdated) || !!replacement;
   const changedProduct = <div role="alert" className="space-y-2 text-sm">
     <p>The original Product revision is no longer current. Start new work from Product.</p>
-    {refreshProducts && <FormButton size="sm" onClick={refreshProducts}>Refresh Product</FormButton>}
+    {refreshingProduct === "failed" && <p>Couldn’t refresh Product. Try again.</p>}
+    {view === "home" && homeSummary && replacement && openProduct ?
+      <>
+        <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(replacement,homeSummary.app)}>
+          <span className="min-w-0 truncate">Open in Product · {replacement.name}</span>
+        </FormButton>
+        {draft.trim() && <p>This selects the current product and edition for your unsent question.</p>}
+      </> :
+      refreshProducts && <FormButton size="sm" disabled={refreshingProduct==="loading" || !!session.busy} onClick={refreshProducts}>
+        {refreshingProduct==="loading" ? "Refreshing Product…" : "Refresh Product"}
+      </FormButton>}
   </div>;
   const latestInquiry = latest?.workflow?.inquiry ?? latest?.askInput?.inquiry;
   const homeInquiry = homeLatest?.workflow?.inquiry ?? homeLatest?.askInput?.inquiry;

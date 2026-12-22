@@ -74,7 +74,15 @@ test("Home and Chats recover from a changed product, a second device and a dropp
   assert.equal(declined,1);
   assert.equal(await relay(poll),null);
   assert.equal(await question.inputValue(),"Keep my pending question");
-  await button("Remove product context: Import video").click();
+  await button("Refresh Product").press("Enter");
+  await button("Open in Product · Save video").waitFor();
+  assert.equal(await question.inputValue(),"Keep my pending question");
+  assert.equal(await button("Remove product context: Save video").count(),0);
+  await button("Open in Product · Save video").press("Enter");
+  await page.getByRole("heading",{name:"Save video",exact:true}).waitFor();
+  await button("Home").click();
+  assert.equal(await question.inputValue(),"Keep my pending question");
+  await button("Remove product context: Save video").click();
 
   const task = await plan("Improve the Settings heading.");
   const phone = (await session(390)).page;
