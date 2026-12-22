@@ -385,6 +385,8 @@ The test used two discussions about **Import video**. One preserves notes when r
 | 5.4 | S | 5.1, 5.2, 5.3 | Add project selection, shareable authorized feature links, integration setup, export, retention and disconnect. Preserve legacy Build links. Keep dedicated domain configuration optional. |
 | 5.5 | L | 5.4 | Document onboarding, disconnect, backup, recovery and release acceptance. Provide an owner checklist and one complete example from goal through rollback. |
 
+The [owner recovery example](2026-12-21-dearbuild/project-service.md#owner-example-from-a-goal-through-recovery) follows a Library feature through a rename, corrected decision, backup, isolated restore and device replacement. Only one owner regains access in the test. The pilot database stays separate.
+
 **Exit checks.** Pair two synthetic projects with overlapping routes, names and thread identifiers. Verify no cross-project results, events or assets. Revoke a device during work and confirm new actions stop. Restore a backup and reconcile receipts without duplicate dispatch. Exercise a second repository before opening access.
 
 **Recovery.** Disable external onboarding and revoke project connectors. Preserve each project's data and audit history. Keep Estio's private entry functional.

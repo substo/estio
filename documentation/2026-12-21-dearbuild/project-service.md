@@ -83,3 +83,26 @@ Three integration tests passed without skips. The console covered approval, with
 ```sh
 NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --import tsx --test --test-concurrency=1 scripts/build/projects/*.test.ts
 ```
+
+## Owner example from a goal through recovery
+
+The [recovery test](../../scripts/build/projects/connector.db.test.ts) uses two isolated sample projects. The names and rules below belong to that fixture. They carry no authority in Estio or Substo.
+
+1. Alice wants owners to find saved work. Success means one result. She confirms the proposed Library page and names the feature **Upload**. She later renames it **Add source**. Its purpose stays **Save one copy**.
+2. Alice grants a device access to her project. Beth uses a different project. Both register **Check Library** with the same event ID and thread name. Each project records one receipt. A retry in either project returns its own receipt. A reported check of the title supplies evidence for the title only.
+3. Alice renames the feature **Current sources**. The original feature ID stays in use. On version 3 she approves **Keep one copy**. She then approves **Keep one source and all notes**. The second interview supplies the citation. The reason is to protect notes.
+4. Work text expires under the retention policy. The project keeps the event ID. The operator backs up the projects without logins. The operator stops both adapters, restores into an isolated database and runs the [recovery procedure](#recovery). Both projects stay paused. The old session fails.
+5. The operator verifies and restores only Alice's membership. Alice checks the feature and both versions of her rule. Beth's project stays closed. Alice pairs a replacement, grants access to guidance and resumes her project. The previous device fails even with the current policy generation. The replacement can read decision 2 for version 3 with its reason and citation.
+6. Alice compares the old work ID against her export. The replacement cannot claim the previous device's receipt or attach feedback to it. The original entry stays redacted. A genuinely new request, **Verify retained notes**, gets a new ID. Its retry returns one receipt. Disconnecting the device stops further reads of that receipt.
+
+For a rollback, stop both adapters and preserve the ledger. Reconcile event IDs with the last trusted receipts before resuming. Never issue a new ID to retry an uncertain request. Two different IDs can create two records even if the request text matches. This service records work and evidence. It cannot dispatch a coding task.
+
+### Recovery verification on 22 December 2026
+
+The original connector rejected the reused ID with PostgreSQL error 23505. The HTTP and MCP adapters already hid that error. The connector now returns the same generic refusal internally without raising a database error. An authorized device can still recover its own unchanged receipt.
+
+At `5372e7e7a`, the three project tests and 11 release evidence tests passed without skips. Strict TypeScript passed for 263 changed files and imports with a private Prisma client. The instrumentation entry was excluded. The test used disposable PostgreSQL, local sample repositories and simulated clients. No live device or account was enrolled.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py scripts/build/projects/*.test.ts lib/build/release-evidence.test.ts
+```
