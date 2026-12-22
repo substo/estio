@@ -86,6 +86,12 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   const listing = await visit("/api/build/owner-chat",site,{action:"list"},access);
   assert.equal(listing.status,403,"anonymous owner lookup");
   assert.match(listing.cache ?? "",/no-store/);
+  // Requesting Library evidence never grants access to the owner's Home panel.
+  const panel = await visit("/api/build/owner-panels?view=home", site, undefined,
+    {...access, accept:"*/*", "x-dearbuild-library-read":"v1"});
+  assert.equal(panel.status, 403, "anonymous owner Home");
+  assert.match(panel.cache ?? "", /no-store/);
+  assert.deepEqual(JSON.parse(panel.data), {error:"Forbidden"});
   const page = await visit("/dearbuild",site);
   assert.ok([302,303,307,404].includes(page.status), "anonymous dashboard status " + page.status);
   assert.doesNotMatch(page.data,/Approve plan and models|Recent chats/);
