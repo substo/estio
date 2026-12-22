@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { administer, command, listProjects, readProject } from "./connector";
+import { ownerWork } from "./work";
 import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
 
 type Source = Omit<Registration,"brief"> & { checkout:string };
@@ -38,8 +39,8 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
   let proposal:{token:string;draft:Preview;at:number;checkout:string}|undefined;
   async function open(session:Session,project:string,page?:string,feature?:string) {
     const map=await readProject(db,user,project,page,feature);
-    const [record]=await db.$queryRaw<{brief:unknown;role:string;repository:string;generation:string;paused:boolean;daily:number;days:number}[]>`
-      SELECT p.brief,m.role::text AS role,p.repository,p.generation,p.paused,p.daily_limit AS daily,p.retention_days AS days
+    const [record]=await db.$queryRaw<{brief:unknown;role:string;membership:string;repository:string;generation:string;paused:boolean;daily:number;days:number}[]>`
+      SELECT p.brief,m.role::text AS role,m."reviewVersion" AS membership,p.repository,p.generation,p.paused,p.daily_limit AS daily,p.retention_days AS days
       FROM build_connection.profile p JOIN "BuildProjectMember" m ON m."projectId"=p.project
       WHERE p.project=${project} AND m."userId"=${user} AND m."revokedAt" IS NULL AND p.revision=${map.revision}`;
     requireValid(record);
@@ -56,8 +57,13 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     // A reviewer who leaves the directory must still be removable.
     for(const member of members) if(!reviewers.some(r=>r.id===member.id))
       reviewers.push({id:member.id,name:"Former reviewer · "+member.id,active:true});
-    requireValid((await listProjects(db,user)).some(p=>p.project===project && p.role==="OWNER"));
-    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers}};
+    const work=await ownerWork(db,project,user,record.membership,generation,feature);
+    const [active]=await db.$queryRaw<{ok:boolean}[]>`
+      SELECT true AS ok FROM build_connection.profile p JOIN "BuildProjectMember" m ON m."projectId"=p.project
+      WHERE p.project=${project} AND p.generation=${generation}::uuid AND m."userId"=${user}
+        AND m."reviewVersion"=${record.membership}::uuid AND m.role='OWNER' AND m."revokedAt" IS NULL`;
+    requireValid(active?.ok);
+    return {...base,controls:{repository,generation,paused,daily,days,devices,reviewers,work}};
   }
   return async (input:ProjectCommand)=>{
     const value=request.parse(input);

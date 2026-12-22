@@ -60,6 +60,36 @@ function FeatureDecision({detail,change}:{detail:Detail;change:(value:Manage)=>v
   </section>;
 }
 
+function RecentWork({detail}:{detail:Detail}) {
+  if(!detail.controls) return null;
+  const {items,partial}=detail.controls.work;
+  const time=(at:string)=><time dateTime={at}>{new Date(at).toLocaleString()}</time>;
+  return <section aria-label="Recent work" className={group}>
+    <h3 className="font-semibold">{detail.target?"Work for "+detail.target.name:"Recent project work"}</h3>
+    {!items.length?<p>{detail.target?"No retained work links to this feature.":"No retained work yet."}</p>:<>
+      <p>Latest feedback and check for each registration. Devices report these results. They do not confirm a release.</p>
+      {items.map(({basis,registered,harness,outcome,feedback,evidence},index)=>
+        <details key={index} className="min-w-0 border-t pt-2">
+          <summary className="cursor-pointer">
+            {outcome}
+            <span className="block text-sm">{harness==="t3"?"T3 Code":"External"} · {time(registered)} · {evidence?
+              (evidence.passed?"Reported pass":"Reported failure"):"No reported check"}</span>
+          </summary>
+          <div className="mt-2 grid gap-2">
+            {basis?<>
+              <p>{basis.original??"Feature unavailable"} · Feature revision {basis.version} · Decision {basis.number}</p>
+              {basis.name && basis.name!==basis.original && <p>Current name · {basis.name}</p>}
+              <p>{basis.current?"Matches the latest decision at last check.":"Earlier guidance. Check the current decision before continuing."}</p>
+            </>:<p>No decision linked.</p>}
+            {feedback && <p>Feedback · {time(feedback.at)}<br/>{feedback.text}</p>}
+            {evidence && <p>Check · {time(evidence.at)}<br/>{evidence.check} · <code>{evidence.commit.slice(0,12)}</code></p>}
+          </div>
+        </details>)}
+      {partial && <p>Showing the 20 most recent registrations. Open the private export for older records.</p>}
+    </>}
+  </section>;
+}
+
 function OwnerSettings({controls:c,detail,change}:{detail:Detail;controls:NonNullable<Detail["controls"]>;change:(value:Manage)=>void}) {
   const [pending,setPending] = useState<Manage>();
   const [device,setDevice] = useState("");
@@ -220,6 +250,7 @@ export function ProjectConsole({request}:{request:ProjectClient}) {
       <h3>Proposed pages</h3>
       {view.detail.pages.map(p=><FormButton key={p.id} onClick={()=>send({action:"open",project:view.detail.project,page:p.id})}>{p.name} · {p.route}</FormButton>)}
       {view.detail.selected && <p>Selected page · {view.detail.selected.route}</p>}
+      <RecentWork detail={view.detail}/>
       {view.detail.controls && <OwnerSettings detail={view.detail} controls={view.detail.controls} change={command=>send({
         action:"manage",project:view.detail.project,generation:view.detail.controls!.generation,command
       })}/>}

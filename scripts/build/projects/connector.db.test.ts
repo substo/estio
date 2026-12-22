@@ -121,6 +121,12 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
     await assert.rejects(exchange(connector,request({...work,outcome:"Changed"},sharedWork)));
     await call(request({operation:"receive-event",work:sharedWork,feedback:"Recheck title"}));
     await call(request({operation:"report-evidence",work:sharedWork,commit:source.draft.revision,check:"Title visible",passed:true}));
+    const inspect=await authenticatedConsole(db,token(owner));
+    const journal=await inspect({action:"open",project});
+    assert.ok(journal.kind==="detail" && journal.detail.controls);
+    assert.deepEqual(journal.detail.controls.work.items.map(w=>[w.harness,w.evidence?.commit,w.basis]),
+      [[harness,source.draft.revision,null]]);
+    await assert.rejects(inspect({action:"open",project:project===first?second:first}));
     await assert.rejects(exchange(connector,request({operation:"read-context"})));
     assert.deepEqual(await call(request(work,sharedWork)),one);
     // The limit is exhausted. An old read can only recover the same context.
@@ -246,11 +252,15 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE operation='register-work'"),"2");
   assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE project='"+first+"' AND event='"+sharedWork+"' AND payload IS NULL"),"1");
   // Only a distinct owner request justifies a new event after recovery.
-  const followup={...work,outcome:"Verify retained notes"};
+  const followup={...work,outcome:"Verify retained notes",basis:{feature:featureId,version:3,number:2,receipt:guide.event}};
   const event=randomUUID();
   const next=await submit(followup,fresh,event);
   assert.equal(next.event,event);
   assert.deepEqual(await submit(followup,fresh,event),next);
+  const journal=await recovered({action:"open",project:first,feature:featureId});
+  assert.ok(journal.kind==="detail" && journal.detail.controls);
+  assert.deepEqual(journal.detail.controls.work.items.map(w=>[w.outcome,w.basis?.current,w.basis?.number]),
+    [["Verify retained notes",true,2]]);
   assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE operation='register-work'"),"3");
   assert.equal(count("SELECT count(*) FROM build_connection.profile WHERE NOT paused"),"1");
   assert.deepEqual((await readProject(reopened,"alice",first,undefined,featureId)).history,before);

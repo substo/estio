@@ -2,17 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync,writeFileSync } from "node:fs";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { independentDatabase } from "./isolated.test.fixture";
 import { authenticatedConsole, sweepProjects } from "./host";
 import { desktopConsole } from "./desktop";
 import { prepareWorkspace, origin } from "../../../app/(main)/dearbuild/offline-browser";
 import { type ProjectCommand } from "./console";
-import { administer } from "./connector";
+import { administer, exchange, signingBytes } from "./connector";
 
 const bin=process.env.DEARBUILD_TEST_PG_BIN;
 test("owner registers a paused project, pairs, limits and revokes without exposing the checkout", {skip:!bin},async t=>{
-  const {db,dir,sql,token}=await independentDatabase(t,bin!);
+  const {db,dir,sql,token,device:service}=await independentDatabase(t,bin!);
   sql("-c",`INSERT INTO build_directory.account(id,label) VALUES ('alice','Alice'),('bob','Bob')`);
   const checkout=dir+"/private-checkout";
   mkdirSync(checkout+"/app/catalog",{recursive:true});
@@ -87,6 +87,48 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   assert.equal(sql("-Atc","SELECT count(*) FROM build_connection.decision").toString().trim(),"0");
   await press("Approve decision");
   await page.getByText("Search · Current").waitFor();
+  const feature=href!.split("/").at(-1)!;
+  const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+  const capabilities=["read-guidance","register-work","receive-event","report-evidence"] as const;
+  const {device}=await administer(db,project,"alice",{action:"pair",device:{harness:"external",
+    capabilities:[...capabilities],publicKey:publicKey.export({format:"der",type:"spki"}).toString("base64")}});
+  const policy={action:"policy",dailyLimit:50,retentionDays:30,paused:false} as const;
+  const {generation}=await administer(db,project,"alice",policy);
+  let negotiation:string|null=null;
+  const report=async(body:object)=>{
+    const message={version:1,project,repository,device,harness:"external",event:randomUUID(),generation,negotiation,issued:Date.now(),body};
+    return (await exchange(service,{message,signature:sign(null,signingBytes(message),privateKey).toString("base64url")})).event;
+  };
+  negotiation=await report({operation:"negotiate",capabilities});
+  const receipt=await report({operation:"read-guidance",feature,version:1});
+  const task={operation:"register-work",thread:"private-thread",outcome:"Show one match"};
+  const work=await report({...task,basis:{feature,version:1,number:1,receipt}});
+  await report({...task,outcome:"Unlinked request"});
+  await report({operation:"receive-event",work,feedback:"Previous comment"});
+  await report({operation:"receive-event",work,feedback:"Keep the first match"});
+  const check={operation:"report-evidence",work,commit:source.revision,check:"Two results"};
+  await report({...check,passed:true});
+  await report({...check,passed:false});
+  for(let n=1;n<=19;n++) await report({...task,outcome:"Other request "+n});
+  await administer(db,project,"alice",{action:"revoke",id:device!});
+  await administer(db,project,"alice",{...policy,paused:true});
+  const snapshot=JSON.stringify(await owner({action:"open",project}));
+  assert.match(snapshot,/Unlinked request/);
+  assert.match(snapshot,/"partial":true/);
+  assert.doesNotMatch(snapshot,/Show one match|Keep the first match/);
+  const scoped=JSON.stringify(await owner({action:"open",project,feature}));
+  assert.match(scoped,/"partial":false/);
+  assert.doesNotMatch(scoped,/private-thread|Previous comment|Unlinked request/);
+  assert.ok(!scoped.includes(receipt) && !scoped.includes(work));
+  for(const secret of ["private-thread","Previous comment",work,receipt]) assert.ok(!snapshot.includes(secret));
+  await link.click();
+  const recent=page.getByRole("region",{name:"Recent work"});
+  await recent.getByText("Show one match").press("Enter");
+  await recent.getByText(/Matches the latest decision/).waitFor();
+  assert.match(await recent.innerText(),/Reported failure/);
+  assert.match(await recent.innerText(),/Keep the first match/);
+  assert.doesNotMatch(await recent.innerText(),/Unlinked request|Reported pass/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.getByLabel("Feature name").fill("Product search");
   await press("Review feature");
   await press("Confirm change");
@@ -99,6 +141,8 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await reviewer.page.getByText("Feature revision 2 · /catalog").waitFor();
   await reviewer.page.getByText(/Needs review after a feature change/).waitFor();
   await reviewer.page.getByText("Keep the original item.").waitFor();
+  assert.equal(await reviewer.page.getByRole("region",{name:"Recent work"}).count(),0);
+  assert.doesNotMatch(JSON.stringify(await reader({action:"open",project,feature})),/Keep the first match|Show one match|Two results/);
   assert.equal(await reviewer.page.getByText("Change or withdraw decision").count(),0);
   assert.equal(await reviewer.page.getByLabel("Feature name").count(),0);
   await page.getByRole("link",{name:"Product search · Find one item"}).click();
@@ -109,6 +153,9 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await press("Review decision");
   await press("Confirm withdrawal");
   await page.getByText("Product search · Withdrawn").waitFor();
+  await recent.getByText("Show one match").press("Enter");
+  await recent.getByText(/Earlier guidance/).waitFor();
+  await recent.getByText("Current name · Product search").waitFor();
   await page.getByText("Earlier decisions").click();
   await page.getByText("Keep the original item.").waitFor();
   await reviewer.press("Catalog · /catalog");
@@ -144,7 +191,7 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await page.getByText("Device setup").click();
   const profile=JSON.parse(await page.getByLabel(/Connection profile/).inputValue());
   assert.deepEqual(profile,{version:1,project,repository,publicKey:key,harness:"t3",capabilities:["read-context"],
-    device:sql("-Atc","SELECT id FROM build_connection.device").toString().trim(),
+    device:sql("-Atc","SELECT id FROM build_connection.device WHERE revoked IS NULL").toString().trim(),
     generation:sql("-Atc","SELECT generation FROM build_connection.profile").toString().trim()});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await press("Review limits");
@@ -162,7 +209,9 @@ test("owner registers a paused project, pairs, limits and revokes without exposi
   await desktop.page.getByText("Connections · Paused").waitFor();
   assert.doesNotMatch(await desktop.page.content(), /private-checkout|NEVER_RETURN_SOURCE/);
   assert.equal((await desktop.page.content()).includes(session),false);
-  assert.deepEqual(await sweepProjects(db),{projects:1,redacted:0});
+  sql("-c","UPDATE build_connection.entry SET observed=now()-interval '400 days' WHERE operation='register-work'");
+  assert.doesNotMatch(JSON.stringify(await owner({action:"open",project})),/Show one match|Keep the first match|Unlinked request/);
+  assert.deepEqual(await sweepProjects(db),{projects:1,redacted:21});
   sql("-c","UPDATE build_directory.account SET active=false WHERE id='alice'");
   await desktop.check();
   assert.equal(desktop.page.isClosed(),true);

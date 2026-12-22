@@ -26,7 +26,7 @@ test("scoped device processes negotiate, retry and stop without database or admi
   const all=["read-context","read-guidance","register-work","receive-event","report-evidence"] as const;
   const ids:string[]=[];
   const features:string[]=[];
-  const receipts:string[]=[];
+  const receipts:ReturnType<typeof randomUUID>[]=[];
   for(const harness of ["t3","external"] as const) {
     const path=root+"/"+harness;
     mkdirSync(path,{mode:0o700});
@@ -87,6 +87,10 @@ test("scoped device processes negotiate, retry and stop without database or admi
     const accepted=linked();
     const registered=await client.callTool(accepted);
     assert.equal(content(registered).event,accepted.arguments.event);
+    const expired=guide(1);
+    assert.deepEqual(content(await client.callTool(expired)).guidance,content(result).guidance);
+    sql("-c",`UPDATE build_connection.entry SET observed=now()-interval '16 minutes' WHERE event='${expired.arguments.event}'`);
+    assert.equal((await client.callTool(linked({receipt:expired.arguments.event}))).isError,true);
     for(const invalid of [{number:2},{receipt:read.arguments.event},{receipt:randomUUID()},...(harness==="external"?[{receipt:receipts[0]}]:[])])
       assert.equal((await client.callTool(linked(invalid))).isError,true);
     save({...profile,capabilities:["register-work"]});
