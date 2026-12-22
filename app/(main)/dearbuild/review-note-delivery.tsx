@@ -118,6 +118,7 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
 
   async function run(kind: "delivery" | "preview" | "recover", choice?: string) {
     if (check?.state === "staging" || blocked || filedComments.pending() || !session.canRequest() || check?.state === "invalid") return;
+    if (kind === "recover" && (pending.current || !clarification?.recover)) return;
     const previous = kind === "preview" && check?.state === "ready" ? check : undefined;
     if (kind === "preview" && (!previous || pending.current || previous.version !== filedComments.version()
       || (previous.data.current?.revision ?? 0) < readMinimum())) return;
@@ -211,7 +212,8 @@ export function useCommentDelivery({ eventId, session, filing, visible, comparis
 
   return { check: stale ? { state: "changed" } as const : check, blocked, filingPending, close, invalidate,
     confirm: !blocked && !stale && offer.current ? confirm : undefined,
-    recover: check?.state === "ready" && check.data.delivery.state === "possible-send" && clarification?.recover
+    recover: clarification?.recover && !stale && (check?.state === "queued" || check?.state === "uncertain" ||
+      (check?.state === "ready" && check.data.delivery.state === "possible-send"))
       ? () => void run("recover") : undefined,
     refresh: () => void run("delivery"), preview: () => void run("preview"), choose: (choice: string) => void run("preview", choice) };
 }
@@ -222,12 +224,13 @@ export function CommentDelivery({ delivery, comparison }: {
 }) {
   const content = useId();
   const question = useId();
+  const toggleButton = useRef<HTMLButtonElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   const { check, blocked, refresh, preview, close } = delivery;
   const clarification = check?.state === "ready" ? check.clarification : undefined;
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
-      <FormButton size="sm" aria-expanded={!!check} aria-controls={check ? content : undefined}
+      <FormButton ref={toggleButton} size="sm" aria-expanded={!!check} aria-controls={check ? content : undefined}
         aria-disabled={!check && blocked} onClick={check ? close : refresh}>
         {check ? "Hide delivery check" : "Check delivery"}
       </FormButton>
@@ -239,9 +242,9 @@ export function CommentDelivery({ delivery, comparison }: {
       className="space-y-2 rounded-lg bg-form-soft p-3 text-sm [overflow-wrap:anywhere]">
       <div role="status">
         {check.state === "staging" && <p>Checking this request and discussion…</p>}
-        {check.state === "queued" && <p>Reference queued. Delivery is not confirmed. Refresh delivery to check the receipt.</p>}
+        {check.state === "queued" && <p>Reference queued. Delivery is not confirmed.{!delivery.recover && " Refresh delivery to check the current status."}</p>}
         {check.state === "held" && <p>This confirmation did not queue a reference. Refresh delivery to check the current status.</p>}
-        {check.state === "uncertain" && <p>Confirmation reply unavailable. Check delivery before taking further action.</p>}
+        {check.state === "uncertain" && <p>Confirmation reply unavailable. The discussion may have received the reference.</p>}
         {check.state === "loading" && <p>Checking delivery…</p>}
         {check.state === "previewing" && <p>Checking routing advice…</p>}
         {check.state === "changed" && <p>Refresh delivery to check the latest assignment and delivery evidence.</p>}
@@ -283,8 +286,12 @@ export function CommentDelivery({ delivery, comparison }: {
       {check.state === "preview-invalid" && <p role="alert">DearBuild couldn’t request routing advice. Refresh delivery before trying again.</p>}
       {check.state === "preview-unavailable" && <p role="alert">Routing advice is unavailable. Refresh delivery before trying again.</p>}
       {delivery.recover && <div>
-        <p>Check the destination for a receipt. This cannot send the request again.</p>
-        <FormButton size="sm" aria-disabled={blocked} onClick={delivery.recover}>Find receipt</FormButton>
+        <p>Find receipt checks the original discussion without sending again.</p>
+        <FormButton size="sm" aria-disabled={blocked} onClick={() => {
+          if (blocked) return;
+          toggleButton.current?.focus();
+          delivery.recover?.();
+        }}>Find receipt</FormButton>
       </div>}
       {check.state !== "invalid" && check.state !== "staging" && <FormButton size="sm" aria-disabled={blocked} onClick={refresh}>Refresh delivery</FormButton>}
     </section>}

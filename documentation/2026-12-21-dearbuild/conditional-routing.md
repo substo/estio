@@ -1,6 +1,6 @@
 # Delivery of one Library request
 
-In Saved comments, open the original, choose **Check delivery**, then **Preview routing**. Choose the intended result. **Confirm and queue reference** authorizes one reference. It does not disclose the comment or goal. It starts no work. **Find receipt** only checks the earlier destination. A correction cannot transfer an earlier receipt to a new filing.
+In Saved comments, open the original, choose **Check delivery**, then **Preview routing**. Choose the intended result. **Confirm and queue reference** authorizes one reference. It does not disclose the comment or goal. It starts no work. After a queued request or missing reply, choose **Find receipt** directly. This checks only the original destination. DearBuild reads the current filing and delivery history before displaying confirmation. A correction cannot transfer an earlier receipt to a new filing.
 
 ## Server conditions
 
@@ -57,3 +57,17 @@ NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --i
 The database journey uses simulated sign-in, receiver and issuer evidence. It checks the real private POST, competing confirmations, lost reply, correction, a PostgreSQL restart and dump restoration, invalid signatures, replaced sessions and receipt-only recovery. The browser cases use intercepted replies at phone and desktop widths. The older routing tests cover direct writes, historical attribution and the previous inbox contract. No test sends a live message.
 
 The combined run passed all 209 tests with zero skips. Strict TypeScript passed for the 22 changed TypeScript files and their imports with a private generated client. This check covered the new routing controls, server and migration fixture. It was not a full application build.
+
+### Transactional checks · 22 December 2026
+
+The [PostgreSQL test](../../lib/build/routing-postgres.db.test.ts) uses the real private POST with simulated sign-in, a synthetic authorization source and a [local discussion fixture](../../lib/build/test-fixtures/routing-host.sql). Three competing confirmations produced one native record. Changing the grant, prior run, policy, assignment, deadline or busy state stopped acceptance. An interruption after insertion rolled back both sides. The owner recovered the result after a restart and correction. The original note and Talk messages stayed unchanged. No job started.
+
+The archive test copied a live test enrollment and one signed result into an isolated backup. The restore helper rejected missing table data. The complete restore retained the signature and original dispatch. A fresh client verified the receipt with the public key. The restored database had no enrollment, native discussion schema or receipt reader grants. The expected negative checks print “Unexpected routing grants” and “Missing DearBuild archive data”.
+
+The combined routing run passed 210 checks at 8c739b18d with zero skips. The subsequent [browser checks](../../app/%28main%29/dearbuild/routing-clarification.browser.test.ts) cover direct receipt lookup, keyboard focus, revocation and an intervening filing change. The 44 browser checks overlap the earlier run. They passed at 390 and 1440 pixels where applicable. These tests use intercepted browser replies. No production service took part.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py lib/build/routing-*.test.ts lib/build/{owner-lookup,review-note-association-api,review-guidance-http}.db.test.ts 'app/(main)/dearbuild/'{owner-lookup,routing-choice-journey,routing-clarification,review-note-filing}.browser.test.ts
+```
+
+The final focused TypeScript check covered 213 files plus imports with a private Prisma client. It excluded instrumentation.ts. The separate migration rehearsal passed the empty, populated, repeated and restored cases on PostgreSQL 17.10. This included the existing pilot without an optional destination. Both Prisma clients retained the existing SetNull warning.
