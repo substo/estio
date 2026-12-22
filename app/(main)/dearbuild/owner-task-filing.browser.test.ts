@@ -101,6 +101,53 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   limitPerDay=1;
   assert.notEqual((await compare()).advice,"plan");
   limitPerDay=10;
+  await t.test("Only a confirmed stop clears the filing hold",async()=>{
+    const plan=await draft();
+    assert.equal((await post(plan,"v3")).status,200);
+    const {id,claim}=await relay(poll);
+    assert.equal(id,plan.turnId);
+    const active={thread:"private-stopped-plan",run:"private-stopped-run"};
+    await relay({action:"release",id,claim,thread:active.thread});
+    const heartbeat={action:"heartbeat",id,claim,active};
+    await relay(heartbeat);
+    assert.equal((await post({action:"interrupt",threadId:plan.threadId,turnId:id},"v3")).status,200);
+    assert.notEqual((await compare()).advice,"plan");
+    assert.deepEqual((await relay(heartbeat)).interrupt,{...active,id});
+    assert.notEqual((await compare()).advice,"plan");
+    await relay({action:"stop",id,claim,interrupted:{...active,run:"wrong-run"}},409);
+    assert.notEqual((await compare()).advice,"plan");
+    await relay({action:"stop",id,claim,interrupted:active});
+    assert.equal((await compare()).advice,"plan","the owner stopped this exact run");
+    assert.equal(await relay(poll),null);
+  });
+  await t.test("A claim that spans expiry still blocks a different request for this feature",async()=>{
+    const first=await draft();
+    assert.equal((await post(first,"v3")).status,200);
+    assert.notEqual((await compare()).advice,"plan");
+    run(`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '121 seconds' WHERE id='${first.turnId}'`);
+    const next={...await draft(),question:"Check import progress again."};
+    const response=await fixture.blocked(async tx=>{
+      await tx.$executeRaw`UPDATE "BuildChatTurn" SET status='sending',claim=gen_random_uuid()
+        WHERE id=${first.turnId}::uuid`;
+    },()=>post(next,"v3"),async()=>{});
+    assert.equal(response.status,409);
+    assert.equal(await db.buildChatTurn.count({where:{id:next.turnId}}),0);
+    const claimed=await db.buildChatTurn.findUniqueOrThrow({where:{id:first.turnId}});
+    await relay({action:"stop",id:claimed.id,claim:claimed.claim});
+    const expired=await draft();
+    assert.equal((await post(expired,"v3")).status,200);
+    run(`UPDATE "BuildChatTurn" SET created=clock_timestamp()-interval '121 seconds' WHERE id='${expired.turnId}'`);
+    const replacement=await draft();
+    assert.equal((await post(replacement,"v3")).status,200);
+    assert.equal((await post({action:"cancel",threadId:replacement.threadId,turnId:replacement.turnId},"v3")).status,200);
+    assert.equal(await relay(poll),null);
+    const browse={action:"browse",app:"estio",product:first.product,before:null};
+    const history=await (await post({...browse,kind:"chats"},"v3")).json();
+    for (const request of [first,expired]) assert.ok(history.threads.some((row:{id:string})=>row.id===request.threadId));
+    const tasks=await (await post({...browse,kind:"product-tasks"},"v3")).json();
+    assert.deepEqual(tasks.threads,[]);
+    assert.equal((await post({action:"cancel",threadId:expired.threadId,turnId:expired.turnId},"v3")).status,200);
+  });
   const issuedBeforeHandoff=await draft();
   // This older task is for the same feature. The release keeper accepted a
   // request but has not yet published its commit.

@@ -25,7 +25,8 @@ const permit = z.object({
 
 // Local absence alone never means that no discussion exists. Require the
 // independent history, complete inventory and explicit planning policy too.
-async function basis(tx:Tx, note:SavedNote, authorId:string, projectId:string, input:RoutingPreviewRequest, readers:Readers) {
+async function basis(tx:Tx, note:SavedNote, authorId:string, projectId:string, input:RoutingPreviewRequest,
+  readers:Readers, phase:"preview"|"submit") {
   const { eventId, classificationRevision } = input;
   if (projectId !== "estio-pilot" || note.edition !== "estio" || note.eventId !== eventId) return;
   const event = { projectId, editionKey:"estio", eventId } as const;
@@ -48,11 +49,20 @@ async function basis(tx:Tx, note:SavedNote, authorId:string, projectId:string, i
   if (!grant || !await activePlanner(tx,projectId)) return;
   const control=await tx.buildControl.findUnique({where:{id:"build"},select:{projectId:true,paused:true,revision:true}});
   if (!control || control.projectId!==projectId || control.paused || control.revision!==grant.policyRevision) return;
+  if (phase==="submit") {
+    // The Mac can take the row just before expiry. Wait for its claim before
+    // the next READ COMMITTED statement judges the queue. Lock fresh rows
+    // too, since the two-minute boundary can pass between statements.
+    await tx.$queryRaw`SELECT 1 FROM "BuildChatTurn"
+      WHERE "projectId"=${projectId} AND app='estio' AND "productId"=${subject.id}
+        AND ordinal=1 AND status='queued' AND workflow IS NOT NULL
+      ORDER BY id FOR SHARE`;
+  }
   // Include other owners without exposing their tasks. Count all project
   // plans against the cap. A completed release never removes its budget cost.
   const [check] = await tx.$queryRaw<{busy:boolean; capped:boolean; requested:string[] | null}[]>`
     WITH latest AS (
-      SELECT DISTINCT ON ("threadId") status, workflow, ordinal FROM "BuildChatTurn"
+      SELECT DISTINCT ON ("threadId") status, workflow, ordinal, created, claim, "t3Thread", "t3Run" FROM "BuildChatTurn"
       WHERE "projectId"=${projectId} AND app='estio' AND "productId"=${subject.id}
       ORDER BY "threadId",ordinal DESC
     ), outstanding AS (
@@ -60,7 +70,10 @@ async function basis(tx:Tx, note:SavedNote, authorId:string, projectId:string, i
              THEN workflow->>'head' END AS requested
       FROM latest WHERE workflow IS NOT NULL AND NOT (
         workflow @> '{"declined":true}' OR workflow @> '{"cancelled":true}' OR
-        (ordinal=1 AND status='blocked'))
+        (status='uncertain' AND workflow @> '{"interrupt":"stopped","paused":true}'
+          AND "t3Thread" IS NOT NULL AND "t3Run" IS NOT NULL) OR
+        (ordinal=1 AND "t3Thread" IS NULL AND "t3Run" IS NULL AND
+          (status='blocked' OR (status='queued' AND claim IS NULL AND created<clock_timestamp()-interval '2 minutes'))))
     )
     SELECT EXISTS (SELECT 1 FROM outstanding WHERE requested IS NULL) AS busy,
       (SELECT array_agg(DISTINCT requested) FROM outstanding WHERE requested IS NOT NULL) AS requested,
@@ -89,7 +102,7 @@ export function planningReview(readers:Readers) {
     async offer(owner:PinnedLibraryOwner,input:RoutingPreviewRequest) {
       if (ownerMode() !== "lookup") return;
       const result = await owner.run(input.eventId,false,(tx,note,author,project)=>
-        basis(tx,note,author,project,input,readers));
+        basis(tx,note,author,project,input,readers,"preview"));
       if (!result || !result.current()) return;
       const now=Date.now();
       for (const [id,item] of held) if (item.expires<=now) held.delete(id);
@@ -109,7 +122,7 @@ export function planningReview(readers:Readers) {
       held.delete(offer);
       const note=await lockedPlanningNote(tx,request,actor,saved.scope.eventId,saved.authority);
       if (!note) return;
-      const next=await basis(tx,note,actor.internalUserId,saved.scope.projectId,saved.input,readers);
+      const next=await basis(tx,note,actor.internalUserId,saved.scope.projectId,saved.input,readers,"submit");
       if (!next || !same(next.scope,saved.scope) || !same(next.grant,saved.grant)) return;
       return ()=>saved.expires>Date.now() && next.current();
     },

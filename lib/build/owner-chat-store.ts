@@ -892,6 +892,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ${linked || releaseRead === "v2" ? Prisma.sql`revision AS "productRevision",` : Prisma.empty} last AS updated, "currentTask", "askWaiting", delivery FROM (
         SELECT "threadId",question,app,model,first_value("productId") OVER latest AS "productId",
           first_value(revision) OVER latest AS revision,ordinal,max(updated) OVER (PARTITION BY "threadId") AS last,
+          first_value(ordinal=1 AND "t3Thread" IS NULL AND "t3Run" IS NULL
+            AND (status='blocked' OR (status='queued' AND claim IS NULL))) OVER latest AS "initialUnsent",
           first_value(CASE WHEN workflow IS NULL AND status='sending' AND "askInput" IS NOT NULL
               AND updated > clock_timestamp()-interval '45 seconds' THEN
             CASE WHEN "askInput"->'inquiry' IS NULL THEN 'native'
@@ -907,6 +909,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1
         ${productFilter}
+        -- An undelivered first request stays in chat history. Later blocked
+        -- steps can still need recovery and remain open on the product.
+        ${browse?.kind==="product-tasks" ? Prisma.sql`AND NOT (delivery='blocked' AND "initialUnsent")` : Prisma.empty}
         ${browse?.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}
         ${before ? Prisma.sql`AND (last < ${new Date(before.updated)} OR
           (last = ${new Date(before.updated)} AND "threadId" > ${before.id}::uuid))` : Prisma.empty}
