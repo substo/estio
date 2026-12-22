@@ -415,9 +415,20 @@ export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlannin
 
   function declineHeld(id:string, turn:ChatTurn, outdated?:boolean) {
     const w=turn.workflow;
-    if (!session.snapshot?.routes || turn.status !== "answered" || w?.stage !== "plan" ||
+    if (!session.snapshot?.routes || w?.stage !== "plan" || w.cancelled || w.declined) return null;
+    const turns=session.threads[id]?.turns;
+    const unsent=turn.status==="blocked" && turns?.length===1 && !w.head && !w.result;
+    const unsuccessful=turn.status==="answered" && w.head && w.result?.ok===false && !outdated && !w.guidance?.review;
+    if (unsent || (unsuccessful && turns?.every(t=>t.workflow?.stage==="plan"))) {
+      return <div className="flex flex-wrap items-center gap-2">
+        <FormButton size="sm" disabled={staleDetail || !!session.busy || session.recovery}
+          onClick={() => void session.closeRequest(id,turn.id,w.head ?? null)}>Close request</FormButton>
+        <p className="text-sm text-form-muted">Remove from Needs you and keep this conversation in Chats.</p>
+      </div>;
+    }
+    if (turn.status !== "answered" ||
         (!outdated && !w.guidanceChanged && !w.guidance?.review) || !w.head ||
-        !w.result || (!w.guidance?.review && !(outdated && !w.result.ok) && (!w.result.ok || !w.modelPlan)) || w.declined) return null;
+        !w.result || (!w.guidance?.review && !(outdated && !w.result.ok) && (!w.result.ok || !w.modelPlan))) return null;
     const head=w.head;
     return <FormButton size="sm" disabled={staleDetail || !!session.busy || session.recovery}
       onClick={() => void session.decline(id,turn.id,head)}>
@@ -1140,7 +1151,9 @@ function Turn({ turn, conversation, progress, products, refresh, stepRef, outdat
                 "Waiting for your answer in this conversation." : "Waiting for T3 to continue.") :
               <NativeRequest key={title} title={title}/>
             : turn.status === "sending" && progress ? progress
-            : turn.canReplan ? "T3 did not receive this step. You can request a new plan in this chat." : turnStatus[turn.status]}</p>
+            : turn.canReplan ? "T3 did not receive this step. You can request a new plan in this chat."
+            : turn.status==="blocked" && turn.workflow?.stage==="plan" && !turn.workflow.head
+              ? "This request stopped before delivery to T3." : turnStatus[turn.status]}</p>
           {turn.status === "sending" && progress === delayedTaskLabel && <p role="status">
             The task may still be running. Do not send it again. This chat checks for updates when the Mac reconnects.
           </p>}

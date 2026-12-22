@@ -357,15 +357,25 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   }
 
   function decline(threadId: string, turnId: string, head: string) {
-    return run("decline", async signal => {
+    return endPlan({action:"decline",threadId,turnId,head});
+  }
+
+  function closeRequest(threadId:string, turnId:string, head:string|null) {
+    return endPlan({action:"close-request",threadId,turnId,head});
+  }
+
+  function endPlan(input:Extract<ChatRequest,{action:"decline"|"close-request"}>) {
+    const {action,threadId,turnId,head} = input;
+    return run(action, async signal => {
       setNotice("");
       const confirmed = (data:ChatSnapshot) => {
         const latest=data.thread?.turns.at(-1);
         return latest?.id === turnId && latest.workflow?.stage === "plan" &&
-          latest.workflow.head === head && latest.workflow.declined;
+          (head === null ? latest.status==="blocked" && latest.workflow.cancelled :
+            latest.status==="answered" && latest.workflow.head === head && latest.workflow.declined);
       };
       try {
-        const data = await request({ action: "decline", threadId, turnId, head }, signal);
+        const data = await request(input, signal);
         if (!confirmed(data)) throw new Error("Missing plan receipt");
         apply(data, threadId);
       } catch (error) {
@@ -378,12 +388,14 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           watchAnswer(threadId, current.thread);
           if (confirmed(current)) return;
           if (current.thread.turns.at(-1)?.id !== turnId)
-            return setNotice("This task already advanced. A decline cannot stop a later step.");
+            return setNotice(action==="close-request" ? "This task already advanced. Check the latest step." :
+              "This task already advanced. A decline cannot stop a later step.");
         } catch (readError) {
           if (signal.aborted || isDenied() || disabled(readError)) return;
           setInterrupted(threadId);
         }
-        setNotice("Couldn’t confirm the decline. Check the latest plan before continuing.");
+        setNotice(action==="close-request" ? "Couldn’t confirm closure. Check the latest task status." :
+          "Couldn’t confirm the decline. Check the latest plan before continuing.");
       }
     }, threadId);
   }
@@ -620,5 +632,5 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
 
   return { snapshot, request, failedFiling, interrupted, releaseNotice, defaults, saveDefaults, availability, threads, busy, recovery: !!recovery, notice,
     taskRecovery: !!recovery?.input.task,
-    watching: watch?.id, refresh, read, send, decline, pause, answer, checkSend, duplicate, openExisting };
+    watching: watch?.id, refresh, read, send, decline, closeRequest, pause, answer, checkSend, duplicate, openExisting };
 }

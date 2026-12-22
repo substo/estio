@@ -86,6 +86,22 @@ All 30 checks passed with zero skips. The 390 px Chrome test used real HTTP hand
 
 The test used simulated sign-in. No production prompt, deployment or installation ran. A real supervised run is still required for live acceptance.
 
+## Close a planning request
+
+Open the request in **Home** or **Chats**. Select **Close request** to remove it from **Needs you** and active work. Chats keeps the conversation. To try the same idea later, start a new task. Closing sends nothing to T3.
+
+The local candidate offers this action for an undelivered first request after expiry or a definite stop before delivery. It also covers planning failures and unanswered planner clarifications before implementation. Use the existing decline action for held or outdated plans. A live question, uncertain delivery or earlier implementation prevents closure through this action.
+
+The private owner handler locks the selected turn. It checks the current account, membership, policy, last turn and planning history. A returned result must match the saved revision and report. After a lost reply, DearBuild reads the conversation to verify the result. It never repeats the action automatically. No new database field or Mac permission is required.
+
+The [browser test](../../app/%28main%29/dearbuild/owner-task-close.browser.test.ts) reproduced the missing action after queue expiry. It covers expiry, a Mac stop before delivery, clarification, failed automatic planning and uncertain delivery. The test drops the response after the handler commits. It checks the original reply, draft, history, empty relay queue and repeat receipt.
+
+The local candidate with the separate Latest release change passed 45 checks with zero skips. Strict TypeScript passed for 117 changed inputs and their imports. Tests used offline Chrome, disposable PostgreSQL, simulated sign-in and a simulated Mac. No live task ran for these checks.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-task-close,owner-approval-recovery,owner-task-relay,owner-task-expiry,owner-task-invalid-plan,owner-task-model-setup,owner-task-recovery,owner-task-duplicate,owner-chat-pages,owner-chat-tasks,owner-task-recheck,owner-linked-work,owner-chat}.browser.test.ts lib/build/{owner-chat.db,chat-task-checks}.test.ts
+```
+
 ## Find a task after leaving the phone
 
 Open **Home → Needs you**. The first two Ask AI requests show the action, edition and original request title. Pending chat questions appear first. Tasks that need a decision follow, newest first. Select **Review plan and models** to open the original conversation. Inspect the proposal before you select **Approve plan and models**. Opening the conversation starts no work.

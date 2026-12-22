@@ -82,6 +82,7 @@ export const chatRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("interrupt"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("pause"), threadId: uuid, turnId: uuid }).strict(),
   z.object({ action: z.literal("decline"), threadId: uuid, turnId: uuid, head: revision }).strict(),
+  z.object({ action: z.literal("close-request"), threadId: uuid, turnId: uuid, head: revision.nullable() }).strict(),
   z.object({
     action: z.literal("send"), task: taskCommand.optional(), threadId: uuid, turnId: uuid, previous: uuid.nullable(),
     chooseProduct: lookupProduct.optional(), question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),

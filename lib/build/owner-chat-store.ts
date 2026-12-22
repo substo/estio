@@ -116,7 +116,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
       : ({plan:"Planning",verify:"Verifying",push:"Pushing branch",ship:"Requesting release"})[w.stage];
     return {state:"running", label:step};
   }
-  if (w.declined) return {state:"done", label:"Plan declined"};
+  if (w.declined) return {state:"done", label:w.result?.ok === false ? "Request closed" : "Plan declined"};
   if (w.result?.question) return attention("Answer a question");
   if (w.paused) return attention("Paused · Revise the plan");
   if (missingChildEvidence(w)) return attention("Check the subagent model");
@@ -903,6 +903,36 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
           AND policy=${config.policy} AND status='queued' AND claim IS NULL AND workflow IS NOT NULL`;
       requireCurrent(count === 1);
+    }
+    if (input.action === "close-request") {
+      requireCurrent(follow && config.tasks);
+      // Take the same lock as a claim or revision. Never dismiss uncertain delivery
+      // or hide a prior edit behind a later, unsuccessful planning turn.
+      const [plan] = await tx.$queryRaw<Turn[]>`SELECT * FROM "BuildChatTurn"
+        WHERE ${scope(o)} AND "threadId"=${input.threadId}::uuid AND id=${input.turnId}::uuid
+          AND policy=${config.policy} AND "accountVersion"=${o.accountVersion} FOR UPDATE`;
+      const w = plan?.workflow;
+      requireCurrent(w?.stage === "plan" && !w.waiting && !w.inquiry);
+      const [other] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "BuildChatTurn"
+        WHERE "threadId"=${plan.threadId}::uuid AND
+          (ordinal>${plan.ordinal} OR workflow->>'stage' IS DISTINCT FROM 'plan') LIMIT 1`;
+      requireCurrent(!other);
+      if (input.head === null) {
+        requireCurrent(plan.ordinal===1 && !w.head && !w.base && !w.revising && !w.result && !w.declined &&
+          !plan.t3Thread && !plan.t3Run && plan.answer===null);
+        if (!w.cancelled) {
+          const count = await tx.$executeRaw`UPDATE "BuildChatTurn"
+            SET workflow=workflow || '{"cancelled":true}'::jsonb, status='blocked', updated=clock_timestamp()
+            WHERE id=${plan.id}::uuid AND (status='blocked' OR
+              (status='queued' AND claim IS NULL AND created < clock_timestamp()-interval '2 minutes'))`;
+          requireCurrent(count===1);
+        } else requireCurrent(plan.status==="blocked");
+      } else {
+        requireCurrent(plan.status==="answered" && plan.t3Thread && plan.t3Run && !w.cancelled &&
+          w.head===input.head && w.result?.ok===false && validatePlan(w,w.result) && plan.answer===reportText(w.result));
+        if (!w.declined) await tx.$executeRaw`UPDATE "BuildChatTurn"
+          SET workflow=workflow || '{"declined":true}'::jsonb, updated=clock_timestamp() WHERE id=${plan.id}::uuid`;
+      }
     }
     if (input.action === "answer-question") {
       // Exactly one answer set for the last live prompt. A browser retry
