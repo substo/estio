@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { useCommittedCallback } from "./use-committed-callback";
 import { ClipboardCheck, Search, Sparkles } from "lucide-react";
 import { FormButton } from "@/components/form";
+import type { LibraryDifference } from "@/lib/build/owner-panels-api";
 import type { OwnerLookup } from "@/lib/build/owner-lookup-api";
 import { parseProductHash, productLinkQuery, productLinkResult, type ProductLinkQuery, type ProductLinkResult } from "@/lib/build/product-links";
 import type { OverviewCitation } from "@/lib/build/product-overview-api";
@@ -58,6 +59,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [reload, setReload] = useState<"loading" | "failed" | "done">();
   const [draft, setDraft] = useState("");
   const [previewVersion, setPreviewVersion] = useState(0);
+  const [differenceVisit, setDifferenceVisit] = useState<{ edition: LookupEdition; version: number }>();
   const [ruleVersion, setRuleVersion] = useState(0);
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
@@ -147,7 +149,22 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
     if (next !== "home" && next !== "product" && result?.status === "loading") clear();
   }
 
+  function checkDifference(hint: LibraryDifference) {
+    const item = products.find(row => row.kind === "feature" && row.id === hint.feature &&
+      row.revision === hint.revision && visibleIn(row, hint.edition));
+    filter(hint.edition);
+    if (!item || !mapReady) {
+      navigate("product");
+      void refresh();
+      return;
+    }
+    chooseProduct(item);
+    // Product can remain mounted while hidden. Never reuse that earlier read.
+    setDifferenceVisit({ edition: hint.edition, version: (differenceVisit?.version ?? 0) + 1 });
+  }
+
   function chooseProduct(item: LookupProduct) {
+    setDifferenceVisit(undefined);
     navigate("product");
     setHistory(undefined);
     setProduct(item);
@@ -164,6 +181,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   }
 
   function filter(edition?: LookupEdition) {
+    setDifferenceVisit(undefined);
     clear();
     setInvalidLink(false);
     setApp(edition);
@@ -255,7 +273,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
               </span>
               <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
             </div>}
-            {workView && <OwnerPanels key={workView==="playbook"?ruleVersion:0} view={workView} app={app} tools={{
+            {workView && <OwnerPanels key={workView==="playbook" || workView==="home" ? ruleVersion : 0}
+              view={workView} app={app} reviewDifference={checkDifference} tools={{
               history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
               delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
               guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
@@ -353,7 +372,8 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
                 setHistory(undefined);
               }}>Close product</FormButton>
             </div>
-            {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}`}
+            {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}`}
+              reviewingDifference={differenceVisit?.edition === selectionEdition}
               clearPreview={() => { setHistory(undefined); setPreviewVersion(version=>version+1); }}
               product={product} app={selectionEdition} refresh={refresh} openCitation={citation => openCitation(citation, product)} /> :
               <div className="flex flex-wrap items-center gap-2">

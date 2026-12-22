@@ -1,3 +1,4 @@
+import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import { requestParams } from "@/lib/build/http";
 import { panelRequest } from "@/lib/build/owner-panels-api";
 import { readOwnerPanel } from "@/lib/build/owner-panels";
@@ -19,7 +20,8 @@ export async function GET(request: Request) {
       } catch {
         return reply({ error: "Invalid DearBuild panel request" }, 400);
       }
-      return reply(await readOwnerPanel(actor, input), 200);
+      const library = input.view === "home" && request.headers.get(libraryReadHeader) === "v1";
+      return reply(await readOwnerPanel(actor, input, library), 200);
     });
   } catch (error) {
     return error instanceof BuildForbidden

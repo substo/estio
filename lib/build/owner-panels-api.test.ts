@@ -8,6 +8,17 @@ const home = { mode: "lookup-only", view: "home", app: "estio", attention: empty
 const time = "2026-12-20T08:30:00.000Z";
 const instructions = playbookNames.map(name => ({ name, source: "default", text: playbookDefaults[name].text }));
 
+test("Home differences are private, bounded and scoped to the requested edition", () => {
+  const hint = { feature: "pilot-20261220-studio-source-import", revision: 1, edition: "estio", checkedAt: time };
+  const other = { ...hint, edition: "substo" };
+  assert.ok(ownerPanel.safeParse({ ...home, libraryDifferences: [hint] }).success);
+  assert.ok(ownerPanel.safeParse({ ...home, app: null, libraryDifferences: [hint, other] }).success);
+  for (const entries of [[other], [hint, hint], [], [{ ...hint, feature: "other" }],
+    [{ ...hint, feedback: "private" }], [{ ...hint, revision: 0 }]]) {
+    assert.equal(ownerPanel.safeParse({ ...home, libraryDifferences: entries }).success, false);
+  }
+});
+
 test("panel contract binds the returned view, mode and edition to the request", () => {
   assert.deepEqual(parseOwnerPanel(home, { view: "home", app: "estio" }), home);
   assert.throws(() => parseOwnerPanel(home, { view: "home", app: "substo" }));

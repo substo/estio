@@ -3,6 +3,7 @@
 import { useCallback, useEffect } from "react";
 import { FormButton } from "@/components/form";
 import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreview } from "@/lib/build/briefing-preview-api";
+import { differences } from "@/lib/build/library-check-api";
 import { readWithLibraryCheck, type CheckedRead } from "@/lib/build/library-owner-check-api";
 import { briefingLimits } from "@/lib/build/briefing-query";
 import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview } from "@/lib/build/product-overview-api";
@@ -12,7 +13,8 @@ import { OverviewSections } from "./product-overview";
 import { PreviewEvidence } from "./talk-preview";
 import { editionName } from "./talk-selection";
 
-export function LookupOverview({ product, app, refresh, openCitation, clearPreview }: {
+export function LookupOverview({ product, app, refresh, openCitation, clearPreview, reviewingDifference }: {
+  reviewingDifference?: boolean;
   clearPreview: () => void;
   product: LookupProduct; app: LookupEdition; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
 }) {
@@ -41,6 +43,9 @@ export function LookupOverview({ product, app, refresh, openCitation, clearPrevi
       <p role="alert">Couldn’t load the product overview.</p>
       <FormButton size="sm" onClick={() => void load()}>Retry overview</FormButton>
     </>}
+    {reviewingDifference && result?.status === "ready" &&
+      (!result.value.check || !differences(result.value.check).length) &&
+      <p role="status">The latest check does not confirm the earlier difference.</p>}
     {result?.status === "ready" && <OverviewSections overview={result.value.guidance} check={result.value.check} openCitation={openCitation} />}
   </section>;
 }

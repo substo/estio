@@ -3,9 +3,13 @@ import "server-only";
 import { Prisma, type BuildMemoryEvent } from "@prisma/client";
 import { z } from "zod";
 import db from "../db";
+import { readProductOverview } from "./briefing-work";
+import { currentLibraryCheck, ownerLibraryReading } from "./library-check";
+import { differences } from "./library-check-api";
+import { ownerOverview } from "./product-overview-api";
 import {
   approvedGuidanceLimit, boardWorkLimit, groups, homeWorkLimit, panelInstructions, panelRepoFile,
-  panelRevision, panelTime, parseOwnerPanel, type PanelRequest,
+  panelEditions, panelRevision, panelTime, parseOwnerPanel, type LibraryDifference, type PanelRequest,
 } from "./owner-panels-api";
 import { pilotSetupEnabled } from "./pilot/setup-gate";
 import { playbookText } from "./playbook";
@@ -203,8 +207,26 @@ async function readSettings(tx: Tx, projectId: string) {
   };
 }
 
+// A signed measurement alone cannot establish that the rule still applies.
+// Check both citations in the owner projection and require the same evidence
+// after the read. Return a navigation hint only. Product rechecks on open.
+async function libraryDifferences(actor: BuildAdmin, app: Scope) {
+  const hints: LibraryDifference[] = [];
+  for (const edition of app ? [app] : panelEditions) {
+    const observation = await currentLibraryCheck(edition, null);
+    if (!observation || !differences(observation.result).length) continue;
+    const { feature, revision } = observation.mapping;
+    const overview = await readProductOverview({ id: feature, revision, app: edition }, actor);
+    if (overview.status === "denied") throw new BuildForbidden();
+    if (!("openWork" in overview)) continue;
+    const reading = await ownerLibraryReading(ownerOverview.parse(overview), observation.version);
+    if ("sample" in reading) hints.push({ feature, revision, edition, checkedAt: reading.sample.check.checkedAt });
+  }
+  return hints.length ? { libraryDifferences: hints } : {};
+}
+
 /** The route supplies an actor pinned to an active lookup session and project owner. */
-export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest) {
+export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false) {
   if (ownerMode() !== "lookup") throw new BuildForbidden();
   const projectId = projectIdOf(adminProject(actor, "read"));
   const app = request.app ?? null;
@@ -221,5 +243,8 @@ export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest) {
         return { ...base, ...await readSettings(tx, projectId) };
     }
   }, { isolationLevel: "RepeatableRead" });
+  if (includeLibrary && request.view === "home" && projectId === "estio-pilot") {
+    return parseOwnerPanel({ ...value, ...await libraryDifferences(actor, app) }, request);
+  }
   return parseOwnerPanel(value, request);
 }

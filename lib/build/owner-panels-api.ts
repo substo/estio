@@ -53,7 +53,16 @@ function workGroup<const T extends readonly [string, ...string[]]>(statuses: T, 
 }
 
 const base = z.object({ mode: z.literal("lookup-only"), app: z.enum(panelEditions).nullable() }).strict();
+const difference = z.object({
+  feature: z.literal("pilot-20261220-studio-source-import"),
+  revision: z.number().int().positive(),
+  edition: z.enum(panelEditions),
+  checkedAt: z.string().datetime(),
+}).strict();
+export type LibraryDifference = z.infer<typeof difference>;
+
 const homePanel = base.extend({
+  libraryDifferences: z.array(difference).min(1).max(2).optional(),
   view: z.literal("home"),
   attention: workGroup(groups.attention, homeWorkLimit),
   blockers: workGroup(groups.blockers, homeWorkLimit),
@@ -116,6 +125,10 @@ const settingsPanel = base.extend({
 export const ownerPanel = z.discriminatedUnion("view", [homePanel, workPanel, playbookPanel, settingsPanel])
   .superRefine((panel, ctx) => {
     const fail = () => ctx.addIssue({ code: "custom", message: "Invalid panel scope" });
+    if (panel.view === "home" && panel.libraryDifferences) {
+      const editions = panel.libraryDifferences.map(row => row.edition);
+      if (new Set(editions).size !== editions.length || (panel.app && editions.some(app => app !== panel.app))) fail();
+    }
     if (panel.view === "playbook") {
       if (panel.instructions.some((row, index) => row.name !== panelInstructions[index])) fail();
       if (panel.app && panel.approved.status !== "unavailable" &&

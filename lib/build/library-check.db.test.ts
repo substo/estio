@@ -26,7 +26,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   const {chatPolicy,ownerChat,relayChat}=await import("./owner-chat-store");
   const config=chatPolicy()!;
   const {withOwnerLookup}=await import("./project-access");
-  const headers={host:"estio.co",origin:"https://estio.co"};
+  const headers={host:"estio.co",origin:"https://estio.co","sec-fetch-site":"same-origin"};
   t.mock.method(require("next/headers"),"headers",async()=>new Headers(headers));
   const ask=(input:Parameters<typeof ownerChat>[0])=>withOwnerLookup(
     new Request("https://estio.co/api/build/owner-chat",{method:"POST",headers}),"POST",
@@ -51,6 +51,26 @@ test("Ask AI checks an independently signed Library observation against the appr
     assert.equal(response.headers.get("cache-control"),"private, no-store");
     return response.json();
   };
+  const {GET}=await import("../../app/api/build/owner-panels/route");
+  const home=async (app="",version="v1")=>{
+    const response=await GET(new Request("https://estio.co/api/build/owner-panels?view=home"+(app?"&app="+app:""),{
+      headers:{...headers,...(version ? {[libraryReadHeader]:version} : {})},
+    }));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    return response.json();
+  };
+  const hints=[{feature:item.id,revision:1,edition:"estio",checkedAt:sample.checkedAt}];
+  const baseline=await home("","");
+  assert.equal(baseline.libraryDifferences,undefined);
+  assert.deepEqual(await home("","v2"),baseline);
+  assert.deepEqual(await home(),{...baseline,libraryDifferences:hints});
+  assert.deepEqual((await home("estio")).libraryDifferences,hints);
+  assert.equal((await home("substo")).libraryDifferences,undefined);
+  const agrees={...sample,activeSources:2,returnedOriginal:false};
+  await fs.writeFile(file,JSON.stringify({mapping,ownerSignature:proof(mapping,owner),sample:agrees,testSignature:proof(agrees,operator)}));
+  assert.deepEqual(await home(),baseline);
+  await fs.writeFile(file,raw);
   const old=ownerOverview.parse(await memory(overview,""));
   assert.equal(old.status,"found");
   assert.deepEqual(await memory(overview,"v2"),old);
@@ -70,6 +90,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   ]) assert.throws(()=>readWithLibraryCheck(ownerOverview,{guidance:old,sample}));
   assert.equal(readWithLibraryCheck(ownerOverview,await memory({...overview,target:{...selected,app:"substo"}})).check,undefined);
   await fs.writeFile(file,raw.replace('"activeSources":1','"activeSources":2'));
+  assert.deepEqual(await home(),baseline);
   assert.deepEqual(await memory(overview),old);
   await fs.writeFile(file,raw);
   const changed={...mapping,textDigest:"0".repeat(64)};
@@ -110,11 +131,11 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.ok(queued && "claim" in queued);
   const ticket2={claim:queued.claim,id:queued.id};
   await db.buildJob.create({data:{
-    projectId:"estio-pilot", key:"other-task", spec:{nodeIds:["unrelated"],title:"Other task"},
+    projectId:"estio-pilot", key:"other-task", spec:{nodeIds:["unrelated"],title:"Other task",outcome:"Unrelated work",acceptance:["Check unrelated work"]},
   }});
   assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged, undefined);
   const competing = await db.buildJob.create({data:{
-    projectId:"estio-pilot", key:"new-import-task", spec:{nodeIds:[item.id],title:"Private competing work"},
+    projectId:"estio-pilot", key:"new-import-task", spec:{nodeIds:[item.id],title:"Private competing work",outcome:"Duplicate import",acceptance:["Check imports"]},
   }});
   assert.equal((await ask(read)).thread!.turns[0].workflow?.guidanceChanged,true);
   await assert.rejects(relayChat({...ticket2,thread:"ordinary",action:"release"},config),
@@ -159,6 +180,7 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.equal(replaced.guidance.subject.revision,1);
   assert.equal(replaced.guidance.scopes[0].accepted[0].text,updated);
   assert.equal(replaced.check,undefined);
+  assert.equal((await home()).libraryDifferences,undefined);
   assert.equal(readWithLibraryCheck(ownerBriefingPreview,await memory(preview)).check,undefined);
   assert.deepEqual((await ask(read)).thread!.turns[0].guidance?.check,valid.result);
 });

@@ -38,10 +38,10 @@ export async function currentLibraryCheck(edition:Edition, product:string|null) 
 
 // Project only the measured criteria for the exact decision visible in this
 // read. Do not fetch extra journal records to fill omissions or expose keys.
-export async function ownerLibraryReading(guidance:OwnerRead) {
+export async function ownerLibraryReading(guidance:OwnerRead, expectedVersion?:string) {
   if (guidance.status!=="found" && guidance.status!=="advisory") return guidance;
   const observation=await currentLibraryCheck(guidance.subject.app,guidance.subject.id);
-  if (!observation) return guidance;
+  if (!observation || (expectedVersion !== undefined && expectedVersion !== observation.version)) return guidance;
   const {mapping, result:check}=observation;
   const sample={feature:mapping.feature,revision:mapping.revision,check};
   const rule=pairedRule(guidance,sample);

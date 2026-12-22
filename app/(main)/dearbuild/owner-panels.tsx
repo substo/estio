@@ -6,7 +6,8 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
-import { parseOwnerPanel, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
+import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
+import { parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
 import { studioNavigationPreference } from "@/lib/build/studio-preferences";
 import { ownerGuide } from "@/lib/build/factory-guide";
 import { playbookDefaults } from "@/lib/build/playbook";
@@ -20,14 +21,16 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", tim
 type PilotTools = {
   history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean;
 };
-type PanelProps = PanelRequest & { tools?: PilotTools };
+type ReviewDifference = (hint: LibraryDifference) => void;
+type PanelProps = PanelRequest & { tools?: PilotTools; reviewDifference?: ReviewDifference };
 
-export function OwnerPanels({ view, app, tools }: PanelProps) {
-  return <PanelReader key={`${view}/${app ?? "all"}`} view={view} app={app} tools={tools} />;
+export function OwnerPanels(props: PanelProps) {
+  return <PanelReader key={`${props.view}/${props.app ?? "all"}`} {...props} />;
 }
 
-function PanelReader({ view, app, tools }: PanelProps) {
+function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
   const titleId = useId();
+  const includeLibrary = view === "home" && !!reviewDifference;
   const { denyAccess, isDenied } = useBuildRequests();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<OwnerPanel | "failed">();
@@ -41,6 +44,7 @@ function PanelReader({ view, app, tools }: PanelProps) {
     async function read() {
       try {
         const response = await fetch(`/api/build/owner-panels?${params}`, {
+          ...(includeLibrary && { headers: { [libraryReadHeader]: "v1" } }),
           cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10_000),
         });
         // A denial from a panel the owner just left must still close the workspace.
@@ -59,7 +63,7 @@ function PanelReader({ view, app, tools }: PanelProps) {
 
     void read();
     return () => { active = false; };
-  }, [app, attempt, denyAccess, isDenied, view]);
+  }, [app, attempt, denyAccess, includeLibrary, isDenied, view]);
 
   function refresh() {
     setState(undefined);
@@ -71,7 +75,7 @@ function PanelReader({ view, app, tools }: PanelProps) {
   </p> : state === "failed" ? <div role="alert" className="rounded-form-block bg-form-surface p-3 text-sm">
     <p>{view === "home" ? "Couldn’t check work that needs you." : `Couldn’t load ${titles[view]}.`}</p>
     {view === "home" && <FormButton className="mt-2" size="sm" onClick={refresh}>Retry</FormButton>}
-  </div> : <PanelContent data={state} tools={tools} />;
+  </div> : <PanelContent data={state} tools={tools} reviewDifference={reviewDifference} />;
 
   if (view === "home") return content;
   return <section aria-labelledby={titleId} className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
@@ -97,13 +101,25 @@ function PanelReader({ view, app, tools }: PanelProps) {
   </section>;
 }
 
-function PanelContent({ data, tools }: { data: OwnerPanel; tools?: PilotTools }) {
+function PanelContent({ data, tools, reviewDifference }: {
+  data: OwnerPanel; tools?: PilotTools; reviewDifference?: ReviewDifference;
+}) {
   switch (data.view) {
     case "home": {
       const review = data.attention.items.length > 0;
       const blocked = data.blockers.items.length > 0;
-      if (!review && !blocked) return <p className="text-sm text-form-muted">No other results or blockers to review.</p>;
+      if (!review && !blocked && !(reviewDifference && data.libraryDifferences)) return <p className="text-sm text-form-muted">No other results or blockers to review.</p>;
       return <div className={`grid min-w-0 items-start gap-3 [overflow-wrap:anywhere] ${review && blocked ? "md:grid-cols-2" : ""}`}>
+        {reviewDifference && data.libraryDifferences?.map(hint =>
+          <div key={hint.edition} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-form-soft p-3 text-sm md:col-span-full">
+            <div className="min-w-0">
+              <p className="font-medium">Library import differed from an approved rule</p>
+              <p className="text-xs text-form-muted">{editions[hint.edition]} · Tested <Timestamp value={hint.checkedAt} /></p>
+            </div>
+            <FormButton size="sm" variant="surface" onClick={() => reviewDifference(hint)}>
+              Check {editions[hint.edition]} result
+            </FormButton>
+          </div>)}
         {review && <WorkLane lane="attention" data={data.attention} home />}
         {blocked && <WorkLane lane="blockers" data={data.blockers} home />}
       </div>;
