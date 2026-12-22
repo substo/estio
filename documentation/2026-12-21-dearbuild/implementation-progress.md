@@ -282,6 +282,23 @@ All 20 stop and relay checks passed. The focused suites had no skips. The scoped
 
 ## Current combined verification
 
+The 22 December candidate at `610d65ebd` ran **2,081 tests across 260 files** in 22 minutes and 40 seconds. Of these, 2,075 passed and six failed. No tests were skipped or cancelled. The run used offline Chrome, five isolated Prisma clients, disposable PostgreSQL and simulated external services.
+
+- Two Library journeys timed out waiting for a popup after closing Saved comments. The dialog returns keyboard focus asynchronously. The [test fixture](../../tests/dearbuild-ingress/delivery/capture-reopen.browser.fixture.ts) now checks that focus returns before pressing Enter on Open Review. It keeps the original timeout and performs one launch.
+- Four access tests stopped while loading the setup gate. The fixture omitted the filing access dependency. The [updated tests](../../lib/build/access.test.ts) load the actual gate. An additional case removes each required setting in turn and checks that the Workspace withholds Library linking.
+
+All eight tests in the four affected files passed at `3b553ba6f`. A second run in a fresh archive passed all eight again. Both reruns were targeted. No runtime files changed after the full run. Strict TypeScript passed for 291 changed files and imports with a private Prisma client. The root instrumentation entry was excluded. All 37 local Python tests for deployment guards, lease checks, quiet periods and Review routing passed. No live release was attempted.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/one-library-story.browser.test.ts' lib/build/access.test.ts \
+  tests/dearbuild-ingress/delivery/capture-reopen.browser.test.ts tests/dearbuild-capture/pin-correction.browser.test.ts
+```
+
+The [owner outcomes](../dearbuild-implementation-plan.md#acceptance-still-required) still require live checks. Start with one owner task and the Mac preflight. The [independent project changes](project-service.md#link-work-to-a-decision) stay outside the Estio database and web release.
+
+### Previous complete pass
+
 On 22 December the full DearBuild run at `8fd6b9bc7635d064ea9c5ffbde7f3d1746a4d236` passed **2,048 tests in 247 files**. No tests failed, skipped or were cancelled. The run lasted 20 minutes and 50 seconds. It used five private Prisma clients, PostgreSQL 17, offline Chrome and simulated external services. The existing Prisma `SetNull` warning remains.
 
 - Two phone cases failed on `c08fe78bb`. Home stopped following a delayed task. A slow status check disabled the task button. Both now pass. [Pending chats](task-questions.md#reopen-on-another-device--22-december-2026) also gives the owner a destination for an ordinary question flagged in Work.
