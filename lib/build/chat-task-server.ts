@@ -1,5 +1,5 @@
 import "server-only";
-import { releaseDescription } from "./owner-release-notes";
+import { releaseDescription, reviewedEdits } from "./owner-release-notes";
 import type { InclusionChange } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
@@ -140,6 +140,12 @@ function publishedCommits(trail: ReleaseTrail) {
   return observed;
 }
 
+// Publication times are validated UTC strings. Preserve all six fractional
+// digits when checking the order of two releases in the same millisecond.
+function publicationTime(at:string) {
+  return at.replace(/(T\d\d:\d\d:\d\d)\+00:00$/, "$1.000000+00:00");
+}
+
 export function projectChanges(rows: Row[], trail: ReleaseTrail, inclusion=false) {
   return changeTimeline(rows,trail,publishedCommits(trail),null,inclusion).timeline.slice(0,24);
 }
@@ -178,7 +184,7 @@ function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publis
       if (previous.revision !== id && mask === undefined) break;
       const included = previous.revision === id || !!(mask! & bit);
       if (included === serving) continue;
-      if (Date.parse(current.at) >= Date.parse(first.at) && Date.parse(current.at) >= Date.parse(previous.at))
+      if (publicationTime(current.at) >= publicationTime(first.at) && publicationTime(current.at) >= publicationTime(previous.at))
         changes.set(id, {position:i-1,change:{kind:serving ? "restored" : "excluded", revision:current.revision,
           previous:previous.revision, at:new Date(current.at).toISOString()}});
       break;
@@ -241,6 +247,22 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     return occurrence ? atRelease({...c,at:new Date(occurrence.at).toISOString(),publishedIn:c.revision,
       serving:c.revision===releases[0]?.revision || parents.has(c.revision) ? true : parents.size ? false : undefined}, releases.indexOf(occurrence)) : c;
   });
+  // A commit summary describes one edit, never the whole build. The first
+  // observation proves inclusion. Require the previous graph too, so a gap
+  // in the archive cannot turn an old edit into a newly introduced change.
+  const edits = reviewedEdits.flatMap(edit => {
+    const release = observed.get(edit.revision);
+    if (!release || tasks.some(task => task.revision === edit.revision)) return [];
+    const position = releases.indexOf(release);
+    const previous = releases[position + 1];
+    if (!previous || publicationTime(previous.at) > publicationTime(release.at) ||
+        (!parents.has(previous.revision) && !trail.historical?.has(previous.revision))) return [];
+    // Keep an independently verified build note when both are available.
+    if (!releaseDescription(release)) described.add(release);
+    return [atRelease({ ...edit, thread:null, state:"published", at:new Date(release.at).toISOString(),
+      publishedIn:release.revision, serving:edit.revision===releases[0].revision || parents.has(edit.revision)
+        ? true : parents.size ? false : undefined },position)];
+  });
   const others = releases.flatMap((release,i) => {
     if (described.has(release)) return [];
     const repeated = releases.some((prior,j)=>j>i && prior.revision===release.revision);
@@ -257,7 +279,7 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
   // Reserve space for outstanding changes even on a busy release branch.
   const pending = tasks.filter(t=>t.state !== "published" && (!app || t.app === app)).sort((a,b)=>b.at.localeCompare(a.at));
   const changedAt = (row:{at:string;inclusion?:InclusionChange}) => row.inclusion?.at ?? row.at;
-  const delivered = [...tasks.filter(t=>t.state === "published"),...historical,...others]
+  const delivered = [...tasks.filter(t=>t.state === "published"),...historical,...edits,...others]
     .filter(row=>!app || row.app === app || row.app === "both")
     .sort((a,b)=>changedAt(b).localeCompare(changedAt(a)) ||
       (positions.get(a) ?? releases.length) - (positions.get(b) ?? releases.length));

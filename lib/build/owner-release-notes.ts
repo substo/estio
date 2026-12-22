@@ -13,6 +13,19 @@ type Note = {
   checks: string;
 };
 
+// Describe an edit before its release ID exists. These are source checks
+// only. The server independently verifies when the commit reached a build.
+export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
+  {
+    revision: "541b77910f1cb2c9e885fa9332d065fc2d192cec",
+    app: "estio",
+    what: "Request a replacement plan in the original chat",
+    why: "An unreadable AI plan could leave the owner waiting for a reply in T3 Code.",
+    how: "DearBuild can request another plan after the Mac confirms the task commit stayed unchanged. The new plan needs approval.",
+    checks: "Offline tests verified the same chat, fresh approval and no automatic push. This requires a matching Mac relay.",
+  },
+];
+
 const notes: readonly Note[] = [
   {
     revision: "a83487859f7c973b1f79e759bb852e5731466635",

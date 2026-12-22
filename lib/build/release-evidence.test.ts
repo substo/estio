@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import type { LocalReleaseEvidence, ReleaseTrail } from "./release-evidence";
+import { chatSnapshot } from "./owner-chat-api";
 
 const code = ts.transpileModule(readFileSync("lib/build/release-evidence.ts", "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -378,7 +379,7 @@ test("the owner feed follows only committed predecessors, including a rollback",
   assert.equal((await f.trail()).releases.length,0);
 });
 
-test("task publication survives two newer releases and distinguishes merged tasks from the serving release", async () => {
+function taskFeed() {
   const server = ts.transpileModule(readFileSync("lib/build/chat-task-server.ts","utf8"), {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}
   }).outputText;
@@ -386,6 +387,60 @@ test("task publication survives two newer releases and distinguishes merged task
   const task = require("./chat-task");
   vm.runInNewContext(server,{exports:api,require:(id:string)=>id==="./chat-task"?task:
     id==="./owner-release-notes"?require("./owner-release-notes"):{}});
+  return api;
+}
+
+test("Work describes reviewed source edits only when the committed trail establishes their arrival", () => {
+  const api=taskFeed();
+  const edit="541b77910f1cb2c9e885fa9332d065fc2d192cec";
+  const parents=new Map([[blue.revision,[]],[edit,[blue.revision]],[green.revision,[edit]]]);
+  const trail={releases:[green,blue],parents,partial:true};
+  const title="Request a replacement plan in the original chat";
+  const initial=chatSnapshot.parse({online:false,models:[],threads:[],thread:null,
+    changes:api.projectChanges([],trail)}).changes!;
+  const added=initial.find(row=>row.what===title);
+  assert.ok(added);
+  assert.equal(added.publishedIn,green.revision);
+  assert.equal(added.serving,true);
+  assert.equal(added.app,"estio");
+  assert.equal(added.thread,null);
+  assert.equal(added.revision,edit);
+  assert.equal(added.at,new Date(green.at).toISOString());
+  assert.match(added.checks,/Offline/);
+  assert.ok(!initial.some(row=>row.revision===green.revision));
+
+  const rebuilt={...green,slot:"blue" as const,buildId:"second-build",at:"2026-12-23T12:00:00+00:00"};
+  const repeat=api.projectChanges([],{...trail,releases:[rebuilt,green,blue]});
+  assert.match(repeat[0].what,/Published again/);
+  assert.equal(repeat.filter(row=>row.what===title).length,1);
+  const rolled={...blue,at:rebuilt.at};
+  const after=api.projectChanges([],{...trail,releases:[rolled,green,blue],
+    parents:new Map([[blue.revision,[]]]),historical:parents});
+  const former=after.find(row=>row.what===title);
+  assert.ok(former && "serving" in former && former.serving===false);
+  assert.equal(former.at,added.at);
+  const task = require("./chat-task");
+  const threadId=randomUUID();
+  const linked=api.projectChanges([{app:"estio",threadId,updated:new Date(blue.at),workflow:{
+    stage:"implement", options:{models:task.defaults,mode:"review",push:false,execution:"adaptive"},
+    route:"sol-high",index:0,steps:[],automatic:false,head:edit,
+    result:{ok:true,what:"Original task report",why:"Test",how:"Test",checks:"Task checks",steps:[]},
+  }}],trail);
+  assert.deepEqual(Array.from(linked.filter(row=>row.revision===edit),row=>[row.thread,row.what]),
+    [[threadId,"Original task report"]]);
+  for (const uncertain of [
+    {...trail,parents:new Map<string,string[]>()},
+    {...trail,releases:[green]},
+    {...trail,parents:new Map([[edit,[]],[green.revision,[edit]]])},
+    {...trail,parents:new Map([[blue.revision,[]],[green.revision,[blue.revision]]])},
+    {...trail,releases:[{...green,at:"2026-12-18T12:00:00+00:00"},blue]},
+    {...trail,releases:[green,{...blue,at:"2026-12-19T13:30:00.123457+00:00"}]},
+  ]) assert.ok(!api.projectChanges([],uncertain).some(row=>row.what===title));
+});
+
+test("task publication survives two newer releases and distinguishes merged tasks from the serving release", async () => {
+  const api=taskFeed();
+  const task = require("./chat-task");
   const branch = "d".repeat(40);
   const other = {...green,revision:"c".repeat(40),at:"2026-12-20T14:00:00+00:00"};
   const threadId=randomUUID();
@@ -498,6 +553,8 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(gone.inclusion.previous,blue.revision);
   assert.equal(gone.inclusion.at,new Date(green.at).toISOString());
   assert.equal(gone.at,new Date(blue.at).toISOString());
+  const reversed=rowFor({...removed,releases:[green,{...blue,at:"2026-12-19T13:30:00.123457+00:00"}]});
+  assert.ok(!("inclusion" in reversed));
   assert.ok(!("inclusion" in api.projectChanges(rows,removed).find(c=>c.thread===threadId)!));
   const later = {...green,revision:"e".repeat(40),at:"2026-12-20T15:00:00+00:00"};
   const returned = {releases:[later,other,green,blue],

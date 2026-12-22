@@ -49,6 +49,16 @@ Signed-in **Work → Recent changes** showed the new platform release first unde
 
 The live build displayed a generic title for its own revision. The next local catalog entry supplies a description only for the verified revision and build ID above. It cannot change the published application until a later release.
 
+## Describe a reviewed edit before publication
+
+The local candidate can describe a change in **Work → Recent changes** on its first verified release. Open the row to read why it changed, how it works and what the edit checks covered. A merge shows the original commit and the release revision separately. Only a linked chat can offer **Open task**. A reviewed edit alone creates no link to Product.
+
+For work outside Ask AI, add one entry to `reviewedEdits` in [owner-release-notes.ts](../../lib/build/owner-release-notes.ts) after the change has a commit. Use its full revision and the applicable edition. Describe the owner outcome and the checks already performed on that edit. Omit private prompts, raw commit messages, rollout claims and unverified results. The [replacement plan](task-questions.md#recover-an-unusable-plan--22-december-2026) is the first example. Merge the description with the change before building.
+
+The server checks the committed release chain. It requires evidence that a release contains the edit and the previous release excluded it. A missing predecessor graph leaves the generic title intact. A matching Ask AI edit takes precedence. An exact build description can still supply separate acceptance evidence. A repeat publication cannot inherit edit checks. A rollback preserves the earlier description. Current inclusion describes Git ancestry only. A deployment alone cannot prove that the relay changed or that a user outcome passed.
+
+The [owner journey](../../app/%28main%29/dearbuild/owner-reviewed-release.browser.test.ts) verified the private handler with disposable PostgreSQL and Chrome at 390 and 1440 CSS pixels. It checked the merged edit, Estio and Substo filters, keyboard access, rollback, repeat publication, and no new work. The [release reader tests](../../lib/build/release-evidence.test.ts) reproduced a missing summary and a reversed timestamp within one millisecond. Both passed after the change. The final focused run passed 73 tests with zero skips and strict TypeScript for five files and imports. The run simulated authentication and publication. It used no production data.
+
 ## Boundaries and verification
 
 The compact summary considers the latest 96 answered implementation, push and release actions and at most 24 entries. The private owner chat action `changes` filters by edition before reading up to 512 successful actions. It checks project, owner, membership generation and current session. A page contains up to 24 changes. The first page reserves space for pending work. A digest binds subsequent offsets to the same owner, scope and results. A changed history invalidates the offset. The owner can refresh without sending a command.
