@@ -316,6 +316,22 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     </div>;
   }
 
+  function suggestedProduct(chat?: ChatSummary, turn?: ChatTurn) {
+    const source = turn?.guidance;
+    if (!chat || chat.productId || !openProduct || staleDetail || turn?.workflow || turn?.status !== "answered" ||
+        source?.match !== "advisory" || source.app !== chat.app) return null;
+    const match = products?.find(item => item.id === source.id && item.name === source.name &&
+      item.revision === source.revision && isInEdition(item,source.app));
+    if (!match) return null;
+    return <div className="space-y-1 text-sm">
+      <FormButton size="sm" disabled={!!session.busy} onClick={() => openProduct(match,source.app)}>
+        <span className="min-w-0 truncate">Select suggested product · {match.name}</span>
+      </FormButton>
+      <p className="text-form-muted">Opens {editionName[source.app]} in Product. This chat stays unlinked.</p>
+      {draft.trim() && <p>This selects the product and edition for your unsent question.</p>}
+    </div>;
+  }
+
   function planFromAnswer(chat?: ChatSummary, turn?: ChatTurn) {
     if (!chat || !turn?.answer || turn.workflow || turn.status !== "answered" || !choices.length) return null;
     const source = chat.productId ? products?.find(item => item.id === chat.productId && isInEdition(item,chat.app)) : undefined;
@@ -619,6 +635,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       {homeLatest.status==="sending" && homeInquiry &&
         <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry} draft={inquiryDraft(homeThread,homeLatest.id,homeInquiry)}
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
+      {!homeOutdated && suggestedProduct(homeSummary, homeLatest)}
       {homeOutdated ? changedProduct : planFromAnswer(homeSummary, homeLatest)}
       <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (!homeOutdated || session.threads[homeThread]?.publication || homeLatest.workflow.stage === "ship") &&
@@ -771,6 +788,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         {latest?.status==="sending" && latestInquiry &&
           <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry} draft={inquiryDraft(selection.id,latest.id,latestInquiry)}
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
+        {!outdated && suggestedProduct(summary, latest)}
         {!outdated && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
           <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />

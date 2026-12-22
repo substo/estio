@@ -152,6 +152,35 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
   assert.equal(await count(),12);
   const goalRows=await db.buildMemoryEvent.findMany({where:{kind:"goal"},orderBy:{position:"asc"}});
   assert.equal(goalRows[0].text,written);
+  // A new unlinked question can surface the current guidance. Only the
+  // owner can select the suggestion. That action never relinks the chat.
+  const unlinked=randomUUID();
+  const question="How should we import video and preserve human notes?";
+  assert.equal((await post({action:"send",threadId:unlinked,turnId:randomUUID(),previous:null,
+    model,app:"estio",question,product:null})).status,200);
+  const {id,claim}=await relay(poll);
+  const link={id,claim,thread:"fixture-general"};
+  const {prompt}=await relay({...link,action:"release"});
+  assert.ok(prompt.includes(updated.text) && prompt.includes(updated.reason));
+  assert.ok(prompt.includes("Keep all original notes for every repeated import."));
+  assert.ok(!prompt.includes(written) && !prompt.includes(draft.text));
+  await relay({...link,action:"finish",run:"test-general",answer:"Use the latest guidance."});
+  const {page}=await session(390);
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await page.getByRole("textbox",{name:"Question",exact:true}).fill("Do not send me");
+  await button("Chats").click();
+  await page.locator('[data-chat-id="'+unlinked+'"]').click();
+  await page.getByText("Guidance used · Import video").press("Enter");
+  await page.getByText("Suggested match · At the time of this request").waitFor();
+  assert.equal(await button("Add decision or goal").count(),0);
+  await button("Select suggested product · Import video").press("Enter");
+  await button("Add decision or goal").waitFor();
+  assert.equal(await page.getByRole("combobox",{name:"Edition",exact:true}).inputValue(),"estio");
+  await button("Home").click();
+  assert.equal(await page.getByRole("textbox",{name:"Question",exact:true}).inputValue(),"Do not send me");
+  await page.close();
+  assert.equal((await db.buildChatTurn.findFirstOrThrow({where:{threadId:unlinked}})).productId,null);
+  assert.equal(await count(),12);
   const staleReview=await status({...review,draft:{...draft,requestId:randomUUID(),text:"Save edits."}},200);
   sql("-c",`UPDATE "User" SET "firstName"='Updated' WHERE id='private-admin'`);
   await status({action:"approve-rule",draft:staleReview.draft,version:staleReview.version},409);
@@ -162,7 +191,7 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
   process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
   await status({...review,draft:{...draft,replaces:{...updated.replaces,recordId:"pilot-20261220-any"}}},400);
   assert.equal(await db.buildJob.count(),0);
-  assert.equal(await db.buildChatTurn.count(),2);
+  assert.equal(await db.buildChatTurn.count(),3);
   assert.equal(await relay(poll),null);
   await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
   await status(check,403);
