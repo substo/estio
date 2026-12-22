@@ -585,7 +585,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry} draft={inquiryDraft(homeThread,homeLatest.id,homeInquiry)}
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
       {planFromAnswer(session.snapshot?.threads.find(t => t.id === homeThread), homeLatest)}
-      <PauseTask key={homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
+      <PauseTask key={"pause-" + homeLatest.id} turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
       {homeLatest.workflow && (homeLatest.canReplan || session.threads[homeThread]?.publication || homeLatest.status === "answered" || (homeLatest.status === "uncertain" && homeLatest.workflow.stage === "ship")) &&
         <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note) => proceed(command, homeThread, note)} />}
@@ -731,7 +731,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
         {!earlier && planFromAnswer(summary, latest)}
         {latest?.workflow ? <>
-          <PauseTask key={latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
+          <PauseTask key={"pause-" + latest.id} turn={latest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(selection.id, latest.id, action)} />
           {!earlier && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note) => proceed(command, selection.id, note)} />}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}

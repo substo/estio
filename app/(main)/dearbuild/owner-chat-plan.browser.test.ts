@@ -10,6 +10,10 @@ test("Use the reviewed Ask AI answer in a separate plan, then wait for approval"
   const {session,post,relay,poll,model,db,blocked} = await taskWorkspace(t,bin!);
   await relay(poll);
   const {page} = await session(390);
+  const duplicateKeys: string[] = [];
+  page.on("console", message => {
+    if (/same key/i.test(message.text())) duplicateKeys.push(message.text());
+  });
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   const field = (name:string) => page.getByRole("textbox",{name,exact:true});
   await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
@@ -31,6 +35,8 @@ test("Use the reviewed Ask AI answer in a separate plan, then wait for approval"
   assert.equal((await snapshot.json()).busy,undefined,"Mac still busy after the answer committed");
   await page.clock.runFor(3500);
   const plan = page.getByText("Plan from this answer",{exact:true});
+  await plan.waitFor();
+  assert.equal(await plan.count(), 1);
   await plan.click();
   const excerpt = researchExcerpt(answer);
   assert.equal(await page.locator("blockquote").last().textContent(),excerpt);
@@ -126,4 +132,5 @@ test("Use the reviewed Ask AI answer in a separate plan, then wait for approval"
   await relay({action:"release",thread:"unreleased",id:queued.id,claim:queued.claim},409);
   assert.equal((await post(attempt)).status,409);
   assert.equal((await db.buildChatTurn.findFirstOrThrow({where:{id:queued.id}})).t3Thread,null);
+  assert.deepEqual(duplicateKeys, []);
 });
