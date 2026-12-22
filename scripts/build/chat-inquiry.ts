@@ -83,8 +83,12 @@ async function observe(target:Target, call:Call, child?:Delegated) {
   const text=JSON.stringify(fields);
   if (Buffer.byteLength(text)>14000 ||
       /password|passphrase|api[ _-]?key|private[ _-]?key|secret|access token|one.time code|allow once|approve (?:this )?command|authorization:|bearer |\/Users\//i.test(text)) return;
+  // Keep the exact pre-upgrade order used in the Mac's attempted-answer
+  // ledger, even if a caller builds the same object in another order.
+  const {turn,thread,model,count,askOnly,checkout,branch,projectId}=target;
+  const identity={turn,thread,run:target.run,model,count,askOnly,checkout,branch,projectId};
   const ref=createHash("sha256").update(JSON.stringify(child?
-    [target,entry,child.role,child.binding]:[target,entry])).digest("hex");
+    [identity,entry,child.role,child.binding]:[identity,entry])).digest("hex");
   return {entry,offer:inquiryOffer.parse({ref,fields})};
 }
 

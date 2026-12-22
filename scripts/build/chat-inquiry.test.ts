@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { inspectDelegatedInquiry, inspectInquiry } from "./chat-inquiry";
 
@@ -27,6 +28,18 @@ function setup() {
   });
   return {values,open};
 }
+
+test("the relay preserves existing answer references for both Ask only and task restarts",async()=>{
+  const {turn,thread:threadId,run,model,count,checkout,branch,projectId}=target;
+  const entry={requestId:"ticket",questions:[question]};
+  for(const askOnly of [true,false]){
+    const previous={turn,thread:threadId,run,model,count,...(askOnly?{askOnly:true}:{}),checkout,branch,projectId};
+    const prior=createHash("sha256").update(JSON.stringify([previous,entry])).digest("hex");
+    const item=await inspectInquiry(askOnly?{...target,askOnly:true}:target,async name=>
+      name==="t3_thread_read"?{thread:{...thread,interactionMode:askOnly?"plan":"default"}}:entry);
+    assert.equal(item?.offer.ref,prior);
+  }
+});
 
 test("a native approval, extra request or another assignment never discloses a question", async()=>{
   for (const mismatch of [{pendingQuestionRequestIds:undefined},{pendingRequestCount:2},{activeRunId:"other"},
