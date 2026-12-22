@@ -153,3 +153,25 @@ The link contains the project ID and stable feature ID. It contains no session, 
 The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) copies a reference from a phone layout, renames the feature and opens it from another local session. The recipient cannot open it before invitation, after removal or with a different project ID. The test refuses an external address. The selected feature appears before the 17-item collection. The test also checks manual copy when the clipboard is unavailable. It intercepts clipboard writes and leaves the Mac clipboard unchanged.
 
 At `814453ac8`, all 14 focused project and release evidence tests passed without skips. The scoped TypeScript check covered 292 changed files and imports with a private Prisma client. It excluded root instrumentation. Verification used disposable PostgreSQL, Chrome at 390 and 1440 pixels and synthetic accounts. These independent console changes follow the earlier full run. Real directory access and a second physical device remain unverified.
+
+## Review a new repository commit
+
+This applies only to the separate project console. New independent installations include [page-map.sql](../../scripts/build/projects/page-map.sql). For an earlier installation with decision support, stop both services and back up the isolated database. Run this file once as its operator with `psql -X -1 -v ON_ERROR_STOP=1` against the dedicated socket and `dearbuild_projects`. Do not apply it to Estio. The services check the history table and role permissions on connection.
+
+1. Check the trusted checkout and its remote. Pin the approved commit in the owner's directory source. Keep the existing repository and site identity.
+2. Open the project as its owner. Select **Review page changes** under **Proposed pages**. Compare the saved and proposed commits, added routes and removed routes. The reader uses committed file names. A page list cannot establish deployment or behavior.
+3. Resolve duplicate routes in the source before confirmation. If a removed page has a confirmed feature, review the feature first. Remove or change its page link explicitly. This can require a separate decision review.
+4. Select **Update page map** within five minutes or return to the project without saving. The console repeats the repository and permission checks. Another update or a changed source cancels the offer. After an uncertain response, reopen the project and check **Saved commit**.
+5. Replace the connection profile on each authorized device. The update invalidates the previous generation and previous page links. The owner can export earlier maps. Feature links, decisions and work history remain intact.
+
+The operator controls which commit is available. The comparison also permits a deliberate return to an earlier commit. The console does not fetch files, run the project or enable a paused connection.
+
+### Page map verification on 22 December 2026
+
+At `84b214bb3` all 14 project and release checks passed with zero skips. Strict TypeScript passed for 293 changed files and imports, excluding the root instrumentation entry. The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) used a 390 px viewport, local Git commits and disposable PostgreSQL. It rejected a missing linked route, a changed commit, a reviewer and a second approval. The reviewer reopened the original feature with the new page list. The export preserved the original commit and the decision records did not change. The connector could not read archived maps. The console could not delete them.
+
+The [populated upgrade](../../scripts/build/projects/page-map.db.test.ts) at `42188ee92` reconstructed the earlier isolated schema. It verified that both services refused to connect before the upgrade. The original map remained readable until owner confirmation. The previous profile and the previous device negotiation then failed separately. A new negotiation returned the updated commit and route. The original route remained in the archive.
+
+A real second repository, signed-in accounts and physical device replacement still need separate acceptance.
+
+At `59e7d5537` the upgrade test verifies the response type before it reads the page list. All 15 project and release tests passed with zero skips. Strict TypeScript passed for 294 changed files and imports with the same instrumentation exclusion. This rerun includes the earlier 14 cases.

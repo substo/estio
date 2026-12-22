@@ -6,6 +6,10 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Update a project map](2026-12-21-dearbuild/project-service.md#review-a-new-repository-commit) when the operator approves a new repository commit. The owner sees added and removed pages before confirmation. Earlier lists remain available in the private export. The independent project installation stays separate from Estio.
+
+[Check a stopped or expired Library request](2026-12-22-dearbuild/library-feature-work.md#stopped-and-expired-requests) before planning again. A confirmed stop clears the hold. A competing Mac claim blocks a stale submission.
+
 [Share a feature](2026-12-21-dearbuild/project-service.md#share-a-feature-in-the-project-console) between two signed-in independent project consoles. Each visit checks current access. A renamed feature opens under its current name. This console runs separately from the Estio web application.
 
 [Earlier commits in Ask AI](2026-12-21-dearbuild/change-history.md#earlier-commits-in-ask-ai--22-december-2026) shows the release evidence available to a new question or plan. The owner can see which counts changed after a rollback. A change to an unrelated feature leaves this check intact.
