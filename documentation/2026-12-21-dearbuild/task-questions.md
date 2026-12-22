@@ -88,13 +88,19 @@ The test used simulated sign-in. No production prompt, deployment or installatio
 
 ## Find a task after leaving the phone
 
+Open **Home → Needs you**. The first two Ask AI requests show the action, edition and original request title. Pending chat questions appear first. Tasks that need a decision follow, newest first. Select **Review plan and models** to open the original conversation. Inspect the proposal before you select **Approve plan and models**. Opening the conversation starts no work.
+
+**Product rules** contains proposed project guidance. **Work results and proposals** contains earlier work records. Neither approves an Ask AI plan. An item marked **Check T3 for input** requires a native response.
+
 A dot on **Work** means an Ask AI task on the current active task list needs attention. The description is also available to screen readers. Open **Work** to see the action. Select the task to check its current state. Use **Jump to latest step** in a long task. The shortcut moves keyboard focus to the result. It cannot approve or send anything.
 
-- Home shows up to two active tasks in the selected edition, in addition to the latest question. Work shows up to 50 at a time. Use **Older tasks** and **Newer tasks** for the other pages. Home returns to the newest tasks.
+- Home also shows up to two running tasks under Ask AI in the selected edition. Work shows up to 50 active tasks at a time. Use **Older tasks** and **Newer tasks** for the other pages. Home returns to the newest tasks.
 - Chats includes both editions. Use **Older chats** for earlier conversations, including finished tasks. Return from the detail to the same page. Each page uses the latest authorized data. A task that changes during browsing can move to a newer page.
 - DearBuild checks again when the page becomes visible or the browser returns online. It does not repeat an approval, answer or prompt. A pending send with an unknown receipt still requires an explicit check.
 - After an interrupted status read, the dashboard retries after six, twelve and twenty-four seconds within the existing time limit. Client errors stop automatic retries. Use **Check latest update** or **Check for answer** to recover manually. An access denial closes the private workspace.
 - The indicator describes the loaded task page. It does not send system notifications. When the dashboard is closed, no browser check runs.
+
+The [phone approval check](../../app/%28main%29/dearbuild/owner-chat-pages.browser.test.ts) opens a plan behind 50 newer chats with Enter. It preserves the draft and checks that opening the conversation creates no turn. The [question check](../../app/%28main%29/dearbuild/owner-chat-journey.browser.test.ts) covers a second device, pending answers, an expired heartbeat and access loss. Both tests reproduced the missing Home shortcut before the change. The focused run passed 40 checks in 15 browser files with zero skips. Strict TypeScript passed for 18 inputs and their imports. The run used offline Chrome, simulated providers and disposable PostgreSQL.
 
 ### Reopen on another device · 22 December 2026
 

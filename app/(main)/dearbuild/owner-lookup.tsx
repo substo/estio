@@ -70,6 +70,7 @@ export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRule
   const [app, setApp] = useState<LookupEdition>();
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
+  const [attentionHost, setAttentionHost] = useState<HTMLDivElement | null>(null);
   const [planning, setPlanning] = useState<{offer:PlanningOffer;eventId:string}>();
   const [chatAccess, setChatAccess] = useState<ProductTaskAccess>();
   const chatAvailable = !!chatAccess;
@@ -295,7 +296,7 @@ export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRule
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
         <OwnerChat planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess} refreshingProduct={reload}
-          ruleRecorded={mapReady ? refreshRules : undefined}
+          attentionHost={attentionHost} ruleRecorded={mapReady ? refreshRules : undefined}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
             chooseProduct(item);
@@ -324,6 +325,7 @@ export function OwnerLookupView({ initial, libraryLinks, pilotSetup, productRule
               </span>
               <h2 id="owner-needs-you" className="text-base font-semibold">Needs you</h2>
             </div>}
+            {view === "home" && <div ref={setAttentionHost} className="empty:hidden" />}
             {workView && <OwnerPanels key={workView==="playbook" || workView==="home" ? ruleVersion : 0}
               view={workView} app={app} reviewDifference={checkDifference} tools={{
               source: rule => <PlaybookSource rule={rule} products={products} refresh={refresh} />,

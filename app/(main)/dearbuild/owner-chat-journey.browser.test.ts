@@ -113,7 +113,9 @@ test("Ask only shows late and replacement questions across phone and desktop and
   assert.equal(await desktop.getByText("Which part should I explain?").count(),0);
   await relay(waiting);
   await desktop.clock.runFor(31_000);
-  await desktop.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).waitFor();
+  const attention = desktop.getByRole("region",{name:"Needs you",exact:true});
+  await attention.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).waitFor({timeout:5000});
+  assert.equal(await desktop.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).count(),1);
   assert.equal(writes,0);
   await desktop.getByRole("button",{name:"Work",exact:true}).click();
   const pending = desktop.getByRole("region",{name:"Pending chats"});
@@ -121,7 +123,9 @@ test("Ask only shows late and replacement questions across phone and desktop and
   await desktop.getByText("Which part should I explain?").waitFor();
   assert.equal(await desktop.getByRole("form",{name:"Answer in DearBuild"}).getByRole("textbox").inputValue(),"");
   await page.reload();
-  await page.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).click();
+  await page.getByRole("region",{name:"Needs you",exact:true})
+    .getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).click();
+  assert.equal(writes,0);
   assert.equal(await draft.inputValue(),"");
   await page.getByRole("radio",{name:"Import video"}).check();
   await button("Send answer to T3").press("Enter");

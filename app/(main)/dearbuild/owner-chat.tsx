@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowUp, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, ArrowUp, ChevronRight, Cpu, MessageSquare, Radio, RefreshCw, Sparkles, X } from "lucide-react";
 import { Chip, EmptyState, FormButton, ListRowButton } from "@/components/form";
 import type { PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { LibrarySample } from "./library-sample";
@@ -24,6 +25,7 @@ import { useCommittedCallback } from "./use-committed-callback";
 type Edition = ChatSummary["app"];
 const accessLabel = { "full-access":"Full access", "approval-required":"Supervised" } as const;
 type OwnerChatProps = {
+  attentionHost?: HTMLDivElement | null;
   ruleRecorded?: () => void;
   planning?: PlanningOffer;
   cancelPlanning?: ()=>void;
@@ -90,7 +92,7 @@ function ModeOptions() {
   return <><option value="ask">Ask only</option><option value="review">Review plan</option><option value="auto">Autonomous</option></>;
 }
 
-export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
+export function OwnerChat({ attentionHost, ruleRecorded, planning, cancelPlanning, recheckPlanning, visible = true, onAttention, onAvailable, linked, returnProduct, openProduct, allChats, products, refreshProducts, refreshingProduct, contextRequest = 0, navigate, view, app, product, draft, setDraft }: OwnerChatProps) {
   const [checkingPlan, setCheckingPlan] = useState<"checking"|"held">();
   const [planningDraft, setPlanningDraft] = useState("");
   const [homeThread, setHomeThread] = useState<string>();
@@ -524,8 +526,10 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
   const pages = view === "chats" ? history : active;
   const waitingChats = session.snapshot?.threads.filter(item =>
     (!app || app === item.app) && !item.task && (item.askWaiting || item.pending)) ?? [];
-  const needsOwner = waitingChats.some(t => t.askWaiting === "answer" || t.askWaiting === "native") ||
-    active.rows.some(t => (!app || app === t.app) && t.task?.state === "attention");
+  const questions = waitingChats.filter(t => t.askWaiting === "answer" || t.askWaiting === "native");
+  const decisions = active.rows.filter(t => (!app || app === t.app) && t.task?.state === "attention")
+    .sort((a,b) => b.updated.localeCompare(a.updated));
+  const needsOwner = questions.length > 0 || decisions.length > 0;
   useEffect(() => { onAttention?.(needsOwner); }, [needsOwner, onAttention]);
   function openSummary(chat: ChatSummary) {
     focusDetail.current = true;
@@ -533,13 +537,37 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     navigate?.("chats");
     void session.read(chat.id);
   }
+  // Use the same chat session and read path as Work. The Home shortcuts
+  // cannot submit an answer, approve a step or start a second conversation.
+  const inbox = view === "home" && visible && navigate && attentionHost && needsOwner;
+  const requests = [...questions, ...decisions];
+  const inboxMore = inbox && (requests.length > 2 || pages.more);
+  const attention = inbox && createPortal(
+    <section aria-label="Ask AI requests" className="space-y-2">
+      <ul className="space-y-2" aria-live="polite">
+        {requests.slice(0, 2).map(chat => <li key={chat.id}>
+          <button type="button" disabled={!!session.busy} onClick={() => openSummary(chat)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-form-soft px-3 py-2.5 text-left text-sm hover:bg-form-soft-hover focus-visible:outline-2">
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <span className="block font-semibold text-form-accent">{chatStatus(chat)}</span>
+              <span className="block text-xs text-form-muted">Ask AI · {editionName[chat.app]}</span>
+              <span className="line-clamp-2">{chat.title}</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-form-muted" aria-hidden="true" />
+          </button>
+        </li>)}
+      </ul>
+      {inboxMore && <FormButton size="sm" onClick={() => navigate("work")}>
+        See all active tasks
+      </FormButton>}
+    </section>, attentionHost);
   const pendingChats = navigate && waitingChats
-    .filter(chat => view !== "home" || chat.id !== homeThread)
+    .filter(chat => view !== "home" || (chat.id !== homeThread && !(inbox && questions.includes(chat))))
     .map(chat => <FormButton key={chat.id} size="sm" className="max-w-full" disabled={!!session.busy}
       onClick={() => openSummary(chat)}>
       <span className="truncate">{chatStatus(chat)} · {chat.title}</span>
     </FormButton>);
-  const tasks = active.rows.filter(t => t.task && t.task.state !== "done" &&
+  const tasks = active.rows.filter(t => t.task && t.task.state !== "done" && !(inbox && t.task.state === "attention") &&
     (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
     .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
       b.updated.localeCompare(a.updated));
@@ -560,8 +588,8 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         </button>
       </li>)}
     </ul>
-    {view === "home" && (tasks.length > 2 || pages.more) && <FormButton size="sm" onClick={() => navigate("work")}>
-      {pages.more ? "See all active tasks" : `See all ${tasks.length} active tasks`}
+    {view === "home" && !inboxMore && (tasks.length > 2 || pages.more) && <FormButton size="sm" onClick={() => navigate("work")}>
+      {pages.more || inbox ? "See all active tasks" : `See all ${tasks.length} active tasks`}
     </FormButton>}
     {pages.older && !tasks.length && !pages.checking && !pages.error && <p>No older active tasks.</p>}
     {(view === "work" || pages.error) && pages.controls}
@@ -665,9 +693,10 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
         onClick={() => void session.refresh()}>Check connection</FormButton>}
     {notices}
+    {attention}
     {pendingChats}
     {taskList}
-    {navigate && !waitingChats.length && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&
+    {navigate && !inbox && !waitingChats.length && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <span className="text-form-muted">Recent chats</span>
         {session.snapshot.threads.filter(t => !app || t.app === app).slice(0, 3).map(t =>

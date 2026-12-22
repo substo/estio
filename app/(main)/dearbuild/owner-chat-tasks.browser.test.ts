@@ -687,7 +687,8 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await page.reload();
   await button("Home").click();
   const active = page.getByRole("region",{name:"Active tasks"});
-  await active.getByRole("button",{name:/Update the layout.*Review plan and models/}).click();
+  await page.getByRole("region",{name:"Needs you",exact:true})
+    .getByRole("button",{name:/Review plan and models.*Update the layout/}).click();
   await button("Approve plan and models").waitFor();
   // A release may already have reached T3. Never apply the recovery rule to it.
   await button("Approve plan and models").click();

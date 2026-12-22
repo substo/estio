@@ -88,6 +88,18 @@ test(
     await page.getByRole("textbox", { name: "Question", exact: true }).fill("Do not send this draft");
     await page.getByText("An Ask AI task needs your attention in Work.").waitFor();
     assert.match((await button("Work").getAttribute("aria-describedby")) ?? "", /.+/);
+    const inbox = page.getByRole("region", { name: "Needs you", exact: true });
+    const plan = inbox.getByRole("button", { name: /Review plan and models.*Estio.*Make the Platform overview/ });
+    await plan.waitFor({timeout:5000});
+    assert.equal(await page.getByRole("button", {name: /Review plan and models/}).count(), 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await plan.press("Enter");
+    await button("Approve plan and models").waitFor();
+    assert.equal(await db.buildChatTurn.count(), 53);
+    assert.equal(await relay(poll), null);
+    await button("Home").click();
+    await plan.waitFor();
+    assert.equal(await page.getByRole("textbox", { name: "Question", exact: true }).inputValue(), "Do not send this draft");
     await button("Work").click();
     await page
       .getByRole("region", { name: "Active tasks" })
@@ -122,9 +134,11 @@ test(
     await page.getByRole("region", { name: "Active tasks" }).getByText(title, { exact: true }).waitFor();
     await button("Home").click();
     await button("See all active tasks").waitFor();
+    assert.equal(await inbox.getByRole("button", { name: /Stopped before delivery/ }).count(), 2);
     const edition = page.getByRole("combobox", { name: "Edition", exact: true });
     await edition.selectOption("estio");
-    await page.getByRole("region", { name: "Active tasks" }).getByText(title, { exact: true }).waitFor();
+    await plan.waitFor();
+    assert.equal(await inbox.getByText(/Newer chat/).count(), 0);
     assert.equal(await button("See all active tasks").count(), 0);
     assert.equal(await db.buildChatTurn.count(), 53);
     sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now() WHERE "userId"='private-admin'`);
