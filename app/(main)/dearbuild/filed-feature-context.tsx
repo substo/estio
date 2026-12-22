@@ -14,9 +14,10 @@ import { OverviewGuidance } from "./product-overview";
 import type { FilingSession } from "./use-comment-filing";
 
 type Reference = FeatureCommentPage["items"][number];
-type Result = CheckedRead<OwnerOverview> & { page: FeatureCommentPage; original?: NonNullable<ReviewNoteDetail> };
+type Path = readonly (string | null)[];
+type Result = CheckedRead<OwnerOverview> & { page: FeatureCommentPage; path: Path; original?: NonNullable<ReviewNoteDetail> };
 type Read = { version: number; state: "loading" | "changed" | "failed" } |
-  { version: number; state: "ready"; result: Result };
+  { version: number; state: "ready"; result: Result; pageTurn: boolean };
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 export type ContextSession = Pick<ProductMemorySession, "request" | "canRequest" | "filedComments"> & { work?: FiledWorkAccess };
 
@@ -32,8 +33,11 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
   const operation = useRef<symbol | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const opened = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (trigger.current === document.activeElement) opened.current?.focus();
+    if (trigger.current !== document.activeElement || read?.state !== "ready") return;
+    if (opened.current) opened.current.focus();
+    else if (read.pageTurn) heading.current?.focus();
   }, [read]);
   useLayoutEffect(() => () => { operation.current = null; }, []);
   if (!current?.target || !feature) return null;
@@ -51,7 +55,7 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
 
   // Fetch private prose only for an explicitly selected request. Recheck
   // its membership after reading it, then recheck the original filing last.
-  async function check(selected?: Reference) {
+  async function check(boundaries?: Path, selected?: Reference) {
     if (changed || !current || !feature || !session.canRequest() || !filing.available() || observations.pending()) return;
     const token = Symbol();
     operation.current = token;
@@ -74,16 +78,19 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
         if (!note || note.eventId !== selected.eventId || note.recordedAt !== selected.recordedAt) return stale();
         original = note;
       }
-      const page = featureCommentPageFor(target, null).parse(await session.request({ action: "feature-comments", target, after: null }));
+      const path = boundaries ?? [null];
+      const after = path.at(-1) ?? null;
+      const page = featureCommentPageFor(target, after).parse(await session.request({ action: "feature-comments", target, after }));
       if (!active()) return;
+      if (page.next && path.includes(page.next)) return stale();
       for (const item of page.items) {
         if (item.classificationRevision < observations.minimum(item.eventId)) return stale();
         observations.remember(item.eventId, item.classificationRevision);
       }
-      if (selected && !featureCommentPageFor(target, null, selected).safeParse(page).success) return stale();
+      if (selected && !featureCommentPageFor(target, after, selected).safeParse(page).success) return stale();
       const row = page.items.find(item => item.eventId === eventId);
       if (row ? row.classificationRevision !== current.revision || row.featureRevision !== target.revision ||
-          row.disposition !== current.disposition : !page.next && !page.incomplete) return stale();
+          row.disposition !== current.disposition : after === null && !page.next && !page.incomplete) return stale();
 
       const value = await filing.send({ action: "review", eventId });
       if (!active()) return;
@@ -93,7 +100,7 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
           latest.current.target.revision !== target.revision || !latest.choices.candidates.some(f =>
             f.id === feature.id && f.revision === feature.revision && f.name === feature.name && f.app === feature.app) ||
           page.items.some(item => item.classificationRevision < observations.minimum(item.eventId))) return stale();
-      setRead({ version, state: "ready", result: { ...context, page, original } });
+      setRead({ version, state: "ready", pageTurn: !!boundaries && !selected, result: { ...context, page, path, original } });
     } catch (error) {
       if (!active()) return;
       if (error instanceof BuildRequestError && error.status === 409) return stale();
@@ -117,12 +124,18 @@ export function FiledFeatureContext({ review, session, filing, missing }: {
       {result && related && <>
         <p className="fm-meta">At last check · {feature.name} · Estio</p>
         <OverviewGuidance overview={result.guidance} check={result.check} heading="h4" />
-        <h4 className="font-medium">Other requests for this feature</h4>
+        <h4 className="font-medium" ref={heading} tabIndex={-1}>Other requests for this feature</h4>
+        {(result.path.length > 1 || result.page.next) && <div className="flex flex-wrap items-center gap-2">
+          <span className="fm-meta">Filings · Page {result.path.length}</span>
+          {result.path.length > 1 && <FormButton size="sm"
+            onClick={() => void check(result.path.slice(0, -1))}>Newer filings</FormButton>}
+          {result.page.next && <FormButton size="sm"
+            onClick={() => void check([...result.path, result.page.next])}>Older filings</FormButton>}
+        </div>}
         {!related.length && <p>No other requests found on this page.</p>}
         {result.page.incomplete && <p>Some filings could not be verified.</p>}
-        {result.page.next && <p>More filings exist. Open Filed comments in Product to see older pages.</p>}
         {related.map((item, index) => <div key={item.eventId} className="space-y-1">
-          <FormButton size="sm" onClick={() => void check(item)}>Read request {index + 1}</FormButton>
+          <FormButton size="sm" onClick={() => void check(result.path, item)}>Read request {index + 1}</FormButton>
           <p className="fm-meta"><time dateTime={item.recordedAt}>{date.format(new Date(item.recordedAt))}</time>
             {item.relation === "historical" && " · Earlier feature revision"}</p>
           {result.original?.eventId === item.eventId && <div ref={opened} tabIndex={-1} role="group"

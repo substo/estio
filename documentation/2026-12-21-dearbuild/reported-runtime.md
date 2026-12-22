@@ -145,7 +145,9 @@ The first read still uses `recent-review-notes`. Each page holds up to 20 privat
 
 Each read sees the current database. The browser checks the page direction and boundary before it shows the result. It checks the ID, time, selection type and placement key before it shows an original. No new table, key or permission is necessary. Test query time again before expanding beyond the pilot. The current reviewer index does not cover the full sort order.
 
-With filing enabled, choose **Review filing** and then **Check guidance and requests**. This option needs an exact feature and revision in the current choices. An unfiled comment or an earlier feature revision cannot select a new target automatically. The screen shows accepted Estio and shared guidance with reasons and both citations. Other requests come from the latest page of that feature’s private filings. Ideas, undecided items and the current comment are excluded. Open **Filed comments** in Product for older pages.
+With filing enabled, choose **Review filing** and then **Check guidance and requests**. This option needs an exact feature and revision in the current choices. An unfiled comment or an earlier feature revision cannot select a new target automatically. The screen shows accepted Estio and shared guidance with reasons and both citations.
+
+Use **Older filings** and **Newer filings** to find other requests without leaving the original. Each page checks up to 20 private filings for the current feature. The list excludes ideas, undecided items and the starting comment. A page can have no requests even when older pages contain requests. Each move reads the page again and closes any open request. **Check again** starts at the newest page. A server restart can invalidate a page boundary. Refresh the filing to start again.
 
 Choose **Read request** to open one other private original. The browser reads that text only on selection. It rechecks the selected filing on the same page and the starting assignment before display. A correction during those reads can withhold the result. Use **Refresh filing** after a change. These reads preserve an unsent correction. They do not file, share, send or approve anything. The result describes the last check. Changes made elsewhere after the final read require a fresh check.
 
@@ -155,12 +157,16 @@ The [history test](../../app/%28main%29/dearbuild/saved-comments-pages.browser.t
 
 The [context test](../../app/%28main%29/dearbuild/filed-feature-context.browser.test.ts) checks the real private routes with disposable PostgreSQL and simulated sign-in. It corrects the related request while its text is in transit. It then corrects the starting comment before the final filing read. Neither obsolete result appears. A late denial after closing the check clears the private workspace. Phone and desktop checks used Chrome. No live owner data was used.
 
+The [three-page test](../../app/%28main%29/dearbuild/filed-feature-context-pages.browser.test.ts) puts 39 equally dated ideas between the starting comment and the other request. At 390 and 1440 pixels the owner moves forward twice, back once and forward again. Each page rechecks the filing. Only an explicit selection fetches the request text. The test checks keyboard focus, draft preservation and unchanged records before it tests corrections. Each test file starts a separate process because the database fixture requires a fresh Prisma client.
+
+The focused rerun passed 40 checks in eight files with zero skips, including both context journeys. Strict TypeScript passed for the four changed files and their imports. The first combined run timed out in headless Chrome. That browser had no active page renderer when checked. The cause remains unknown. The rerun used the same candidate with Playwright browser diagnostics enabled.
+
 Run the suite in zsh from the candidate checkout.
 
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py \
   lib/build/{review-history-api.db,review-note-history.db,feature-comments.db,feature-comments-api,owner-lookup.db}.test.ts \
-  'app/(main)/dearbuild/'{filed-feature-context,saved-comments*,filed-comments*,owner-dashboard,owner-lookup-journey,filing-owner-journey,review-note-features-view,review-note-filing,guidance,locate-saved-comment,routing-clarification,compare-owner-journey}.browser.test.ts
+  'app/(main)/dearbuild/'{filed-feature-context*,saved-comments*,filed-comments*,owner-dashboard,owner-lookup-journey,filing-owner-journey,review-note-features-view,review-note-filing,guidance,locate-saved-comment,routing-clarification,compare-owner-journey}.browser.test.ts
 ```
 
 All 168 checks in 19 files passed on `92bbd00bc` with zero skips. Earlier checks caught two test fixtures whose second row reused the first row's timestamp. The corrected fixtures use the selected row's timestamp. One headless Chrome launch stalled before opening a page. An isolated repeat and the full focused rerun passed.
