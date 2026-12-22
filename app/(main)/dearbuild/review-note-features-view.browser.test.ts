@@ -193,7 +193,7 @@ test("discards comparisons for a closed dialog or an earlier comment", async t =
   assert.equal(await selectFirst(page).evaluate(element => element === document.activeElement), true);
   await dialog(page).getByRole("button", { name: /^Library page/ }).press("Enter");
   await call(page, 4, api, { action: "read-review-note", eventId: second });
-  await reply(page, 4, 200, { ...note, eventId: second, comment: "Private second comment",
+  await reply(page, 4, 200, { ...note, eventId: second, recordedAt: references.items[1].recordedAt, comment: "Private second comment",
     selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "wide" } });
   await compare(page, 5, second);
   await reply(page, 3, 200, suggestions());

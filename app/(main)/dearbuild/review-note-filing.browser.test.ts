@@ -9,6 +9,7 @@ const { eventId } = note;
 const otherEvent = "abcdef01-2345-4678-9abc-000000000009";
 const url = "/api/build/review-note-association";
 const memory = "/api/build/product-memory";
+const otherRecordedAt = "2026-12-20T12:00:00.123Z";
 const recordedAt = "2026-12-20T13:00:00.123Z";
 const target = { id: importVideo.id, revision: 1 };
 const read = { action: "review", eventId };
@@ -51,7 +52,7 @@ async function start(t: TestContext, width = 1440, twoNotes = false) {
     await press("Saved comments");
     await call(page, index, memory, { action: "recent-review-notes" });
     const items: RecentReviewNotes["items"] = [{ eventId, recordedAt, kind: "element", placementKey: note.selection.placement.key }];
-    if (twoNotes) items.push({ eventId: otherEvent, recordedAt: "2026-12-20T12:00:00.123Z", kind: "element",
+    if (twoNotes) items.push({ eventId: otherEvent, recordedAt: otherRecordedAt, kind: "element",
       placementKey: note.selection.placement.key });
     await reply(page, index, 200, { items, partial: false });
     await dialog.getByRole("button", { name: /Add source in the Library header/ }).first().press("Enter");
@@ -385,7 +386,7 @@ test("close and selection changes drop old delivery data, and null clears the se
   await press("Back to recent comments");
   await dialog.getByRole("button", { name: /Add source in the Library header/ }).last().press("Enter");
   await call(page, 5, memory, { action: "read-review-note", eventId: otherEvent });
-  await reply(page, 5, 200, { ...note, eventId: otherEvent, recordedAt, comment: "The second original",
+  await reply(page, 5, 200, { ...note, eventId: otherEvent, recordedAt: otherRecordedAt, comment: "The second original",
     origin: "https://estio.co", edition: "estio", environment: "production",
     release: { revision: "a".repeat(40), buildId: "historical-build" } });
   await dialog.getByText("The second original").waitFor();

@@ -156,8 +156,12 @@ test("failed, malformed and missing reads have distinct results and explicit ret
   await reply(page, 4, 200, two);
   await firstRow(page).press("Enter");
   await call(page, 5, api, find(header));
+  assert.ok(note.selection.kind === "element");
   const malformed = [
     { ...reported, eventId: wholePage.eventId },
+    { ...reported, recordedAt: wholePage.recordedAt },
+    { ...reported, selection: { kind: "page", routeTemplate: "/studio/library", viewportClass: "wide" } },
+    { ...reported, selection: { ...note.selection, placement: { ...note.selection.placement, key: search.placementKey } } },
     { ...reported, selectionSource: "verified" },
     { ...reported, selectionSource: null },
     { ...reported, selection: { ...note.selection, viewportClass: "unsupported" } },
@@ -257,4 +261,45 @@ for (const status of [401, 403]) test(`late HTTP ${status} clears history and de
   await pollingStopped(page, 5);
   assert.equal(await opener(page).count(), 0);
   assert.equal(await page.getByText(selectionSource, { exact: true }).count(), 0);
+});
+
+test("an invalid or obsolete older page cannot replace refreshed comments", async t => {
+  const { page } = await open(t, { width: 390 });
+  await call(page, 0);
+  await reply(page, 0, 200, snapshot);
+  await showRecent(page);
+  await reply(page, 1, 200, partial);
+  const { recordedAt, eventId } = partial.items.at(-1)!;
+  const boundary = { recordedAt, eventId };
+  const request = { action: "page-review-notes", direction: "older", boundary };
+  const response = { direction: "older", boundary, page: { items: [reference(0, "region")], partial: false } };
+  const older = button(page, "Older comments");
+  let index = 2;
+  for (const [status, output] of [
+    [200, null],
+    [200, { ...response, direction: "newer" }],
+    [200, { ...response, boundary: { ...boundary, eventId: header.eventId } }],
+    [200, { ...response, page: two }],
+    [400, { error: "Invalid product memory request" }],
+  ] as const) {
+    await older.press("Enter");
+    await call(page, index, api, request);
+    await reply(page, index++, status, output);
+    await dialog(page).getByRole("alert").waitFor();
+    assert.equal(await dialog(page).getByRole("listitem").count(), 0);
+    await refresh(page).press("Enter");
+    await call(page, index, api, recent);
+    await reply(page, index++, 200, partial);
+  }
+  await older.press("Enter");
+  await call(page, index, api, request);
+  await refresh(page).press("Enter");
+  await call(page, index + 1, api, recent);
+  await reply(page, index + 1, 200, two);
+  await firstRow(page).waitFor();
+  await reply(page, index, 200, response);
+  await page.clock.runFor(250);
+  assert.equal(await dialog(page).getByRole("listitem").count(), 2);
+  assert.equal(await button(page, "Newer comments").count(), 0);
+  assert.equal(await older.count(), 0);
 });

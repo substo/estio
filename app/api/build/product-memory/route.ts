@@ -13,10 +13,10 @@ import { pendingDecisions, pendingDecisionsRequest } from "@/lib/build/pending-d
 import { ownerMemoryPage, ownerMemoryProse, ownerMemoryReceipt, ownerMemoryTarget, publicationOwnerRequest, type OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import { isOwnerMemoryConflict, ownerMemoryCommand, readOwnerMemory, writeOwnerMemory } from "@/lib/build/product-memory-store";
 import { pinPublicationOwner } from "@/lib/build/publication-owner";
-import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail } from "@/lib/build/review-history-api";
+import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail, reviewNotePageFor, reviewNotePageRequest, type ReviewHistoryRequest } from "@/lib/build/review-history-api";
 import { readLibraryNoteFeatures } from "@/lib/build/review-note-features";
 import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/review-note-features-api";
-import { activeOwnerSession, lookupHistoryAvailable, readLibraryReviewNote, recentLibraryReviewNotes } from "@/lib/build/review-note-history";
+import { activeOwnerSession, lookupHistoryAvailable, readLibraryReviewNote, recentLibraryReviewNotes, pageLibraryReviewNotes, type ReviewHistoryEntry } from "@/lib/build/review-note-history";
 import { readRoutingPreview } from "@/lib/build/routing-owner-preview";
 import { routingPreviewFor, routingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { readRoutingStatus } from "@/lib/build/routing-owner-status";
@@ -32,7 +32,7 @@ const headers = { "Cache-Control": "private, no-store" };
 
 const ownerMemoryRequest = z.discriminatedUnion("action", [
   ownerOverviewRequest, ownerDiscussionsRequest, ownerBriefingPreviewRequest, pendingDecisionsRequest,
-  recentReviewNotesRequest, readReviewNoteRequest, reviewNoteFeaturesRequest, routingStatusRequest, routingPreviewRequest,
+  recentReviewNotesRequest, readReviewNoteRequest, reviewNotePageRequest, reviewNoteFeaturesRequest, routingStatusRequest, routingPreviewRequest,
   featureCommentsRequest, publicationOwnerRequest,
   z.object({ action: z.literal("read"), target: ownerMemoryTarget,
     afterPosition: z.number().int().nonnegative().safe().optional() }).strict(),
@@ -67,6 +67,15 @@ async function lookup(input: LookupRequest, actor: BuildAdmin, includeCheck = fa
   }
   const page = await readOwnerMemory({ ...input.target, afterPosition: input.afterPosition }, actor);
   return Response.json(ownerMemoryPage.parse(page), { headers });
+}
+
+async function historyResponse(input: ReviewHistoryRequest, entry: ReviewHistoryEntry) {
+  const result = input.action === "recent-review-notes"
+    ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
+    : input.action === "page-review-notes"
+      ? reviewNotePageFor(input).parse(await pageLibraryReviewNotes(input, entry))
+      : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));
+  return Response.json(result, { headers });
 }
 
 async function featureIndex(input: Extract<OwnerMemoryRequest, {action:"feature-comments"}>,
@@ -110,7 +119,8 @@ export async function POST(request: Request) {
           await check();
           return response;
         }
-        if (input.action === "recent-review-notes" || input.action === "read-review-note" || input.action === "feature-comments") {
+        if (input.action === "recent-review-notes" || input.action === "read-review-note" ||
+            input.action === "page-review-notes" || input.action === "feature-comments") {
           if (!await lookupHistoryAvailable(actor)) throw new BuildForbidden();
           const entry = {request, actor, sessionId:(await activeOwnerSession()).sessionId};
           await check();
@@ -119,10 +129,7 @@ export async function POST(request: Request) {
             await check();
             return response;
           }
-          const result = input.action === "recent-review-notes"
-            ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
-            : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));
-          return Response.json(result,{headers});
+          return historyResponse(input, entry);
         }
         if (input.action !== "read" && input.action !== "overview" && input.action !== "preview")
           throw new BuildForbidden();
@@ -154,12 +161,8 @@ export async function POST(request: Request) {
       const result = await readLibraryNoteFeatures(input.eventId, entry);
       return Response.json(reviewNoteFeaturesFor(input.eventId).parse(result), { headers });
     }
-    if (input.action === "recent-review-notes" || input.action === "read-review-note") {
-      const result = input.action === "recent-review-notes"
-        ? recentReviewNotes.parse(await recentLibraryReviewNotes(entry))
-        : reviewNoteDetail.parse(await readLibraryReviewNote(input.eventId, entry));
-      return Response.json(result, { headers });
-    }
+    if (input.action === "recent-review-notes" || input.action === "read-review-note" || input.action === "page-review-notes")
+      return await historyResponse(input, entry);
     if (input.action === "pending-decisions") {
       const result = await readPendingDecisions(actor);
       if (result.status === "denied") throw new BuildForbidden();

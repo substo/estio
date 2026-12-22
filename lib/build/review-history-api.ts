@@ -6,7 +6,15 @@ const eventId = z.string().refine(isLibraryReviewEventId);
 const recordedAt = z.string().datetime({ precision: 3 });
 export const recentReviewNotesRequest = z.object({ action: z.literal("recent-review-notes") }).strict();
 export const readReviewNoteRequest = z.object({ action: z.literal("read-review-note"), eventId }).strict();
-export type ReviewHistoryRequest = z.infer<typeof recentReviewNotesRequest> | z.infer<typeof readReviewNoteRequest>;
+// Only move from a reference the author can still read. The boundary never
+// grants access and carries no owner, session or release selector.
+export const reviewNotePageRequest = z.object({
+  action: z.literal("page-review-notes"),
+  direction: z.enum(["older", "newer"]),
+  boundary: z.object({ eventId, recordedAt }).strict(),
+}).strict();
+export type ReviewNotePageRequest = z.infer<typeof reviewNotePageRequest>;
+export type ReviewHistoryRequest = z.infer<typeof recentReviewNotesRequest> | z.infer<typeof readReviewNoteRequest> | ReviewNotePageRequest;
 
 export const recentReviewNoteLimit = 20;
 const reference = z.object({
@@ -27,6 +35,19 @@ export const recentReviewNotes = z.object({
   });
 });
 export type RecentReviewNotes = z.infer<typeof recentReviewNotes>;
+
+export function reviewNotePageFor(request: ReviewNotePageRequest) {
+  const { direction, boundary } = reviewNotePageRequest.parse(request);
+  return reviewNotePageRequest.omit({ action: true }).extend({ page: recentReviewNotes })
+    .refine(result => result.direction === direction &&
+      result.boundary.eventId === boundary.eventId && result.boundary.recordedAt === boundary.recordedAt &&
+      result.page.items.length > 0 && result.page.items.every(item => {
+        if (item.eventId === boundary.eventId) return false;
+        const earlier = item.recordedAt === boundary.recordedAt
+          ? item.eventId < boundary.eventId : item.recordedAt < boundary.recordedAt;
+        return earlier === (direction === "older");
+      })).nullable();
+}
 
 // The capture normalizer accepts raw pointer positions. History must already
 // contain the saved thousandths. Never silently move a pin while reading it.

@@ -3,7 +3,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { FormButton, FormDialog, ListRowButton } from "@/components/form";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
-import { recentReviewNotes, reviewNoteDetail, type RecentReviewNotes, type ReviewNoteDetail } from "@/lib/build/review-history-api";
+import {
+  recentReviewNotes, reviewNoteDetail, reviewNotePageFor,
+  type RecentReviewNotes, type ReviewNoteDetail, type ReviewNotePageRequest,
+} from "@/lib/build/review-history-api";
 import { BuildRequestError } from "./access-boundary";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import { OriginalReviewTarget, targetName } from "./original-review-target";
@@ -16,6 +19,7 @@ import { ReviewNoteGuidance, type GuidanceCapability } from "./review-note-guida
 import { useGuidanceSession } from "./use-comment-guidance";
 
 type Read<T> = { state: "loading" | "failed" | "invalid" } | { state: "ready"; data: T };
+type HistoryPage = { items: RecentReviewNotes["items"]; older: boolean; newer: boolean };
 type Detail = { eventId: string; result: Read<ReviewNoteDetail> };
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const prose = "whitespace-pre-wrap [overflow-wrap:anywhere]";
@@ -36,7 +40,7 @@ export function SavedComments(props: {
 }) {
   const {session,guidance,savedPin} = props;
   const {clarification} = props;
-  const [list, setList] = useState<Read<RecentReviewNotes> | null>(null);
+  const [list, setList] = useState<Read<HistoryPage> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
   const requestVersion = useRef(0);
@@ -91,24 +95,55 @@ export function SavedComments(props: {
     }
   }
 
-  function loadList() {
+  function loadList(direction?: ReviewNotePageRequest["direction"]) {
     if (unavailable || !session.canRequest() || list?.state === "invalid") return;
+    const edge = list?.state === "ready" && direction && list.data[direction]
+      ? list.data.items.at(direction === "older" ? -1 : 0) : undefined;
+    if (direction && !edge) return;
     cancelLocate.current?.();
+    previousRow.current = null;
+    refresh.current?.focus();
     setList({ state: "loading" });
     setDetail(null);
-    void read<RecentReviewNotes>({ action: "recent-review-notes" }, value => {
-      const result = recentReviewNotes.safeParse(value);
-      return result.success ? { state: "ready", data: result.data } : { state: "failed" };
-    }, setList);
+    if (!direction || !edge) {
+      void read<HistoryPage>({ action: "recent-review-notes" }, value => {
+        const result = recentReviewNotes.safeParse(value);
+        return result.success
+          ? { state: "ready", data: { items: result.data.items, older: result.data.partial, newer: false } }
+          : { state: "failed" };
+      }, setList);
+      return;
+    }
+    const input = {
+      action: "page-review-notes", direction, boundary: { eventId: edge.eventId, recordedAt: edge.recordedAt },
+    } as const;
+    void read<HistoryPage>(input, value => {
+      const result = reviewNotePageFor(input).safeParse(value);
+      if (!result.success || !result.data) return { state: "failed" };
+      const { items, partial } = result.data.page;
+      return { state: "ready", data: {
+        items, older: direction === "newer" || partial, newer: direction === "older" || partial,
+      } };
+    }, result => {
+      // An older server may only support the original index. Keep Refresh usable.
+      setList(result.state === "invalid" ? { state: "failed" } : result);
+    });
   }
 
   function loadDetail(eventId: string) {
-    if (!session.canRequest()) return;
+    const selectedRow = list?.state === "ready" && list.data.items.find(row => row.eventId === eventId);
+    if (!selectedRow || !session.canRequest()) return;
     cancelLocate.current?.();
     setDetail({ eventId, result: { state: "loading" } });
     void read<ReviewNoteDetail>({ action: "read-review-note", eventId }, value => {
       const result = reviewNoteDetail.safeParse(value);
-      if (!result.success || (result.data !== null && result.data.eventId !== eventId)) return { state: "failed" };
+      if (!result.success) return { state: "failed" };
+      if (result.data) {
+        const { selection, recordedAt } = result.data;
+        const key = selection.kind === "element" ? selection.placement.key : null;
+        if (result.data.eventId !== eventId || recordedAt !== selectedRow.recordedAt ||
+            selection.kind !== selectedRow.kind || key !== selectedRow.placementKey) return { state: "failed" };
+      }
       return { state: "ready", data: result.data };
     }, result => setDetail({ eventId, result }));
   }
@@ -150,14 +185,22 @@ export function SavedComments(props: {
       trigger={<FormButton size="sm" aria-disabled={unavailable}>Saved comments</FormButton>}>
       {open && <>
         <section hidden={!!detail} aria-label="Recent comments" className="min-w-0 space-y-3">
-          <FormButton ref={refresh} size="sm" aria-disabled={list.state === "invalid"} onClick={loadList}>Refresh comments</FormButton>
+          <FormButton ref={refresh} size="sm" aria-disabled={list.state === "invalid"} onClick={() => loadList()}>Refresh comments</FormButton>
           {list.state === "loading" && <p role="status">Loading recent comments…</p>}
           {list.state === "invalid" && <p role="alert">DearBuild couldn’t request the saved comments.</p>}
           {list.state === "failed" && <p role="alert">Couldn’t load saved comments. Use Refresh comments to try again.</p>}
           {list.state === "ready" && (list.data.items.length === 0
             ? <p role="status">You have no saved comments for Studio Library.</p>
             : <>
-              {list.data.partial && <p role="status" className="fm-meta">Showing the 20 most recent comments. Older comments exist.</p>}
+              {(list.data.newer || list.data.older) && <>
+                <p role="status" className="fm-meta">{list.data.newer
+                  ? "Showing earlier comments. Refresh to see the latest."
+                  : "Showing the 20 most recent comments. Older comments exist."}</p>
+                <div className="flex flex-wrap gap-2">
+                  {list.data.newer && <FormButton size="sm" onClick={() => loadList("newer")}>Newer comments</FormButton>}
+                  {list.data.older && <FormButton size="sm" onClick={() => loadList("older")}>Older comments</FormButton>}
+                </div>
+              </>}
               <ul className="fm-list">
                 {list.data.items.map(item => <li key={item.eventId}>
                   <ListRowButton title={targetName(item.kind, item.placementKey)} sub={<RecordedTime at={item.recordedAt} />}
@@ -174,7 +217,7 @@ export function SavedComments(props: {
             cancelLocate.current?.();
             requestVersion.current++;
             setDetail(null);
-          }}>Back to recent comments</FormButton>
+          }}>{list.state === "ready" && list.data.newer ? "Back to comments" : "Back to recent comments"}</FormButton>
           {detail.result.state === "loading" && <p role="status">Loading the saved comment…</p>}
           {detail.result.state === "invalid" && <p role="alert">DearBuild couldn’t request this comment.</p>}
           {detail.result.state === "failed" && <>

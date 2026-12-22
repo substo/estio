@@ -8,7 +8,7 @@ import { associationPath, sharePath, type OwnerPostPath } from "../auth/host-rou
 import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
-import { recentReviewNoteLimit, type ReviewNoteDetail } from "./review-history-api";
+import { recentReviewNoteLimit, reviewNotePageRequest, type ReviewNotePageRequest, type ReviewNoteDetail } from "./review-history-api";
 import { adminProject, BuildForbidden, getAdminProject, ownerMode, withOwnerLookup, refreshReadAdmin, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
 import { checkOperator, lockBuildLedger } from "./store";
@@ -136,6 +136,39 @@ export function recentLibraryReviewNotes(entry?: ReviewHistoryEntry) {
       ({ eventId, recordedAt: recordedAt.toISOString(), kind, placementKey }));
     return { items, partial: rows.length > recentReviewNoteLimit };
   }, "ReadCommitted", !!entry && ownerMode() === "lookup");
+}
+
+// Page from an immutable, scoped note in one statement. A new comment at
+// the top cannot shift an older page. Read backwards for the nearest newer
+// rows and restore newest-first order before projecting the references.
+export function pageLibraryReviewNotes(request: ReviewNotePageRequest, entry: ReviewHistoryEntry) {
+  const { boundary, direction } = reviewNotePageRequest.parse(request);
+  const older = direction === "older";
+  const comparison = older ? Prisma.sql`<` : Prisma.sql`>`;
+  const order = older ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+  return withLibraryReviewIndex(entry, async (tx, scope) => {
+    const rows = await tx.$queryRaw<{
+      eventId: string; recordedAt: Date; kind: string; placementKey: string | null;
+    }[]>`
+      SELECT n."eventId", n."recordedAt", n.kind, n."placementKey"
+      FROM "BuildReviewNote" anchor
+      JOIN "BuildReviewNote" n
+        ON n."projectId" = anchor."projectId" AND n."reviewerId" = anchor."reviewerId"
+        AND n."editionKey" = anchor."editionKey" AND n.origin = anchor.origin
+        AND n.environment = anchor.environment AND n."routeTemplate" = anchor."routeTemplate"
+      WHERE anchor."projectId" = ${scope.projectId} AND anchor."reviewerId" = ${scope.reviewerId}
+        AND anchor."editionKey" = ${scope.editionKey} AND anchor.origin = ${scope.origin}
+        AND anchor.environment = ${scope.environment} AND anchor."routeTemplate" = ${scope.routeTemplate}
+        AND anchor."eventId" = ${boundary.eventId} AND anchor."recordedAt" = ${new Date(boundary.recordedAt)}
+        AND (n."recordedAt", n."eventId") ${comparison} (anchor."recordedAt", anchor."eventId")
+      ORDER BY n."recordedAt" ${order}, n."eventId" ${order}
+      LIMIT ${recentReviewNoteLimit + 1}`;
+    // A foreign, missing or exhausted boundary has the same response.
+    if (!rows.length) return null;
+    const items = rows.slice(0, recentReviewNoteLimit).map(row => ({ ...row, recordedAt: row.recordedAt.toISOString() }));
+    if (!older) items.reverse();
+    return { boundary, direction, page: { items, partial: rows.length > recentReviewNoteLimit } };
+  });
 }
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */

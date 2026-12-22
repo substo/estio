@@ -5,7 +5,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import type { OwnerMemoryRequest } from "./product-memory-api";
 import { body, locationId, origin, reviewFixture } from "./review-authority.test.fixture";
-import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail } from "./review-history-api";
+import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail, reviewNotePageFor, reviewNotePageRequest } from "./review-history-api";
 import { normalizeLibraryReviewNote } from "./review-note";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -22,6 +22,8 @@ const original = { eventId: "abcdef01-2345-4678-9abc-000000000001", comment: "  
   selection: { kind: "element", placement } };
 const recent = { action: "recent-review-notes" } satisfies OwnerMemoryRequest;
 const detail = { action: "read-review-note", eventId: original.eventId } satisfies OwnerMemoryRequest;
+const older = { action: "page-review-notes", direction: "older",
+  boundary: { eventId: original.eventId, recordedAt: "2026-12-19T10:00:00.000Z" } } satisfies OwnerMemoryRequest;
 const errors = { 400: "Invalid product memory request", 403: "Forbidden", 404: "Product memory disabled" };
 type HeadersPatch = Record<string, string | null>;
 
@@ -31,6 +33,18 @@ test("strict browser contracts reject mixed requests, unsafe references and malf
   const full = { ...normalizeLibraryReviewNote(original), recordedAt, edition: "estio", environment: "production",
     origin, release: { revision: release.revision, buildId: release.buildId } };
   assert.deepEqual(recentReviewNotesRequest.parse(recent), recent);
+  const schema = reviewNotePageFor(older);
+  const row = { ...item, eventId: "00000000-0000-4000-8000-000000000001" };
+  const result = { boundary: older.boundary, direction: "older", page: { items: [row], partial: false } };
+  assert.deepEqual(schema.parse(result), result);
+  assert.equal(schema.parse(null), null);
+  for (const invalid of [{...result, direction:"newer"}, {...result, boundary:{...older.boundary,eventId:randomUUID()}},
+    {...result,page:{items:[],partial:false}}, {...result,page:{items:[item],partial:false}},
+    {...result,page:{items:[{...row,recordedAt:"2099-01-01T00:00:00.000Z"}],partial:false}},
+    {...result,page:{items:[{...row,comment:"Private"}],partial:false}}]) assert.ok(!schema.safeParse(invalid).success);
+  for (const invalid of [{...older,direction:"last"}, {...older,boundary:{...older.boundary,reviewerId:"test"}},
+    {...older,boundary:{...older.boundary,recordedAt:"invalid"}}, {...older,offset:10}])
+    assert.ok(!reviewNotePageRequest.safeParse(invalid).success);
   assert.deepEqual(readReviewNoteRequest.parse(detail), detail);
   assert.deepEqual(reviewNoteDetail.parse(full), full);
   assert.equal(reviewNoteDetail.parse(null), null);
@@ -110,7 +124,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
 
   await t.test("the original active administrator and origin precede configuration and body reads", async () => {
     const saved = { ...session };
-    for (const input of [recent, detail]) {
+    for (const input of [recent, detail, older]) {
       for (const patch of [{ userId: "" }, { actor: {} }, { isAuthenticated: false }, { sessionStatus: "pending" },
         { userId: "missing" }, { sessionId: "" }, { tokenType: "api_key" }]) {
         Object.assign(session, patch);
@@ -141,7 +155,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
   });
 
   await t.test("scope, identity, release and capture selectors cannot come from the client", async () => {
-    for (const input of [recent, detail]) {
+    for (const input of [recent, detail, older]) {
       for (const extra of [{ reviewerId: "other" }, { actor: admin }, { sessionId: session.sessionId },
         { projectId: "estio-pilot" }, { release }, { origin }, { edition: "estio" }, { locationId },
         { limit: 1 }, { command: "accept" }, { target: page }]) await post({ ...input, ...extra }, 400);
@@ -235,6 +249,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     process.env.DEARBUILD_OWNER_LOOKUP_ONLY = "1";
     try {
       await post(recent,403);
+      await post(older,403);
       delete process.env[memory];
       process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "1";
       assert.equal((await index()).items[0].eventId,original.eventId);
@@ -249,6 +264,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
       process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "0";
       await post(status,403);
       await post(detail,403);
+      await post(older,403);
       assert.deepEqual(await counts(),before);
     } finally {
       delete process.env.DEARBUILD_OWNER_LOOKUP_ONLY;
@@ -270,6 +286,9 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     const foreign = randomUUID();
     await db.buildReviewNote.create({ data: columns(foreign, "other") });
     assert.equal(await read(foreign), null);
+    const foreignRow = await db.buildReviewNote.findFirstOrThrow({where:{eventId:foreign}});
+    assert.equal(await post({...older,boundary:{eventId:foreign,recordedAt:foreignRow.recordedAt.toISOString()}}),null);
+    assert.equal(await post({...older,boundary:{eventId:randomUUID(),recordedAt:foreignRow.recordedAt.toISOString()}}),null);
     assert.equal(await read(randomUUID()), null);
     assert.equal((await index()).items.length, 1);
     const saved = { ...session };
@@ -295,13 +314,25 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     assert.deepEqual(await index(), expected);
     assert.equal((await read())?.comment, original.comment);
     assert.equal((await read(rows[0].eventId))?.selection.kind, "page");
+    const pivot = { eventId: rows[9].eventId, recordedAt: recordedAt.toISOString() };
+    const next = { ...older, boundary: pivot };
+    const last = reviewNotePageFor(next).parse(await post(next));
+    assert.deepEqual(last?.page.items.map(row => row.eventId), [...rows.slice(10).map(row => row.eventId),original.eventId]);
+    assert.equal(last?.page.partial, false);
+    assert.doesNotMatch(JSON.stringify(last), /Never list|private-admin|comment|goal|release|fingerprint/i);
+    assert.equal(await post({...next,boundary:{...pivot,recordedAt:older.boundary.recordedAt}}),null);
+    assert.equal(await post({...older,boundary:{eventId:original.eventId,recordedAt:(await read())!.recordedAt}}),null);
+    const back = { ...next, direction: "newer" } as const;
+    assert.deepEqual(reviewNotePageFor(back).parse(await post(back))?.page.items,expected.items.slice(0,9));
+    const jump = { ...back,boundary:{eventId:original.eventId,recordedAt:(await read())!.recordedAt} };
+    assert.deepEqual(reviewNotePageFor(jump).parse(await post(jump))?.page,{...expected,partial:false});
     assert.deepEqual(await index(), expected);
     assert.deepEqual(await db.buildReviewNote.findMany({ orderBy: { eventId: "asc" } }), before);
   });
 
   await t.test("the body cannot switch sessions or transfer the same Clerk identity to a different owner", async () => {
     const saved = { ...session };
-    for (const input of [recent, detail]) {
+    for (const input of [recent, detail, older]) {
       for (const change of [
         () => { session.sessionId = "replacement"; },
         () => { session.userId = "other-clerk"; },
@@ -330,7 +361,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
 
   await t.test("membership, administrator and session changes while waiting suppress both results", async () => {
     const saved = { ...session };
-    for (const input of [recent, detail]) {
+    for (const input of [recent, detail, older]) {
       const deny = () => post(input, 403);
       const req = make(JSON.stringify(input));
       await blocked('LOCK TABLE "User" IN ACCESS EXCLUSIVE MODE', () => check(req, 403), async () => {
