@@ -17,6 +17,8 @@ import { FiledComments } from "./filed-comments";
 import { planningOffer, type PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { useRouteComment } from "./review-note-delivery";
 import { SavedComments } from "./saved-comments";
+import { ProductTasks, type ProductTaskAccess } from "./owner-chat-pages";
+import type { ChatSummary } from "./owner-chat-session";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
 import { OwnerPanels } from "./owner-panels";
@@ -66,8 +68,9 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   const [view, setView] = useState<OwnerView>("home");
   const [taskAttention, setTaskAttention] = useState(false);
   const [planning, setPlanning] = useState<{offer:PlanningOffer;eventId:string}>();
-  const [chatAvailable, setChatAvailable] = useState(false);
-  const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition }>();
+  const [chatAccess, setChatAccess] = useState<ProductTaskAccess>();
+  const chatAvailable = !!chatAccess;
+  const [linked, setLinked] = useState<{ product: LookupProduct; app: LookupEdition; initial?: ChatSummary }>();
   const [chatView, setChatView] = useState<"home" | "chats" | "settings" | "work">("home");
   const [input, setInput] = useState("");
   const [invalidLink, setInvalidLink] = useState(false);
@@ -279,7 +282,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
   return <OwnerDashboardShell taskAttention={taskAttention} view={view} setView={navigate} app={app} setApp={filter}>
     <div className={view === "home" ? "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(21rem,1fr)] lg:gap-6" : "contents"}>
       <div ref={composer} hidden={!chatVisible} className="min-w-0 empty:hidden">
-        <OwnerChat planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAvailable}
+        <OwnerChat planning={planning?.offer} recheckPlanning={recheckPlanning} cancelPlanning={()=>setPlanning(undefined)} visible={chatVisible} onAttention={setTaskAttention} onAvailable={setChatAccess}
           openProduct={mapReady ? (item, edition) => {
             filter(edition);
             chooseProduct(item);
@@ -406,6 +409,11 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
               }}>Close product</FormButton>
             </div>
             {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}`}
+              askWork={view === "product" && mapReady && chatAccess?.snapshot.routes &&
+                <ProductTasks access={chatAccess} product={product} app={selectionEdition} open={initial => {
+                  setLinked({ product, app: selectionEdition, initial });
+                  navigate("chats");
+                }} />}
               reviewingDifference={differenceVisit?.edition === selectionEdition}
               clearPreview={() => { setHistory(undefined); setPreviewVersion(version=>version+1); }}
               product={product} app={selectionEdition} refresh={refresh} openCitation={citation => openCitation(citation, product)} /> :

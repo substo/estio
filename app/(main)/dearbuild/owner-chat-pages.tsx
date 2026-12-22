@@ -32,7 +32,7 @@ function checkPage(data: ChatSnapshot, input: BrowseChats) {
     if (
       (input.app && row.app !== input.app) ||
       (previous && !precedes(previous, row)) ||
-      (input.kind === "active" && (!row.task || row.task.state === "done"))
+      (input.kind !== "chats" && (!row.task || row.task.state === "done"))
     )
       throw Error("Unexpected chat summary");
     previous = row;
@@ -100,8 +100,8 @@ export function useChatPages(
       target.current?.focus();
     }
   }, [current, pending]);
-  const label = kind === "active" ? "tasks" : "chats";
-  const page = current?.data;
+  const label = kind === "chats" ? "chats" : "tasks";
+  const page = kind === "product-tasks" && pending ? undefined : current?.data;
   const rows = page?.threads ?? (before || product ? [] : (snapshot?.threads ?? []));
   const go = (stack: Anchor[]) => {
     focus.current = true;
@@ -118,7 +118,7 @@ export function useChatPages(
     >
       {current?.error ? (
         <>
-          <span role="status">{product ? "Couldn’t verify these chats. Refresh Product if the record changed." : "Couldn’t load all " + label + "."}</span>
+          <span role="status">{product ? "Couldn’t verify these " + label + ". Refresh Product if the record changed." : "Couldn’t load all " + label + "."}</span>
           <FormButton
             size="sm"
             onClick={() => {
@@ -165,4 +165,41 @@ export function useChatPages(
     older: !!before,
     checking: !!scope && pending,
   };
+}
+
+export type ProductTaskAccess = { snapshot: ChatSnapshot; read: Read; busy: boolean };
+
+export function ProductTasks({ access, product, app, open }: {
+  access: ProductTaskAccess;
+  product: NonNullable<BrowseChats["product"]>;
+  app: Row["app"];
+  open: (row: Row) => void;
+}) {
+  const page = useChatPages(access.snapshot, access.read, "product-tasks", app, true, product);
+  const [expanded, setExpanded] = useState(false);
+  return <section aria-label="Open Ask AI tasks" className="space-y-1">
+    <h6 className="font-medium">Open Ask AI tasks</h6>
+    {page.rows.length > 0 && <ul className="divide-y divide-form-line">
+      {page.rows.slice(0, expanded ? 50 : 3).map(row => <li key={row.id}>
+        <button type="button" className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 py-2 text-left"
+          disabled={access.busy} onClick={() => open(row)}>
+          <span className="min-w-0 grow basis-36 [overflow-wrap:anywhere]">{row.title}
+            {row.productRevision !== product.revision && <span className="block text-xs text-form-muted">
+              Started on revision {row.productRevision}
+            </span>}
+          </span>
+          <span className={row.task?.state === "attention" ? "font-semibold text-form-accent" : "text-form-muted"}>
+            {row.task?.label}
+          </span>
+        </button>
+      </li>)}
+    </ul>}
+    {!page.rows.length && !page.error && !page.checking && <p className="text-form-muted">
+      {page.older ? "No older open tasks." : "No open Ask AI tasks linked to this product in this edition."}
+    </p>}
+    {page.rows.length > 3 && <FormButton size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "Show fewer tasks" : `Show ${page.rows.length - 3} more tasks`}
+    </FormButton>}
+    {page.controls}
+  </section>;
 }

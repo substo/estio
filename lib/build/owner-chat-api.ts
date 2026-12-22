@@ -41,7 +41,7 @@ const settingsVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export type TaskDefaults = z.infer<typeof taskDefaults>;
 const browse = z.object({
   product: chatProduct.optional(),
-  action: z.literal("browse"), kind: z.enum(["active", "chats"]), app: edition.nullable(),
+  action: z.literal("browse"), kind: z.enum(["active", "chats", "product-tasks"]), app: edition.nullable(),
   before: z.object({ updated: z.string().datetime({precision:3}), id: uuid }).strict().nullable(),
 }).strict();
 export type BrowseChats = z.infer<typeof browse>;
@@ -67,7 +67,8 @@ export const chatRequest = z.discriminatedUnion("action", [
     question, app: edition, product: chatProduct.nullable(), model: chatModel, fromChat:fromChat.optional(), fromFiling:uuid.optional(),
   }).strict(),
 ]).refine(input => !(input.action === "changes" || input.action === "browse") || !input.product ||
-  (!!input.app && (input.action !== "browse" || input.kind === "chats")))
+  (!!input.app && (input.action !== "browse" || input.kind !== "active")))
+.refine(input => input.action !== "browse" || input.kind !== "product-tasks" || !!input.product)
 .refine(input=>input.action !== "changes" || (input.index === 0) === (input.version === null))
 .refine(input => input.action !== "send" || !input.fromFiling ||
   (!input.fromChat && input.app === "estio" && input.product && input.previous === null &&
@@ -151,7 +152,9 @@ export const chatSnapshot = z.object({
   data.changes.every(row=>!data.history!.app || row.app==="both" || row.app===data.history!.app)))
 .refine(data => {
   const request = data.page?.request;
-  if (request?.product && (!request.app || request.kind !== "chats" || data.thread || data.changes ||
+  if (request?.kind === "product-tasks" && (!request.product || !data.routes ||
+      data.threads.some(row => !row.task || row.task.state === "done"))) return false;
+  if (request?.product && (!request.app || request.kind === "active" || data.thread || data.changes ||
       data.threads.some(row => row.app !== request.app || row.productId !== request.product!.id ||
         !row.productRevision || row.productRevision > request.product!.revision))) return false;
   const filter = data.history?.product;

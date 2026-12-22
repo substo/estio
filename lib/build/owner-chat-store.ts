@@ -667,7 +667,11 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     // Apply the owner boundary before grouping. A keyset only narrows that
     // result. A selected detail can never displace a row in a browse page.
     const browse = input.action === "browse" ? input : undefined;
-    const activeOnly = browse?.kind === "active";
+    const activeOnly = browse?.kind === "active" || browse?.kind === "product-tasks";
+    if (browse?.kind === "product-tasks") requireCurrent(follow && linked && browse.app);
+    const productFilter = linked && browse
+      ? Prisma.sql`AND "productId"=${linked.id} AND revision BETWEEN 1 AND ${linked.revision} AND app=${browse.app}`
+      : Prisma.empty;
     if (activeOnly) requireCurrent(config.tasks);
     const before = browse?.before;
     // Remove published handoffs before applying the page limit. Send the
@@ -679,6 +683,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         SELECT DISTINCT workflow->>'head' AS head FROM "BuildChatTurn"
         WHERE ${scope(o)} AND status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'
           AND workflow->>'head' IS NOT NULL
+          ${productFilter}
           ${browse.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}`;
       if (heads.length) {
         activeLookup=await publishedLookup();
@@ -701,7 +706,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
             WHEN status='sending' AND updated <= clock_timestamp()-interval '45 seconds' THEN 'delayed'
             ELSE status END) OVER latest AS delivery
         FROM "BuildChatTurn" WHERE ${scope(o)}
-          ${linked ? Prisma.sql`AND "productId"=${linked.id} AND revision BETWEEN 1 AND ${linked.revision} AND app=${browse!.app}` : Prisma.empty}
+          ${productFilter}
         WINDOW latest AS (PARTITION BY "threadId" ORDER BY ordinal DESC)
       ) visible WHERE ordinal=1
         ${browse?.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}

@@ -4,7 +4,7 @@ import type { LibraryCheck } from "@/lib/build/library-check-api";
 import { checkedRule } from "@/lib/build/library-owner-check-api";
 import { LibrarySample } from "./library-sample";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import { ownerOverview, ownerOverviewRequest, type OverviewCitation, type OwnerOverview, type OwnerOverviewRequest } from "@/lib/build/product-overview-api";
 import type { WorkspaceNode } from "@/lib/build/workspace-view";
@@ -182,7 +182,8 @@ export function ProductOverview({ node, app, session, openJob }: {
   </div>;
 }
 
-export function OverviewSections({ overview, node, openJob, openCitation, check, level = 5 }: {
+export function OverviewSections({ overview, askWork, node, openJob, openCitation, check, level = 5 }: {
+  askWork?: ReactNode;
   check?: LibraryCheck;
   overview: OwnerOverview;
   node?: WorkspaceNode;
@@ -213,7 +214,9 @@ export function OverviewSections({ overview, node, openJob, openCitation, check,
     </div>
     <div className={section}>
       <Heading className="font-semibold">Next</Heading>
-      <p className={muted}>{openWork.status === "unknown" ? "Open work is unknown." :
+      {askWork}
+      {askWork && <Subheading className="font-medium">Build jobs</Subheading>}
+      <p className={muted}>{openWork.status === "unknown" ? (askWork ? "Open Build jobs are unknown." : "Open work is unknown.") :
         openWork.status === "verified" ? "These links passed verification. More work can exist." :
         openWork.reason === "links" ? "Some work links need review. Only verified links appear here." :
         "The work lookup reached its limit. The results can be incomplete."}</p>
@@ -223,7 +226,7 @@ export function OverviewSections({ overview, node, openJob, openCitation, check,
           <Subheading className="font-medium">{label}</Subheading><Jobs jobs={jobs} openJob={openJob} />
         </div>;
       })}
-      {openWork.status !== "unknown" && !openWork.tasks.length && <p className={muted}>No verified task appears in this result.</p>}
+      {openWork.status !== "unknown" && !openWork.tasks.length && <p className={muted}>{askWork ? "No verified Build jobs appear here." : "No verified task appears in this result."}</p>}
     </div>
     <div className={section}>
       <Heading className="font-semibold">Ideas</Heading>

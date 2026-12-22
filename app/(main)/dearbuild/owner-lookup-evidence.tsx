@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import { ownerBriefingPreview, ownerBriefingPreviewRequest, type OwnerBriefingPreview } from "@/lib/build/briefing-preview-api";
 import { differences } from "@/lib/build/library-check-api";
@@ -13,7 +13,8 @@ import { OverviewSections } from "./product-overview";
 import { PreviewEvidence } from "./talk-preview";
 import { editionName } from "./talk-selection";
 
-export function LookupOverview({ product, app, refresh, openCitation, clearPreview, reviewingDifference }: {
+export function LookupOverview({ product, askWork, app, refresh, openCitation, clearPreview, reviewingDifference }: {
+  askWork?: ReactNode;
   reviewingDifference?: boolean;
   clearPreview: () => void;
   product: LookupProduct; app: LookupEdition; refresh: () => void; openCitation: (citation: OverviewCitation) => void;
@@ -31,7 +32,7 @@ export function LookupOverview({ product, app, refresh, openCitation, clearPrevi
   return <section aria-label="Product overview" className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">Product overview · {editionName[app]}</h4>
-      {product.id === "pilot-20261220-studio-source-import" && <FormButton size="sm" variant="ghost"
+      {(askWork || product.id === "pilot-20261220-studio-source-import") && <FormButton size="sm" variant="ghost"
         aria-disabled={result?.status === "loading"} onClick={() => {
           if (result?.status === "loading") return;
           clearPreview();
@@ -46,7 +47,7 @@ export function LookupOverview({ product, app, refresh, openCitation, clearPrevi
     {reviewingDifference && result?.status === "ready" &&
       (!result.value.check || !differences(result.value.check).length) &&
       <p role="status">The latest check does not confirm the earlier difference.</p>}
-    {result?.status === "ready" && <OverviewSections overview={result.value.guidance} check={result.value.check} openCitation={openCitation} />}
+    {result?.status === "ready" && <OverviewSections askWork={askWork} overview={result.value.guidance} check={result.value.check} openCitation={openCitation} />}
   </section>;
 }
 

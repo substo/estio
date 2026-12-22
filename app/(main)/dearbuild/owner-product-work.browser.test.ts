@@ -10,6 +10,7 @@ const id = "pilot-20261220-studio-source-import";
 const other = "pilot-20261220-studio-source-search";
 const product = { id, revision: 2 };
 const browse = { action: "browse", kind: "chats", app: "estio", product, before: null };
+const tasks = { ...browse, kind: "product-tasks" };
 const changes = { action: "changes", app: "estio", product, index: 0, version: null };
 
 test("open one product’s earlier tasks and release evidence without mixing memberships, products or editions",
@@ -63,6 +64,27 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     assert.equal((await post({ ...input, product: { ...product, name: "Save video" } })).status, 400);
   }
   assert.equal((await post({ ...browse, kind: "active" })).status, 400);
+  assert.equal((await post(tasks, "v2")).status, 409);
+  assert.equal((await post({ ...tasks, app: null }, "v3")).status, 400);
+  assert.equal((await post({ ...tasks, product: undefined }, "v3")).status, 400);
+  assert.equal((await post({ ...tasks, product: { id, revision: 1 } }, "v3")).status, 409);
+  const openTasks = async (input: unknown) => {
+    const response = await post(input, "v3");
+    assert.equal(response.status, 200);
+    return chatSnapshot.parse(await response.json());
+  };
+  const pageOne = await openTasks(tasks);
+  assert.equal(pageOne.threads.length, 50);
+  assert.ok(pageOne.page?.more);
+  assert.ok(pageOne.threads.every(row => row.task?.state === "attention"));
+  const at = pageOne.threads.at(-1)!;
+  const pageTwo = await openTasks({ ...tasks, before: { id: at.id, updated: at.updated } });
+  assert.deepEqual(pageTwo.threads.map(row => row.title), ["Save video task 2", "Save video task 1"]);
+  assert.equal(pageTwo.page?.more, false);
+  for (const patch of [{ task: undefined }, { task: { state: "done", label: "Published" } },
+    { app: "substo" }, { productId: other }, { productRevision: 3 }]) {
+    assert.ok(!chatSnapshot.safeParse({ ...pageTwo, threads: [{ ...pageTwo.threads[0], ...patch }] }).success);
+  }
   const detail = { action: "read", threadId };
   const oldClient = chatSnapshot.parse(await (await post(detail)).json());
   assert.equal(oldClient.threads.find(row => row.id === threadId)?.productRevision, undefined);
@@ -106,6 +128,22 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     await button("Product").press("Enter");
     await edition.selectOption("estio");
     await page.getByRole("button", { name: /^Save video/ }).first().press("Enter");
+    const next = page.getByRole("region", { name: "Open Ask AI tasks" });
+    await next.getByText("Save video task 52", {exact:true}).waitFor();
+    assert.equal(await next.getByText("Review the next step").count(), 3);
+    await button("Show 47 more tasks").press("Enter");
+    assert.equal(await next.getByText("Review the next step").count(), 50);
+    assert.doesNotMatch(await next.innerText(), /Save video task 5[3-6]|Keep one source/);
+    await button("Older tasks").press("Enter");
+    await next.getByText("Save video task 1", {exact:true}).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await next.getByRole("button", {name:/Save video task 1 /}).press("Enter");
+    const opened = page.getByRole("heading", { name: "Save video task 1", exact: true });
+    await opened.waitFor();
+    await button("Open in Product · Save video").waitFor();
+    assert.ok(await opened.evaluate(node => node === document.activeElement));
+    await button("Open in Product · Save video").press("Enter");
+    await next.getByText("Save video task 52", {exact:true}).waitFor();
     await button("Linked chats and changes").press("Enter");
     const chats = page.getByRole("region", { name: "Chats" });
     await button("Older chats").waitFor();
@@ -146,6 +184,8 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     await button("Back to Product").press("Enter");
     await page.getByRole("heading", { name: "Save video", exact: true }).waitFor();
     await edition.selectOption("substo");
+    await next.getByText("Save video task 53", {exact:true}).waitFor();
+    assert.equal(await next.getByText("Review the next step").count(), 1);
     await button("Linked chats and changes").press("Enter");
     await chats.getByText("Save video task 53", { exact: true }).waitFor();
     assert.equal(await chats.locator("[data-chat-id]").count(), 1);
@@ -181,6 +221,35 @@ test("open one product’s earlier tasks and release evidence without mixing mem
     assert.equal(await draft.inputValue(), "Keep my unsent question");
   });
   assert.deepEqual(await state(), before);
+  // Compress the page boundary after a release. The receipt for 52 is
+  // published. Another successful handoff still needs publication evidence.
+  sql("-c", `UPDATE "BuildChatTurn" SET workflow=workflow || '{"stage":"ship"}'::jsonb
+                WHERE question IN ('Save video task 52','Save video task 51');
+              UPDATE "BuildChatTurn" SET workflow=workflow || '{"stage":"plan","declined":true}'::jsonb
+                WHERE question='Save video task 50';
+              UPDATE "BuildChatTurn" SET workflow=workflow || '{"interrupt":"stopped"}'::jsonb
+                WHERE question='Save video task 49';
+              UPDATE "BuildChatTurn" SET workflow=workflow || '{"cancelled":true}'::jsonb
+                WHERE question='Save video task 48'`);
+  const current = { ...tasks, product: { id, revision: 3 } };
+  const after = await openTasks(current);
+  assert.equal(after.page?.more, false);
+  assert.equal(after.threads.length, 48);
+  assert.equal(after.threads[0].title, "Save video task 51");
+  assert.equal(after.threads[0].task?.awaitingPublication, true);
+  assert.equal(after.threads[1].title, "Save video task 47");
+  const { page } = await session(390);
+  await page.getByRole("button", { name: "Product", exact: true }).press("Enter");
+  await page.getByRole("combobox", { name: "Edition", exact: true }).selectOption("estio");
+  await page.getByRole("button", {name:/^Save original video/}).first().press("Enter");
+  const pending = page.getByRole("region", {name:"Open Ask AI tasks"});
+  await pending.getByText("Awaiting publication", {exact:true}).waitFor();
+  assert.equal(await pending.getByText("Started on revision 2").count(), 3);
+  assert.doesNotMatch(await pending.innerText(), /Save video task (52|50|49|48)/);
   sql("-c", 'UPDATE "BuildProjectMember" SET "revokedAt"=now()');
+  await page.getByRole("button", {name:"Refresh overview"}).press("Enter");
+  await page.getByRole("button", {name:"Product", exact:true}).waitFor({state:"detached"});
+  assert.equal(await page.getByText(/Save video task/).count(), 0);
+  assert.equal((await post(tasks, "v3")).status, 403);
   for (const input of [browse, changes]) assert.equal((await post(input)).status, 403);
 });

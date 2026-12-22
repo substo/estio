@@ -14,7 +14,7 @@ import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-ta
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import type { LookupProduct } from "./owner-lookup-read";
 import { type ChatSummary, type ChatTurn, isOngoing, useOwnerChatSession } from "./owner-chat-session";
-import { useChatPages } from "./owner-chat-pages";
+import { useChatPages, type ProductTaskAccess } from "./owner-chat-pages";
 import { useCommittedCallback } from "./use-committed-callback";
 
 type Edition = ChatSummary["app"];
@@ -24,8 +24,8 @@ type OwnerChatProps = {
   recheckPlanning?: ()=>Promise<boolean>;
   visible?: boolean;
   onAttention?: (needed:boolean) => void;
-  onAvailable?: (ready:boolean) => void;
-  linked?: { product: LookupProduct; app: Edition };
+  onAvailable?: (access:ProductTaskAccess | undefined) => void;
+  linked?: { product: LookupProduct; app: Edition; initial?: ChatSummary };
   returnProduct?: () => void;
   openProduct?: (item: LookupProduct, app: Edition) => void;
   allChats?: () => void;
@@ -402,15 +402,26 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
   const history = useChatPages(session.snapshot, session.request, view === "chats" && visible && !browsingChanges ? "chats" : undefined,
     linked?.app, true, linked?.product);
   const previousLink = useRef(linked);
-  useEffect(() => { onAvailable?.(!!session.snapshot); }, [onAvailable, session.snapshot]);
+  const reading = !!session.busy;
+  useEffect(() => {
+    onAvailable?.(session.snapshot && { snapshot: session.snapshot, read: session.request, busy: reading });
+  }, [onAvailable, session.snapshot, session.request, reading]);
   useEffect(() => {
     if (previousLink.current === linked) return;
     previousLink.current = linked;
     changeOpener.current = null;
-    setPicked(previous => previous?.scope === linked ? previous : undefined);
     returnRow.current = null;
+    const task = linked?.initial;
+    if (linked && task?.task && task.productId === linked.product.id && task.app === linked.app &&
+        task.productRevision && task.productRevision <= linked.product.revision && view === "chats") {
+      focusDetail.current = true;
+      setPicked({ chat: task, scope: linked });
+      void session.read(task.id);
+      return;
+    }
+    setPicked(previous => previous?.scope === linked ? previous : undefined);
     if (view === "chats") headingRef.current?.focus();
-  }, [linked, view]);
+  }, [linked, view, session.read]);
   const pages = view === "chats" ? history : active;
   const waitingChats = session.snapshot?.threads.filter(item =>
     (!app || app === item.app) && !item.task && (item.askWaiting || item.pending)) ?? [];
