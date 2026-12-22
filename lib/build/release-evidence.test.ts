@@ -428,6 +428,12 @@ function taskFeed() {
 
 test("Work describes reviewed source edits only when the committed trail establishes their arrival", () => {
   const api=taskFeed();
+  const coverage="d587d8fc516225c64a51ec16193bef2fac57d6c0";
+  const coverageTrail={releases:[green,blue],parents:new Map([[blue.revision,[]],[coverage,[blue.revision]],[green.revision,[coverage]]]),partial:false};
+  const note=api.projectChanges([],coverageTrail).find(row=>row.revision===coverage);
+  assert.equal(note?.what,"Explain how far back Work checked for changes");
+  assert.equal(note?.publishedIn,green.revision);
+  assert.equal(api.projectChanges([],{...coverageTrail,releases:[green]}).some(row=>row.revision===coverage),false);
   const edit="541b77910f1cb2c9e885fa9332d065fc2d192cec";
   const parents=new Map([[blue.revision,[]],[edit,[blue.revision]],[green.revision,[edit]]]);
   const trail={releases:[green,blue],parents,partial:true};

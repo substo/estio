@@ -17,6 +17,14 @@ type Note = {
 // only. The server independently verifies when the commit reached a build.
 export const reviewedEdits: readonly Omit<Note, "buildId">[] = [
   {
+    revision: "d587d8fc516225c64a51ec16193bef2fac57d6c0",
+    app: "estio",
+    what: "Explain how far back Work checked for changes",
+    why: "The same warning appeared for a normal history limit and for missing release records.",
+    how: "Work uses the result of the release and commit checks to explain the limit that applied.",
+    checks: "Offline tests covered 129 releases, missing evidence, a timeout and both phone and desktop layouts.",
+  },
+  {
     revision: "541b77910f1cb2c9e885fa9332d065fc2d192cec",
     app: "estio",
     what: "Request a replacement plan in the original chat",
