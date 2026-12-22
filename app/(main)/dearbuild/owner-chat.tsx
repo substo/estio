@@ -318,6 +318,22 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
     </div>;
   }
 
+  function planRuleEditor(chat?: ChatSummary, turn?: ChatTurn) {
+    const plan = turn?.workflow;
+    if (!ruleRecorded || !visible || !chat?.productId || !chat.productRevision || !turn || staleDetail ||
+        turn.status !== "answered" || plan?.stage !== "plan" || !plan.result || plan.declined ||
+        plan.guidanceChanged || plan.guidance?.match !== "explicit" || session.threads[chat.id]?.productOutdated) return null;
+    const record = products?.find(item => item.id === chat.productId && item.revision === chat.productRevision &&
+      item.name === plan.guidance?.label && isInEdition(item,chat.app));
+    if (!record || turn.guidance && (turn.guidance.match !== "explicit" || turn.guidance.app !== chat.app ||
+        turn.guidance.id !== record.id || turn.guidance.name !== record.name || turn.guidance.revision !== record.revision)) return null;
+    return <ProductRuleEditor key={"plan-rule-" + turn.id} product={record} app={chat.app} fromPlan
+      onRecorded={() => {
+        ruleRecorded();
+        void session.read(chat.id);
+      }} />;
+  }
+
   function comparePlan(chat?: ChatSummary) {
     if (!chat || !visible || !products || !refreshProducts || staleDetail || refreshingProduct === "loading" ||
         refreshingProduct === "failed" || session.busy) return null;
@@ -656,6 +672,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
         <TaskAction products={products} chooseIn={homeSummary?.productId === null ? homeSummary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={session.threads[homeThread]!} stopped={homeLatest.canReplan} key={homeLatest.id} w={homeLatest.workflow} choices={choices} disabled={staleDetail || !canSend}
           decline={head => void session.decline(homeThread, homeLatest.id, head)} submit={(command, note, choice) => proceed(command, homeThread, note, choice)} />}
       {declineHeld(homeThread,homeLatest,homeOutdated)}
+      {!homeOutdated && planRuleEditor(homeSummary,homeLatest)}
       {homeLatest.workflow && ((homeLatest.status === "uncertain" && homeLatest.workflow.interrupt!=="stopped") ||
         (homeLatest.workflow.stage === "push" && homeLatest.workflow.result?.ok) ||
         (homeLatest.workflow.stage === "ship" && (homeLatest.workflow.result || homeLatest.status === "blocked"))) &&
@@ -809,6 +826,7 @@ export function OwnerChat({ ruleRecorded, planning, cancelPlanning, recheckPlann
           {(!outdated || thread.publication || latest.workflow.stage === "ship") && (thread.publication || latest.status === "answered" || latest.canReplan || (latest.status === "uncertain" && latest.workflow.stage === "ship")) && <TaskAction products={products} chooseIn={summary.productId === null ? summary.app : undefined} directOnly={directOnly} releaseNotice={session.releaseNotice} thread={thread} stopped={latest.canReplan} key={latest.id} w={latest.workflow} choices={choices} disabled={staleDetail || !canSend}
             decline={head => void session.decline(selection.id, latest.id, head)} submit={(command, note, choice) => proceed(command, selection.id, note, choice)} />}
           {declineHeld(selection.id,latest,outdated)}
+          {!outdated && planRuleEditor(summary,latest)}
           {latest.workflow.interrupt!=="stopped" && <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(selection.id)}>Refresh task</FormButton>}
         </> : !outdated && !latest?.askInput && <Composer label="Reply" placeholder="Continue this conversation" value={replyDraft}
           setValue={value => setReplies(current => ({ ...current, [summary.id]: value }))}

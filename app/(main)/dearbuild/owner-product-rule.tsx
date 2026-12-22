@@ -11,7 +11,8 @@ import {scopeName} from "./memory-citation";
 type Review = Extract<RuleResult,{status:"review"}>;
 type Receipt = Extract<RuleResult,{status:"recorded"}>;
 
-export function ProductRuleEditor({product,app,previous,onRecorded}:{
+export function ProductRuleEditor({product,app,previous,onRecorded,fromPlan}:{
+  fromPlan?:boolean;
   product:LookupProduct; app:LookupEdition; previous?:MemoryRow; onRecorded:()=>void;
 }) {
   const {pilotSetup,isDenied}=useBuildRequests();
@@ -95,6 +96,7 @@ export function ProductRuleEditor({product,app,previous,onRecorded}:{
       </> : <FormButton variant="primary" disabled={busy || !text.trim() || !reason.trim() || !changed}
         onClick={preview}>Review {noun}</FormButton>}>
     <div className="space-y-3 text-sm [overflow-wrap:anywhere]" aria-busy={busy}>
+      {fromPlan && !receipt && <p>This rule applies to future tasks for this product and edition. After approval, update the plan before starting edits.</p>}
       {review ? <>
         <h3 ref={summary} tabIndex={-1} className="font-semibold">{receipt
           ? receipt.current ? "Approved · revision "+receipt.revision : "Recorded earlier · A newer revision is active"

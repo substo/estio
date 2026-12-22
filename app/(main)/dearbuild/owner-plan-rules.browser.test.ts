@@ -103,6 +103,37 @@ test("A correction reaches the same planning thread after read-only comparison o
   await button("Approve plan and models").waitFor();
   assert.equal(await compare.count(),0);
   assert.equal(await db.buildJob.count(),0);
+  // A rule written at the plan is a separate approval. The previous
+  // model plan becomes stale as soon as the receipt closes.
+  await button("Add decision or goal").press("Enter");
+  const area=page.getByRole("dialog");
+  await area.getByText(/This rule applies to future tasks/).waitFor();
+  await area.getByLabel("Entry type").selectOption("goal");
+  const goal="Keep import history easy to find.";
+  assert.equal(await area.getByLabel("Your goal").inputValue(),"");
+  await area.getByLabel("Your goal").fill(goal);
+  await area.getByLabel("Your reason").fill("Help the team identify existing sources.");
+  await button("Review goal").click();
+  assert.equal(await db.buildMemoryEvent.count(),9);
+  await button("Approve goal").click();
+  await button("Done").click();
+  await button("Update plan").waitFor();
+  assert.equal(await button("Approve plan and models").count(),0);
+  assert.equal(await button("Add decision or goal").count(),0);
+  assert.equal(await db.buildMemoryEvent.count(),12);
+  assert.equal(await db.buildChatTurn.count(),2);
+  assert.equal(await relay(poll),null);
+  await compare.click();
+  await details.getByText(goal,{exact:true}).waitFor();
+  await button("Close comparison").click();
+  await button("Update plan").click();
+  await page.getByText("Waiting for the Mac…").waitFor();
+  const revised=await finishPlan(goal);
+  assert.equal(revised.conversation,original.conversation);
+  assert.deepEqual(revised.prior,{thread:"rules-thread",run:"run-"+fresh.id});
+  await page.clock.runFor(3500);
+  await button("Approve plan and models").waitFor();
+  assert.equal(await relay(poll),null);
   await rule(third.text,"A later correction.",third);
   await button("Refresh task").click();
   await compare.click();
@@ -124,6 +155,6 @@ test("A correction reaches the same planning thread after read-only comparison o
   await page.getByText("DearBuild access denied",{exact:true}).waitFor();
   assert.equal(await page.getByText(third.reason).count(),0);
   assert.equal(await button("Approve plan and models").count(),0);
-  assert.equal(await db.buildChatTurn.count(),2);
+  assert.equal(await db.buildChatTurn.count(),3);
   assert.equal(await relay(poll),null);
 });
