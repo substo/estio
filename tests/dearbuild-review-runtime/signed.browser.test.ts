@@ -15,6 +15,7 @@ import type { Page } from "playwright";
 import { wireHeader } from "../../lib/auth/review-wire";
 import { relayReviewResponse } from "../../scripts/build/review-forward";
 import { supervisedReview } from "../../scripts/build/review-supervisor";
+import { verifyGuidance } from "./signed-guidance.fixture";
 import { setup } from "./database.fixture";
 import { startReported } from "./reported.fixture";
 import { connectBrowser } from "./tunnel.fixture";
@@ -309,6 +310,14 @@ test("signed browser Review through stock Next", async (t) => {
         slot,
       );
       const opener = await context.newPage();
+      if (runtime.guidance) {
+        const tab = slot === 3001 ? await begin(opener) : undefined;
+        if (!tab) await opener.goto(home);
+        assert.ok(runtime.feature);
+        await verifyGuidance(opener, tab, sql, runtime.feature);
+        assert.equal(snapshot(), initial);
+        return;
+      }
       const before = await db.buildReviewNote.count();
       await t.test("ordinary Library visits never receive Review controls", async () => {
         const ordinary = await context.newPage();

@@ -575,7 +575,26 @@ function installOwnerWorkflow(db, all) {
       rejected(db, `UPDATE "${table}" SET "taskAccess"='full-access'`, "violates check constraint");
   }
   assert.equal(sql(db,'SELECT count(*) FROM "BuildReviewPinCorrection"'),"0");
+  const coexist = migration("20261222130000_dearbuild_guidance_ingress");
+  const reader = "SELECT oid, proowner, proacl FROM pg_proc WHERE oid='review_admission.sample_guidance()'::regprocedure";
+  const gate = sql(db, "SELECT xmin, * FROM review_admission.gate");
+  const identity = sql(db, reader);
+  const source = sql(db, "SELECT pg_get_functiondef('review_admission.sample_guidance()'::regprocedure)");
+  if (db === "populated") {
+    rejected(db, fs.readFileSync(coexist,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+    assert.equal(sql(db, "SELECT pg_get_functiondef('review_admission.sample_guidance()'::regprocedure)"), source);
+  }
+  apply(db, coexist);
+  assert.equal(sql(db, reader), identity);
+  assert.equal(sql(db, "SELECT xmin, * FROM review_admission.gate"), gate);
+  checkGuidanceAdmission(db);
+  checkIngressReader(db);
   checkCandidate(db);
+}
+
+function checkIngressReader(db) {
+  const source = sql(db, "SELECT pg_get_functiondef('review_admission.sample_guidance()'::regprocedure)");
+  assert.ok(source.includes("WHEN 'review_admission.claim_ingress(text,text,bigint)'::regprocedure THEN 'estio_review_app'"));
 }
 
 function installAdmission(db, all) {
@@ -742,6 +761,7 @@ function recoveryDrill() {
   checkClosedAdmission("recovery");
   checkGuidanceReview("recovery");
   checkGuidanceAdmission("recovery");
+  checkIngressReader("recovery");
   checkGuidanceAdmission("recovery", "guidance_evidence.sample_share()");
   checkGuidanceAdmission("recovery", "review_admission.claim_ingress(text,text,bigint)");
   for (const from of ["publication_history.observation t", "guidance_evidence.issuance t", "guidance_evidence.claim t",

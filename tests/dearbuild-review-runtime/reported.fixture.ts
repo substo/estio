@@ -35,6 +35,7 @@ export async function startReported(t: TestContext, runtime: Awaited<ReturnType<
       ...((port === 3002 || process.env.REVIEW_BROWSER_SIGNED === "1") && {
         DEARBUILD_OWNER_LOOKUP_ONLY: "1",
         DEARBUILD_OWNER_REPORTED_ENABLED: "1",
+        ...runtime.guidance?.env,
         DEARBUILD_OWNER_HISTORY_ENABLED: "1",
       }),
       DEARBUILD_REVIEW_DB_PASSWORD: random(),

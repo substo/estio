@@ -266,3 +266,32 @@ NODE_ENV=test DEARBUILD_TEST_PG_BIN=/opt/homebrew/opt/postgresql@17/bin node --i
 The CONNECT tunnel permits only estio.co on port 443 and directs it to loopback. The runner changes the expected listener port only in the temporary signer copy. It uses an ephemeral local port. The production signer still requires port 443. The browser test uses the release startup arguments and restricts the listening socket to loopback. The temporary web role can read notes for history and cannot insert, change or delete them. The Review role performs the actual save.
 
 This checks a completed browser submission. It cannot guarantee delivery during network loss or process termination. The fixture uses disposable PostgreSQL, a local operator and synthetic releases. It excludes public Cloudflare forwarding, Caddy, real sign-in, physical phones and live credentials. Keep live capture disabled until the edge, database and operator requirements above pass independently.
+
+## Use Library capture and owner approval together
+
+The first combined rehearsal saved and filed a reviewer-reported selection. **Project guidance** disappeared on both slots. Both restricted services connected and local release evidence matched. Only the approval service could not read the open gate.
+
+The original approval reader rejected every additional execution grant in `review_admission`. The later signed Library listener requires `estio_review_app` to execute `claim_ingress(text,text,bigint)`. The [compatibility migration](../../prisma/migrations/20261222130000_dearbuild_guidance_ingress/migration.sql) adds that single operation to the reader's permission check. It replaces the existing function in place. It grants no privileges, adds no login and leaves the gate unchanged. Keep both services closed if either role has unexpected privileges. Never grant the ingress function to the approval login.
+
+Run the following checks separately. The browser runner uses staged sources. The migration runner uses the checkout files.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B tests/dearbuild-review-runtime/run.py --reported-guidance
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 18 node scripts/test-dearbuild-project-migration.cjs
+```
+
+The [test](../../tests/dearbuild-review-runtime/signed-guidance.fixture.ts) creates one confirmed shared Studio feature in disposable PostgreSQL. The browser uses the actual filing, sharing, approval and Product memory routes. Separate login roles use local socket authentication. The two web processes share temporary evidence keys. They have separate browser profiles and publication generations. The same candidate runs in both slots.
+
+This test uses simulated Clerk, a local TLS tunnel and a fixture operator. It does not validate production keys, passwords, role grants, public forwarding or a live cutover. The existing production switches remain unchanged.
+
+### Verification on 22 December 2026
+
+All six checks passed without skips on staged tree `50c2c83cb3ee606af1a9ad200aa4b258acedc46e`. Focused strict TypeScript passed. The prior database reader rejected the Library grant. The new reader accepted that grant and rejected an extra grant to the approval login. Removing the extra grant restored the expected closed state.
+
+On blue at 390 pixels the owner selected **Add source**, saved one private observation and filed it as a request. Preview created no project records. Explicit sharing recorded one consent, one feedback event and one pending decision. Neither edition returned the pending rule.
+
+On green at 1360 pixels the owner reopened the proposal. No outcome was selected. Preview left the decision pending. **Confirm acceptance** recorded one review and the third memory event. Estio returned the accepted decision at revision 2 and its feedback citation at revision 1. Both record IDs matched the database. Substo returned no guidance. Neither preview disclosed the tested private comment, goal or filing text. The original observation and Studio records stayed unchanged. No chat turn, routing inbox item, discussion or job appeared.
+
+The migration rehearsal applied all 29 DearBuild migrations in order on PostgreSQL 17.10. Empty, populated, repeated and restored databases passed. An injected error rolled back the replacement. The successful migration preserved the function identity, owner, permissions and gate row. The filtered restore retained the corrected reader and kept admission closed. Both isolated Prisma clients passed validation and generation with the existing SetNull warning. The four backup tests passed.
+
+The original `--reported-browser` suite passed all 23 checks on the same staged sources with the optional guidance configuration absent.

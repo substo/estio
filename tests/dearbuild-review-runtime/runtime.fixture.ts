@@ -63,6 +63,10 @@ export function build(t: TestContext, mode: "browser" | "review" | "guidance" | 
       for (const path of [
           "app/(main)/dearbuild/page.tsx", "app/api/build/route.ts", "app/api/build/owner-chat/route.ts",
           "app/api/build/owner-panels/route.ts",
+          ...(process.env.REVIEW_GUIDANCE_SIGNED === "1" ? [
+            "app/api/build/review-note-association/route.ts", "app/api/build/review-guidance/route.ts",
+            "app/api/build/review-guidance-share/route.ts",
+          ] : []),
           "app/(main)/studio/(tenant)/library/page.tsx", "app/(main)/studio/(tenant)/library/item-actions.ts",
           "app/api/studio/tenant-context/route.ts","app/api/build/product-memory/route.ts"]) {
         write(path,readFileSync(path));

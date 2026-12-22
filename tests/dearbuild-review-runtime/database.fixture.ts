@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { member, reviewFixture } from "../../lib/build/review-authority.test.fixture";
 import { publication as schemaPublication, type Publication } from "../../lib/build/release-publication";
+import { provisionGuidance, seedFeature } from "./signed-guidance.fixture";
 import { artifact, template } from "./artifact.fixture";
 import { build, publishedAt, type Slot } from "./runtime.fixture";
 
@@ -19,12 +20,18 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     assert.ok(realpathSync(path) === join(process.cwd(), path));
   }
   const fixture = build(t, browser === "reported" ? browser : browser ? "browser" : "review");
-  const { db, sql, url } = await reviewFixture(t, bin, "admission");
+  const story = browser === "reported" && process.env.REVIEW_GUIDANCE_SIGNED === "1";
+  const seed = await reviewFixture(t, bin, story ? true : "admission");
+  const { sql } = seed;
+  const guidance = story ? await provisionGuidance(t, seed) : undefined;
+  const db = guidance?.app ?? seed.db;
+  const url = story ? seed.url.replace("fixture@", "estio_review_app@") : seed.url;
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   if (browser === "reported") {
     sql("-c", "SET ROLE fixture_owner", "-f", "prisma/migrations/20261221150000_dearbuild_review_ingress/migration.sql");
     sql("-c", "GRANT EXECUTE ON FUNCTION review_admission.claim_ingress(text,text,bigint) TO estio_review_app");
   }
+  if (guidance) await t.test("only the Library login can hold the ingress grant", guidance.checkIngress);
   sql("-c", member + `; UPDATE "BuildProjectMember" SET role='OWNER';
     GRANT USAGE ON SCHEMA studio TO estio_review_app;
     GRANT SELECT ON studio.platform_profile_deletions, "Location", "UserLocationRole", "_LocationToUser" TO estio_review_app;
@@ -32,6 +39,7 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     GRANT USAGE ON SCHEMA review_admission TO estio_review_app, estio_review_operator;
     GRANT EXECUTE ON FUNCTION review_admission.sample(boolean) TO estio_review_app;
     GRANT EXECUTE ON FUNCTION review_admission.close_gate(), review_admission.open_gate(uuid,text) TO estio_review_operator;`);
+  const feature = story ? await seedFeature(seed) : undefined;
   // Production Studio checks recovery on every access. Exercise the real empty-ledger branch.
   const ledger = readFileSync("prisma/migrations/20261219235000_knowledge_v2_erasure_ledger/migration.sql", "utf8");
   const storage = readFileSync("prisma/migrations/20261219237000_knowledge_v2_erasure_storage/migration.sql", "utf8");
@@ -106,5 +114,5 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     }
     return { publication, ticket, open, close };
   }
-  return { fixture, db, sql, url:webUrl, ready, prepare };
+  return { feature, guidance, fixture, db, sql, url:webUrl, ready, prepare };
 }
