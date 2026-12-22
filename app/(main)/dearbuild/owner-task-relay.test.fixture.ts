@@ -397,6 +397,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     await rollback();
     await button("Refresh task").click();
     await status.getByText("This commit is outside the current release history.").waitFor();
+    await status.getByText("Commit excluded in "+baseline.slice(0,12)).waitFor();
     assert.equal(await release.count(),0);
     // Old clients cannot see the new field. Replaying their original
     // approval must still fail after rollback.
@@ -481,8 +482,16 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
   await rollback();
   await button("Refresh task").click();
   await status.getByText("This commit is outside the current release history.").waitFor();
+  await status.getByText("Commit excluded in "+baseline.slice(0,12)).waitFor();
+  const updated=chatSnapshot.parse(await (await post({action:"read", threadId:id},"v3",undefined,"v1")).json());
+  const publication=updated.thread!.publication!;
+  assert.deepEqual(publication.inclusion,{kind:"excluded",previous:published.revision,revision:baseline,at:"2026-12-21T12:00:00.000Z"});
+  if (!lostReply && !failed) assert.equal(updated.threads[0].task?.label,"Published · Outside current release");
+  for (const included of ["unknown","yes"]) assert.equal(chatSnapshot.safeParse({...updated,thread:{...updated.thread,
+    publication:{...publication,included}}}).success,false);
   const legacy=chatSnapshot.parse(await (await post({action:"read", threadId:id})).json());
   const final=chatSnapshot.parse(await (await post({action:"read", threadId:id}, failed ? "v3" : "v1")).json());
+  assert.equal(final.thread?.publication?.inclusion,undefined);
   if (lostReply) {
     assert.equal(legacy.thread?.publication, undefined);
     const invalid = await post({action:"read", threadId:id}, "v1, v1");

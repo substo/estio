@@ -89,29 +89,38 @@ export async function changes(rows: Row[], {head, history, inclusion=false}: {
 } = {}) {
   const trail = await readReleaseTrail();
   const observed = publishedCommits(trail);
+  const scope = publicationStatus(trail,observed);
+  const product = history?.product;
+  const scoped = product ? rows.filter(row => row.product?.id === product.id && row.product.revision <= product.revision) : rows;
+  const {timeline,movements} = changeTimeline(scoped,trail,observed,history?.app ?? null,inclusion,head);
   // Inspect the selected task independently of the 24-entry display limit.
   const published = head && observed.get(head);
   const publication = head && published ? {
     head, revision: published.revision, at: new Date(published.at).toISOString(),
-    included: trail.releases[0]?.revision === head || trail.parents.has(head) ? "yes"
-      : trail.parents.size ? "no" : "unknown",
+    included: scope.included(head), inclusion:movements?.get(head),
   } : undefined;
-  const product = history?.product;
-  const scoped = product ? rows.filter(row => row.product?.id === product.id && row.product.revision <= product.revision) : rows;
-  const timeline = history ? changeTimeline(scoped, trail, observed, history.app, inclusion) : projectChanges(rows, trail, observed, inclusion);
   // A release can contain unrelated work. Only a task attribution belongs
   // in an individual feature's history.
-  const entries = history?.product ? timeline.filter(entry => entry.thread !== null) : timeline;
-  return { entries, publication,
-    wasPublished: (commit: string) => observed.has(commit),
+  const entries = product ? timeline.filter(entry => entry.thread !== null) : history ? timeline : timeline.slice(0,24);
+  return { entries, publication, ...scope,
     partial: trail.partial || !trail.parents.size || rows.length >= (history ? 512 : 96) };
+}
+
+function publicationStatus(trail: ReleaseTrail, observed = publishedCommits(trail)) {
+  return {
+    wasPublished: (commit:string) => observed.has(commit),
+    included: (commit:string): "yes"|"no"|"unknown" => trail.releases[0]?.revision === commit || trail.parents.has(commit)
+      ? "yes" : trail.parents.size ? "no" : "unknown",
+  };
+}
+export async function readPublicationStatus() {
+  return publicationStatus(await readReleaseTrail());
 }
 
 // Read the release trail at the point of use. A result from the browser or
 // a previous transaction cannot authorize a second release of a known commit.
 export async function publishedLookup() {
-  const observed = publishedCommits(await readReleaseTrail());
-  return (commit: string) => observed.has(commit);
+  return (await readPublicationStatus()).wasPublished;
 }
 
 function publishedCommits(trail: ReleaseTrail) {
@@ -131,8 +140,8 @@ function publishedCommits(trail: ReleaseTrail) {
   return observed;
 }
 
-export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publishedCommits(trail), inclusion=false) {
-  return changeTimeline(rows,trail,observed,null,inclusion).slice(0,24);
+export function projectChanges(rows: Row[], trail: ReleaseTrail, inclusion=false) {
+  return changeTimeline(rows,trail,publishedCommits(trail),null,inclusion).timeline.slice(0,24);
 }
 
 // Compute inclusion of at most 512 task commits in one pass over the validated
@@ -178,15 +187,21 @@ function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publis
   return changes;
 }
 
-function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, app: Row["app"] | null, inclusion:boolean) {
+function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, app: Row["app"] | null,
+  inclusion:boolean, selectedHead?:string) {
   const { releases, parents } = trail;
   // The edit supplies the description. Display the time of the successful
   // action that supplied the status, even when timestamps tie.
   const rank = { ship: 3, push: 2, implement: 1, verify: 0, plan: 0 };
   const ordered = rows.map(row => ({row, w: workflow.parse(row.workflow)}))
     .sort((a,b) => b.row.updated.getTime() - a.row.updated.getTime() || rank[b.w.stage] - rank[a.w.stage]);
-  const movements = inclusion ? latestInclusion(trail,observed,new Set(ordered.flatMap(({w}) =>
-    w.stage === "implement" && w.head && w.result?.ok && observed.has(w.head) ? [w.head] : []))) : undefined;
+  const heads = new Set<string>();
+  if (inclusion) {
+    if (selectedHead && observed.has(selectedHead)) heads.add(selectedHead);
+    for (const {w} of ordered)
+      if (w.stage === "implement" && w.head && w.result?.ok && observed.has(w.head)) heads.add(w.head);
+  }
+  const movements = inclusion ? latestInclusion(trail,observed,heads) : undefined;
   const newest = new Map<string, {stage: string; at: Date}>();
   // The committed trail contains each occurrence, including repeat builds
   // of a revision. Match the actual occurrence, never a rounded display date.
@@ -239,5 +254,5 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     .sort((a,b)=>changedAt(b).localeCompare(changedAt(a)));
   const first = delivered.slice(0,24-Math.min(8,pending.length));
   const room = 24-first.length;
-  return [...first,...pending.slice(0,room),...delivered.slice(first.length),...pending.slice(room)];
+  return {timeline:[...first,...pending.slice(0,room),...delivered.slice(first.length),...pending.slice(room)],movements};
 }

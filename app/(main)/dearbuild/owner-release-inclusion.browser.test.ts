@@ -9,6 +9,8 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("Work and Product date a change by its verified exclusion and return, without repeating an edit",
   {skip:!bin,timeout:90000}, async t => {
+  let phase="database setup";
+  t.after(() => { if (!t.passed) t.diagnostic("Last phase: "+phase); });
   const {web, post, relay, poll, model, session, sql, db} = await taskWorkspace(t,bin!);
   await relay(poll);
   const product = {id:"pilot-20261220-studio-source-import",revision:1};
@@ -45,7 +47,9 @@ test("Work and Product date a change by its verified exclusion and return, witho
   await web.publishAfter(both,[both.revision+" "+initial.revision+" "+second,initial.revision+" "+first,first,second].join("\n"));
   const views = [];
   for (const width of [390,1440]) {
+    phase="open "+width;
     const {page} = await session(width);
+    phase="first release at "+width;
     const button = (name:string) => page.getByRole("button",{name,exact:true});
     const edition = page.getByRole("combobox",{name:"Edition",exact:true});
     const history = page.getByRole("region",{name:"Recent changes"});
@@ -65,7 +69,8 @@ test("Work and Product date a change by its verified exclusion and return, witho
   await web.publishAfter(rollback,[rollback.revision+" "+second,second].join("\n"));
   const legacy=await (await post({action:"list"},"v3")).json();
   assert.ok(legacy.changes.every((c:object)=>!("inclusion" in c)));
-  for (const {page,history,button} of views) {
+  for (const {page,history,button,width} of views) {
+    phase="check exclusion at "+width;
     await button("Refresh changes").press("Enter");
     await history.getByText(/Commit excluded/).waitFor();
     const row = history.locator("summary").first();
@@ -80,6 +85,7 @@ test("Work and Product date a change by its verified exclusion and return, witho
   await web.publishAfter(restored,[restored.revision+" "+both.revision,both.revision+" "+initial.revision+" "+second,
     initial.revision+" "+first,first,second].join("\n"));
   for (const {page,history,button,width,draft,edition} of views) {
+    phase="check return at "+width;
     await button("Refresh changes").press("Enter");
     await history.getByText(/Commit restored/).waitFor();
     const row=history.locator("summary").first();

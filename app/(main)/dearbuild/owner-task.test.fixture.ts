@@ -82,7 +82,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
-  const post = (body: unknown, capability?: string, activity?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
-    headers:{...headers, [releaseReadHeader]:capability ?? null, [activityHeader]:activity ?? null}, body: JSON.stringify(body) }));
+  const post = (body: unknown, capability?: string, activity?: string, inclusion?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
+    headers:{...headers, [inclusionHeader]:inclusion ?? null, [releaseReadHeader]:capability ?? null, [activityHeader]:activity ?? null}, body: JSON.stringify(body) }));
   return { attempts, session, post, relay, poll, model, secret, prepare };
 }

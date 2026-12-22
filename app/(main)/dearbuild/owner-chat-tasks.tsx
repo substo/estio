@@ -145,6 +145,8 @@ export function TaskAction({ w, choices, disabled, submit, decline, thread, stop
       {record ? <>
         <h4 className="font-semibold">Published in {record.revision.slice(0, 12)}</h4>
         <p><time dateTime={record.at}>{new Date(record.at).toLocaleString()}</time></p>
+        {record.inclusion && <p>Commit {record.inclusion.kind} in {record.inclusion.revision.slice(0,12)} · {" "}
+          <time dateTime={record.inclusion.at}>{new Date(record.inclusion.at).toLocaleString()}</time></p>}
         <p>{record.included === "yes" ? "This commit is in the current release history." :
           record.included === "no" ? "This commit is outside the current release history." :
             "Current release history is incomplete."}</p>

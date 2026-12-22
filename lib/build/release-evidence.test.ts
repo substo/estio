@@ -452,7 +452,7 @@ test("task publication survives two newer releases and distinguishes merged task
   const first = new Map<string,string[]>([[branch,[]],[blue.revision,[branch]]]);
   const without = new Map<string,string[]>([[green.revision,[]]]);
   const removed = {releases:[green,blue],parents:without,historical:first,partial:false};
-  const rowFor = (trail:ReleaseTrail) => api.projectChanges(rows,trail,undefined,true).find(c=>c.thread===threadId)!;
+  const rowFor = (trail:ReleaseTrail) => api.projectChanges(rows,trail,true).find(c=>c.thread===threadId)!;
   const gone = rowFor(removed);
   assert.ok("inclusion" in gone && gone.inclusion);
   assert.equal(gone.inclusion.kind,"excluded");

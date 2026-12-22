@@ -14,7 +14,7 @@ import { confirmedProductSubject } from "./product-identity-store";
 import { inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
-import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
+import { taskPrompt, changes, publishedLookup, readPublicationStatus } from "./chat-task-server";
 
 type Tx = Prisma.TransactionClient;
 export class ChatConflict extends Error { }
@@ -82,7 +82,8 @@ async function productCurrent(tx: Tx, t: Pick<Turn, "projectId" | "productId" | 
   return p.app === t.app || p.app === "both";
 }
 // List items describe the last turn. Only a fresh read can authorize an action.
-function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (commit: string) => boolean, follow=false) {
+function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (commit: string) => boolean, follow=false,
+  included?: Awaited<ReturnType<typeof readPublicationStatus>>["included"]) {
   if (!value) return;
   const w = workflow.parse(value);
   const attention = (label: string) => ({state:"attention", label});
@@ -118,7 +119,8 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
     return attention(w.head && wasPublished?.(w.head) ? "Commit published · Handoff failed" : "Release handoff failed");
   if (!w.result?.ok) return attention(w.stage === "verify" ? "Check failed · Review findings" : "Check the stopped task");
   if (w.stage === "ship") {
-    if (w.head && wasPublished?.(w.head)) return {state:"done", label:"Published"};
+    if (w.head && wasPublished?.(w.head)) return {state:"done",
+      label:included?.(w.head)==="no" ? "Published · Outside current release" : "Published"};
     if (follow) return {state:"running", label:wasPublished ? "Awaiting publication" : "Checking publication", awaitingPublication:true};
     return {state:"done",label:"Release requested"};
   }
@@ -764,7 +766,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     const before = browse?.before;
     // Remove published handoffs before applying the page limit. Send the
     // database only commits from this owner, never the repository graph.
-    let activeLookup:Awaited<ReturnType<typeof publishedLookup>> | undefined;
+    let activeLookup:Awaited<ReturnType<typeof readPublicationStatus>> | undefined;
     const completed=new Set<string>();
     if (activeOnly && follow) {
       const heads=await tx.$queryRaw<{head:string}[]>`
@@ -774,8 +776,8 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           ${productFilter}
           ${browse.app ? Prisma.sql`AND app=${browse.app}` : Prisma.empty}`;
       if (heads.length) {
-        activeLookup=await publishedLookup();
-        for (const {head} of heads) if (activeLookup(head)) completed.add(head);
+        activeLookup=await readPublicationStatus();
+        for (const {head} of heads) if (activeLookup.wasPublished(head)) completed.add(head);
       }
     }
     const threads = await tx.$queryRaw<{ id: string; title: string; app: Turn["app"]; model: string; productRevision?: number | null; productId: string | null; updated: Date; currentTask: Turn["workflow"]; askWaiting:"answer"|"native"|"submitted"|null; delivery: string }[]>`
@@ -846,9 +848,9 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           (follow ? failedReleaseHead(turns) : undefined) ??
           (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined,
     }) : undefined;
-    const wasPublished = recent?.wasPublished ?? activeLookup ?? (releaseRead === "v2" && (activeOnly || linked) &&
+    const statusLookup = recent ?? activeLookup ?? (releaseRead === "v2" && (activeOnly || linked) &&
       threads.some(t => t.currentTask?.stage === "push" || t.currentTask?.stage === "ship")
-      ? await publishedLookup() : undefined);
+      ? await readPublicationStatus() : undefined);
     // A Mac completion can commit between READ COMMITTED statements. Read
     // occupancy after the turn detail so a completed step cannot inherit its
     // own earlier busy flag. Other queued or active turns still take priority.
@@ -877,7 +879,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
           updated: t.updated.toISOString(),
           task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask, delivery,
             activeOnly && follow && currentTask?.stage === "ship" && currentTask.result?.ok
-              ? head => completed.has(head) : wasPublished, follow) : undefined,
+              ? head => completed.has(head) : statusLookup?.wasPublished, follow, inclusion ? statusLookup?.included : undefined) : undefined,
         };
       }),
       thread: selected ? { id: selected, productOutdated:productOutdated ? true : undefined,

@@ -140,6 +140,10 @@ const inclusion = z.object({
   kind:z.enum(["excluded","restored"]), previous:revision, revision, at:z.string().datetime(),
 }).strict().refine(value => value.previous !== value.revision);
 export type InclusionChange = z.infer<typeof inclusion>;
+function validInclusion(move:InclusionChange, head:string, at:string, current:boolean | undefined) {
+  return current === (move.kind === "restored") && Date.parse(move.at) >= Date.parse(at) &&
+    (move.kind === "restored" ? move.previous : move.revision) !== head;
+}
 const change = z.object({
   inclusion:inclusion.optional(),
   product: chatProduct.optional(),
@@ -150,9 +154,7 @@ const change = z.object({
   state: z.enum(["committed", "pushed", "requested", "published"]),
 }).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")))
   .refine(c => !c.inclusion || (!!c.thread && !!c.publishedIn && c.state === "published" &&
-    (c.app === "estio" || c.app === "substo") && c.serving === (c.inclusion.kind === "restored") &&
-    Date.parse(c.inclusion.at) >= Date.parse(c.at) &&
-    (c.inclusion.kind === "restored" ? c.inclusion.previous : c.inclusion.revision) !== c.revision));
+    (c.app === "estio" || c.app === "substo") && validInclusion(c.inclusion,c.revision,c.at,c.serving)));
 export const chatSnapshot = z.object({
   history: z.object({product:chatProduct.optional(), app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),
@@ -167,7 +169,9 @@ export const chatSnapshot = z.object({
     productOutdated: z.literal(true).optional(),
     id: uuid, turns: z.array(turn).min(1).max(50),
     publication: z.object({ head:revision, revision, at:z.string().datetime(),
-      included:z.enum(["yes","no","unknown"]) }).strict().optional(),
+      included:z.enum(["yes","no","unknown"]), inclusion:inclusion.optional() }).strict()
+      .refine(p => !p.inclusion || (p.included !== "unknown" &&
+        validInclusion(p.inclusion,p.head,p.at,p.included === "yes"))).optional(),
   }).strict().refine(value => {
     if (value.turns.slice(0,-1).some(turn => turn.change)) return false;
     if (!value.publication) return true;
