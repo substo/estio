@@ -172,6 +172,26 @@ All 68 tests across 20 files passed at `9a89e29e7` with zero skips. Strict TypeS
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-linked-work,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts
 ```
 
+## Review an updated product
+
+Open the original task on Home or in Chats. Select **Refresh Product** after a rename. This reads the latest catalog. It does not change the task or the unsent question.
+
+1. Open **Review updated product**. Compare the earlier and current names and revision numbers. Check the edition and area.
+2. Answer any outstanding planning question. Select **Replan with revision** and the displayed number.
+3. Review the new steps and model choices. Choose **Approve plan and models** only if the revised scope is correct.
+
+The plan stays in the same conversation and checkout. The server requires the same confirmed product ID, a newer revision, the same edition, owner, account and policy, and a conversation containing planning turns only. It reads current guidance again. The original turn and its evidence remain intact. A replacement always needs review, even if the earlier request used automatic implementation and push.
+
+An outdated clarification can also be declined without an answer. A decline cannot stop a later turn. A competing plan for the new revision or a further rename can invalidate the submission. Check Chats and refresh Product before trying again. After work has started, inspect the original record before requesting separate work.
+
+### Product revision checks on 22 December 2026
+
+At `a6ebd0273` the [phone test](../../app/%28main%29/dearbuild/owner-product-revision.browser.test.ts) started an automatic plan with push enabled. The planner asked a question. After a rename the owner supplied an answer and explicitly requested a replacement plan. The simulated Mac received the original thread and previous run, a new product label and review mode with push off. The test verified that the original database row stayed identical. Only a separate approval started implementation. The verifier followed the approved edit. A second rename after the edit could not transfer the task to another revision.
+
+The server also rejected an incorrect name, area, ID or revision, a missing answer and a competing request. A second outdated clarification closed without an answer. The [desktop test](../../app/%28main%29/dearbuild/owner-approval-recovery.browser.test.ts) opened the comparison without losing the owner's unsent question, then declined the earlier plan and recovered the lost response.
+
+All 94 checks in 29 files passed with zero skips. Strict TypeScript passed for 295 changed files plus imports, excluding the root instrumentation entry. Tests used offline Chrome, disposable PostgreSQL, simulated sign-in and simulated T3. This test did not run a live Mac task or publish a release.
+
 ## When a plan changes before approval · 22 December 2026
 
 **Update plan** keeps the original request in the same conversation. It checks current guidance and work again. The owner must approve the new plan and models before edits start. This also applies after an automatic plan stops. An update never restores automatic push. Use **Request changes** to add instructions. If the planner needs clarification, answer that question first.
