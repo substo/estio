@@ -640,6 +640,17 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   await question.fill("Account and Location access");
   await autoPush.check();
   await button("Start autonomous task").click();
+  // This is the exact request from the revised memory plan. Changing
+  // modes cannot start a second task or grant automatic implementation.
+  await button("Open existing task").click();
+  await page.getByText("Use the latest decision.", {exact:true}).waitFor();
+  assert.equal(await relay(poll),null);
+  await button("Decline plan").click();
+  await page.getByText("Plan declined. No changes started.").waitFor();
+  await button("Home").click();
+  assert.equal(await question.inputValue(),"Account and Location access");
+  assert.ok(await autoPush.isChecked());
+  await button("Start autonomous task").click();
   await page.getByText("Waiting for the Mac…").waitFor();
   thread="unconfirmed-child";
   prior="";
