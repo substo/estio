@@ -106,3 +106,38 @@ At `5372e7e7a`, the three project tests and 11 release evidence tests passed wit
 ```zsh
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py scripts/build/projects/*.test.ts lib/build/release-evidence.test.ts
 ```
+
+## Link work to a decision
+
+Use this procedure in the independent project console. The Estio pilot has its own workflow.
+
+1. Grant the device both **read-guidance** and **register-work**. Negotiate both for this connection.
+2. Read the feature by its ID and version. Check the decision, reason and source. Stop if the decision needs review.
+3. For work that follows a current decision, send the following optional field in the version 1 registration. Copy the event from the guidance read into `receipt`. Supply a new event for the registration.
+
+```json
+{
+  "basis": {
+    "feature": "a22ed150-2a54-4343-a5fa-e6f62391b0fb",
+    "version": 3,
+    "number": 2,
+    "receipt": "1ee3bcc8-0abd-4ead-abe8-d7fa2d3dc761"
+  }
+}
+```
+
+The example IDs are fictional. Both HTTP and MCP use this shape. The read expires for new work after 15 minutes. The service checks the same project, repository, device, harness, policy generation and complete decision under the project lock. An earlier decision cannot authorize a fresh link. The service does not check whether an external agent complied with the decision.
+
+Retry an uncertain submission with the same registration event and body. A corrected rule does not invalidate the original registration receipt. Check the current rule before continuing. Never remove the link to work around a refusal. Older devices can register unlinked work. A matching title or discussion never creates a link.
+
+Open a project to see its 20 latest retained registrations. Open a feature to see its own 20 latest registrations, including work under a previous name. Expand a row to compare the original decision number and feature revision with the latest records. The latest feedback and the latest reported check can come from different times. A reported pass does not establish deployment. Reopen to refresh. Use the private export for earlier events.
+
+Only the owner sees this section. The console excludes expired registrations before the retention sweep runs. It also excludes feedback and checks for those registrations. A device revocation stops new submissions. It preserves earlier reports until expiry.
+
+### Verification on 22 December 2026
+
+At `a1424494a`, the three project journeys and 11 release evidence tests passed without skips. Use the recovery verification command above. The Chrome test exercised a 390 px owner view and a 1400 px reviewer view. An earlier linked registration remained visible on the feature after 20 newer unrelated registrations. A renamed feature and withdrawn rule showed the earlier decision. The owner saw the latest failed check. The reviewer received no work data.
+
+The restore test registered **Verify retained notes** against decision 2 for version 3. The second project stayed closed. Two local MCP client profiles used the same test driver. Tests used temporary keys, sample repositories, and a disposable database. No live accounts, T3 tasks or installations changed.
+
+Strict TypeScript passed for 291 changed files and their imports with a private Prisma client. The instrumentation entry was excluded. The existing Prisma SetNull warning remains.

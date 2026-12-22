@@ -49,7 +49,7 @@ The last public version check returned `0eb3d9889`. The table describes local ca
 | Pin a problem in Library and find it later | [Browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |
 | Know what changed and whether it worked | [Publication history](2026-12-21-dearbuild/change-history.md) and [Library differences on Home](2026-12-21-dearbuild/library-check.md#find-a-difference-on-home--22-december-2026) | Reconcile the first real release with the serving artifact. Measure behavior against a confirmed criterion. |
-| Use an independent project | [Separate accounts, databases, connectors and recovery](2026-12-21-dearbuild/project-service.md) | Enroll a real owner, a second repository and an independent harness. Verify revocation and restore before opening onboarding. |
+| Use an independent project | [Separate accounts, databases, connectors and recovery](2026-12-21-dearbuild/project-service.md) and [work linked to an approved decision](2026-12-21-dearbuild/project-service.md#link-work-to-a-decision) | Enroll a real owner, a second repository and an independent harness. Verify revocation and restore before opening onboarding. |
 
 ## Local pilot checkpoint · 20 December 2026
 
