@@ -71,3 +71,30 @@ python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scrip
 ```
 
 The final focused TypeScript check covered 213 files plus imports with a private Prisma client. It excluded instrumentation.ts. The separate migration rehearsal passed the empty, populated, repeated and restored cases on PostgreSQL 17.10. This included the existing pilot without an optional destination. Both Prisma clients retained the existing SetNull warning.
+
+## Plan an unmatched request
+
+**Owner workflow.** In Saved comments, open an Estio Library request. Select **Check delivery**, then **Preview routing**. If no discussion fits and planning is available, select **Draft a review plan**. The Home composer shows the confirmed feature. It starts with an empty field. Describe the change in words that T3 may receive. Select **Create plan**. The owner still reviews the plan and model choices before any edits. This action cannot request automatic implementation or a push.
+
+The normal Ask AI draft remains separate. **Discard request** returns to it. After a lost reply, DearBuild looks for the original turn. If that check finds no plan, **Recheck routing** keeps the new wording in this tab. The check cannot submit the text or move it to a corrected filing. Select **Create plan** again only after a successful check.
+
+**Admission.** The enrolled host supplies a private planning reader alongside the existing discussion readers. This is optional. No default enrollment exists. The [server](../../lib/build/routing-plan.ts) requires all these conditions.
+
+- The original owner has an active session and the same membership. The latest filing is a request for the current confirmed feature revision. No delivery attempt exists.
+- Independent evidence verifies no prior send and complete coverage with no open discussion. Missing evidence cannot establish an empty inventory. The local discussion and job checks must agree.
+- The independent planning permission specifies review mode, an online worker, the current Build policy revision and a cap from 1 through 100. The project must be active. A recent compatible relay heartbeat must advertise task routes.
+- No unresolved task for that Estio feature exists. The cap counts all first planning turns for the project over the previous 24 hours, including cancelled plans. It limits this entry point. Other Ask AI entry points keep their own admission rules.
+
+The invitation lasts five minutes on one host. It binds the session, note, feature, filing revision and policy. A restart or replaced enrollment invalidates it. The server repeats admission under the project and ledger locks before queuing the plan. It checks the permission again before commit. An authorization failure leaves no queued turn. The invitation expires independently of the durable task.
+
+The routing request carries the event ID. The chat request carries an opaque single-use invitation. The task record and relay prompt contain neither identifier. No code copies private prose, goals or an unsent Ask AI draft to the new request. T3 can receive the owner's new text and approved guidance for the feature. A new task does not record delivery of the original observation. The task remains independent of later filing changes.
+
+**Verification.** The [390 px Chrome journey](../../app/%28main%29/dearbuild/owner-task-filing.browser.test.ts) uses the real private handlers and disposable PostgreSQL. It checks a changed policy, paused project, missing authority, incomplete coverage, a new discussion, replay, two concurrent requests with different wording, the daily cap and lost response recovery. It also checks that an expired permission keeps the draft and requires a separate submission after renewal. Authentication, enrollment evidence and the Mac relay are simulated. No live discussion or model is involved.
+
+## Watch a busy discussion
+
+After choosing a purpose, select **Watch for availability** if the selected discussion is busy. DearBuild checks the discussion every 15 seconds for up to three minutes. A check must finish before the next timer starts. Select **Stop checking** to stop. Hiding the tab or leaving the view stops the timer. Closing the page leaves no background delivery task.
+
+Each check repeats the private comparison for the selected purpose. It uses a single-use choice that expires after 60 seconds. A change to the owner, assignment, confirmed purpose, filing, run or evidence can require a new comparison. A pending question or missing response stops the watch. The check cannot choose a different discussion, turn a busy reply into a delivery receipt or authorize a send.
+
+A ready reply can offer **Confirm and queue reference**. Only this separate action authorizes delivery. The receiver checks the destination again. This foreground watch cannot deliver while the owner is away. No production host is enrolled.

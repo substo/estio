@@ -314,6 +314,10 @@ Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-re
 
 ### First routing milestone
 
+The [unmatched request journey](2026-12-21-dearbuild/conditional-routing.md#plan-an-unmatched-request) opens a Review plan only after a positive check of the empty discussion inventory, current filing and planning policy. The owner writes a separate request. A simulated relay received only the new request and permitted project context. Live routing remains closed.
+
+The [foreground watch](2026-12-21-dearbuild/conditional-routing.md#watch-a-busy-discussion) can check a selected busy discussion until it is free. Delivery requires a separate confirmation. An unattended queue for busy discussions remains open.
+
 The [handoff rehearsal](2026-12-20-dearbuild/routing-conditional-handoff.md) tested competing consumers and a lost reply. The [4.2a restart test](2026-12-20-dearbuild/routing-restart.md) stopped the winning process at three points. A fresh process inspected the recorded attempt without sending again. Only verified acceptance produced a receipt. The two other attempts remained unresolved.
 
 The owner changed the filing from **Import video** to **Search sources** before recovery. [Check delivery](2026-12-20-dearbuild/owner-delivery-view.md) credited the original filing. The new filing stayed current. No job started. The destination and sign-in were simulated.

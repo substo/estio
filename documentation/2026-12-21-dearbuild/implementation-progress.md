@@ -8,6 +8,8 @@ The [Mac upgrade check](relay-rollout.md) compares both web build IDs, available
 
 The [relay restart rehearsal](relay-restart.md) interrupts a real relay process after a simulated T3 send. The replacement recovers the original run without a second send. A late plan can arrive after the 15-minute timeout. The owner can check the original result and request a new plan. Expired tasks cannot restart automatic edits. Upgrade the web handler before the Mac relay.
 
+An [unmatched Library request](conditional-routing.md#plan-an-unmatched-request) can now open a separate Review plan. The owner writes a new request. An expired offer can be checked again without losing that draft. This requires an enrolled planning policy. The live pilot has no such enrollment.
+
 The [discussion receiver](conditional-routing.md#postgresql-discussion-host--22-december-2026) records one reference and a signed receipt in one transaction on a compatible PostgreSQL host. **Find receipt** is available immediately after a queued request or lost reply. The standard T3 connection cannot perform the required conditional append. Live delivery remains off.
 
 The [Library difference on Home](library-check.md#find-a-difference-on-home--22-december-2026) points to a fresh comparison. A shortcut can appear only for a dated test and its matching approved rule. The owner can check the result without sending a question or starting work.
@@ -232,6 +234,14 @@ The [independent project service](project-service.md) uses a separate database, 
 2. Run the [read-only preflight](relay-rollout.md) after the web switch. Upgrade the idle relay. Check the real model catalog. Run a separately authorized phone task through clarification, plan revision, approval and verification. Verify the selected model and the child result. Keep native permissions and release approval separate.
 3. Before opening Library capture, verify the original request evidence at the public edge, database privileges, signing keys and deployment admission. Test a retry and confirm one original. Open filing, sharing and approval separately.
 4. Connect delivery only after the actual destination can accept a conditional request and return a durable receipt. Verify the first real project and external harness in their own environment. Confirm revocation and restore before broader access.
+
+## Request routing checks on 22 December
+
+The [new planning path](conditional-routing.md#plan-an-unmatched-request) at `9dcd1a83f` passed 231 checks across 35 files. This run used five isolated Prisma clients. It covered the private chat, Lookup, filing, routing and task workflows. A 390 px Chrome test recovered an interrupted response and kept the original unsent Home draft. Two windows for the same owner with different wording competed for one feature. One queued plan survived.
+
+The [busy discussion watch](conditional-routing.md#watch-a-busy-discussion) at `d532762fa` passed 36 checks across five files. It used the current isolated client. This count overlaps the earlier run. A waiting token failed as a confirmation. Replaying a token or changing the purpose revision blocked the recheck. An idle result offered a fresh confirmation. The phone test saw no automatic send. Hiding the page stopped the timer.
+
+Both runs had zero failures and zero skips. The scoped strict TypeScript check passed for 234 changed files and their imports, excluding root `instrumentation.ts`. Git whitespace checks passed. No new migration, activation, live prompt or release ran. The full combined run below predates these additions.
 
 ## Current combined verification
 
