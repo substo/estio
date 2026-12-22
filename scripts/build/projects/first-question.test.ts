@@ -7,6 +7,7 @@ import test, { type TestContext } from "node:test";
 import { startProjectQuestion, type FirstQuestion } from "./first-question";
 import { privateLedger } from "../../../lib/build/first-question-ledger.test.fixture";
 import { firstQuestionLedger } from "../first-question-ledger";
+import { projectQuestionContext, questionContext } from "./question-context";
 
 function fixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(tmpdir() + "/question-"));
@@ -130,4 +131,63 @@ test("the selected question and Git identity must survive the last guidance read
     assert.ok(!calls.includes("turn/start"));
     input.question = original;
   }
+});
+
+test("the project brief must match the negotiated device, displayed feature and approved question",async t=>{
+  const {input,host,calls,tools,approval}=fixture(t);
+  const context={outcome:"One source",success:"Keep notes",name:"Import",purpose:"Save a source",
+    registrations:[],partial:false};
+  input.context=context;
+  assert.equal((await startProjectQuestion({...host,verify:async()=>true},input)).status,"withheld");
+  assert.equal(calls.length,0);
+  approval.input=structuredClone(input);
+  assert.equal((await startProjectQuestion(host,input)).status,"withheld");
+  assert.equal(calls.length,0);
+  const verify=async()=>true;
+  assert.equal((await startProjectQuestion({...host,verify},input)).status,"withheld");
+  assert.ok(!calls.includes("mcpServer/tool/call"));
+  tools.dearbuild_read_context={};
+  const brief={name:"Project",audience:"Editors",outcome:context.outcome,success:context.success};
+  const feature={id:input.feature,version:input.version,name:context.name,purpose:context.purpose};
+  const map={brief,revision:input.checkout.revision,features:[feature]};
+  for(const override of [
+    {revision:"b".repeat(40)},{brief:{...brief,success:"A different measure"}},{event:randomUUID()},
+    {features:[]},{features:[feature,feature]},{features:[{...feature,version:2}]},
+    {features:[{...feature,purpose:"Other purpose"}]},
+  ]) {
+    const result=await startProjectQuestion({...host,verify,rpc:async (method,params)=>{
+      if(method==="mcpServer/tool/call" && (params as {tool:string}).tool==="dearbuild_read_context") {
+        const {event}=(params as {arguments:{event:string}}).arguments;
+        return {structuredContent:{version:1,operation:"read-context",event,...map,...override}};
+      }
+      return host.rpc(method,params);
+    }},input);
+    assert.equal(result.status,"withheld");
+  }
+  assert.ok(!calls.includes("turn/start"));
+});
+
+test("the owner preview filters earlier decisions, other commits and private fields before limiting work",()=>{
+  const revision="a".repeat(40);
+  const brief={name:"Internal project",audience:"Internal audience",outcome:"One source",success:"Keep notes"};
+  const feature={name:"Import",purpose:"Save a source",version:2};
+  const basis={current:true,version:2,number:4,name:"Import",original:"Private older name"};
+  const item={basis,harness:"external" as const,registered:"private time",outcome:"Import once",
+    feedback:{at:"earlier",text:"Private feedback"},
+    evidence:{at:"later",check:"Keep source",passed:true,commit:revision}};
+  const projection=projectQuestionContext(brief,feature,4,revision,{partial:false,items:[
+    {...item,basis:null},{...item,basis:{...basis,current:false}},{...item,basis:{...basis,number:3}},
+    {...item,basis:{...basis,version:1}},item,
+    {...item,outcome:"Try another source",evidence:null},
+    {...item,outcome:"Try again",evidence:{...item.evidence,commit:"b".repeat(40),check:"Private other check"}},
+    {...item,outcome:"Excluded fourth match"},
+  ]});
+  assert.deepEqual(projection,{name:"Import",purpose:"Save a source",outcome:"One source",success:"Keep notes",
+    partial:true,registrations:[
+      {outcome:"Import once",latestCheck:{status:"reported-pass",check:"Keep source"}},
+      {outcome:"Try another source",latestCheck:{status:"missing"}},
+      {outcome:"Try again",latestCheck:{status:"different-commit"}},
+    ]});
+  assert.equal(projectQuestionContext(brief,feature,4,revision,{partial:true,items:[]}).partial,true);
+  assert.ok(!questionContext.safeParse({...projection,feedback:item.feedback}).success);
 });

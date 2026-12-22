@@ -1,14 +1,14 @@
 // Explicit, offline macOS acceptance. No user profile, real model or live project.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { z } from "zod";
-import { administer } from "./connector";
+import { administer, exchange, signingBytes } from "./connector";
 import { independentDatabase } from "./isolated.test.fixture";
 import { listenProjects } from "./listener";
 import { previewProject, registerProject } from "./onboard";
@@ -52,7 +52,7 @@ test("an isolated Codex app server reads the current project rule and loses acce
   }).trim();
   const pair = { harness: "external" as const, publicKey, capabilities: ["read-context", "read-guidance"] as ("read-context" | "read-guidance")[] };
   const device = (await administer(db, project, "alice", { action: "pair", device: pair })).device!;
-  const { generation } = await administer(db, project, "alice", { action: "policy", paused: false, dailyLimit: 25, retentionDays: 3 });
+  const { generation } = await administer(db, project, "alice", { action: "policy", paused: false, dailyLimit: 40, retentionDays: 3 });
   writeFileSync(keys + "/profile.json", JSON.stringify({ ...pair, version: 1, device, generation, project, repository }), { mode: 0o600 });
 
   const requests: string[] = [];
@@ -211,6 +211,26 @@ test("an isolated Codex app server reads the current project rule and loses acce
     chmodSync(file,0o600);
     const {channel,close}=await connectQuestionChannel(file);
     t.after(close);
+    // Only the separate reporting device can submit work. The question
+    // device must remain read-only throughout the owner journey.
+    const reporter=generateKeyPairSync("ed25519");
+    const capabilities=["read-guidance","register-work","receive-event","report-evidence"] as const;
+    const writer=(await administer(db,project,"alice",{action:"pair",device:{
+      harness:"t3",capabilities:[...capabilities],publicKey:reporter.publicKey.export({format:"der",type:"spki"}).toString("base64"),
+    }})).device!;
+    let negotiation:string|null=null;
+    async function record(body:object) {
+      const message={version:1,project,repository,device:writer,harness:"t3",generation,negotiation,
+        event:randomUUID(),issued:Date.now(),body};
+      await exchange(connector,{message,signature:sign(null,signingBytes(message),reporter.privateKey).toString("base64url")});
+      return message.event;
+    }
+    negotiation=await record({operation:"negotiate",capabilities});
+    const basis={feature,version:1,number:3,receipt:await record({operation:"read-guidance",feature,version:1})};
+    const work=await record({operation:"register-work",thread:"private-thread",outcome:"Check duplicate imports",basis});
+    await record({operation:"receive-event",work,feedback:"Owner confidential comment"});
+    await record({operation:"report-evidence",work,commit:"b".repeat(40),check:"Wrong commit details",passed:true});
+    await record({operation:"register-work",thread:"unlinked",outcome:"Unrelated private work"});
     const desktop=await desktopConsole(db,token("alice"),{channel,headless:true,width:390});
     t.after(()=>desktop.close());
     const page=desktop.page;
@@ -246,6 +266,42 @@ test("an isolated Codex app server reads the current project rule and loses acce
     const sent=JSON.parse(requests[1]).input.filter((m:{role:string})=>m.role==="user").at(-1).content.at(-1).text;
     assert.ok(sent.endsWith("\n\n"+ownerQuestion));
     assert.deepEqual(JSON.parse(sent.split("\n")[2]),{feature,version:1,number:3,...newest});
+    assert.ok(!sent.includes(brief.outcome) && !sent.includes("Check duplicate imports"));
+    await result.getByRole("button",{name:"Ask another question"}).click();
+    await disclosure.press("Enter");
+    const preview=page.getByText("Preview goal and related work",{exact:true});
+    const include=page.getByRole("checkbox",{name:"Include this context in my question"});
+    await preview.press("Enter");
+    assert.ok(!await include.isChecked());
+    const section=preview.locator("..");
+    assert.match(await section.innerText(),/Latest check covers another commit/);
+    assert.ok(!(await section.innerText()).includes("Wrong commit details"));
+    await include.press("Space");
+    await field.fill("Do not send this after a new check.");
+    await record({operation:"report-evidence",work,commit:revision,check:"Original notes retained",passed:false});
+    await send.click();
+    assert.match(await page.getByRole("alert").innerText(),/question was not sent.*review the current details/i);
+    assert.equal(requests.length,2);
+    assert.equal(await field.inputValue(),"Do not send this after a new check.");
+    assert.ok(await page.getByRole("alert").evaluate(node=>document.activeElement===node));
+    await preview.press("Enter");
+    assert.ok(!await include.isChecked());
+    assert.match(await section.innerText(),/Reported failure · Original notes retained/);
+    assert.ok(!(await section.innerText()).includes("Owner confidential comment"));
+    await include.press("Space");
+    await field.fill("What should we check next?");
+    await send.press("Enter");
+    await result.getByText("Goal and work sent with this question",{exact:true}).press("Enter");
+    assert.match(await result.innerText(),/Reported failure · Original notes retained/);
+    assert.equal(requests.length,3);
+    const extended=JSON.parse(requests[2]).input.filter((m:{role:string})=>m.role==="user").at(-1).content.at(-1).text;
+    assert.deepEqual(JSON.parse(extended.split("\n")[5]),{
+      name:"Import",purpose:"Save a source",outcome:brief.outcome,success:brief.success,partial:false,
+      registrations:[{outcome:"Check duplicate imports",latestCheck:{status:"reported-failure",check:"Original notes retained"}}],
+    });
+    for(const value of ["Owner confidential comment","private-thread","Unrelated private work","Wrong commit details",work,writer])
+      assert.ok(!extended.includes(value));
+    assert.ok(extended.endsWith("\n\nWhat should we check next?"));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.setViewportSize({width:1360,height:940});
     await result.getByRole("button",{name:"Ask another question"}).click();
@@ -254,19 +310,22 @@ test("an isolated Codex app server reads the current project rule and loses acce
     await administer(db,project,"alice",{action:"decision",feature,version:1,previous:3,...decision});
     await send.click();
     await page.getByRole("alert").waitFor();
-    assert.equal(requests.length,2);
+    assert.equal(requests.length,3);
     assert.ok(!(await page.locator("body").innerText()).includes(answer));
     await page.getByRole("button",{name:"All projects"}).click();
     await page.getByRole("button",{name:"Independent · OWNER"}).click();
     await page.getByRole("link",{name:/^Import ·/}).click();
     await disclosure.click();
+    await preview.click();
+    assert.match(await section.innerText(),/No recent work found/);
+    assert.ok(!await include.isChecked());
     await field.fill("Withhold the answer after revocation.");
     let release!:()=>void;
     hold=new Promise<void>(resolve=>{release=resolve;});
     try {
       await send.click();
-      for(let i=0;i<200 && requests.length<3;i++) await new Promise(resolve=>setTimeout(resolve,50));
-      assert.equal(requests.length,3);
+      for(let i=0;i<200 && requests.length<4;i++) await new Promise(resolve=>setTimeout(resolve,50));
+      assert.equal(requests.length,4);
       await administer(db, project, "alice", { action: "revoke", id: device });
     } finally {release();}
     await page.getByRole("alert").waitFor();
@@ -286,7 +345,9 @@ test("an isolated Codex app server reads the current project rule and loses acce
     await reopened.getByRole("link",{name:/^Import ·/}).click();
     await reopened.getByText("Recent Codex questions",{exact:true}).press("Space");
     const receipts=reopened.getByRole("list",{name:"Question receipts"}).getByRole("listitem");
-    assert.equal(await receipts.count(),2);
+    assert.equal(await receipts.count(),3);
+    assert.match(await receipts.nth(1).innerText(),/Goal and work included/);
+    assert.doesNotMatch(await receipts.last().innerText(),/Goal and work included/);
     assert.match(await receipts.first().innerText(),/Decision 4 · Feature revision 1/);
     assert.match(await receipts.last().innerText(),/Decision 3 · Feature revision 1/);
     assert.equal(await reopened.getByText("Ask Codex about this decision",{exact:true}).count(),0);
@@ -310,15 +371,17 @@ test("an isolated Codex app server reads the current project rule and loses acce
     active = authorization();
     assert.deepEqual(await startProjectQuestion(host, input), {status:"withheld"});
     assert.equal(methods.filter(m => m==="turn/start").length, 1);
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     for (const [id, event] of [[second, refreshed.event], [threadId, randomUUID()]]) {
       const denied = await call("dearbuild_read_guidance", { ...args, event }, id);
       refused.parse(denied);
       assert.ok(!JSON.stringify(denied).includes(decision.rule));
     }
     const count = (where: string) => sql("-Atc", "SELECT count(*) FROM build_connection.entry WHERE " + where).toString().trim();
-    assert.equal(count("operation='read-guidance'"), "6");
-    assert.equal(count("operation NOT IN ('negotiate','read-context','read-guidance')"), "0");
+    assert.equal(count("operation='read-guidance' AND device='"+device+"'"), "7");
+    assert.equal(count("operation='read-context' AND device='"+device+"'"), "3");
+    assert.equal(count("operation NOT IN ('negotiate','read-context','read-guidance') AND device<>'"+writer+"'"), "0");
+    assert.equal(count("operation='register-work'"),"2");
   } finally {
     child.stdin.end();
     child.kill();

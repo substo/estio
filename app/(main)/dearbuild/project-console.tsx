@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { FormButton } from "@/components/form";
 import type { ProjectClient, ProjectCommand, ProjectReply } from "@/scripts/build/projects/console";
+import type { QuestionContext } from "@/scripts/build/projects/question-context";
 
 type Detail = Extract<ProjectReply,{kind:"detail"}>["detail"];
 type Manage = Extract<ProjectCommand,{action:"manage"}>["command"];
@@ -59,12 +60,32 @@ function ShareFeature({link}:{link:string}) {
 
 type FeatureView = Extract<ProjectReply,{kind:"detail"}>;
 
+function QuestionEvidence({context}:{context:QuestionContext}) {
+  return <div className="mt-2 grid gap-2 text-sm">
+    <p><strong>Goal</strong> · {context.outcome}</p>
+    <p><strong>Success</strong> · {context.success}</p>
+    <p><strong>{context.name}</strong> · {context.purpose}</p>
+    {context.registrations.map(({outcome,latestCheck},i)=><div className="border-t pt-2" key={i}>
+      <p>{outcome}</p>
+      <p>{latestCheck.status==="missing"?"No reported check":
+        latestCheck.status==="different-commit"?"Latest check covers another commit":
+        <>{latestCheck.status==="reported-pass"?"Reported pass":"Reported failure"} · {latestCheck.check}</>}</p>
+    </div>)}
+    {!context.registrations.length && <p>No recent work found for this decision.</p>}
+    {context.partial && <p>Showing up to three matches from the latest 20 records.</p>}
+    <p>Reports do not confirm active work or deployment. Private feedback stays out.</p>
+  </div>;
+}
+
 function AskAboutDecision({view,send}:{view:FeatureView;send:(input:ProjectCommand)=>void}) {
-  const [question,setQuestion]=useState("");
+  const unsent=view.answer?.status==="withheld" && !!view.invitation;
+  const questionId=useId();
+  const [question,setQuestion]=useState(unsent?view.question??"":"");
+  const [include,setInclude]=useState(false);
   const sending=useRef(false);
   const {detail}=view;
   if(!detail.controls || !detail.target) return null;
-  if(view.answer) {
+  if(view.answer && !unsent) {
     const {answer}=view;
     return <section aria-label="Codex response" tabIndex={-1} className="grid gap-2 border-t pt-3">
       <h4 className="font-semibold">Your question</h4>
@@ -73,9 +94,13 @@ function AskAboutDecision({view,send}:{view:FeatureView;send:(input:ProjectComma
         <h4 className="font-semibold">Codex answer</h4>
         <p className="whitespace-pre-wrap">{answer.text}</p>
         <p className="text-sm">Based on decision {detail.history[0].number} · {detail.history[0].source}</p>
+        {view.included && <details>
+          <summary className="cursor-pointer">Goal and work sent with this question</summary>
+          <QuestionEvidence context={view.included}/>
+        </details>}
       </>:<p role="alert">{answer.status==="uncertain"?
         "Codex may have received this question. DearBuild will not send it again automatically.":
-        "The question was not sent. Reopen this feature to check access and the latest decision."}</p>}
+        "The question was not sent. Reopen this feature to check access, the latest decision and work."}</p>}
       {answer.status==="answered" && <FormButton size="sm" onClick={()=>send({
         action:"open",project:detail.project,feature:detail.target!.id,
       })}>Ask another question</FormButton>}
@@ -83,18 +108,34 @@ function AskAboutDecision({view,send}:{view:FeatureView;send:(input:ProjectComma
   }
   const invite=view.invitation;
   if(!invite) return null;
-  return <details>
+  return <details open={unsent || undefined}>
     <summary className="cursor-pointer font-medium">Ask Codex about this decision</summary>
+    {unsent && <p role="alert" tabIndex={-1} aria-label="Codex response" className="mt-2">
+      The question was not sent. Review the current details and choose what to include again.
+    </p>}
     <form className="mt-3 grid min-w-0 gap-2" onSubmit={event=>{
       event.preventDefault();
       if(sending.current || !question.trim()) return;
       sending.current=true;
-      send({action:"ask",project:detail.project,token:invite.token,question});
+      send({action:"ask",project:detail.project,token:invite.token,question,
+        ...(include && invite.context?{includeContext:true as const}:{})});
     }}>
-      <label>Your question<textarea className={field} required maxLength={8000} rows={3}
-        autoComplete="off" value={question} onChange={event=>setQuestion(event.target.value)}/></label>
+      <div>
+        <label htmlFor={questionId}>Your question</label>
+        <textarea id={questionId} className={field} required maxLength={8000} rows={3}
+          autoComplete="off" value={question} onChange={event=>setQuestion(event.target.value)}/>
+      </div>
       <p className="text-sm">Send your question and decision {detail.history[0].number}, including its reason and source,
         to {invite.model} via {invite.provider}. Codex can read project files. This starts a new read-only conversation.</p>
+      {invite.context && <details className="rounded-lg border p-3">
+        <summary className="cursor-pointer">{include?"Goal and work included":"Preview goal and related work"}</summary>
+        <p className="mt-2 text-sm">Codex can read the project map. Only this option adds work reports to the prompt.</p>
+        <QuestionEvidence context={invite.context}/>
+        <label className="mt-2 flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={include} onChange={event=>setInclude(event.target.checked)}/>
+          Include this context in my question
+        </label>
+      </details>}
       <FormButton type="submit" disabled={!question.trim()}>Send question</FormButton>
     </form>
   </details>;
@@ -119,7 +160,7 @@ function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:P
       <p>Reason · {current.reason}</p>
       <p>Source · {current.source}</p>
     </>}
-    <AskAboutDecision view={view} send={send}/>
+    <AskAboutDecision key={view.invitation?.token} view={view} send={send}/>
     {detail.controls?.receipts===null && <p role="status">Codex receipts are unavailable. Questions are paused.</p>}
     {!!detail.controls?.receipts?.length && <details>
       <summary className="cursor-pointer">Recent Codex questions</summary>
@@ -127,6 +168,7 @@ function FeatureDecision({view,send,change,back}:{view:FeatureView;send:(input:P
       <ol aria-label="Question receipts">
         {detail.controls.receipts.map((row,index)=><li className="mt-2 border-t pt-2" key={index}>
           <p>Decision {row.decision} · Feature revision {row.version}</p>
+          {row.included && <p className="text-sm">Goal and work included</p>}
           <p className="text-sm">{row.model} via {row.provider} · <time dateTime={new Date(row.at).toISOString()}>
             {new Date(row.at).toLocaleString()}
           </time></p>

@@ -6,6 +6,7 @@ import { administer, command, listProjects, readProject } from "./connector";
 import { ownerWork } from "./work";
 import { offerQuestion, type QuestionChannel, type QuestionHistory } from "./console-question";
 import type { QuestionReceipt } from "./question-receipts";
+import { projectQuestionContext } from "./question-context";
 import { reviewPageMap } from "./page-map";
 import { brief, previewProject, projectId, registerProject, type Registration } from "./onboard";
 
@@ -20,6 +21,7 @@ const select = z.object({action:z.literal("open"),project:projectId,feature:z.st
 const request = z.discriminatedUnion("action",[
   select,
   z.object({action:z.literal("ask"),project:projectId,token:z.string().uuid(),
+    includeContext:z.literal(true).optional(),
     question:z.string().min(1).max(8000).refine(q=>!!q.trim() && !/[\0\ud800-\udfff]/u.test(q))}).strict(),
   z.object({action:z.literal("list")}).strict(),
   z.object({action:z.literal("preview"),source:z.string().max(180),brief}).strict(),
@@ -92,6 +94,8 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
         rule:last.rule,reason:last.reason,source:last.source};
       const value=await offerQuestion(db,channel,session,{
         project,revision:map.revision,repository,generation,membership:record.membership,rule,days,
+        context:devices.some(d=>d.id===channel.device && d.capabilities.includes("read-context")) ?
+          projectQuestionContext(base.brief,map.target,rule.number,map.revision,work) : undefined,
       },current);
       if(value && !visit.aborted) offer={project,feature:map.target.id,value};
     }
@@ -112,12 +116,16 @@ export async function projectConsole(db:PrismaClient,authorize:(tx?:Prisma.Trans
     };
     if(value.action==="ask") {
       requireValid(selected && selected.project===value.project && selected.value.summary.token===value.token);
-      const answer=await selected.value.ask(value.question,visit);
+      const answer=await selected.value.ask(value.question,visit,value.includeContext);
       requireValid(!visit.aborted);
-      const detail=await open(session,value.project,undefined,selected.feature);
+      // Only a definitely unsent question can receive a new invitation.
+      // An uncertain turn keeps the conversation closed against replay.
+      const detail=await open(session,value.project,undefined,selected.feature,answer.status==="withheld"?visit:undefined);
       await confirmSession();
-      requireValid(detail.controls && await selected.value.stillCurrent() && !visit.aborted);
-      return {kind:"detail",detail,answer,question:value.question} as const;
+      requireValid(detail.controls && await selected.value.stillCurrent(value.includeContext && answer.status==="answered") && !visit.aborted);
+      return {kind:"detail",detail,answer,question:value.question,
+        invitation:answer.status==="withheld"?latestInvitation():undefined,
+        included:value.includeContext && answer.status==="answered" ? selected.value.summary.context : undefined} as const;
     }
     if(value.action==="review-pages") {
       proposal=undefined;

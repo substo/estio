@@ -37,7 +37,8 @@ test("a fresh console finds the consent and exact delivery stage after a process
     const book=questionReceipts(directory,generation);
     const rows=book.history(input,input.rule.feature);
     assert.equal(rows[0].status,status);
-    assert.deepEqual(Object.keys(rows[0]).sort(),["at","decision","model","provider","status","version"]);
+    assert.deepEqual(Object.keys(rows[0]).sort(),["at","decision","included","model","provider","status","version"]);
+    assert.equal(rows[0].included,false);
     assert.equal(ledger.claim(generation,batch),false);
     assert.equal(book.prepare(input).ledger.claim(generation,batch),false);
     for(const field of ["user","membership","project"])
@@ -93,4 +94,25 @@ test("recent receipts place the newest decision first and limit each feature to 
   }
   const receipts=book.history(input,input.rule.feature);
   assert.deepEqual(receipts.map(row=>row.decision),Array.from({length:20},(_,i)=>23-i));
+});
+
+test("upgrading a receipt store preserves old approvals without attributing work to them",t=>{
+  const {directory,generation,ledger}=privateLedger(t);
+  const original=questionReceipts(directory,generation);
+  const input=request();
+  const batch=keys();
+  assert.ok(original.prepare(input).ledger.claim(generation,batch));
+  const db=new DatabaseSync(join(directory,"first-question.sqlite"));
+  t.after(()=>db.close());
+  db.exec("ALTER TABLE question_receipt DROP COLUMN included");
+  const upgraded=questionReceipts(directory,generation);
+  const context={outcome:"Internal goal",success:"Private measurement",name:"Import",purpose:"Save a source",
+    partial:false,registrations:[{outcome:"Internal registration",latestCheck:{status:"missing" as const}}]};
+  assert.ok(upgraded.prepare({...input,context}).ledger.claim(generation,keys()));
+  const rows=upgraded.history(input,input.rule.feature);
+  assert.deepEqual(rows.map(row=>row.included),[true,false]);
+  assert.equal(ledger.claim(generation,batch),false);
+  const stored=JSON.stringify(db.prepare("SELECT * FROM question_receipt").all());
+  for(const value of [context.outcome,context.success,context.registrations[0].outcome])
+    assert.ok(!stored.includes(value));
 });

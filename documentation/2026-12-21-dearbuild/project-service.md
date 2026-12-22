@@ -90,7 +90,7 @@ The [Codex acceptance test](../../scripts/build/projects/codex.acceptance.ts) ru
 
 The first thread discovered only the two read tools. It retrieved the project brief and the approved rule, reason and source. An exact retry kept one receipt. Correcting the rule invalidated that receipt without changing the feature version. A fresh thread retrieved decision 2.
 
-The [first question](#use-an-approved-rule-in-the-first-question) test then introduced a correction between two reads of decision 2. The host withheld that question. A fresh thread sent decision 3 and the exact question once to the simulator. The test inspected the actual request body. The console also sent an owner question and withheld a subsequent reply after device revocation. Revocation blocked a new submission, a fresh read and a retry. The database retained six guidance reads and no work or evidence submissions.
+The [first question](#use-an-approved-rule-in-the-first-question) test then introduced a correction between two reads of decision 2. The host withheld that question. A fresh thread sent decision 3 and the exact question once to the simulator. The test inspected the actual request body. The console also sent questions with and without [project context](#include-the-goal-and-related-work). It withheld a later reply after device revocation. Revocation blocked a new submission, a fresh read and a retry. Only a separate reporting device supplied example work and checks.
 
 Run on a Mac with a trusted Codex executable and the local test database tools. The test requires the experimental app server interface and macOS sandbox support. It fails if the prerequisites are missing.
 
@@ -182,6 +182,20 @@ Open a feature with a current decision as its project owner. Expand **Ask Codex 
 
 The [console](../../scripts/build/projects/console-question.ts) checks the owner, project, checkout, device and exact rule before sending. The offer expires after five minutes. It accepts one submission. Only the completed answer for that turn appears, as plain text with the original decision number and source. A change to the decision or access can withhold the answer. Closing the window cannot recall a question already sent. After an uncertain reply, check the device records before making a new request.
 
+### Include the goal and related work
+
+1. Select **Preview goal and related work** inside **Ask Codex about this decision**. This option requires both read permissions.
+2. Check the goal, success measure, feature purpose, requested outcomes and reported checks. Select **Include this context in my question** to add the displayed evidence to this prompt. Each new question starts with the box clear.
+3. Send the question. Expand **Goal and work sent with this question** to compare the answer with the evidence.
+
+The [preview](../../scripts/build/projects/question-context.ts) considers the 20 most recent retained registrations for the exact feature. It includes up to three linked to the current feature revision and decision. The latest reported check for each registration appears only if its commit matches the approved checkout. An older commit gets a separate label. A reported pass cannot establish deployment or prove that a thread remains active.
+
+The console adds only the approved projection to the prompt. It excludes private feedback, thread references, device identifiers, checks from other commits and unrelated registrations. Inspect the visible text before sending. The model can also read project files and use its existing read tools. This choice adds no connector permissions.
+
+The host verifies the project map through the enrolled device. It checks both read receipts, owner access and current reports before releasing the prompt. If the displayed work changes first, the console keeps the unsent draft and clears the checkbox. Review the updated details before sending. Access loss can close the view. A later report can withhold an answer but cannot recall a submitted question. No automatic retry occurs.
+
+The local database adds an `included` flag to the receipt table. Earlier records keep the value zero. The consent fingerprint covers the approved projection when present. Receipts show whether the owner included the goal and work. They store no work text.
+
 ### Check a question after a restart
 
 Sign in on the same computer. Open the original feature and expand **Recent Codex questions**. The latest 20 approvals appear first. Check the decision number, feature revision, model, provider and approval time. The console can read these receipts when the local Codex server is offline. Keep the same protected question configuration and ledger.
@@ -232,6 +246,14 @@ The combined run passed all 44 checks in 11 files with zero skips. Strict TypeSc
 The subsequent receipt run passed all 47 checks in 12 files with zero skips. This count includes the earlier 44 checks. Strict TypeScript passed on ten changed files and their imports. The [interruption tests](../../scripts/build/projects/question-receipts.test.ts) stopped a process after each delivery stage. A fresh reader saw the last recorded stage and refused replay. A rejected receipt insert rolled back all four claims. Shorter retention removed the receipt and preserved the replay protection.
 
 Chrome checked the empty and populated disclosure by keyboard at 390 px. After device revocation, the test stopped the Codex server and opened a new 1360 px console session. It found two receipts, newest first. The correction that blocked submission created no receipt. Neither private question nor the answer reappeared. The reviewer received no owner controls. With an unavailable ledger, project access still worked and the console withheld the invitation.
+
+### Goal and work verification
+
+The [expanded Chrome journey](../../scripts/build/projects/codex.acceptance.ts) compared two actual prompt bodies at the loopback simulator. The first excluded optional evidence. The second included the goal, success measure, feature and a reported failure on the approved commit. A separate signed reporting device registered two outcomes and supplied feedback and checks. Only the linked outcome appeared. Neither the private comment nor the check on a different commit reached the prompt.
+
+At 390 px, changing a check before submission blocked the send. The first draft recovery test could not find the prefilled field by its exact label. Giving the textarea a separate label fixed the lookup. Chrome verified the exact unsent text, focus on the warning and a cleared consent box. A later feature decision excluded the earlier work. At 1360 px the restarted console displayed three receipts. Only the middle receipt indicated that the owner included the goal and work.
+
+All 50 checks in 12 files passed without skips. Strict TypeScript passed on nine changed inputs and imports. The [adapter checks](../../scripts/build/projects/first-question.test.ts) refused an unapproved brief, missing context permission, a mismatched map and ambiguous feature identities. The [upgrade check](../../scripts/build/projects/question-receipts.test.ts) preserved old claims without adding consent. The existing Prisma `SetNull` warning remains. No live model or native T3 thread participated. The reporting device used the T3 protocol label in a fixture.
 
 ## Share a feature in the project console
 

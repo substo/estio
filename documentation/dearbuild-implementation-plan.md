@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+[Include the goal and related work](2026-12-21-dearbuild/project-service.md#include-the-goal-and-related-work) with a question about an approved decision. Independent project owners can preview the exact evidence. The console checks the approved checkout and excludes private feedback. Reported checks do not prove deployment.
+
 [Check earlier Codex questions](2026-12-21-dearbuild/project-service.md#check-a-question-after-a-restart) from the original feature after a console restart. The independent project owner can distinguish approval, acceptance and completion while Codex is offline. The console keeps no copy of the question or answer in the ledger.
 
 [Model setup recovery](2026-12-21-dearbuild/relay-restart.md#model-setup-before-delivery--local-candidate) keeps the prompt on the server until the Mac checks the selected model. The owner can request a new plan for an unsent edit or verification in the same chat. A released prompt stays protected against replay. This update requires a later web release and relay upgrade.
