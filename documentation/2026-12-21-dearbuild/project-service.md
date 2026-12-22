@@ -141,3 +141,15 @@ At `a1424494a`, the three project journeys and 11 release evidence tests passed 
 The restore test registered **Verify retained notes** against decision 2 for version 3. The second project stayed closed. Two local MCP client profiles used the same test driver. Tests used temporary keys, sample repositories, and a disposable database. No live accounts, T3 tasks or installations changed.
 
 Strict TypeScript passed for 291 changed files and their imports with a private Prisma client. The instrumentation entry was excluded. The existing Prisma SetNull warning remains.
+
+## Share a feature in the project console
+
+1. Open a confirmed feature. Select **Copy feature link**. If Chrome blocks clipboard access, copy the selected text.
+2. Give the link to a project member. In their own signed-in console, open **All projects → Open a feature link**. Paste the link and select **Open feature**.
+3. Check the current feature name, revision, purpose and decision. Select **Back to project** to browse the other features.
+
+The link contains the project ID and stable feature ID. It contains no session, repository path, rule or work record. It works inside the independent console. It does not open a public website. A rename keeps the same link. A withdrawn decision stays withdrawn. Each visit checks current membership. Only the owner sees private work and device controls.
+
+The [Chrome journey](../../scripts/build/projects/console.browser.test.ts) copies a reference from a phone layout, renames the feature and opens it from another local session. The recipient cannot open it before invitation, after removal or with a different project ID. The test refuses an external address. The selected feature appears before the 17-item collection. The test also checks manual copy when the clipboard is unavailable. It intercepts clipboard writes and leaves the Mac clipboard unchanged.
+
+At `814453ac8`, all 14 focused project and release evidence tests passed without skips. The scoped TypeScript check covered 292 changed files and imports with a private Prisma client. It excluded root instrumentation. Verification used disposable PostgreSQL, Chrome at 390 and 1440 pixels and synthetic accounts. These independent console changes follow the earlier full run. Real directory access and a second physical device remain unverified.
