@@ -5,6 +5,9 @@ import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import test from "node:test";
+import { routeIds } from "../../lib/build/chat-task";
+import { taskAccessHeader } from "../../lib/build/owner-chat-api";
+import { checkRelay } from "../../scripts/build/chat-preflight";
 import { taskRepo } from "../../scripts/build/chat-task-repo.test.fixture";
 import { runChatPoll } from "../../scripts/build/owner-chat-bridge";
 import { buildTestDatabase } from "../../lib/build/test-postgres";
@@ -140,11 +143,33 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.deepEqual(JSON.parse(readiness.data),{
     buildId,taskProtocol:2,supportsAskInput:true,taskEvidenceVersion:2,models:[],routes:["astra-high"],queued:0,sending:0,expired:0,
   });
-  assert.equal(await db.buildChatRelay.count(),0);
-  // Use the Mac poller with a short catalog. Only a task model is online.
   const { root, checkout, directory } = taskRepo(t);
+  // The new Mac must negotiate both capabilities with this exact web build.
+  const models = ["gpt-6.2-sol","gpt-6.3-astra"];
+  const negotiated = await checkRelay(buildId,directory,[models[0]],models,
+    {models,choices:routeIds},async () => JSON.parse(version.data).buildId,async input => {
+      const reply = await visit(relay,site,input,bearer);
+      assert.equal(reply.status,200);
+      assert.match(reply.cache ?? "",/no-store/);
+      return JSON.parse(reply.data);
+    });
+  assert.deepEqual(negotiated,{
+    ...JSON.parse(readiness.data),models:[models[0]],routes:routeIds,modelCheck:true,lateReceipt:true,
+  });
+  const ticket = {id:"00000000-0000-4000-8000-000000000001",claim:"00000000-0000-4000-8000-000000000002",
+    thread:"fixture-thread",run:"fixture-run",action:"check-finish"};
+  assert.equal((await visit(relay,site,ticket)).status,404);
+  assert.equal((await visit(relay,"substo.com",ticket,bearer)).status,404);
+  assert.equal((await visit(relay,site,{...ticket,run:undefined},bearer)).status,400);
+  const denied = await visit(relay,site,ticket,bearer);
+  assert.equal(denied.status,200);
+  assert.match(denied.cache ?? "",/no-store/);
+  assert.deepEqual(JSON.parse(denied.data),{receipt:"denied"});
+  assert.equal(await db.buildChatRelay.count(),0);
+  assert.equal(await db.buildChatTurn.count(),0);
+  // Use the Mac poller with a short catalog. Only a task model is online.
   const projectId = "fixture";
-  const config = {root,checkout,directory,projectId,tasks:true,models:["gpt-6.2-sol","gpt-6.3-astra"]};
+  const config = {root,checkout,directory,projectId,tasks:true,fullAccess:true,models};
   let requests = 0;
   const handled = await runChatPoll(config, async tool => {
     if (tool === "t3_project_list") return {projects:[{id:projectId,workspaceRoot:root}],nextCursor:null};
@@ -152,10 +177,11 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
     return {features:{appOwnedSubagents:true},providers:[{providerInstanceId:"codex",canRunChildTask:true,models:[
       {id:"gpt-6.3-astra",options:[{id:"reasoningEffort",values:["high"]}]}
     ]}]};
-  }, async payload => {
+  }, async (payload,accessMode) => {
     assert.equal(++requests,1);
-    assert.deepEqual(payload,{...poll,subagents:true});
-    const response = await visit(relay,site,payload,bearer);
+    assert.deepEqual(payload,{...poll,subagents:true,modelCheck:true});
+    assert.equal(accessMode,"full-access");
+    const response = await visit(relay,site,payload,{...bearer,[taskAccessHeader]:accessMode});
     assert.equal(response.status,200,"planner heartbeat");
     assert.match(response.cache ?? "",/no-store/);
     const assignment: unknown = JSON.parse(response.data);
@@ -166,12 +192,14 @@ test("Built Estio accepts the planner heartbeat and keeps the owner workspace pr
   assert.equal(requests,1);
   const row = await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
   assert.deepEqual(row.models,[]);
+  assert.equal(row.taskAccess,"full-access");
   assert.deepEqual(row.routes,["astra-high"]);
   const direct = await visit(relay,site,poll,bearer);
   assert.equal(direct.status,200);
   assert.equal(JSON.parse(direct.data),null);
   const updated = await db.buildChatRelay.findFirstOrThrow({where:{projectId:"estio-pilot"}});
   assert.notEqual(updated.policy,row.policy);
+  assert.equal(updated.taskAccess,null);
   assert.deepEqual(updated.routes,row.routes);
   assert.equal(await db.buildChatTurn.count(),0);
   assert.equal(await db.buildJob.count(),0);
