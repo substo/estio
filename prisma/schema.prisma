@@ -4513,6 +4513,7 @@ model BuildReviewNoteAssociation {
   edgeSource         String?
   edgeRevision       String?
   routingAttempts    BuildRoutingAttempt[]
+  routingAudits      BuildRoutingAudit[]
   guidanceConsents   BuildReviewGuidanceConsent[]
 
   @@id([projectId, eventId, revision])
@@ -4568,6 +4569,29 @@ model BuildGuidancePermit {
   transactionId String @id
   consentId     String @db.Uuid
   payload       Json
+}
+
+// Owner reports are separate from receipts and never authorize delivery.
+model BuildRoutingAudit {
+  projectId              String
+  eventId                String
+  revision               Int
+  changeId               String @db.Uuid
+  classificationRevision Int
+  filing                 BuildReviewNoteAssociation @relation(fields: [projectId, eventId, classificationRevision], references: [projectId, eventId, revision], onDelete: Restrict, onUpdate: Restrict)
+  comparison             String
+  sequence               Int
+  attemptFiling          Int
+  delivery               String
+  reportedAdvice         String
+  serverAdvice           String?
+  previewedAt            DateTime? @db.Timestamptz(3)
+  assessment             String
+  recordedAt             DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@id([projectId, eventId, revision])
+  @@unique([projectId, changeId])
+  @@index([projectId, recordedAt])
 }
 
 // Immutable routing evidence. A missing receipt leaves an attempt uncertain.

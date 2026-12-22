@@ -32,8 +32,10 @@ export const waitingStatus = z.object({
   until:z.number().int().positive().safe().max(8640000000000000),
 }).strict();
 const status = z.object({ eventId: routingStatusRequest.shape.eventId, current, delivery: routingDelivery,
+  routingFeedback:z.literal(true).optional(),
   attempts:z.array(attempt).min(1).max(attemptLimit).optional(), queue:waitingStatus.optional() }).strict()
-  .refine(({ current, delivery, queue, attempts }) => {
+  .refine(({ current, delivery, queue, attempts, routingFeedback }) => {
+    if (routingFeedback && (!current || (delivery.state==="unknown" && delivery.reason==="inconsistent"))) return false;
     if (attempts) {
       if (delivery.state==="unknown" || attempts.length!==Math.min(delivery.sequence,attemptLimit)) return false;
       if (!attempts.every((item,i)=>item.sequence===delivery.sequence-i &&

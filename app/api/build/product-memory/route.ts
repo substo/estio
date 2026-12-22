@@ -19,6 +19,7 @@ import { reviewNoteFeaturesFor, reviewNoteFeaturesRequest } from "@/lib/build/re
 import { activeOwnerSession, lookupHistoryAvailable, readLibraryReviewNote, recentLibraryReviewNotes, pageLibraryReviewNotes, type ReviewHistoryEntry } from "@/lib/build/review-note-history";
 import { readRoutingPreview } from "@/lib/build/routing-owner-preview";
 import { routingPreviewFor, routingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
+import { observeRoutingPreview } from "@/lib/build/routing-audit-observation";
 import { readRoutingStatus } from "@/lib/build/routing-owner-status";
 import { routingStatusFor, routingStatusRequest } from "@/lib/build/routing-owner-status-api";
 import { readSubjectDiscussions } from "@/lib/build/subject-discussions";
@@ -91,7 +92,9 @@ async function routing(input: Extract<OwnerMemoryRequest,{action:"preview-review
   if (input.action === "preview-review-note-routing") {
     const result = await readRoutingPreview(input, entry);
     if (result === "busy" || result === "changed") return failure(409, "Product memory conflict");
-    return Response.json(routingPreviewFor(input.eventId, input.classificationRevision).parse(result), { headers });
+    const preview=routingPreviewFor(input.eventId, input.classificationRevision).parse(result);
+    if (preview) observeRoutingPreview(entry,input,preview.advice);
+    return Response.json(preview, { headers });
   }
   const result = await readRoutingStatus(input.eventId, entry, input.includeAttempts);
   if (result === "busy") return failure(409, "Product memory conflict");

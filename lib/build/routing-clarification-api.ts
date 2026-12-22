@@ -1,6 +1,6 @@
 import { featureId } from "./contract";
 import { z } from "zod";
-import { describeRoutingPreview, routingPreviewRequest } from "./routing-owner-preview-api";
+import { describeRoutingPreview, routingPreviewRequest, type RoutingAdvice } from "./routing-owner-preview-api";
 
 // Render the owner's line as plain text.
 export const purposeLine = z.string().min(1).max(160).refine(text =>
@@ -38,7 +38,7 @@ export const routingClarification = z.union([
 ]);
 export type RoutingClarification = z.infer<typeof routingClarification>;
 
-export function describeClarification({ advice }: RoutingClarification) {
+export function describeClarification({ advice }: {advice:RoutingClarification["advice"]|RoutingAdvice}) {
   switch (advice) {
     case "deferred": return "A reference is waiting for the selected discussion. Delivery is not confirmed.";
     case "plan": return "No open discussion matches this request. You can ask for a new plan.";

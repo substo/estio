@@ -43,11 +43,11 @@ export async function ownerSession<T extends Owner>(t: TestContext, prepare: () 
   const auth = Object.assign(async () => session, {
     protect: async () => assert.fail("Build APIs authorize in the handler"),
   });
-  const clerk = t.mock.fn();
+  const visits = new WeakMap<NextRequest,number>();
   Object.assign(require("@clerk/nextjs/server"), {
     createRouteMatcher,
     clerkMiddleware: (callback: (authContext: typeof auth, req: NextRequest) => Promise<Response>) =>
-      (req: NextRequest) => { clerk(); return callback(auth, req); },
+      (req: NextRequest) => { visits.set(req,(visits.get(req) ?? 0)+1); return callback(auth, req); },
   });
   const { default: middleware, config } = await import("../../../middleware");
   const workspace = await import("../../api/build/route");
@@ -76,13 +76,12 @@ export async function ownerSession<T extends Owner>(t: TestContext, prepare: () 
     });
     const result = await requestHeaders.run(req.headers, async () => {
       assert.equal(unstable_doesMiddlewareMatch({ config, url: req.url }), true);
-      const before = clerk.mock.callCount();
       const pass = await middleware(req, undefined);
       assert.equal(pass?.status, 200, route);
       assert.equal(pass.headers.get("x-middleware-next"), "1");
       assert.equal(pass.headers.get("location"), null);
       assert.equal(pass.headers.get("x-middleware-rewrite"), null);
-      assert.equal(clerk.mock.callCount(), before + 1);
+      assert.equal(visits.get(req),1);
       const handler = handlers[route];
       assert.ok(handler, route);
       return handler(req);

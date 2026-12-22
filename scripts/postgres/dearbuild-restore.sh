@@ -30,6 +30,7 @@ restore_dearbuild() (
     applied 20261220090000_dearbuild_publication_map
     for table in original issuance claim; do require_data guidance_evidence "$table"; done
     require_data publication_history observation
+    if applied 20261222100000_dearbuild_routing_audit; then require_data public BuildRoutingAudit; fi
     # The optional discussion archive belongs to a separately enrolled host.
     # Recover its signatures only. Do not recover sender grants or the host.
     local destination=false

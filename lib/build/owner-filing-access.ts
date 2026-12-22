@@ -12,6 +12,13 @@ export function ownerFilingEnabled() {
     validBuildCredential(process.env.DEARBUILD_ASSOCIATION_REVIEW_KEY);
 }
 
+// This pilot records owner feedback only. It never grants routing authority.
+export function ownerRoutingAuditEnabled() {
+  return process.env.DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED==="1" &&
+    process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED==="1" &&
+    (ownerMode()==="normal" ? process.env.DEARBUILD_OWNER_MEMORY_ENABLED==="1" : ownerFilingEnabled());
+}
+
 // An enrolled receiver is also required. These switches alone grant no access.
 export function ownerRoutingEnabled() {
   if (process.env.DEARBUILD_OWNER_ROUTING_WRITE_ENABLED!=="1") return false;

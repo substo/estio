@@ -4,7 +4,7 @@ import { BuildForbidden } from "./project-access";
 import { AssociationConflict, associationEvidenceDigest, type AssociationScope } from "./review-note-association-storage";
 import { libraryAssociationSnapshot } from "./review-note-features";
 import { withLibraryReviewNote, type ReviewHistoryEntry, type SavedNote } from "./review-note-history";
-import { ownerRoutingEnabled } from "./owner-filing-access";
+import { ownerRoutingAuditEnabled, ownerRoutingEnabled } from "./owner-filing-access";
 import { attemptLimit, routingStatusFor, waitingStatus, type RoutingStatus } from "./routing-owner-status-api";
 
 type Tx = Pick<Prisma.TransactionClient, "$queryRaw">;
@@ -112,7 +112,7 @@ async function withAttempts(tx:Tx,scope:AssociationScope,status:RoutingStatus):P
     LEFT JOIN public."BuildRoutingReceipt" r ON r."projectId"=a."projectId" AND r."attemptId"=a."attemptId"
     WHERE a."projectId"=${scope.projectId} AND a."eventId"=${scope.eventId}
     ORDER BY a.sequence DESC LIMIT ${attemptLimit+2}`;
-  const inconsistent:RoutingStatus={...status,delivery:{state:"unknown",reason:"inconsistent"}};
+  const inconsistent:RoutingStatus={eventId:status.eventId,current:status.current,delivery:{state:"unknown",reason:"inconsistent"}};
   if (rows.length!==Math.min(delivery.sequence,attemptLimit+2) || !rows.every((row,i)=>
     row.sequence===delivery.sequence-i && row.filed &&
     (i===0 || row.outcome==="rejected") &&
@@ -130,8 +130,16 @@ async function withAttempts(tx:Tx,scope:AssociationScope,status:RoutingStatus):P
   return result.success && result.data ? result.data : inconsistent;
 }
 
+export async function auditStatus(tx:Tx,scope:AssociationScope,note:SavedNote) {
+  const current=await classification(tx,scope,note);
+  return {current,delivery:await delivery(tx,scope,current)};
+}
+
 export function readRoutingStatus(eventId: string, entry: ReviewHistoryEntry, includeAttempts=false) {
   return withRoutingStatus(eventId, entry, async (tx, scope, _recordedAt, status) => {
+    if (ownerRoutingAuditEnabled() && status.current &&
+        !(status.delivery.state==="unknown" && status.delivery.reason==="inconsistent"))
+      status={...status,routingFeedback:true};
     if (includeAttempts && status.delivery.state!=="unknown") return withAttempts(tx,scope,status);
     if (!ownerRoutingEnabled() || !status.current || status.delivery.state!=="unknown" ||
         status.delivery.reason==="inconsistent") return status;

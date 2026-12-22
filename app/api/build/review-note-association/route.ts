@@ -14,6 +14,12 @@ function failure(status: number, error: string) {
 export async function POST(request: Request) {
   try {
     if (!associationRequestBound(request)) throw new BuildForbidden();
+    if (request.headers.get("x-dearbuild-routing")==="audit-v1") {
+      const { routingAudit }=await import("@/lib/build/routing-audit");
+      const response=await routingAudit(request);
+      if (response.status) return failure(response.status,"Routing feedback unavailable");
+      return Response.json(response.result,{headers});
+    }
     if (request.headers.has("x-dearbuild-routing")) {
       const { routingEntry } = await import("@/lib/build/routing-entry");
       const route = routingEntry();

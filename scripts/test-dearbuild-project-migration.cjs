@@ -187,7 +187,7 @@ async function clients(db, Old, Current, populated, PreConsent) {
     assert.equal(await current.buildChatRelay.count(), history ? 1 : 0);
     assert.equal(await current.buildChatTurn.count(), history ? 1 : 0);
     assert.equal(await current.buildRoutingDispatch.count(), 0);
-    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch"]) {
+    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit"]) {
       await assert.rejects(old.$queryRawUnsafe(`SELECT * FROM "${name}"`), /permission denied/);
     }
     const projectId = pilot;
@@ -540,6 +540,16 @@ function installOwnerWorkflow(db, all) {
   apply(db,input);
   assert.equal(sql(db, 'SELECT count(*) FROM "BuildChatTurn" WHERE "askInput" IS NOT NULL'),"0");
   if(db === "populated") rejected(db, `UPDATE "BuildChatTurn" SET "askInput"='{}'`, "violates check constraint");
+  const audit = migration("20261222100000_dearbuild_routing_audit");
+  const prior = snapshot(db, all, false);
+  if (db === "populated") {
+    rejected(db, fs.readFileSync(audit,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+    assert.equal(sql(db, "SELECT to_regclass('\"BuildRoutingAudit\"') IS NULL"), "t");
+  }
+  apply(db,audit);
+  assert.deepEqual(snapshot(db, all, false),prior);
+  all.push("BuildRoutingAudit");
+  assert.equal(sql(db,'SELECT count(*) FROM "BuildRoutingAudit"'),"0");
   checkCandidate(db);
 }
 

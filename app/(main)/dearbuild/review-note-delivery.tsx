@@ -6,6 +6,7 @@ import type { ReviewNoteFeatures } from "@/lib/build/review-note-features-api";
 import { routingOffer, describeClarification, routingClarification, type RoutingClarification, type PlanningOffer } from "@/lib/build/routing-clarification-api";
 import { describeRoutingPreview, routingPreviewFor, routingPreviewRequest, type OwnerRoutingPreview, type RoutingPreviewRequest } from "@/lib/build/routing-owner-preview-api";
 import { describeRoutingDelivery, routingStatusFor, routingStatusRequest, type RoutingStatus } from "@/lib/build/routing-owner-status-api";
+import { RoutingFeedback } from "./routing-feedback";
 import { BuildRequestError, useBuildRequests } from "./access-boundary";
 import type { ProductMemorySession } from "./product-memory";
 import type { FilingSession } from "./use-comment-filing";
@@ -358,6 +359,8 @@ export function CommentDelivery({ delivery, comparison, draftPlan }: {
             <p>Check the confirmed purposes before you preview routing again.</p>}
         </div>}
       </div>
+      {check.state==="ready" && check.data.routingFeedback && !blocked && !delivery.watching &&
+        <RoutingFeedback status={check.data} advice={clarification?.advice ?? check.advice} />}
       {check.state==="ready" && check.data.attempts && <DeliveryHistory status={check.data} trigger={toggleButton} />}
       {clarification?.advice === "wait" && delivery.watch && <div className="space-y-2">
         <p>{delivery.watching ? "Checking every 15 seconds while this view stays open." :

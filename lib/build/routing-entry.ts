@@ -6,6 +6,7 @@ import { readOwnerRequest } from "./owner-request";
 import { ownerRoutingEnabled } from "./owner-filing-access";
 import { BuildForbidden,ownerMode } from "./project-access";
 import { withRoutingOwnerRequest } from "./review-note-history";
+import { observeRoutingPreview } from "./routing-audit-observation";
 import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "./routing-clarification-api";
 import { conditionalDestination, type ConditionalReceiver, type TransactionalReceiver, type RoutingArchive } from "./routing-destination";
 import { reviewHandoff } from "./routing-handoff";
@@ -104,6 +105,8 @@ function buildRoutingEntry(enrollment: RoutingEnrollment, native?: Transactional
     }
     const result=routingResponse.parse(await apply(command));
     await owner.run(null,false,async()=>null);
+    if ((command.operation==="compare" || command.operation==="choose") && result && typeof result==="object")
+      observeRoutingPreview(entry,command.input,result.advice);
     return {result} as const;
   });
   return Object.assign(handle,{plans,queue});
