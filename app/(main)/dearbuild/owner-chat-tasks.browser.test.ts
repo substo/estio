@@ -85,6 +85,7 @@ test("Plan approval, same-thread execution, verification, release gate and autom
   const a = "a".repeat(40), b = "b".repeat(40);
   let thread = "fixture-thread", prior = "";
   async function complete(stage: string, head: string, ok = true) {
+    let reopened: typeof page | undefined;
     const ticket = await relay(poll);
     assert.equal(ticket.workflow.stage, stage);
     assert.deepEqual(ticket.prior, prior ? {thread, run: prior} : null);
@@ -172,6 +173,15 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       assert.equal(stale.waiting, undefined);
       assert.equal(stale.inquiry, undefined);
       assert.doesNotMatch(JSON.stringify(offline),/Answer in DearBuild|Mac to collect|private-request|pendingReply/);
+      const progress = chatSnapshot.parse(await (await post({ action:"list" }, "v3", "check-v1")).json());
+      assert.equal(progress.threads[0].pending, "delayed");
+      assert.equal(progress.changes, undefined);
+      assert.equal(progress.thread, null);
+      assert.equal(progress.busy, undefined);
+      assert.equal(offline.threads[0].pending, undefined);
+      reopened = (await session(390)).page;
+      await reopened.getByRole("button", { name: /Waiting for a Mac update/ }).waitFor();
+      await reopened.getByRole("textbox", { name: "Question", exact: true }).fill("Another idea");
       assert.deepEqual(await relay(next),{ok:true});
       assert.equal((await post(delayed)).status,200);
       sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '1 minute' WHERE id='${id}'`);
@@ -234,6 +244,19 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     prior = receipt.run;
     await relay(receipt);
     await relay(receipt);
+    if (reopened) {
+      await reopened.clock.runFor(31_000);
+      const review = reopened.getByRole("button", { name: /Review plan and models/ });
+      await review.waitFor();
+      assert.equal(await reopened.getByRole("textbox", { name: "Question", exact: true }).inputValue(), "Another idea");
+      const settled = chatSnapshot.parse(await (await post({ action:"list" }, "v3", "check-v1")).json());
+      assert.equal(settled.threads[0].pending, undefined);
+      assert.ok(settled.changes);
+      await review.click();
+      await reopened.getByRole("button", { name: "Approve plan and models" }).waitFor();
+      assert.equal(await relay(poll), null);
+      await reopened.close();
+    }
     return ticket;
   }
   await button("Settings").click();

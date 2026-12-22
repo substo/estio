@@ -11,7 +11,7 @@ import { talkSubject } from "./talk-subject";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
+import { activityHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
@@ -486,6 +486,9 @@ async function ownerDefaults(tx: Tx, o: Identity, config: Policy, input: ChatReq
 
 export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: () => Promise<void>, config: Policy, version?: "v1" | "v2" | "v3", request?:Request) {
   const follow=version==="v3";
+  const capability = follow && request?.headers.get(activityHeader);
+  const activityCheck = capability === "check-v1" && input.action === "list" && !input.preferences;
+  const activity = capability === "v1" || activityCheck;
   const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
@@ -736,7 +739,10 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
     }
     // A long T3 run can have hundreds of status reads. Rebuild the release
     // history on explicit list refreshes and when the task settles.
-    const pendingRead = input.action==="read" && (newest?.status==="queued" || newest?.status==="sending");
+    const pending = (row: typeof threads[number]) => (!row.currentTask || config.tasks) &&
+      ["queued", "sending", "delayed"].includes(row.delivery);
+    const pendingRead = (input.action==="read" && (newest?.status==="queued" || newest?.status==="sending")) ||
+      (activityCheck && threads.some(pending));
     const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"),
       latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
@@ -760,12 +766,22 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       ...(legacy && releaseRead === "v2" ? { relayIssue: "upgrade" } : {}),
       page: browse ? {request:browse, more} : undefined,
       preferences, online: models.length > 0 || choices.length > 0, ...(active ? { busy: true } : {}), models, ...(config.tasks ? { routes: choices, changes: recent?.entries, releaseHistoryPartial: recent?.partial ? true : undefined } : {}),
-      threads: threads.map(({currentTask, askWaiting, delivery, productRevision, ...t}) => ({ ...t,
-        ...(productRevision && t.productId ? {productRevision} : {}),
-        ...(releaseRead==="v2" && askWaiting ? {askWaiting} : {}), updated: t.updated.toISOString(),
-        task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask,delivery,
-          activeOnly && follow && currentTask?.stage==="ship" && currentTask.result?.ok
-            ? head=>completed.has(head) : wasPublished,follow) : undefined })),
+      threads: threads.map(row => {
+        const {currentTask, askWaiting, delivery, productRevision, ...t} = row;
+        // A Mac completion can race the project occupancy read. Use the
+        // latest delivery in this owner's summary to schedule the next check.
+        const state = activity && pending(row) ? (delivery === "delayed" ? "delayed" : "active") : undefined;
+        return {
+          ...t,
+          ...(state ? { pending: state } : {}),
+          ...(productRevision && t.productId ? { productRevision } : {}),
+          ...(releaseRead === "v2" && askWaiting ? { askWaiting } : {}),
+          updated: t.updated.toISOString(),
+          task: config.tasks ? taskStatus(t.id === selected ? latest ?? null : currentTask, delivery,
+            activeOnly && follow && currentTask?.stage === "ship" && currentTask.result?.ok
+              ? head => completed.has(head) : wasPublished, follow) : undefined,
+        };
+      }),
       thread: selected ? { id: selected, publication: recent?.publication, turns: turns.map(({evidence,app,askInput,...t}) => ({ ...t,
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, interrupt: releaseRead==="v2" ? t.workflow.interrupt : undefined, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),

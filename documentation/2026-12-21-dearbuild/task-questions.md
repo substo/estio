@@ -80,11 +80,21 @@ A dot on **Work** means an Ask AI task on the current active task list needs att
 - After an interrupted status read, the dashboard retries after six, twelve and twenty-four seconds within the existing time limit. Client errors stop automatic retries. Use **Check latest update** or **Check for answer** to recover manually. An access denial closes the private workspace.
 - The indicator describes the loaded task page. It does not send system notifications. When the dashboard is closed, no browser check runs.
 
+### Reopen on another device · 22 December 2026
+
+The Work indicator also covers an Ask AI question that needs an answer. Open **Work → Pending chats**. Select **Answer in DearBuild** to open that conversation. The owner can also open it from Home. Check the original question before answering. **Answer submitted** means the server recorded the answer. T3 may still need to collect it. A native permission request still requires T3 Code.
+
+An open dashboard checks active conversation summaries every 12 seconds when no detail check is running. After 45 seconds without a Mac update, the server hides the question and its answer controls. The dashboard checks a delayed conversation every 30 seconds. When the Mac reports again, the next check shows the current question or task result. A released turn reaches uncertain status after 15 minutes without a new report. The dashboard never resubmits that turn.
+
+The browser skips checks in a hidden tab. A tap takes priority over a background read. A failed list check backs off twice. Three consecutive failures stop the checks. Use **Check connection** on Home or **Check again** on the Work or Chats list. A denial closes the private workspace. Idle lists do not poll for new work started elsewhere.
+
 ### Storage and compatibility
 
 The private owner-chat POST accepts a read-only browse request. It checks the current administrator and project membership before selecting summaries. The SQL applies that membership before grouping turns. It checks the last turn for active work before taking the page. A boundary contains the last update time and thread UUID. It can only narrow an authorized read. It grants no action. Equal update times use the UUID in ascending order. The service reads one extra row to establish whether more results exist.
 
-Ordinary lists and exact thread reads keep their existing response shape. A full list triggers a separate browse request. The browser checks the requested page, order, edition and task state before display. The owner must open a task for a current detail read. This change needs no migration or relay installation.
+Older clients keep their existing response shape. Clients using release reads v3 can request `x-dearbuild-chat-activity: v1` for the pending state on each owner-scoped summary. A background list uses `check-v1` without preferences. While a displayed summary is pending, this read skips the release history. The browser keeps the prior history only when a pending conversation matches the earlier snapshot. The final check reads release history again.
+
+A full list triggers a separate browse request. The browser checks the requested page, order, edition and task state before display. The owner must open a task for a current detail read. This change needs no migration or relay installation.
 
 ### Phone and relay checks at d0e3f7bfa
 

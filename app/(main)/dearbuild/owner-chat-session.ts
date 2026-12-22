@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failedReleaseHead, unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { activityHeader, releaseReadHeader, chatRunWindow, chatSnapshot, existingTask, taskWording, type ExistingTask, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -68,13 +68,13 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const running = useRef<{ action: ChatRequest["action"] | "poll"; controller: AbortController } | null>(null);
   const unsaved = useRef<Send | null>(null);
 
-  const request = useCallback(async (input: ChatRequest, signal: AbortSignal) => {
+  const request = useCallback(async (input: ChatRequest, signal: AbortSignal, activityCheck = false) => {
     const deadline = new AbortController();
     const timeout = window.setTimeout(() => deadline.abort(), requestTimeout);
     try {
       const response = await fetch("/api/build/owner-chat", {
         method: "POST", cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "content-type": "application/json", [releaseReadHeader]:"v3" },
+        headers: { "content-type": "application/json", [releaseReadHeader]:"v3", [activityHeader]:activityCheck ? "check-v1" : "v1" },
         body: JSON.stringify(input),
         signal: AbortSignal.any([signal, deadline.signal]),
       });
@@ -115,8 +115,12 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     // Keep the last publication status for unchanged handoffs while the
     // Mac works on another task. Never carry a missing summary forward.
     setSnapshot(previous => {
-      if (!data.routes || data.changes || !data.thread || !isOngoing(data.thread.turns.at(-1)) ||
-          !previous?.changes || !previous.threads.some(t=>t.id===data.thread!.id)) return data;
+      if (!data.routes || data.changes || !previous?.changes) return data;
+      const detail = data.thread;
+      const pending = detail
+        ? isOngoing(detail.turns.at(-1)) && previous.threads.some(t => t.id === detail.id)
+        : data.threads.some(t => t.pending && previous.threads.some(p => p.id === t.id && p.app === t.app));
+      if (!pending) return data;
       const threads = data.threads.map(row => {
         if (!row.task?.awaitingPublication) return row;
         const prior = previous.threads.find(t => t.id === row.id && t.updated === row.updated && t.app === row.app);
@@ -207,13 +211,42 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     };
   }, [resume]);
 
-  // The Mac processes one turn at a time. A long T3 run can outlast the
-  // heartbeat, and the answer can arrive before the next availability poll.
+  // Reopening Home does not start a detail watch. Follow the saved turn
+  // through a missed heartbeat until the server resolves or expires it.
+  // A list check must not block a tap, replace settings or repeat a send.
   useEffect(() => {
-    if (!snapshot || watch || (!snapshot.busy && (snapshot.online || snapshot.thread?.turns.at(-1)?.status !== "answered"))) return;
-    const timer = window.setTimeout(() => { if (!document.hidden) void refresh(); }, 12_000);
-    return () => window.clearTimeout(timer);
-  }, [snapshot, refresh, watch]);
+    if (!snapshot || watch || recovery || availability !== "ready") return;
+    const active = snapshot.busy || snapshot.threads.some(t => t.pending === "active");
+    const delayed = snapshot.threads.some(t => t.pending === "delayed" ||
+      (t.task?.state === "running" && !t.task.awaitingPublication));
+    const checkRelay = !snapshot.online && snapshot.thread?.turns.at(-1)?.status === "answered";
+    if (!active && !delayed && !checkRelay) return;
+    const interval = active || checkRelay ? 12_000 : 30_000;
+    const controller = new AbortController();
+    let failures = 0;
+    let timer: number;
+    const tick = async () => {
+      let settled = false;
+      if (!document.hidden) await run("poll", async signal => {
+        const combined = AbortSignal.any([controller.signal, signal]);
+        try {
+          const data = await request({ action: "list" }, combined, true);
+          if (combined.aborted) return;
+          settled = true;
+          apply(data);
+        } catch (error) {
+          if (combined.aborted || isDenied() || disabled(error)) return;
+          if ((error instanceof ChatStatus && error.status < 500) || ++failures >= 3) {
+            settled = true;
+            setAvailability("error");
+          }
+        }
+      });
+      if (!settled && !controller.signal.aborted) timer = window.setTimeout(tick, interval * 2 ** failures);
+    };
+    timer = window.setTimeout(tick, interval);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [snapshot, watch, recovery, availability, run, request, apply, disabled, isDenied]);
 
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
     const latest=thread?.turns.at(-1);

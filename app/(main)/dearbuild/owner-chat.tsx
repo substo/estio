@@ -41,6 +41,16 @@ type OwnerChatProps = {
 };
 
 const editionName = { estio: "Estio", substo: "Substo" };
+function chatStatus(chat: ChatSummary) {
+  if (chat.task) return chat.task.label;
+  if (chat.askWaiting === "answer") return "Answer in DearBuild";
+  if (chat.askWaiting === "native") return "Check T3 for input";
+  if (chat.askWaiting === "submitted") return "Answer submitted";
+  if (chat.pending === "delayed") return delayedTaskLabel;
+  if (chat.pending === "active") return "Waiting for a reply";
+  return chat.model;
+}
+
 const modelKey = "dearbuild.ask-ai.model";
 const questionLimit = 8000;
 const panel = "min-w-0 rounded-2xl bg-form-surface p-3 sm:p-5";
@@ -366,7 +376,13 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
     : task ? "T3 may ask for permission on the Mac."
     : `New chat uses ${currentModel}.`;
 
+  const staleList = session.availability === "error" && session.snapshot && !displayed &&
+    (view === "work" || view === "chats") && <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Couldn’t update these results. They may have changed.</span>
+      <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.refresh()}>Check again</FormButton>
+    </div>;
   const notices = <>
+    {staleList}
     {staleDetail && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
       <p>{session.watching === displayed ? "Connection interrupted. Checking again shortly." :
         "Couldn’t confirm the latest update. Check again before continuing."}</p>
@@ -397,9 +413,22 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
   }, [linked, view]);
   const pages = view === "chats" ? history : active;
   const waitingChats = session.snapshot?.threads.filter(item =>
-    (!app || app === item.app) && (item.askWaiting === "answer" || item.askWaiting === "native")) ?? [];
-  const needsOwner = !!waitingChats.length || active.rows.some(t => (!app || app === t.app) && t.task?.state === "attention");
+    (!app || app === item.app) && !item.task && (item.askWaiting || item.pending)) ?? [];
+  const needsOwner = waitingChats.some(t => t.askWaiting === "answer" || t.askWaiting === "native") ||
+    active.rows.some(t => (!app || app === t.app) && t.task?.state === "attention");
   useEffect(() => { onAttention?.(needsOwner); }, [needsOwner, onAttention]);
+  function openSummary(chat: ChatSummary) {
+    focusDetail.current = true;
+    setSelection(chat);
+    navigate?.("chats");
+    void session.read(chat.id);
+  }
+  const pendingChats = navigate && waitingChats
+    .filter(chat => view !== "home" || chat.id !== homeThread)
+    .map(chat => <FormButton key={chat.id} size="sm" className="max-w-full" disabled={!!session.busy}
+      onClick={() => openSummary(chat)}>
+      <span className="truncate">{chatStatus(chat)} · {chat.title}</span>
+    </FormButton>);
   const tasks = active.rows.filter(t => t.task && t.task.state !== "done" &&
     (!app || t.app === app) && (view !== "home" || t.id !== homeThread))
     .sort((a,b) => Number(b.task?.state==="attention")-Number(a.task?.state==="attention") ||
@@ -413,12 +442,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
     <ul className="divide-y divide-form-line" aria-live="polite">
       {tasks.slice(0, view === "home" ? 2 : 50).map(t => <li key={t.id}>
         <button type="button" className="flex w-full flex-wrap items-center justify-between gap-x-3 py-2 text-left text-sm"
-          disabled={!!session.busy} onClick={() => {
-            focusDetail.current = true;
-            setSelection(t);
-            navigate("chats");
-            void session.read(t.id);
-          }}>
+          disabled={!!session.busy} onClick={() => openSummary(t)}>
           <span className="min-w-0 grow basis-36 truncate text-left">{t.title}</span>
           <span className={t.task?.state === "attention" ? "font-semibold text-form-accent" : "text-form-muted"}>
             {t.task?.label}
@@ -461,7 +485,15 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         void session.read(id);
       }
     }} />;
-  if (view === "work") return <>{taskList}{session.snapshot?.changes && changes}</>;
+  if (view === "work") return <>
+    {staleList}
+    {!!pendingChats?.length && <section aria-label="Pending chats" className={panel}>
+      <h3 className="font-semibold">Pending chats</h3>
+      <div className="flex flex-wrap gap-2" aria-live="polite">{pendingChats}</div>
+    </section>}
+    {taskList}
+    {session.snapshot?.changes && changes}
+  </>;
 
   if (view === "home") return <section aria-label="Ask AI" className={`${panel} space-y-3 border border-form-line sm:space-y-4`}>
     <div className="flex items-start gap-2.5 sm:gap-3">
@@ -520,11 +552,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
       <FormButton size="sm" icon={<RefreshCw aria-hidden="true" />} disabled={!!session.busy}
         onClick={() => void session.refresh()}>Check connection</FormButton>}
     {notices}
-    {navigate && waitingChats.filter(chat=>chat.id !== homeThread).map(chat =>
-      <FormButton key={chat.id} size="sm" disabled={!!session.busy}
-        onClick={() => { focusDetail.current=true; setSelection(chat); navigate("chats"); void session.read(chat.id); }}>
-        <span className="truncate">{chat.askWaiting === "answer" ? "Answer in DearBuild" : "Check T3 for input"} · {chat.title}</span>
-      </FormButton>)}
+    {pendingChats}
     {taskList}
     {navigate && !waitingChats.length && !tasks.length && !homeLatest && !!session.snapshot?.threads.length &&
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
@@ -532,7 +560,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
         {session.snapshot.threads.filter(t => !app || t.app === app).slice(0, 3).map(t =>
           <button key={t.id} type="button" disabled={!!session.busy}
             className="max-w-56 truncate rounded-full bg-form-soft px-3 py-1.5 text-left hover:underline"
-            onClick={() => { focusDetail.current = true; setSelection(t); navigate("chats"); void session.read(t.id); }}>
+            onClick={() => openSummary(t)}>
             {t.task?.state === "done" && <span className="font-medium">{t.task.label} · </span>}{t.title}
           </button>)}
       </div>}
@@ -725,7 +753,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
     {conversations.length > 0 ? <ul ref={chatList} role="list" className="divide-y divide-form-line">
       {conversations.map(chat => <li key={chat.id}>
         <ListRowButton className="w-full text-left" symbol={<MessageSquare aria-hidden="true" />} title={chat.title}
-          sub={`${editionName[chat.app]} · ${chat.askWaiting === "answer" ? "Answer in DearBuild" : chat.askWaiting === "native" ? "Check T3 for input" : chat.task?.label ?? chat.model}${linked && chat.productRevision ? " · Product revision " + chat.productRevision : ""}`}
+          sub={`${editionName[chat.app]} · ${chatStatus(chat)}${linked && chat.productRevision ? " · Product revision " + chat.productRevision : ""}`}
           time={<time dateTime={chat.updated} className="hidden sm:inline">{dateFormat.format(new Date(chat.updated))}</time>}
           disabled={!!session.busy}
           onClick={() => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { webFixture } from "@/lib/build/serving-review-evidence.test.fixture";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { activityHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { routeIds } from "@/lib/build/chat-task";
 import { open } from "./offline-browser";
 
@@ -62,7 +62,8 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
-        headers:{...headers, "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+        headers:{...headers, "x-dearbuild-routing":incoming.headers()["x-dearbuild-routing"] ?? null,
+          [activityHeader]:incoming.headers()[activityHeader] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
       if (filing && incoming.postDataJSON()?.action==="send" && response.status!==409) {
         assert.equal(response.status,200);
         filing.sent.push(incoming.postDataJSON());
@@ -79,7 +80,7 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
       await route.fulfill({ status: response.status, body: await response.text(), contentType: "application/json" });
     }
   });
-  const post = (body: unknown, capability?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
-    headers:{...headers, [releaseReadHeader]:capability ?? null}, body: JSON.stringify(body) }));
+  const post = (body: unknown, capability?: string, activity?: string) => chat.POST(request({ url: origin + "/api/build/owner-chat",
+    headers:{...headers, [releaseReadHeader]:capability ?? null, [activityHeader]:activity ?? null}, body: JSON.stringify(body) }));
   return { attempts, session, post, relay, poll, model, secret, prepare };
 }

@@ -330,6 +330,93 @@ test("a timed-out send stays blocked until a read confirms the saved question", 
   assert.equal(count(), 4);
 });
 
+function otherDeviceTask(): ChatSnapshot {
+  return {
+    ...snapshot(undefined, [], false), routes: [],
+    threads: [{ id: crypto.randomUUID(), title: "Platform overview", app: "estio", model: models[0],
+      productId: null, updated: timestamp, task: { state: "running", label: "Waiting for a Mac update" } }],
+  };
+}
+
+test("reopening Home during a missed heartbeat finds the plan without another submission", async t => {
+  const { page, button, next, count } = await openChat(t, 390, true);
+  const data = otherDeviceTask();
+  await (await next("list")).send(data);
+  await button(/Platform overview.*Waiting for a Mac update/).waitFor();
+  const draft = page.getByRole("textbox", { name: "Question", exact: true });
+  await draft.fill("Keep my new idea");
+  await page.clock.runFor(30_000);
+  const status = await next("list");
+  assert.deepEqual(status.input, { action: "list" });
+  await status.send({ ...snapshot(), routes: ["sol-medium"], threads: [
+    { ...data.threads[0], task: { state: "attention", label: "Review plan and models" } }
+  ] });
+  await button(/Platform overview.*Review plan and models/).waitFor();
+  assert.equal(await draft.inputValue(), "Keep my new idea");
+  await page.clock.runFor(120_000);
+  assert.equal(count(), 2);
+});
+
+test("an explicit open takes priority over a slow Mac status check", async t => {
+  const { page, button, next, count } = await openChat(t, 390, true);
+  const data = otherDeviceTask();
+  await (await next("list")).send({ ...data, busy: true });
+  const open = button(/Platform overview.*Waiting for a Mac update/);
+  await open.waitFor();
+  await page.clock.runFor(12_000);
+  const late = await next("list");
+  assert.ok(await open.isEnabled());
+  await open.click();
+  const detail = await next("read");
+  assert.equal(detail.input.threadId, data.threads[0].id);
+  await detail.fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  await late.send(data);
+  assert.equal(await open.count(), 0);
+  assert.equal(count(), 3);
+});
+
+test("status checks back off, stop after three failures and accept a manual retry", { timeout: 25_000 }, async t => {
+  const { page, button, next, count } = await openChat(t, 390, true);
+  const data = otherDeviceTask();
+  await (await next("list")).send(data);
+  await button(/Platform overview.*Waiting for a Mac update/).waitFor();
+  await button("Chats").click();
+  for (const delay of [30_000, 60_000, 120_000]) {
+    await page.clock.runFor(delay - 1);
+    const before = count();
+    await page.clock.runFor(1);
+    const check = await next("list");
+    assert.equal(count(), before + 1);
+    const failure = page.waitForEvent("requestfailed", request => request.url() === endpoint);
+    await check.disconnect();
+    await failure;
+    // Flush the fetch continuation while the browser clock stays paused.
+    await page.evaluate(() => document.readyState);
+  }
+  await page.getByText(/Couldn’t update these results/).waitFor();
+  await page.clock.runFor(180_000);
+  assert.equal(count(), 4);
+  await button("Check again").click();
+  await (await next("list")).send(snapshot());
+  await page.getByText("No conversations yet").waitFor();
+  assert.equal(count(), 5);
+});
+
+test("a delayed Ask-only summary cannot expose a stale question and a denied check clears Home", async t => {
+  const { page, button, next, count } = await openChat(t, 390, true);
+  const data = otherDeviceTask();
+  await (await next("list")).send({ ...data, threads: [{ ...data.threads[0], task: undefined, pending: "delayed" }] });
+  await button(/Waiting for a Mac update.*Platform overview/).waitFor();
+  assert.equal(await button(/Answer in DearBuild/).count(), 0);
+  await page.clock.runFor(30_000);
+  await (await next("list")).fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(await page.getByText(/Platform overview/).count(), 0);
+  await page.clock.runFor(120_000);
+  assert.equal(count(), 2);
+});
+
 test("a completed plan rechecks an expired heartbeat once without sending another turn", async t => {
   const { page, button, next, count } = await openChat(t, 390);
   await (await next("list")).send(snapshot());

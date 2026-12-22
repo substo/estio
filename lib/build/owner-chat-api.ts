@@ -79,6 +79,8 @@ export const chatRequest = z.discriminatedUnion("action", [
    !input.task.options.push));
 // Read capability only. Keep the strict JSON body compatible across slot switches.
 export const releaseReadHeader = "x-dearbuild-release-read";
+// Opt in separately. Older dashboards reject unknown summary fields.
+export const activityHeader = "x-dearbuild-chat-activity";
 export type ChatRequest = z.infer<typeof chatRequest>;
 const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
 export const chatGuidance = z.object({
@@ -102,6 +104,7 @@ const turn = z.object({
 }).strict().refine(t => (t.status === "answered") === (t.answer !== null) &&
   (!t.askInput || (!t.workflow && t.status === "sending")));
 const summary = z.object({
+  pending: z.enum(["active", "delayed"]).optional(),
   productRevision: chatProduct.shape.revision.optional(),
   askWaiting:z.enum(["answer","native","submitted"]).optional(),
   id: uuid, title: z.string().min(1).max(200), app: edition, productId: id.nullable(),

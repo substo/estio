@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { reviewFixture, origin } from "@/lib/build/review-authority.test.fixture";
-import { releaseReadHeader } from "@/lib/build/owner-chat-api";
+import { activityHeader, releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { open } from "./offline-browser";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -50,7 +50,8 @@ test("Ask only shows late and replacement questions across phone and desktop and
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
       const response = await handler(request({ url: origin + url.pathname + url.search, method: incoming.method(),
-        headers:{...headers,[releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+        headers:{...headers,[releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null,
+          [activityHeader]:incoming.headers()[activityHeader] ?? null}, body: incoming.postData() }));
       if(incoming.postDataJSON()?.action==="answer-question"){
         assert.equal(response.status,200);
         assert.equal(++writes,1);
@@ -95,9 +96,27 @@ test("Ask only shows late and replacement questions across phone and desktop and
   await button("Home").click();
   assert.equal(await draft.inputValue(),"Keep this unsent draft on my phone.");
   assert.equal(writes,0);
+  // Open the second device after a heartbeat expired. The owner must see
+  // no old question or answer controls until the Mac confirms the same run.
+  sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '1 minute' WHERE id='${id}'`);
+  const list = (activity: string | null) => chat.POST(request({url:origin+"/api/build/owner-chat",
+    headers:{...headers,[releaseReadHeader]:"v3",[activityHeader]:activity},body:JSON.stringify({action:"list"})}));
+  const legacy = await (await list(null)).json();
+  assert.equal(legacy.threads[0].pending,undefined);
+  assert.equal(legacy.busy,undefined);
+  const delayed = await (await list("v1")).json();
+  assert.equal(delayed.threads[0].pending,"delayed");
+  assert.doesNotMatch(JSON.stringify(delayed),/askWaiting|askInput|Which part|Keep this unsent/);
   const {page:desktop} = await device(1366);
-  await desktop.getByRole("button",{name:"Chats",exact:true}).click();
-  await desktop.getByRole("button",{name:/How does the Studio Library/}).click();
+  await desktop.getByRole("button",{name:/Waiting for a Mac update.*How does the Studio Library/}).waitFor();
+  assert.equal(await desktop.getByText("Which part should I explain?").count(),0);
+  await relay(waiting);
+  await desktop.clock.runFor(31_000);
+  await desktop.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).waitFor();
+  assert.equal(writes,0);
+  await desktop.getByRole("button",{name:"Work",exact:true}).click();
+  const pending = desktop.getByRole("region",{name:"Pending chats"});
+  await pending.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).press("Enter");
   await desktop.getByText("Which part should I explain?").waitFor();
   assert.equal(await desktop.getByRole("form",{name:"Answer in DearBuild"}).getByRole("textbox").inputValue(),"");
   await page.reload();
@@ -109,6 +128,9 @@ test("Ask only shows late and replacement questions across phone and desktop and
   await desktop.clock.runFor(3500);
   await desktop.getByText(/Answer saved/).waitFor();
   assert.equal(await desktop.getByRole("button",{name:"Send answer to T3"}).count(),0);
+  await desktop.getByRole("button",{name:"Work",exact:true}).click();
+  await pending.getByRole("button",{name:/Answer submitted/}).waitFor();
+  assert.equal(await desktop.getByText("An Ask AI task needs your attention in Work.").count(),0);
   await desktop.close();
   assert.equal(writes,1);
   assert.equal((await action(answer)).status,409);
@@ -149,6 +171,12 @@ test("Ask only shows late and replacement questions across phone and desktop and
   const second = await relay(poll);
   assert.deepEqual(second.prior, { thread: delivery.thread, run: "test-run" });
   assert.equal(second.conversation, ticket.conversation);
+  assert.equal((await (await list("check-v1")).json()).threads[0].pending,"active");
+  sql("-c", `UPDATE "BuildChatTurn" SET updated=now()-interval '16 minutes' WHERE id='${second.id}'`);
+  const expired = await (await list("check-v1")).json();
+  assert.equal(expired.threads[0].pending,undefined);
+  assert.equal(expired.busy,undefined);
+  assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:second.id}})).status,"sending");
   sql("-c", `UPDATE "BuildProjectMember" SET "revokedAt"=now()`);
   await page.clock.runFor(4000);
   await page.getByText("DearBuild access denied", { exact: true }).waitFor();
