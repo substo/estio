@@ -65,7 +65,7 @@ export async function prepareWorkspace(standalone?: { contents: string; launch: 
       createRoot(document.querySelector("#root")).render(location.pathname.endsWith("/design")
         ? <Design recorded={null} /> : location.search === "?locate-fixture" ? <LocateSavedCommentFixture />
         : location.search === "?routing-fixture" ? <RoutingClarificationFixture />
-        : <Workspace pilotSetup={location.search === "?pilot-setup-fixture"} guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined}>
+        : <Workspace pilotSetup={new URLSearchParams(location.search).has("pilot-setup-fixture")} productRules={new URLSearchParams(location.search).has("rules-fixture")} guidance={location.search === "?guidance-fixture" ? { authority: "owner" } : undefined}>
             {new URLSearchParams(location.search).has("review-fixture") && <ReviewFixture />}
           </Workspace>);
     ` },

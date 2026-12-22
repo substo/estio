@@ -7,7 +7,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 test("a pilot owner reviews and corrects one edition's guidance without giving chat write authority",
   {skip:!bin,timeout:90000}, async t => {
-  const {db,prepare,relay,poll,model,post,sql}=await taskWorkspace(t,bin!);
+  const {db,prepare,relay,poll,model,post,sql,session}=await taskWorkspace(t,bin!);
   const target={subjectId:"pilot-20261220-studio-source-import",kind:"feature",app:"estio",nodeRevision:1} as const;
   const draft:RuleDraft={target,name:"Import video",kind:"decision",requestId:randomUUID(),
     replaces:null,text:"Keep a single video per URL.",reason:"Avoid duplicate sources."};
@@ -20,6 +20,13 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
     return result.json();
   };
   await status(review,404);
+  const readonly=await session(390);
+  await readonly.page.getByRole("button",{name:"Product",exact:true}).click();
+  await readonly.page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
+  await readonly.page.getByRole("button",{name:/^Import video/}).first().click();
+  await readonly.page.getByRole("button",{name:"Decisions and feedback",exact:true}).waitFor();
+  assert.equal(await readonly.page.getByRole("button",{name:"Add decision or goal"}).count(),0);
+  await readonly.page.close();
   process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
   await status({...review,draft:{...draft,target:{...target,app:"both"}}},400);
   await status({...review,draft:{...draft,thread:randomUUID()}},400);
@@ -72,7 +79,71 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
     assert.ok(!prompt.includes(draft.text));
     await relay({...link,action:"finish",run:"test-"+app,answer:"Understood."});
   }
+  const written="Retain source notes after repeated imports.";
+  let approvals=0;
+  for (const width of [390,1440]) {
+    const {page}=await session(width,width===390);
+    page.on("request",r=>{
+      if (r.url().endsWith("/pilot-setup") && r.postDataJSON()?.action==="approve-rule") approvals++;
+    });
+    const button=(name:string)=>page.getByRole("button",{name,exact:true});
+    const area=page.getByRole("dialog");
+    const question=page.getByRole("textbox",{name:"Question",exact:true});
+    await question.fill("Keep this draft");
+    await page.getByRole("combobox",{name:"Edition",exact:true}).selectOption("estio");
+    await button("Product").press("Enter");
+    await page.getByRole("button",{name:/^Import video/}).first().press("Enter");
+    if (width===390) {
+      await button("Add decision or goal").press("Enter");
+      await area.getByLabel("Entry type").selectOption("goal");
+      await area.getByLabel("Your goal").fill(written);
+      await area.getByLabel("Your reason").fill("Respect owner edits.");
+      await button("Review goal").click();
+      await button("Approve goal").waitFor();
+      assert.equal(await count(),6);
+      await button("Edit").click();
+      assert.equal(await area.getByLabel("Your goal").inputValue(),written);
+      await button("Review goal").click();
+      await button("Approve goal").click();
+      await button("Check receipt").waitFor();
+      assert.equal(await count(),9);
+      await button("Check receipt").click();
+      await area.getByText("Approved · revision 2").waitFor();
+      assert.equal(approvals,1);
+    } else {
+      await button("Decisions and feedback").press("Enter");
+      await button("Correct goal").press("Enter");
+      assert.equal(await area.getByLabel("Your goal").inputValue(),written);
+      await area.getByLabel("Your goal").fill("Keep all original notes for every repeated import.");
+      await button("Review goal").click();
+      await area.getByText("Replaces revision 2").waitFor();
+      await button("Approve correction").press("Enter");
+      await area.getByText("Approved · revision 4").waitFor();
+      assert.equal(approvals,2);
+    }
+    assert.ok(await area.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await button("Done").click();
+    await area.waitFor({state:"detached"});
+    await button("Decisions and feedback").click();
+    await page.getByText("Goal · accepted · revision "+(width===390 ? 2 : 4),{exact:true}).waitFor();
+    assert.equal(await button("Correct goal").count(),1);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await button("Home").click();
+    assert.equal(await question.inputValue(),"Keep this draft");
+    await page.close();
+  }
+  assert.equal(await count(),12);
+  const goalRows=await db.buildMemoryEvent.findMany({where:{kind:"goal"},orderBy:{position:"asc"}});
+  assert.equal(goalRows[0].text,written);
+  const staleReview=await status({...review,draft:{...draft,requestId:randomUUID(),text:"Save edits."}},200);
+  delete process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED;
+  await status({action:"approve-rule",draft:staleReview.draft,version:staleReview.version},404);
+  process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED="1";
+  await status({...review,draft:{...draft,replaces:{...updated.replaces,recordId:"pilot-20261220-any"}}},400);
+  assert.equal(await db.buildJob.count(),0);
+  assert.equal(await db.buildChatTurn.count(),2);
+  assert.equal(await relay(poll),null);
   await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
   await status(check,403);
-  assert.equal(await count(),6);
+  assert.equal(await count(),12);
 });

@@ -56,8 +56,8 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
   ]);
   if (filing) routes.set("POST /api/build/review-note-association",(await import("../../api/build/review-note-association/route")).POST);
   const attempts = { answers: 0, settings: 0 };
-  const session=(width:number)=>open(t, {
-    width, ownerDashboard: true, search: "?pilot-setup-fixture", network: async route => {
+  const session=(width:number, dropRule=false)=>open(t, {
+    width, ownerDashboard: true, search: "?pilot-setup-fixture"+(process.env.DEARBUILD_OWNER_PRODUCT_RULES_ENABLED==="1" ? "&rules-fixture" : ""), network: async route => {
       const incoming = route.request(), url = new URL(incoming.url());
       const handler = routes.get(incoming.method() + " " + url.pathname);
       assert.ok(handler, url.pathname);
@@ -66,6 +66,11 @@ export async function taskHarness(t: TestContext, {request, sql}:Pick<Awaited<Re
           [inclusionHeader]:incoming.headers()[inclusionHeader] ?? null,
           [relatedWorkHeader]:incoming.headers()[relatedWorkHeader] ?? null,
           [activityHeader]:incoming.headers()[activityHeader] ?? null, [releaseReadHeader]:incoming.headers()[releaseReadHeader] ?? null}, body: incoming.postData() }));
+      if (dropRule && incoming.postDataJSON()?.action==="approve-rule") {
+        dropRule=false;
+        assert.equal(response.status,200);
+        return route.abort("connectionreset");
+      }
       if (filing && incoming.postDataJSON()?.action==="send" && response.status!==409) {
         assert.equal(response.status,200);
         filing.sent.push(incoming.postDataJSON());

@@ -19,7 +19,7 @@ const editions = { estio: "Estio", substo: "Substo", both: "Both editions" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 type PilotTools = {
-  history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean;
+  history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
 type PanelProps = PanelRequest & { tools?: PilotTools; reviewDifference?: ReviewDifference };
@@ -353,6 +353,7 @@ function Settings({ data, tools }: { data: Extract<OwnerPanel, { view: "settings
       <dl className="divide-y divide-form-line text-sm">
         <Field name="Product catalog">Owner · Lookup only</Field>
         <Field name="Pilot setup">{permissions.pilotSetup === "available" ? "Available" : "Off"}</Field>
+        <Field name="Write product decisions and goals">{tools?.productRules ? "Available" : "Off"}</Field>
         <Field name="External work reports">{savedSwitch[permissions.externalReports]}</Field>
         <Field name="Direct merge and deployment">{savedSwitch[permissions.workflowActions]}</Field>
         <Field name="Compare source changes">{tools?.comparison ? "Available" : "Off"}</Field>

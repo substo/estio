@@ -26,6 +26,7 @@ import { OwnerProductMap } from "./owner-product-map";
 import { LookupOverview, LookupPreview } from "./owner-lookup-evidence";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
 import { parseLookup, useLookupRead, type LookupEdition, type LookupProduct } from "./owner-lookup-read";
+import { ProductRuleEditor } from "./owner-product-rule";
 import { PilotSetup } from "./pilot-setup";
 import { editionName } from "./talk-selection";
 
@@ -54,7 +55,7 @@ function lookupQuery(text: string): ProductLinkQuery | undefined {
   if (productLinkQuery.safeParse(query).success) return query;
 }
 
-export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { initial: OwnerLookup; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
+export function OwnerLookupView({ initial, pilotSetup, productRules, review, guidance }: { initial: OwnerLookup; productRules?: boolean; pilotSetup?: boolean; review?: ReactNode; guidance?: GuidanceCapability }) {
   const { filedComments, productMemory, readWorkspace, readProductLink, invalidateWorkspace, isDenied } = useBuildRequests();
   const routeComment = useRouteComment();
   const { capability, connect } = usePilotPins({ productMemory, isDenied });
@@ -271,8 +272,14 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
     setHistory(previous => previous?.fromPreview ? undefined : previous);
   }
 
+  const ruleRecorded = pilotSetup && productRules ? () => {
+    setRuleVersion(v=>v+1);
+    setPreviewVersion(v=>v+1);
+    setHistory(undefined);
+    requestAnimationFrame(()=>selectionHeading.current?.focus());
+  } : undefined;
   const historyPanel = history && <LookupHistory key={history.version} product={history.product} visit={history.visit}
-    refresh={refresh} close={() => {
+    ruleRecorded={history.fromPreview ? undefined : ruleRecorded} refresh={refresh} close={() => {
       setHistory(undefined);
       if (history.opener?.isConnected) history.opener.focus();
       else selectionHeading.current?.focus();
@@ -310,7 +317,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
               history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
               delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
               guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",
-              comparison: !!catalog.publicationComparison,
+              comparison: !!catalog.publicationComparison, productRules: !!ruleRecorded,
             }} />}
           </section>
           {pilotSetup && <div role="region" aria-label="Product guidance" hidden={view !== "home" && view !== "settings" && view !== "playbook"}>
@@ -408,7 +415,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
                 setHistory(undefined);
               }}>Close product</FormButton>
             </div>
-            {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}`}
+            {selectionEdition ? <LookupOverview key={`${product.id}:${product.revision}:${selectionEdition}:${differenceVisit?.version ?? 0}:${ruleVersion}`}
               askWork={view === "product" && mapReady && chatAccess?.snapshot.routes &&
                 <ProductTasks access={chatAccess} product={product} app={selectionEdition} open={initial => {
                   setLinked({ product, app: selectionEdition, initial });
@@ -444,6 +451,9 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
               {selectionEdition && <FormButton size="sm" onClick={() => openHistory(product, { scope: selectionEdition })}>
                 Decisions and feedback
               </FormButton>}
+              {ruleRecorded && selectionEdition && <ProductRuleEditor
+                key={JSON.stringify([product.id,product.revision,selectionEdition])}
+                product={product} app={selectionEdition} onRecorded={ruleRecorded} />}
               {product.app === "both" && <FormButton size="sm" onClick={() => openHistory(product, { scope: "both" })}>
                 Shared decisions and feedback
               </FormButton>}

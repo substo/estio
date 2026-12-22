@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { directRecord } from "@/lib/build/pilot/rule-api";
+import { ProductRuleEditor } from "./owner-product-rule";
 import { FormButton } from "@/components/form";
 import { ownerMemoryTarget, type OwnerMemoryTarget } from "@/lib/build/product-memory-api";
 import type { OverviewCitation } from "@/lib/build/product-overview-api";
@@ -12,7 +14,8 @@ import { useLookupRead, type LookupProduct } from "./owner-lookup-read";
 export type HistoryVisit = { scope: OwnerMemoryTarget["app"]; citation?: OverviewCitation };
 type HistoryResult = { page: MemoryPage; cited?: MemoryRow };
 
-export function LookupHistory({ product, visit, refresh, close }: {
+export function LookupHistory({ product, visit, refresh, close, ruleRecorded }: {
+  ruleRecorded?: () => void;
   product: LookupProduct; visit: HistoryVisit; refresh: () => void; close: () => void;
 }) {
   const { productMemory } = useBuildRequests();
@@ -66,7 +69,12 @@ export function LookupHistory({ product, visit, refresh, close }: {
         History entries {ready.page.items[0].position}–{ready.page.items.at(-1)?.position}
       </p>
       <ol className="space-y-2">
-        {ready.page.items.map(row => <li key={row.eventId}><HistoryEntry row={row} /></li>)}
+        {ready.page.items.map(row => <li key={row.eventId}>
+          <HistoryEntry row={row} />
+          {ruleRecorded && scope!=="both" && row.current && row.head && row.status==="accepted" &&
+            directRecord.safeParse(row.recordId).success && row.eventId.startsWith("direct-accept-") &&
+            <ProductRuleEditor product={product} app={scope} previous={row} onRecorded={ruleRecorded} />}
+        </li>)}
       </ol>
       <div className="flex flex-wrap gap-2">
         {cursor > 0 && <FormButton size="sm" onClick={() => move(Math.max(0, cursor - 20))}>Previous history page</FormButton>}
@@ -78,7 +86,7 @@ export function LookupHistory({ product, visit, refresh, close }: {
 
 function HistoryEntry({ row }: { row: MemoryRow }) {
   const kind = { feedback: "Original feedback", decision: "Decision", goal: "Goal" }[row.kind];
-  return <div className="space-y-1 rounded-md bg-form-surface p-3">
+  return <div className="space-y-1 rounded-md bg-form-surface p-3 [overflow-wrap:anywhere]">
     <p className="font-medium">{kind} · {row.status} · revision {row.revision}</p>
     <p className="font-mono text-xs">Record {row.recordId}</p>
     <p className="whitespace-pre-wrap">{row.text}</p>

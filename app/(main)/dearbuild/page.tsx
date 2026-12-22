@@ -3,7 +3,7 @@ import { reviewDocument } from "@/app/(main)/_review/document";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getDearBuildAdminContext } from "@/lib/build/access";
-import { pilotSetupEnabled } from "@/lib/build/pilot/setup-gate";
+import { pilotSetupEnabled, productRulesEnabled } from "@/lib/build/pilot/setup-gate";
 import BuildWorkspace from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -14,5 +14,5 @@ export default async function DearBuildPage({ searchParams }: { searchParams: Pr
   if (!actor) notFound();
   const guidance = await guidanceAvailable(actor) ? {authority:"owner" as const} : undefined;
   const entry = await reviewDocument({ path: "/dearbuild", searchParams: await searchParams });
-  return <BuildWorkspace guidance={guidance} pilotSetup={pilotSetupEnabled()}>{entry}</BuildWorkspace>;
+  return <BuildWorkspace guidance={guidance} pilotSetup={pilotSetupEnabled()} productRules={productRulesEnabled()}>{entry}</BuildWorkspace>;
 }
