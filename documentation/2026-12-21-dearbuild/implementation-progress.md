@@ -25,7 +25,7 @@ The [full application rehearsal](full-application.md#task-evidence-and-delegatio
 ## What the owner can do on this candidate
 
 1. Describe the outcome in Ask AI. Choose Review plan or Autonomous. Settings can limit the plan to one through six steps and request a fresh reviewer. The planner selects each step, model, effort and delegation within the allowed choices.
-2. Open the approved guidance under a reply. Inspect either the decision or its original feedback. A name match is advisory. Ambiguous scope requires clarification. Private comments and pending proposals stay outside the briefing.
+2. Open the approved guidance under a reply. Inspect either the decision or its original feedback. Check the [other tasks by stage](task-questions.md#related-work-in-ask-ai--22-december-2026) that informed the plan. A name match is advisory. Ambiguous scope requires clarification. Private comments and pending proposals stay outside the briefing.
 3. Answer a question or request a revision in the same conversation. The new plan needs fresh approval. Revisions retain the original checkout and comparison base. They clear automatic push.
 4. Cancel a queued step before the Mac claims it. Pause a running sequence after the current step. Use **Stop current run** to interrupt an eligible direct step. Reopen pending tasks from Home or Work. Use **Explain and replan** after a failed check.
 5. Check Work → Recent changes. A task branch push, a release request, a published commit and current inclusion have different meanings. The open feed checks pending publication requests. Refresh the feed after an external release. Check behavior separately.

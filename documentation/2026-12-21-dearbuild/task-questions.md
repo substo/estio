@@ -145,3 +145,29 @@ The browser checks the conflict against the submitted turn and scope. Opening th
 The [revised plan test](../../app/%28main%29/dearbuild/owner-chat-tasks.browser.test.ts) changes from Review plan to Autonomous after an owner correction. The Mac receives no second prompt. Opening the existing task shows the correction. The owner declines that plan, returns to the saved draft and explicitly starts another task. The [availability test](../../app/%28main%29/dearbuild/owner-task-availability.browser.test.ts) now uses distinct requests for two independent reviewer checks.
 
 The original concurrent submission returned HTTP 200 twice at `3986d98a4`. At `9463ceff2`, the winning submission returned 200. The other submission returned 409 with a link to the original task. See the [combined checks](implementation-progress.md#current-combined-verification) for the final candidate.
+
+## Related work in Ask AI · 22 December 2026
+
+Choose **Guidance used** under an answer or plan. **Other Ask AI tasks** shows how many related tasks the server reported at each stage. The earlier revision count is part of that total. **Product → Next** shows current work for the selected feature and edition.
+
+DearBuild checks related work when the Mac collects the first prompt for a question or plan. It uses the same feature or process as the approved guidance. An advisory match can supply context. It cannot attach the new conversation to Product. Missing counts cannot prove that the owner has no other work.
+
+The [handler](../../lib/build/owner-chat-store.ts) checks project, owner, membership version, account version, edition and stable product ID. It looks at the latest turn of each explicitly linked conversation up to the selected revision. It excludes the current conversation, ordinary questions, cancelled and declined work, confirmed stops and initial attempts blocked before delivery. A handoff leaves the counts after accepted release evidence covers its commit. **Needs review** includes unsuccessful or uncertain results.
+
+The prompt receives counts only. No other question, private reply, task title, remote ID or comparison digest travels in this summary. The earlier Build job check and the exact duplicate check remain independent. Other active work alone cannot establish that two requests are duplicates.
+
+The server checks the original comparison again before sending an answer to a pending question, authorizing a next step and releasing its prompt. It also checks completed results before automatic continuation. A new task can change the comparison even if the totals stay equal. A fresh plan can incorporate the change. Review the revised plan before edits resume. These checks cannot stop a prompt already delivered to T3.
+
+The dashboard requests the recorded counts through release reads v3 with `x-dearbuild-related-work: v1`. Older clients retain their original JSON shape. The existing evidence and version fields hold the comparison. No migration or new permission is necessary. Drain work before rolling back to an older reader. An older reader cannot verify the new comparison version.
+
+### Verification
+
+The [phone journey](../../app/%28main%29/dearbuild/owner-linked-work.browser.test.ts) swaps two tasks at the same stage. The owner sees the original counts, revises the plan and approves it. A change after the Mac claim prevents release of the implementation prompt. Another run keeps the work unchanged. It reaches the first edit with 301 related tasks from an earlier product revision. The test verifies that the prompt excludes private text and retains its bounded size.
+
+The [Library check](../../lib/build/library-check.db.test.ts) starts with an ordinary question about a repeated video URL. One prompt includes the advisory match, approved rule, measured difference and other task count. The new question keeps its empty Product selection.
+
+All 68 tests across 20 files passed at `9a89e29e7` with zero skips. Strict TypeScript passed for 261 changed files and imports with a private generated client. This check excluded instrumentation.ts. The run used offline Chrome, disposable PostgreSQL and simulated sign-in, releases and T3. The existing Prisma SetNull warning remains. No live prompt ran.
+
+```zsh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-linked-work,owner-product-work,owner-chat-plan,owner-chat-journey,owner-chat-tasks,owner-chat,owner-task-relay,owner-task-autonomous,owner-task-recovery,owner-task-duplicate,owner-task-filing,owner-task-expiry}.browser.test.ts lib/build/{library-check.db,agent-briefing.db,owner-chat.db}.test.ts scripts/build/{chat-inquiry,chat-task-bridge,chat-delegation,chat-active,chat-result}.test.ts
+```
