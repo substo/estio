@@ -1,5 +1,11 @@
 # DearBuild full application rehearsal
 
+## Mac task permissions and longer decision histories · 22 December 2026
+
+The rehearsal at `618fb3968` generated all 103 static pages. The compiled listener accepted the planner heartbeat and denied anonymous access to the private workspace. One test passed with zero skips. The script removed the isolated archive. The existing protobuf warning remains. Next.js skipped type validation as configured. The separate scoped TypeScript checks passed. The earlier repository-wide errors remain unresolved.
+
+The staged Mac relay verified the Estio project and six routes in Supervised mode. The [Full access flow](../2026-12-20-dearbuild/ask-ai-t3-mcp.md#full-access-for-new-tasks) still requires a Mac grant. The rehearsal did not activate a relay, create a task or publish the build.
+
 ## Result on 21 December 2026
 
 The complete Next.js 15.5.10 application built from the committed application sources at `6d01a22a5`. It generated all 103 static pages. The local build ID was `RI1qM-87vcNmIJm49mjY_`. This build used synthetic configuration. Never reuse it for release.

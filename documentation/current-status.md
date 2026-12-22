@@ -6,6 +6,8 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 The release keeper accepted `a83487859` on blue with build `po7Xg-LsIFDzqa2NkuVWR`. Both post-switch samples passed. The previous release `4f6b123f7` introduced the owner workflow. The signed-in owner saw Ask only, Review plan and Autonomous. The updated Mac relay reported all six configured task routes. The checks sent no live AI request.
 
+A separate supervised Review plan returned to the signed-in dashboard. It proposed explaining gaps in release history while preserving verified entries. DearBuild held the plan for product selection. The task checkout stayed clean. The run did not establish the cause of the live warning. [Full access for new tasks](2026-12-20-dearbuild/ask-ai-t3-mcp.md#full-access-for-new-tasks) remains a local candidate.
+
 The [release reader correction](2026-12-21-dearbuild/change-history.md#prebuilt-release-evidence-on-22-december) restored **Work → Recent changes**. Signed-in checks found 128 entries across six pages, newest first. The list still warns about incomplete history. The visible window does not cover every earlier release.
 
 The owner can reopen a task on a phone, revise a plan, approve its models and check the result. [Pending chats](2026-12-21-dearbuild/task-questions.md#reopen-on-another-device--22-december-2026) shows ordinary T3 questions in Work. Native permissions still need T3 Code. A plan approval cannot authorize deployment.
