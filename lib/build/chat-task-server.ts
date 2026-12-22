@@ -1,5 +1,6 @@
 import "server-only";
 import { releaseDescription } from "./owner-release-notes";
+import type { InclusionChange } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
 import { missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
@@ -83,7 +84,9 @@ function verificationFor(edit: Workflow, value: unknown) {
   return { outcome, checks:v.result.checks };
 }
 
-export async function changes(rows: Row[], head?: string, history?: { app: Row["app"] | null; product?: Row["product"] }) {
+export async function changes(rows: Row[], {head, history, inclusion=false}: {
+  head?: string; history?: { app: Row["app"] | null; product?: Row["product"] }; inclusion?: boolean;
+} = {}) {
   const trail = await readReleaseTrail();
   const observed = publishedCommits(trail);
   // Inspect the selected task independently of the 24-entry display limit.
@@ -95,7 +98,7 @@ export async function changes(rows: Row[], head?: string, history?: { app: Row["
   } : undefined;
   const product = history?.product;
   const scoped = product ? rows.filter(row => row.product?.id === product.id && row.product.revision <= product.revision) : rows;
-  const timeline = history ? changeTimeline(scoped, trail, observed, history.app) : projectChanges(rows, trail, observed);
+  const timeline = history ? changeTimeline(scoped, trail, observed, history.app, inclusion) : projectChanges(rows, trail, observed, inclusion);
   // A release can contain unrelated work. Only a task attribution belongs
   // in an individual feature's history.
   const entries = history?.product ? timeline.filter(entry => entry.thread !== null) : timeline;
@@ -128,17 +131,62 @@ function publishedCommits(trail: ReleaseTrail) {
   return observed;
 }
 
-export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publishedCommits(trail)) {
-  return changeTimeline(rows,trail,observed,null).slice(0,24);
+export function projectChanges(rows: Row[], trail: ReleaseTrail, observed = publishedCommits(trail), inclusion=false) {
+  return changeTimeline(rows,trail,observed,null,inclusion).slice(0,24);
 }
 
-function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, app: Row["app"] | null) {
+// Compute inclusion of at most 512 task commits in one pass over the validated
+// graphs. releaseParents inserts ancestors before children. Historical graphs
+// can share ancestors with the current one, never the other way round.
+function latestInclusion(trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, heads: Set<string>) {
+  const {releases,parents,historical}=trail;
+  const changes = new Map<string,InclusionChange>();
+  if (!heads.size || releases.length < 2 || !parents.size) return changes;
+  const bits = new Map([...heads].map((id,i)=>[id,BigInt(1)<<BigInt(i)]));
+  const masks = new Map<string,bigint>();
+  for (const graph of [parents,historical]) {
+    if (!graph) continue;
+    for (const [id,edges] of graph) {
+      let mask = bits.get(id) ?? BigInt(0);
+      for (const edge of edges) {
+        const ancestor = masks.get(edge);
+        if (ancestor === undefined) return changes;
+        mask |= ancestor;
+      }
+      masks.set(id,mask);
+    }
+  }
+  for (const [id,bit] of bits) {
+    const first = observed.get(id);
+    if (!first) continue;
+    const serving = parents.has(id);
+    // Work back through consecutive observations only. An exact match
+    // proves presence. A missing graph can never prove absence.
+    for (let i=1;i<releases.length;i++) {
+      const current = releases[i-1], previous = releases[i];
+      if (current === first) break;
+      const mask = masks.get(previous.revision);
+      if (previous.revision !== id && mask === undefined) break;
+      const included = previous.revision === id || !!(mask! & bit);
+      if (included === serving) continue;
+      if (Date.parse(current.at) >= Date.parse(first.at) && Date.parse(current.at) >= Date.parse(previous.at))
+        changes.set(id, {kind:serving ? "restored" : "excluded", revision:current.revision,
+          previous:previous.revision, at:new Date(current.at).toISOString()});
+      break;
+    }
+  }
+  return changes;
+}
+
+function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<typeof publishedCommits>, app: Row["app"] | null, inclusion:boolean) {
   const { releases, parents } = trail;
   // The edit supplies the description. Display the time of the successful
   // action that supplied the status, even when timestamps tie.
   const rank = { ship: 3, push: 2, implement: 1, verify: 0, plan: 0 };
   const ordered = rows.map(row => ({row, w: workflow.parse(row.workflow)}))
     .sort((a,b) => b.row.updated.getTime() - a.row.updated.getTime() || rank[b.w.stage] - rank[a.w.stage]);
+  const movements = inclusion ? latestInclusion(trail,observed,new Set(ordered.flatMap(({w}) =>
+    w.stage === "implement" && w.head && w.result?.ok && observed.has(w.head) ? [w.head] : []))) : undefined;
   const newest = new Map<string, {stage: string; at: Date}>();
   // The committed trail contains each occurrence, including repeat builds
   // of a revision. Match the actual occurrence, never a rounded display date.
@@ -154,9 +202,11 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
     if (w.stage !== "implement") return [];
     const { what, why, how, checks } = w.result;
     const verified = observed.get(w.head), state = action.stage;
+    const movement = movements?.get(w.head);
     if (verified) described.add(verified);
     return [{ thread: row.threadId, app: row.app, ...(row.product ? {product:row.product} : {}), at: verified ? new Date(verified.at).toISOString() : action.at.toISOString(),
       ...(verified ? {publishedIn:verified.revision, serving:w.head === releases[0]?.revision || parents.has(w.head) ? true : parents.size ? false : undefined} : {}),
+      ...(movement ? {inclusion:movement} : {}),
       revision: w.head, what, why, how, checks, verification:verificationFor(w,row.verifier),
       state: verified ? "published" : state === "ship" ? "requested" : state === "push" ? "pushed" : "committed" }];
   });
@@ -183,9 +233,10 @@ function changeTimeline(rows: Row[], trail: ReleaseTrail, observed: ReturnType<t
   });
   // Reserve space for outstanding changes even on a busy release branch.
   const pending = tasks.filter(t=>t.state !== "published" && (!app || t.app === app)).sort((a,b)=>b.at.localeCompare(a.at));
+  const changedAt = (row:{at:string;inclusion?:InclusionChange}) => row.inclusion?.at ?? row.at;
   const delivered = [...tasks.filter(t=>t.state === "published"),...historical,...others]
     .filter(row=>!app || row.app === app || row.app === "both")
-    .sort((a,b)=>b.at.localeCompare(a.at));
+    .sort((a,b)=>changedAt(b).localeCompare(changedAt(a)));
   const first = delivered.slice(0,24-Math.min(8,pending.length));
   const room = 24-first.length;
   return [...first,...pending.slice(0,room),...delivered.slice(first.length),...pending.slice(room)];

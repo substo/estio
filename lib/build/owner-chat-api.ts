@@ -83,6 +83,7 @@ export const releaseReadHeader = "x-dearbuild-release-read";
 // Opt in separately. Older dashboards reject unknown summary fields.
 export const activityHeader = "x-dearbuild-chat-activity";
 export const relatedWorkHeader = "x-dearbuild-related-work";
+export const inclusionHeader = "x-dearbuild-release-inclusion";
 const count = z.number().int().min(0).max(2147483647);
 export const relatedCounts = z.object({
   plan: count, implement: count, verify: count, push: count, ship: count, review: count,
@@ -135,14 +136,23 @@ const summary = z.object({
   }).strict().refine(task => !task.awaitingPublication || task.state === "running").optional(),
   model: chatModel, updated: z.string().datetime(),
 }).strict().refine(row => !row.productRevision || !!row.productId);
+const inclusion = z.object({
+  kind:z.enum(["excluded","restored"]), previous:revision, revision, at:z.string().datetime(),
+}).strict().refine(value => value.previous !== value.revision);
+export type InclusionChange = z.infer<typeof inclusion>;
 const change = z.object({
+  inclusion:inclusion.optional(),
   product: chatProduct.optional(),
   thread: uuid.nullable(), app: z.enum(["estio","substo","both","platform"]),
   serving: z.boolean().optional(), publishedIn: revision.optional(), at: z.string().datetime(), revision,
   what: prose(500), why: prose(500), how: prose(500), checks: prose(500),
   verification: z.object({outcome:z.enum(["passed","failed","unconfirmed"]), checks:prose(500)}).strict().optional(),
   state: z.enum(["committed", "pushed", "requested", "published"]),
-}).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")));
+}).strict().refine(c => !c.verification || (!!c.thread && (c.app==="estio" || c.app==="substo")))
+  .refine(c => !c.inclusion || (!!c.thread && !!c.publishedIn && c.state === "published" &&
+    (c.app === "estio" || c.app === "substo") && c.serving === (c.inclusion.kind === "restored") &&
+    Date.parse(c.inclusion.at) >= Date.parse(c.at) &&
+    (c.inclusion.kind === "restored" ? c.inclusion.previous : c.inclusion.revision) !== c.revision));
 export const chatSnapshot = z.object({
   history: z.object({product:chatProduct.optional(), app:edition.nullable(), index:historyIndex, version:settingsVersion, more:z.boolean()}).strict().optional(),
   page: z.object({ request: browse, more: z.boolean() }).strict().optional(),

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
-import type { LocalReleaseEvidence } from "./release-evidence";
+import type { LocalReleaseEvidence, ReleaseTrail } from "./release-evidence";
 
 const code = ts.transpileModule(readFileSync("lib/build/release-evidence.ts", "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -446,4 +446,34 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(full.length,24);
   assert.equal(full.at(-1)?.revision,branch);
   assert.equal(full.at(-1)?.state,"requested");
+
+  // One owner row keeps the initial publication and shows the latest
+  // confirmed change of inclusion, even when a later release retains it.
+  const first = new Map<string,string[]>([[branch,[]],[blue.revision,[branch]]]);
+  const without = new Map<string,string[]>([[green.revision,[]]]);
+  const removed = {releases:[green,blue],parents:without,historical:first,partial:false};
+  const rowFor = (trail:ReleaseTrail) => api.projectChanges(rows,trail,undefined,true).find(c=>c.thread===threadId)!;
+  const gone = rowFor(removed);
+  assert.ok("inclusion" in gone && gone.inclusion);
+  assert.equal(gone.inclusion.kind,"excluded");
+  assert.equal(gone.inclusion.revision,green.revision);
+  assert.equal(gone.inclusion.previous,blue.revision);
+  assert.equal(gone.inclusion.at,new Date(green.at).toISOString());
+  assert.equal(gone.at,new Date(blue.at).toISOString());
+  assert.ok(!("inclusion" in api.projectChanges(rows,removed).find(c=>c.thread===threadId)!));
+  const later = {...green,revision:"e".repeat(40),at:"2026-12-20T15:00:00+00:00"};
+  const returned = {releases:[later,other,green,blue],
+    parents:new Map([...first,[other.revision,[blue.revision]],[later.revision,[other.revision]]] as [string,string[]][]),
+    historical:without,partial:false};
+  const back = rowFor(returned);
+  assert.ok("inclusion" in back && back.inclusion);
+  assert.equal(back.inclusion.kind,"restored");
+  assert.equal(back.inclusion.revision,other.revision);
+  assert.equal(back.inclusion.previous,green.revision);
+  assert.ok("serving" in back && back.serving && back.publishedIn===blue.revision);
+  for (const gap of [{...returned,historical:new Map()}, {...removed,parents:new Map()},
+    {...returned,releases:[later,other,blue]}, {...returned,releases:[later,other,green]}]) {
+    const item = rowFor(gap);
+    assert.ok(!("inclusion" in item) || !item.inclusion);
+  }
 });

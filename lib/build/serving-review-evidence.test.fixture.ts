@@ -35,7 +35,7 @@ export async function webFixture(t: TestContext) {
   t.after(() => { delete require.cache[path]; });
 
   const artifact = (file: string) => join(slot, ".next", file);
-  async function publish(current: Publication, previous: Publication) {
+  async function publish(current: Publication, previous: Publication, previousToken = randomUUID()) {
     slot = join(root, "estio-app-" + current.slot);
     env.PORT = current.slot === "blue" ? "3001" : "3002";
     env.ESTIO_WEB_REVISION = current.revision;
@@ -45,7 +45,7 @@ export async function webFixture(t: TestContext) {
     await fs.rm(live, { force: true });
     await fs.symlink(slot, live);
     await fs.writeFile(join(state, "current-release.json"), JSON.stringify({
-      ...current, token: randomUUID(), previous: { ...previous, token: randomUUID() },
+      ...current, token: randomUUID(), previous: { ...previous, token: previousToken },
     }) + "\n");
     await fs.writeFile(artifact("estio-published"), current.revision + "\n");
   }
@@ -57,5 +57,19 @@ export async function webFixture(t: TestContext) {
     await fs.mkdir(history,{recursive:true});
     await fs.writeFile(join(history,previous.token+".parents"),raw,{flag:"wx"});
   }
-  return { env, publish, artifact, archivePreviousGraph };
+  // Keep the entire sequence when exercising a rollback and a later build.
+  async function publishAfter(current:Publication,parents:string) {
+    const path = join(state,"current-release.json");
+    const raw = await fs.readFile(path,"utf8");
+    const {previous:_,token,...prior} = JSON.parse(raw);
+    assert.notEqual(current.slot,prior.slot);
+    const history=join(state,"history");
+    await fs.mkdir(history,{recursive:true});
+    await fs.writeFile(join(history,token+".json"),raw,{flag:"wx"});
+    await fs.copyFile(artifact("dearbuild-parents.json"),join(history,token+".parents"),fs.constants.COPYFILE_EXCL);
+    await publish(current,prior,token);
+    const {revision:head,buildId,fingerprint}=current;
+    await fs.writeFile(artifact("dearbuild-parents.json"),JSON.stringify({head,buildId,fingerprint,parents}));
+  }
+  return { env, publish, publishAfter, artifact, archivePreviousGraph };
 }

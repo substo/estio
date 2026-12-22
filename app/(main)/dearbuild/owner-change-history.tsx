@@ -132,13 +132,13 @@ export function RecentChanges({
       <div className="divide-y divide-form-line">
         {changes.map((c, index) => (
           <details
-            key={[c.thread, c.revision, c.thread ? "" : c.at + "/" + index].join("-")}
+            key={[c.thread, c.revision, c.thread ? "" : c.at + "/" + index, c.inclusion?.at, c.inclusion?.revision].join("-")}
             className="py-3 text-sm [overflow-wrap:anywhere]"
           >
             <summary className="cursor-pointer">
               <span className="font-medium">{c.what}</span>
               <span aria-live="polite" className="mt-1 block text-xs text-form-muted">
-                {states[c.state]} ·{" "}
+                {c.inclusion ? (c.inclusion.kind === "restored" ? "Commit restored" : "Commit excluded") : states[c.state]} ·{" "}
                 {c.app === "platform"
                   ? "Platform"
                   : c.app === "both"
@@ -146,7 +146,7 @@ export function RecentChanges({
                     : c.app === "estio"
                       ? "Estio"
                       : "Substo"}{" "}
-                · {new Date(c.at).toLocaleString()} · {c.revision.slice(0, 9)}
+                · {new Date(c.inclusion?.at ?? c.at).toLocaleString()} · {c.revision.slice(0, 9)}
                 {c.product && " · Product revision " + c.product.revision}
                 {c.verification?.outcome === "failed" && " · Verification failed"}
                 {c.verification?.outcome === "unconfirmed" && " · Verification unconfirmed"}
@@ -154,8 +154,16 @@ export function RecentChanges({
                 {c.serving === false && c.thread && " · Outside current release"}
               </span>
             </summary>
+            {c.inclusion && <div className="my-2 space-y-1 rounded-xl bg-form-soft p-3">
+              <p className="font-medium">Release {c.inclusion.previous.slice(0,12)} → {c.inclusion.revision.slice(0,12)}</p>
+              <p>{c.inclusion.kind === "restored"
+                ? "This release included the commit again."
+                : "This release no longer included the commit."}</p>
+              <p>First seen in {c.publishedIn?.slice(0,12)} · {new Date(c.at).toLocaleString()}</p>
+              <p className="text-form-muted">The checks below describe the original edit. Live behavior needs a separate check.</p>
+            </div>}
             <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-              {c.publishedIn && c.publishedIn !== c.revision && (
+              {!c.inclusion && c.publishedIn && c.publishedIn !== c.revision && (
                 <>
                   <dt>Release</dt>
                   <dd>{c.publishedIn.slice(0, 12)}</dd>

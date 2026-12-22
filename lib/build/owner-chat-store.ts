@@ -11,7 +11,7 @@ import { talkSubject } from "./talk-subject";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
+import { inclusionHeader, activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask, type ContextChange } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
@@ -567,6 +567,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const capability = follow && request?.headers.get(activityHeader);
   const activityCheck = capability === "check-v1" && input.action === "list" && !input.preferences;
   const activity = capability === "v1" || activityCheck;
+  const inclusion = follow && request?.headers.get(inclusionHeader) === "v1";
   const detail = follow && config.tasks && request?.headers.get(relatedWorkHeader);
   const showWork = detail === "v1" || detail === "v2";
   const releaseRead=follow ? "v2" : version;
@@ -650,7 +651,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       requireCurrent(config.tasks);
       // Filter the owner and edition before imposing a query bound. Read only
       // successful steps. Never load a prompt, evidence field or T3 identity.
-      const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), undefined, input);
+      const history = await changes(await changeRows(tx, o, releaseRead === "v2", input), {history:input,inclusion});
       // A release, rollback, access change or new result invalidates the old
       // offsets. The digest never substitutes for the owner and session checks.
       const version = createHash("sha256").update(JSON.stringify([
@@ -839,11 +840,12 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
       ["queued", "sending", "delayed"].includes(row.delivery);
     const pendingRead = (input.action==="read" && (newest?.status==="queued" || newest?.status==="sending")) ||
       (activityCheck && threads.some(pending));
-    const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"),
-      latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
+    const recent = config.tasks && !pendingRead && !activeOnly && !linked ? await changes(await changeRows(tx, o, releaseRead === "v2"), {
+      inclusion, head: latest?.stage === "ship" && newest?.status === "answered" && latest.result?.ok ? latest.head :
         input.action === "read" && releaseRead ? unconfirmedReleaseHead(turns) ??
           (follow ? failedReleaseHead(turns) : undefined) ??
-          (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined) : undefined;
+          (releaseRead === "v2" ? separatePublicationHead(turns) : undefined) : undefined,
+    }) : undefined;
     const wasPublished = recent?.wasPublished ?? activeLookup ?? (releaseRead === "v2" && (activeOnly || linked) &&
       threads.some(t => t.currentTask?.stage === "push" || t.currentTask?.stage === "ship")
       ? await publishedLookup() : undefined);
