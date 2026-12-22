@@ -14,13 +14,20 @@ export const reviewNotePageRequest = z.object({
   boundary: z.object({ eventId, recordedAt }).strict(),
 }).strict();
 export type ReviewNotePageRequest = z.infer<typeof reviewNotePageRequest>;
-export type ReviewHistoryRequest = z.infer<typeof recentReviewNotesRequest> | z.infer<typeof readReviewNoteRequest> | ReviewNotePageRequest;
+export const unfiledNotesRequest = z.object({
+  action: z.literal("unfiled-review-notes"),
+  from: reviewNotePageRequest.omit({ action: true }).nullable(),
+}).strict();
+export type UnfiledNotesRequest = z.infer<typeof unfiledNotesRequest>;
+export type ReviewHistoryRequest = z.infer<typeof recentReviewNotesRequest> | z.infer<typeof readReviewNoteRequest> |
+  ReviewNotePageRequest | UnfiledNotesRequest;
 
 export const recentReviewNoteLimit = 20;
-const reference = z.object({
+const referenceFields = z.object({
   eventId, recordedAt, kind: z.enum(["element", "page", "region"]),
   placementKey: z.string().refine(isPlacementKey).nullable(),
-}).strict().refine(item => (item.kind === "element") === (item.placementKey !== null));
+}).strict();
+const reference = referenceFields.refine(item => (item.kind === "element") === (item.placementKey !== null));
 
 export const recentReviewNotes = z.object({
   items: z.array(reference).max(recentReviewNoteLimit), partial: z.boolean(),
@@ -35,6 +42,20 @@ export const recentReviewNotes = z.object({
   });
 });
 export type RecentReviewNotes = z.infer<typeof recentReviewNotes>;
+
+export function unfiledNotesFor(request: UnfiledNotesRequest) {
+  const { from } = unfiledNotesRequest.parse(request);
+  const item = referenceFields.extend({ filingRevision: z.number().int().min(0).max(2147483647) });
+  return unfiledNotesRequest.extend({
+    items: z.array(item).max(recentReviewNoteLimit), partial: z.boolean(),
+  }).refine(result => {
+    const items = result.items.map(({ filingRevision, ...row }) => row);
+    const page = { items, partial: result.partial };
+    if (!from) return !result.from && recentReviewNotes.safeParse(page).success;
+    return !!result.from && reviewNotePageFor({ action: "page-review-notes", ...from })
+      .safeParse({ ...result.from, page }).success;
+  }).nullable();
+}
 
 export function reviewNotePageFor(request: ReviewNotePageRequest) {
   const { direction, boundary } = reviewNotePageRequest.parse(request);

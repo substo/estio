@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormButton, FormDialog, ListRowButton } from "@/components/form";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
 import {
-  recentReviewNotes, reviewNoteDetail, reviewNotePageFor,
+  recentReviewNotes, reviewNoteDetail, reviewNotePageFor, unfiledNotesFor,
   type RecentReviewNotes, type ReviewNoteDetail, type ReviewNotePageRequest,
 } from "@/lib/build/review-history-api";
-import { BuildRequestError } from "./access-boundary";
+import { BuildRequestError, useBuildRequests } from "./access-boundary";
 import { CorrectSavedPin } from "./correct-saved-pin";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import { OriginalReviewTarget, targetName } from "./original-review-target";
@@ -22,7 +22,7 @@ import { ReviewNoteGuidance, type GuidanceCapability } from "./review-note-guida
 import { useGuidanceSession } from "./use-comment-guidance";
 
 type Read<T> = { state: "loading" | "failed" | "invalid" } | { state: "ready"; data: T };
-type HistoryPage = { items: RecentReviewNotes["items"]; older: boolean; newer: boolean };
+type HistoryPage = { items: RecentReviewNotes["items"]; older: boolean; newer: boolean; filingVersion?: number };
 type Detail = { eventId: string; result: Read<ReviewNoteDetail> };
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const prose = "whitespace-pre-wrap [overflow-wrap:anywhere]";
@@ -47,6 +47,10 @@ export function SavedComments(props: {
   const {session,guidance,savedPin} = props;
   const {clarification} = props;
   const [list, setList] = useState<Read<HistoryPage> | null>(null);
+  const [unfiled, setUnfiled] = useState(false);
+  const { filedComments } = useBuildRequests();
+  const filingVersion = useSyncExternalStore(filedComments.subscribe, filedComments.version, filedComments.version);
+  const stale = unfiled && list?.state === "ready" && list.data.filingVersion !== filingVersion;
   const [detail, setDetail] = useState<Detail | null>(null);
   const [closedByServer, setClosedByServer] = useState(false);
   const requestVersion = useRef(0);
@@ -65,16 +69,18 @@ export function SavedComments(props: {
   useLayoutEffect(() => () => { requestVersion.current++; }, []);
   useLayoutEffect(() => {
     if (selected) back.current?.focus();
+    else if (stale) refresh.current?.focus();
     else if (previousRow.current) {
       previousRow.current.focus();
       previousRow.current = null;
     }
-  }, [selected]);
+  }, [selected, stale]);
 
   const close = useCallback(() => {
     cancelLocate.current?.();
     requestVersion.current++;
     previousRow.current = null;
+    setUnfiled(false);
     setList(null);
     setDetail(null);
   }, []);
@@ -104,7 +110,7 @@ export function SavedComments(props: {
     }
   }
 
-  function loadList(direction?: ReviewNotePageRequest["direction"]) {
+  function loadList(direction?: ReviewNotePageRequest["direction"], onlyUnfiled = unfiled) {
     if (unavailable || !session.canRequest() || list?.state === "invalid") return;
     const edge = list?.state === "ready" && direction && list.data[direction]
       ? list.data.items.at(direction === "older" ? -1 : 0) : undefined;
@@ -112,8 +118,26 @@ export function SavedComments(props: {
     cancelLocate.current?.();
     previousRow.current = null;
     refresh.current?.focus();
+    setUnfiled(onlyUnfiled);
     setList({ state: "loading" });
     setDetail(null);
+    if (onlyUnfiled) {
+      const input = {
+        action: "unfiled-review-notes",
+        from: direction && edge ? {direction, boundary:{ eventId:edge.eventId, recordedAt:edge.recordedAt }} : null,
+      } as const;
+      void read<HistoryPage>(input, value => {
+        const result = unfiledNotesFor(input).safeParse(value);
+        if (!result.success || !result.data || filedComments.pending() || filingVersion !== filedComments.version())
+          return { state: "failed" };
+        const {items, partial} = result.data;
+        if (items.some(row => row.filingRevision < filedComments.minimum(row.eventId))) return { state: "failed" };
+        for (const row of items) filedComments.remember(row.eventId,row.filingRevision);
+        return {state:"ready", data:{items, filingVersion,
+          older:direction === "newer" || partial, newer:direction === "older" || (!!direction && partial)}};
+      }, result => setList(result.state === "invalid" ? { state: "failed" } : result));
+      return;
+    }
     if (!direction || !edge) {
       void read<HistoryPage>({ action: "recent-review-notes" }, value => {
         const result = recentReviewNotes.safeParse(value);
@@ -201,17 +225,25 @@ export function SavedComments(props: {
       trigger={<FormButton size="sm" aria-disabled={unavailable}>Saved comments</FormButton>}>
       {open && <>
         <section hidden={!!detail} aria-label="Recent comments" className="min-w-0 space-y-3">
-          <FormButton ref={refresh} size="sm" aria-disabled={list.state === "invalid"} onClick={() => loadList()}>Refresh comments</FormButton>
+          <div className="flex flex-wrap gap-2">
+            <FormButton ref={refresh} size="sm" aria-disabled={list.state === "invalid"} onClick={() => loadList()}>Refresh comments</FormButton>
+            {(!props.historyOnly || props.ownerFiling) && (unfiled || (list.state === "ready" && list.data.items.length > 0)) &&
+              <FormButton size="sm" aria-pressed={unfiled} variant={unfiled ? "primary" : undefined}
+                onClick={() => loadList(undefined,!unfiled)}>Unfiled only</FormButton>}
+          </div>
           {list.state === "loading" && <p role="status">Loading recent comments…</p>}
           {list.state === "invalid" && <p role="alert">DearBuild couldn’t request the saved comments.</p>}
           {list.state === "failed" && <p role="alert">Couldn’t load saved comments. Use Refresh comments to try again.</p>}
-          {list.state === "ready" && (list.data.items.length === 0
-            ? <p role="status">You have no saved comments for Studio Library.</p>
+          {stale && <p role="status">Filing changed. Refresh comments to check the unfiled list.</p>}
+          {!stale && list.state === "ready" && (list.data.items.length === 0
+            ? <p role="status">{unfiled ? "No unfiled comments in Studio Library." : "You have no saved comments for Studio Library."}</p>
             : <>
+              {unfiled && <p className="fm-meta">Comments without a feature at the last check, including removed assignments.</p>}
               {(list.data.newer || list.data.older) && <>
                 <p role="status" className="fm-meta">{list.data.newer
                   ? "Showing earlier comments. Refresh to see the latest."
-                  : "Showing the 20 most recent comments. Older comments exist."}</p>
+                  : unfiled ? "Showing the 20 most recent unfiled comments. Older comments exist."
+                    : "Showing the 20 most recent comments. Older comments exist."}</p>
                 <div className="flex flex-wrap gap-2">
                   {list.data.newer && <FormButton size="sm" onClick={() => loadList("newer")}>Newer comments</FormButton>}
                   {list.data.older && <FormButton size="sm" onClick={() => loadList("older")}>Older comments</FormButton>}

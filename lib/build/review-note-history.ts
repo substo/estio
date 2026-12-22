@@ -3,12 +3,12 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { associationRequestBound } from "../auth/association-ingress";
-import { assertCommentPath, inOwnerSubmission, ownerRoutingEnabled } from "./owner-filing-access";
+import { assertCommentPath, inOwnerSubmission, ownerFilingEnabled, ownerRoutingEnabled } from "./owner-filing-access";
 import { associationPath, sharePath, type OwnerPostPath } from "../auth/host-routing-policy";
 import db from "../db";
 import { requestParams } from "./http";
 import { ownerRequestActor } from "./owner-request";
-import { recentReviewNoteLimit, reviewNotePageRequest, type ReviewNotePageRequest, type ReviewNoteDetail } from "./review-history-api";
+import { recentReviewNoteLimit, reviewNotePageRequest, unfiledNotesRequest, type UnfiledNotesRequest, type ReviewNotePageRequest, type ReviewNoteDetail } from "./review-history-api";
 import { adminProject, BuildForbidden, getAdminProject, ownerMode, withOwnerLookup, refreshReadAdmin, projectIdOf, type BuildAdmin } from "./project-access";
 import { isLibraryReviewEventId, normalizeLibraryReviewNote, type LibraryReviewNote } from "./review-note";
 import { checkOperator, lockBuildLedger } from "./store";
@@ -169,6 +169,51 @@ export function pageLibraryReviewNotes(request: ReviewNotePageRequest, entry: Re
     if (!older) items.reverse();
     return { boundary, direction, page: { items, partial: rows.length > recentReviewNoteLimit } };
   });
+}
+
+// Filter before LIMIT. A former removal must never hide a later assignment.
+// The boundary identifies an immutable original, even if it has since been filed.
+export async function unfiledLibraryReviewNotes(request: UnfiledNotesRequest, entry: ReviewHistoryEntry) {
+  const input = unfiledNotesRequest.parse(request);
+  const { from } = input;
+  const older = from?.direction !== "newer";
+  const order = older ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+  const lookup = ownerMode() === "lookup";
+  if (lookup && !ownerFilingEnabled()) throw new BuildForbidden();
+  const result = await withLibraryReviewIndex(entry, async (tx, scope) => {
+    const [lock] = await tx.$queryRaw<{ held: boolean }[]>`SELECT pg_try_advisory_xact_lock_shared(741903211) AS held`;
+    if (!lock?.held) return "conflict" as const;
+    const rows = await tx.$queryRaw<{
+      eventId: string; recordedAt: Date; kind: string; placementKey: string | null; filingRevision: number;
+    }[]>`
+      SELECT n."eventId", n."recordedAt", n.kind, n."placementKey", COALESCE(h.revision,0) AS "filingRevision"
+      FROM public."BuildReviewNote" n
+      LEFT JOIN LATERAL (
+        SELECT revision, "featureId", "authorId", "editionKey"
+        FROM public."BuildReviewNoteAssociation" a
+        WHERE a."projectId"=n."projectId" AND a."eventId"=n."eventId"
+        ORDER BY revision DESC LIMIT 1
+      ) h ON true
+      WHERE n."projectId"=${scope.projectId} AND n."reviewerId"=${scope.reviewerId}
+        AND n."editionKey"=${scope.editionKey} AND n.origin=${scope.origin}
+        AND n.environment=${scope.environment} AND n."routeTemplate"=${scope.routeTemplate}
+        AND (h.revision IS NULL OR (h."authorId"=n."reviewerId" AND h."editionKey"=n."editionKey" AND h."featureId" IS NULL))
+        ${from ? Prisma.sql`AND (n."recordedAt",n."eventId" COLLATE "C") ${older ? Prisma.sql`<` : Prisma.sql`>`} (
+          SELECT b."recordedAt",b."eventId" FROM public."BuildReviewNote" b
+          WHERE b."projectId"=${scope.projectId} AND b."reviewerId"=${scope.reviewerId}
+            AND b."editionKey"=${scope.editionKey} AND b.origin=${scope.origin}
+            AND b.environment=${scope.environment} AND b."routeTemplate"=${scope.routeTemplate}
+            AND b."eventId"=${from.boundary.eventId} AND b."recordedAt"=${new Date(from.boundary.recordedAt)}
+        )` : Prisma.empty}
+      ORDER BY n."recordedAt" ${order}, n."eventId" COLLATE "C" ${order}
+      LIMIT ${recentReviewNoteLimit + 1}`;
+    if (from && !rows.length) return null;
+    const items = rows.slice(0,recentReviewNoteLimit).map(row => ({...row, recordedAt:row.recordedAt.toISOString()}));
+    if (!older) items.reverse();
+    return {...input, items, partial:rows.length > recentReviewNoteLimit};
+  });
+  if (lookup && !ownerFilingEnabled()) throw new BuildForbidden();
+  return result;
 }
 
 /** Historical capture only. A missing event and an event outside this scope look identical. */

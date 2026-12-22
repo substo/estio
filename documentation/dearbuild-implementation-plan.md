@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 22 December 2026
 
+The [Unfiled only filter](2026-12-22-dearbuild/library-feature-work.md#find-unfiled-comments) finds older Library originals without a current feature assignment. It includes removed assignments and excludes later refilings.
+
 The [branch push review](2026-12-21-dearbuild/release-follow-up.md#review-a-branch-push--local-candidate) shows edits and verification before the owner sends a commit to GitHub. The local candidate rechecks the same task history before handing a manual or automatic push to the Mac.
 
 The [branch check after a push](2026-12-21-dearbuild/relay-restart.md#branch-check-after-a-push) can recover a temporary GitHub outage. The local relay candidate reads the same branch again without repeating the push. If the result stays uncertain, [check the verified commit in Chats](2026-12-21-dearbuild/release-follow-up.md#check-an-unconfirmed-push) for independent publication and rollback evidence.

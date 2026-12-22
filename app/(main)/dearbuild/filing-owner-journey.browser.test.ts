@@ -6,6 +6,7 @@ import {
 } from "@/lib/build/review-note-association-api";
 import { importVideo, memory, note, openCompareOwner, renamed, search } from "./compare-owner-journey.test.fixture";
 import { denied } from "./offline-browser";
+import { unfiledNotesFor } from "@/lib/build/review-history-api";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
 const route = "POST /api/build/review-note-association";
@@ -28,6 +29,13 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   const why = filing.getByRole("textbox", { name: "Why (optional)" });
   const result = filing.getByRole("textbox", { name: "Intended result (optional)" });
   const read = { action: "review", eventId };
+  const query = { action: "unfiled-review-notes", from: null } as const;
+  async function checkUnfiled(revision: number | null) {
+    const page = unfiledNotesFor(query).parse(await post(memory,query));
+    assert.ok(page);
+    assert.equal(page.items.find(row => row.eventId === eventId)?.filingRevision ?? null, revision);
+    assert.doesNotMatch(JSON.stringify(page), /comment|reason|outcome|authorId|release|target|goal/i);
+  }
   async function review(revision: number) {
     const call = await next(route);
     assert.deepEqual(call.input, read);
@@ -41,8 +49,11 @@ test("the original owner files, recovers a lost reply after removal, corrects an
     return snapshot;
   }
   await next("GET /api/build");
+  await checkUnfiled(0);
   await press("Saved comments");
   assert.deepEqual((await next(memory)).input, { action: "recent-review-notes" });
+  await press("Unfiled only");
+  assert.deepEqual((await next(memory)).input, query);
   await dialog.getByRole("button", { name: /Add source in the Library header/ }).press("Enter");
   assert.deepEqual((await next(memory)).input, { action: "read-review-note", eventId });
   await press("Review filing");
@@ -73,6 +84,7 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   assert.equal(command.outcome, outcome);
   const receipt = associationReceiptFor(command).parse(lost.output);
   assert.equal(receipt?.revision, 1);
+  await checkUnfiled(null);
   await filing.getByText("Retry same change").waitFor();
   assert.equal(await filing.getByRole("textbox").count(), 0);
   assert.equal(await filing.locator("b").count(), 0);
@@ -84,6 +96,7 @@ test("the original owner files, recovers a lost reply after removal, corrects an
     const option = snapshot.options.find(o => (o.target?.id ?? null) === target);
     const change = associationCommandFor(snapshot).parse({ ...option, eventId, disposition: target ? "request" : "undecided" });
     assert.equal(associationReceiptFor(change).parse(await post(route, change))?.revision, index + 2);
+    await checkUnfiled(target ? null : index+2);
   }
   await press("Retry same change");
   const retry = await next(route);
@@ -105,6 +118,7 @@ test("the original owner files, recovers a lost reply after removal, corrects an
     await next(route);
     const { current } = await review(4 + index);
     assert.equal(current?.target?.id ?? null, target);
+    await checkUnfiled(target ? null : index+4);
     assert.equal(current?.disposition, ["idea", "request", "undecided"][index]);
     assert.equal(current?.reason, "Reason " + index);
     assert.equal(current?.outcome, index === 1 ? outcome : null);
@@ -138,6 +152,21 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   assert.equal(changes.length, 6);
   assert.deepEqual(rest, other);
 
+  // A local write invalidates the list. Never put the old filtered row
+  // back under the owner's keyboard focus after a filing change.
+  await press("Back to recent comments");
+  await dialog.getByText("Filing changed. Refresh comments to check the unfiled list.").waitFor({timeout:5000});
+  assert.equal(await dialog.getByRole("listitem").count(),0);
+  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),"Refresh comments");
+  await press("Refresh comments");
+  const removed = unfiledNotesFor(query).parse((await next(memory)).output);
+  assert.equal(removed?.items[0].filingRevision,6);
+  await dialog.getByRole("button", { name: /Add source in the Library header/ }).press("Enter");
+  assert.deepEqual((await next(memory)).input,{ action: "read-review-note", eventId });
+  await press("Check delivery");
+  assert.deepEqual((await next(memory)).input,routing);
+  await delivery.getByText("Unfiled · Assignment removed").waitFor();
+
   // Correct the filing between the browser's delivery check and preview request.
   const snapshot = associationReviewFor(eventId, 6).parse(await post(route, read));
   assert.ok(snapshot);
@@ -156,6 +185,18 @@ test("the original owner files, recovers a lost reply after removal, corrects an
   assert.deepEqual((await next(memory)).input, preview(7));
   await delivery.getByText("You filed this as an idea. It requests no work.").waitFor();
   assert.deepEqual(await state(), beforePreview);
+  await press("Back to recent comments");
+  await press("Refresh comments");
+  assert.deepEqual((await next(memory)).input,query);
+  await dialog.getByText("No unfiled comments in Studio Library.").waitFor({timeout:5000});
+  await press("Unfiled only");
+  assert.deepEqual((await next(memory)).input,{ action: "recent-review-notes" });
+  await dialog.getByRole("button", { name: /Add source in the Library header/ }).press("Enter");
+  assert.deepEqual((await next(memory)).input,{ action: "read-review-note", eventId });
+  await press("Check delivery");
+  assert.deepEqual((await next(memory)).input,routing);
+  await delivery.getByText("Change 7 · Idea").waitFor();
+  assert.deepEqual(await state(),beforePreview);
   await revokeOwner();
   await press("Preview routing");
   assert.deepEqual((await next(memory, { status: 403 })).input, preview(7));

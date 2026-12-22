@@ -2,6 +2,24 @@
 
 ## Owner workflow
 
+### Find unfiled comments
+
+Open **Saved comments**. Select **Unfiled only** to show originals that have no current feature assignment. This includes comments that never had an assignment and comments whose latest assignment was removed. Select the same button again to return to all comments. Each switch starts at the newest page.
+
+Use **Older comments** and **Newer comments** to browse the filtered results. Open a comment to read the original and choose **Review filing**. If the filing changes in the current Workspace, select **Refresh comments** before using the list again. A change in another session can remain unseen until the next read.
+
+The private Product memory POST accepts `unfiled-review-notes`. The lookup dashboard requires the existing history and filing grants. Each read checks the original owner and session. The database selects the latest association revision before filtering and limiting the page to 20 results. The list returns references and revision numbers only. Opening a comment uses the separate original read. The filter cannot change an assignment or start work.
+
+The [filing journey](../../app/%28main%29/dearbuild/filing-owner-journey.browser.test.ts) checks seven filing revisions, including two removals and a lost reply. The [paging journey](../../app/%28main%29/dearbuild/saved-comments-pages.browser.test.ts) checks both directions at 390 and 1440 px. The [handler test](../../lib/build/review-history-api.db.test.ts) checks separate authors, foreign boundaries and disabled filing access. An empty list originally added an unnecessary keyboard stop. The filter now appears only when there are comments or the filter is active.
+
+The local candidate passed 90 checks with zero skips and focused strict TypeScript. Tests used offline Chrome, simulated sign-in and disposable PostgreSQL. Live access and production query performance remain unverified. Prisma retained its existing SetNull warning.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{filing-owner-journey,saved-comments-pages,saved-comments,review-note-filing,compare-owner-journey,delivery-history,filed-comments-owner-journey,filed-comments}.browser.test.ts lib/build/{review-history-api.db,feature-comments-api,feature-comments.db,review-note-history.db}.test.ts
+```
+
+### Inspect a filed comment
+
 Open **Saved comments**. Select the original and choose **Review filing**. A current feature can show two groups.
 
 - **Check guidance and requests** shows the approved decisions and related requests. For Import video, expand **Compare rule and result** when a current signed observation matches the exact decision and its original feedback. Use **Check again** after a release. The evidence describes one dated check.

@@ -68,6 +68,7 @@ test("phone keyboard opens comments on demand after a failed Workspace load and 
   await dialog(page).getByText("Loading recent comments…").waitFor();
   await reply(page, 2, 200, empty);
   await dialog(page).getByText("You have no saved comments for Studio Library.").waitFor();
+  assert.equal(await button(page,"Unfiled only").count(),0);
   await page.keyboard.press("Tab");
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Close");
   await page.keyboard.press("Shift+Tab");

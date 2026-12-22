@@ -5,7 +5,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import type { OwnerMemoryRequest } from "./product-memory-api";
 import { body, locationId, origin, reviewFixture } from "./review-authority.test.fixture";
-import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail, reviewNotePageFor, reviewNotePageRequest } from "./review-history-api";
+import { readReviewNoteRequest, recentReviewNotes, recentReviewNotesRequest, reviewNoteDetail, reviewNotePageFor, reviewNotePageRequest, unfiledNotesFor } from "./review-history-api";
 import { normalizeLibraryReviewNote } from "./review-note";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -21,6 +21,7 @@ const placement = { routeTemplate: page.routeTemplate, viewportClass: "narrow", 
 const original = { eventId: "abcdef01-2345-4678-9abc-000000000001", comment: "  Keep <b>Café</b> 📝\r\n ", goal: "\t保留我的笔记\n",
   selection: { kind: "element", placement } };
 const recent = { action: "recent-review-notes" } satisfies OwnerMemoryRequest;
+const unfiled = {action:"unfiled-review-notes",from:null} as const;
 const detail = { action: "read-review-note", eventId: original.eventId } satisfies OwnerMemoryRequest;
 const older = { action: "page-review-notes", direction: "older",
   boundary: { eventId: original.eventId, recordedAt: "2026-12-19T10:00:00.000Z" } } satisfies OwnerMemoryRequest;
@@ -252,6 +253,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
       await post(older,403);
       delete process.env[memory];
       process.env.DEARBUILD_OWNER_HISTORY_ENABLED = "1";
+      await post(unfiled,403);
       assert.equal((await index()).items[0].eventId,original.eventId);
       assert.equal((await read())?.comment,original.comment);
       await post({action:"suggest-review-note-features",eventId:original.eventId},403);
@@ -287,6 +289,13 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
     await db.buildReviewNote.create({ data: columns(foreign, "other") });
     assert.equal(await read(foreign), null);
     const foreignRow = await db.buildReviewNote.findFirstOrThrow({where:{eventId:foreign}});
+    const filter = async () => unfiledNotesFor(unfiled).parse(await post(unfiled))?.items.map(row=>row.eventId);
+    assert.deepEqual(await filter(),[original.eventId]);
+    for (const eventId of [foreign,randomUUID()]) {
+      assert.equal(await post({...unfiled,from:{direction:"older",boundary:{
+        eventId,recordedAt:foreignRow.recordedAt.toISOString()}}}),null);
+    }
+    await post({...unfiled,reviewerId:"private-admin"},400);
     assert.equal(await post({...older,boundary:{eventId:foreign,recordedAt:foreignRow.recordedAt.toISOString()}}),null);
     assert.equal(await post({...older,boundary:{eventId:randomUUID(),recordedAt:foreignRow.recordedAt.toISOString()}}),null);
     assert.equal(await read(randomUUID()), null);
@@ -297,6 +306,7 @@ test("owner history through middleware and POST on disposable PostgreSQL", { ski
       assert.equal(await read(), null);
       assert.equal((await read(foreign))?.comment, "Never list");
       assert.deepEqual((await index()).items.map(item => item.eventId), [foreign]);
+      assert.deepEqual(await filter(),[foreign]);
     } finally { Object.assign(session, saved); }
   });
 
