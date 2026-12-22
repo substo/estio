@@ -202,8 +202,12 @@ export async function exchange(db:PrismaClient, value:unknown) {
       requireAccess(used.n<p.daily_limit);
       const payload = b.operation==="negotiate" ? {generation:p.generation,capabilities:b.capabilities}
         : context ? {operation:b.operation,contextDigest} : b;
-      await tx.$executeRaw`INSERT INTO build_connection.entry(project,device,event,operation,digest,payload)
-        VALUES(${m.project},${m.device}::uuid,${m.event}::uuid,${b.operation},${digest},${JSON.stringify(payload)}::jsonb)`;
+      // Receipts belong to one device, but event IDs stay reserved across
+      // replacement and recovery. Reject a collision without returning IDs.
+      const inserted=await tx.$executeRaw`INSERT INTO build_connection.entry(project,device,event,operation,digest,payload)
+        VALUES(${m.project},${m.device}::uuid,${m.event}::uuid,${b.operation},${digest},${JSON.stringify(payload)}::jsonb)
+        ON CONFLICT (project,event) DO NOTHING`;
+      requireAccess(inserted===1);
     }
     return {version:1, event:m.event,operation:b.operation,
       ...(b.operation==="negotiate" ? {capabilities:b.capabilities} : {}),

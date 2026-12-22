@@ -179,8 +179,9 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   const login=token("alice");
   const ownerConsole=await authenticatedConsole(db,login);
   assert.equal((await ownerConsole({action:"list"})).kind,"list");
-  const freshKey=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).toString("base64");
-  await administer(db,first,"alice",{action:"pair",device:{harness:"t3",publicKey:freshKey,capabilities:["read-context"]}});
+  const previousKey=generateKeyPairSync("ed25519");
+  const previousDevice=await administer(db,first,"alice",{action:"pair",device:{harness:"t3",
+    publicKey:previousKey.publicKey.export({format:"der",type:"spki"}).toString("base64"),capabilities:["read-context"]}});
   const enabled=await administer(db,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false});
   assert.throws(()=>sql("-f","scripts/build/projects/recover.sql"),/disconnected clients/);
   pg("pg_dump",...socket,"-d","dearbuild_projects","--exclude-table-data=build_directory.login","-Fc","-f",dir+"/data.dump");
@@ -209,4 +210,42 @@ test("isolated onboarding, independent devices, signed receipts and revocation",
   assert.ok(opened.kind==="detail" && opened.detail.target?.name==="Current sources" && opened.detail.controls?.paused);
   assert.deepEqual(opened.detail.history,before);
   await assert.rejects(recovered({action:"open",project:second}));
+
+  // Resume only the checked project. A replacement gets new grants, never
+  // the old device's receipt, even with its project, event and exact body.
+  const restored=await connectProjects("connector",dir,55439);
+  t.after(()=>restored.$disconnect());
+  const key=generateKeyPairSync("ed25519");
+  const capabilities=["read-guidance","register-work","receive-event"] as const;
+  const replacement=await administer(reopened,first,"alice",{action:"pair",device:{harness:"t3",capabilities:[...capabilities],
+    publicKey:key.publicKey.export({format:"der",type:"spki"}).toString("base64")}});
+  const resumed=await administer(reopened,first,"alice",{action:"policy",dailyLimit:3,retentionDays:3,paused:false});
+  assert.notEqual(resumed.generation,enabled.generation);
+  const submit=(body:object, negotiation:string|null, event:string=randomUUID(), old=false)=>{
+    const message={version:1,project:first,repository:a.draft.repository,harness:"t3",
+      device:old?previousDevice.device:replacement.device,generation:resumed.generation,negotiation,
+      event,issued:Date.now(),body};
+    return exchange(restored,{message,signature:sign(null,signingBytes(message),old?previousKey.privateKey:key.privateKey).toString("base64url")});
+  };
+  await assert.rejects(submit({operation:"negotiate",capabilities:["read-context"]},null,randomUUID(),true),/Connection unavailable/);
+  const fresh=(await submit({operation:"negotiate",capabilities},null)).event;
+  const guide=await submit({operation:"read-guidance",feature:featureId,version:3},fresh);
+  assert.deepEqual(guide.guidance,{feature:featureId,version:3,number:2,status:"current",
+    decision:{rule:"Keep one source and all notes",reason:"Protect notes",source:"Project interview 2"}});
+  const work={operation:"register-work",thread:"same-thread",outcome:"Check Library"};
+  await assert.rejects(submit(work,fresh,sharedWork),/Connection unavailable/);
+  await assert.rejects(submit({operation:"receive-event",work:sharedWork,feedback:"Reopen"},fresh),/Connection unavailable/);
+  assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE operation='register-work'"),"2");
+  assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE project='"+first+"' AND event='"+sharedWork+"' AND payload IS NULL"),"1");
+  // Only a distinct owner request justifies a new event after recovery.
+  const followup={...work,outcome:"Verify retained notes"};
+  const event=randomUUID();
+  const next=await submit(followup,fresh,event);
+  assert.equal(next.event,event);
+  assert.deepEqual(await submit(followup,fresh,event),next);
+  assert.equal(count("SELECT count(*) FROM build_connection.entry WHERE operation='register-work'"),"3");
+  assert.equal(count("SELECT count(*) FROM build_connection.profile WHERE NOT paused"),"1");
+  assert.deepEqual((await readProject(reopened,"alice",first,undefined,featureId)).history,before);
+  await administer(reopened,first,"alice",{action:"disconnect"});
+  await assert.rejects(submit(followup,fresh,event),/Connection unavailable/);
 });
