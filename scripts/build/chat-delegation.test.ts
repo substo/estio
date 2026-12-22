@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { watchDelegation } from "./chat-delegation";
 
-const target={projectId:"project",thread:"root",branch:"branch",checkout:"/test",model:"gpt-6.2-sol"};
+const target={projectId:"project",thread:"root",branch:"branch",checkout:"/test",model:"gpt-6.2-sol",route:"sol-medium" as const};
 const at=(n:number)=>new Date(1000*n).toISOString();
 const parent={threadId:target.thread,projectId:target.projectId,parentThreadId:null,latestRunId:"turn",status:"completed",activeRunId:null};
 const child={...parent,parentThreadId:target.thread,threadId:"child",relationshipToParent:"subagent",model:target.model,
@@ -10,7 +10,8 @@ const child={...parent,parentThreadId:target.thread,threadId:"child",relationshi
   branch:target.branch, worktreePath:target.checkout, archived:false, pendingRequestCount:0,runCount:1,latestRunId:"child-run"};
 const run={runId:"child-run",model:target.model,executedModel:target.model,providerInstanceId:"codex",status:"completed",
   requestedAt:at(3),completedAt:at(4)};
-async function observe(override:{listed?:object;detail?:object;actual?:object;previous?:boolean;multiple?:boolean;changed?:boolean;partial?:boolean}={}) {
+async function observe(override:{listed?:object;detail?:object;actual?:object;previous?:boolean;multiple?:boolean;changed?:boolean;partial?:boolean;
+  config?:object; nested?:boolean; unrelated?:boolean}={}) {
   let phase=0;
   let reads=0;
   const verify=await watchDelegation(target,async(name,args)=>{
@@ -18,9 +19,20 @@ async function observe(override:{listed?:object;detail?:object;actual?:object;pr
       assert.equal(args.includeSubagents,true);
       assert.equal(args.projectId,target.projectId);
       const rows:object[]=[parent,{...child,parentThreadId:"other",threadId:"unrelated"}];
-      if(phase++ || override.previous)rows.push({...child,...override.listed});
+      if(args.cursor===0)phase++;
+      if(phase>1 || override.previous)rows.push({...child,...override.listed});
       if(phase>1 && override.multiple)rows.push({...child,threadId:"another"});
+      if(phase>1 && (override.nested || override.unrelated)){
+        rows.unshift({...child,threadId:"grandchild",parentThreadId:override.nested?"child":"unrelated"});
+        return args.cursor===0 ? {threads:rows.slice(0,1),total:rows.length,nextCursor:1}
+          : {threads:rows.slice(1),total:rows.length,nextCursor:null};
+      }
       return {threads:rows,nextCursor:override.partial?100:null};
+    }
+    if(name==="t3_thread_configure") {
+      assert.deepEqual(args,{threadId:"child"});
+      return override.config ?? {threadId:"child",runtimeMode:"approval-required",interactionMode:"default",
+        modelSelection:{model:target.model,instanceId:"codex",options:{reasoningEffort:"medium"}}};
     }
     assert.equal(name,"t3_thread_read");
     assert.equal(args.maxCharsPerItem,1);
@@ -32,6 +44,19 @@ async function observe(override:{listed?:object;detail?:object;actual?:object;pr
   });
   return {value:await verify("turn"),reads};
 }
+test("a delegated result needs the planned reasoning setting on the exact child",async()=>{
+  const config={threadId:"child",runtimeMode:"approval-required",interactionMode:"default",
+    modelSelection:{model:target.model,instanceId:"codex",options:[{id:"reasoningEffort",value:"medium"}]}};
+  assert.equal((await observe({config})).value,"confirmed");
+  for (const bad of [{sequence:2},{...config,threadId:target.thread},{...config,runtimeMode:"full-access"},
+    {...config,modelSelection:{...config.modelSelection,options:{reasoningEffort:"high"}}},
+    {...config,modelSelection:{...config.modelSelection,options:[]}}])
+    assert.equal((await observe({config:bad})).value,"unconfirmed");
+});
+test("a fresh child cannot delegate again, even if the nested thread appears first",async()=>{
+  assert.equal((await observe({unrelated:true})).value,"confirmed");
+  assert.deepEqual(await observe({nested:true}),{value:"unconfirmed",reads:0});
+});
 test("a fresh direct child must report the planned model in the same checkout and parent run",async()=>{
   assert.deepEqual(await observe(),{value:"confirmed",reads:2});
   for(const listed of [{parentThreadId:"other"},{projectId:"other"},{relationshipToParent:"fork"},{model:"other"},

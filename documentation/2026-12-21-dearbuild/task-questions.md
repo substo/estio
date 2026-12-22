@@ -332,14 +332,24 @@ The [relay](../../scripts/build/owner-chat-bridge.ts) can observe a question whi
 
 - The approved step requires one implementation subagent or an independent reviewer. The main conversation is still on the same run in the task checkout.
 - The [parent observation](../../scripts/build/chat-delegation.ts) shows one explicitly awaited child and no competing owner request. A complete inventory contains exactly one new direct child since the Mac sent this step.
-- The child belongs to the same project, model, branch and checkout. It runs under supervision. Its first run is waiting. The start times match the active parent run.
+- The child belongs to the same project, model, branch and checkout. Its Mac access matches the parent. Its first run is waiting. The start times match the active parent run.
 - All pending requests on that child are ordinary questions. The relay withholds the form when a permission, unsupported field, secret request or read-only child is present.
 
 The [response check](../../scripts/build/chat-inquiry.ts) repeats the parent, inventory, child and form checks before responding. It checks the original assignment and question reference. The reference covers both runs and the question. No private T3 identifiers or option values are needed by the browser. The answer must reach the send check within 45 seconds of requesting the receipt and before the original run deadline. The relay records the attempt before sending. Losing the response does not trigger a repeat. The main task still needs separate completion evidence.
 
 If there is no supported form, **Copy thread title** copies the DearBuild conversation title only. Search for that title in T3 Code. A native permission stays in T3 Code. The Mac cannot approve a permission on the owner's behalf. A host that omits the awaited child or current run evidence cannot offer the child question. A wait alone does not establish that a permission is pending.
 
-The change uses the current heartbeat format and the existing pending-question operation. Install the updated relay only after the [web and Mac checks](relay-rollout.md). Keep the original credentials and supervised runtime. No extra scopes or migrations are required for these questions.
+The change uses the current heartbeat format and the existing pending-question operation. Install the updated relay only after the [web and Mac checks](relay-rollout.md). Keep the original credentials and approved access mode. No extra scopes or migrations are required for these questions.
+
+### Check the approved subagent settings
+
+The local relay candidate reads the assigned thread settings before it reads a question, sends an answer or accepts a result. It calls `t3_thread_configure` with the thread ID alone. It never changes the child's configuration. It checks the provider, model, reasoning level, interaction mode and Mac access against the saved assignment. The project list must show one new direct child and no further delegation by that child. A nested thread can appear on an earlier page.
+
+If these checks fail, the relay withholds the question or answer. An unconfirmed result stops automatic progress, including a push after independent verification. Review the work already done before requesting a fresh plan.
+
+T3 reports the selected reasoning level and the model that ran. These observations cannot establish the actual reasoning effort or exclude work outside the project inventory. No live child ran during this test. Earlier receipts retain their original meaning.
+
+Four tests reproduced the previous behavior. The corrected candidate passed all 65 checks in 21 files with zero skips. Tests used offline Chrome, disposable PostgreSQL and simulated T3 responses. They covered restart under both Mac access modes, a changed reasoning level before a reply, nested work across pages and the automatic push stop. Strict TypeScript passed on 122 inputs and their imports. The relay bundle built successfully. The private test copy included the separate Home shortcut at `a2b2652f4`.
 
 ### Local verification
 

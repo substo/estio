@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { inspectDelegatedInquiry, inspectInquiry, runningInputPending } from "./chat-inquiry";
 
-const target={thread:"thread",run:"run",model:"gpt-6.2-sol",count:2,projectId:"project",checkout:"/path",turn:"turn",branch:"branch"};
+const target={thread:"thread",run:"run",model:"gpt-6.2-sol",route:"sol-medium" as const,count:2,projectId:"project",checkout:"/path",turn:"turn",branch:"branch"};
 const thread={threadId:target.thread,projectId:target.projectId,model:target.model,providerInstanceId:"codex",
   activeRunId:target.run,latestRunId:target.run,worktreePath:target.checkout,branch:target.branch,runCount:target.count,
   parentThreadId:null,status:"waiting",settled:false,archived:false,snoozed:false,runtimeMode:"approval-required",
@@ -165,11 +165,17 @@ function delegatedFixture() {
   const child={...thread,threadId:"child",parentThreadId:target.thread,createdBy:"agent",createdAt:at(2),
     relationshipToParent:"subagent",activeRunId:"child-run",latestRunId:"child-run",runCount:1};
   const run={runId:"child-run",providerInstanceId:"codex",model:target.model,status:"waiting",requestedAt:at(3),completedAt:null};
-  const state={parent,child,task,run,additional:false,partial:false,writes:0,reads:0,lose:false};
+  const state={parent,child,task,run,additional:false,partial:false,writes:0,reads:0,lose:false,effort:"medium",nested:false};
   const open=(baseline:string[]=[],role:"implementation"|"verification"="implementation")=>inspectDelegatedInquiry(target,async(name,args)=>{
     if(name==="t3_thread_list"){
       const threads=[parent,child,...state.additional?[{...child,threadId:"extra"}]:[]];
+      if(state.nested) threads.push({...child,parentThreadId:"child",threadId:"nested"});
       return {threads,total:threads.length+Number(state.partial),nextCursor:null};
+    }
+    if(name==="t3_thread_configure") {
+      assert.deepEqual(args,{threadId:"child"});
+      return {threadId:"child",runtimeMode:child.runtimeMode,interactionMode:"default",
+        modelSelection:{instanceId:"codex",model:target.model,options:{reasoningEffort:state.effort}}};
     }
     if(name==="t3_thread_read"){
       assert.equal(args.maxCharsPerItem,1);
@@ -240,8 +246,18 @@ test("a question from the one awaited agent stays on its exact child and never g
   assert.equal(state.reads,0);
 });
 
+test("child settings and nested work are checked before reading a private question",async()=>{
+  const {open,state}=delegatedFixture();
+  state.effort="low";
+  assert.equal((await open())?.question,undefined);
+  state.effort="medium";
+  state.nested=true;
+  assert.equal((await open())?.question,undefined);
+  assert.equal(state.reads,0);
+});
+
 test("recheck the parent, child, question and response deadline before releasing any answer",async()=>{
-  for(const change of ["parent","assignment","old","extra","approval","model","expired","lost"]){
+  for(const change of ["parent","assignment","old","extra","approval","model","effort","nested","expired","lost"]){
     const {open,state}=delegatedFixture();
     const item=(await open())?.question;
     assert.ok(item);
@@ -252,6 +268,8 @@ test("recheck the parent, child, question and response deadline before releasing
     if(change==="extra") state.additional=true;
     if(change==="approval") state.child.pendingRequestCount=2;
     if(change==="model") Object.assign(state.run,{executedModel:"other"});
+    if(change==="effort") state.effort="high";
+    if(change==="nested") state.nested=true;
     if(change==="lost"){
       state.lose=true;
       await assert.rejects(item.respond(receipt),/Reply lost/);

@@ -466,7 +466,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
         // Only the approved delegated step can surface a child request.
         const child=!direct && !pending && result.runId===run && w && needsChild(w) && running.children &&
           (waiting || result.status==="running")
-          ? await inspectDelegatedInquiry(target,call,running.children,w.stage==="verify"?"verification":"implementation")
+          ? await inspectDelegatedInquiry({...target,route:w.route},call,running.children,w.stage==="verify"?"verification":"implementation")
           : undefined;
         const question=direct ?? child?.question;
         // Include transport and metadata checks in the local grant lifetime.
@@ -508,7 +508,7 @@ async function followRun(config:Connection,call:Call,relay:Relay,running:ActiveC
       break;
     }
     const confirmChild=w && needsChild(w) ? await watchDelegation({
-      runtimeMode:running.runtimeMode,projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,
+      runtimeMode:running.runtimeMode,projectId:project.projectId,thread,branch:start.branch,checkout:project.checkout,model:task.model,route:w.route,
     },call,running.children) : undefined;
     const delegation=await confirmChild?.(run);
     const finalRead=resultReader(call,()=>{ preserve=!!active; });

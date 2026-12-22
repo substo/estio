@@ -78,7 +78,7 @@ export function TaskReport({ w, change, outdated, comparison, retryFullRequest }
         <p>{w.modelReported ? "The completed run reports the same model as this step." :
           "This task record has no confirmation of the model that ran."} The reasoning level shows the requested setting.</p>
       </details>
-      {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent with the planned model. Further steps stopped. Request a revised plan.</p>}
+      {missingChildEvidence(w) && <p role="alert">T3 could not confirm a fresh subagent working alone with the planned model settings. Further steps stopped. Request a revised plan.</p>}
       {w.delegation==="confirmed" && <p className="text-form-muted">{w.stage==="verify"?"Fresh reviewer":"Subagent"} · T3 confirmed the model</p>}
       {w.declined && <strong>{!result.ok ? "Request closed. The conversation stays in Chats." :
         w.revising ? "Revised plan declined. Earlier work stays in this chat." : "Plan declined. No changes started."}</strong>}

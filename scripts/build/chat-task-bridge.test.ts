@@ -93,6 +93,9 @@ test("Automatic work follows only the approved sequence and stops at release or 
   assert.equal(review.route,"astra-low");
   assert.deepEqual(requiredRoutes(review),["astra-low"]);
   assert.equal(nextCommand({...review,result:{...response,ok:false}}),undefined);
+  const independent:Workflow={...review,options:{...review.options,independent:true},result:response};
+  assert.equal(nextCommand({...independent,delegation:"unconfirmed"}),undefined);
+  assert.equal(nextCommand({...independent,delegation:"confirmed"})?.stage,"push");
   const push = advance(nextCommand({...review,result:response})!,{...review,result:response},true);
   assert.equal(push.stage,"push");
   assert.deepEqual([prior,step,second,review,push,advance(nextCommand({...push,result:response})!,{...push,result:response})]
@@ -256,7 +259,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
   let task: Assignment;
   let remote:ReturnType<typeof offlineTaskRef> | undefined;
   const logs:string[]=[];
-  let waiting=false, replies=0, childReplies=0;
+  let waiting=false, replies=0, childReplies=0, childSettings=0;
   let pending=["private-second","private-request"];
   const offered=new Set<string>();
   async function call(tool:string,args:Record<string,unknown>) {
@@ -285,6 +288,11 @@ test("One isolated task across models, delegated work and restart in " + runtime
         return {threadId,projectId,runId:null};
       case "t3_thread_list":return {threads:args.includeSubagents && count===3 ? [thread,asking?waitingChild:child] : [thread],nextCursor:null};
       case "t3_thread_configure":
+        if(args.threadId==="child") {
+          assert.deepEqual(args,{threadId:"child"});
+          childSettings++;
+          return {...child,modelSelection:selected};
+        }
         assert.equal(args.threadId,threadId);
         if(args.modelSelection) {
           selected=args.modelSelection as typeof selected;
@@ -556,6 +564,7 @@ test("One isolated task across models, delegated work and restart in " + runtime
   assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
   assert.equal(replies,2);
   assert.equal(childReplies,1);
+  assert.equal(childSettings,3,"check before reading, answering and accepting delegated work");
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
   // A prior run can report completion while background work is still active.

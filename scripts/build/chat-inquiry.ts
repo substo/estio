@@ -2,7 +2,8 @@ import { boundMode, taskMode, type BoundMode } from "./chat-access";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { inquiryAnswers, inquiryOffer, validAnswers } from "../../lib/build/chat-inquiry";
-import { settledWork, waitingDelegate } from "./chat-delegation";
+import type { Route } from "../../lib/build/chat-task";
+import { settledWork, verifyChildSelection, waitingDelegate } from "./chat-delegation";
 
 type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
 type Target = BoundMode & {
@@ -10,7 +11,7 @@ type Target = BoundMode & {
   checkout:string; projectId:string; turn:string; askOnly?:true;
 };
 type Delegated = {
-  role:"implementation"|"verification"; baseline:string[];
+  role:"implementation"|"verification"; baseline:string[]; route:Route;
   binding:NonNullable<Awaited<ReturnType<typeof waitingDelegate>>>;
 };
 
@@ -97,6 +98,7 @@ async function observe(target:Target, call:Call, child?:Delegated) {
   // may already have received an answer. The receipt binds to this ID only.
   const ids=t.pendingQuestionRequestIds;
   if (ids.length!==t.pendingRequestCount || new Set(ids).size!==ids.length) return;
+  if (child) await verifyChildSelection(target,call,threadId,child.route);
   const [requestId]=[...ids].sort();
   const entry=inquiry.parse(await call("t3_pending_request",{action:"read",threadId,requestId}));
   if(entry.requestId!==requestId || new Set(entry.questions.map(q=>q.id)).size!==entry.questions.length) return;
@@ -126,12 +128,12 @@ export async function inspectInquiry(target:Target,call:Call) {
   return inspect(target,call);
 }
 
-export async function inspectDelegatedInquiry(target:Target,call:Call,baseline:string[],role:Delegated["role"]) {
+export async function inspectDelegatedInquiry(target:Target & {route:Route},call:Call,baseline:string[],role:Delegated["role"]) {
   if(target.askOnly) return;
   const binding=await waitingDelegate(target,call,baseline).catch(()=>undefined);
   if(!binding) return;
   // A native permission or unsupported question must stay in T3.
-  return {question:binding.readOnly || binding.noticeOnly?undefined:await inspect(target,call,{role,baseline,binding})};
+  return {question:binding.readOnly || binding.noticeOnly?undefined:await inspect(target,call,{role,baseline,binding,route:target.route})};
 }
 
 async function inspect(target:Target,call:Call,child?:Delegated) {

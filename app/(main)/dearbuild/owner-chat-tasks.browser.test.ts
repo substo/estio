@@ -4,7 +4,7 @@ import { taskWorkspace } from "./owner-task.test.fixture";
 import { chatSnapshot } from "@/lib/build/owner-chat-api";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { defaults, needsChild, reportText, routeIds, type Report } from "@/lib/build/chat-task";
+import { defaults, needsChild, reportText, routeIds, routes, type Report } from "@/lib/build/chat-task";
 import { inspectDelegatedInquiry, inspectInquiry } from "../../../scripts/build/chat-inquiry";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -225,7 +225,9 @@ test("Plan approval, same-thread execution, verification, release gate and autom
     }
     if(thread==="fixture-thread" && stage==="implement" && needsChild(ticket.workflow)){
       assert.match(prompt,/return blocking product questions to you for DearBuild/);
-      const target={thread,turn:id,model:ticket.model,count:4,projectId:"project",run:"parent-run",checkout:"/path",branch:"branch"};
+      const route=routeIds.find(id=>id===ticket.workflow.route);
+      assert.ok(route);
+      const target={thread,turn:id,model:ticket.model,route,count:4,projectId:"project",run:"parent-run",checkout:"/path",branch:"branch"};
       const parent={threadId:thread,projectId:"project",model:ticket.model,providerInstanceId:"codex",
         activeRunId:target.run,latestRunId:target.run,worktreePath:target.checkout,branch:target.branch,runCount:4,
         parentThreadId:null,status:"running",settled:false,archived:false,snoozed:false,runtimeMode:"approval-required",
@@ -236,6 +238,10 @@ test("Plan approval, same-thread execution, verification, release gate and autom
       let delivered=0;
       const item=(await inspectDelegatedInquiry(target,async(name,args)=>{
         if(name==="t3_thread_list") return {threads:[parent,child],nextCursor:null,total:2};
+        if(name==="t3_thread_configure"){
+          assert.deepEqual(args,{threadId:child.threadId});
+          return {...child,modelSelection:{model:child.model,instanceId:"codex",options:{reasoningEffort:routes[target.route][1]}}};
+        }
         if(name==="t3_thread_read"){
           const owner=args.threadId===thread;
           const current=owner?{...parent,pendingBackgroundTasks:[{kind:"subagent",taskId:"assignment",childThreadId:"private-child",awaited:true}]}:child;

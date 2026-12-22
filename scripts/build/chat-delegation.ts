@@ -1,8 +1,18 @@
 import { boundMode, taskMode, type BoundMode } from "./chat-access";
+import { verifySelection } from "./chat-task-bridge";
+import { routes, type Route } from "../../lib/build/chat-task";
 import { z } from "zod";
 
 type Call = (tool:string, args:Record<string,unknown>)=>Promise<unknown>;
 type Target = BoundMode & {projectId:string; thread:string; branch:string; checkout:string; model:string};
+
+// Use only after binding a single child to this project, task and checkout.
+// Check the selected settings without changing them. The run separately
+// reports the executed model, but cannot prove actual reasoning effort.
+export async function verifyChildSelection(target:Target, call:Call, thread:string, route:Route) {
+  if (routes[route][0]!==target.model || thread===target.thread) throw Error("Unexpected delegated model or thread");
+  await verifySelection(call,thread,route,false,boundMode(target));
+}
 const id=z.string().min(1).max(500).regex(/^[^\s\x00-\x1f]+$/);
 const stamp=z.string().datetime({offset:true}).transform(s=>Date.parse(s));
 const page=z.object({
@@ -36,11 +46,13 @@ const child=z.object({
 });
 
 // Use an exhaustive project list. Never interpret a partial or unstable page
-// as evidence that the reviewer was fresh. Retain only direct child metadata.
+// as evidence that the reviewer was fresh. A nested thread may appear on
+// an earlier page than its parent. Never fetch its messages.
 async function children(target:Target, call:Call) {
   let cursor:number|null=0;
   let total:number|undefined;
   const found=new Map<string,unknown>();
+  const parents=new Set<string>();
   const seen=new Set<string>();
   for (let i=0; i<20 && cursor!==null; i++) {
     const data:z.infer<typeof page>=page.parse(await call("t3_thread_list",{
@@ -51,17 +63,18 @@ async function children(target:Target, call:Call) {
     for (const row of data.threads) {
       if(seen.has(row.threadId) || row.projectId!==target.projectId) throw Error();
       seen.add(row.threadId);
+      if(row.parentThreadId) parents.add(row.parentThreadId);
       if(row.parentThreadId===target.thread) found.set(row.threadId,row);
     }
     if(data.nextCursor!==null && data.nextCursor<=cursor) throw Error();
     cursor=data.nextCursor;
   }
   if(cursor!==null || (total!==undefined && seen.size!==total) || !seen.has(target.thread)) throw Error();
-  return found;
+  return {found,parents};
 }
 
 export async function delegationBaseline(target:Target,call:Call) {
-  return children(target,call).then(rows=>[...rows.keys()],()=>null);
+  return children(target,call).then(({found})=>[...found.keys()],()=>null);
 }
 
 // A waiting child is not completion evidence. Only inspect a child the
@@ -102,8 +115,8 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
       span.model!==target.model) return;
   const [{childThreadId,taskId}]=p.pendingBackgroundTasks;
   if(childThreadId===target.thread || baseline.includes(childThreadId)) return;
-  const current=await children(target,call);
-  if(current.size!==baseline.length+1 || new Set(baseline).size!==baseline.length ||
+  const {found:current,parents}=await children(target,call);
+  if(parents.has(childThreadId) || current.size!==baseline.length+1 || new Set(baseline).size!==baseline.length ||
     !baseline.every(key=>current.has(key))) return;
   const row=childWithInput.parse(current.get(childThreadId));
   if(row.runtimeMode!==boundMode(target) || row.model!==target.model || row.createdAt<span.requestedAt || row.latestRunId===target.run) return;
@@ -123,15 +136,15 @@ export async function waitingDelegate(target:Target & {run:string;count:number},
     ...(row.status==="running"?{noticeOnly:true}:{})};
 }
 
-export async function watchDelegation(target:Target,call:Call,baseline?:string[]|null) {
+export async function watchDelegation(target:Target & {route:Route},call:Call,baseline?:string[]|null) {
   const ids = baseline === undefined ? await delegationBaseline(target,call) : baseline;
   const prior = ids && new Set(ids);
   return async (run:string):Promise<"confirmed"|"unconfirmed">=>{
     if(!prior) return "unconfirmed";
     try {
-      const current=await children(target,call);
+      const {found:current,parents}=await children(target,call);
       const added=[...current].filter(([key])=>!prior.has(key));
-      if(added.length!==1 || prior.size+1!==current.size) return "unconfirmed";
+      if(added.length!==1 || prior.size+1!==current.size || parents.has(added[0][0])) return "unconfirmed";
       const listed=assigned.parse(added[0][1]);
       if(listed.runtimeMode!==boundMode(target) || listed.model!==target.model || listed.threadId===target.thread || listed.latestRunId===run) return "unconfirmed";
       // Do not request a child result until its exact project and parent are
@@ -143,6 +156,7 @@ export async function watchDelegation(target:Target,call:Call,baseline?:string[]
         t.createdAt!==listed.createdAt || t.latestRunId!==listed.latestRunId || t.model!==target.model ||
         t.branch!==target.branch || t.worktreePath!==target.checkout || r.runId!==t.latestRunId ||
         r.model!==target.model || r.executedModel!==target.model) return "unconfirmed";
+      await verifyChildSelection(target,call,t.threadId,target.route);
       const parent=z.object({
         thread:z.object({...settledWork,threadId:id,projectId:id,latestRunId:id,activeRunId:z.null(),status:z.literal("completed")}),
         recentRuns:z.tuple([executed.omit({executedModel:true})])
