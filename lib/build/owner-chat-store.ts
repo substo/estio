@@ -119,7 +119,7 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
   if (!w.result?.ok) return attention(w.stage === "verify" ? "Check failed · Review findings" : "Check the stopped task");
   if (w.stage === "ship") {
     if (w.head && wasPublished?.(w.head)) return {state:"done", label:"Published"};
-    if (follow && wasPublished) return {state:"running", label:"Awaiting publication"};
+    if (follow) return {state:"running", label:wasPublished ? "Awaiting publication" : "Checking publication", awaitingPublication:true};
     return {state:"done",label:"Release requested"};
   }
   if (w.stage === "push") return attention("Review deployment request");

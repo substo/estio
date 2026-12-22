@@ -16,7 +16,7 @@ const firstQuestion = "  How should we handle a repeated video URL?\nKeep the or
 let fixture: ReturnType<typeof prepareWorkspace> | undefined;
 after(async () => { await (await fixture)?.browser.close(); });
 
-async function openChat(t: TestContext, width: number) {
+async function openChat(t: TestContext, width: number, navigation = false) {
   const { browser, css, js } = await (fixture ??= prepareWorkspace({
     launch: { channel: "chrome", args: ["--disable-background-networking"] },
     contents: `
@@ -27,6 +27,7 @@ async function openChat(t: TestContext, width: number) {
       import { OwnerChat } from "./app/(main)/dearbuild/owner-chat";
       function App() {
         const [view, setView] = useState("home");
+        const navigate = window.location.hash === "#with-navigation" ? setView : undefined;
         const [app, setApp] = useState();
         const [draft, setDraft] = useState("");
         const [product, setProduct] = useState(${JSON.stringify(product)});
@@ -39,7 +40,7 @@ async function openChat(t: TestContext, width: number) {
             </select></label>
             <button onClick={() => setProduct({ ...product, id: "other-context" })}>Change product</button>
           </nav>
-          <OwnerChat view={view} app={app} draft={draft} setDraft={setDraft} product={product} />
+          <OwnerChat navigate={navigate} view={view} app={app} draft={draft} setDraft={setDraft} product={product} />
         </FormScope>;
       }
       createRoot(document.querySelector("#root")).render(
@@ -75,7 +76,7 @@ async function openChat(t: TestContext, width: number) {
     }
   });
   await page.clock.install();
-  await page.goto(origin + "/dearbuild");
+  await page.goto(origin + "/dearbuild" + (navigation ? "#with-navigation" : ""));
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   let index = 0;
   async function next<T extends ChatRequest["action"]>(action: T) {
@@ -387,6 +388,40 @@ test("the phone recovers a dropped status read and rechecks access on return wit
   assert.equal(await question.count(), 0);
   assert.equal(await page.getByText("Another device continued").count(), 0);
   assert.equal(count(), 6);
+});
+
+test("Home follows a release after reload and shows its outcome without sending a task", async t => {
+  const { page, button, next, count } = await openChat(t, 390, true);
+  const input:Send={action:"send", threadId:crypto.randomUUID(), turnId:crypto.randomUUID(),
+    question:"Review the platform", model:models[0], app:"estio", product:null, previous:null};
+  const item = snapshot(input).threads[0];
+  const change = { thread:item.id, app:input.app, at:timestamp, revision:"a".repeat(40),
+    what:"Mobile layout", why:"Keep headings visible", how:"Group related fields", checks:"Phone and desktop" };
+  const pending:ChatSnapshot = { ...snapshot(), routes:["sol-high"],
+    threads:[{...item,task:{state:"running",label:"Awaiting publication",awaitingPublication:true}}],
+    changes:[] };
+  await (await next("list")).send(pending);
+  const active = page.getByRole("region",{name:"Active tasks"});
+  await active.getByText("Awaiting publication").waitFor();
+  const question = page.getByRole("textbox",{name:"Question",exact:true});
+  await question.fill("Keep my unsent question");
+  await page.clock.runFor(61_000);
+  await (await next("list")).send({...pending,
+    threads:[{...item,task:{state:"done",label:"Published"}}],
+    changes:[{...change,state:"published",publishedIn:"b".repeat(40),serving:true}] });
+  const published = button(/Published · Video import plan/);
+  await published.waitFor();
+  assert.equal(await active.count(),0);
+  assert.equal(await question.inputValue(),"Keep my unsent question");
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  await page.clock.runFor(180_000);
+  assert.equal(count(),2);
+  await published.press("Enter");
+  const read = await next("read");
+  assert.equal(read.input.threadId,item.id);
+  await read.fail(403);
+  await page.getByRole("alert").getByText("DearBuild access denied").waitFor();
+  assert.equal(count(),3);
 });
 
 async function openHandoff(t: TestContext) {

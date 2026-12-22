@@ -533,7 +533,7 @@ export function OwnerChat({ planning, cancelPlanning, recheckPlanning, visible =
           <button key={t.id} type="button" disabled={!!session.busy}
             className="max-w-56 truncate rounded-full bg-form-soft px-3 py-1.5 text-left hover:underline"
             onClick={() => { focusDetail.current = true; setSelection(t); navigate("chats"); void session.read(t.id); }}>
-            {t.title}
+            {t.task?.state === "done" && <span className="font-medium">{t.task.label} · </span>}{t.title}
           </button>)}
       </div>}
     {homeLatest && homeThread && <div className="space-y-2 border-t border-form-line pt-4">

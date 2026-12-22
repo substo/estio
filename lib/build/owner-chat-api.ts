@@ -105,7 +105,9 @@ const summary = z.object({
   productRevision: chatProduct.shape.revision.optional(),
   askWaiting:z.enum(["answer","native","submitted"]).optional(),
   id: uuid, title: z.string().min(1).max(200), app: edition, productId: id.nullable(),
-  task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]) }).strict().optional(),
+  task: z.object({ label: prose(100), state: z.enum(["attention","running","done"]),
+    awaitingPublication: z.literal(true).optional(),
+  }).strict().refine(task => !task.awaitingPublication || task.state === "running").optional(),
   model: chatModel, updated: z.string().datetime(),
 }).strict().refine(row => !row.productRevision || !!row.productId);
 const change = z.object({

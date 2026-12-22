@@ -112,10 +112,19 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const apply = useCallback((data: ChatSnapshot, id?: string) => {
     if (data.preferences) setDefaults(data.preferences);
     // An authorized pending read intentionally omits the release graph.
-    // Carry only the last list for this same authorized conversation.
-    setSnapshot(previous => data.routes && !data.changes && data.thread && isOngoing(data.thread.turns.at(-1)) &&
-        previous?.changes && previous.threads.some(t=>t.id===data.thread!.id)
-      ? {...data,changes:previous.changes,releaseHistoryPartial:previous.releaseHistoryPartial} : data);
+    // Keep the last publication status for unchanged handoffs while the
+    // Mac works on another task. Never carry a missing summary forward.
+    setSnapshot(previous => {
+      if (!data.routes || data.changes || !data.thread || !isOngoing(data.thread.turns.at(-1)) ||
+          !previous?.changes || !previous.threads.some(t=>t.id===data.thread!.id)) return data;
+      const threads = data.threads.map(row => {
+        if (!row.task?.awaitingPublication) return row;
+        const prior = previous.threads.find(t => t.id === row.id && t.updated === row.updated && t.app === row.app);
+        return prior?.task && (prior.task.awaitingPublication || prior.task.state === "done")
+          ? {...row,task:prior.task} : row;
+      });
+      return {...data,threads,changes:previous.changes,releaseHistoryPartial:previous.releaseHistoryPartial};
+    });
     setAvailability("ready");
     if (id) {
       setInterrupted(current => current === id ? undefined : current);
@@ -481,8 +490,12 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
     ? {thread:detail.id, turn:last.id, head, status:last.status} : undefined;
   const requested = releaseView && releaseView !== "task" && snapshot?.changes?.find(change =>
     change.state === "requested" && change.thread && (releaseView === "all" || change.app === releaseView));
+  // An older request can be outside the latest 24 changes.
+  const awaiting = releaseView && releaseView !== "task" && snapshot?.threads.find(t =>
+    t.task?.awaitingPublication && (releaseView === "all" || t.app === releaseView));
   const follow = !watch && !recovery && availability === "ready" && snapshot?.routes ?
-    target ? target.thread + "/" + target.turn : requested ? releaseView + "/" + requested.thread + "/" + requested.revision : undefined
+    target ? target.thread + "/" + target.turn : requested ? releaseView + "/" + requested.thread + "/" + requested.revision :
+      awaiting ? releaseView + "/" + awaiting.id : undefined
     : undefined;
   const followThread = target?.thread, followTurn = target?.turn, followHead = target?.head, followStatus = target?.status;
   useEffect(() => {

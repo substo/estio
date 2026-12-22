@@ -464,6 +464,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
     const pending=await active();
     assert.equal(pending.threads[0]?.id,id);
     assert.equal(pending.threads[0]?.task?.state,"running");
+    assert.equal(pending.threads[0]?.task?.awaitingPublication,true);
     assert.equal(pending.busy,undefined);
     assert.equal((await active("v2")).threads.length,0);
     const reopened=await session(390);
