@@ -94,3 +94,9 @@ The runner removed the archive and database. The build skipped type validation a
 The isolated build of `ecc9d1e82` generated all 103 static pages. The temporary listener enabled the [joint rule review](task-questions.md#review-shared-and-edition-rules-together) switch. Anonymous requests for a task read and a plan revision sent the new client header. Both returned HTTP 403 with the generic chat error and a private, no-store response. The database had zero chat turns. The existing private route checks, relay preflight and heartbeat passed.
 
 The [briefing tests](../2026-12-22-dearbuild/product-rules.md#verify-the-briefing-preview) check authorized requests separately. The Next build skipped type validation as configured. The existing protobuf import warning, old Browserslist data and Node loader deprecation remain. The runner removed the temporary archive. No signed-in production session, model, Mac service update or deployment participated.
+
+## Library feature work and reviewed links · 22 December 2026
+
+The complete application at `40a3fa46e` generated all 103 static pages. The compiled listener accepted the planner heartbeat and kept the owner workspace private. One smoke test passed with no skips. The rehearsal used a private database and simulated authentication and T3. It did not use a production credential or submit a task.
+
+The existing protobuf dynamic dependency warning remains. Next.js skipped type validation as configured. The [separate checks](../2026-12-22-dearbuild/library-feature-work.md#local-acceptance--22-december-2026) covered 290 changed TypeScript sources and imports, excluding the root instrumentation entry. This build does not resolve the earlier repository-wide diagnostics. The temporary build archive was removed.
