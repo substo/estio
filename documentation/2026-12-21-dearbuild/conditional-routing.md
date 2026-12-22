@@ -107,6 +107,10 @@ The routing request carries the event ID. The chat request carries an opaque sin
 
 Use [Check work and releases](../2026-12-22-dearbuild/library-feature-work.md) under **Review filing**. The first page shows the current owner's linked feature tasks. A planning check also accounts for other owners without exposing their tasks. A task waiting for publication blocks another plan for that feature. A release must include its commit before this check clears. The delivery record stays separate.
 
+A confirmed stop of the recorded T3 run clears the hold on a new plan. A request to stop or a reply for a different run still blocks planning. An undelivered first request stays in **Chats**. It leaves the open Product list if it was blocked before dispatch or expired after two minutes without a claim.
+
+A new plan still needs a fresh review and submission. At submission the server waits for any competing Mac claim on a queued first request for the feature. It checks the queue again, even if the new request uses different words. The previous request still counts against the daily limit. See the [Library verification record](../2026-12-22-dearbuild/library-feature-work.md#stopped-and-expired-requests).
+
 ## Watch a busy discussion
 
 After choosing a purpose, select **Watch for availability** if the selected discussion is busy. DearBuild checks the discussion every 15 seconds for up to three minutes. A check must finish before the next timer starts. Select **Stop checking** to stop. Hiding the tab or leaving the view stops the timer. Closing the page leaves no background delivery task.

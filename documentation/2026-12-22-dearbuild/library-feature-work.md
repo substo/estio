@@ -41,3 +41,11 @@ Disable the switch to stop confirmations. Existing links remain in BuildEdge. No
 - The [full catalog journey](../../app/%28main%29/dearbuild/pilot-setup.browser.test.ts) verified both links after import. A replaced membership invalidated the earlier review. Import video and Library search retained their product identities. All 40 original product rows and the decision events remained unchanged. The final rerun of both browser files passed three tests.
 
 These runs overlap. No test was skipped. Strict TypeScript passed for 290 changed files and their imports, excluding the root instrumentation entry. Tests used offline Chrome, private PostgreSQL and simulated sign-in, release and relay evidence. No live task ran.
+
+## Stopped and expired requests
+
+The [filing journey](../../app/%28main%29/dearbuild/owner-task-filing.browser.test.ts) reproduced two failures. After a confirmed stop the planner returned an incomplete check. After a first request expired the Product list still showed open work.
+
+At `8c8e3ea81`, a confirmed stop or an unclaimed first request past its deadline allowed a new planning preview. A pending stop and a mismatched reply kept the hold. A separate transaction claimed an earlier request during submission. The planner waited and refused the stale submission, even with different wording. The expired request remained in Chats.
+
+All 138 checks in 29 files passed with zero skips. Strict TypeScript passed for 292 changed files and their imports, excluding the root instrumentation entry. Tests used offline Chrome, disposable PostgreSQL and simulated authorization and Mac responses. No live task ran.
