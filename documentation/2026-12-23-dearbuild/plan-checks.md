@@ -4,10 +4,40 @@
 
 1. In **Review plan**, check **Planned checks** beside the proposed changes and models. Request changes if the checks miss an important outcome.
 2. Approve the plan and models. Each implementation step receives the checks for that plan. The verifier receives the same checks and the complete commit range.
-3. If verification fails, open **Compare with planned checks**. Use **Explain and replan** to request a correction. The replacement plan covers earlier edits in the same checkout and needs fresh approval.
+3. If verification fails, open **Compare with planned checks**. Use **Verify again** for a transient failure. Use **Explain and replan** for a correction. The replacement plan covers earlier edits in the same checkout and needs fresh approval.
 4. Before a manual push or release request, compare **Planned checks** with **Verification** or **Fresh reviewer**. Check any omissions in the report. The assistant's report alone cannot prove the live outcome.
 
-Autonomous tasks use the same checks. This change does not add a pause to an authorized automatic push. A deployment request still needs separate approval.
+Autonomous tasks use the same checks. A successful first verification can proceed to an authorized automatic push. A failed verification ends automatic progress. A deployment request still needs separate approval.
+
+## Repeat verification without an edit
+
+1. Open the failed verification on Home or in Chats. Compare the report with the checks in the plan.
+2. Choose **Verify again** if the checks need another run on the same commit. This starts one new model turn. It gives no permission to edit files, commit or push.
+3. Check the latest report. Open **Earlier failed checks on this commit** before approving a push. If a failure needs a code change, use **Explain and replan**.
+4. Approve a push and any later deployment separately. Work shows the latest completed verification for that edit.
+
+The button requires an answered, unsuccessful verification with an approved model plan and no unanswered question. It stays unavailable for an interrupted or uncertain turn, stale guidance, a missing reviewer or an incomplete plan history. Each attempt uses the same commit range, scope, model, reasoning level and planned checks. An independent verification requires a new reviewer and fresh delegation evidence.
+
+The server checks the current plan and each receipt before queuing a repeat and again before sending its prompt. Each turn must belong to the same owner, account, edition, feature revision, access level and T3 thread. Each completed turn needs a distinct run. The server counts the remaining turns, including space for a push and a deployment request.
+
+The first repeat switches the task to manual review and removes automatic push permission. Earlier failures stay in the chat and appear in both approval summaries. A later plan, missing turn, change of reviewer or new edit breaks the sequence. A check on another commit cannot change this edit's status.
+
+This local candidate adds a request field for the owner action. It needs no new stored field or migration. An older handler rejects the new command. An older dashboard cannot validate a handoff after repeated verification. Refresh the dashboard after an upgrade. Keep the compatible handler for tasks with repeated checks until the handoff is complete.
+
+### Verification on 23 December
+
+The first phone run found that Work still reported the first failed check after a successful repeat. The corrected reader follows consecutive checks for the same edit. Tests cover gaps, different commits, automatic attempts, a changed model and an intervening plan.
+
+The final isolated tree `bed991f897901791c709177b4fe239ae05f8afe6` included the separate Home shortcut. All 52 checks in 17 files passed with zero skips. Strict TypeScript passed on 116 changed inputs and imports. The existing Prisma SetNull warning remains.
+
+Chrome checked the action at 390 and 1440 pixels. The phone journey started with automatic push enabled. A malformed report stopped the task. The handler rejected a changed model, a different commit, a missing retry instruction and a premature push. Replaying the same request kept one new verification turn. The owner saw both attempts and approved the simulated push and deployment separately. Work showed the successful check after rollback.
+
+The tests used disposable PostgreSQL, local Git fixtures and simulated sign-in, T3, GitHub and release evidence. No live task or release ran. To repeat the focused tests on the combined source, run the following command.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-task-recheck,owner-task-recovery,owner-task-invalid-verification,owner-task-relay,owner-task-stop-verify,owner-task-late-result,owner-task-autonomous,owner-chat-tasks,owner-task-lost-reply,owner-task-branch-check,owner-task-queued-publication,owner-task-failed-handoff}.browser.test.ts lib/build/{owner-chat.db,chat-task-checks,release-evidence}.test.ts scripts/build/{chat-task-bridge,chat-preflight}.test.ts
+```
 
 ## Unreadable verification report
 
@@ -15,7 +45,7 @@ The previous relay raised `Unverified DearBuild task` when a completed verifier 
 
 The local candidate records an unsuccessful check only after confirming the run, thread, model selection, checkout and unchanged expected commit. It discards the malformed report. It never uses a claim of success in prose as evidence. A valid negative report still shows the verifier's explanation.
 
-Open **Compare with planned checks**. Use **Explain and replan** to describe the missing checks or changes. The replacement plan keeps the local work and requires new approval. Automatic push stays off. This path does not resend the original verification request.
+Open **Compare with planned checks**. Use **Verify again** to request a fresh check when available. Use **Explain and replan** to describe missing checks or changes. The replacement plan keeps the local work and requires new approval. Automatic push stays off.
 
 Missing completion evidence, an unexpected commit and a dirty checkout still stop the handoff. Unreadable edit, push and deployment results have no new retry path. This change cannot repair an earlier uncertain turn.
 

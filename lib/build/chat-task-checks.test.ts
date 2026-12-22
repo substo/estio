@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advance, defaults, executionChecks, nextCommand, pushCheck, releaseCheck,
+import { advance, defaults, executionChecks, nextCommand, pushCheck, releaseCheck, verificationRequest, canAutomate,
   routeIds, workflow, type Report, type Workflow } from "./chat-task";
 
 const first = "a".repeat(40);
@@ -31,6 +31,64 @@ const verify = advance(nextCommand(changed)!,changed,true);
 const verified = complete(verify,changed.head!);
 const pushed = complete(advance(nextCommand(verified)!,verified),changed.head!);
 const sequence = [task,edited,changed].map(receipt);
+
+test("Only an owner can repeat a completed failed check on the approved model and commit",()=>{
+  const failed:Workflow={...verified,result:{...verified.result!,ok:false}};
+  const command=verificationRequest(failed)!;
+  assert.equal(nextCommand(failed),undefined);
+  assert.equal(canAutomate(failed,command),false);
+  assert.throws(()=>advance(command,failed,true));
+  assert.throws(()=>advance(command,failed,false,true));
+  assert.throws(()=>advance({...command,head:first},failed));
+  assert.throws(()=>advance({...command,route:"sol-low"},failed));
+  assert.throws(()=>advance({...command,recheck:undefined},failed));
+  assert.throws(()=>advance(command,changed));
+  for (const w of [verified,verify,changed,{...failed,paused:true},{...failed,declined:true},
+    {...failed,waiting:true},{...failed,guidanceChanged:true},{...failed,cancelled:true},
+    {...failed,modelPlan:undefined},{...failed,result:{...failed.result!,question:"Clarify?"}},
+    {...failed,options:{...failed.options,independent:true},delegation:"unconfirmed"}] as Workflow[]) {
+    assert.equal(verificationRequest(w),undefined);
+    assert.throws(()=>advance(command,w));
+  }
+  const independent:Workflow={...failed,options:{...failed.options,independent:true},delegation:"confirmed"};
+  const next=advance(command,independent);
+  assert.equal(next.options.independent,true);
+  assert.equal(next.delegation,undefined);
+  assert.equal(next.result,undefined);
+  assert.equal(nextCommand(complete(next,next.head!)),undefined);
+});
+
+test("Push and release retain every failed verification without borrowing a receipt",()=>{
+  const failed:Workflow={...verified,result:{...verified.result!,ok:false}};
+  const request=verificationRequest(failed)!;
+  const retry=advance(request,failed);
+  const again=complete(retry,failed.head!);
+  const repeated={...again,result:{...failed.result!,checks:"Failed twice"}};
+  const previous=[...sequence,receipt(failed),receipt(repeated)];
+  assert.equal(executionChecks(previous,again),tests);
+  const proof=pushCheck([...previous,receipt(again)])!;
+  assert.equal(proof.edits.length,2);
+  assert.equal(proof.failures?.length,2);
+  assert.equal(proof.failures?.[1].checks,"Failed twice");
+  assert.equal(proof.planned,tests);
+  assert.equal(releaseCheck([...previous,receipt(again),receipt(pushed)])?.failures?.length,2);
+  for(const middle of [
+    {status:"uncertain",workflow:failed},receipt(verified),receipt({...failed,head:first}),
+    receipt({...failed,paused:true}),receipt({...failed,route:"sol-low"}),
+    receipt({...failed,options:{...failed.options,independent:true}}),
+    receipt({...repeated,automatic:true}),receipt({...failed,base:"f".repeat(40)}),
+  ]) {
+    const wrong=[...sequence,receipt(failed),middle];
+    assert.equal(executionChecks(wrong,again),undefined);
+    assert.equal(pushCheck([...wrong,receipt(again)]),undefined);
+    assert.equal(releaseCheck([...wrong,receipt(again),receipt(pushed)]),undefined);
+  }
+  const auto:Workflow={...failed,options:{...failed.options,mode:"auto",push:true}};
+  const held=advance(request,auto);
+  assert.equal(held.options.push,false);
+  assert.equal(held.options.mode,"review");
+  assert.throws(()=>advance({stage:"push",head:held.head!},complete(held,held.head!),true));
+});
 
 test("the plan supplies checks through two edits, verification and both owner reviews",()=>{
   assert.equal(executionChecks([receipt(task)],edit),tests);

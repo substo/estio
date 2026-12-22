@@ -6,6 +6,8 @@ DearBuild helps a team explain a decision once. A later agent can find the goal,
 
 ## Candidate checkpoint · 23 December 2026
 
+[Verify again](2026-12-23-dearbuild/plan-checks.md#repeat-verification-without-an-edit) repeats the approved checks in the original conversation. It preserves the commit, model and independent review setting. The owner sees earlier failures before push and deployment. Work shows the latest completed check for the same edit.
+
 An [unreadable verification report](2026-12-23-dearbuild/plan-checks.md#unreadable-verification-report) now stops automatic push in the local relay candidate. The owner can compare the planned checks and request a correction in the same DearBuild chat. Uncertain delivery still blocks a retry.
 
 [Planned checks in Ask AI](2026-12-23-dearbuild/plan-checks.md) follow the current plan into each implementation step and verification. The owner can compare the plan with a failed check or review the reported results before push and deployment. Corrections replace the planned checks after fresh approval.

@@ -578,6 +578,18 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.equal(outcome({...verify,base:branch}),undefined);
   assert.equal(outcome(edit),undefined);
   assert.equal(outcome({stage:"verify"}),undefined);
+  const original = {...verify,options:edit.options,steps:[{title:"Check",difficulty:"easy"}],
+    modelPlan:{steps:[{route:"sol-low",delegate:false,reason:"One step"}],
+      verify:{route:"sol-high",reason:"Check the change"}}};
+  const failure = {...original,result:{...original.result,ok:false}};
+  assert.equal(outcome([[1,failure],[2,original]]),"passed");
+  assert.equal(outcome([[1,failure],[3,original]]),"failed");
+  assert.equal(outcome([[2,original]]),undefined);
+  assert.equal(outcome([[1,failure],[2,{...original,automatic:true}]]),"failed");
+  assert.equal(outcome([[1,failure],[2,{...original,route:"sol-low"}]]),"failed");
+  assert.equal(outcome([[1,failure],[2,{...original,head:edit.base}]]),"failed");
+  assert.equal(outcome([[1,failure],[2,{...original,stage:"plan"}],[3,original]]),"failed");
+  assert.equal(outcome([[1,original],[2,failure]]),"passed");
   const previous = api.projectChanges(rows,{releases:[other,green,blue],parents:new Map([[other.revision,[]]]),
     historical:new Map([[blue.revision,[branch]],[branch,[]]]),partial:false}).find(c=>c.revision===branch)!;
   assert.equal(previous.state,"published");

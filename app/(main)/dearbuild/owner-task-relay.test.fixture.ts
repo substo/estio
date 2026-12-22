@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "unusable-verification" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "unusable-verification" | "verify-again" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -18,7 +18,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const stopMode = stopAt>1 || ["interrupt","late-stop","swapped-stop"].includes(scenario);
   const stopped = scenario==="interrupt" || stopAt>1;
   const unusable = scenario === "unusable-plan";
-  const badVerification = scenario === "unusable-verification";
+  const recheck = scenario === "verify-again";
+  const badVerification = scenario === "unusable-verification" || recheck;
   const checkBranch = scenario.startsWith("branch-");
   const automatic = checkBranch || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
@@ -72,7 +73,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     results.unshift(results[0]);
     stages.unshift("plan");
   }
-  if (badVerification) {
+  if (recheck) {
+    results.push({...results[2], checks:"Repeated the phone and desktop checks."});
+    stages.splice(3,0,"verify");
+  } else if (badVerification) {
     results.push({...results[0],what:"Plan a regression test for the existing change"});
     stages.splice(3,0,"plan");
   }
@@ -424,7 +428,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     return;
   }
   assert.equal(await poll(),true);
-  if (badVerification) {
+  if (badVerification && !recheck) {
     const head=git("-C",tree,"rev-parse","HEAD");
     assert.notEqual(head,baseline);
     assert.equal(await poll(),true);
@@ -520,6 +524,53 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   }
   assert.equal(await poll(),true);
   if (scenario==="review") assert.ok(checkedAccessConflict);
+  if (recheck) {
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,3);
+    await page.clock.runFor(3500);
+    const head=git("-C",tree,"rev-parse","HEAD");
+    await button("Verify again").waitFor({timeout:5000});
+    await page.setViewportSize({width:1440,height:900});
+    await button("Verify again").focus();
+    assert.ok(await button("Verify again").evaluate(node=>document.activeElement===node &&
+      node.getBoundingClientRect().right<=innerWidth && document.documentElement.scrollWidth<=innerWidth));
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await button("Push task branch").count(),0);
+    const previous=await db.buildChatTurn.findFirstOrThrow({where:{threadId:id,ordinal:3}});
+    for (const task of [
+      {stage:"verify",route:"sol-low",head,recheck:true},
+      {stage:"verify",route:"sol-high",head:baseline,recheck:true},
+      {stage:"verify",route:"sol-high",head},
+      {stage:"push",head},
+    ]) {
+      const response=await post({action:"send",threadId:id,turnId:randomUUID(),previous:previous.id,
+        app:"estio",model:models[0],product:null,task,question:previous.question},"v3");
+      assert.equal(response.status,409);
+    }
+    assert.equal(await db.buildChatTurn.count(),3);
+    const request=page.waitForRequest(r=>r.url().endsWith("/api/build/owner-chat") &&
+      r.postDataJSON()?.task?.recheck===true,{timeout:5000});
+    await button("Verify again").press("Enter");
+    await page.getByText("Waiting for the Mac…").waitFor({timeout:5000});
+    const body=(await request).postDataJSON();
+    assert.deepEqual(body.task,{stage:"verify",route:"sol-high",head,recheck:true});
+    assert.equal((await post(body,"v3")).status,200);
+    assert.equal((await post({...body,turnId:randomUUID()},"v3")).status,409);
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,4);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),head);
+    assert.doesNotMatch(sent[3].message,/private-unusable-reply/);
+    await page.clock.runFor(3500);
+    await button("Continue in Chats").click({timeout:5000});
+    const review=page.getByRole("region",{name:"Push review"});
+    await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
+    await review.getByText("Earlier failed checks on this commit (1)").press("Enter");
+    await review.getByText(/DearBuild could not read the verification report/).waitFor();
+    assert.equal(await review.getByText(/Earlier edits in this task/).count(),0);
+    assert.equal(await button("Verify again").count(),0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  }
   if (!automatic) {
     assert.equal(await poll(),false);
     await page.clock.runFor(3500);
@@ -554,7 +605,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   }
   const turns = recovery ? allTurns.slice(4) : allTurns;
   assert.deepEqual(turns.map(turn=>[turn.status,turn.workflow?.stage]),
-    [["answered","plan"],["answered","implement"],["answered","verify"],...(automatic ? [["queued","push"]] : [])]);
+    [["answered","plan"],["answered","implement"],["answered","verify"],...(recheck ? [["answered","verify"]] : automatic ? [["queued","push"]] : [])]);
   assert.equal(turns[0].workflow?.base,baseline);
   if (!recovery) assert.equal(turns[0].workflow?.head,baseline);
   const changed = git("-C",tree,"rev-parse","HEAD");
@@ -564,14 +615,14 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   assert.equal(git("-C",root,"rev-parse","HEAD"),baseline);
   // An idle poll cannot grant a push. Model responses never run Git push,
   // merge, or any release script. The task repository stays on the same head.
-  if (!automatic) assert.equal(await poll(),false);
+  if (!automatic || recheck) assert.equal(await poll(),false);
   origin=offlineTaskRef(t,directory,branch);
   results.push({...base,what:"Recorded branch",checks:"Check the exact ref.",steps:[]});
-  if (!automatic) {
+  if (!automatic || recheck) {
     await button("Push task branch").click();
     await page.getByText("Waiting for the Mac…").waitFor();
   }
-  if (automatic) {
+  if (automatic && !recheck) {
     // Drop the final result read after T3 accepted the push. The next poll
     // must verify that same run without issuing another instruction.
     await assert.rejects(runChatPoll(config,async (tool,args) => {
@@ -697,6 +748,11 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const release = button("Request deployment");
   await release.waitFor();
   assert.ok(await release.isDisabled());
+  if (recheck) {
+    const review=page.getByRole("region",{name:"Release review"});
+    await review.getByText("Earlier failed checks on this commit (1)").waitFor({timeout:5000});
+    await review.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
+  }
   assert.equal(sent.length,stages.length-1);
   if (scenario === "external") {
     // An independent release can finish while this page still offers to ship.
@@ -851,9 +907,21 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   } else assert.deepEqual(final.thread, legacy.thread);
   assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.stage),stages);
   assert.deepEqual(final.thread?.turns.map(turn=>turn.workflow?.automatic),
-    recovery ? [false,false,false,true,false,false,true,false,false] : [false,automatic,true,automatic,false]);
+    recovery ? [false,false,false,true,false,false,true,false,false] : recheck ? [false,true,true,false,false,false] : [false,automatic,true,automatic,false]);
   assert.equal(final.thread?.publication?.head,changed);
   assert.equal(final.thread?.publication?.included,"no");
+  if (recheck) {
+    const full=chatSnapshot.parse(await (await post({action:"list"}, "v2")).json());
+    const changes=full.changes!.filter(c=>c.thread===id);
+    assert.equal(changes.length,1);
+    assert.deepEqual(changes[0].verification,{outcome:"passed",checks:results[3].checks});
+    await button("Work").click();
+    const row=page.getByRole("region",{name:"Recent changes"}).locator("details").filter({hasText:"Wrapped the table"});
+    await row.locator("summary").press("Enter",{timeout:5000});
+    await row.getByText(results[3].checks,{exact:true}).waitFor({timeout:5000});
+    assert.equal(await row.getByText(/Verification failed/).count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  }
   if (recovery) {
     // Both commits are ancestors of the same release. Only the corrected
     // commit passed. A single green indicator for the release is misleading.

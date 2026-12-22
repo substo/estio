@@ -6,7 +6,7 @@ import { FormButton } from "@/components/form";
 import { TaskProduct } from "./owner-task-product";
 import type { LookupProduct, LookupEdition } from "./owner-lookup-read";
 import { needsProduct, type ChatSnapshot, type ContextChange } from "@/lib/build/owner-chat-api";
-import { executionChecks, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
+import { executionChecks, verificationRequest, taskLaunchTitle, failedReleaseHead, unconfirmedPushHead, unconfirmedReleaseHead, pushCheck, releaseCheck, taskBranch, missingChildEvidence, requiresSubagents, advance, conversationLimit, turnsNeeded, labels, nextCommand, revisionRequest, requiredRoutes, routeLabel, type Command, type Preferences, type Route, type Workflow } from "@/lib/build/chat-task";
 
 const names = { plan: "Planning", easy: "Simple changes", standard: "Standard changes", hard: "Complex changes", verify: "Verification" };
 function Model({ title, choices, value, select }: { title: string; choices: Route[]; value: Route; select: (v: Route) => void }) {
@@ -137,7 +137,22 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
   const next = stopped ? undefined : nextCommand(w);
   const hasRoom = (command: Command) => thread.turns.length + turnsNeeded(advance(command, w, false, stopped)) <= conversationLimit;
   const limit = <p role="status">This chat has too few turns left to finish that plan. Start a new task from Home.</p>;
+  const latest=thread.turns.at(-1);
+  const failedChecks = w.stage==="verify" && w.result?.ok===false && latest?.status==="answered"
+    ? executionChecks(thread.turns.slice(0,-1), w) : undefined;
+  const retry = failedChecks && !stopped && !(directOnly && w.options.independent) ? verificationRequest(w) : undefined;
   const action = stopped ? null : next && !hasRoom(next) ? limit : <NextAction {...{w, choices, disabled, submit, decline, thread, directOnly}} />;
+  const review = failedChecks && <details className="text-sm [overflow-wrap:anywhere]">
+    <summary className="cursor-pointer">Compare with planned checks</summary>
+    <p className="whitespace-pre-wrap pt-1">{failedChecks}</p>
+  </details>;
+  const checkAgain = retry && hasRoom(retry) && <div className="space-y-2 text-sm">
+    <p>Repeat the checks on <code>{retry.head.slice(0,12)}</code> with {routeLabel(retry.route)}.
+      {" "}{w.options.independent && "A fresh reviewer will run them. "}No edits. Push needs separate approval.</p>
+    <FormButton size="sm" disabled={disabled || !choices.includes(retry.route)}
+      onClick={() => submit(retry)}>Verify again</FormButton>
+    {!choices.includes(retry.route) && <p role="status">The verification model is unavailable.</p>}
+  </div>;
   const unconfirmed = thread.turns.at(-1)?.status === "uncertain";
   const missingPush = unconfirmed && w.stage === "push";
   const failed = w.stage === "ship" && w.result?.ok === false;
@@ -185,20 +200,15 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
     </section>;
   }
   if (directOnly && w.options.independent && request)
-    return <>{action}{!next && <p role="status">Reconnect the fresh reviewer to replan this task.</p>}</>;
+    return <>{action}{review}{!next && <p role="status">Reconnect the fresh reviewer to continue this task.</p>}</>;
   if (!request) return action;
-  if (!hasRoom(request)) return <>{action}{(!next || hasRoom(next)) && limit}</>;
+  if (!hasRoom(request)) return <>{action}{review}{checkAgain}{(!next || hasRoom(next)) && limit}</>;
   const available = choices.includes(w.options.models.plan);
-  const latest=thread.turns.at(-1);
-  const failedChecks = w.stage==="verify" && w.result?.ok===false && latest?.status==="answered"
-    ? executionChecks(thread.turns.slice(0,-1), w) : undefined;
   const unsentWork = stopped && latest?.canReplan && (w.stage === "implement" || w.stage === "verify");
   if (!editing) return <div className="space-y-2">
     {action}
-    {failedChecks && <details className="text-sm [overflow-wrap:anywhere]">
-      <summary className="cursor-pointer">Compare with planned checks</summary>
-      <p className="whitespace-pre-wrap pt-1">{failedChecks}</p>
-    </details>}
+    {review}
+    {checkAgain}
     {unsentWork && <>
       <p className="text-sm">Keep the original request and check any completed work. Review the new plan before edits. Automatic push stays off.</p>
       <FormButton variant="primary" size="sm" disabled={disabled || !available} onClick={() =>
@@ -258,7 +268,7 @@ export function TaskAction({ chooseIn, products, w, choices, disabled, submit, d
 function HandoffSummary({ thread, proof, deploying }: {
   thread: Thread; proof: NonNullable<ReturnType<typeof releaseCheck>>; deploying:boolean;
 }) {
-  const earlier = thread.turns.slice(0,-proof.edits.length-(deploying ? 2 : 1)).flatMap(({status,workflow:w}) =>
+  const earlier = thread.turns.slice(0,-proof.edits.length-(proof.failures?.length ?? 0)-(deploying ? 2 : 1)).flatMap(({status,workflow:w}) =>
     status==="answered" && w?.stage==="implement" && w.result?.ok && w.head && w.base===proof.base
       ? [{head:w.head,what:w.result.what}] : []);
   return <section aria-label={deploying ? "Release review" : "Push review"} className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
@@ -276,6 +286,11 @@ function HandoffSummary({ thread, proof, deploying }: {
     </div>}
     <p><strong>{proof.fresh ? "Fresh reviewer" : "Verification"} · {routeLabel(proof.route)}</strong></p>
     <p className="whitespace-pre-wrap">{proof.checks}</p>
+    {proof.failures && <details>
+      <summary className="cursor-pointer">Earlier failed checks on this commit ({proof.failures.length})</summary>
+      <ul className="list-disc space-y-1 pl-4">{proof.failures.map((failed,i) =>
+        <li key={i}>{failed.what} {failed.checks}</li>)}</ul>
+    </details>}
     {!deploying ? <>
       <p>Push <code>{proof.head.slice(0,12)}</code> to the task branch on GitHub. Deployment needs separate approval.</p>
       <details>

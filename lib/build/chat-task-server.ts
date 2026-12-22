@@ -2,7 +2,7 @@ import "server-only";
 import { releaseDescription, reviewedEdits } from "./owner-release-notes";
 import type { InclusionChange, ReleaseGaps } from "./owner-chat-api";
 import { readReleaseTrail, type ReleaseTrail } from "./release-evidence";
-import { missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
+import { matchesVerificationRetry, missingChildEvidence, delegatedStep, routes, taskBranch, workflow, type Workflow } from "./chat-task";
 
 // Quote model-authored text separately from phase permissions and owner input.
 // Escape markup, code fences, the owner delimiter and Unicode line controls.
@@ -94,11 +94,16 @@ const accepted = [
 type Row = { product?: {id:string;revision:number}; threadId: string; updated: Date; app: "estio" | "substo"; workflow: unknown; verifier?: unknown };
 
 function verificationFor(edit: Workflow, value: unknown) {
-  if (!value) return;
-  const parsed = workflow.safeParse(value);
-  if (!parsed.success) return;
-  const v = parsed.data;
-  if (v.stage !== "verify" || !v.result || !edit.base || v.base !== edit.base || v.head !== edit.head) return;
+  const attempts = Array.isArray(value) ? value : [[1,value]];
+  let v:Workflow|undefined;
+  for (const [i,pair] of attempts.entries()) {
+    if (!Array.isArray(pair) || pair.length !== 2 || pair[0] !== i+1) break;
+    const next=workflow.safeParse(pair[1]).data;
+    if (next?.stage !== "verify" || !next.result || !edit.base || next.base !== edit.base ||
+        next.head !== edit.head || (v && !matchesVerificationRetry(v,next))) break;
+    v=next;
+  }
+  if (!v?.result) return;
   const outcome: "failed" | "unconfirmed" | "passed" = !v.result.ok ? "failed" : missingChildEvidence(v) ? "unconfirmed" : "passed";
   return { outcome, checks:v.result.checks };
 }

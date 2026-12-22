@@ -42,7 +42,7 @@ export type Report = z.infer<typeof report>;
 export const taskCommand = z.discriminatedUnion("stage", [
   z.object({ stage: z.literal("plan"), planner: z.literal(true), options: taskOptions, reviseFrom: revision.optional(), scopeReview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict(),
   z.object({ stage: z.literal("implement"), head: revision, route, approve: modelPlan.optional() }).strict(),
-  z.object({ stage: z.literal("verify"), head: revision, route: route }).strict(),
+  z.object({ stage: z.literal("verify"), head: revision, route, recheck:z.literal(true).optional() }).strict(),
   z.object({ stage: z.literal("push"), head: revision }).strict(),
   z.object({ stage: z.literal("ship"), head: revision }).strict(),
 ]);
@@ -125,7 +125,20 @@ export function revisionRequest(w: Workflow, stopped = false): Command | undefin
     options: { ...w.options, mode: "review", execution: "adaptive", push: false } };
 }
 
+// A retry is an explicit owner action, never a continuation of automatic work.
+// Only a completed failed review of this exact edit can authorize it.
+export function verificationRequest(w: Workflow) {
+  if (w.stage !== "verify" || !w.head || !w.base || !w.modelPlan || !w.steps.length ||
+      w.index !== w.steps.length - 1 || w.modelPlan.steps.length !== w.steps.length ||
+      w.route !== w.modelPlan.verify.route || w.result?.ok !== false || w.result.question ||
+      !validatePlan(w,w.result) || w.guidanceChanged || w.guidance?.review || w.paused ||
+      w.cancelled || w.declined || w.waiting || w.inquiry || w.interrupt ||
+      (needsChild(w) && w.delegation !== "confirmed")) return;
+  return {stage:"verify", recheck:true, head:w.head, route:w.route} as const;
+}
+
 export function canAutomate(w: Workflow, command: Command) {
+  if (command.stage === "verify" && command.recheck) return false;
   if (w.paused || missingChildEvidence(w)) return false;
   if (command.stage === "ship" || command.stage === "plan") return false;
   if (command.stage === "push") return w.options.mode === "auto" && w.options.push;
@@ -178,6 +191,13 @@ export function advance(command: Command, prior?: Workflow, automatic = false, s
     return { stage: "plan", route: command.options.models.plan, index: 0, steps: [], options: command.options, automatic };
   }
   if (!prior || command.stage === "plan") throw Error("A task needs its own plan");
+  if (command.stage === "verify" && command.recheck) {
+    const retry = verificationRequest(prior);
+    if (!retry || automatic || stopped || retry.head !== command.head || retry.route !== command.route)
+      throw Error("Verification needs the current failed check");
+    return {...prior, result:undefined, delegation:undefined, modelReported:undefined,
+      options:{...prior.options,mode:"review",push:false},automatic:false};
+  }
   const expected = nextCommand(prior);
   if (!expected || expected.stage !== command.stage || command.head !== prior.head ||
       automatic && !canAutomate(prior, command))
@@ -204,10 +224,41 @@ export function taskBranch(conversation: string) { return "t3/dearbuild-" + conv
 // attempt must never borrow a previous verification or push receipt.
 type Receipt = { status: string; workflow?: Workflow | null };
 
+export function matchesVerificationRetry(w:Workflow,current:Workflow) {
+  return !!verificationRequest(w) && !current.automatic &&
+    current.stage === "verify" && current.head === w.head && current.base === w.base &&
+    current.route === w.route && current.index === w.index &&
+    current.guidance?.version === w.guidance?.version &&
+    JSON.stringify(current.modelPlan) === JSON.stringify(w.modelPlan) &&
+    JSON.stringify(current.steps) === JSON.stringify(w.steps) &&
+    JSON.stringify(current.options) === JSON.stringify({...w.options,mode:"review",push:false});
+}
+
+// Walk only consecutive failed checks. Each one must be the same review of
+// the same commit, followed by an owner request with automatic push off.
+function verificationHistory(previous: readonly Receipt[], current: Workflow) {
+  let end = previous.length;
+  const failures: Report[] = [];
+  while (end && previous[end-1].workflow?.stage === "verify") {
+    const prior = previous[--end];
+    const w = prior.workflow;
+    if (prior.status !== "answered" || !w || !matchesVerificationRetry(w,current)) return;
+    failures.push(w.result!);
+    current = w;
+  }
+  return {end, failures:failures.reverse(), first:current};
+}
+
 // Only the uninterrupted plan and its own edits describe the checks for
 // this step. A revised plan can reuse a checkout and a comparison base.
 export function executionChecks(previous: readonly Receipt[], task: Workflow) {
   if (task.stage !== "implement" && task.stage !== "verify") return;
+  if (task.stage === "verify") {
+    const history=verificationHistory(previous,task);
+    if (!history) return;
+    previous=previous.slice(0,history.end);
+    task=history.first;
+  }
   const edits = task.stage === "verify" ? task.steps.length : task.index;
   if (!task.base || !task.head || !task.steps.length || previous.length < edits + 1 ||
       task.index !== (task.stage === "verify" ? edits - 1 : edits) || task.index >= task.steps.length) return;
@@ -240,7 +291,10 @@ function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
   if (!last?.head || !last.base || !last.steps.length || verified?.stage !== "verify" ||
       last.stage !== (stage === "ship" ? "push" : "verify") || turns.length < last.steps.length + afterEdits ||
       nextCommand(last)?.stage !== stage || nextCommand(verified)?.stage !== "push") return;
-  const tail = turns.slice(-last.steps.length - afterEdits);
+  const previous = turns.slice(0,-afterEdits);
+  const history = verificationHistory(previous,verified);
+  if (!history || history.end < last.steps.length) return;
+  const tail = [...previous.slice(history.end-last.steps.length,history.end),...turns.slice(-afterEdits)];
   if (tail.some(({ status, workflow: w }) => status !== "answered" || !w?.result?.ok ||
       w.base !== last.base || w.guidance?.version !== last.guidance?.version ||
       JSON.stringify(w.modelPlan) !== JSON.stringify(last.modelPlan) ||
@@ -252,8 +306,11 @@ function checkedSequence(turns: readonly Receipt[], stage: "push" | "ship") {
       edits.some((w,i) => w.stage !== "implement" || w.index !== i || !w.head ||
         (last.modelPlan && w.route !== last.modelPlan.steps[i].route) ||
         nextCommand(w)?.stage !== (i === edits.length - 1 ? "verify" : "implement"))) return;
-  const planned = executionChecks(turns.slice(0,-afterEdits), verified);
+  const planned = executionChecks(previous, verified);
+  if (history.failures.length && (!planned || last.automatic || last.options.push ||
+      JSON.stringify(last.options)!==JSON.stringify(verified.options))) return;
   return { head: last.head, base: last.base, edits: edits.map(w => w.result!), ...(planned && {planned}),
+    ...(history.failures.length && {failures:history.failures}),
     route: verified.route, fresh: verified.delegation === "confirmed", checks: verified.result!.checks };
 }
 export function pushCheck(turns: readonly Receipt[]) {

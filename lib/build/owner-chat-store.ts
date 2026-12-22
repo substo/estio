@@ -201,18 +201,20 @@ export async function linkedFilingPlan(tx: Tx, actor: BuildAdmin, project: strin
       AND ordinal=1 AND workflow @> '{"stage":"plan","options":{"mode":"review","push":false}}'`;
   return row ?? null;
 }
-// Read only the verifier immediately following this edit. Corrections can
-// produce multiple commits in one chat. Never borrow another commit's checks.
-// The unique (threadId, ordinal) index bounds this lookup to one row.
+// Retain the distance to each check so a missing turn or a correction
+// breaks the sequence. Each conversation has at most 50 turns.
 function changeRows(tx: Tx, o: Identity, includeChecks: boolean, history?: { app: Turn["app"] | null; product?: {id:string; revision:number} }) {
   type ChangeRow = Pick<Turn,"threadId" | "updated" | "app" | "workflow"> & { verifier?: unknown; product?: {id:string;revision:number} };
   return tx.$queryRaw<ChangeRow[]>`
     SELECT "threadId", updated, app, workflow
       ${history?.product ? Prisma.sql`, jsonb_build_object('id',"productId",'revision',revision) AS product` : Prisma.empty}
       ${includeChecks ? Prisma.sql`, CASE WHEN edit.workflow->>'stage'='implement' THEN (
-        SELECT v.workflow FROM "BuildChatTurn" v
-        WHERE v."threadId"=edit."threadId" AND v.ordinal=edit.ordinal+1
+        SELECT jsonb_agg(jsonb_build_array(v.ordinal-edit.ordinal,v.workflow) ORDER BY v.ordinal)
+        FROM "BuildChatTurn" v
+        WHERE v."threadId"=edit."threadId" AND v.ordinal>edit.ordinal AND v.ordinal<=${conversationLimit}
           AND ${scope(o)} AND v."accountVersion"=edit."accountVersion" AND v.app=edit.app
+          AND v.policy=edit.policy AND v."t3Thread"=edit."t3Thread"
+          AND v."taskAccess" IS NOT DISTINCT FROM edit."taskAccess"
           AND v."productId" IS NOT DISTINCT FROM edit."productId" AND v.revision IS NOT DISTINCT FROM edit.revision
           AND v.status='answered' AND v.workflow->>'stage'='verify'
           AND v.workflow->>'head'=edit.workflow->>'head'
@@ -429,12 +431,24 @@ async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["
 // Read-only chat has no workflow column. Keep the freshness stamp outside
 // the prompt and strip it before release. Earlier answers remain readable.
 const chatStamp = /^dearbuild-read-v1 ([0-9a-f]{64})\n/;
+// Include every verification attempt back to the current plan. The caller
+// checks each intervening ordinal, account, receipt and remote run under lock.
+async function planSpan(tx: Tx, owner: Identity, threadId: string, last: number) {
+  const [plan] = await tx.$queryRaw<{ordinal:number}[]>`
+    SELECT ordinal FROM "BuildChatTurn"
+    WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND ordinal<=${last}
+      AND workflow->>'stage'='plan'
+    ORDER BY ordinal DESC LIMIT 1`;
+  return plan ? last - plan.ordinal + 1 : 0;
+}
+
 // Recheck the uninterrupted edit sequence both when queuing a handoff and
 // before releasing the prompt. A missing receipt must not undo verification.
 async function matchesHandoff(tx: Tx, owner: Identity, threadId: string, last: number,
   policy: string, app: Turn["app"], task: Workflow, remote?: string) {
-  const count = task.steps.length + (task.stage === "ship" ? 2 : 1) + Number(!!task.modelPlan);
-  if (!task.head || !task.base || !task.steps.length || count > 9) return false;
+  const minimum = task.steps.length + (task.stage === "ship" ? 2 : 1) + Number(!!task.modelPlan);
+  const count = task.modelPlan ? await planSpan(tx,owner,threadId,last) : minimum;
+  if (!task.head || !task.base || !task.steps.length || count < minimum || count > conversationLimit) return false;
   const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Thread"|"t3Run"|"status"|"workflow"|"answer"|"productId"|"revision">[]>`
     SELECT ordinal,"t3Thread","t3Run",status,workflow,answer,"productId",revision FROM "BuildChatTurn"
     WHERE ${scope(owner)} AND "threadId"=${threadId}::uuid AND "accountVersion"=${owner.accountVersion}
@@ -493,7 +507,8 @@ async function researchForPlan(tx: Tx, o: Identity, policy: string, app: Turn["a
 // after a correction, even if the owner kept the same step titles.
 async function readExecutionChecks(tx: Tx, turn: Turn, remote: string, access?: TaskAccess) {
   const task = workflow.parse(turn.workflow);
-  const count = 1 + (task.stage === "verify" ? task.steps.length : task.index);
+  const count = task.stage === "verify" ? await planSpan(tx,turn,turn.threadId,turn.ordinal-1) : 1 + task.index;
+  requireCurrent(count > 0 && count <= conversationLimit);
   const rows = await tx.$queryRaw<Pick<Turn,"ordinal"|"t3Run"|"answer"|"workflow"|"status">[]>`
     SELECT ordinal,"t3Run",answer,workflow,status FROM "BuildChatTurn"
     WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND "accountVersion"=${turn.accountVersion}
@@ -639,6 +654,10 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
   }
   const task = transition(input, last, choices, automatic);
   if (task) requireCurrent(subagents || !requiresSubagents(task));
+  if (task && input.task?.stage === "verify" && input.task.recheck) {
+    requireCurrent(last?.t3Thread && last.accountVersion === o.accountVersion);
+    await readExecutionChecks(tx,{...last,ordinal:last.ordinal+1,workflow:task},last.t3Thread,last.taskAccess ?? undefined);
+  }
   if (task?.stage === "push" || task?.stage === "ship") {
     const matches = await matchesHandoff(tx, o, input.threadId, last.ordinal, config.policy, input.app, task);
     if (automatic && !matches) return;
