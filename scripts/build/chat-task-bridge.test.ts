@@ -191,6 +191,35 @@ test("Changed effort, runtime or invalid evidence stops the task",async () => {
   assert.throws(()=>taskResult({...planned(),stage:"implement"},"","",a,a,JSON.stringify(response)));
 });
 
+test("an unreadable verification on the expected commit blocks push and requires fresh owner review", () => {
+  const head = "a".repeat(40), other = "b".repeat(40);
+  const w: Workflow = {...planned(), stage:"verify", head, base:other,
+    steps:response.steps, index:1, modelPlan:response.modelPlan, route:"astra-low"};
+  const valid = {...response, steps:[], modelPlan:undefined};
+  for (const text of [
+    "All passed. private-output",
+    JSON.stringify({ok:true, checks:"private-output"}),
+    JSON.stringify({...response, what:"private-output"}),
+    JSON.stringify({...valid, question:"private-output"}),
+  ]) {
+    const outcome = taskResult(w, "", "", head, head, text);
+    assert.equal(outcome.result.ok, false);
+    assert.equal(outcome.head, head);
+    assert.equal(validatePlan(w, outcome.result), true);
+    assert.doesNotMatch(JSON.stringify(outcome), /private-output/);
+    const stopped = {...w, ...outcome};
+    assert.equal(nextCommand(stopped), undefined);
+    assert.throws(() => advance({stage:"push",head}, stopped, true));
+    const next = advance(revisionRequest(stopped)!, stopped);
+    assert.equal(next.options.mode, "review");
+    assert.equal(next.options.push, false);
+    assert.equal(next.head, head);
+    assert.throws(() => taskResult(w, "", "", head, other, text));
+    assert.throws(() => taskResult(w, "", "", other, other, text));
+  }
+  assert.equal(taskResult(w, "", "", head, head, JSON.stringify(valid)).result.ok, true);
+});
+
 test("an unusable planning reply permits only a new owner-reviewed plan on the same clean head", () => {
   const head = "a".repeat(40);
   const w = planned();

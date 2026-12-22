@@ -117,13 +117,22 @@ export function verifyRemote(checkout: string, branch: string, head: string) {
 export function taskResult(w: Workflow, checkout: string, branch: string, before: string, after: string, text: string) {
   let value: unknown;
   try { value = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")); }
-  catch { check(w.stage === "plan"); }
+  catch { value = undefined; }
   const parsed = report.safeParse(value);
   // The caller has already checked the completed run, binding, clean tree
-  // and model. Only an unchanged planning turn can become a local refusal.
+  // and model. Only an unchanged plan or verification can fail locally.
   // Never send rejected output to the server or infer success from prose.
   if (!parsed.success || !validatePlan(w, parsed.data)) {
-    check(w.stage === "plan" && after === before);
+    check(after === before);
+    if (w.stage === "verify") {
+      check(w.head === before);
+      return {head:revision.parse(after),result:report.parse({ok:false,steps:[],
+        what:"DearBuild could not read the verification report.",
+        why:"T3 finished, but the reply did not contain a valid report.",
+        how:"Explain what to check again and request a new plan in this chat.",
+        checks:"The local commit did not change. Verification remains incomplete. Push is blocked."})};
+    }
+    check(w.stage === "plan");
     const unavailable = w.directOnly && parsed.data?.modelPlan?.steps.some(step => step.delegate);
     return {head:revision.parse(after),result:report.parse({ok:false,steps:[],
       what:"DearBuild could not verify the plan.",

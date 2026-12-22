@@ -9,6 +9,25 @@
 
 Autonomous tasks use the same checks. This change does not add a pause to an authorized automatic push. A deployment request still needs separate approval.
 
+## Unreadable verification report
+
+The previous relay raised `Unverified DearBuild task` when a completed verifier returned plain text. The owner could lose the correction action even when T3 confirmed completion and the commit stayed unchanged.
+
+The local candidate records an unsuccessful check only after confirming the run, thread, model selection, checkout and unchanged expected commit. It discards the malformed report. It never uses a claim of success in prose as evidence. A valid negative report still shows the verifier's explanation.
+
+Open **Compare with planned checks**. Use **Explain and replan** to describe the missing checks or changes. The replacement plan keeps the local work and requires new approval. Automatic push stays off. This path does not resend the original verification request.
+
+Missing completion evidence, an unexpected commit and a dirty checkout still stop the handoff. Unreadable edit, push and deployment results have no new retry path. This change cannot repair an earlier uncertain turn.
+
+The regression failed before the relay change. After the change, 29 checks in 11 files passed with zero skips. Strict TypeScript passed on 115 changed inputs and imports. The isolated archive combined the local candidate and the separate Home shortcut in tree `5002c3a092e5484fb9b7b12d65b84aace332234d`. The Prisma SetNull warning remains.
+
+Offline Chrome at 390 pixels used temporary Git repositories, disposable PostgreSQL, the real relay and handlers, and simulated T3 and sign-in. A task with automatic push enabled stopped on its third turn. The owner checked the original plan and requested a correction. The fourth turn waited for fresh approval on the same thread and commit. The rejected text stayed out of the database, page and outgoing prompts.
+
+```sh
+python3 -B scripts/local-heavy-work.py run typecheck nice -n 10 python3 -B scripts/test-dearbuild-combined.py \
+  'app/(main)/dearbuild/'{owner-task-invalid-verification,owner-task-recovery,owner-task-invalid-plan,owner-task-autonomous,owner-task-stop-verify,owner-task-late-result,owner-task-relay}.browser.test.ts lib/build/{owner-chat.db,chat-task-checks}.test.ts scripts/build/{chat-task-bridge,chat-preflight}.test.ts
+```
+
 ## What goes to T3
 
 The previous edit prompt included the step title in the instructions. The verifier received a base and head but relied on conversation history for the planned checks. With the new handler, the planner puts concrete acceptance conditions in the existing checks field. The handler quotes the step title and checks as data. It withholds other step titles and previous model conclusions from the new check block. The conversation itself stays in the same T3 thread.

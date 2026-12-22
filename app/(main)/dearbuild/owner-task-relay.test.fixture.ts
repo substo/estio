@@ -10,7 +10,7 @@ import { runChatPoll } from "../../../scripts/build/owner-chat-bridge";
 import { offlineTaskRef, taskRepo } from "../../../scripts/build/chat-task-repo.test.fixture";
 import { taskWorkspace } from "./owner-task.test.fixture";
 
-export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
+export async function phoneRelease(t: TestContext, bin: string, scenario: "late-result" | "review" | "failed-handoff" | "lost-reply" | "auto" | "recovery" | "model-setup" | "unusable-plan" | "unusable-verification" | "external" | "queued-publication" | "interrupt" | "late-stop" | "swapped-stop" | "stop-edit" | "stop-verify" | "branch-recovered" | "branch-mismatch" | "branch-outage") {
   const failed = scenario === "failed-handoff";
   const recovery = scenario === "recovery";
   const lostReply = scenario === "lost-reply";
@@ -18,8 +18,9 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const stopMode = stopAt>1 || ["interrupt","late-stop","swapped-stop"].includes(scenario);
   const stopped = scenario==="interrupt" || stopAt>1;
   const unusable = scenario === "unusable-plan";
+  const badVerification = scenario === "unusable-verification";
   const checkBranch = scenario.startsWith("branch-");
-  const automatic = checkBranch || scenario === "late-result" || scenario === "auto" || stopMode || unusable;
+  const automatic = checkBranch || scenario === "late-result" || scenario === "auto" || stopMode || unusable || badVerification;
   let beats=0;
   const stops:string[][]=[];
   const { session, post, relay, secret, db, web, sql } = await taskWorkspace(t, bin);
@@ -33,7 +34,7 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   const baseline = git("-C", root, "rev-parse", "HEAD");
   const projectId = "test-project", threadId = "private-thread";
   const models = ["gpt-6.2-sol","gpt-6.3-astra"];
-  const full = checkBranch || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup";
+  const full = checkBranch || scenario === "late-result" || scenario === "review" || scenario === "auto" || scenario === "model-setup" || badVerification;
   const runtimeMode = full ? "full-access" : "approval-required";
   const config = {root, checkout, directory, projectId, tasks:true, models, fullAccess:full,
     interrupt:stopMode ? async (...ids:string[]) => {
@@ -70,6 +71,10 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
   if (unusable || scenario === "model-setup") {
     results.unshift(results[0]);
     stages.unshift("plan");
+  }
+  if (badVerification) {
+    results.push({...results[0],what:"Plan a regression test for the existing change"});
+    stages.splice(3,0,"plan");
   }
   let origin: ReturnType<typeof offlineTaskRef>;
   let selection = {instanceId:"codex",model:models[0],options:{reasoningEffort:"medium"}};
@@ -110,7 +115,8 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
         return {thread,recentRuns:run?[{runId:run,status:"completed",model:sent[count-1].model,
           executedModel:lostReply && count===1 ? null : sent[count-1].model,providerInstanceId:"codex"}]:[],
           items:run?[{type:"assistant_message",runId:run,sourceThreadId:threadId,visibility:"local",
-            status:"completed",text:unusable && count===1 ? "private-unusable-reply" : JSON.stringify(results[count-1]),
+            status:"completed",text:(unusable && count===1) || (badVerification && count===3)
+              ? "private-unusable-reply" : JSON.stringify(results[count-1]),
             textTruncated:false,position:count*2}]:[]};
       case "t3_thread_send":
         assert.equal(args.threadId,threadId);
@@ -418,6 +424,40 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "late-
     return;
   }
   assert.equal(await poll(),true);
+  if (badVerification) {
+    const head=git("-C",tree,"rev-parse","HEAD");
+    assert.notEqual(head,baseline);
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    assert.equal(sent.length,3);
+    await page.clock.runFor(3500);
+    await page.getByText("DearBuild could not read the verification report.",{exact:true}).waitFor({timeout:5000});
+    assert.equal(await button("Push task branch").count(),0);
+    assert.equal(await button("Request deployment").count(),0);
+    await button("Continue in Chats").click({timeout:5000});
+    const comparison=page.locator("details").filter({has:page.getByText("Compare with planned checks",{exact:true})});
+    await comparison.locator("summary").press("Enter",{timeout:5000});
+    await comparison.getByText(results[0].checks,{exact:true}).waitFor({timeout:5000});
+    await button("Explain and replan").press("Enter");
+    await page.getByLabel("What should change?").fill("Add a regression test and verify again.");
+    await button("Revise plan").click();
+    await page.getByText("Waiting for the Mac…").waitFor({timeout:5000});
+    assert.equal(await poll(),true);
+    assert.equal(await poll(),false);
+    await page.clock.runFor(3500);
+    await button("Approve plan and models").waitFor({timeout:5000});
+    const records=await db.buildChatTurn.findMany({orderBy:{ordinal:"asc"}});
+    assert.equal(records.length,4);
+    assert.equal(launches,1);
+    assert.equal(sent.length,4);
+    assert.ok(records.every(row=>row.t3Thread===threadId && row.status==="answered"));
+    assert.partialDeepStrictEqual(records[2].workflow,{stage:"verify",head,options:{push:true},result:{ok:false}});
+    assert.partialDeepStrictEqual(records[3].workflow,{stage:"plan",head,options:{mode:"review",push:false}});
+    assert.doesNotMatch(JSON.stringify({records,sent}),/private-unusable-reply/);
+    assert.doesNotMatch(await page.locator("body").innerText(),/private-unusable-reply|private-thread/);
+    assert.equal(git("-C",tree,"rev-parse","HEAD"),head);
+    return;
+  }
   if (scenario==="late-result") {
     const attempts:unknown[]=[];
     await assert.rejects(runChatPoll(config,call,async (request, access)=>{
