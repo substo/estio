@@ -56,7 +56,7 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 ### Acceptance still required
 
-The [accepted web release](current-status.md) is `0be6f4144`. Check the Mac command access separately in **Settings → Check connection**. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [accepted web release](current-status.md) is `65b51f712`. The Mac relay still runs the version from `0be6f4144`. The owner dashboard reported **Mac online** and **New tasks · Full access** after the switch. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |

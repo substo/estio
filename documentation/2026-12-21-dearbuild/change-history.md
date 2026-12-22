@@ -26,6 +26,8 @@ The release keeper reported these historical production results in the owner thr
 | `0eb3d98894f1eb9b2f003e03669774fb1b4b2779` | `5t44mfCZeNpgAW_yyyG24` | Separate Mac profiles and a Substo link to Estio Platform. Companion 115 and the relay both reported recent contact. |
 | `4f6b123f7f0b357e4caafdd955b6c5c7b59cbd12` | `KPmqnkc9wuoTpVNw4FiMB` | DearBuild task preferences, follow-up questions and approvals. The signed-in dashboard fit 390 CSS pixels. The Mac relay reported six reasoning options. |
 | `a83487859f7c973b1f79e759bb852e5731466635` | `po7Xg-LsIFDzqa2NkuVWR` | Restored Work history on the canonical build. Both post-switch health checks passed. |
+| `0be6f4144290d2d7c711d60d47d3591f50d1b80f` | `Zro41UVjWv5xiHNJJq8hM` | The owner granted Mac access separately. Settings reported Full access for new tasks. |
+| `65b51f7120fbed3795fe98c097e3e896cffbf19a` | `vbw14fJa2_IvLC0omkt26` | Home opened the original Ask AI review from Needs you on both signed-in layouts. |
 
 See [Ask AI tasks](../2026-12-20-dearbuild/ask-ai-tasks.md) and [Mac connections](../2026-12-20-dearbuild/mac-connections.md). The fourth release affected both editions. The others changed DearBuild on Estio. None of these checks ran an AI task. The two older [dashboard acceptance records](../2026-12-20-dearbuild/owner-dashboard-chat.md) remain available independently of this catalog.
 
@@ -154,3 +156,18 @@ The server checks earlier revisions of the same feature. It excludes later revis
 The server checks the commit set and inclusion again before it continues a plan. An unrelated release that preserves both leaves approval intact. A rollback during planning holds automatic edits. Compare the earlier and latest counts in the chat. Update the plan before proceeding. A later restore cannot restart a task held at completion. Existing clients can still read older plans. A client must request related work and send `x-dearbuild-linked-commits: v1` to receive the new fields.
 
 The [offline journey](../../app/%28main%29/dearbuild/owner-linked-commits.browser.test.ts) uses a private release graph, disposable PostgreSQL, Chrome at phone width and simulated sign-in and T3. It tests missing evidence, duplicate commits, access and edition isolation, failed edits, an unrelated release, rollback and restoration.
+
+## Explain the history boundary in Work
+
+The owner can see which check limited **Recent changes**. The release count applies across editions, before task rows and edition filters. A page count or a list of exactly 128 rows cannot establish the cause. The earlier live dashboard only exposed a yes or no answer. It cannot prove which boundary it reached.
+
+- A verified predecessor beyond the 128th release triggers the window notice. A complete chain ending at 128 releases needs no notice.
+- A timeout and an unverifiable link have separate messages. A missing current release withholds publication evidence from the local trail.
+- Missing commit evidence limits task links. A release record alone cannot prove the inclusion of another commit.
+- The compact summary reads up to 96 task steps. The full view reads up to 512 successful steps. At either bound, the message states how far the reader checked. It makes no claim that another matching task exists.
+
+The owner chat client sends `x-dearbuild-release-gaps: v1` with release read version 3. Older clients receive the existing partial flag. New clients use the old explanation if only the flag is available. The response carries only fixed reason codes. It includes no file paths, server errors, keys or manifest tokens. Refreshing a failed page clears its old explanation.
+
+The [reader test](../../lib/build/release-evidence.test.ts) distinguishes a complete chain of 128 from a longer chain. The [browser journey](../../app/%28main%29/dearbuild/owner-release-window.browser.test.ts) uses 129 local release records, the real handler, synthetic sign-in, disposable PostgreSQL and Chrome at 390 and 1440 pixels. It checks both recorded December 22 releases, paging, the Estio filter and zero task creation. The [existing history journey](../../app/%28main%29/dearbuild/owner-change-history.browser.test.ts) checks missing evidence, the Substo filter, permission loss and compatibility with earlier requests.
+
+The history changes at `d587d8fc5` passed 37 focused checks across 11 files with zero skips. A separate catalog entry for that edit requires verified arrival in a release. The reader suite passed 14 checks after the entry was added. Focused strict TypeScript passed for 11 inputs and imports at `ff8026f87`. Prisma retained the existing SetNull warning. The new explanation requires a later deployment and signed-in verification.

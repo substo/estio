@@ -4,6 +4,8 @@ Updated 2026-11-08. This is the task/status source of truth; [architecture and d
 
 ## DearBuild owner workflow (22 December 2026, production)
 
+The release keeper accepted `65b51f712` on blue with build `vbw14fJa2_IvLC0omkt26`. Green retired. Both health samples passed. No migrations were pending or unfinished. A signed-in check at 390 and 1280 CSS pixels found the Estio review once under **Home → Needs you**. Opening it kept automatic push off. The check sent no prompt and made no approval.
+
 The release keeper accepted `0be6f4144` on green with build `Zro41UVjWv5xiHNJJq8hM`. Both post-switch samples passed. Migration `20261222120000_dearbuild_task_access` added two nullable columns. The ledger showed one application and no unfinished migrations. The queue and claims stayed empty during deployment.
 
 An earlier supervised Review plan proposed explaining gaps in release history. DearBuild held it for product selection. The run did not establish the cause of the live warning. The signed-in dashboard now offers **Replan with full request** on that conversation. The check left it untouched. See [request recovery](2026-12-21-dearbuild/task-questions.md) before resuming.
