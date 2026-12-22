@@ -14,7 +14,7 @@ function Owner() {
   return <>
     {document.body.hasAttribute("data-review") &&
       <LocateHost.Provider value={connect}><ReportedLauncher host={host} /></LocateHost.Provider>}
-    <SavedComments historyOnly ownerFiling={memory.filedComments} session={memory} savedPin={capability} />
+    <SavedComments historyOnly pinCorrections={document.body.hasAttribute("data-pin-correction")} ownerFiling={memory.filedComments} session={memory} savedPin={capability} />
   </>;
 }
 

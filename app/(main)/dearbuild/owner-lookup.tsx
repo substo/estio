@@ -342,7 +342,7 @@ export function OwnerLookupView({ initial, pilotSetup, review, guidance }: { ini
               navigate("home");
               requestAnimationFrame(()=>composer.current?.querySelector("textarea")?.focus());
             } : undefined} clarification={catalog.conditionalRouting && catalog.commentRouting && catalog.commentFiling ? routeComment : undefined}
-              savedPin={review ? capability : undefined} routing={catalog.commentRouting ? filedComments : undefined}
+              pinCorrections={catalog.commentPins} savedPin={review ? capability : undefined} routing={catalog.commentRouting ? filedComments : undefined}
               ownerFiling={catalog.commentFiling ? filedComments : undefined} guidance={catalog.commentFiling ? guidance : undefined}
               session={{disabled:false, canRequest:() => !isDenied(), request: productMemory}} />}
           {view === "product" && mapReady && (products.length > 0 || draft) &&

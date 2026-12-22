@@ -8,6 +8,7 @@ const placements = {
 } as const;
 
 type PlacementKey = keyof typeof placements;
+export const libraryPlacementKeys = Object.freeze(Object.keys(placements) as PlacementKey[]);
 type Point = { x: number; y: number };
 
 export type LibraryPinPlacement = {

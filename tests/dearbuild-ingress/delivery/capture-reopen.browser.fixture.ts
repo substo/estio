@@ -15,7 +15,7 @@ export async function disposed(tab: Page) {
     !document.querySelector('[data-review-marker], [role="dialog"], [inert]'));
 }
 
-export async function saveAndReopen(t: TestContext, fixture: Awaited<ReturnType<typeof captureReopen>>) {
+export async function saveAndReopen(t: TestContext, fixture: Awaited<ReturnType<typeof captureReopen>>, correctedKey?: string) {
   const { db, expected, actions, failures, privateData } = fixture;
   const browser = await chromium.launch({ channel: "chrome", proxy: { server: fixture.server }, args: [
     "--disable-gpu", "--disable-background-networking", "--disable-component-update",
@@ -44,18 +44,20 @@ export async function saveAndReopen(t: TestContext, fixture: Awaited<ReturnType<
   });
   const owner = await context.newPage();
   // Observe the real port. Only the exact saved selection may follow the handshake.
-  await owner.addInitScript(selection => {
+  await owner.addInitScript(selections => {
     const send = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function(value, options?: StructuredSerializeOptions | Transferable[]) {
       if (typeof value === "string" && !/^(?:[a-f0-9]{64}|[a-f0-9]{32})$/.test(value))
         throw new Error("Unexpected port message");
       if (value && typeof value === "object") {
-        if (JSON.stringify(value) !== selection) throw new Error("Unexpected port payload");
-        document.body.dataset.transfers = String(1 + Number(document.body.dataset.transfers || 0));
+        const sent = Number(document.body.dataset.transfers || 0);
+        if (JSON.stringify(value) !== selections[selections.length === 1 ? 0 : sent]) throw new Error("Unexpected port payload");
+        document.body.dataset.transfers = String(1 + sent);
       }
       Reflect.apply(send, this, [value, options]);
     };
-  }, JSON.stringify(expected.selection));
+  }, [JSON.stringify(expected.selection), ...(correctedKey ? [JSON.stringify({...expected.selection,
+    placement:{...expected.selection.placement,key:correctedKey}})] : [])]);
   const transfers = () => owner.evaluate(() => Number(document.body.dataset.transfers || 0));
   const row = owner.getByRole("button", { name: /^Add source in the Library header/ });
   const locateButton = button(owner, "Locate in Library");

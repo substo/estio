@@ -8,6 +8,7 @@ import {
   type RecentReviewNotes, type ReviewNoteDetail, type ReviewNotePageRequest,
 } from "@/lib/build/review-history-api";
 import { BuildRequestError } from "./access-boundary";
+import { CorrectSavedPin } from "./correct-saved-pin";
 import { LocateSavedComment, type SavedPinCapability } from "./locate-saved-comment";
 import { OriginalReviewTarget, targetName } from "./original-review-target";
 import type { ProductMemorySession } from "./product-memory";
@@ -33,7 +34,7 @@ type HistorySession = Pick<ProductMemorySession, "request" | "disabled" | "canRe
 export function SavedComments(props: {
   clarification?: RoutingClarificationAdapter;
   draftPlan?: (offer:PlanningOffer, eventId:string)=>void;
-  historyOnly: true; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
+  historyOnly: true; pinCorrections?: boolean; session: HistorySession; savedPin?: SavedPinCapability; routing?: ProductMemorySession["filedComments"];
   ownerFiling?: ProductMemorySession["filedComments"]; guidance?: GuidanceCapability;
 } | {
   historyOnly?: false;
@@ -157,7 +158,9 @@ export function SavedComments(props: {
       back.current?.focus();
       setDetail({ eventId, result: { state: "ready", data: null } });
     };
-    const pin = savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />;
+    const pin = props.historyOnly && props.pinCorrections
+      ? <CorrectSavedPin key={"pin-" + eventId} original={note} capability={savedPin} canRequest={session.canRequest} cancelRef={cancelLocate} />
+      : savedPin && <LocateSavedComment capability={savedPin} original={note} canRequest={session.canRequest} cancelRef={cancelLocate} />;
     const original = (visible: boolean) => props.historyOnly ? <>
       <OriginalComment note={note} />
       {pin}

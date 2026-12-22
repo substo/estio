@@ -187,7 +187,7 @@ async function clients(db, Old, Current, populated, PreConsent) {
     assert.equal(await current.buildChatRelay.count(), history ? 1 : 0);
     assert.equal(await current.buildChatTurn.count(), history ? 1 : 0);
     assert.equal(await current.buildRoutingDispatch.count(), 0);
-    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit"]) {
+    for (const name of ["BuildChatPreference", "BuildChatRelay", "BuildChatTurn", "BuildRoutingDispatch", "BuildRoutingAudit", "BuildReviewPinCorrection"]) {
       await assert.rejects(old.$queryRawUnsafe(`SELECT * FROM "${name}"`), /permission denied/);
     }
     const projectId = pilot;
@@ -553,6 +553,16 @@ function installOwnerWorkflow(db, all) {
   assert.deepEqual(snapshot(db, all, false),prior);
   all.push("BuildRoutingAudit");
   assert.equal(sql(db,'SELECT count(*) FROM "BuildRoutingAudit"'),"0");
+  const pinMigration = migration("20261222110000_dearbuild_pin_correction");
+  const beforePins = snapshot(db, all, false);
+  if (db === "populated") {
+    rejected(db, fs.readFileSync(pinMigration,"utf8").replace(/^COMMIT;$/m,"SELECT 1/0; COMMIT;"), "division by zero");
+    assert.equal(sql(db, "SELECT to_regclass('\"BuildReviewPinCorrection\"') IS NULL"), "t");
+  }
+  apply(db,pinMigration);
+  assert.deepEqual(snapshot(db, all, false),beforePins);
+  all.push("BuildReviewPinCorrection");
+  assert.equal(sql(db,'SELECT count(*) FROM "BuildReviewPinCorrection"'),"0");
   checkCandidate(db);
 }
 
@@ -668,6 +678,8 @@ function recoveryDrill() {
     CREATE ROLE estio_owner NOLOGIN;
     ${sampleOriginal};
     ${sampleFiling};
+    INSERT INTO "BuildReviewPinCorrection" ("projectId","eventId",revision,"changeId",target)
+      SELECT "projectId","eventId",1,gen_random_uuid(),'studio.library.search' FROM "BuildReviewNote";
     INSERT INTO "BuildRoutingAudit" ("projectId","eventId",revision,"changeId","classificationRevision",
       comparison,sequence,"attemptFiling",delivery,"reportedAdvice","serverAdvice","previewedAt",assessment)
       SELECT "projectId","eventId",1,gen_random_uuid(),revision,'removed',0,0,'no-evidence',
@@ -703,6 +715,8 @@ function recoveryDrill() {
     "--schema=public", "--schema=studio", "-d", "recovery", "database.dump");
   fs.writeFileSync(list, toc.replace(" TABLE DATA public BuildRoutingAudit ", " missing "));
   expectFailure("Missing DearBuild archive data for public.BuildRoutingAudit");
+  fs.writeFileSync(list, toc.replace(" TABLE DATA public BuildReviewPinCorrection ", " missing "));
+  expectFailure("Missing DearBuild archive data for public.BuildReviewPinCorrection");
   fs.writeFileSync(list, toc.replace(" TABLE DATA guidance_evidence claim ", " missing "));
   expectFailure("Missing DearBuild archive data");
   fs.writeFileSync(list, toc);
@@ -719,7 +733,7 @@ function recoveryDrill() {
   checkGuidanceAdmission("recovery", "guidance_evidence.sample_share()");
   checkGuidanceAdmission("recovery", "review_admission.claim_ingress(text,text,bigint)");
   for (const from of ["publication_history.observation t", "guidance_evidence.issuance t", "guidance_evidence.claim t",
-    '"BuildRoutingAudit" t', '"BuildReviewNote" t', '"BuildReviewNoteAssociation" t',
+    '"BuildReviewPinCorrection" t', '"BuildRoutingAudit" t', '"BuildReviewNote" t', '"BuildReviewNoteAssociation" t',
     '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
     const read = `SELECT to_jsonb(t) FROM ${from}`;
     assert.ok(sql("archived", read));

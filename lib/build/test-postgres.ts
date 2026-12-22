@@ -49,6 +49,7 @@ export async function buildTestDatabase(t: TestContext, bin: string, restrictedO
     "20261219318000_dearbuild_routing_inbox",
     "20261221160000_dearbuild_routing_dispatch",
     "20261222100000_dearbuild_routing_audit",
+    "20261222110000_dearbuild_pin_correction",
     "20261220010000_dearbuild_review_launch",
     "20261220020000_dearbuild_review_guidance_consent",
     "20261220030000_dearbuild_guidance_storage_guard",

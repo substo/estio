@@ -8,6 +8,7 @@ const product = z.object({
 }).strict();
 export const ownerLookup = z.object({
   mode: z.literal("lookup-only"), savedComments: z.literal(true).optional(),
+  commentPins: z.literal(true).optional(),
   commentFiling: z.literal(true).optional(),
   commentRouting: z.literal(true).optional(),
   conditionalRouting: z.literal(true).optional(),
@@ -16,6 +17,7 @@ export const ownerLookup = z.object({
     product.extend({ kind: z.literal("feature"), id: featureId }),
     product.extend({ kind: z.literal("process"), id: processId }),
   ])),
-}).strict().refine(value => !value.conditionalRouting ||
+}).strict().refine(value => !value.commentPins || !!(value.savedComments && value.commentFiling))
+  .refine(value => !value.conditionalRouting ||
   !!(value.savedComments && value.commentFiling && value.commentRouting));
 export type OwnerLookup = z.infer<typeof ownerLookup>;

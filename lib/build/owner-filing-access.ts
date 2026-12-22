@@ -12,6 +12,10 @@ export function ownerFilingEnabled() {
     validBuildCredential(process.env.DEARBUILD_ASSOCIATION_REVIEW_KEY);
 }
 
+export function ownerPinCorrectionsEnabled() {
+  return ownerFilingEnabled() && process.env.DEARBUILD_OWNER_PIN_CORRECTIONS_ENABLED === "1";
+}
+
 // This pilot records owner feedback only. It never grants routing authority.
 export function ownerRoutingAuditEnabled() {
   return process.env.DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED==="1" &&

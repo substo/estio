@@ -5,7 +5,7 @@ import db from "../db";
 import { ownerReviewEnabled } from "../auth/dearbuild-review-http";
 import { isReviewIngress } from "../auth/review-ingress";
 import { sameOrigin } from "./contract";
-import { ownerFilingEnabled, ownerRoutingEnabled } from "./owner-filing-access";
+import { ownerFilingEnabled, ownerPinCorrectionsEnabled, ownerRoutingEnabled } from "./owner-filing-access";
 import { ownerLookup } from "./owner-lookup-api";
 import { confirmedProductSubject } from "./product-identity-store";
 import { adminProject, BuildForbidden, projectIdOf, type BuildAdmin } from "./project-access";
@@ -84,6 +84,7 @@ export async function lookupProducts(actor: BuildAdmin) {
     return ownerLookup.parse({ mode: "lookup-only", products,
       ...(await lookupHistoryAvailable(actor) ? { savedComments: true,
         ...(ownerRoutingEnabled() && (await import("./routing-entry")).routingEntry() ? {conditionalRouting:true} : {}),
+        ...(ownerPinCorrectionsEnabled() ? {commentPins:true} : {}),
         ...(ownerFilingEnabled() ? {commentFiling:true} : {}),
         ...(process.env.DEARBUILD_OWNER_ROUTING_READ_ENABLED === "1" ? {commentRouting:true} : {}) } : {}) });
   } catch {

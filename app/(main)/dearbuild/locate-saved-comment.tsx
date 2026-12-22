@@ -5,7 +5,7 @@ import { FormButton } from "@/components/form";
 import type { ReviewNoteDetail } from "@/lib/build/review-history-api";
 import type { ReviewHost } from "@/lib/build/review-handshake";
 import type { useBuildRequests } from "./access-boundary";
-import type { savedPinSession } from "../_review/saved-pin";
+import type { CurrentPin, savedPinSession } from "../_review/saved-pin";
 
 /** Inject the live owner session and its document signal. Keep the session outside the dialog. */
 export type SavedPinCapability = {
@@ -52,7 +52,8 @@ const messages = {
 type State = { status: Exclude<keyof typeof messages, "ready"> } |
   { status: "ready"; signal: AbortSignal; launch: (click: MouseEvent) => Promise<void> };
 
-export function LocateSavedComment({ capability: { pins, signal }, original, canRequest, cancelRef }: {
+export function LocateSavedComment({ capability: { pins, signal }, original, canRequest, cancelRef, correction }: {
+  correction?: CurrentPin;
   capability: SavedPinCapability;
   original: Original;
   canRequest: () => boolean;
@@ -93,7 +94,7 @@ export function LocateSavedComment({ capability: { pins, signal }, original, can
       stop();
       show({ status: "unavailable" });
     }, { signal: lifetime.signal });
-    if (pins.needsReattachment(original.eventId)) show({ status: "reattach" });
+    if (pins.needsReattachment(original.eventId, correction?.revision)) show({ status: "reattach" });
     else {
       show({ status: "preparing" });
       void prepare();
@@ -106,7 +107,7 @@ export function LocateSavedComment({ capability: { pins, signal }, original, can
           if (!current()) return;
           reattach = true;
           show({ status: "reattach" });
-        });
+        }, correction);
         if (!current() || reattach) return;
         if (!attempt || attempt.signal.aborted) {
           show({ status: "unavailable" });
@@ -141,7 +142,7 @@ export function LocateSavedComment({ capability: { pins, signal }, original, can
       dispose.current = null;
       stop();
     };
-  }, [original, pins, revision, signal]);
+  }, [original, pins, revision, signal, correction]);
 
   const phase = signal.aborted ? "unavailable" : state.status;
   const canPrepare = !signal.aborted &&
@@ -149,8 +150,8 @@ export function LocateSavedComment({ capability: { pins, signal }, original, can
   return <section aria-label="Locate saved comment" className="space-y-2 text-sm">
     <div ref={status} role="group" tabIndex={-1} aria-labelledby={description}>
       <p id={description} role="status">{messages[phase]}</p>
-      {original.selection.kind === "page" && <p className="fm-meta">This comment covers the whole Library page.</p>}
-      {original.selection.kind === "region" && <p className="fm-meta">This comment covers a past area of the Library page. Its current position is unknown.</p>}
+      {!correction?.target && original.selection.kind === "page" && <p className="fm-meta">This comment covers the whole Library page.</p>}
+      {!correction?.target && original.selection.kind === "region" && <p className="fm-meta">This comment covers a past area of the Library page. Its current position is unknown.</p>}
     </div>
     <div className="flex flex-wrap gap-2">
       <FormButton ref={action} size="sm" aria-describedby={description}

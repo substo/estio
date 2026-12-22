@@ -6,6 +6,8 @@ import { NextRequest } from "next/server";
 import { launchHeader } from "../../../lib/auth/dearbuild-review-http";
 import { locationId, member, origin, type reviewFixture } from "../../../lib/build/review-authority.test.fixture";
 import type { ReadLaunchAdmission, ReservedNoteEvidence } from "../../../lib/build/review-launch-evidence";
+import { originalFields } from "../../dearbuild-capture/report.fixture";
+import { pinCommand } from "../../../lib/build/review-pin-api";
 import { scanSources, sourceFileId } from "../../../lib/build/scanner";
 import { bundleFiles, pageStyles } from "../../dearbuild-picker/review-page-bundle";
 import { loopback } from "./loopback.fixture";
@@ -19,7 +21,7 @@ const serving = { revision: "a".repeat(40), buildId: "fixture", fingerprint: "b"
   slot: "blue", at: "2026-12-20T13:00:00.123456+00:00" } as const;
 
 export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<typeof reviewFixture>>,
-  app: "estio" | "both" = "estio") {
+  app: "estio" | "both" = "estio", corrections = false) {
   const { request, sql, db, authority, admin } = fixture;
   assert.equal(sql("-Atc", "SHOW listen_addresses").toString().trim(), "");
   sql("-c", member + '; UPDATE "BuildProjectMember" SET role=\'OWNER\'');
@@ -29,6 +31,7 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
   t.after(() => { process.env = env; });
   const { POST: history } = await import("../../../app/api/build/product-memory/route");
   const { POST: association } = await import("../../../app/api/build/review-note-association/route");
+  const { inReportedScope } = await import("../../../lib/build/owner-review-access");
   const { handleReviewPost } = await import("../../../lib/build/review-post");
   const { captureCorrelation, launchProof } = await import("../../../lib/build/review-document-evidence");
 
@@ -42,6 +45,23 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
   } }), { action: "create-feature-from-page", id: "feature-" + randomUUID(), app, primaryArea: "Studio",
     pageId: sourceFileId(file), pageRevision: 1, name: "Add source", purpose: "Import a video from a URL" }, admin);
 
+  async function enableOwnerLookup() {
+    sql("-c", `CREATE ROLE estio_review_app LOGIN NOINHERIT;
+      GRANT USAGE ON SCHEMA studio TO estio_review_app;
+      GRANT SELECT ON studio.platform_profile_deletions, "BuildProject", "Location", "UserLocationRole", "_LocationToUser",
+        "User", "BuildProjectMember", "BuildOrigin", "BuildEdition", "BuildReviewTicket", "BuildReviewLaunch", effects TO estio_review_app;
+      GRANT UPDATE ON "Location", "User", "BuildProjectMember", "BuildOrigin", "BuildEdition", effects TO estio_review_app;
+      GRANT INSERT, DELETE, UPDATE ON "BuildReviewTicket", "BuildReviewLaunch" TO estio_review_app`);
+    Object.assign(process.env, {
+      DEARBUILD_REVIEW_DB_PASSWORD: randomBytes(32).toString("hex"),
+      DEARBUILD_OWNER_HISTORY_ENABLED: "1", DEARBUILD_OWNER_FILING_ENABLED: "1",
+      DEARBUILD_OWNER_LOOKUP_ONLY: "1", DEARBUILD_OWNER_PIN_CORRECTIONS_ENABLED: "1",
+      DEARBUILD_OWNER_REPORTED_ENABLED: "1", DEARBUILD_REPORTED_SELECTION_ENABLED: "1",
+    });
+    const { reviewDatabase } = await import("../../../lib/build/review-database");
+    const client = reviewDatabase();
+    t.after(() => client.$disconnect());
+  }
   // Simulated independent capture. Fix the keyboard point, UUID and UTF-8 bytes before launch.
   const expected = { eventId: randomUUID(), comment: " Private observation 📝\nAdd source duplicated my video URL. ",
     goal: "Private goal · Keep my Café notes together.",
@@ -70,7 +90,7 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
     if (method === "GET") {
       const file = files.get(origin + path);
       if (file) return reply("text/javascript", file);
-      if (path === workspace) return html(ordinary ? "" : "data-review",
+      if (path === workspace) return html(ordinary ? "" : corrections ? "data-review data-pin-correction" : "data-review",
         (captured ? "" : '<button disabled>Open Review</button><button id="cancel">Cancel</button><script type="module" src="/opener.js"></script>') +
         '<main></main><script type="module" src="/owner.js"></script>');
       if (path === library) return html("", '<div data-app-shell></div><script type="module" src="/picker.js"></script>');
@@ -87,7 +107,10 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
       actions.push(action);
       const allowed = path === filing ? ["review"] : ["recent-review-notes", "read-review-note"];
       const exact = action === "recent-review-notes" ? { action } : { action, eventId: expected.eventId };
-      if (h.referer !== origin + workspace || !allowed.includes(action) || bytes.toString() !== JSON.stringify(exact)) {
+      const pin = corrections && path === filing && h["x-dearbuild-routing"] === "pin-v1"
+        ? pinCommand.parse(JSON.parse(bytes.toString())) : undefined;
+      if (h.referer !== origin + workspace || (pin ? pin.eventId !== expected.eventId :
+          !allowed.includes(action) || bytes.toString() !== JSON.stringify(exact))) {
         failures.push("unexpected owner request");
         throw new Error("Denied");
       }
@@ -115,8 +138,10 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
         return { ...launch, action, originalTarget: "/api/build/review" };
       return null;
     };
+    const reported = captured && corrections;
     if (action === "form") {
-      const id = await authority.renderLibraryReviewLaunch(page, { key, read });
+      const id = reported ? await inReportedScope(req, () => authority.renderLibraryReviewLaunch(page,{mode:"reported",key,read}))
+        : await authority.renderLibraryReviewLaunch(page,{key,read});
       if (!id || renders.has(id)) throw new Error("Expected fresh authorized render");
       renders.add(id);
       return html(`data-render="${id}"`, `<div data-app-shell></div><script type="module" src="/${captured ? "pin" : "picker"}.js"></script>`);
@@ -133,7 +158,9 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
       },
     };
     const deps = { mode: "reserved", key, read } as const;
-    const response = await handleReviewPost(req, captured ? deps : { ...deps, note });
+    const response = reported ? await inReportedScope(req, () => handleReviewPost(req, {mode:"reported",key,read,
+      note:{readOriginal:originalFields(req,h), readAdmission:async () => null}}))
+      : await handleReviewPost(req, captured ? deps : { ...deps, note });
     const fields = Object.fromEntries(response.headers);
     const body = Buffer.from(await response.arrayBuffer());
     if (response.status !== (action === "collect" || action === "note" ? 200 : 204)) failures.push(action + " " + response.status);
@@ -146,6 +173,8 @@ export async function captureReopen(t: TestContext, fixture: Awaited<ReturnType<
       if (response.status === 200) recordedAt = JSON.parse(body.toString()).recordedAt;
     }
     if (action === "end" && response.status === 204) {
+      // Reopen a legacy observation in the lookup-only reported pilot.
+      if (corrections && !captured) await enableOwnerLookup();
       captured = true;
       binding = "";
     }

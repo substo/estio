@@ -5,6 +5,7 @@ import { FormButton, FormPage, FormScope } from "@/components/form";
 import type { OwnerIdentityRequest, PageFeatureReviewRequest } from "@/lib/build/product-identity-api";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
 import type { OwnerMemoryRequest } from "@/lib/build/product-memory-api";
+import { pinCommand, pinResponseFor, type PinCommand, type PinResponse } from "@/lib/build/review-pin-api";
 import { auditCommand, auditResponseFor, type AuditCommand, type AuditResult } from "@/lib/build/routing-audit-api";
 import { routingCommand, routingHeader, routingResponse, type RoutingCommand } from "@/lib/build/routing-clarification-api";
 import { associationDisabled, associationReceiptFor, associationRequest, associationReviewFor, type LibraryAssociationRequest } from "@/lib/build/review-note-association-api";
@@ -25,6 +26,7 @@ type BuildRequests = {
   productIdentity: (input: OwnerIdentityRequest | PageFeatureReviewRequest) => Promise<unknown>;
   productMemory: (input: OwnerMemoryRequest) => Promise<unknown>;
   productEvidence: (input: Extract<OwnerMemoryRequest,{action:"overview"|"preview"}>) => Promise<unknown>;
+  pinCorrection: (input:PinCommand) => Promise<PinResponse>;
   routingFeedback: (input:AuditCommand) => Promise<AuditResult>;
   routing: (input: RoutingCommand) => Promise<unknown>;
   association: (input: LibraryAssociationRequest) => Promise<unknown>;
@@ -136,6 +138,14 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
       body: JSON.stringify(input) }), [request]);
   const productMemory = useCallback((input:OwnerMemoryRequest) => memoryRequest(input,false), [memoryRequest]);
   const productEvidence = useCallback<BuildRequests["productEvidence"]>(input => memoryRequest(input,true), [memoryRequest]);
+  const pinCorrection = useCallback(async (input:PinCommand) => {
+    const value = await request<unknown>("/review-note-association", {
+      method:"POST", cache:"no-store", mode:"same-origin", redirect:"error",
+      headers:{"content-type":"application/json",[routingHeader]:"pin-v1"},
+      body:JSON.stringify(pinCommand.parse(input)),
+    }, true);
+    return pinResponseFor(input).parse(value);
+  }, [request]);
   const routingFeedback = useCallback(async (input:AuditCommand) => {
     const value = await request<unknown>("/review-note-association", {
       method:"POST", cache:"no-store", mode:"same-origin", redirect:"error",
@@ -183,7 +193,7 @@ export function DearBuildAccess({ current, children, showNavigation = true }: {
 
   // Unmount the whole view, including portaled sheets and state held by their children.
   if (closed) return <AccessClosed current={current} showNavigation={showNavigation && closed === "denied"} reason={closed} />;
-  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, productEvidence, association, routing, routingFeedback, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
+  return <Requests.Provider value={{ read, readWorkspace, invalidateWorkspace, denyAccess, readDiscussion, readProductLink, pilotSetup, productIdentity, productMemory, productEvidence, association, pinCorrection, routing, routingFeedback, guidance, filedComments, command, isDenied }}>{children}</Requests.Provider>;
 }
 
 function AccessClosed({ current, showNavigation, reason }: {

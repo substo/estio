@@ -24,6 +24,8 @@ previous = {
 suites = [
     "app/(main)/admin/platform-entry.test.ts", "scripts/caddyfile-contract.test.mjs",
     "tests/dearbuild-ingress/classification.test.ts",
+    "tests/dearbuild-ingress/delivery/capture-reopen.browser.test.ts",
+    "tests/dearbuild-ingress/delivery/saved-pin.browser.test.ts",
     "app/(main)/dearbuild/*.test.ts", "tests/dearbuild-picker/*.browser.test.ts",
     "tests/dearbuild-capture/*.browser.test.ts", "lib/build/*.test.ts",
     "scripts/build/*.test.ts", "scripts/build/projects/*.test.ts", "scripts/deploy-review-admission.db.test.ts",

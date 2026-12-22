@@ -4479,11 +4479,30 @@ model BuildReviewNote {
   regionTop          Int?
   regionRight        Int?
   regionBottom       Int?
+  pinCorrections     BuildReviewPinCorrection[]
   associations       BuildReviewNoteAssociation[]
   routingInbox       BuildRoutingInbox?
 
   @@id([projectId, eventId])
   @@index([reviewerId])
+}
+
+model BuildReviewPinCorrection {
+  projectId      String
+  eventId        String
+  revision       Int
+  previous       Int?
+  changeId       String                    @db.Uuid
+  target         String?
+  controlVersion Int                       @default(1)
+  recordedAt     DateTime                  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  original       BuildReviewNote           @relation(fields: [projectId, eventId], references: [projectId, eventId], onDelete: Restrict, onUpdate: Restrict)
+  prior          BuildReviewPinCorrection?  @relation("PinHistory", fields: [projectId, eventId, previous], references: [projectId, eventId, revision], onDelete: NoAction, onUpdate: NoAction)
+  later          BuildReviewPinCorrection[] @relation("PinHistory")
+
+  @@id([projectId, eventId, revision])
+  @@unique([projectId, changeId])
+  @@index([projectId, recordedAt])
 }
 
 // Append-only owner selections. SQL checks the original author and edition,

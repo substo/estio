@@ -14,6 +14,12 @@ function failure(status: number, error: string) {
 export async function POST(request: Request) {
   try {
     if (!associationRequestBound(request)) throw new BuildForbidden();
+    if (request.headers.get("x-dearbuild-routing") === "pin-v1") {
+      const { reviewPin } = await import("@/lib/build/review-pin");
+      const response = await reviewPin(request);
+      if (response.status) return failure(response.status, "Pin correction unavailable");
+      return Response.json(response.result, {headers});
+    }
     if (request.headers.get("x-dearbuild-routing")==="audit-v1") {
       const { routingAudit }=await import("@/lib/build/routing-audit");
       const response=await routingAudit(request);
