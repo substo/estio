@@ -1248,12 +1248,15 @@ export async function relayChat(input: RelayRequest, config: Policy, access?: Ta
         }
       }
       if (turn.ordinal > 1) {
+        // Pre-migration tasks ran supervised. A missing receipt is compatible
+        // with older relays but must never authorize a Full access follow-up.
         const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
           WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
             SELECT max(ordinal) FROM "BuildChatTurn" WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid
               AND ordinal<${turn.ordinal} AND NOT (status='blocked' AND "t3Thread" IS NULL AND "t3Run" IS NULL))
             AND "t3Thread"=${input.thread} AND status='answered'
-            AND ("taskAccess" IS NULL OR "taskAccess"=${access ?? null})`;
+            AND ("taskAccess"=${access ?? null}
+              OR ("taskAccess" IS NULL AND ${access !== "full-access"}))`;
         requireCurrent(bound);
       }
       const count = await tx.$executeRaw`UPDATE "BuildChatTurn" SET "t3Thread"=${input.thread},"taskAccess"=${access ?? null},updated=clock_timestamp(),

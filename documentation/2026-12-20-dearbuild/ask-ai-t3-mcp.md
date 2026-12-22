@@ -36,6 +36,12 @@ The authenticated Mac sends `x-dearbuild-task-access` on a task-capable poll and
 
 The v3 owner client requests these fields with `x-dearbuild-task-access: v1`. The owner endpoint only uses this header to select response fields. Older clients receive their existing response format. No browser request can authorize a Mac connection.
 
+### Older threads after the Mac switch
+
+The Mac treats a missing permission in an old local receipt as Supervised. It checks the permission again on the T3 thread. The production switch retained these checks. The signed-in owner verified the new default without starting a task.
+
+The [Product selection journey](../../app/%28main%29/dearbuild/owner-product-selection.browser.test.ts) also checks the server independently. An older relay supplied no access report for the approved plan. A simulated relay then requested the next prompt with a Full access report. The handler at `0be6f4144` returned HTTP 200 in the isolated test. The additional server check rejects that request with HTTP 409. It leaves the thread and access columns empty on the pending turn. The same ticket can still release the approved prompt under Supervised access. The test uses disposable PostgreSQL and simulated sign-in.
+
 ## Verification
 
 Run the offline fixture with `node --import tsx --test scripts/build/t3-mcp.test.ts`. It uses a disposable loopback service, a simulated browser opener, and a private temporary directory. The installed T3 service check read public discovery metadata only.

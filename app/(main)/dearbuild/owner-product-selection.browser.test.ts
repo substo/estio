@@ -177,6 +177,13 @@ test("Choose a confirmed product for an ambiguous plan, check citations and appr
   assert.equal(saved.productId,target.id);
   assert.equal(saved.revision,1);
   assert.equal(edit.conversation,threadId);
-  const work=await relay({id:edit.id,claim:edit.claim,thread:start.thread,action:"release"});
+  // An older planner sent no access header. The new Mac must still use
+  // supervised permissions for the same thread, even after owner approval.
+  const release={id:edit.id,claim:edit.claim,thread:start.thread,action:"release"};
+  await relay(release,409,"full-access");
+  const held=await db.buildChatTurn.findUniqueOrThrow({where:{id:edit.id}});
+  assert.equal(held.t3Thread,null);
+  assert.equal(held.taskAccess,null);
+  const work=await relay(release,"approval-required");
   assert.ok(work.prompt.includes(rule) && work.prompt.includes("feedbackCitation"));
 });
