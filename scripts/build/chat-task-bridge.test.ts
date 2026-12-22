@@ -158,6 +158,8 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   let remote:ReturnType<typeof offlineTaskRef> | undefined;
   const logs:string[]=[];
   let waiting=false, replies=0;
+  let pending=["private-second","private-request"];
+  const offered=new Set<string>();
   async function call(tool:string,args:Record<string,unknown>) {
     const thread={threadId,projectId,providerInstanceId:"codex",model:selected.model,runtimeMode:"approval-required",
       interactionMode:"default",parentThreadId:null,settled:false,snoozed:false,latestRunId:run,
@@ -186,7 +188,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         return {...thread,modelSelection:selected};
       case "t3_pending_request":
         assert.equal(args.threadId,threadId);
-        assert.equal(args.requestId,"private-request");
+        assert.equal(args.requestId,pending.includes("private-request")?"private-request":"private-second");
         assert.ok(waiting);
         if(args.action==="read") return {requestId:args.requestId,questions:[
           {id:"private-field",header:"Scope",question:"Which page?",options:[
@@ -196,7 +198,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
           {id:"note",header:"Note",question:"What should change?",options:[]},
         ]};
         assert.equal(args.action,"respond");
-        assert.deepEqual(args.answers,{"private-field":"private-work",note:"Use compact cards"});
+        assert.deepEqual(args.answers,{"private-field":"private-work",note:replies?"Check both widths":"Use compact cards"});
         replies++;
         waiting=false;
         return {sequence:12};
@@ -204,7 +206,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         if (args.threadId==="child") return {thread:child,recentRuns:[{runId:"child-run",status:"completed",
           requestedAt:at(3),completedAt:at(4),providerInstanceId:"codex",model:selected.model,executedModel:selected.model}]};
         if (waiting) return {thread:{...thread,status:"waiting",activeRunId:run,
-          pendingRequestCount:1,pendingQuestionRequestIds:["private-request"]}};
+          pendingRequestCount:pending.length,pendingQuestionRequestIds:pending}};
         if (preparing > 0) {
           assert.equal(count, 0);
           assert.equal(released, 0);
@@ -234,7 +236,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
         return {threadId,runId:run,delivery:"started"};
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled, true);
-        if (count===1 && !replies) {
+        if (count===1 && replies<2) {
           waiting=true;
           return {runId:run,status:"waiting",timedOut:false};
         }
@@ -251,7 +253,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     if(input.action==="heartbeat"){
       assert.ok(input.inquiry);
       assert.doesNotMatch(JSON.stringify(input),/private-/);
-      return {ok:true,ref:input.inquiry.ref,answers:[[1],"Use compact cards"]};
+      assert.ok(!offered.has(input.inquiry.ref));
+      offered.add(input.inquiry.ref);
+      return {ok:true,ref:input.inquiry.ref,answers:[[1],replies?"Check both widths":"Use compact cards"]};
     }
     if(input.action==="release"){
       released++;
@@ -292,8 +296,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     return call(tool,args);
   },async input=>{
     resumed.push(input.action);
-    if(input.action==="heartbeat"){
+    if(input.action==="heartbeat" && pending.length===2){
       assert.equal(input.inquiry,undefined);
+      pending=["private-second"];
       assert.equal(input.waiting,true);
       waiting=false;
       return {ok:true};
@@ -301,7 +306,9 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
     return relay(input);
   },key);
   assert.equal(observed,true);
-  assert.deepEqual(resumed,["resume","heartbeat","finish"]);
+  assert.deepEqual(resumed,["resume","heartbeat","heartbeat","finish"]);
+  assert.equal(offered.size,2);
+  assert.equal(replies,2);
   assert.equal(existsSync(file),false);
   // Step one is direct, but the approved second step requires a child.
   // An incomplete inventory must stop the first edit before prompt release.
@@ -331,7 +338,7 @@ test("T3 task keeps one isolated checkout and conversation when the planner, wri
   assert.equal(await runChatPoll(config,call,relay,key),true);
   await poll(current);
   assert.deepEqual(logs,["gpt-6.2-sol medium","gpt-6.3-astra medium","gpt-6.2-sol medium","gpt-6.3-astra low"]);
-  assert.equal(replies,1);
+  assert.equal(replies,2);
   assert.equal(opens,1);
   assert.equal(git("-C",checkout,"rev-parse","HEAD"),git("-C",root,"rev-parse","HEAD"));
   // A prior run can report completion while background work is still active.

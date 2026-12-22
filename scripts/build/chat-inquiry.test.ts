@@ -66,3 +66,52 @@ test("replies bind to the exact choices and the active run, with no second write
   assert.equal(await last.respond({...receipt,ref:last.offer.ref}),false);
   assert.equal(values.writes,1);
 });
+
+test("two ordinary requests use separate references and only one answer at a time", async()=>{
+  for (const askOnly of [false,true]) {
+    const session={...target,...(askOnly?{askOnly:true as const}:{})};
+    let ids=["second-ticket","first-ticket"];
+    let pending=ids.length;
+    const writes:string[]=[];
+    const reads:string[]=[];
+    const open=()=>inspectInquiry(session,async(name,args)=>{
+      if(name==="t3_thread_read")return {thread:{...thread,interactionMode:askOnly?"plan":"default",
+        pendingRequestCount:pending,pendingQuestionRequestIds:ids}};
+      assert.equal(name,"t3_pending_request");
+      const id=String(args.requestId);
+      assert.equal(args.threadId,session.thread);
+      if(args.action==="read"){
+        reads.push(id);
+        return {requestId:id,questions:[question]};
+      }
+      assert.equal(args.action,"respond");
+      writes.push(id);
+      assert.deepEqual(args.answers,{screens:["Desktop"]});
+      return {sequence:3};
+    });
+    const first=await open();
+    assert.ok(first);
+    assert.deepEqual(reads,["first-ticket"]);
+    assert.doesNotMatch(JSON.stringify(first.offer),/ticket/);
+    const answer={ok:true,ref:first.offer.ref,answers:[[1]]};
+    ids.reverse();
+    assert.equal(await first.respond(answer),true);
+    ids=["second-ticket"];
+    pending=1;
+    const second=await open();
+    assert.ok(second);
+    assert.notEqual(second.offer.ref,first.offer.ref);
+    assert.equal(await second.respond(answer),false);
+    pending=2; // An extra native permission appeared before the response.
+    assert.equal(await second.respond({...answer,ref:second.offer.ref}),false);
+    assert.deepEqual(writes,["first-ticket"]);
+    assert.equal(await open(),undefined);
+    ids=["second-ticket","second-ticket"];
+    assert.equal(await open(),undefined);
+    pending=1;
+    ids=["second-ticket"];
+    const again=await open();
+    assert.equal(await again?.respond({...answer,ref:second.offer.ref}),true);
+    assert.deepEqual(writes,["first-ticket","second-ticket"]);
+  }
+});

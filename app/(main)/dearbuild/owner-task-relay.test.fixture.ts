@@ -127,6 +127,20 @@ export async function phoneRelease(t: TestContext, bin: string, scenario: "revie
       case "t3_thread_wait":
         assert.equal(args.untilDelegatedWorkSettled,true);
         assert.equal(args.runId,run);
+        if (automatic && count<=3) {
+          // Simulate two long stages in the browser clock. The verification
+          // update arrives over 90 minutes after the original request.
+          await page.clock.runFor(3500);
+          const progress=["Planning","Implementing step 1 of 1","Verifying"][count-1];
+          await page.getByRole("log",{name:"Latest question and reply"}).getByText(progress,{exact:true})
+            .waitFor({timeout:5000});
+          if (count<3) {
+            const checked=page.waitForResponse(r=>r.url().endsWith("/api/build/owner-chat") &&
+              r.request().postDataJSON().action==="read",{timeout:5000});
+            await page.clock.fastForward(50*60_000);
+            assert.equal((await checked).status(),200);
+          }
+        }
         return {runId:run,status:"completed",timedOut:false};
       default: throw Error(tool);
     }

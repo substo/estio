@@ -216,8 +216,9 @@ test("the Home composer sends only on request and Chats keeps the original editi
   assert.equal(followup.input.previous, external.id);
   await followup.send(snapshot(sent.input, [answered, external, turn(followup.input, null)]));
   await page.getByText("Waiting for the Mac…").waitFor();
-  await page.clock.fastForward(95_000);
+  await page.clock.fastForward(125_000);
   await button("Check for answer").waitFor();
+  assert.equal(await button("Check latest update").count(), 0);
   assert.equal(count(), 8);
   await button("Back to chats").press("Enter");
   await page.waitForFunction(() => document.activeElement?.textContent?.includes("Video import plan"));

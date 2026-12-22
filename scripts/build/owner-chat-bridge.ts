@@ -7,7 +7,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { completedText } from "./chat-result";
-import { askLaunchTitle, chatModel } from "../../lib/build/owner-chat-api";
+import { askLaunchTitle, chatModel, chatRunWindow } from "../../lib/build/owner-chat-api";
 import { chatAssignment, chatPrompt, type Assignment, type RelayRequest } from "../../lib/build/owner-chat-protocol";
 import { planningContext } from "./plan-context";
 import { isPilotRepository, localGit } from "../../lib/build/worker-diagnostics";
@@ -345,7 +345,7 @@ async function poll(config:Connection, call:Call, relay:Relay, receiptKey?:strin
     }));
     verify(sent.threadId === dest.thread && sent.runId !== dest.run);
     writePrivateJson(receipt, sent, "replace");
-    const deadline = Date.now() + (w ? 90 : 12) * 60_000;
+    const deadline = Date.now() + chatRunWindow(!!w);
     running={task,start,thread:dest.thread,run:sent.runId,count:dest.count+1,deadline,children,attempted:[]};
     active?.save(running);
   } catch (error) {

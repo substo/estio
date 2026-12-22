@@ -7,7 +7,7 @@ import { LibrarySample } from "./library-sample";
 import { matchesLibraryRule } from "@/lib/build/library-check-api";
 import { askLaunchTitle, chatRequest, researchExcerpt, type TaskDefaults } from "@/lib/build/owner-chat-api";
 import { advance, conversationLimit, defaults, delayedTaskLabel, labels, routeLabel, routes, taskLaunchTitle, taskText, type Command, type Preferences } from "@/lib/build/chat-task";
-import { OwnerInquiry } from "./owner-chat-inquiry";
+import { OwnerInquiry, useInquiryDraft } from "./owner-chat-inquiry";
 import { RecentChanges } from "./owner-change-history";
 import { ModelGrid, TaskAction, TaskReport, TaskSettings } from "./owner-chat-tasks";
 import { LookupHistory, type HistoryVisit } from "./owner-lookup-history";
@@ -70,6 +70,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
   const [selection, setSelection] = useState<ChatSummary>();
   const displayed = view === "home" ? homeThread : view === "chats" ? selection?.id : undefined;
   const session = useOwnerChatSession(displayed, !visible ? undefined : view === "work" ? app ?? "all" : "task");
+  const inquiryDraft=useInquiryDraft(session.threads);
   const staleDetail = !!displayed && session.interrupted === displayed;
   const [mode, setMode] = useState<Mode>("ask");
   const [defaultMode, setDefaultMode] = useState<Mode>("ask");
@@ -279,7 +280,8 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
     {staleDetail && <div role="status" className="space-y-2 rounded-xl bg-form-soft p-3 text-sm">
       <p>{session.watching === displayed ? "Connection interrupted. Checking again shortly." :
         "Couldn’t confirm the latest update. Check again before continuing."}</p>
-      <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(displayed)}>Check latest update</FormButton>
+      {!shouldCheckAnswer(view === "home" ? homeLatest : latest, session.watching === displayed) &&
+        <FormButton size="sm" disabled={!!session.busy} onClick={() => void session.read(displayed)}>Check latest update</FormButton>}
     </div>}
     {session.recovery && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-form-soft p-3">
       <p role="status" className="text-sm">The send result is unknown. Check the conversation before sending again.</p>
@@ -423,7 +425,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
           progress={session.snapshot?.threads.find(t => t.id === homeThread)?.task?.label} products={products} refresh={refreshProducts} />
       </div>
       {homeLatest.status==="sending" && homeInquiry &&
-        <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry}
+        <OwnerInquiry key={homeInquiry.ref} inquiry={homeInquiry} draft={inquiryDraft(homeThread,homeLatest.id,homeInquiry)}
           disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(homeThread,homeLatest.id,homeInquiry.ref,answers)} />}
       {planFromAnswer(session.snapshot?.threads.find(t => t.id === homeThread), homeLatest)}
       <PauseTask turn={homeLatest} disabled={staleDetail || !!session.busy} pause={action => void session.pause(homeThread, homeLatest.id, action)} />
@@ -552,7 +554,7 @@ export function OwnerChat({ visible = true, onAttention, products, refreshProduc
         {shouldCheckAnswer(latest, session.watching === selection.id) && <FormButton size="sm" disabled={!!session.busy}
           onClick={() => void session.read(selection.id)}>Check for answer</FormButton>}
         {latest?.status==="sending" && latestInquiry &&
-          <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry}
+          <OwnerInquiry key={latestInquiry.ref} inquiry={latestInquiry} draft={inquiryDraft(selection.id,latest.id,latestInquiry)}
             disabled={staleDetail || !!session.busy} submit={answers=>void session.answer(selection.id,latest.id,latestInquiry.ref,answers)} />}
         {planFromAnswer(summary, latest)}
         {latest?.workflow ? <>

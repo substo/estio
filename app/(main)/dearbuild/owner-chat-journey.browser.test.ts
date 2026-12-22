@@ -6,7 +6,7 @@ import { releaseReadHeader } from "@/lib/build/owner-chat-api";
 import { open } from "./offline-browser";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
-test("Ask only receives one clarification across phone and desktop and clears on revocation", { skip: !bin }, async t => {
+test("Ask only shows late and replacement questions across phone and desktop and clears on revocation", { skip: !bin }, async t => {
   const { request, sql, db } = await reviewFixture(t, bin!);
   sql("-f", "prisma/migrations/20261220120000_dearbuild_owner_chat/migration.sql");
   sql("-f", "prisma/migrations/20261220130000_dearbuild_chat_tasks/migration.sql");
@@ -81,18 +81,28 @@ test("Ask only receives one clarification across phone and desktop and clears on
     ref:waiting.inquiry.ref,answers:[[0]]};
   const action = (input:unknown,legacy=false)=>chat.POST(request({url:origin+"/api/build/owner-chat",
     headers:{...headers,[releaseReadHeader]:legacy?null:"v2"},body:JSON.stringify(input)}));
+  // A normal T3 run can wait longer than 90 seconds before its first question.
+  await page.clock.fastForward(96_000);
   await relay(waiting);
   const old = await action({action:"read",threadId:ticket.conversation},true);
   assert.doesNotMatch(await old.text(),/askWaiting|askInput|Which part/);
   assert.equal((await action(answer,true)).status,409);
   await page.clock.runFor(3500);
-  await page.getByText("Which part should I explain?").waitFor();
+  await page.getByText("Which part should I explain?").waitFor({timeout:4000});
+  const draft=page.getByRole("form",{name:"Answer in DearBuild"}).getByRole("textbox");
+  await draft.fill("Keep this unsent draft on my phone.");
+  await button("Settings").click();
+  await button("Home").click();
+  assert.equal(await draft.inputValue(),"Keep this unsent draft on my phone.");
+  assert.equal(writes,0);
   const {page:desktop} = await device(1366);
   await desktop.getByRole("button",{name:"Chats",exact:true}).click();
   await desktop.getByRole("button",{name:/How does the Studio Library/}).click();
   await desktop.getByText("Which part should I explain?").waitFor();
+  assert.equal(await desktop.getByRole("form",{name:"Answer in DearBuild"}).getByRole("textbox").inputValue(),"");
   await page.reload();
   await page.getByRole("button",{name:/Answer in DearBuild.*How does the Studio Library/}).click();
+  assert.equal(await draft.inputValue(),"");
   await page.getByRole("radio",{name:"Import video"}).check();
   await button("Send answer to T3").press("Enter");
   await page.getByText(/Answer saved/).waitFor();
@@ -106,6 +116,21 @@ test("Ask only receives one clarification across phone and desktop and clears on
   assert.deepEqual(await relay(waiting),{ok:true,ref:waiting.inquiry.ref,answers:[[0]]});
   assert.deepEqual(await relay(waiting),{ok:true});
   assert.equal((await db.buildChatTurn.findFirstOrThrow()).workflow,null);
+  // A second offer can use the same wording. Never inherit the prior answer.
+  const secondForm={...waiting,inquiry:{...waiting.inquiry,ref:"c".repeat(64)}};
+  assert.deepEqual(await relay(secondForm),{ok:true});
+  await page.clock.fastForward(3*60_000);
+  await draft.waitFor({timeout:4000});
+  assert.equal(await draft.inputValue(),"");
+  assert.equal(await page.getByRole("radio",{name:"Import video"}).isChecked(),false);
+  assert.equal((await action(answer)).status,409);
+  await draft.fill("Unsaved answer for the second form");
+  const thirdForm={...waiting,inquiry:{...waiting.inquiry,ref:"d".repeat(64)}};
+  await relay(thirdForm);
+  await page.clock.runFor(3500);
+  await page.waitForFunction(()=>document.querySelector<HTMLTextAreaElement>('form[aria-label="Answer in DearBuild"] textarea')?.value==="");
+  assert.ok(await button("Send answer to T3").isDisabled());
+  assert.equal(writes,1);
   await relay({action:"heartbeat",id,claim,waiting:true});
   await page.clock.runFor(3500);
   await page.getByText("DearBuild · "+ticket.conversation.slice(0,8),{exact:true}).waitFor();

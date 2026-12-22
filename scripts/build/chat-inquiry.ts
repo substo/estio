@@ -16,7 +16,7 @@ const detail = z.object({
     providerInstanceId:z.literal("codex"), parentThreadId:z.null(), status:z.literal("waiting"),
     archived:z.literal(false), settled:z.literal(false), snoozed:z.literal(false),
     worktreePath:z.string(), branch:z.string(), runCount:z.number().int(),
-    pendingRequestCount:z.literal(1), pendingQuestionRequestIds:z.tuple([key]),
+    pendingRequestCount:z.number().int().positive(), pendingQuestionRequestIds:z.array(key).min(1).max(256),
     readOnly:z.never().nullish(),
   }),
 });
@@ -41,7 +41,12 @@ async function observe(target:Target, call:Call) {
   if (t.interactionMode!==(target.askOnly ? "plan" : "default") || t.threadId!==threadId || t.projectId!==target.projectId || t.activeRunId!==target.run ||
       t.latestRunId!==target.run || t.model!==target.model || t.runCount!==target.count ||
       t.worktreePath!==target.checkout || t.branch!==target.branch) return;
-  const [requestId]=t.pendingQuestionRequestIds;
+  // The pending list can be reordered between heartbeats. Keep one stable
+  // request until it clears. Do not mix in permissions or skip a form that
+  // may already have received an answer. The receipt binds to this ID only.
+  const ids=t.pendingQuestionRequestIds;
+  if (ids.length!==t.pendingRequestCount || new Set(ids).size!==ids.length) return;
+  const [requestId]=[...ids].sort();
   const entry=inquiry.parse(await call("t3_pending_request",{action:"read",threadId,requestId}));
   if(entry.requestId!==requestId || new Set(entry.questions.map(q=>q.id)).size!==entry.questions.length) return;
   for (const q of entry.questions) {

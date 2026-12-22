@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { unconfirmedReleaseHead } from "@/lib/build/chat-task";
-import { releaseReadHeader, chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
+import { releaseReadHeader, chatRunWindow, chatSnapshot, type ChatRequest, type ChatSnapshot } from "@/lib/build/owner-chat-api";
 import { useCommittedCallback } from "./use-committed-callback";
 import { useBuildRequests } from "./access-boundary";
 
@@ -14,7 +14,13 @@ type ReceiptCheck = { input: Send; saved: (threadId: string, summary?: ChatSumma
 
 const requestTimeout = 12_000;
 const pollInterval = 3_000;
-const pollWindow = 90_000;
+// An unclaimed turn expires on the server after two minutes. Once claimed,
+// each new run has its own deadline. A heartbeat must never extend it.
+function watchTurn(id: string, turn: ChatTurn) {
+  const queued = turn.status === "queued";
+  const windowMs = queued ? 120_000 : chatRunWindow(!!turn.workflow);
+  return { id, turn: turn.id, queued, until: Date.now() + windowMs + pollInterval };
+}
 
 export function isOngoing(turn?: ChatTurn) {
   return turn?.status === "queued" || turn?.status === "sending";
@@ -52,7 +58,7 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   const [defaults, setDefaults]=useState<ChatSnapshot["preferences"]>();
   const [availability, setAvailability] = useState<"checking" | "ready" | "disabled" | "error">("checking");
   const [threads, setThreads] = useState<Record<string, Thread | null>>({});
-  const [watch, setWatch] = useState<{ id: string; until: number }>();
+  const [watch, setWatch] = useState<ReturnType<typeof watchTurn>>();
   const [busy, setBusy] = useState<{ action: ChatRequest["action"]; threadId?: string }>();
   const [recovery, setRecovery] = useState<ReceiptCheck>();
   const [notice, setNotice] = useState("");
@@ -186,7 +192,8 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
   }, [snapshot, refresh, watch]);
 
   function watchAnswer(id: string, thread: ChatSnapshot["thread"]) {
-    if (isOngoing(thread?.turns.at(-1))) setWatch({ id, until: Date.now() + (thread?.turns.at(-1)?.workflow ? 90 * 60_000 : pollWindow) });
+    const latest=thread?.turns.at(-1);
+    if (latest && isOngoing(latest)) setWatch(watchTurn(id,latest));
     else setWatch(current => current?.id === id ? undefined : current);
   }
 
@@ -359,7 +366,10 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
       setWatch(current => current === watch ? undefined : current);
     };
     const tick = async () => {
-      if (Date.now() >= until) return stop();
+      if (Date.now() >= until) {
+        setInterrupted(id);
+        return stop();
+      }
       if (document.hidden) {
         timer = window.setTimeout(tick, 12_000);
         return;
@@ -370,7 +380,13 @@ export function useOwnerChatSession(displayed?: string, releaseView?: ReleaseVie
           if (stopped) return;
           failures = 0;
           apply(data, id);
-          if (!isOngoing(data.thread?.turns.at(-1))) stop();
+          const latest=data.thread?.turns.at(-1);
+          if (!latest || !isOngoing(latest)) stop();
+          else if (latest.id!==watch.turn || (watch.queued && latest.status==="sending")) {
+            const next=watchTurn(id,latest);
+            stopped=true;
+            setWatch(current=>current===watch ? next : current);
+          }
         } catch (error) {
           if (signal.aborted || stopped || isDenied() || disabled(error)) return;
           setInterrupted(id);

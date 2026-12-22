@@ -11,6 +11,8 @@ export const chatModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 export const chatProduct = z.object({ id, revision: z.number().int().positive().max(2147483647) }).strict();
 const prose = (limit: number) => z.string().max(limit).refine(s => !!s.trim() && !/[\0\uD800-\uDFFF]/u.test(s));
 const question = prose(8000);
+// The dashboard must still be watching when the Mac receives a late question.
+export const chatRunWindow = (task:boolean) => (task ? 90 : 12) * 60_000;
 export const chatAnswerLimit = 32000;
 export const chatAnswer = prose(chatAnswerLimit);
 // The browser shows exactly the excerpt the planner can receive. Keep the
