@@ -888,12 +888,22 @@ function PauseTask({ turn, disabled, pause }: { turn: ChatTurn; disabled: boolea
 
 type SourceProps = {products?: LookupProduct[]; refresh?: () => void};
 function GuidanceSources({source,products,refresh}:SourceProps & {source:NonNullable<ChatTurn["guidance"]>}) {
+  const work = source.related;
   const [selected,select] = useState<{visit:HistoryVisit; opener: HTMLButtonElement}>();
   const product = products?.find(p => p.id === source.id && p.revision === source.revision &&
     p.name === source.name && isInEdition(p,source.app));
   return <details className="mt-2 text-sm" onToggle={event => { if (!event.currentTarget.open) select(undefined); }}>
     <summary className="cursor-pointer font-medium">Guidance used · {source.name}</summary>
     <p className="text-form-muted">{source.match === "advisory" ? "Suggested match" : "Selected product"} · At the time of this request</p>
+    {work && <div className="my-2 space-y-1 rounded-lg bg-form-soft p-3">
+      <p className="font-medium">Other Ask AI tasks · {editionName[source.app]}</p>
+      <p>{Object.entries({
+        Planning: work.plan, Implementation: work.implement, Verification: work.verify,
+        "Branch push": work.push, "Release request": work.ship, "Needs review": work.review,
+      }).filter(([,n]) => n).map(([label,n]) => label + " " + n).join(" · ")}</p>
+      {work.earlierRevision > 0 && <p>From earlier revisions · {work.earlierRevision}</p>}
+      <p className="text-form-muted">AI received counts by stage. Open Product to check current work.</p>
+    </div>}
     {source.rules.map((rule,i) => <div key={i} className="my-2 rounded-lg bg-form-soft p-3">
       <p>{rule.text}</p>
       {source.check && matchesLibraryRule(source.check,rule) && <LibrarySample check={source.check} />}

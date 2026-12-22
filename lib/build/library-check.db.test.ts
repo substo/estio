@@ -126,6 +126,24 @@ test("Ask AI checks an independently signed Library observation against the appr
   assert.deepEqual(saved.guidance?.check,valid.result);
   const plain={action:"send",previous:null,threadId:randomUUID(),turnId:randomUUID(),app:input.app,
     question:input.question,model,product:input.product} as const;
+  // A hint without a selection can surface the approved rule, the signed
+  // difference and related task counts without linking the new conversation.
+  const hinted = {...plain,threadId:randomUUID(),turnId:randomUUID(),product:null,
+    question:"What should happen if I add the same video URL twice?"};
+  await ask(hinted);
+  const hintedTurn=await relayChat(poll,config);
+  assert.ok(hintedTurn && "claim" in hintedTurn);
+  const hintedTicket={claim:hintedTurn.claim,id:hintedTurn.id,thread:"advisory"};
+  const hintedRelease=await relayChat({...hintedTicket,action:"release"},config);
+  assert.ok(hintedRelease && "prompt" in hintedRelease);
+  assert.match(hintedRelease.prompt,/"match":"advisory"/);
+  assert.match(hintedRelease.prompt,/Other Ask AI tasks .*"plan":1/);
+  assert.match(hintedRelease.prompt,/"differences":\["source"\]/);
+  assert.match(hintedRelease.prompt,/Use a separate source/);
+  assert.doesNotMatch(hintedRelease.prompt,/Private project feedback|dearbuild-read-v1|textDigest|fingerprint/);
+  assert.ok(!hintedRelease.prompt.includes(threadId));
+  assert.equal((await db.buildChatTurn.findUniqueOrThrow({where:{id:hinted.turnId}})).productId,null);
+  await relayChat({...hintedTicket,action:"finish",run:"advisory-run",answer:"Check the separate source rule."},config);
   await ask(plain);
   const queued=await relayChat(poll,config);
   assert.ok(queued && "claim" in queued);

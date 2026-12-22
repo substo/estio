@@ -11,7 +11,7 @@ import { talkSubject } from "./talk-subject";
 import { currentAgentWork, readAgentBriefing } from "./agent-briefing";
 import { currentLibraryCheck, checkedBriefing } from "./library-check";
 import { confirmedProductSubject } from "./product-identity-store";
-import { activityHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
+import { activityHeader, relatedCounts, relatedWorkHeader, existingTask, taskWording, researchExcerpt, taskDefaults, chatGuidance, chatModel, chatSnapshot, type ChatRequest, type ExistingTask } from "./owner-chat-api";
 import { chatPrompt, chatAssignment, type PreflightRequest, type RelayRequest } from "./owner-chat-protocol";
 import { mayInterrupt, separatePublicationHead, delayedTaskLabel, failedReleaseHead, unconfirmedReleaseHead, releaseCheck, missingChildEvidence, needsChild, requiresSubagents, advance, conversationLimit, revisionRequest, turnsNeeded, canAutomate, requiredRoutes, validatePlan, nextCommand, reportText, routes, taskText, workflow, type Workflow, type Route } from "./chat-task";
 import { taskPrompt, changes, publishedLookup } from "./chat-task-server";
@@ -130,7 +130,8 @@ function taskStatus(value: Turn["workflow"], status: string, wasPublished?: (com
 
 // Only disclose approved rules that actually reached the agent. Do not send the
 // raw prompt, work identifiers, unapproved records or the project key.
-function displayedGuidance(evidence: string, app: Turn["app"], project: string) {
+const workPrefix = "Other Ask AI tasks linked to this product and edition by last stage: ";
+function displayedGuidance(evidence: string, app: Turn["app"], project: string, showWork: boolean) {
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
   if (!block) return;
   try {
@@ -146,7 +147,9 @@ function displayedGuidance(evidence: string, app: Turn["app"], project: string) 
           feedback:{recordId:feedbackCitation.recordId,revision:feedbackCitation.revision}});
       }
     }
-    return chatGuidance.parse({check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
+    const line = showWork && evidence.replace(researchStamp,"").replace(chatStamp,"").split("\n",1)[0];
+    const related = line && line.startsWith(workPrefix) ? relatedCounts.parse(JSON.parse(line.slice(workPrefix.length))) : undefined;
+    return chatGuidance.parse({related,check:release?.status==="sampled" ? release : undefined,name:subject.name,id:subject.id,revision:subject.revision,app,match,rules});
   } catch { return; }
 }
 
@@ -245,12 +248,64 @@ const storedContext = z.object({
   openWork: z.object({ status: z.string() }).passthrough(),
 });
 
-// The memory journal can remain unchanged while a related task starts,
-// finishes or loses its verified link. Recheck the exact projection that
-// reached the model. Never infer a new subject from a workflow button.
-async function currentContext(tx: Tx, project: string, app: Turn["app"], product: string | null,
-  evidence: string, version: string) {
-  if (version !== await guidanceVersion(tx, project, app, product)) return false;
+// Only this owner's explicitly linked tasks can contribute. Other conversations'
+// words, remote IDs and run data never enter the briefing or the browser.
+async function relatedWork(tx: Tx, o: Identity, threadId: string,
+  subject: z.infer<typeof talkSubject>, version: string) {
+  // Group before returning rows. Even when the owner has hundreds of turns
+  // the prompt receives only counts. Keep handoffs apart for release checks.
+  const rows = await tx.$queryRaw<{
+    stamp: string; total: number; earlier: number; stage: string; requested: string | null;
+  }[]>`
+    WITH latest AS (
+      SELECT DISTINCT ON ("threadId") id, revision, ordinal, workflow, status, created
+      FROM "BuildChatTurn"
+      WHERE ${scope(o)} AND "accountVersion"=${o.accountVersion} AND app=${subject.app}
+        AND "productId"=${subject.id} AND revision BETWEEN 1 AND ${subject.revision}
+        AND "threadId"<>${threadId}::uuid
+      ORDER BY "threadId", ordinal DESC
+    ), outstanding AS (
+      SELECT id, revision, status,
+        CASE WHEN status IN ('queued','sending') OR (status='answered' AND workflow @> '{"result":{"ok":true}}')
+             THEN workflow->>'stage' ELSE 'review' END AS stage,
+        CASE WHEN status='answered' AND workflow @> '{"stage":"ship","result":{"ok":true}}'
+             THEN workflow->>'head' END AS requested
+      FROM latest
+      WHERE workflow IS NOT NULL AND NOT (
+        workflow @> '{"cancelled":true}' OR workflow @> '{"declined":true}' OR workflow @> '{"interrupt":"stopped"}'
+        OR (ordinal=1 AND (status='blocked' OR (status='queued' AND created<clock_timestamp()-interval '2 minutes'))))
+    )
+    SELECT stage, requested, count(*)::int AS total,
+      (count(*) FILTER (WHERE revision < ${subject.revision}))::int AS earlier,
+      encode(sha256(convert_to(string_agg(id::text || ':' || revision::text || ':' || status, ',' ORDER BY id),
+        'UTF8')), 'hex') AS stamp
+    FROM outstanding GROUP BY stage, requested ORDER BY stage, requested`;
+  const published = rows.some(row => row.requested) ? await publishedLookup() : undefined;
+  const open = rows.filter(row => !row.requested || !published?.(row.requested));
+  if (!open.length) return { version, note: "" };
+  const counts = { plan:0, implement:0, verify:0, push:0, ship:0, review:0, earlierRevision:0 };
+  for (const {stage, total, earlier} of open) {
+    counts.earlierRevision += earlier;
+    if (stage === "plan" || stage === "implement" || stage === "verify" || stage === "push" || stage === "ship")
+      counts[stage] += total;
+    else counts.review += total;
+  }
+  // Equal totals do not establish that the same tasks are still open.
+  return {
+    version: createHash("sha256").update(JSON.stringify(["related-work-v1", version, open])).digest("hex"),
+    note: workPrefix + JSON.stringify(relatedCounts.parse(counts)) +
+      "\nThese counts exclude this conversation. Earlier revisions are a subset. Consider overlap before proposing edits. " +
+      "They do not prove a duplicate, a release or permission to resume other work.\n",
+  };
+}
+
+// Bind other tasks when the Mac collects a new question or plan. All later
+// checks in that workflow use the original observation, including before edits.
+async function currentContext(tx: Tx, o: Identity, threadId: string, app: Turn["app"], product: string | null,
+  evidence: string, version: string, phase: "prepare" | "capture" | "check" = "check") {
+  const project = o.projectId;
+  const baseline = await guidanceVersion(tx, project, app, product);
+  if (phase !== "check" && version !== baseline) return false;
   const block = /\n<dearbuild-evidence>\n([^\n]+)\n<\/dearbuild-evidence>$/.exec(evidence);
   if (!block) return false;
   let data: unknown;
@@ -258,9 +313,12 @@ async function currentContext(tx: Tx, project: string, app: Turn["app"], product
   const parsed = storedContext.safeParse(data);
   if (!parsed.success) return false;
   const { subject, match, openWork } = parsed.data;
-  if (!subject) return !product && match === "none" && openWork.status === "unknown";
+  if (!subject) return !product && match === "none" && openWork.status === "unknown" && version === baseline;
   if (subject.app !== app || (product ? product !== subject.id || match !== "explicit" : match !== "advisory")) return false;
-  return isDeepStrictEqual(await currentAgentWork(tx, project, subject), openWork);
+  if (!isDeepStrictEqual(await currentAgentWork(tx, project, subject), openWork)) return false;
+  if (phase === "prepare" || !chatPolicy()?.tasks) return version === baseline;
+  const work = await relatedWork(tx, o, threadId, subject, baseline);
+  return phase === "capture" ? work : version === work.version;
 }
 
 // Read-only chat has no workflow column. Keep the freshness stamp outside
@@ -426,8 +484,8 @@ async function enqueue(tx: Tx, o: Identity, config: Policy, input: Send, evidenc
       task.options = {...task.options, mode:"review", push:false};
     }
   }
-  if (task?.guidance && !await currentContext(tx, o.projectId, input.app, last?.productId ?? input.product?.id ?? null,
-    evidence, task.guidance.version)) {
+  if (task?.guidance && !await currentContext(tx, o, input.threadId, input.app, last?.productId ?? input.product?.id ?? null,
+    evidence, task.guidance.version, task.stage === "plan" ? "prepare" : "check")) {
     // A concurrent job can start after the previous result was recorded.
     // Preserve that receipt. The next read will require a new review.
     if (automatic) return;
@@ -489,6 +547,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
   const capability = follow && request?.headers.get(activityHeader);
   const activityCheck = capability === "check-v1" && input.action === "list" && !input.preferences;
   const activity = capability === "v1" || activityCheck;
+  const showWork = follow && config.tasks && request?.headers.get(relatedWorkHeader) === "v1";
   const releaseRead=follow ? "v2" : version;
   const project = projectIdOf(adminProject(actor, "read"));
   let evidence = "";
@@ -739,7 +798,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         AND "t3Thread" IS NULL AND "t3Run" IS NULL AND status IN ('queued','blocked')`).length;
     if (newest && latest?.guidance && latest.result && latest.stage !== "ship") {
       const item = threads.find(t => t.id === selected);
-      if (item && !await currentContext(tx, project, item.app, item.productId, newest.evidence, latest.guidance.version))
+      if (item && !await currentContext(tx, o, item.id, item.app, item.productId, newest.evidence, latest.guidance.version))
         latest.guidanceChanged = true;
     }
     // A long T3 run can have hundreds of status reads. Rebuild the release
@@ -791,7 +850,7 @@ export async function ownerChat(input: ChatRequest, actor: BuildAdmin, check: ()
         ...(releaseRead==="v2" && askInput ? {askInput} : {}),
         canReplan: canReplan && t.id === newest?.id ? true : undefined, workflow: t.workflow ? {...t.workflow, interrupt: releaseRead==="v2" ? t.workflow.interrupt : undefined, directOnly:undefined, modelReported:releaseRead==="v2" ? t.workflow.modelReported : undefined} : undefined, created: t.created.toISOString(),
         guidance:t.status === "answered" && (!t.workflow || t.workflow.stage === "plan") ?
-          displayedGuidance(evidence,app,project) : undefined })) } : null
+          displayedGuidance(evidence,app,project,showWork) : undefined })) } : null
     });
   }, { timeout: 8000 }).catch(error => {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === "23505") throw new ChatConflict();
@@ -937,7 +996,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
               requireCurrent(validAnswers(previous.fields,answers));
               const stamp = turn.workflow ? turn.workflow.guidance?.version : chatStamp.exec(turn.evidence)?.[1];
               if (!turn.workflow) requireCurrent(stamp);
-              if (stamp) requireCurrent(await currentContext(tx, project, turn.app, turn.productId, turn.evidence, stamp));
+              if (stamp) requireCurrent(await currentContext(tx, turn, turn.threadId, turn.app, turn.productId, turn.evidence, stamp));
               prompt = {...previous,status:"released"};
             }
           }
@@ -969,7 +1028,20 @@ export async function relayChat(input: RelayRequest, config: Policy) {
         await requireReleaseHistory(tx, turn, turn.threadId, turn.ordinal-1, turn.policy, turn.app, turn.workflow.head, input.thread);
       const guidance = turn.workflow?.guidance;
       const expected = turn.workflow ? guidance?.version : chatStamp.exec(turn.evidence)?.[1];
-      if (expected) requireCurrent(await currentContext(tx, project, turn.app, turn.productId, turn.evidence, expected));
+      if (expected) {
+        const fresh = !turn.workflow || turn.workflow.stage === "plan";
+        const context = await currentContext(tx, turn, turn.threadId, turn.app, turn.productId,
+          turn.evidence, expected, fresh ? "capture" : "check");
+        requireCurrent(context);
+        if (context !== true && context.note) {
+          const prefix = guidance ? researchStamp.exec(turn.evidence)?.[0] ?? "" : "dearbuild-read-v1 " + context.version + "\n";
+          turn.evidence = prefix + context.note + turn.evidence.replace(researchStamp,"").replace(chatStamp,"");
+          if (guidance) guidance.version = context.version;
+          await tx.$executeRaw`UPDATE "BuildChatTurn" SET evidence=${turn.evidence},
+            workflow=jsonb_set(workflow,'{guidance,version}',to_jsonb(${context.version}::text))
+            WHERE id=${turn.id}::uuid`;
+        }
+      }
       if (turn.ordinal > 1) {
         const [bound] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "BuildChatTurn"
           WHERE ${scope(turn)} AND "threadId"=${turn.threadId}::uuid AND ordinal=(
@@ -1005,7 +1077,7 @@ export async function relayChat(input: RelayRequest, config: Policy) {
       completed = { ...w, interrupt:w.interrupt && w.interrupt!=="available" ? "finished" : undefined, directOnly:undefined, modelReported:executedModel ? true : undefined, delegation, inquiry: undefined, waiting: undefined, modelPlan: result.modelPlan ?? w.modelPlan, result, head, base: w.base ?? head, steps: w.stage === "plan" ? result.steps : w.steps };
     } else requireCurrent(!input.completion);
     if (completed?.guidance && completed.stage !== "ship" &&
-        !await currentContext(tx, project, turn.app, turn.productId, turn.evidence, completed.guidance.version))
+        !await currentContext(tx, turn, turn.threadId, turn.app, turn.productId, turn.evidence, completed.guidance.version))
       completed.guidanceChanged = true;
     // A verified result can arrive after the Mac sleeps. Store the receipt,
     // but do not renew authority to edit, verify or push from an expired claim.

@@ -82,17 +82,28 @@ export const chatRequest = z.discriminatedUnion("action", [
 export const releaseReadHeader = "x-dearbuild-release-read";
 // Opt in separately. Older dashboards reject unknown summary fields.
 export const activityHeader = "x-dearbuild-chat-activity";
+export const relatedWorkHeader = "x-dearbuild-related-work";
+const count = z.number().int().min(0).max(2147483647);
+export const relatedCounts = z.object({
+  plan: count, implement: count, verify: count, push: count, ship: count, review: count,
+  earlierRevision: count,
+}).strict().refine(c => {
+  const total = c.plan + c.implement + c.verify + c.push + c.ship + c.review;
+  return total <= 2147483647 && total > 0 && c.earlierRevision <= total;
+});
 export type ChatRequest = z.infer<typeof chatRequest>;
 const cited = z.object({recordId:id, revision:z.number().int().positive()}).strict();
 export const chatGuidance = z.object({
+  related: relatedCounts.optional(),
   check:libraryCheck.optional(),
   name:productName, id, revision:z.number().int().positive(), match:z.enum(["explicit","advisory"]),
   app:edition,
   rules:z.array(z.object({
     app:z.enum(["estio","substo","both"]), kind:z.enum(["decision","goal"]), text:prose(8192),
     decision:cited, feedback:cited,
-  }).strict()).min(1).max(16)
-}).strict().refine(value => value.rules.every(rule => rule.app === value.app || rule.app === "both") &&
+  }).strict()).max(16)
+}).strict().refine(value => (!!value.rules.length || !!value.related) &&
+  value.rules.every(rule => rule.app === value.app || rule.app === "both") &&
   (!value.check || (value.id==="pilot-20261220-studio-source-import" && value.check.edition===value.app &&
     value.rules.filter(rule => matchesLibraryRule(value.check!,rule)).length===1)));
 const askInput = z.object({ waiting:z.literal(true), inquiry:inquiryView.optional() }).strict();
