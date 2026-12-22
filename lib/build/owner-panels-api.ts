@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ownerMemoryTarget } from "./product-memory-api";
 import { playbookNames } from "./playbook";
 
 export const panelViews = ["home", "work", "playbook", "settings"] as const;
@@ -80,13 +81,19 @@ const instruction = z.object({
   text: prose(8000),
   source: z.enum(["default", "saved"]),
 }).strict();
+export const playbookSourcesHeader = "x-dearbuild-playbook-sources";
 const decision = z.object({
+  source: z.object({
+    target: ownerMemoryTarget, position: z.number().int().positive().safe(),
+    revision: z.number().int().positive().max(2147483647),
+  }).strict().optional(),
   name: prose(160),
   app: edition,
   kind: z.enum(["decision", "goal"]),
   text: prose(4000),
   acceptedAt: panelTime,
 }).strict();
+export type PlaybookRule = z.infer<typeof decision>;
 const approvedGuidance = z.discriminatedUnion("status", [
   z.object({ status: z.enum(["complete", "truncated"]), items: z.array(decision).max(approvedGuidanceLimit) }).strict(),
   z.object({ status: z.literal("unavailable") }).strict(),
@@ -131,6 +138,8 @@ export const ownerPanel = z.discriminatedUnion("view", [homePanel, workPanel, pl
     }
     if (panel.view === "playbook") {
       if (panel.instructions.some((row, index) => row.name !== panelInstructions[index])) fail();
+      if (panel.approved.status !== "unavailable" &&
+          panel.approved.items.some(item => item.source && item.source.target.app !== item.app)) fail();
       if (panel.app && panel.approved.status !== "unavailable" &&
           panel.approved.items.some(item => item.app !== panel.app && item.app !== "both")) fail();
     }

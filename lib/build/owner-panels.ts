@@ -105,7 +105,7 @@ const nodeBytes = 128 * 1024;
 type MemoryNode = { id: string; spec: unknown; revision: number };
 const unavailable = { status: "unavailable" } as const;
 
-async function readApproved(tx: Tx, projectId: string, app: Scope) {
+async function readApproved(tx: Tx, projectId: string, app: Scope, sources: boolean) {
   // Read every revision in the selected journals. Filtering on accepted events
   // would miss edits, supersessions and the evidence required to verify them.
   const rows = await tx.buildMemoryEvent.findMany({
@@ -121,6 +121,7 @@ async function readApproved(tx: Tx, projectId: string, app: Scope) {
 
   try {
     const subjects = new Map(nodes.map(node => [node.id, confirmedProductSubject(projectId, node)]));
+    const revisions = new Map(nodes.map(node => [node.id, node.revision]));
     const journals = new Map<string, BuildMemoryEvent[]>();
     for (const row of rows) {
       const key = `${row.subjectId}/${row.app}`;
@@ -132,9 +133,17 @@ async function readApproved(tx: Tx, projectId: string, app: Scope) {
       const { subjectId, app } = journal[0];
       const subject = subjects.get(subjectId);
       if (!subject || (app !== "estio" && app !== "substo" && app !== "both")) throw new Error("Missing journal scope");
-      const { current } = verifyOwnerJournal({ projectId, subjectId, app, subjects: [subject] }, journal);
+      const { current, revisions: history } = verifyOwnerJournal({ projectId, subjectId, app, subjects: [subject] }, journal);
+      const positions = sources ? new Map(history.map((item, index) => [item.event.change.eventId, index + 1])) : undefined;
       return current.map(row => ({
         name: subject.name, app, kind: row.kind, text: row.text, acceptedAt: row.event.at,
+        // A position in the verified append-only journal is sufficient. Keep
+        // attribution, record IDs and original prose out of the list response.
+        ...(sources && row.evidence.kind === "memory" && { source: {
+          target: { subjectId, nodeRevision: revisions.get(subjectId), kind: subject.kind, app },
+          position: positions?.get(row.event.change.eventId),
+          revision: row.revision,
+        } }),
       }));
     });
     items.sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt));
@@ -149,7 +158,7 @@ async function readApproved(tx: Tx, projectId: string, app: Scope) {
 
 const playbookEdit = z.object({ text: z.string().min(20).max(8000).refine(text => !!text.trim()) });
 
-async function readPlaybook(tx: Tx, projectId: string, app: Scope) {
+async function readPlaybook(tx: Tx, projectId: string, app: Scope, sources: boolean) {
   const [control] = await tx.$queryRaw<{ playbook: unknown; files: unknown }[]>`
     SELECT worker->'playbook' AS playbook, (
       SELECT jsonb_agg(file->'path')
@@ -171,7 +180,7 @@ async function readPlaybook(tx: Tx, projectId: string, app: Scope) {
     const file = panelRepoFile.safeParse(path);
     return file.success ? [file.data] : [];
   }))] : [];
-  return { instructions, repositoryGuidance, approved: await readApproved(tx, projectId, app) };
+  return { instructions, repositoryGuidance, approved: await readApproved(tx, projectId, app, sources) };
 }
 
 async function readSettings(tx: Tx, projectId: string) {
@@ -226,7 +235,7 @@ async function libraryDifferences(actor: BuildAdmin, app: Scope) {
 }
 
 /** The route supplies an actor pinned to an active lookup session and project owner. */
-export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false) {
+export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, includeLibrary = false, sources = false) {
   if (ownerMode() !== "lookup") throw new BuildForbidden();
   const projectId = projectIdOf(adminProject(actor, "read"));
   const app = request.app ?? null;
@@ -238,7 +247,7 @@ export async function readOwnerPanel(actor: BuildAdmin, request: PanelRequest, i
       case "work":
         return { ...base, ...await readWork(tx, projectId, app, request.view) };
       case "playbook":
-        return { ...base, ...await readPlaybook(tx, projectId, app) };
+        return { ...base, ...await readPlaybook(tx, projectId, app, sources) };
       case "settings":
         return { ...base, ...await readSettings(tx, projectId) };
     }

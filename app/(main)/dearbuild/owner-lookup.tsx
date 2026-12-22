@@ -21,6 +21,7 @@ import { ProductTasks, type ProductTaskAccess } from "./owner-chat-pages";
 import type { ChatSummary } from "./owner-chat-session";
 import { OwnerChat } from "./owner-chat";
 import { OwnerDashboardShell, ownerEditions, type OwnerView } from "./owner-dashboard-shell";
+import { PlaybookSource } from "./playbook-source";
 import { OwnerPanels } from "./owner-panels";
 import { OwnerProductMap } from "./owner-product-map";
 import { LookupOverview, LookupPreview } from "./owner-lookup-evidence";
@@ -318,6 +319,7 @@ export function OwnerLookupView({ initial, pilotSetup, productRules, review, gui
             </div>}
             {workView && <OwnerPanels key={workView==="playbook" || workView==="home" ? ruleVersion : 0}
               view={workView} app={app} reviewDifference={checkDifference} tools={{
+              source: rule => <PlaybookSource rule={rule} products={products} refresh={refresh} />,
               history: !!catalog.savedComments, filing: !!catalog.savedComments && !!catalog.commentFiling,
               delivery: !!catalog.savedComments && !!catalog.commentRouting, review: !!catalog.savedComments && !!review,
               guidance: !!catalog.savedComments && !!catalog.commentFiling && guidance?.authority === "owner",

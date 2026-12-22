@@ -7,7 +7,7 @@ import {
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { FormButton } from "@/components/form";
 import { libraryReadHeader } from "@/lib/build/library-owner-check-api";
-import { parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
+import { playbookSourcesHeader, type PlaybookRule, parseOwnerPanel, type LibraryDifference, type OwnerPanel, type PanelRequest, type PanelWorkItem } from "@/lib/build/owner-panels-api";
 import { studioNavigationPreference } from "@/lib/build/studio-preferences";
 import { ownerGuide } from "@/lib/build/factory-guide";
 import { playbookDefaults } from "@/lib/build/playbook";
@@ -19,6 +19,7 @@ const editions = { estio: "Estio", substo: "Substo", both: "Both editions" };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 type PilotTools = {
+  source?: (rule: PlaybookRule) => ReactNode;
   history: boolean; filing: boolean; delivery: boolean; review: boolean; guidance: boolean; comparison: boolean; productRules?: boolean;
 };
 type ReviewDifference = (hint: LibraryDifference) => void;
@@ -30,6 +31,7 @@ export function OwnerPanels(props: PanelProps) {
 
 function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
   const titleId = useId();
+  const includeSources = view === "playbook" && !!tools?.source;
   const includeLibrary = view === "home" && !!reviewDifference;
   const { denyAccess, isDenied } = useBuildRequests();
   const [attempt, setAttempt] = useState(0);
@@ -44,6 +46,7 @@ function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
     async function read() {
       try {
         const response = await fetch(`/api/build/owner-panels?${params}`, {
+          ...(includeSources && { headers: { [playbookSourcesHeader]: "v1" } }),
           ...(includeLibrary && { headers: { [libraryReadHeader]: "v1" } }),
           cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10_000),
         });
@@ -63,7 +66,7 @@ function PanelReader({ view, app, tools, reviewDifference }: PanelProps) {
 
     void read();
     return () => { active = false; };
-  }, [app, attempt, denyAccess, includeLibrary, isDenied, view]);
+  }, [app, attempt, denyAccess, includeLibrary, includeSources, isDenied, view]);
 
   function refresh() {
     setState(undefined);
@@ -132,7 +135,7 @@ function PanelContent({ data, tools, reviewDifference }: {
         <WorkLane lane="results" data={data.results} />
       </div>;
     case "playbook":
-      return <Playbook data={data} />;
+      return <Playbook data={data} source={tools?.source} />;
     case "settings":
       return <Settings data={data} tools={tools} />;
   }
@@ -255,7 +258,7 @@ function Timestamp({ value }: { value: string }) {
   return <time dateTime={value}>{dateFormat.format(new Date(value))}</time>;
 }
 
-function Playbook({ data: { approved, instructions, repositoryGuidance } }: { data: Extract<OwnerPanel, { view: "playbook" }> }) {
+function Playbook({ source, data: { approved, instructions, repositoryGuidance } }: { source?: PilotTools["source"]; data: Extract<OwnerPanel, { view: "playbook" }> }) {
   return <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
     <Tile title="Approved guidance" icon={ClipboardCheck} theme="bg-form-tile-blue text-form-accent">
       {approved.status === "unavailable" ? <p role="status" className="text-sm text-form-muted">Couldn’t verify the decision history.</p>
@@ -268,6 +271,7 @@ function Playbook({ data: { approved, instructions, repositoryGuidance } }: { da
             </div>
             <p className="mt-2 whitespace-pre-wrap text-form-body">{item.text}</p>
             <p className="mt-2 text-xs text-form-muted">Approved <Timestamp value={item.acceptedAt} /></p>
+            {item.source && source?.(item)}
           </li>)}
         </ul>}
       {approved.status === "truncated" && <p className="mt-3 text-xs text-form-muted">Showing the most recently approved guidance.</p>}

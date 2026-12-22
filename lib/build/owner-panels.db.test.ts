@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jobSpec } from "./contract";
-import { ownerPanel } from "./owner-panels-api";
+import { ownerPanel, playbookSourcesHeader } from "./owner-panels-api";
 import { origin, reviewFixture } from "./review-authority.test.fixture";
 
 const bin = process.env.DEARBUILD_TEST_PG_BIN;
@@ -179,6 +179,15 @@ test("owner panels read the pilot ledger without expanding lookup authority", { 
     assert.equal(playbook.view, "playbook");
     assert.equal(playbook.approved.status, "complete");
     assert.deepEqual(playbook.approved.items.map(row => row.text), ["Guidance for estio."]);
+    assert.equal(playbook.approved.items[0].source, undefined);
+    const requested = await expect(get("?view=playbook&app=estio", { [playbookSourcesHeader]: "v1" }), 200);
+    const source = requested.approved.items[0].source;
+    assert.deepEqual(source, { position:3, revision:2, target:{kind:"feature",subjectId,nodeRevision:2,app:"estio"} });
+    assert.doesNotMatch(JSON.stringify(requested), /private-|note-estio|rule-estio|draft-estio|accept-estio/);
+    const wrong = structuredClone(requested);
+    wrong.approved.items[0].source.target.app="substo";
+    assert.equal(ownerPanel.safeParse(wrong).success,false);
+    assert.deepEqual(await expect(get("?view=playbook&app=estio", { [playbookSourcesHeader]: "unknown" }),200), playbook);
     assert.equal(playbook.instructions[0].source, "saved");
     assert.equal(playbook.instructions[1].source, "default");
     assert.deepEqual(playbook.repositoryGuidance, ["AGENTS.md"]);
