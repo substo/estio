@@ -107,6 +107,18 @@ export function ProductRuleEditor({product,app,previous,onRecorded}:{
           <strong>{kind==="goal"?"Goal":"Decision"}</strong><p>{text}</p>
           <strong>Reason</strong><p>{reason}</p>
         </div>
+        {!receipt && !checking && <section aria-label="AI briefing preview" className="space-y-1 rounded-lg bg-form-soft p-3">
+          <h4 className="font-medium">AI briefing preview</h4>
+          {review.impact.entry==="included"
+            ? <p>This {noun} fits the current briefing for {scopeName[app]}. Ask AI checks again on each new request.</p>
+            : review.impact.entry==="history-limit"
+              ? <p role="alert">This approval would exceed the history limit. Ask AI could no longer read guidance for this product and edition.</p>
+              : <p role="alert">Ask AI would leave this {noun} out. Check for private details, instructions or long text before approval.</p>}
+          {review.impact.otherOmissions>0 && <p role="alert">Other rules missing from this preview · {review.impact.otherOmissions}</p>}
+          {(review.impact.entry==="withheld" || review.impact.otherOmissions>0) &&
+            <p>Incomplete guidance pauses tasks. You can edit before approval.</p>}
+          {review.impact.shared && <p>Shared rules also apply. Tasks for this edition will pause for review. Neither set has priority.</p>}
+        </section>}
         {receipt ? <p role="status">Saved in Decisions and feedback. No task started.</p> :
           !checking && <p>Approval saves your exact words as original feedback and active project guidance. Earlier versions stay in history.</p>}
       </> : <>

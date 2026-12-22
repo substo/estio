@@ -32,7 +32,10 @@ test("Review shared and Estio rules for one task only, then approve a fresh plan
   const draft={requestId:randomUUID(),target,name,kind:"decision",text:local,reason,replaces:null};
   const review=await prepare({action:"review-rule",draft});
   assert.equal(review.status,200);
-  assert.equal((await prepare({action:"approve-rule",draft,version:(await review.json()).version})).status,200);
+  const preview=await review.json();
+  assert.deepEqual(preview.impact,{entry:"included",shared:true,otherOmissions:0});
+  assert.ok(!JSON.stringify(preview).includes(shared));
+  assert.equal((await prepare({action:"approve-rule",draft,version:preview.version})).status,200);
   const threadId=randomUUID();
   const first={action:"send",threadId,turnId:randomUUID(),previous:null,model,app:"estio",
     product:{id:target.subjectId,revision:1},question:"Make the current business easier to find.",

@@ -423,11 +423,13 @@ export async function runProductRule(value: import("./pilot/rule-api").RuleReque
         // Include shared guidance when reviewing an edition-specific change.
         const shared = scope.subjects[0].app === "both"
           ? await journal(tx,{...scope,app:"both"}) : undefined;
-        const version = hash(["direct-review-v1",projectId,owner,draft,state.events,shared?.events]);
+        const {ruleImpact}=await import("./pilot/rule-impact");
+        const impact=await ruleImpact(tx,draft,state,shared);
+        const version = hash(["direct-review-v2",projectId,owner,draft,state.events,shared?.events,impact]);
         if (input.action === "review-rule") {
           await check();
           if (!productRulesEnabled()) throw new BuildForbidden();
-          return ruleResult.parse({status:"review",version,draft});
+          return ruleResult.parse({status:"review",version,draft,impact});
         }
         requireCondition(input.version === version, conflict);
       }

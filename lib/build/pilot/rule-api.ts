@@ -19,8 +19,13 @@ export const ruleRequest=z.discriminatedUnion("action",[
   z.object({action:z.literal("approve-rule"),draft:ruleDraft,version}).strict(),
   z.object({action:z.literal("check-rule"),draft:ruleDraft,version}).strict(),
 ]);
+const briefingImpact=z.object({
+  entry:z.enum(["included","withheld","history-limit"]), shared:z.boolean(),
+  otherOmissions:z.number().int().min(0).max(512),
+}).strict();
+export type BriefingImpact=z.infer<typeof briefingImpact>;
 export const ruleResult=z.discriminatedUnion("status",[
-  z.object({status:z.literal("review"),draft:ruleDraft,version}).strict(),
+  z.object({status:z.literal("review"),draft:ruleDraft,version,impact:briefingImpact}).strict(),
   z.object({status:z.literal("recorded"),draft:ruleDraft,version,at:z.string().datetime(),
     recordId:directRecord,revision:z.number().int().positive(),current:z.boolean()}).strict(),
 ]);

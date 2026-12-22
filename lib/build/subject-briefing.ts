@@ -71,30 +71,47 @@ async function section(tx: Tx, subject: ProductSubject, subjectId: string, app: 
     where, orderBy: { position: "asc" }, take: maxEvents + 1,
   });
   if (rows.length > maxEvents) return null;
-  const { current, revisions } = verifyOwnerJournal({ ...where, subjects: [subject] }, rows);
+  return briefingSection(where,verifyOwnerJournal({ ...where, subjects: [subject] }, rows));
+}
+
+type Citation = Omit<ProductMemoryScope,"subjects"> & {recordId:string;revision:number};
+type Unit = {
+  kind:"decision"|"goal"; text:string; reason:string; citation:Citation;
+  feedback:{text:string;citation:Citation};
+};
+
+// Project one verified journal, optionally replacing one acceptance for a
+// read-only owner preview. Do not change the stored order or the input arrays.
+export function briefingSection(where:Omit<ProductMemoryScope,"subjects">,
+  {current,revisions}:ReturnType<typeof verifyOwnerJournal>, preview?:Unit) {
   const originals = new Map(revisions.filter(r => r.kind === "feedback").map(r => [r.recordId, r]));
-  const accepted = [];
-  let remaining = 24 * 1024;
-  // Stable record order has no precedence. Keep each decision, reason and
-  // original together, including both exact citations, or omit the whole unit.
-  current.sort((a, b) => a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0);
+  const units:Unit[]=[];
   for (const r of current) {
     if (r.evidence.kind !== "memory" || (r.kind !== "goal" && r.kind !== "decision"))
       throw new BuildConflict("Unsupported memory");
     const note = originals.get(r.evidence.recordId);
     if (!note || note.revision !== r.evidence.revision) throw new BuildConflict("Missing original feedback");
-    if (accepted.length === 8) continue;
-    const unit = {
+    if (r.recordId===preview?.citation.recordId) continue;
+    units.push({
       kind: r.kind, text: r.text, reason: r.event.change.reason,
       citation: { ...where, recordId: r.recordId, revision: r.revision },
       feedback: { text: note.text, citation: { ...where, recordId: note.recordId, revision: note.revision } },
-    } as const;
+    });
+  }
+  if (preview) units.push(preview);
+  const accepted:Unit[]=[];
+  let remaining = 24 * 1024;
+  // Stable record order has no precedence. Keep each decision, reason and
+  // original together, including both exact citations, or omit the whole unit.
+  units.sort(({citation:a},{citation:b}) => a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0);
+  for (const unit of units) {
+    if (accepted.length === 8) break;
     const bytes = Buffer.byteLength(JSON.stringify(unit));
     if (bytes > remaining) continue;
     remaining -= bytes;
     accepted.push(unit);
   }
-  return { app, accepted, omitted: current.length - accepted.length };
+  return { app:where.app, accepted, omitted: units.length - accepted.length };
 }
 
 async function briefing(tx: Tx, projectId: string, input: SubjectBriefingQuery) {

@@ -33,6 +33,12 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
   await status({...review,draft:{...draft,target:{...target,nodeRevision:2}}},409);
   await status({...review,draft:{...draft,name:"Wrong"}},409);
   const proposed=readRuleResult(review,await status(review,200));
+  assert.ok(proposed.status==="review");
+  assert.deepEqual(proposed.impact,{entry:"included",shared:false,otherOmissions:0});
+  assert.throws(()=>readRuleResult(review,{...proposed,impact:{...proposed.impact,otherOmissions:-1}}));
+  const oversized=await status({...review,draft:{...draft,text:"界".repeat(3000)}},200);
+  assert.deepEqual(oversized.impact,{entry:"withheld",shared:false,otherOmissions:0});
+  assert.equal(await count(),0);
   const approval={action:"approve-rule",draft,version:proposed.version} as const;
   const check={...approval,action:"check-rule"} as const;
   await status(check,409);
@@ -118,9 +124,15 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
     if (width===390) {
       await button("Add decision or goal").press("Enter");
       await area.getByLabel("Entry type").selectOption("goal");
-      await area.getByLabel("Your goal").fill(written);
+      await area.getByLabel("Your goal").fill("Send reports to example@example.test.");
       await area.getByLabel("Your reason").fill("Respect owner edits.");
       await button("Review goal").click();
+      await area.getByText(/Ask AI would leave this goal out/).waitFor();
+      assert.equal(await count(),6);
+      await button("Edit").click();
+      await area.getByLabel("Your goal").fill(written);
+      await button("Review goal").click();
+      await area.getByText(/This goal fits the current briefing for Estio/).waitFor();
       await button("Approve goal").waitFor();
       assert.equal(await count(),6);
       await button("Edit").click();
@@ -139,6 +151,7 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
       await area.getByLabel("Your goal").fill("Keep all original notes for every repeated import.");
       await button("Review goal").click();
       await area.getByText("Replaces revision 2").waitFor();
+      await area.getByText(/This goal fits the current briefing for Estio/).waitFor();
       await button("Approve correction").press("Enter");
       await area.getByText("Approved · revision 4").waitFor();
       assert.equal(approvals,2);
@@ -215,7 +228,21 @@ test("a pilot owner reviews and corrects one edition's guidance without giving c
   assert.equal(await db.buildJob.count(),0);
   assert.equal(await db.buildChatTurn.count(),3);
   assert.equal(await relay(poll),null);
+  // The ninth rule could itself be omitted, or displace another acceptance
+  // depending on stable record order. Preview both without inserting either.
+  const substoRule=(n:number)=>({...draft,target:{...target,app:"substo" as const},
+    text:"Edition rule "+n,requestId:n.toString().padStart(8,"0")+"-0000-4000-8000-000000000000"});
+  for (let n=1;n<=8;n++) {
+    const next=await status({...review,draft:substoRule(n)},200);
+    assert.deepEqual(next.impact,{entry:"included",shared:false,otherOmissions:0});
+    await status({action:"approve-rule",draft:next.draft,version:next.version},200);
+  }
+  assert.deepEqual((await status({...review,draft:substoRule(9)},200)).impact,
+    {entry:"withheld",shared:false,otherOmissions:0});
+  assert.deepEqual((await status({...review,draft:substoRule(0)},200)).impact,
+    {entry:"included",shared:false,otherOmissions:1});
+  assert.equal(await count(),36);
   await db.buildProjectMember.updateMany({data:{role:"REVIEWER"}});
   await status(check,403);
-  assert.equal(await count(),12);
+  assert.equal(await count(),36);
 });
