@@ -621,3 +621,55 @@ test("Only the cited decision shows its dated import check in a phone chat", asy
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   assert.equal(count(),2);
 });
+
+const releaseRow = {
+  thread: null, app: "estio", state: "published", at: timestamp, revision: "a".repeat(40),
+  what: "Updated search", why: "Find results", how: "Filter results", checks: "Checked search",
+} as const;
+
+for (const width of [390, 1440]) test(`Latest release opens Work and keeps the Home draft at ${width}px`, async t => {
+  const { page, button, next, count } = await openChat(t, width, true);
+  await (await next("list")).send({ ...snapshot(), routes: [], releaseHistoryPartial: true, changes: [
+    { ...releaseRow, app: "platform", publishedIn: "b".repeat(40) },
+    { ...releaseRow, publishedIn: "c".repeat(40) },
+    { ...releaseRow, app: "substo" },
+    { ...releaseRow, app: "substo", state: "requested" },
+  ] });
+  const latest = button("Latest release");
+  await latest.waitFor();
+  const edition = page.getByLabel("Workspace edition");
+  await edition.selectOption("substo");
+  await latest.waitFor({ state: "detached" });
+  await edition.selectOption("estio");
+  const question = page.getByRole("textbox", { name: "Question", exact: true });
+  await question.fill(firstQuestion);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await latest.press("Enter");
+  const heading = page.getByRole("heading", { name: "Recent changes" });
+  await heading.waitFor();
+  assert.ok(await heading.evaluate(h => h === document.activeElement && h.getBoundingClientRect().top < innerHeight));
+  assert.equal(await page.locator("summary").count(), 1);
+  await button("Home").click();
+  assert.equal(await question.inputValue(), firstQuestion);
+  assert.equal(await edition.inputValue(), "estio");
+  assert.equal(count(), 1);
+});
+
+test("Latest release checks a full summary in the selected edition and hides failed reads", async t => {
+  const { page, button, next } = await openChat(t, 390, true);
+  await (await next("list")).send({ ...snapshot(), routes: [], changes: Array(24).fill(releaseRow) });
+  const edition = page.getByLabel("Workspace edition");
+  const latest = button("Latest release");
+  await edition.selectOption("substo");
+  const scoped = await next("changes");
+  assert.equal(scoped.input.app, "substo");
+  assert.equal(await latest.count(), 0);
+  await scoped.send({ ...snapshot(), history: { app: "substo", index: 0, version: "a".repeat(64), more: false },
+    changes: [{ ...releaseRow, app: "both", publishedIn: "b".repeat(40) }] });
+  await latest.waitFor();
+  await edition.selectOption("estio");
+  const failed = await next("changes");
+  assert.equal(failed.input.app, "estio");
+  await failed.fail(500);
+  assert.equal(await latest.count(), 0);
+});
