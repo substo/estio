@@ -56,11 +56,11 @@ The [duplicate task checks](2026-12-21-dearbuild/task-questions.md#repeated-task
 
 ### Acceptance still required
 
-The [accepted web release](current-status.md) is `65b51f712`. The Mac relay still runs the version from `0be6f4144`. The owner dashboard reported **Mac online** and **New tasks · Full access** after the switch. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
+The [accepted web release](current-status.md) is `65b51f712`. The Mac relay runs the model readback fix from `3b5350792` with the existing Full access grant. The table separates local checks from remaining production tests. Keep each optional capability closed until it passes its own acceptance.
 
 | Owner outcome | Candidate evidence | Next proof |
 | --- | --- | --- |
-| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md). One supervised T3 plan reached the signed-in dashboard and stopped for product selection. The Mac grant and **New tasks · Full access** passed separate live checks. | Verify one newly authorized task through implementation and verification. Existing tasks keep their original permissions. |
+| Describe one change and manage it from the phone | [Revised plan, failed check, correction and release](2026-12-21-dearbuild/release-follow-up.md). A [live Full access task](2026-12-21-dearbuild/relay-rollout.md#full-access-verification) reached verified local commit `a2b2652f4` after plan approval in DearBuild. | Push and deployment remain untested for this task. Existing tasks keep their original permissions. |
 | Explain a rule once | [Direct owner entry and correction](2026-12-22-dearbuild/product-rules.md) and [consent, separate approval and cited guidance](2026-12-21-dearbuild/guidance-runtime.md) | Verify the separate production roles and keys. Confirm the approved rule appears on the intended edition only. |
 | Pin a problem in Library and find it later | [Direct forwarding, browser save, tab close, exact retry and Locate](2026-12-21-dearbuild/reported-runtime.md#direct-forwarding-verification--22-december-2026) | Verify the original request at the public edge and the release lock through commit. Keep the selection labelled reviewer-reported. |
 | Reach the right discussion once | [Transactional receipt, race and restore checks](2026-12-21-dearbuild/conditional-routing.md#postgresql-discussion-host--22-december-2026) | Verify a native discussion host with independent history and authority. A normal thread send cannot substitute for this check. |

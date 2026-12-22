@@ -85,3 +85,21 @@ The task suite passed 110 checks on `9827e2223`. The updated preflight contract 
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py 'app/(main)/dearbuild/'{owner-task-availability,owner-task-expiry,owner-chat-plan,owner-change-history,owner-chat,owner-dashboard,owner-chat-pages,owner-chat-tasks,owner-task-relay,owner-task-recovery,owner-task-lost-reply,owner-task-autonomous,owner-chat-journey}.browser.test.ts lib/build/{owner-lookup.db,library-check.db,owner-chat.db,owner-panels-api,owner-panels.db,release-ancestry}.test.ts lib/build/release-evidence.test.ts scripts/build/{chat-result,chat-preflight,chat-active,chat-inquiry,chat-delegation,chat-task-bridge,t3-mcp}.test.ts
 python3 -B scripts/local-heavy-work.py run typecheck nice -n 15 python3 -B scripts/test-dearbuild-combined.py lib/build/owner-chat.db.test.ts scripts/build/{chat-preflight,t3-mcp}.test.ts
 ```
+
+## T3 model changes on the Mac · 22 December 2026
+
+The first live Full access plan succeeded. After the owner selected a Product, T3 acknowledged a model setting with a sequence number alone. The relay expected a complete configuration. It stopped before sending the revised prompt. The dashboard correctly withheld approval because the server had already released the prompt to the Mac. Refresh did not start a second run. The T3 thread still had one completed planning run and no pending request. The Mac had a receipt for that run only. The checkout still matched the release. Preserve that conversation as an uncertain delivery. Do not retry its turn or edit the database status.
+
+The change in `3b5350792` accepts a sequence-only acknowledgement for a configuration write. It then reads the same thread once, without another settings write. The relay still checks the exact thread, provider, model, reasoning effort, command permissions and interaction mode. A second sequence number cannot satisfy the read. An unexpected response stops the handoff. The normal thread and checkout checks still run before delivery.
+
+The new test failed on the previous reader. The corrected relay passed 22 checks across `chat-task-bridge.test.ts` and `t3-mcp.test.ts`. Strict TypeScript passed on the 13 changed inputs and imports. The original bundle reproduced byte for byte. Only the model acknowledgement and readback changed in the new bundle. The local installer rechecked the live build, existing T3 grant, Mac project, idle queue and recent heartbeat before replacing the launcher. It retained the previous launcher and bundle. No web release or permission change was required.
+
+### Full access verification
+
+The owner authorized one replacement task. We selected the DearBuild dashboard in Product before requesting a Review plan. We approved only the **Latest release** shortcut and its tests in DearBuild. T3 recorded three completed runs in the same Full access thread. Sol 6.2 medium planned the change, Astra 6.3 low implemented it and Sol 6.2 high verified it. No Mac command approval interrupted the runs.
+
+The verifier reported 58 passing checks and zero skips for local commit `a2b2652f4` on `65b51f712`. At 390 and 1440 pixels the shortcut opened **Work → Recent changes**, focused the heading and kept the edition and draft. The shortcut stayed hidden without publication evidence for that edition. The PostgreSQL checks used a client generated from the task commit on rerun.
+
+Signed-in Work showed **Local commit** and **Verification → Passed**. The chat stopped at **Push task branch**. T3 reported no pending request. The relay reported no queued or active work. The web build stayed at `vbw14fJa2_IvLC0omkt26`. No push or deployment ran.
+
+A separate temporary combination of `40cc47f32` and `a2b2652f4` passed focused strict TypeScript and 66 checks with zero skips. These checks overlap the task suite. The two branches remain separate.
