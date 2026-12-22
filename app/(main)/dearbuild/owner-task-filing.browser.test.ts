@@ -17,6 +17,7 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   const {post,relay,poll,session,model} = await taskHarness(t,fixture,{sent});
   Object.assign(process.env,{
     DEARBUILD_OWNER_HISTORY_ENABLED:"1",DEARBUILD_OWNER_FILING_ENABLED:"1",
+    DEARBUILD_OWNER_ROUTING_AUDIT_ENABLED:"1",
     DEARBUILD_OWNER_ROUTING_READ_ENABLED:"1",DEARBUILD_OWNER_ROUTING_WRITE_ENABLED:"1",
     DEARBUILD_ASSOCIATION_REVIEW_KEY:"a".repeat(64),
   });
@@ -109,6 +110,26 @@ test("An unmatched request can start one separately worded Review plan", {skip:!
   await page.getByRole("button",{name:/^Library page/}).press("Enter");
   await button("Check delivery").click();
   await button("Preview routing").click();
+  await button("Routing feedback").press("Enter");
+  await page.getByRole("combobox",{name:"Your assessment"}).selectOption("missed");
+  await button("Save feedback").press("Enter");
+  await page.getByText("Feedback saved.",{exact:true}).waitFor();
+  const report=await db.buildRoutingAudit.findFirstOrThrow();
+  assert.equal(report.assessment,"missed");
+  assert.equal(report.serverAdvice,"plan");
+  assert.equal(report.reportedAdvice,"plan");
+  assert.ok(report.previewedAt);
+  const {recentRoutingPreview}=await import("@/lib/build/routing-audit-observation");
+  assert.equal(recentRoutingPreview(entry,input)?.serverAdvice,"plan");
+  assert.equal(recentRoutingPreview({...entry,sessionId:"another-session"},input),undefined);
+  assert.equal(recentRoutingPreview({...entry,actor:{...entry.actor,internalUserId:"other"}},input),undefined);
+  assert.equal(recentRoutingPreview(entry,{...input,classificationRevision:2}),undefined);
+  assert.equal(recentRoutingPreview(entry,{...input,eventId:randomUUID()}),undefined);
+  const clock=t.mock.method(Date,"now",()=>report.previewedAt!.getTime()+300_000);
+  try { assert.equal(recentRoutingPreview(entry,input),undefined); }
+  finally { clock.mock.restore(); }
+  assert.equal(sent.length,0);
+  assert.equal(await db.buildRoutingAttempt.count(),0);
   await button("Draft a review plan").press("Enter");
   const field=page.getByRole("textbox",{name:"New planning request"});
   assert.equal(await field.inputValue(),"");

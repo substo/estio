@@ -316,6 +316,8 @@ Follow the [review access plan](2026-12-19-dearbuild/phase-3.md#32--authorize-re
 
 [Delivery history](2026-12-21-dearbuild/conditional-routing.md#read-delivery-history) shows the original owner up to 20 attempts, including rejections before a later confirmation. The dashboard identifies earlier filings separately. Reading history starts no work.
 
+[Routing feedback](2026-12-22-dearbuild/routing-feedback.md) records the original owner’s assessment, the latest available server recommendation and the checked filing and attempt. Corrections preserve history. The pilot caps new reports by project. It starts disabled and never sends work.
+
 ### First routing milestone
 
 The [unmatched request journey](2026-12-21-dearbuild/conditional-routing.md#plan-an-unmatched-request) opens a Review plan only after a positive check of the empty discussion inventory, current filing and planning policy. The owner writes a separate request. A simulated relay received only the new request and permitted project context. Live routing remains closed.

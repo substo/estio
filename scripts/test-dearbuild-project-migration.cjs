@@ -296,18 +296,25 @@ async function documentMigration(db, all, Current, Prior) {
   sql(db, 'TRUNCATE "BuildReviewTicket"');
 }
 
+const sampleOriginal = `INSERT INTO "BuildReviewNote" ("projectId","eventId","reviewerId","editionKey",origin,environment,
+      "releaseRevision","buildId","sourceFingerprint","captureBinding","requestFingerprint",
+      comment,goal,"routeTemplate","viewportClass",kind)
+    VALUES ('estio-pilot','abcdef01-2345-4678-9abc-000000000001','account','estio','https://estio.co','production',
+      repeat('a',40),'fixture',repeat('b',64),repeat('c',64),repeat('d',64),
+      '  original  ','Keep this','/studio/library','wide','page')`;
+const sampleFiling = `INSERT INTO "BuildReviewNoteAssociation" ("projectId","eventId",revision,"expectedRevision","changeId",
+      "authorId","editionKey",disposition,"evidenceDigest","inventoryHead","pageId","pageRevision","pageSourceRevision")
+    VALUES ('estio-pilot','abcdef01-2345-4678-9abc-000000000001',1,0,'abcdef01-2345-4678-9abc-000000000003',
+      'account','estio','undecided','library-v1:'||repeat('1',64),repeat('a',40),'file-'||repeat('b',24),
+      1,repeat('a',40)||':'||repeat('c',64))`;
+
 // Start from an actual saved observation. Preserve every column across a
 // failed migration and a successful retry, then use the rollback application.
 async function associationMigration(db, all, Prior) {
   sql(db, `CREATE ROLE pre_association LOGIN;
     GRANT SELECT, INSERT ON "BuildReviewNote" TO pre_association;
     INSERT INTO "BuildProjectMember" VALUES ('estio-pilot','account','OWNER');
-    INSERT INTO "BuildReviewNote" ("projectId","eventId","reviewerId","editionKey",origin,environment,
-      "releaseRevision","buildId","sourceFingerprint","captureBinding","requestFingerprint",
-      comment,goal,"routeTemplate","viewportClass",kind)
-    VALUES ('estio-pilot','abcdef01-2345-4678-9abc-000000000001','account','estio','https://estio.co','production',
-      repeat('a',40),'fixture',repeat('b',64),repeat('c',64),repeat('d',64),
-      '  original  ','Keep this','/studio/library','wide','page')`);
+    ${sampleOriginal}`);
   const before = snapshot(db, all, false);
   rejected(db, fs.readFileSync(associations, "utf8").replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
   assert.equal(sql(db, `SELECT to_regclass('"BuildReviewNoteAssociation"') IS NULL
@@ -333,11 +340,7 @@ async function associationMigration(db, all, Prior) {
 async function routingMigration(db, all, Prior) {
   sql(db, `CREATE ROLE pre_inbox LOGIN;
     GRANT SELECT, INSERT ON "BuildReviewNote", "BuildReviewNoteAssociation" TO pre_inbox;
-    INSERT INTO "BuildReviewNoteAssociation" ("projectId","eventId",revision,"expectedRevision","changeId",
-      "authorId","editionKey",disposition,"evidenceDigest","inventoryHead","pageId","pageRevision","pageSourceRevision")
-    VALUES ('estio-pilot','abcdef01-2345-4678-9abc-000000000001',1,0,'abcdef01-2345-4678-9abc-000000000003',
-      'account','estio','undecided','library-v1:'||repeat('1',64),repeat('a',40),'file-'||repeat('b',24),
-      1,repeat('a',40)||':'||repeat('c',64))`);
+    ${sampleFiling}`);
   const before = snapshot(db, all, false);
   const source = fs.readFileSync(inbox, "utf8");
   rejected(db, source.replace(/^COMMIT;$/m, "SELECT 1/0; COMMIT;"), "division by zero");
@@ -663,6 +666,12 @@ function recoveryDrill() {
   run("createdb", "-T", "populated", "archived");
   sql("archived", `
     CREATE ROLE estio_owner NOLOGIN;
+    ${sampleOriginal};
+    ${sampleFiling};
+    INSERT INTO "BuildRoutingAudit" ("projectId","eventId",revision,"changeId","classificationRevision",
+      comparison,sequence,"attemptFiling",delivery,"reportedAdvice","serverAdvice","previewedAt",assessment)
+      SELECT "projectId","eventId",1,gen_random_uuid(),revision,'removed',0,0,'no-evidence',
+        'removed','removed',now(),'blocked' FROM "BuildReviewNoteAssociation";
     CREATE TABLE public._prisma_migrations (migration_name text, finished_at timestamp DEFAULT now(), rolled_back_at timestamp);
     INSERT INTO public._prisma_migrations(migration_name) VALUES ${[...applied.get("populated")].map(name => "('" + name + "')").join(",")};
     UPDATE review_admission.gate SET generation=gen_random_uuid(), serving='{}';
@@ -692,6 +701,8 @@ function recoveryDrill() {
   run("createdb", "-O", "estio_owner", "recovery");
   run("pg_restore", "-e", "--no-owner", "--no-acl", "--role=estio_owner",
     "--schema=public", "--schema=studio", "-d", "recovery", "database.dump");
+  fs.writeFileSync(list, toc.replace(" TABLE DATA public BuildRoutingAudit ", " missing "));
+  expectFailure("Missing DearBuild archive data for public.BuildRoutingAudit");
   fs.writeFileSync(list, toc.replace(" TABLE DATA guidance_evidence claim ", " missing "));
   expectFailure("Missing DearBuild archive data");
   fs.writeFileSync(list, toc);
@@ -708,6 +719,7 @@ function recoveryDrill() {
   checkGuidanceAdmission("recovery", "guidance_evidence.sample_share()");
   checkGuidanceAdmission("recovery", "review_admission.claim_ingress(text,text,bigint)");
   for (const from of ["publication_history.observation t", "guidance_evidence.issuance t", "guidance_evidence.claim t",
+    '"BuildRoutingAudit" t', '"BuildReviewNote" t', '"BuildReviewNoteAssociation" t',
     '"BuildChatPreference" t', `"BuildChatTurn" t WHERE status='answered'`]) {
     const read = `SELECT to_jsonb(t) FROM ${from}`;
     assert.ok(sql("archived", read));
