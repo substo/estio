@@ -109,7 +109,7 @@ def _destination(root, expected):
     source, source_identity = _read(build / "estio-source.sha256", 65)
     build_id, build_identity = _read(build / "BUILD_ID", 129)
     if (marker != expected + "\n" or stamped[0] < changed[0] or
-            source != route["fingerprint"] + "\n" or
+            source not in (route["fingerprint"], route["fingerprint"] + "\n") or
             build_id not in (route["buildId"], route["buildId"] + "\n")):
         raise RuntimeError()
     return route, changed, stamped, source_identity, build_identity

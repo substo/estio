@@ -84,7 +84,8 @@ export async function setup(t: TestContext, browser: boolean | "reported" = fals
     symlinkSync(fixture.cwd, link);
     fixture.write("../.deploy-state/current-release.json", JSON.stringify({ ...publication, token: randomUUID(),
       previous: { ...publication, slot: port === 3001 ? "green" : "blue", token: randomUUID() } }));
-    fixture.write(".next/estio-source.sha256", publication.fingerprint + "\n");
+    // Exercise the inline build on blue and the canonical prebuild on green.
+    fixture.write(".next/estio-source.sha256", publication.fingerprint + (port === 3001 ? "\n" : ""));
     fixture.write(".next/estio-published", publication.revision + "\n");
     fixture.write("rendered.json", JSON.stringify({ ...publication, template }));
     fixture.write("route.json", JSON.stringify(publication));

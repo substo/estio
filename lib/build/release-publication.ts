@@ -14,3 +14,9 @@ export const publication = z.object({
 }).strict();
 
 export type Publication = Readonly<z.infer<typeof publication>>;
+
+// The canonical prebuild can write the bare digest. The inline deploy writes
+// one LF. Compare against the validated publication without trimming input.
+export function matchesSourceFile(raw: string, expected: Publication) {
+  return raw === expected.fingerprint || raw === expected.fingerprint + "\n";
+}

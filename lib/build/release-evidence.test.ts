@@ -228,6 +228,22 @@ test("unreadable evidence and incomplete marker writes cannot use prior cached r
   assert.deepEqual(await f.read(), match);
 });
 
+test("canonical prebuild and inline fingerprint files prove the same release and history", async t => {
+  const f = await fixture(t);
+  await f.publish();
+  for (const suffix of ["", "\n"]) {
+    await f.replace(f.source, green.fingerprint + suffix);
+    assert.deepEqual(await f.read(), match);
+    assert.deepEqual((await f.trail()).releases[0], green);
+  }
+  for (const raw of [blue.fingerprint, green.fingerprint.slice(0, -1), green.fingerprint + "\r",
+    green.fingerprint + " ", green.fingerprint + "\n\n", "\n" + green.fingerprint]) {
+    await f.replace(f.source, raw);
+    assert.deepEqual(await f.read(), unknown);
+    assert.deepEqual((await f.trail()).releases, []);
+  }
+});
+
 test("missing, stale, oversized and redirected inputs, drain and rollback all hold the read", async t => {
   const f = await fixture(t);
   await f.publish();
@@ -434,6 +450,15 @@ test("task publication survives two newer releases and distinguishes merged task
   assert.doesNotMatch(JSON.stringify(repeats),/5t44mf|fingerprint|token/);
   const mismatch=api.projectChanges([], {releases:[{...recorded,buildId:"different"}],parents:new Map(),partial:true});
   assert.equal(mismatch.find(c=>c.revision===recorded.revision)?.app,"platform");
+  const taskRelease = { ...green, revision: "4f6b123f7f0b357e4caafdd955b6c5c7b59cbd12",
+    buildId: "KPmqnkc9wuoTpVNw4FiMB", at: "2026-12-22T13:03:30+00:00" };
+  const actual = api.projectChanges([], { releases:[taskRelease,recorded], parents:new Map(), partial:true });
+  assert.equal(actual[0].app,"estio");
+  assert.match(actual[0].what,/task preferences/);
+  assert.match(actual[0].checks,/No live AI task ran/);
+  assert.doesNotMatch(JSON.stringify(actual),/KPmqnkc9|fingerprint|token/);
+  const rebuild = api.projectChanges([], { releases:[{...taskRelease,buildId:"other"}], parents:new Map(), partial:true });
+  assert.equal(rebuild[0].app,"platform");
   assert.ok(!entries.some(c=>c.revision===recorded.revision));
   // PostgreSQL and JavaScript may display two separate publications at
   // the same millisecond. Never lose one by joining rounded timestamps.

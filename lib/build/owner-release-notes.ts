@@ -15,6 +15,15 @@ type Note = {
 
 const notes: readonly Note[] = [
   {
+    revision: "4f6b123f7f0b357e4caafdd955b6c5c7b59cbd12",
+    buildId: "KPmqnkc9wuoTpVNw4FiMB",
+    app: "estio",
+    what: "Added task preferences and follow-up questions to DearBuild",
+    why: "Owners need to answer questions and review a revised plan from their phone.",
+    how: "The Mac relay keeps questions, plan approval and verification in the linked chat. T3 handles command permissions.",
+    checks: "The signed-in dashboard fit a 390 px screen. The relay reported all six reasoning options. No live AI task ran.",
+  },
+  {
     revision: "0eb3d98894f1eb9b2f003e03669774fb1b4b2779",
     buildId: "5t44mfCZeNpgAW_yyyG24",
     app: "both",

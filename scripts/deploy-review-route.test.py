@@ -81,6 +81,17 @@ class Route(unittest.TestCase):
         with self.assertRaises((FileNotFoundError, RuntimeError)):
             self.read()
 
+    def test_prebuilt_and_inline_fingerprint_bytes(self):
+        source = self.build / "estio-source.sha256"
+        with self.hold("independent-review", CURRENT):
+            for value in (FP, FP + "\n"):
+                source.write_bytes(value.encode())
+                self.assertEqual(json.loads(self.read())["routed"], self.serving)
+            for value in (OLD, FP[:-1], FP + "\r", FP + " ", FP + "\n\n", "\n" + FP):
+                source.write_bytes(value.encode())
+                with self.assertRaises(RuntimeError):
+                    self.read()
+
     def test_control_pipe_only(self):
         def lease():
             self.guard.check("independent-review", CURRENT)

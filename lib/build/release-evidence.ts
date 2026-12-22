@@ -3,7 +3,7 @@ import { constants, lstat, open, readlink } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { publication, type Publication } from "./release-publication";
+import { matchesSourceFile, publication, type Publication } from "./release-publication";
 
 const root = "/home/martin";
 const state = join(root, ".deploy-state");
@@ -106,7 +106,7 @@ export async function readLocalReleaseEvidence(): Promise<LocalReleaseEvidence> 
     const marker = await sample(join(next, "estio-published"), 41);
     // The marker only carries a revision. Reject a known older marker even
     // for the same SHA. File times alone cannot identify a publication.
-    if (build.raw.replace(/\n$/, "") !== current.buildId || source.raw !== current.fingerprint + "\n" ||
+    if (build.raw.replace(/\n$/, "") !== current.buildId || !matchesSourceFile(source.raw, current) ||
         marker.raw !== current.revision + "\n" || marker.info.mtimeNs < record.info.mtimeNs) return unknown;
 
     // Check paths again, including atomic replacement by an identical record.
